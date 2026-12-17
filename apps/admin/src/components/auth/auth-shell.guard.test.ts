@@ -190,3 +190,53 @@ describe('"Need help?" does not open a mail program', () => {
     expect(existsSync(join(SRC, '../../help/content/ar/account-security.mdx'))).toBe(true);
   });
 });
+
+/**
+ * Tap targets at 390 px on the sign-in family (rule 28): every link or button of these pages and their two shells that is a control
+ * on its own line carries a 44 px floor (`min-h-11`/`min-h-12`/`h-11`/`h-12`), or is a `<Button>` (the scale starts at 44 px), or is a
+ * link inside a sentence, marked `data-inline-link`. A bare `<a className="hover:underline">` is 20 px tall on a phone.
+ */
+const TARGET_FILES = [
+  'app/login/page.tsx',
+  'app/signup/page.tsx',
+  'app/forgot-password/page.tsx',
+  'app/reset-password/page.tsx',
+  'app/verify-email/page.tsx',
+  'components/auth/AuthShell.tsx',
+  'components/onboarding/PublicShell.tsx',
+];
+export function shortTargets(file: string, src: string): string[] {
+  const out: string[] = [];
+  for (const m of src.matchAll(/<(a|Link|button)(?=[\s>])/g)) {
+    let depth = 0;
+    let end = m.index!;
+    for (; end < src.length; end++) {
+      const c = src[end];
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth === 0 && src[end - 1] !== '=') break;
+    }
+    const tag = src.slice(m.index!, end + 1);
+    if (/\bdata-inline-link\b|\bmin-h-1[12]\b|\bh-1[12]\b/.test(tag)) continue;
+    out.push(`${file}:${src.slice(0, m.index!).split('\n').length}`);
+  }
+  return out;
+}
+
+describe('the sign-in family has 44 px targets', () => {
+  it('self-test: a bare link is short, a min-h-11 link and an inline link are not', () => {
+    expect(shortTargets('a.tsx', '<a className="hover:underline" href="/x">x</a>')).toEqual([
+      'a.tsx:1',
+    ]);
+    expect(
+      shortTargets(
+        'a.tsx',
+        '<Link className="inline-flex min-h-11 items-center" href="/x">x</Link>'
+      )
+    ).toEqual([]);
+    expect(shortTargets('a.tsx', '<a data-inline-link href="/x">x</a>')).toEqual([]);
+  });
+  it('no link or button of the sign-in pages or their shells is under 44 px', () => {
+    expect(TARGET_FILES.flatMap(f => shortTargets(f, read(f)))).toEqual([]);
+  });
+});

@@ -32,6 +32,7 @@ import {
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
 import { issueCodReceiptTolerant, deferredReceiptMethod } from './fiscal';
+import { settleRefundTender } from './ledger';
 import { assertRefundable, queueMoneyAlert, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
@@ -2292,6 +2293,21 @@ export function recordManualRefund(
         "UPDATE orders SET payment_status = 'refunded', updated_at = ? WHERE id = ? AND store_id = ?",
         [now, a.orderId, a.storeId]
       );
+    // REFUND-AFTER-DISCARD-1217: the books job may have reversed the sale before the merchant said how the money went back; move
+    // it to the account it left (posts nothing while the sale still stands). A books failure never undoes the recorded refund.
+    if (recorded > 0)
+      try {
+        db.transactionSync(() =>
+          settleRefundTender(db, { storeId: a.storeId, orderId: a.orderId, now })
+        );
+      } catch (e) {
+        queueMoneyAlert({
+          kind: 'refund_tender_not_booked',
+          orderId: a.orderId,
+          body: `Order ${a.orderId}: the refund recorded by the merchant (${recorded} piastres) could not be moved to its account in the books. A person should check this order's entries.`,
+          context: { method: a.method, code: e instanceof MoneyError ? e.code : 'UNKNOWN' },
+        });
+      }
     return { recorded, payments: rows.length };
   });
 }

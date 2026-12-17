@@ -234,7 +234,10 @@ export default function SignupPage() {
             </p>
           )}
           <p className="flex min-h-11 items-center text-sm">
-            <Link href="/login" className="text-primary-ink hover:underline">
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 items-center text-primary-ink hover:underline"
+            >
               {tSent('backToLogin')}
             </Link>
           </p>
@@ -365,6 +368,7 @@ export default function SignupPage() {
                 <Fragment key={key}>
                   {i > 0 && t('legal.sep')}
                   <a
+                    data-inline-link
                     href={legalPolicyUrl(key, locale)}
                     target="_blank"
                     rel="noopener noreferrer"

@@ -153,6 +153,7 @@ interface CameraScannerProps {
 }
 
 function CameraScanner({ onDetected, onStop, onError }: CameraScannerProps) {
+  const tCommon = useT('common');
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
@@ -243,6 +244,7 @@ function CameraScanner({ onDetected, onStop, onError }: CameraScannerProps) {
       <Button
         type="button"
         onClick={onStop}
+        aria-label={tCommon('close')}
         variant="ghost"
         size="sm"
         className="absolute top-2 end-2 min-w-[44px] justify-center"

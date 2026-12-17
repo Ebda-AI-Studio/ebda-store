@@ -447,6 +447,35 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     await handleOrderCreatedStuckSweep(step, alarm);
     expect(h.sendAlert).not.toHaveBeenCalled();
   });
+  it('store credit that was never booked pages P1 once a day and repairs nothing (row 3322)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    const counted = (countedAt: number) =>
+      ({
+        missing: 0,
+        storeCreditMissing: { refunds: 2, sample: ['o1:partial:r1', 'o2:partial:r2'] },
+        countedAt,
+      }) as never;
+    h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now()));
+    h.money.journalRefund.mockClear();
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'journal.reconcile.store_credit_missing',
+        context: expect.objectContaining({
+          count: 2,
+          refunds: ['o1:partial:r1', 'o2:partial:r2'],
+        }),
+      })
+    );
+    expect(h.money.journalRefund).not.toHaveBeenCalled();
+    // the keyed replay later the same day does not page again
+    h.sendAlert.mockClear();
+    h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now() - 60 * 60_000));
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).not.toHaveBeenCalled();
+  });
   it('paid orders past the window with no entry page P1 journal.reconcile.stale once a day (keyed per UTC day)', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
     h.money.journalStaleCount.mockResolvedValueOnce({ missing: 3, countedAt: Date.now() });

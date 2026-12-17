@@ -5,6 +5,7 @@ export * from './brand';
 // NOT re-exported from brand/index.ts: that file is the raw-TypeScript `@ebda/shared/brand` entry loaded by Node/site-kit with no
 // loader, so it must stay free of extensionless relative imports (the API integration job failed on exactly that).
 export * from './brand/billing-vat';
+export * from './billing-review-note';
 export * from './buyer-key';
 export * from './order-event-labels';
 export * from './payment-event-words';

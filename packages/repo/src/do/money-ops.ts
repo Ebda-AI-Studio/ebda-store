@@ -47,6 +47,7 @@ import {
   countRefundJournalExcess,
   countRefundJournalMissing,
   countRefundLoyaltyMissing,
+  countStoreCreditJournalMissing,
   repairMissingSaleJournals,
 } from './ledger';
 import { applyWalletEntry, type WalletEntryType } from './refund';
@@ -925,6 +926,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       walletCredit: typeof a.walletCredit === 'number' ? a.walletCredit : undefined,
       external: a.external === true,
       keepPaymentStatus: a.keepPaymentStatus === true,
+      refuseIfNothingLeft: a.refuseIfNothingLeft === true,
     }),
   /** WalletService.applyEntry for a DO store (WALLET-GL-1): the ledger row, the balance and its GL half in one section. */
   walletEntry: (db, storeId, a) => {
@@ -1088,6 +1090,9 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         ) ?? 0,
       refundExcess: guarded('refundExcess', () => countRefundJournalExcess(db, storeId)),
       refundMissing: guarded('refundMissing', () => countRefundJournalMissing(db, storeId)),
+      storeCreditMissing: guarded('storeCreditMissing', () =>
+        countStoreCreditJournalMissing(db, storeId)
+      ),
       refundLoyaltyMissing: guarded('refundLoyaltyMissing', () =>
         countRefundLoyaltyMissing(db, storeId)
       ),

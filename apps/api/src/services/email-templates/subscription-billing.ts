@@ -1,4 +1,4 @@
-import { BRAND, trialEndText, type TrialEndMethod } from '@ebda/shared';
+import { BRAND, localizedReviewNote, trialEndText, type TrialEndMethod } from '@ebda/shared';
 import { escapeHtml, emailMoney } from './_util';
 import { barcodeImgHtml, type EmailBarcode } from './_barcode';
 
@@ -188,7 +188,7 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
     if (d.kind === 'payment_rejected')
       return `
     <h2 dir="rtl">لم نقبل إيصال التحويل</h2>
-    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع الإيصال الخاص بمتجر <strong>${store}</strong> ولم يقبله. السبب: ${escapeHtml(d.reason ?? '')}</p>
+    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع الإيصال الخاص بمتجر <strong>${store}</strong> ولم يقبله. السبب: ${escapeHtml(localizedReviewNote(d.reason ?? '', 'ar'))}</p>
     <p dir="rtl">افتح صفحة الاشتراك وارفع إيصال التحويل الصحيح، أو كلّمنا.</p>
     <p dir="rtl"><a href="${link}">افتح صفحة الاشتراك</a></p>
     ${whatsappLine(d, 'ar')}`;
@@ -213,7 +213,7 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
   if (d.kind === 'payment_rejected')
     return `
     <h2>We could not accept your transfer receipt</h2>
-    <p>The ${BRAND.company.shortNameEn} team checked the receipt for <strong>${store}</strong> and could not accept it. Reason: ${escapeHtml(d.reason ?? '')}</p>
+    <p>The ${BRAND.company.shortNameEn} team checked the receipt for <strong>${store}</strong> and could not accept it. Reason: ${escapeHtml(localizedReviewNote(d.reason ?? '', 'en'))}</p>
     <p>Open billing and upload the right transfer receipt, or contact us.</p>
     <p><a href="${link}">Open billing</a></p>
     ${whatsappLine(d, 'en')}`;
