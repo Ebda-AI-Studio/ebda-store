@@ -229,6 +229,7 @@ export function paymentProviderName(code: string, locale: Locale): string {
 export function paymentStatusWord(status: string, locale: Locale): string {
   return (PAYMENT_STATUS_WORDS[status] ?? w('Other status', 'حالة أخرى'))[locale];
 }
+// pq-allow(unused-export): the input type of the exported words functions
 
 export interface PaymentEventInput {
   eventType: string;
@@ -354,6 +355,7 @@ function webhookRow(e: PaymentEventInput, d: Record<string, unknown>): string {
 }
 
 /** Which row an event is, from what it stored: event type, from / to status and its own `details` markers. */
+// pq-allow(unused-export): the table test classifies events directly
 export function classifyPaymentEvent(e: PaymentEventInput): string {
   const d = obj(e.details);
   const reason = str(d.reason);
