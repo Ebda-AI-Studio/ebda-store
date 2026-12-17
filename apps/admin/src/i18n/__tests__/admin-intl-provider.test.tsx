@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { startTransition, Suspense } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { startTransition, Suspense, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 
 let pathname = '/login';
@@ -11,9 +11,12 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search),
 }));
 
+const sentry = vi.hoisted(() => ({ captureMessage: vi.fn() }));
+vi.mock('@sentry/nextjs', () => sentry);
+
 import { AdminIntlProvider } from '../AdminIntlProvider';
 import { I18N_VERSION, sameOriginTarget } from '../route-messages';
-import { resetMessageStore } from '../message-store';
+import { FULL_LOAD_RESET_MS, resetMessageStore } from '../message-store';
 import { CORE_NAMESPACES } from '../route-namespaces.generated';
 
 /** A page that prints one text per namespace it needs. */
@@ -189,5 +192,246 @@ describe('AdminIntlProvider', () => {
       release();
     });
     await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('الطلبات'));
+  });
+});
+
+const answerFor = (url: string) => {
+  const asked = new URL(url, 'https://store.test').searchParams.get('n')!.split(',');
+  return Response.json(Object.fromEntries(asked.map(n => [n, { title: n }])), {
+    headers: { 'x-i18n-version': I18N_VERSION },
+  });
+};
+const tree = (ns: string, extra?: ReactNode) => (
+  <Suspense fallback={<p data-testid="wait">wait</p>}>
+    <AdminIntlProvider locale="ar" messages={seed}>
+      <Screen ns={ns} />
+      {extra}
+    </AdminIntlProvider>
+  </Suspense>
+);
+function withLocationSpy() {
+  const assign = vi.fn();
+  const original = window.location;
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...original, assign },
+  });
+  return {
+    assign,
+    restore: () =>
+      Object.defineProperty(window, 'location', { configurable: true, value: original }),
+  };
+}
+
+describe('a failed fetch for a navigation the merchant left', () => {
+  it('does nothing: the tab is not loaded to a page they are no longer going to', async () => {
+    const spy = withLocationSpy();
+    let fail!: () => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () => new Promise<Response>((_, rej) => (fail = () => rej(new Error('slow, then gone'))))
+      )
+    );
+    try {
+      const view = mountAt('/login', 'nav');
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders')); // clicked Orders: texts requested, not here yet
+      await waitFor(() => expect(fail).toBeTypeOf('function'));
+      pathname = '/login';
+      view.rerender(tree('nav')); // went to a screen whose texts are already loaded
+      await act(async () => {
+        fail();
+      });
+      await new Promise(r => setTimeout(r, 20));
+      expect(spy.assign).not.toHaveBeenCalled();
+    } finally {
+      spy.restore();
+    }
+  });
+
+  it('still loads the page when it is the one they are waiting for', async () => {
+    const spy = withLocationSpy();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('offline')))
+    );
+    try {
+      mountAt('/stores/s1/orders', 'orders');
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledWith('/stores/s1/orders'));
+    } finally {
+      spy.restore();
+    }
+  });
+
+  it('after the merchant chose Stay on the leave prompt, the next navigation fetches again (links are not dead)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = withLocationSpy();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(async (url: string) => answerFor(url));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const view = mountAt('/login', 'nav');
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1));
+      // "Stay": the page is still here, the flag must not outlive the leave attempt
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100);
+      });
+      pathname = '/stores/s1/customers';
+      view.rerender(tree('customers'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    } finally {
+      spy.restore();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('texts are fetched when the merchant shows intent to open a link', () => {
+  const links = (
+    <>
+      <a data-testid="orders" href="/stores/s1/orders">
+        orders
+      </a>
+      <a data-testid="customers" href="/stores/s1/customers">
+        customers
+      </a>
+      <a data-testid="login" href="/login">
+        login
+      </a>
+      <a data-testid="ext" href="https://evil.example/stores/s1/orders">
+        external
+      </a>
+      <a data-testid="blank" href="/stores/s1/orders" target="_blank">
+        blank
+      </a>
+      <a data-testid="download" href="/stores/s1/orders" download>
+        download
+      </a>
+    </>
+  );
+  const okFetch = () => vi.fn(async (url: string) => answerFor(url));
+  afterEach(() => {
+    delete (navigator as unknown as Record<string, unknown>).connection;
+  });
+  const mountWithLinks = () => {
+    pathname = '/login';
+    return render(tree('nav', links));
+  };
+
+  it.each([
+    ['hover', (el: Element) => fireEvent.mouseOver(el)],
+    ['focus', (el: Element) => fireEvent.focusIn(el)],
+    ['touch start', (el: Element) => fireEvent.touchStart(el)],
+  ])('%s: one request for the area, then the screen opens with no wait', async (_n, intent) => {
+    const fetchMock = okFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const view = mountWithLinks();
+    intent(screen.getByTestId('orders'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(decodeURIComponent(String(fetchMock.mock.calls[0]![0]))).toContain('orders');
+    // the same intent again (moving over the link, a second tap): nothing more
+    intent(screen.getByTestId('orders'));
+    fireEvent.mouseOver(screen.getByTestId('orders'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // the navigation itself: texts are there, so no wait and no request
+    pathname = '/stores/s1/orders';
+    view.rerender(tree('orders', links));
+    expect(screen.queryByTestId('wait')).toBeNull();
+    expect(screen.getByTestId('text').textContent).toBe('orders');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for nothing that is already loaded, nothing off this site, and nothing for a new tab or a download', async () => {
+    const fetchMock = okFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    mountWithLinks();
+    for (const id of ['login', 'ext', 'blank', 'download']) {
+      fireEvent.mouseOver(screen.getByTestId(id));
+      fireEvent.focusIn(screen.getByTestId(id));
+      fireEvent.touchStart(screen.getByTestId(id));
+    }
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Save-Data is on', { saveData: true }],
+    ['the connection is 2g', { effectiveType: '2g' }],
+    ['the connection is slow-2g', { effectiveType: 'slow-2g' }],
+    ['the connection is 3g', { effectiveType: '3g' }],
+    ['the connection is cellular', { type: 'cellular' }],
+  ])('adds no load when %s', async (_n, connection) => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
+    const fetchMock = okFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    mountWithLinks();
+    fireEvent.mouseOver(screen.getByTestId('orders'));
+    fireEvent.focusIn(screen.getByTestId('orders'));
+    fireEvent.touchStart(screen.getByTestId('orders'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('only one request at a time: a second area waits until the first has finished', async () => {
+    let release!: () => void;
+    const fetchMock = vi.fn(
+      (url: string) => new Promise<Response>(res => (release = () => res(answerFor(url))))
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    mountWithLinks();
+    fireEvent.mouseOver(screen.getByTestId('orders'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    fireEvent.mouseOver(screen.getByTestId('customers'));
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+    });
+  });
+
+  it('a failed prefetch is silent: no page load, and the real navigation then asks for itself', async () => {
+    const spy = withLocationSpy();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(async (url: string) => answerFor(url));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const view = mountWithLinks();
+      fireEvent.mouseOver(screen.getByTestId('orders'));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await new Promise(r => setTimeout(r, 20));
+      expect(spy.assign).not.toHaveBeenCalled();
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders', links));
+      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('orders'));
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(spy.assign).not.toHaveBeenCalled();
+    } finally {
+      spy.restore();
+    }
+  });
+});
+
+describe('a missing text is reported', () => {
+  it('once per namespace, with the namespace only (never the key path or any text)', async () => {
+    sentry.captureMessage.mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pathname = '/login';
+    const view = mountAt('/login', 'ghostArea');
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    const [message] = sentry.captureMessage.mock.calls[0]!;
+    expect(String(message)).toContain('ghostArea');
+    expect(String(message)).not.toContain('title');
+    view.rerender(tree('ghostArea'));
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
+    view.rerender(tree('anotherGhost'));
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(2);
   });
 });

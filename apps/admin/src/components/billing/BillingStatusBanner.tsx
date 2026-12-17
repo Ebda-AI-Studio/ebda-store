@@ -25,8 +25,10 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
     storeStatus: string | null;
   } | null>(null);
 
+  // The billing page asks for the same data itself and the banner is hidden there: one request on a fresh load of it.
+  const onBillingPage = pathname.endsWith('/billing');
   useEffect(() => {
-    if (!storeId) return;
+    if (!storeId || onBillingPage) return;
     let cancelled = false;
     void apiGet<{ billing?: BillingInfo; storeStatus?: string | null }>(
       `/api/v1/stores/${storeId}/billing`
@@ -38,9 +40,9 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, onBillingPage]);
 
-  if (pathname.endsWith('/billing')) return null;
+  if (onBillingPage) return null;
   const info = billing?.storeId === storeId ? billing.info : null;
   const kind = billingNotice(info, billing?.storeId === storeId ? billing.storeStatus : null);
   if (!info || !kind) return null;

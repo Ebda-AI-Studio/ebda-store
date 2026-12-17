@@ -45,6 +45,7 @@ export function ensureNamespaces(
   const key = requestKey(locale, names);
   const existing = inflight.get(key);
   if (existing) return existing;
+  failed.delete(key); // a failure of an earlier request is not this one's
   const url = `/api/i18n?l=${encodeURIComponent(locale)}&n=${encodeURIComponent(names.join(','))}&v=${encodeURIComponent(version)}`;
   const p = doFetch(url, { credentials: 'same-origin' })
     .then(async res => {
@@ -75,11 +76,62 @@ export function takeFailure(locale: string, namespaces: readonly string[]): Erro
 }
 
 let fullLoad = false;
+let fullLoadTimer: ReturnType<typeof setTimeout> | undefined;
+let pageshowArmed = false;
+/**
+ * How long the flag below lives. A page load that the merchant cancels ("Stay" on the unsaved-changes prompt) never leaves the
+ * page, so the flag must not outlive the attempt: links would suspend for ever on a promise nobody resolves.
+ */
+export const FULL_LOAD_RESET_MS = 3_000;
+const clearFullLoad = () => {
+  fullLoad = false;
+  if (fullLoadTimer !== undefined) clearTimeout(fullLoadTimer);
+  fullLoadTimer = undefined;
+};
 /** A full page load of the target was started after a failed text fetch: nothing may fetch again until it lands. */
 export const fullLoadStarted = () => fullLoad;
 export const markFullLoad = () => {
   fullLoad = true;
+  if (fullLoadTimer !== undefined) clearTimeout(fullLoadTimer);
+  fullLoadTimer = setTimeout(clearFullLoad, FULL_LOAD_RESET_MS);
+  // the page shown again from the back/forward cache is the same page with a stale flag
+  if (!pageshowArmed && typeof window !== 'undefined') {
+    pageshowArmed = true;
+    window.addEventListener('pageshow', clearFullLoad);
+  }
 };
+
+let wanted: string | null = null;
+/** The page the merchant is going to (or is on) right now; the last render says it. */
+export const setWantedTarget = (target: string) => {
+  wanted = target;
+};
+export const isWantedTarget = (target: string) => wanted === target;
+
+let prefetching = false;
+const prefetchTried = new Set<string>();
+/**
+ * Fetch texts on link intent (hover, focus, touch start). Adds no load: at most one such request at a time, each area tried
+ * once per tab, only texts that are missing, and it is silent on failure (the real navigation then asks for itself).
+ */
+export function prefetchNamespaces(
+  area: string,
+  locale: string,
+  namespaces: readonly string[],
+  version: string,
+  doFetch?: typeof fetch
+): void {
+  if (prefetching || prefetchTried.has(area)) return;
+  const missing = missingNamespaces(locale, namespaces);
+  if (missing.length === 0) return;
+  prefetchTried.add(area);
+  prefetching = true;
+  // A failure stays recorded for the navigation that shares this request (it then loads the page from the server); a
+  // prefetch nobody follows leaves it unread, and the next request for the same texts clears it.
+  void ensureNamespaces(locale, missing, version, doFetch).then(() => {
+    prefetching = false;
+  });
+}
 
 /** Test helper: forget everything. */
 // pq-allow(unused-export): test seam, imported by the admin-intl-provider tests
@@ -87,5 +139,8 @@ export function resetMessageStore(): void {
   loaded.clear();
   inflight.clear();
   failed.clear();
-  fullLoad = false;
+  clearFullLoad();
+  wanted = null;
+  prefetching = false;
+  prefetchTried.clear();
 }

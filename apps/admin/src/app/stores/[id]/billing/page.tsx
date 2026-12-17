@@ -51,6 +51,7 @@ import {
   planLabel,
   trialEndMethod,
 } from '../../../../components/billing/format';
+import { localizedReason } from '../../../../components/billing/reason-text';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
 import { chosenInterval, rejectedChoice } from '../../../../components/billing/rejected-choice';
@@ -1548,7 +1549,9 @@ export default function StoreBillingPage() {
                           {t('viewReceipt')}
                         </Button>
                       ) : (
-                        <span className="text-muted-foreground">{c.failureReason ?? '—'}</span>
+                        <span className="text-muted-foreground">
+                          {localizedReason(c.failureReason, locale) ?? '—'}
+                        </span>
                       ),
                   },
                 ]}
