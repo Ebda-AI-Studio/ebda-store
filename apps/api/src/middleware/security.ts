@@ -28,6 +28,7 @@ import {
   recordSharedCounting,
 } from '../lib/rate-limit-telemetry';
 import { withSavepoint } from '../lib/savepoint';
+import { ambientScope } from '@ebda/database';
 import { storeResolveIsNative } from './store-resolve-native';
 import { insertAuditLog } from '../lib/definer';
 import { currentImpersonator } from '../lib/impersonation-context';
@@ -2423,7 +2424,10 @@ export async function auditLogStrict(entry: AuditLogEntry): Promise<void> {
     insertAuditLog({
       action: entry.action,
       userId: entry.userId,
-      storeId: entry.storeId,
+      // A caller that names no store inside a store's request still acts on THAT store: without it the row is store-less, goes to
+      // the platform log, and the store's own timeline (read from the store's home) never shows it. Platform events run outside
+      // a store scope and stay store-less.
+      storeId: entry.storeId ?? ambientScope().storeId,
       resourceType: entry.resourceType,
       resourceId: entry.resourceId,
       details: withImpersonator(entry),

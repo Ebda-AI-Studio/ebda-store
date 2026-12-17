@@ -2741,9 +2741,16 @@ router.get(
       const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
 
       // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
-      const shipment = await db.shipment
-        .findFirst({ where: { orderId, storeId }, select: { statusHistory: true } })
-        .catch(() => null);
+      // `db` reads on a Durable Object store are thenables, not Promises (no `.catch`): try/await, never a chained `.catch`.
+      let shipment: { statusHistory: unknown } | null = null;
+      try {
+        shipment = await db.shipment.findFirst({
+          where: { orderId, storeId },
+          select: { statusHistory: true },
+        });
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] shipment history unreadable');
+      }
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
         for (const entry of history) {

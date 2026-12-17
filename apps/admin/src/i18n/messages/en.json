@@ -7433,6 +7433,7 @@
     },
     "title": "Return Timeline",
     "noEvents": "No timeline events yet",
+    "loadFailed": "Could not load the return timeline. Refresh and try again",
     "by": "by",
     "reasonLabel": "Reason:",
     "refundViaLabel": "Refund via:",

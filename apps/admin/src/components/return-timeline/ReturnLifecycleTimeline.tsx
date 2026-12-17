@@ -183,6 +183,7 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
   const [rows, setRows] = useState<ReturnTimelineRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchTimeline = useCallback(async () => {
     if (fetched) return;
@@ -192,11 +193,13 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
         `/api/v1/stores/${storeId}/returns/admin/${returnId}/timeline`
       );
       if (data?.timeline) setRows(data.timeline);
+      setFailed(false);
+      setFetched(true);
     } catch {
-      // non-blocking — timeline is supplementary info
+      // A failed load is said so (and may be retried by collapsing and opening again), never shown as "no events yet".
+      setFailed(true);
     } finally {
       setLoading(false);
-      setFetched(true);
     }
   }, [storeId, returnId, fetched]);
 
@@ -236,7 +239,13 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
             </div>
           )}
 
-          {!loading && rows.length === 0 && (
+          {!loading && failed && (
+            <p role="alert" className="py-3 text-center text-sm text-destructive-ink">
+              {t('loadFailed')}
+            </p>
+          )}
+
+          {!loading && !failed && rows.length === 0 && (
             <p className="py-3 text-center text-sm text-muted-foreground">{t('noEvents')}</p>
           )}
 
