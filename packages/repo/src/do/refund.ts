@@ -8,6 +8,7 @@ import {
 import {
   discardedByItem,
   lineRefundedByItem,
+  queueMoneyAlert,
   recordTrimmedCredit,
   refundableBalance,
 } from './refundable';
@@ -807,10 +808,10 @@ export function refundOrder(
       'a partial refund needs a refundKey (the return id / provider refund id)',
       400
     );
+  const asked = new Map<string, number>();
   if (a.lines !== undefined) {
     if (!Array.isArray(a.lines) || a.lines.length < 1 || a.lines.length > 100)
       throw new MoneyError('BAD_LINES', 'lines must hold 1 to 100 entries', 400);
-    const seen = new Set<string>();
     for (const l of a.lines) {
       if (
         !l ||
@@ -824,8 +825,10 @@ export function refundOrder(
           'each line needs an orderItemId and an integer quantity',
           400
         );
-      if (seen.has(l.orderItemId)) throw new MoneyError('BAD_LINES', 'a line is listed twice', 400);
-      seen.add(l.orderItemId);
+      // a return may list a line twice: its money can already be out, so the two are added up, never refused
+      if (asked.has(l.orderItemId) && !a.external)
+        throw new MoneyError('BAD_LINES', 'a line is listed twice', 400);
+      asked.set(l.orderItemId, (asked.get(l.orderItemId) ?? 0) + l.quantity);
     }
   }
   const amountOk = (v: unknown, name: string): number => {
@@ -907,15 +910,16 @@ export function refundOrder(
       const already = alreadyRestoredByItem(db, a.storeId, o.id);
       const neverTaken = neverTakenByItem(db, a.storeId, o.id);
       // validate every line before moving any stock (the unit is atomic anyway, this gives the clearer error)
-      for (const l of a.lines)
-        if (!items.has(l.orderItemId))
+      for (const itemId of asked.keys())
+        if (!items.has(itemId))
           throw new MoneyError('UNKNOWN_LINE', 'a listed line does not belong to this order', 400);
       // REFUND-AFTER-DISCARD-1217: a unit comes back once, whichever door it used. A merchant's request for more is refused; a
-      // refund that already happened is recorded for what is left of the line and flagged, never rejected.
+      // refund that already happened (`external`) is recorded for what is left of the line, flagged and alerted, never rejected.
       const givenBack = givenBackByItem(db, a.storeId, o.id, key);
       const open = (item: ItemRow) => Math.max(0, item.quantity - (givenBack.get(item.id) ?? 0));
-      for (const l of a.lines)
-        if (l.quantity > open(items.get(l.orderItemId)!)) {
+      for (const [itemId, quantity] of asked) {
+        const left = open(items.get(itemId)!);
+        if (quantity > left) {
           if (!a.external)
             throw new MoneyError(
               'INVALID_QUANTITY',
@@ -923,13 +927,20 @@ export function refundOrder(
               409
             );
           review = review ?? 'quantity_already_returned';
+          queueMoneyAlert({
+            kind: 'refund_quantity_clamped',
+            orderId: o.id,
+            body: `Order ${o.id}: a refund that was already paid gave back ${quantity} of a line that had only ${left} left to return, so ${left} was counted and no more stock was added. A person should check the units and the money of this order.`,
+            context: { orderItemId: itemId, quantity, left, refundKey: key },
+          });
         }
+      }
       const discarded = discardedByItem(db, a.storeId, o.id, key);
       // the whole order was refunded while this return was being completed: that restore already put these units back
       const restoredWhole = o.refund_reversed_at !== null && wholeRestoreRan(db, a.storeId, o.id);
-      for (const l of a.lines) {
-        const item = items.get(l.orderItemId)!;
-        const back = Math.min(l.quantity, open(item));
+      for (const [itemId, quantity] of asked) {
+        const item = items.get(itemId)!;
+        const back = Math.min(quantity, open(item));
         if (back <= 0) continue;
         refunded.set(item.id, back);
         if (restoredWhole || a.skipRestock?.has(item.id)) continue;

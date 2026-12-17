@@ -513,6 +513,77 @@ describe('REFUND-AFTER-DISCARD-1217: the line refund only takes units that did n
   });
 });
 
+describe('REFUND-AFTER-DISCARD-1217: the money already left before the units are counted', () => {
+  it('the card refund of a return is confirmed, but a unit of the line already came back: the return completes, the stock is clamped, a person is told', async () => {
+    const w = await world('money-left');
+    const items = [w.item('i1', 2, true)];
+    const { returnId } = await w.op('returnCreate', {
+      orderId: ORD,
+      type: 'refund',
+      reason: 'x',
+      byMerchant: true,
+      items,
+    });
+    await w.op('returnStatus', { returnId, status: 'received', userId: 'u' });
+    const args = { returnId, refundMethod: 'original' };
+    const plan = await w.op('returnClaim', args);
+    const c = await w.op('refundBegin', {
+      paymentId: 'pay',
+      amount: plan.partial.gatewayShare,
+      refundKey: `return:${returnId}`,
+      itemLevel: true,
+    });
+    await w.op('refundComplete', { claimId: c.claimId, refundId: 'rf-left' });
+    // a line refund of one tee written before a return counted them (or by a race): its unit is on the shelf already
+    await w.all(
+      `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, actor_id, metadata, created_at)
+       VALUES ('old', 'money-left', ?, NULL, 'partial_return_restored', NULL, ?, ?)`,
+      ORD,
+      JSON.stringify({ refundKey: 'OLD', items: [{ orderItemId: 'i1', quantity: 1 }] }),
+      now
+    );
+    await w.all(`UPDATE products SET inventory = inventory + 1 WHERE id = 'p1'`);
+
+    const done = await w.op('returnFinish', { ...args, userId: 'u' });
+    expect(done.refundAmount).toBe(2 * TEE);
+    expect((await w.all(`SELECT status, refund_amount FROM returns`))[0]).toEqual({
+      status: 'completed',
+      refund_amount: 2 * TEE,
+    });
+    expect((await w.all(`SELECT refunded_amount AS n FROM payments`))[0].n).toBe(2 * TEE);
+    expect(await w.stock()).toEqual([5, 4]); // 3 left + 2 sold, never 6
+    const [mark] = await w.all(
+      `SELECT json_extract(metadata, '$.review') AS review FROM order_events WHERE json_extract(metadata, '$.refundKey') = ?`,
+      returnId
+    );
+    expect(mark.review).toBe('quantity_already_returned');
+    expect(done.moneyAlerts).toEqual([
+      expect.objectContaining({ kind: 'refund_quantity_clamped', orderId: ORD }),
+    ]);
+    expect((await w.op('returnFinish', { ...args, userId: 'u' })).replayed).toBe(true);
+    expect(await w.stock()).toEqual([5, 4]);
+  });
+
+  it('a return that lists the same line twice completes after its card refund and gives back both units; a line refund that does is refused', async () => {
+    const w = await world('same-line-twice');
+    const one = { orderItemId: 'i1', quantity: 1 };
+    expect(
+      await w.raw('refundBook', { orderId: ORD, refundKey: 'T1', lines: [one, one] })
+    ).toMatchObject({ ok: false, code: 'BAD_LINES' });
+    expect(await w.stock()).toEqual([3, 4]);
+    const r = await w.giveBack([w.item('i1', 1, true), w.item('i1', 1, true)], 'original');
+    expect(r.refundAmount).toBe(2 * TEE);
+    expect((await w.all(`SELECT status FROM returns`))[0].status).toBe('completed');
+    expect(await w.gl()).toMatchObject({ '1010': TOTAL - 2 * TEE });
+    expect(await w.stock()).toEqual([5, 4]);
+    const [mark] = await w.all(
+      `SELECT json_extract(metadata, '$.refundedItems') AS back FROM order_events WHERE json_extract(metadata, '$.refundKey') = ?`,
+      r.returnId
+    );
+    expect(JSON.parse(mark.back)).toEqual([{ orderItemId: 'i1', quantity: 2 }]);
+  });
+});
+
 // Every door that can give back the rest of an order, each from the same start: 2 tees and 1 cap delivered (3 tees, 4 caps left),
 // one tee returned as "do not restock" for cash. Whatever the door, the other tee and the cap come back: 4 tees, 5 caps.
 describe('REFUND-AFTER-DISCARD-1217: each door that gives back the rest', () => {

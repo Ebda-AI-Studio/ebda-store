@@ -281,32 +281,81 @@ describe('refund, loyalty and hold-cap races on a real Durable Object', () => {
     ).toEqual({ n: 1 });
   });
 
-  it('20 parallel one-unit partial returns (distinct keys) of a 5-unit line restock exactly 5 (never more); a repeated key is a replay', async () => {
+  /** 20 parallel one-unit refunds (10 keys, each sent twice) of one 5-unit line @1500, and what they left behind. */
+  const twentyLineRefunds = async (external: boolean) => {
     const s = await stub();
     const orderId = await s.placeRaw({ ...base, lines: [{ productId: 'sku', quantity: 5 }] });
     await s.sqlRun(`UPDATE orders SET status = 'confirmed' WHERE id = ?`, orderId);
-    const itemId = (await s.sqlOne(
-      `SELECT id AS n FROM order_items WHERE order_id = ?`,
-      orderId
-    )) as any;
-    const res = await Promise.all(
-      Array.from({ length: 20 }, (_, i) =>
-        s.refund({
-          orderId,
-          refundKey: `r-${i % 10}`,
-          lines: [{ orderItemId: itemId.n ?? itemId.id, quantity: 1 }],
-        })
-      )
-    );
-    // 10 distinct keys were processed once each (the other 10 calls are replays); only 5 units could ever come back
-    expect(res.filter(r => r.ok && !r.replayed).length).toBe(10);
-    expect(res.filter(r => r.ok && r.replayed).length).toBe(10);
-    expect(await s.sqlOne(`SELECT inventory AS n FROM products WHERE id='sku'`)).toEqual({ n: 10 });
-    expect(
-      await s.sqlOne(
-        `SELECT coalesce(sum(quantity),0) AS n FROM inventory_history WHERE type='return_stock'`
-      )
-    ).toEqual({ n: 5 });
+    const line = await s.sqlOne(`SELECT id, total FROM order_items WHERE order_id = ?`, orderId);
+    const send = (key: string) =>
+      s.refund({
+        orderId,
+        refundKey: key,
+        lines: [{ orderItemId: line.id, quantity: 1 }],
+        ...(external ? { external } : {}),
+      });
+    const keys = Array.from({ length: 20 }, (_, i) => `r-${i % 10}`);
+    const res = await Promise.all(keys.map(async key => ({ key, ...(await send(key)) })));
+    const state = async () => ({
+      stock: (await s.sqlOne(`SELECT inventory AS n FROM products WHERE id='sku'`)).n,
+      restocked: (
+        await s.sqlOne(
+          `SELECT coalesce(sum(quantity),0) AS n FROM inventory_history WHERE type='return_stock'`
+        )
+      ).n,
+      recorded: (
+        await s.sqlOne(
+          `SELECT count(*) AS n FROM order_events WHERE to_status='partial_return_restored'`
+        )
+      ).n,
+      flagged: (
+        await s.sqlOne(
+          `SELECT count(*) AS n FROM order_events WHERE json_extract(metadata,'$.review')='quantity_already_returned'`
+        )
+      ).n,
+      // what the customer was given back for, at the line's own price
+      refunded:
+        1500 *
+        (
+          await s.sqlOne(
+            `SELECT coalesce(sum(json_extract(i.value,'$.quantity')),0) AS n FROM order_events e, json_each(e.metadata,'$.refundedItems') i`
+          )
+        ).n,
+    });
+    expect(line.total).toBe(7500);
+    return { res, send, state };
+  };
+
+  it('20 parallel one-unit line refunds the merchant asks for (10 keys) on a 5-unit line: 5 accepted, 5 refused, 5 units back; a refused key stays refused', async () => {
+    const { res, send, state } = await twentyLineRefunds(false);
+    const accepted = [...new Set(res.filter(r => r.ok).map(r => r.key))];
+    const refused = [...new Set(res.filter(r => !r.ok).map(r => r.key))];
+    expect([accepted.length, refused.length]).toEqual([5, 5]);
+    expect(refused.filter(k => accepted.includes(k))).toEqual([]);
+    expect(res.filter(r => r.ok && !r.replayed).length).toBe(5);
+    expect(res.filter(r => r.ok && r.replayed).length).toBe(5);
+    expect(res.filter(r => !r.ok).map(r => r.code)).toEqual(Array(10).fill('INVALID_QUANTITY'));
+    // the refunded value is the line's total, never above it (ten accepted refunds would have been twice the line)
+    const after = { stock: 10, restocked: 5, recorded: 5, flagged: 0, refunded: 7500 };
+    expect(await state()).toEqual(after);
+    for (const key of refused)
+      expect(await send(key)).toEqual({ ok: false, code: 'INVALID_QUANTITY' });
+    for (const key of accepted) expect(await send(key)).toEqual({ ok: true, replayed: true });
+    expect(await state()).toEqual(after);
+  });
+
+  it('the same 20 when the money already left (external): all 10 are recorded, 5 units come back, the 5 above the line are flagged', async () => {
+    const { res, state } = await twentyLineRefunds(true);
+    expect(res.filter(r => !r.ok)).toEqual([]);
+    expect(res.filter(r => !r.replayed).length).toBe(10);
+    expect(res.filter(r => r.replayed).length).toBe(10);
+    expect(await state()).toEqual({
+      stock: 10,
+      restocked: 5,
+      recorded: 10,
+      flagged: 5,
+      refunded: 7500,
+    });
   });
 
   it('amount-only partial refunds in parallel never exceed the order total (cumulative cap)', async () => {
