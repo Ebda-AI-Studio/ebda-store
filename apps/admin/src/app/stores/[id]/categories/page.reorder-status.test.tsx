@@ -60,6 +60,13 @@ afterEach(() => {
 });
 
 describe('category drag: the save is visible', () => {
+  it('the status and alert lines exist from the first render, empty, so a screen reader hears the later text', async () => {
+    render(<CategoriesPage />);
+    await screen.findByTestId('drag');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByRole('alert').textContent).toBe('');
+  });
+
   it('shows saving while the order is written, then saved, and keeps saved on screen', async () => {
     let done!: (v: unknown) => void;
     apiPut.mockImplementation(() => new Promise(r => (done = r)));
@@ -69,7 +76,7 @@ describe('category drag: the save is visible', () => {
       </StrictMode>
     );
     fireEvent.click(await screen.findByTestId('drag'));
-    expect((await screen.findByRole('status')).textContent).toContain('reorderSaving');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('reorderSaving'));
     expect(apiPut).toHaveBeenCalledTimes(1); // one write per drag, even under StrictMode
     expect(apiPut.mock.calls[0]![1]).toEqual({ orderedIds: ['c2', 'c1'] });
     done({ data: {}, error: null });
@@ -83,7 +90,8 @@ describe('category drag: the save is visible', () => {
     render(<CategoriesPage />);
     const reads = () => apiGet.mock.calls.filter(c => String(c[0]).endsWith('/categories')).length;
     fireEvent.click(await screen.findByTestId('drag'));
-    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('reorderFailed'));
+    const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('reorderFailed');
     const before = reads();
     await new Promise(r => setTimeout(r, 300));
