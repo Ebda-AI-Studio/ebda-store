@@ -190,7 +190,7 @@ export const PLAN_CAPS = {
 
 /** Webhook endpoints a store may hold by plan code; any plan outside the table gets the lower plans' 5. A store above it keeps what it has. */
 export function webhookEndpointCap(planCode: string | null | undefined): number {
-  return planCode && Object.hasOwn(PLAN_CAPS, planCode)
+  return planCode && Object.prototype.hasOwnProperty.call(PLAN_CAPS, planCode)
     ? PLAN_CAPS[planCode as keyof typeof PLAN_CAPS].maxWebhookEndpoints
     : PLAN_CAPS.growth.maxWebhookEndpoints;
 }
