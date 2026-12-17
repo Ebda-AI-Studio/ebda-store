@@ -25,6 +25,10 @@ Measured: ~11 approved PRs queued behind two heavy Mac runners. Changes (all in 
   packages/database changed = the whole suite) the same job keeps 3 shards (`Unit shard i/3 (affected)`). The total comes from
   `changes.outputs.all` (`UNIT_SHARDS`), never a literal. Main/nightly keep the 3 coverage shards (`test-unit-shard`). Check name
   `Unit Tests (affected)` unchanged.
+- **UNIT-SHARDS-1: the shard count follows the selection.** `pr-unit-select.mjs` prints `unit_shards` (1 under 400 selected tests, 2
+  from 400, 3 from 600; a full run of unknown size is 3). Measured on one runner: 138 tests 526 s, 354 tests 322 s, 638 to 939
+  tests 1801 to 2638 s (job limit 45 min); three shards of the full suite 12 to 17 min. The unit job name, matrix and `UNIT_SHARDS`
+  and the `unit-gate` roll-up read the same expression; the roll-up counts passed `Unit shard i/N` jobs and fails if one is missing.
 - **Lint and Type Check run on the light runner** (`EBDA_LIGHT_RUNS_ON`, GitHub Linux): no workerd or macOS need.
 - **`API Worker boots on workerd` (merge-gate REQUIRED) is a fast pass only when it provably cannot matter.** The job keeps no `if`
   (derived required list unchanged). Its first step runs `scripts/ci/api-smoke-scope.mjs` (node builtins only; checkout depth 2 = the merge commit's two parents): the boot is SKIPPED only when EVERY changed file is on a short allowlist (docs/**, \*.md, apps/{web,admin,marketing,help,

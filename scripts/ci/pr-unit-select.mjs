@@ -28,6 +28,22 @@ import { loadScope, inUnitScope } from './unit-scope.mjs';
 
 /** More referenced test files than this and the whole suite runs (a list that long is "everything" anyway). */
 export const MAX_TESTS = 400;
+
+/**
+ * UNIT-SHARDS-1: how many runners the PR unit job uses, from the number of selected test files (SHARD_TWO_AT / SHARD_THREE_AT, set from the
+ * timings of recent runs: see the PR body). One runner paid its set-up once but ran 30 to 44 minutes when the selection was suite-sized
+ * (job limit 45); three shards of the full suite took 12 to 17 minutes. At least 1, never more than 3: zero selected is ONE shard (an empty
+ * matrix would skip the job, and a skipped job must never read as a pass).
+ */
+export const SHARD_TWO_AT = 400;
+export const SHARD_THREE_AT = 600;
+/** A full run whose size is unknown (a config or lockfile change, an unreadable diff) is the whole suite: 3 shards, never 1. */
+export const shardsFor = r =>
+  r.mode === 'full' && r.selected === undefined ? 3 : shardCount(r.selected ?? 0);
+export function shardCount(selected) {
+  if (!Number.isFinite(selected) || selected < SHARD_TWO_AT) return 1;
+  return selected < SHARD_THREE_AT ? 2 : 3;
+}
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 const LEAN_ROOTS = /^(apps|packages|tests|scripts|\.github)\//;
 const CONFIG_BASENAME =
@@ -105,7 +121,9 @@ export const repoWideTests = files => [
  * directory is not found by WHOLE_REPO's content rule (#1488 was ejected from the merge queue by two of them). preflight.sh runs the same list.
  */
 export const REPO_WIDE_GUARDS_FILE = 'tests/repo-wide-guards.txt';
-export function listedRepoWideGuards(read = () => readFileSync(new URL(`../../${REPO_WIDE_GUARDS_FILE}`, import.meta.url), 'utf8')) {
+export function listedRepoWideGuards(
+  read = () => readFileSync(new URL(`../../${REPO_WIDE_GUARDS_FILE}`, import.meta.url), 'utf8')
+) {
   return read()
     .split('\n')
     .map(l => l.replace(/#.*/, '').trim())
@@ -117,10 +135,21 @@ export function select(files, grepTests, scope = loadScope(), repoWide = () => [
   if (pre.mode === 'full') return { mode: 'full', files: [], reason: pre.reason };
   const wide = repoWide(files).filter(f => inUnitScope(f, scope));
   if (pre.code.length === 0)
-    return { mode: 'related', files: wide, reason: 'docs-only', docsOnly: true };
+    return {
+      mode: 'related',
+      files: wide,
+      reason: 'docs-only',
+      docsOnly: true,
+      selected: wide.length,
+    };
   const refs = grepTests(needles([...pre.code, ...pre.docs])).filter(f => inUnitScope(f, scope));
   if (refs.length > MAX_TESTS)
-    return { mode: 'full', files: [], reason: `${refs.length} referencing tests` };
+    return {
+      mode: 'full',
+      files: [],
+      reason: `${refs.length} referencing tests`,
+      selected: refs.length,
+    };
   return {
     mode: 'related',
     // a changed test file outside the unit scope (e.g. tests/integration) is not a unit test either
@@ -133,6 +162,7 @@ export function select(files, grepTests, scope = loadScope(), repoWide = () => [
       ]),
     ],
     reason: `${refs.length} referencing tests, ${wide.length} repo-wide`,
+    selected: refs.length + wide.length,
   };
 }
 
@@ -173,6 +203,8 @@ function main(argv) {
   // newline-separated so a path with spaces or brackets survives intact (GITHUB_OUTPUT multi-line form)
   const lines = [
     `unit_mode=${r.mode}`,
+    `unit_selected=${r.selected ?? 0}`,
+    `unit_shards=${shardsFor(r)}`,
     'unit_related<<UNIT_RELATED_EOF',
     ...r.files,
     'UNIT_RELATED_EOF',
