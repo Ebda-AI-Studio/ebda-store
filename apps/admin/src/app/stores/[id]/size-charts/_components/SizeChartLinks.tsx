@@ -104,7 +104,7 @@ export function SizeChartLinks({
 
   return (
     <div className="space-y-4 border-t bg-muted/20 px-4 py-4" data-testid="size-chart-links">
-      <p className="text-xs text-muted-foreground">{t('hint')}</p>
+      <p className="text-sm text-muted-foreground">{t('hint')}</p>
 
       <fieldset className="space-y-1">
         <legend className="text-sm font-semibold text-foreground">{t('categories')}</legend>

@@ -36,9 +36,8 @@ import { FIELD_CLASSES } from '@/components/ui/tokens';
  * A fee / threshold box: the same field look at a fixed 96 px. `FIELD_CLASSES` carries `w-full`, which wins over a later
  * `w-24` in the generated CSS, so the «apply fee to all areas» boxes stacked at full width; swap the width instead.
  */
-export const NARROW_FIELD_CLASSES = FIELD_CLASSES.replace('w-full', 'w-24');
-const NARROW_FIELD_CLASSES_28 = FIELD_CLASSES.replace('w-full', 'w-28');
-const NARROW_FIELD_CLASSES_20 = FIELD_CLASSES.replace('w-full', 'w-20');
+export const narrowField = (base: string, width: 'w-20' | 'w-24' | 'w-28') =>
+  base.replace('w-full', width);
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 interface AreaRate {
@@ -188,7 +187,7 @@ function FeeInputs({
           value={feeMajor}
           onChange={e => onFeeChange(e.target.value)}
           aria-label={feeLabel}
-          className={`${NARROW_FIELD_CLASSES} text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
         />
         <span className="whitespace-nowrap text-xs text-muted-foreground">
           {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
@@ -206,7 +205,7 @@ function FeeInputs({
           value={thresholdMajor}
           onChange={e => onThresholdChange(e.target.value)}
           aria-label={freeOverLabel}
-          className={`${NARROW_FIELD_CLASSES} text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
         />
         <span className="text-xs text-muted-foreground">{currencyLabel}</span>
       </div>
@@ -984,7 +983,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFeePlaceholder')}
                   value={oneFee}
                   onChange={e => setOneFee(e.target.value)}
-                  className={NARROW_FIELD_CLASSES_28}
+                  className={narrowField(FIELD_CLASSES, 'w-28')}
                 />
                 <span>{t('currency')}</span>
               </span>
@@ -1000,14 +999,18 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFreeOverPlaceholder')}
                   value={oneThreshold}
                   onChange={e => setOneThreshold(e.target.value)}
-                  className={NARROW_FIELD_CLASSES_28}
+                  className={narrowField(FIELD_CLASSES, 'w-28')}
                 />
                 <span>{t('currency')}</span>
               </span>
             </label>
             {/* Delivery time next to the price: without it a new shop opens with no dates on its products. */}
-            <fieldset className="flex flex-col gap-1 text-sm text-muted-foreground">
-              <legend className="mb-1">{t('firstRunDays')}</legend>
+            <div
+              role="group"
+              aria-label={t('firstRunDays')}
+              className="flex flex-col gap-1 text-sm text-muted-foreground"
+            >
+              <span className="mb-1">{t('firstRunDays')}</span>
               <span className="flex items-center gap-1">
                 <input
                   type="number"
@@ -1019,7 +1022,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   onChange={e => setOneDaysMin(e.target.value)}
                   aria-label={t('firstRunDaysMin')}
                   placeholder={t('firstRunDaysMin')}
-                  className={NARROW_FIELD_CLASSES_20}
+                  className={narrowField(FIELD_CLASSES, 'w-20')}
                 />
                 <span>{t('firstRunDaysTo')}</span>
                 <input
@@ -1032,11 +1035,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   onChange={e => setOneDaysMax(e.target.value)}
                   aria-label={t('firstRunDaysMax')}
                   placeholder={t('firstRunDaysMax')}
-                  className={NARROW_FIELD_CLASSES_20}
+                  className={narrowField(FIELD_CLASSES, 'w-20')}
                 />
                 <span>{t('firstRunDaysUnit')}</span>
               </span>
-            </fieldset>
+            </div>
             <Button
               type="button"
               onClick={saveOnePrice}
@@ -1126,7 +1129,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkFeeMajor}
                   onChange={e => setGlobalBulkFeeMajor(e.target.value)}
                   aria-label={t('applyAllGlobalFee')}
-                  className={`${NARROW_FIELD_CLASSES} text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1147,7 +1150,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkThresholdMajor}
                   onChange={e => setGlobalBulkThresholdMajor(e.target.value)}
                   aria-label={t('applyAllGlobalThreshold')}
-                  className={`${NARROW_FIELD_CLASSES} text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1290,7 +1293,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkFeeMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('applyAll')}
-                      className={NARROW_FIELD_CLASSES}
+                      className={narrowField(FIELD_CLASSES, 'w-24')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1315,7 +1318,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkThresholdMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('freeOver')}
-                      className={NARROW_FIELD_CLASSES}
+                      className={narrowField(FIELD_CLASSES, 'w-24')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1509,7 +1512,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                   [addKey]: { ...addForm, feeMajor: e.target.value },
                                 }))
                               }
-                              className={`${NARROW_FIELD_CLASSES} text-end`}
+                              className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
                             />
                             <span className="text-xs text-muted-foreground">{t('currency')}</span>
                           </div>
@@ -1731,7 +1734,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                       [govAddKey]: { ...govAddForm, feeMajor: e.target.value },
                                     }))
                                   }
-                                  className={`${NARROW_FIELD_CLASSES} text-end`}
+                                  className={`${narrowField(FIELD_CLASSES, 'w-24')} text-end`}
                                 />
                                 <span className="text-xs text-muted-foreground">
                                   {t('currency')}

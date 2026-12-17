@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { narrowField } from '../AreaRateEditor';
 
 /**
  * Register 3416 (finding 17): the «apply fee to all areas» boxes were stacked over the full width. FIELD_CLASSES carries
@@ -18,10 +19,11 @@ describe('delivery fee boxes keep their 96 px width', () => {
   });
 
   it('the narrow variant swaps the width instead of adding a second one', () => {
-    const narrow = FIELD_CLASSES.replace('w-full', 'w-24');
+    const narrow = narrowField(FIELD_CLASSES, 'w-24');
     expect(narrow).toContain('w-24');
     expect(narrow).not.toContain('w-full');
-    expect(src).toContain("FIELD_CLASSES.replace('w-full', 'w-24')");
-    expect((src.match(/NARROW_FIELD_CLASSES/g) ?? []).length).toBeGreaterThanOrEqual(8);
+    expect(
+      (src.match(/narrowField\(FIELD_CLASSES, 'w-24'\)/g) ?? []).length
+    ).toBeGreaterThanOrEqual(8);
   });
 });
