@@ -42,6 +42,8 @@ export type TurnMeter = {
   readonly hasAnswer: boolean;
   /** Tokens charged for failed calls this turn (the route records them in the ledger). */
   readonly failedTokens: number;
+  /** Output tokens billed by calls that came back (every call of the turn, the scope classifier included). */
+  readonly billedTokens: number;
   /** True when the day's budget is already used before the turn starts. */
   readonly exhausted: boolean;
 };
@@ -58,6 +60,7 @@ export function newTurnMeter(
   let spent = 0;
   let calls = 0;
   let failedTokens = 0;
+  let billed = 0;
   let capHit = false;
   let capKind: 'tokens' | 'calls' | null = null;
   let hasAnswer = false;
@@ -77,7 +80,9 @@ export function newTurnMeter(
       calls++;
     },
     add(n) {
-      spent += Number.isFinite(n) && n > 0 ? n : 0;
+      const t = Number.isFinite(n) && n > 0 ? n : 0;
+      spent += t;
+      billed += t;
     },
     failed() {
       spent += FAILED_CALL_TOKENS;
@@ -98,6 +103,9 @@ export function newTurnMeter(
     get failedTokens() {
       return failedTokens;
     },
+    get billedTokens() {
+      return billed;
+    },
     get exhausted() {
       return over();
     },
@@ -113,6 +121,18 @@ export async function assistantOutputToday(storeId: string): Promise<number> {
     logger.warn({ err: (err as Error).message }, 'assistant_token_budget_read_failed');
     return 0;
   }
+}
+
+/**
+ * Output tokens the turn was billed that the engine did not put in the ledger: it records only when it counted a model call, and it does not count
+ * the scope classifier, so a turn refused as off-topic (or whose answer call failed) would otherwise cost tokens the daily budget never sees.
+ */
+export function unrecordedOutput(
+  meter: Pick<TurnMeter, 'billedTokens'>,
+  engine: { outputTokens: number; modelCalls: number } | undefined
+): number {
+  const recorded = engine && engine.modelCalls > 0 ? engine.outputTokens : 0;
+  return Math.max(0, meter.billedTokens - recorded);
 }
 
 export async function openTurnMeter(storeId: string): Promise<TurnMeter> {

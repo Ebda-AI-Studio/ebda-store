@@ -162,3 +162,31 @@ describe('route wiring', () => {
     expect(src).toContain('meter.capKind');
   });
 });
+
+describe('tokens the engine did not record still reach the daily budget', () => {
+  it('a classifier-only turn (the engine made no counted call) records what the classifier was billed', async () => {
+    const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
+    const meter = newTurnMeter(0);
+    meter.before();
+    meter.add(37);
+    expect(unrecordedOutput(meter, { inputTokens: 0, outputTokens: 0, modelCalls: 0 })).toBe(37);
+  });
+  it('an answered turn: only the classifier share is added, the engine`s own figure is not counted twice', async () => {
+    const { unrecordedOutput } = await import('@api/smart-layer/token-budget');
+    const meter = newTurnMeter(0);
+    meter.before();
+    meter.add(20); // classifier
+    meter.before();
+    meter.add(100); // answer
+    expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 100, modelCalls: 1 })).toBe(20);
+    expect(unrecordedOutput(meter, { inputTokens: 5, outputTokens: 120, modelCalls: 1 })).toBe(0);
+  });
+  it('the route records the difference, also when the turn throws', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const src: string = require('node:fs').readFileSync(
+      'apps/api/src/routes/assistant.routes.ts',
+      'utf8'
+    );
+    expect(src).toContain('unrecordedOutput(meter');
+  });
+});

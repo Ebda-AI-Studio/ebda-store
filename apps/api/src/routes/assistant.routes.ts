@@ -48,7 +48,12 @@ import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segmen
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
 import { loadStoreRegistry } from '../smart-layer/registry';
-import { capSegments, openTurnMeter, type TurnMeter } from '../smart-layer/token-budget';
+import {
+  capSegments,
+  openTurnMeter,
+  unrecordedOutput,
+  type TurnMeter,
+} from '../smart-layer/token-budget';
 import { recordUsage } from '../services/ai.service';
 import {
   FLAG,
@@ -281,6 +286,7 @@ assistantRoutes.post(
       const stages: Array<[string, number]> = [];
       let mark = Date.now();
       let current = 'start';
+      let engineUsage: { outputTokens: number; modelCalls: number } | undefined;
       const result = await runTurn(
         turn.text === body.text ? adapter : withMerchantWords(adapter, body.text),
         ctx,
@@ -294,14 +300,25 @@ assistantRoutes.post(
             current = name;
           },
         }
-      ).finally(async () => {
-        // Calls that threw or timed out were charged a flat amount by the meter and are recorded here (the engine records only answers it got),
-        // so a failing turn still counts toward the day's budget.
-        if (meter.failedTokens > 0)
-          await recordUsage(req.params.storeId!, 'assistant', 0, meter.failedTokens, false, {
-            model: 'failed-call',
-          }).catch(() => undefined);
-      });
+      )
+        .then(r => {
+          engineUsage = r.usage;
+          return r;
+        })
+        .finally(async () => {
+          // Calls that threw or timed out were charged a flat amount by the meter and are recorded here (the engine records only answers it got),
+          // so a failing turn still counts toward the day's budget.
+          if (meter.failedTokens > 0)
+            await recordUsage(req.params.storeId!, 'assistant', 0, meter.failedTokens, false, {
+              model: 'failed-call',
+            }).catch(() => undefined);
+          // The scope classifier's tokens (and any billed call the engine did not count) are recorded here too.
+          const missing = unrecordedOutput(meter, engineUsage);
+          if (missing > 0)
+            await recordUsage(req.params.storeId!, 'assistant', 0, missing, false, {
+              model: 'uncounted-call',
+            }).catch(() => undefined);
+        });
       stages.push([current, Date.now() - mark]);
       const on = new Set(adapter.tools().map(t => t.name));
       const noted = withOffChangeNote(
