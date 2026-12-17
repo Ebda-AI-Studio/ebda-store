@@ -208,10 +208,11 @@ describe('shipment remarks (the free text the booking writes into a shipment his
     );
   });
 
-  it('both order timeline pages word the remark through the shared function', () => {
+  it('the order timelines and the shipment card word the remark through the shared function', () => {
     for (const f of [
       'apps/admin/src/components/order-timeline/OrderLifecycleTimeline.tsx',
       'apps/orders/src/app/orders/[orderId]/_components/OrderTimeline.tsx',
+      'apps/admin/src/app/stores/[id]/orders/[orderId]/_components/ShipmentCard.tsx',
     ])
       expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toContain('shipmentRemarkLabel');
   });
@@ -222,7 +223,9 @@ describe('English left in Arabic on the order and return screens', () => {
     const files = [
       'apps/admin/src/components/order-timeline/OrderLifecycleTimeline.tsx',
       'apps/admin/src/components/return-timeline/ReturnLifecycleTimeline.tsx',
+      'apps/admin/src/components/payment-events/PaymentEventsTimeline.tsx',
       'apps/orders/src/app/orders/[orderId]/_components/OrderTimeline.tsx',
+      'apps/admin/src/app/stores/[id]/orders/[orderId]/_components/ShipmentCard.tsx',
     ];
     for (const f of files) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
