@@ -187,6 +187,33 @@ export function tapTargetsNeeded(files) {
 }
 
 /**
+ * ROUTER-PROOF-1 (2026-12-17): the emailed one-time links against Next's REAL app router (playwright.router-proof.config.ts, tests/router-proof/):
+ * address bar, history entry, Back and refresh. jsdom cannot show those, so a proof that is never run would be no guard. It runs inside the
+ * Builder E2E job (Chromium and the shared build are already there), shard 1 only, ONLY on a pull request that changes what it proves: the
+ * emailed-link modules and pages, the Next version (the root and the two app package files, the lockfile), the suite or its config. Added time:
+ * about 2 to 3 minutes on shard 1 (two `next dev` starts and four tests, 7 s of tests); a PR that matches only these paths and not the builder
+ * paths also pays the job's set-up (about 5 minutes) and skips the builder suite itself.
+ */
+export const ROUTER_PROOF_PATHS = [
+  /^apps\/web\/src\/lib\/emailed-token(\.test)?\.ts$/,
+  /^apps\/web\/src\/app\/auth\/(reset-password|verify-email)\//,
+  /^apps\/web\/src\/(components\/(MinimalChrome|LanguageSwitcher)|contexts\/LanguageContext)[.\w]*\.tsx?$/,
+  /^apps\/admin\/src\/(lib\/emailed-link|components\/AdminLanguageSwitcher|app\/(reset-password|verify-email))/,
+  /^(package\.json|package-lock\.json)$/,
+  /^apps\/(web|admin)\/package\.json$/,
+  /^tests\/router-proof\//,
+  /^playwright\.router-proof\.config\.ts$/,
+  /^scripts\/ci\/install-chromium\.sh$/,
+  /^scripts\/ci-affected\.mjs$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+/** @returns {boolean} true when any changed file is on the router-proof path list */
+export function routerProofNeeded(files) {
+  return files.some(f => ROUTER_PROOF_PATHS.some(re => re.test(f)));
+}
+
+/**
  * API-NODE-LOAD-1 (2026-12-01): the ONE named list of paths that make the built-Node-API load check run on a PULL REQUEST (step "Built Node API
  * loads" in the `typecheck` job). #1234 was green on PR CI and ejected from the queue because the Node build (dist, booted only by the queue's
  * Integration job) could not load a file; this builds it on the PR and requires every module. Included: the API (src, config, help-corpus inputs),
@@ -424,6 +451,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }, files
     integration_paths: integration.paths === 'all' ? 'all' : integration.paths.join(' '),
     builder_e2e: String(builderE2eNeeded(files)),
     tap_targets: String(tapTargetsNeeded(files)),
+    router_proof: String(routerProofNeeded(files)),
     api_node_load: String(apiNodeLoadNeeded(files)),
   };
   return Object.entries(lines).map(([k, v]) => `${k}=${v}`);
