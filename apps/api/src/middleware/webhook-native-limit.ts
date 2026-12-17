@@ -45,13 +45,17 @@ let lastAlertAt = 0;
 function alertPaymentThrottled(path: string): void {
   const now = Date.now();
   if (now - lastAlertAt < ALERT_WINDOW_MS) return;
+  const stamped = now;
   lastAlertAt = now;
   void sendAlert({
     level: 'p1',
     source: 'webhook.payment.throttled',
     title: PAYMENT_THROTTLED_ALERT_TITLE,
     body: `A payment-provider webhook delivery was answered 429 by the flood limiter (path ${path}). A gateway that does not retry may need the order checked by hand: a paid order can look unpaid until the shopper returns, the merchant refreshes, or the daily unpaid-order sweep asks the gateway.`,
-  }).catch(() => undefined);
+  }).catch(() => {
+    // not sent: the next rejected delivery tries again, instead of this isolate staying quiet for the window
+    if (lastAlertAt === stamped) lastAlertAt = 0;
+  });
 }
 
 export function webhookNativeLimit(name: WebhookLimiterName, scope: string): RequestHandler {
