@@ -292,6 +292,7 @@ describe('a failed fetch for a navigation the merchant left', () => {
 });
 
 describe('texts are fetched when the merchant shows intent to open a link', () => {
+  /* eslint-disable @next/next/no-html-link-for-pages -- plain anchors: the test is about the browser events on a link */
   const links = (
     <>
       <a data-testid="orders" href="/stores/s1/orders">

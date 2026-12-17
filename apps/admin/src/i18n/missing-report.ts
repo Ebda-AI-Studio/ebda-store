@@ -16,6 +16,7 @@ const namespaceOf = (message: string): string => {
 
 export function reportMissingText(error: { code?: string; message?: string }): void {
   if (error?.code !== 'MISSING_MESSAGE') {
+    // eslint-disable-next-line no-console -- next-intl's own default for errors that are not a missing text
     console.error(error); // everything else keeps next-intl's default
     return;
   }
