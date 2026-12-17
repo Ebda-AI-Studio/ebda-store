@@ -183,20 +183,28 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
   const [rows, setRows] = useState<ReturnTimelineRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchTimeline = useCallback(async () => {
     if (fetched) return;
     setLoading(true);
     try {
-      const { data } = await apiGet<{ timeline: ReturnTimelineRow[] }>(
+      // `apiGet` does not reject on a failed request: it resolves `{ data: null, error }` (non-2xx, non-JSON, offline).
+      const { data, error } = await apiGet<{ timeline: ReturnTimelineRow[] }>(
         `/api/v1/stores/${storeId}/returns/admin/${returnId}/timeline`
       );
-      if (data?.timeline) setRows(data.timeline);
+      if (error || !data?.timeline) {
+        // Said so, never shown as "no events yet"; `fetched` stays false so collapsing and opening again retries.
+        setFailed(true);
+      } else {
+        setRows(data.timeline);
+        setFailed(false);
+        setFetched(true);
+      }
     } catch {
-      // non-blocking — timeline is supplementary info
+      setFailed(true);
     } finally {
       setLoading(false);
-      setFetched(true);
     }
   }, [storeId, returnId, fetched]);
 
@@ -236,7 +244,13 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
             </div>
           )}
 
-          {!loading && rows.length === 0 && (
+          {!loading && failed && (
+            <p role="alert" className="py-3 text-center text-sm text-destructive-ink">
+              {t('loadFailed')}
+            </p>
+          )}
+
+          {!loading && !failed && rows.length === 0 && (
             <p className="py-3 text-center text-sm text-muted-foreground">{t('noEvents')}</p>
           )}
 

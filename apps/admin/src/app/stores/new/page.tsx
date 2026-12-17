@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { apiPost } from '../../../lib/api';
+import { isStrongPassword, passwordRefusalKey } from '../../../lib/onboarding-validation';
 import { isValidEmail, slugify, validateStoreSlug } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { StepIndicator } from './_components/StepIndicator';
@@ -82,8 +83,13 @@ export default function CreateStorePage() {
       }
       if (!formData.ownerName.trim()) errors.ownerName = t('errors.ownerNameRequired');
       if (!formData.ownerPassword) errors.ownerPassword = t('errors.passwordRequired');
-      if (formData.ownerPassword && formData.ownerPassword.length < 8) {
-        errors.ownerPassword = t('errors.passwordTooShort');
+      // The shared password policy (what the server enforces), not just a length.
+      if (formData.ownerPassword && !isStrongPassword(formData.ownerPassword)) {
+        errors.ownerPassword = t(
+          passwordRefusalKey(formData.ownerPassword) === 'passwordTooLong'
+            ? 'errors.passwordTooLong'
+            : 'errors.passwordWeak'
+        );
       }
     }
 

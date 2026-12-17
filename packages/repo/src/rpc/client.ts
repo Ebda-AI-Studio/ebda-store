@@ -27,6 +27,14 @@ class Pending<T> implements PromiseLike<T> {
       .then(r => r[0] as T)
       .then(ok, err);
   }
+  // A thenable with no catch/finally fails `q.catch(...)` with a TypeError, which replaces the original error and skips the
+  // clean-up the caller wrote (LazyQuery and ScopedCall already have both).
+  catch<B = never>(err?: ((e: unknown) => B | PromiseLike<B>) | null): Promise<T | B> {
+    return this.then(undefined, err);
+  }
+  finally(f?: (() => void) | null): Promise<T> {
+    return this.then(undefined, undefined).finally(f);
+  }
 }
 
 async function runAll<T>(

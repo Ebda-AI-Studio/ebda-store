@@ -563,7 +563,7 @@
       "emailLabel": "Email Address",
       "emailPlaceholder": "john@example.com",
       "tempPasswordLabel": "Temporary Password",
-      "tempPasswordPlaceholder": "Min 8 characters",
+      "tempPasswordPlaceholder": "Choose a temporary password",
       "tempPasswordHint": "The owner will be prompted to change this on first login",
       "step3Heading": "Review & Create",
       "step3Subtitle": "Please review the details before creating the store",
@@ -587,7 +587,8 @@
         "emailInvalid": "Please enter a valid email address",
         "ownerNameRequired": "Owner name is required",
         "passwordRequired": "Password is required",
-        "passwordTooShort": "Password must be at least 8 characters",
+        "passwordWeak": "That password does not meet every requirement below",
+        "passwordTooLong": "The password can be at most 128 characters",
         "createFailed": "Failed to create store",
         "generic": "Something went wrong"
       }
@@ -6869,12 +6870,6 @@
       "passwordRejected": "That password was not accepted. Check the requirements below and try again."
     },
     "passwordRules": {
-      "length": "8 characters or more",
-      "case": "An upper and a lower case letter",
-      "number": "A number",
-      "symbol": "A symbol like ! or #",
-      "met": "Done",
-      "unmet": "Not yet",
       "show": "Show password",
       "hide": "Hide password",
       "label": "Password requirements"
@@ -6889,6 +6884,8 @@
     "firstName": "First name",
     "lastName": "Last name",
     "password": "Password",
+    "passwordWeak": "That password does not meet every requirement below",
+    "passwordTooLong": "The password can be at most 128 characters",
     "searchPlaceholder": "Search by name or email…",
     "filterRoleLabel": "Filter by role",
     "allRoles": "All Roles",
@@ -6979,6 +6976,8 @@
         "unknown": "Unknown role"
       },
       "passwordMismatch": "Passwords do not match",
+      "passwordWeak": "That password does not meet every requirement below",
+      "passwordTooLong": "The password can be at most 128 characters",
       "deleteFailed": "Delete failed",
       "deleteNetworkError": "Network error",
       "userDeleted": "User deleted",
@@ -7442,6 +7441,7 @@
     },
     "title": "Return Timeline",
     "noEvents": "No timeline events yet",
+    "loadFailed": "Could not load the return timeline. Refresh and try again",
     "by": "by",
     "reasonLabel": "Reason:",
     "refundViaLabel": "Refund via:",

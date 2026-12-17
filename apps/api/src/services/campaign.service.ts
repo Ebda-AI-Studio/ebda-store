@@ -123,6 +123,22 @@ export async function sentInLast24h(storeId: string, now: Date = new Date()): Pr
 }
 
 /**
+ * Recipients still `queued` in campaigns that are `sending`: mail already promised against the daily budget but not yet sent (a campaign drains at
+ * about one a second). A newsletter broadcast reserves these too, so it cannot stack on top of a campaign that is still draining.
+ */
+export async function queuedForSendingCampaigns(storeId: string): Promise<number> {
+  const db = await storeDb(storeId);
+  const sending = await db.campaign.findMany({
+    where: { storeId, status: 'sending' },
+    select: { id: true },
+  });
+  if (sending.length === 0) return 0;
+  return db.campaignRecipient.count({
+    where: { storeId, status: 'queued', campaignId: { in: sending.map(c => c.id) } },
+  });
+}
+
+/**
  * COST-LIMITS-1216: what the ONE daily marketing-mail budget has already spent: campaign + cart-recovery rows of the rolling 24 hours PLUS today's
  * newsletter broadcasts (counter, lib/broadcast-counter.ts). Campaigns check this, and a broadcast checks the rows (`sentInLast24h`) plus its own
  * counter, so the two sides count each other. Residual: the broadcast share is per UTC day, and two sends reserving at the same moment can overshoot once.
