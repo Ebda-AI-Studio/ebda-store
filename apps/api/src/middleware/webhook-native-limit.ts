@@ -19,6 +19,7 @@ import { recordRateLimited } from '../lib/rate-limit-telemetry';
  * A missing binding or a binding error lets the request through (the global limiter, the signature check and the token still apply): a limiter
  * outage must never block a payment confirmation.
  */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export type WebhookLimiterName =
   | 'WEBHOOK_PAYMENT_LIMITER'
   | 'WEBHOOK_BILLING_LIMITER'

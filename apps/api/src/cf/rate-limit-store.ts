@@ -179,14 +179,17 @@ export function failsOpen(redisKey: string): boolean {
  * lets {@link LOCAL_ALLOWANCE} requests per window per key through (a DO blip does not take checkout down) and answers the limiter's normal 429
  * past it. Plain public reads (`rl:public:` and friends above) stay fail-open.
  */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const RL_COST_BEARING_PREFIXES: readonly string[] = [
   'rl:public-search:',
   'rl:cart:',
   'rl:write:',
 ];
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const LOCAL_ALLOWANCE = 10;
 const LOCAL_ALLOWANCE_MAX_KEYS = 2_000;
 const localAllowance = new Map<string, { windowStart: number; count: number }>();
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export function isCostBearing(redisKey: string): boolean {
   return RL_COST_BEARING_PREFIXES.some(p => redisKey.startsWith(p));
 }

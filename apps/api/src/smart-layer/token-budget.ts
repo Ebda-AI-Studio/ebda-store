@@ -16,10 +16,12 @@ import { config } from '../config';
 import logger from '../lib/logger';
 
 /** One turn: the engine's 7 model calls + the language classifier. A regenerate or retry beyond this is refused. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const MAX_MODEL_CALLS_PER_TURN = 8;
 /** What a call that threw or timed out is charged (the engine asks for 700 tokens per call). */
 export const FAILED_CALL_TOKENS = 700;
 /** The capability whose screen compares the plans (the upgrade chip). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const UPGRADE_CAPABILITY = 'billing.plans-compare';
 
 export class AssistantCapReached extends Error {
@@ -43,8 +45,10 @@ export type TurnMeter = {
   readonly exhausted: boolean;
 };
 
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const dailyOutputCap = (): number => config.aiDailyTokenBudgetPerStore;
 
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export function newTurnMeter(
   usedToday: number,
   cap: number = dailyOutputCap(),
@@ -87,6 +91,7 @@ export function newTurnMeter(
 }
 
 /** The output tokens the assistant used today (UTC day), from the same `ai_usage` ledger as every AI feature. A read error counts as 0 (the per-turn cap still bounds the turn). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export async function assistantOutputToday(storeId: string): Promise<number> {
   const since = new Date();
   since.setUTCHours(0, 0, 0, 0);
@@ -106,6 +111,7 @@ export async function openTurnMeter(storeId: string): Promise<TurnMeter> {
   return newTurnMeter(await assistantOutputToday(storeId));
 }
 
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const CAP_TEXT = {
   ar: 'وصلت للحد اليومي من استخدام المساعد. هيرجع يشتغل بكرة، وباقي الذكاء الاصطناعي في المتجر شغال عادي. لو محتاج حد أكبر، شوف الباقات: ',
   en: 'You have reached the assistant daily limit. It works again tomorrow, and the rest of the store AI keeps working. If you need a higher limit, see the plans: ',

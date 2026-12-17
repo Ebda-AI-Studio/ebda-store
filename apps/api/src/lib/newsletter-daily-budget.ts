@@ -16,12 +16,15 @@ import { sentInLast24h, storeCampaignDailyCap } from '../services/campaign.servi
 import logger from './logger';
 
 /** Recipients per counter unit. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const BROADCAST_COUNT_UNIT = 10;
 const DAY_TTL_SECONDS = 26 * 60 * 60;
 
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const utcDayKey = (storeId: string, now: Date): string =>
   `newsletter:broadcast:${storeId}:${now.toISOString().slice(0, 10)}`;
 
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export interface BroadcastBudget {
   /** Give back the unused part when fewer recipients than reserved were reached. */
   refund(unusedRecipients: number): Promise<void>;

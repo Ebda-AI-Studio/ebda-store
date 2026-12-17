@@ -4,6 +4,7 @@ import { AppError } from '../middleware/error-handler';
 import { parsePriceCell } from './price-cell';
 
 /** COST-LIMITS-1216: most product rows one xlsx import reads (same figure as the product export ceiling). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const XLSX_IMPORT_MAX_ROWS = 10_000;
 /**
  * Convert an XLSX buffer into the platform's CSV import format.
