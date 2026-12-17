@@ -358,3 +358,5 @@ tests/unit/slugify.test.ts
 tests/unit/store-backend-flag.test.ts
 tests/unit/store-directory-cache.test.ts
 tests/unit/no-signin-token-in-query.test.ts
+packages/cf-migrate/test/decommission-guards.test.ts
+tests/unit/neon-zero-guards-in-preflight.test.ts
