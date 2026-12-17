@@ -45,12 +45,12 @@ describe('shardCount follows the number of selected tests', () => {
 });
 
 describe('select reports how many tests it chose', () => {
-  it('related: the referencing tests plus the repo-wide guards', () => {
+  it('related: counts the referencing tests only (the repo-wide guards, about 55 s in all, come on top)', () => {
     const refs = () => ['tests/unit/a.test.ts', 'tests/unit/b.test.ts'];
     const wide = () => ['tests/unit/guard.test.ts'];
     const r = select(['apps/api/src/x.ts'], refs, undefined, wide);
     expect(r.mode).toBe('related');
-    expect(r.selected).toBe(3);
+    expect(r.selected).toBe(2);
   });
 
   it('a suite-sized selection (over MAX_TESTS referencing tests) is full, counted, and gets 3 shards', () => {
@@ -62,9 +62,9 @@ describe('select reports how many tests it chose', () => {
     expect(shardCount(r.selected)).toBe(3);
   });
 
-  it('a docs-only diff counts its repo-wide guards and runs on one shard', () => {
+  it('a docs-only diff selects only the repo-wide guards and runs on one shard', () => {
     const r = select(['docs/readme.md'], none, undefined, () => ['tests/unit/guard.test.ts']);
-    expect(r.selected).toBe(1);
+    expect(r.selected).toBe(0);
     expect(shardCount(r.selected)).toBe(1);
   });
 

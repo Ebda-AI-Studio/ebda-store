@@ -140,7 +140,7 @@ export function select(files, grepTests, scope = loadScope(), repoWide = () => [
       files: wide,
       reason: 'docs-only',
       docsOnly: true,
-      selected: wide.length,
+      selected: 0, // only the repo-wide guards (about 55 s in all): one shard
     };
   const refs = grepTests(needles([...pre.code, ...pre.docs])).filter(f => inUnitScope(f, scope));
   if (refs.length > MAX_TESTS)
@@ -162,7 +162,7 @@ export function select(files, grepTests, scope = loadScope(), repoWide = () => [
       ]),
     ],
     reason: `${refs.length} referencing tests, ${wide.length} repo-wide`,
-    selected: refs.length + wide.length,
+    selected: refs.length, // the repo-wide guards (about 55 s in all) come on top and are not counted
   };
 }
 

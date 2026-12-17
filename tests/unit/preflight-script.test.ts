@@ -91,3 +91,19 @@ describe('scripts/ci/preflight.sh', () => {
       if (existsSync(join(ROOT, hook))) expect(read(hook)).not.toContain('preflight.sh');
   });
 });
+
+describe('preflight.sh cannot be read as green when it was not', () => {
+  const sh = read('scripts/ci/preflight.sh');
+  it('fails on vitest "Unhandled Errors" even when every test passed (a green exit hid one on #1532)', () => {
+    expect(sh).toContain('Unhandled Errors');
+    expect(sh).toMatch(/unhandled=.*grep/s);
+  });
+  it('says loudly in its LAST line when the related run was skipped (diff is full), so nobody reads it as green', () => {
+    const lines = sh.trimEnd().split('\n');
+    expect(lines[lines.length - 1]).toBe('exit "$fail"');
+    expect(sh).toMatch(/PREFLIGHT INCOMPLETE/);
+    expect(sh).toMatch(/related_skipped=1/);
+    // the final summary is printed before `exit`, on the last output line
+    expect(sh.indexOf('PREFLIGHT INCOMPLETE')).toBeGreaterThan(sh.indexOf('# 4. the reminder'));
+  });
+});
