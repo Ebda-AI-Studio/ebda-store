@@ -2,6 +2,7 @@
 
 import { Input } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
+import { PasswordRules } from '@/components/auth/PasswordRules';
 import type { FormData } from './types';
 
 interface OwnerStepProps {
@@ -62,11 +63,18 @@ export function OwnerStep({ formData, validationErrors, onFieldChange }: OwnerSt
             value={formData.ownerPassword}
             onChange={e => onFieldChange('ownerPassword', e.target.value)}
             placeholder={t('tempPasswordPlaceholder')}
+            autoComplete="new-password"
+            aria-describedby="owner-password-rules"
             className={`mt-1 ${validationErrors.ownerPassword ? 'border-destructive' : ''}`}
           />
           {validationErrors.ownerPassword && (
             <p className="mt-1 text-sm text-destructive-ink">{validationErrors.ownerPassword}</p>
           )}
+          <PasswordRules
+            id="owner-password-rules"
+            password={formData.ownerPassword}
+            submitted={Boolean(validationErrors.ownerPassword)}
+          />
           <p className="mt-1 text-xs text-muted-foreground">{t('tempPasswordHint')}</p>
         </div>
       </div>

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
-import { useSearchParams } from 'next/navigation';
+import { forgetEmailedToken, takeEmailedToken } from '../../../lib/emailed-token';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
 import { ReadyForm } from '@ebda/ui/ready-form';
@@ -17,8 +17,13 @@ import { isPasswordPolicyMet } from '@ebda/shared';
 
 function ResetPasswordForm() {
   const { isLoading, error, setError, submit } = useAuthFormSubmit();
-  const searchParams = useSearchParams();
-  const token = searchParams?.get('token') || '';
+  // The mailed link carries the token in the #fragment (a link mailed before that change has `?token=`). It is read ONCE
+  // after mount, taken out of the address bar at once and kept in memory (lib/emailed-token), so the page, a remount and a
+  // language switch all still hold it. `undefined` = not read yet, so the "no token" notice does not flash before the read.
+  const [token, setToken] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    setToken(takeEmailedToken());
+  }, []);
   const storeUrl = useStoreUrl();
   const { t } = useLanguage();
 
@@ -32,7 +37,9 @@ function ResetPasswordForm() {
     e.preventDefault();
     setError('');
 
-    if (!token) {
+    // The page may be submitted before its first effect ran (the server HTML is usable): read the address bar now.
+    const activeToken = token ?? takeEmailedToken();
+    if (!activeToken) {
       setError(
         t(
           'Invalid or missing reset token. Please request a new password reset link.',
@@ -57,7 +64,7 @@ function ResetPasswordForm() {
     const ok = await submit(
       async () => {
         // The API's reset-password endpoint accepts { token, password }
-        const result = await api.resetPassword(token, formData.newPassword);
+        const result = await api.resetPassword(activeToken, formData.newPassword);
 
         if (!result.success) {
           // A throttle is "wait and try again", not a failure of the link —
@@ -72,7 +79,10 @@ function ResetPasswordForm() {
       },
       t('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
     );
-    if (ok) setSuccess(true);
+    if (ok) {
+      forgetEmailedToken();
+      setSuccess(true);
+    }
   };
 
   return (
@@ -132,7 +142,7 @@ function ResetPasswordForm() {
                   </div>
                 )}
 
-                {!token && (
+                {token === null && (
                   <div className="mb-4 rounded-lg bg-warning/10 p-3 text-sm text-warning-ink">
                     {t(
                       'No reset token found. Please use the link from your password reset email.',
@@ -149,7 +159,7 @@ function ResetPasswordForm() {
                     value={formData.newPassword}
                     onChange={e => setFormData({ ...formData, newPassword: e.target.value })}
                     required
-                    disabled={!token}
+                    disabled={token === null}
                     aria-describedby="reset-password-rules"
                   />
                   <PasswordChecklist id="reset-password-rules" value={formData.newPassword} />
@@ -161,7 +171,7 @@ function ResetPasswordForm() {
                     value={formData.confirmPassword}
                     onChange={e => setFormData({ ...formData, confirmPassword: e.target.value })}
                     required
-                    disabled={!token}
+                    disabled={token === null}
                   />
 
                   <Button
@@ -169,7 +179,7 @@ function ResetPasswordForm() {
                     className="w-full"
                     size="lg"
                     isLoading={isLoading}
-                    disabled={!token || !isPasswordPolicyMet(formData.newPassword)}
+                    disabled={token === null || !isPasswordPolicyMet(formData.newPassword)}
                   >
                     {t('Reset Password', 'إعادة تعيين كلمة المرور')}
                   </Button>
@@ -203,17 +213,5 @@ function ResetPasswordForm() {
 }
 
 export default function ResetPasswordClient() {
-  return (
-    <Suspense
-      fallback={
-        <MinimalChrome>
-          <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        </MinimalChrome>
-      }
-    >
-      <ResetPasswordForm />
-    </Suspense>
-  );
+  return <ResetPasswordForm />;
 }

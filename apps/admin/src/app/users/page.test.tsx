@@ -44,7 +44,11 @@ vi.mock('@ebda/ui', () => ({
   ModalFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
   Label: ({ children }: { children: React.ReactNode }) => <label>{children}</label>,
+  // the shared checklist the admin wrapper renders under the password field
+  PasswordRules: ({ id }: { id?: string }) => <div id={id} data-testid="shared-password-rules" />,
 }));
+// the admin checklist wrapper reads the locale from next-intl
+vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 // Stable `t` identity: it is a fetchUsers dependency, as with the real hook.
 vi.mock('@/i18n/useT', () => {
   const t = (key: string) => key;
@@ -133,6 +137,10 @@ async function loadFirstPage() {
 
 function submitInvite(container: HTMLElement) {
   fireEvent.click(screen.getAllByText('inviteUser')[0]);
+  // The form now checks the shared password policy before it posts: the admin types a password that meets all five rules.
+  fireEvent.change(container.querySelector('#invite-password')!, {
+    target: { value: 'Str0ng!Passw0rd' },
+  });
   const form = container.querySelector('#invite-email')!.closest('form') as HTMLFormElement;
   fireEvent.submit(form); // POST in flight, started on page 1 / role all
 }
@@ -209,5 +217,30 @@ describe('invite form role', () => {
       })
     );
     expect(await screen.findByText('Invalid email')).toBeTruthy();
+  });
+});
+
+describe('invite form password refusals', () => {
+  it('a 129-character password that meets every row gets the LENGTH sentence, and nothing is posted', async () => {
+    const { container } = await loadFirstPage();
+    fireEvent.click(screen.getAllByText('inviteUser')[0]);
+    fireEvent.change(container.querySelector('#invite-password')!, {
+      target: { value: 'Aa1!' + 'x'.repeat(125) }, // 129 characters, all five rules met
+    });
+    const form = container.querySelector('#invite-email')!.closest('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    expect(await screen.findByText('passwordTooLong')).toBeTruthy();
+    expect(screen.queryByText('passwordWeak')).toBeNull();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('a password that misses a row still gets the requirements sentence', async () => {
+    const { container } = await loadFirstPage();
+    fireEvent.click(screen.getAllByText('inviteUser')[0]);
+    fireEvent.change(container.querySelector('#invite-password')!, { target: { value: 'short' } });
+    const form = container.querySelector('#invite-email')!.closest('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    expect(await screen.findByText('passwordWeak')).toBeTruthy();
+    expect(posts).toHaveLength(0);
   });
 });

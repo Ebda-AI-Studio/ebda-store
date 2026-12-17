@@ -38,6 +38,10 @@ vi.mock('next-intl/server', () => ({
   getTranslations: async (ns: string) => (key: string) => lookup(ns, key),
 }));
 
+// the language switcher refreshes through the app router (a page that holds an emailed link must not reload)
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock('next/font/google', () => ({
   Geist: () => ({ variable: 'f' }),
   IBM_Plex_Sans_Arabic: () => ({ variable: 'f' }),
