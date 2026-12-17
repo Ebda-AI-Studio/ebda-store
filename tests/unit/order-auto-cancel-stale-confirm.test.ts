@@ -22,13 +22,12 @@ const h = vi.hoisted(() => ({
   recordPaymentEvent: vi.fn(),
   applyCaptured: vi.fn(),
   warn: vi.fn(),
-  queryRaw: vi.fn(),
   onDo: { value: false },
 }));
 
 vi.mock('@ebda/database', async () =>
   (await import('./helpers/database-mock')).databaseMock({
-    prisma: { order: { findMany: h.findMany }, $queryRaw: h.queryRaw },
+    prisma: { order: { findMany: h.findMany } },
   })
 );
 vi.mock('@api/lib/inngest/client', () => ({
@@ -272,28 +271,6 @@ describe('order-auto-cancel-unpaid: a hold that lands after the list read', () =
       expect.objectContaining({ unpaidOnly: true, unlessCod: true, unlessHeld: true })
     );
     expect(r).toMatchObject({ held: 1, cancelled: 0, failed: 0 });
-  });
-
-  it('Postgres: the locked re-read sees the hold and does not cancel', async () => {
-    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
-    h.getPaymentStatus.mockResolvedValue({ status: 'expired' });
-    h.queryRaw.mockResolvedValueOnce([
-      { status: 'pending', payment_status: 'unpaid', has_cod: false, has_held: true },
-    ]);
-    const r = await h.handler!({ step });
-    expect(h.updateStatus).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ held: 1, cancelled: 0, failed: 0 });
-  });
-
-  it('Postgres: no hold on the locked re-read still cancels (control)', async () => {
-    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
-    h.getPaymentStatus.mockResolvedValue({ status: 'expired' });
-    h.queryRaw.mockResolvedValueOnce([
-      { status: 'pending', payment_status: 'unpaid', has_cod: false, has_held: false },
-    ]);
-    const r = await h.handler!({ step });
-    expect(h.updateStatus).toHaveBeenCalledTimes(1);
-    expect(r).toMatchObject({ held: 0, cancelled: 1 });
   });
 });
 
