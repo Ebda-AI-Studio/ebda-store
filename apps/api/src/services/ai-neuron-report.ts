@@ -17,7 +17,7 @@ import { cfBindings } from '../cf/bindings';
 import { getEntitlements } from './plan-entitlements';
 
 /** One store's month, from the SQL aggregate. */
-export interface StoreMonthRow {
+interface StoreMonthRow {
   storeId: string | null;
   model: string;
   calls: number;
@@ -25,7 +25,7 @@ export interface StoreMonthRow {
   unknownCalls: number;
 }
 
-export interface StoreNeurons {
+interface StoreNeurons {
   storeId: string | null;
   plan: string | null;
   neurons: number;
@@ -35,7 +35,7 @@ export interface StoreNeurons {
   byModel: Record<string, number>;
 }
 
-export interface PlanNeurons {
+interface PlanNeurons {
   plan: string | null;
   stores: number;
   totalNeurons: number;
@@ -45,7 +45,7 @@ export interface PlanNeurons {
   unknownCalls: number;
 }
 
-export interface AiNeuronReport {
+interface AiNeuronReport {
   month: string;
   since: string;
   stores: StoreNeurons[];

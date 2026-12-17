@@ -15,7 +15,7 @@ import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
  */
 export type AiCallOutcome = 'ok' | 'failed' | 'refused';
 
-export interface AiCallTokens {
+interface AiCallTokens {
   inputTokens: number | null;
   outputTokens: number | null;
   /** Input tokens the reply says came from the prompt cache; null when it says nothing. */
@@ -32,7 +32,7 @@ const count = (v: unknown): number | null =>
  * OpenAI-shaped `prompt_tokens_details.cached_tokens` or a flat `cached_tokens`. Cloudflare's docs (workers-ai/features/prompt-caching, read 2026-12-17)
  * say cached counts are reported in `usage` but do not name the field, so these are the shapes we look for; a reply with none gives null, never 0.
  */
-export function tokensOf(reply: unknown): AiCallTokens {
+function tokensOf(reply: unknown): AiCallTokens {
   const r = reply as {
     usage?: Record<string, unknown>;
     result?: { usage?: Record<string, unknown> };
@@ -48,9 +48,9 @@ export function tokensOf(reply: unknown): AiCallTokens {
 }
 
 /** The mark on a row whose neurons are an upper bound: cached input was reported, but the docs do not say whether it is inside the input count. */
-export const CACHED_AT_NORMAL_RATE = 'cached-at-normal-rate';
+const CACHED_AT_NORMAL_RATE = 'cached-at-normal-rate';
 
-export interface AiCallEntry {
+interface AiCallEntry {
   /** NULL for a platform-owned call (the help index), a store id otherwise. */
   storeId: string | null;
   feature: string;
@@ -60,7 +60,7 @@ export interface AiCallEntry {
   reply?: unknown;
 }
 
-export interface MeterRow extends AiCallTokens {
+interface MeterRow extends AiCallTokens {
   storeId: string | null;
   feature: string;
   model: string;
@@ -71,7 +71,7 @@ export interface MeterRow extends AiCallTokens {
 }
 
 /** The row for one call: pure, so the arithmetic is testable without a database. */
-export function meterRow(e: AiCallEntry): MeterRow {
+function meterRow(e: AiCallEntry): MeterRow {
   const t: AiCallTokens =
     e.outcome === 'refused'
       ? { inputTokens: 0, outputTokens: 0, cachedInputTokens: null } // known: no model call was made
@@ -101,9 +101,9 @@ const HOUR_MS = 3_600_000;
  * shopper search would otherwise add one row, and this is the one feature whose call count follows shopper traffic. The write is still one D1 statement
  * per uncached search (an upsert that adds 1), but the table grows by at most 24 rows per store per day for it.
  */
-export const HOURLY_FEATURES: ReadonlySet<string> = new Set(['search-query']);
+const HOURLY_FEATURES: ReadonlySet<string> = new Set(['search-query']);
 
-export function hourlyId(row: MeterRow, at: number): string {
+function hourlyId(row: MeterRow, at: number): string {
   return `h|${row.storeId}|${Math.floor(at / HOUR_MS) * HOUR_MS}|${row.feature}|${row.model}|${row.outcome}`;
 }
 
@@ -157,7 +157,7 @@ export function recordAiCall(e: AiCallEntry): void {
 }
 
 /** The binding shape every Workers AI caller uses. */
-export interface WorkersAiLike {
+interface WorkersAiLike {
   run(
     model: string,
     inputs: Record<string, unknown>,

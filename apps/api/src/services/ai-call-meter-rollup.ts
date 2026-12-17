@@ -15,7 +15,7 @@ import { cfBindings } from '../cf/bindings';
 import logger from '../lib/logger';
 
 /** Raw rows older than this are deleted (their days are in the roll-up). */
-export const RAW_RETENTION_DAYS = 35;
+const RAW_RETENTION_DAYS = 35;
 const RESETTLE_DAYS = 3;
 const DELETE_BATCH = 500;
 const MAX_DELETE_BATCHES = 40;
@@ -26,7 +26,7 @@ interface Stmt {
   first<T>(): Promise<T | null>;
   run(): Promise<{ meta?: { changes?: number } }>;
 }
-export interface RollupDb {
+interface RollupDb {
   prepare(sql: string): Stmt;
   batch(stmts: Stmt[]): Promise<unknown[]>;
 }

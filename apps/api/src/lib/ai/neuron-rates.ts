@@ -10,7 +10,7 @@
  */
 export const RATE_VERSION = '2026-12-17';
 
-export interface NeuronRate {
+interface NeuronRate {
   /** Neurons per million input tokens. */
   inPerM: number;
   /**

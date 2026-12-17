@@ -5,7 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aiNeuronReport, median, type StoreMonthRow } from '@api/services/ai-neuron-report';
+import { aiNeuronReport, median } from '@api/services/ai-neuron-report';
+
+type Deps = NonNullable<Parameters<typeof aiNeuronReport>[1]>;
+type StoreMonthRow = Awaited<ReturnType<Deps['rows']>>['rows'][number];
 
 const read = (p: string) => readFileSync(join(__dirname, '../..', p), 'utf8');
 const row = (

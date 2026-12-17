@@ -3,8 +3,8 @@ import { env, applyD1Migrations } from 'cloudflare:test';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
-import { recordAiCall, tokensOf, meterRow } from '../src/lib/ai/call-meter';
-import { rollUpAiCallMeter, type RollupDb } from '../src/services/ai-call-meter-rollup';
+import { recordAiCall } from '../src/lib/ai/call-meter';
+import { rollUpAiCallMeter } from '../src/services/ai-call-meter-rollup';
 import { aiNeuronReport } from '../src/services/ai-neuron-report';
 
 // COST-BOUNDED-1216 on workerd + the REAL platform D1 (Rule M11): the roll-up keeps the month's totals, is safe to run twice, deletes only old raw rows
@@ -54,6 +54,7 @@ const dailySnapshot = async () =>
       ).all()) as { results: unknown[] }
     ).results
   );
+type RollupDb = NonNullable<Parameters<typeof rollUpAiCallMeter>[1]>;
 const platform = () => e.PLATFORM_DB as unknown as RollupDb;
 
 beforeAll(async () => {
@@ -190,47 +191,49 @@ describe('ai_call_meter roll-up', () => {
   });
 });
 
-describe('cached input tokens', () => {
-  it('reads the cached count from usage when the reply gives one, else null (never 0)', () => {
-    expect(
-      tokensOf({
-        usage: {
-          prompt_tokens: 1000,
-          completion_tokens: 5,
-          prompt_tokens_details: { cached_tokens: 800 },
-        },
-      })
-    ).toEqual({ inputTokens: 1000, outputTokens: 5, cachedInputTokens: 800 });
-    expect(
-      tokensOf({ usage: { prompt_tokens: 10, completion_tokens: 1 } }).cachedInputTokens
-    ).toBeNull();
-  });
+type Recorded = {
+  input_tokens: number | null;
+  cached_input_tokens: number | null;
+  neurons_milli: number | null;
+  rate_note: string | null;
+};
+async function recorded(feature: string, reply: unknown): Promise<Recorded> {
+  recordAiCall({ storeId: 'roll-a', feature, model: GLM, outcome: 'ok', reply });
+  for (let i = 0; i < 100; i++) {
+    const r = (await e.PLATFORM_DB.prepare('SELECT * FROM ai_call_meter WHERE feature = ?1')
+      .bind(feature)
+      .first()) as Recorded | null;
+    if (r) return r;
+    await new Promise(res => setTimeout(res, 20));
+  }
+  throw new Error('row did not land');
+}
 
-  it('a reply with cached tokens is calculated at the normal rate and marked, so the figure is never too low', () => {
-    const plain = meterRow({
-      storeId: 's',
-      feature: 'assistant',
-      model: GLM,
-      outcome: 'ok',
-      reply: { usage: { prompt_tokens: 1000, completion_tokens: 100 } },
-    });
-    const cached = meterRow({
-      storeId: 's',
-      feature: 'assistant',
-      model: GLM,
-      outcome: 'ok',
-      reply: {
-        usage: {
-          prompt_tokens: 1000,
-          completion_tokens: 100,
-          prompt_tokens_details: { cached_tokens: 900 },
-        },
+describe('cached input tokens', () => {
+  it('stores the cached count the reply gives, and null (never 0) when it gives none', async () => {
+    const withCache = await recorded('wl-cache', {
+      usage: {
+        prompt_tokens: 1000,
+        completion_tokens: 5,
+        prompt_tokens_details: { cached_tokens: 800 },
       },
     });
-    expect(cached.neuronsMilli).toBe(plain.neuronsMilli);
-    expect(cached.cachedInputTokens).toBe(900);
-    expect(cached.rateNote).toBe('cached-at-normal-rate');
-    expect(plain.rateNote).toBeNull();
+    expect(withCache.cached_input_tokens).toBe(800);
+    const without = await recorded('wl-nocache', {
+      usage: { prompt_tokens: 10, completion_tokens: 1 },
+    });
+    expect(without.cached_input_tokens).toBeNull();
+  });
+
+  it('a reply with cached tokens is calculated at the normal rate and marked, so the figure is never too low', async () => {
+    const usage = { prompt_tokens: 1000, completion_tokens: 100 };
+    const plain = await recorded('wl-plain', { usage });
+    const cached = await recorded('wl-cached', {
+      usage: { ...usage, prompt_tokens_details: { cached_tokens: 900 } },
+    });
+    expect(cached.neurons_milli).toBe(plain.neurons_milli);
+    expect(cached.rate_note).toBe('cached-at-normal-rate');
+    expect(plain.rate_note).toBeNull();
   });
 
   it('carries the cached tokens and the upper-bound mark through the roll-up', async () => {

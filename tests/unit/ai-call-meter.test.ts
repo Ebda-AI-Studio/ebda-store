@@ -2,11 +2,46 @@
  * COST-MEASURE-1217: the neuron meter's arithmetic, its rate table, and a source sweep that fails when a Workers AI model call is made without
  * being recorded. (The writes on workerd + D1: apps/api/workers-do/ai-call-meter-d1.test.ts.)
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from '@api/lib/ai/neuron-rates';
-import { meterRow, tokensOf } from '@api/lib/ai/call-meter';
+import { recordAiCall } from '@api/lib/ai/call-meter';
+
+// the row recorded for one call, captured where it would be written (the pure row logic is not exported on its own)
+const written = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+vi.mock('@ebda/database', () => ({
+  prisma: {
+    aiCallMeter: {
+      create: async ({ data }: { data: Record<string, unknown> }) => (written.push(data), data),
+    },
+  },
+}));
+vi.mock('@api/lib/savepoint', () => ({ withSavepoint: <T>(fn: () => T) => fn() }));
+vi.mock('@api/cf/bindings', () => ({
+  cfBindings: () => undefined,
+  cfWaitUntil: (p: Promise<unknown>) => p,
+}));
+function rowOf(e: Parameters<typeof recordAiCall>[0]) {
+  written.length = 0;
+  recordAiCall(e);
+  return written[0] as Record<string, unknown>;
+}
+const tokensOf = (reply: unknown) => {
+  const r = rowOf({
+    storeId: 's',
+    feature: 'f',
+    model: '@cf/zai-org/glm-5.3',
+    outcome: 'ok',
+    reply,
+  });
+  return {
+    inputTokens: r.inputTokens,
+    outputTokens: r.outputTokens,
+    cachedInputTokens: r.cachedInputTokens,
+  };
+};
+const meterRow = rowOf;
 
 const ROOT = join(__dirname, '../..');
 const SRC = join(ROOT, 'apps/api/src');
