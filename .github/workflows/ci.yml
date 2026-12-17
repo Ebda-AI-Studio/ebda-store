@@ -115,6 +115,7 @@ jobs:
       integration_paths: ${{ steps.affected.outputs.integration_paths }}
       builder_e2e: ${{ steps.affected.outputs.builder_e2e }}
       tap_targets: ${{ steps.affected.outputs.tap_targets }}
+      router_proof: ${{ steps.affected.outputs.router_proof }}
       api_node_load: ${{ steps.affected.outputs.api_node_load }}
       all: ${{ steps.affected.outputs.all }}
       unit_mode: ${{ steps.unit-select.outputs.unit_mode }}
@@ -550,7 +551,7 @@ jobs:
     # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
     # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.builder_e2e == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && (needs.changes.outputs.builder_e2e == 'true' || needs.changes.outputs.router_proof == 'true')) || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
     strategy:
       fail-fast: false
       matrix:
@@ -588,7 +589,16 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         run: bash scripts/ci/install-chromium.sh
       - name: Run builder E2E
+        # on a PR that only matched the router-proof paths the builder suite has nothing to prove
+        if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
         run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
+        env:
+          CI: 'true'
+      # ROUTER-PROOF-1: the emailed one-time links against Next's real app router (scripts/ci-affected.mjs ROUTER_PROOF_PATHS). Pull request
+      # only, shard 1 only; about 2 to 3 minutes. It starts `next dev` of apps/admin and of tests/router-proof/fixture; no secrets, no network.
+      - name: Router proof (emailed links under the real Next router)
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && needs.changes.outputs.router_proof == 'true'
+        run: npx playwright test -c playwright.router-proof.config.ts
         env:
           CI: 'true'
       # Only what Playwright recorded of the failed tests (trace, screenshot). The suite talks to its own in-memory API with the made-up

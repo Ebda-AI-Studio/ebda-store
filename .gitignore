@@ -10,6 +10,7 @@ build/
 # site-kit's build helpers are SOURCE (MDX/OpenAPI renderers), not output.
 !packages/site-kit/src/build/
 .next/
+tests/router-proof/fixture/next-env.d.ts
 .nuxt/
 .output/
 out/

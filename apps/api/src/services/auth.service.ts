@@ -43,10 +43,11 @@ import {
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
+import { emailedTokenPath } from '../lib/storefront-auth-link';
 import { loginGate } from './login-gate';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { announcePasskeyPurge } from './passkey-purge';
-import { sendMerchantPasswordResetEmail, sendMerchantVerificationEmail } from './platform-mailer';
+import { sendMerchantPasswordResetEmail } from './platform-mailer';
 import { accountLockout } from './account-lockout.service';
 import {
   BRAND_STORE_APP_URL,
@@ -624,24 +625,27 @@ export class AuthService {
         {
           email,
           name,
-          verificationPath: `/auth/verify-email?token=${token}`,
+          verificationPath: emailedTokenPath('/auth/verify-email', token),
           expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
         },
         language
       );
     } else {
-      // Accounts with no storeId are merchants (self-serve signup): no store
-      // exists yet, so the branded per-store sender is unavailable. They get
-      // the platform-sender mail with a link to the admin app's verify page.
-      // Outside production this is captured, never sent (platform-mailer).
-      await sendMerchantVerificationEmail(
-        {
-          email,
-          name,
-          verificationUrl: `${config.adminUrl}/verify-email?token=${token}`,
-          expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
-        },
-        language
+      // Accounts with no storeId are merchants (self-serve signup). Their verification mail is sent by the identity
+      // service as the admin verify page with the address in the query and a 6 digit code in the fragment (identity-directory
+      // sendCodeMail), the only form the
+      // admin page accepts (apps/admin/src/lib/emailed-link.ts). A mailed token link can never work there, so this branch
+      // sends nothing. It is unreachable on every deployed API (the Worker has no Postgres, so `resendVerificationEmail`
+      // answers before it; every register caller passes a store); tests/unit/owner-verify-mail-unreachable.test.ts
+      // fails if that stops being true.
+      logger.error(
+        { userId },
+        'sendVerificationEmail reached for an account with no store: merchant mails come from the identity service'
+      );
+      throw new AppError(
+        500,
+        'INTERNAL_ERROR',
+        'Merchant verification mails are sent by the identity service'
       );
     }
   }
@@ -2119,7 +2123,7 @@ export class AuthService {
           {
             email: user.email,
             name,
-            resetPath: `/auth/reset-password?token=${resetToken}`,
+            resetPath: emailedTokenPath('/auth/reset-password', resetToken),
             expiresInMinutes: RESET_TOKEN_TTL_MINUTES,
           },
           language

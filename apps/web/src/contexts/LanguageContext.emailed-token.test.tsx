@@ -176,8 +176,21 @@ describe('storefront language switch with an emailed link', () => {
       url?: string | URL | null
     ) {
       const own = data as { __NA?: boolean; _N?: boolean } | null;
-      if (!own?.__NA && !own?._N && url) synced.push(String(url));
-      return real(data, unused, url);
+      if (own?.__NA || own?._N) return real(data, unused, url);
+      if (url) synced.push(String(url));
+      const current = window.history.state as {
+        __NA?: boolean;
+        __PRIVATE_NEXTJS_INTERNALS_TREE?: unknown;
+      } | null;
+      return real(
+        {
+          ...(own ?? {}),
+          __NA: current?.__NA,
+          __PRIVATE_NEXTJS_INTERNALS_TREE: current?.__PRIVATE_NEXTJS_INTERNALS_TREE,
+        },
+        unused,
+        url
+      );
     };
     try {
       window.history.replaceState(

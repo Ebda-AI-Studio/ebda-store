@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 
-const h = vi.hoisted(() => ({ resetPassword: vi.fn() }));
+const h = vi.hoisted(() => ({ resetPassword: vi.fn(), lang: 'en' as 'en' | 'ar' }));
 vi.mock('@/lib/api', () => ({ api: { resetPassword: h.resetPassword } }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => (
@@ -25,7 +25,11 @@ vi.mock('../../../components', () => ({
 }));
 vi.mock('../../../contexts/StoreContext', () => ({ useStoreUrl: () => (p: string) => p }));
 vi.mock('../../../contexts/LanguageContext', () => ({
-  useLanguage: () => ({ language: 'en', isRtl: false, t: (en: string) => en }),
+  useLanguage: () => ({
+    language: h.lang,
+    isRtl: h.lang === 'ar',
+    t: (en: string, ar: string) => (h.lang === 'ar' ? ar : en),
+  }),
 }));
 
 import ResetPasswordClient from './ResetPasswordClient';
@@ -39,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  h.lang = 'en';
   resetEmailedTokenState();
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/');
@@ -108,4 +113,19 @@ describe('storefront reset password link', () => {
     expect((inputs[0] as HTMLInputElement).disabled).toBe(true);
     expect(h.resetPassword).not.toHaveBeenCalled();
   });
+});
+
+describe('a page reloaded without its link', () => {
+  it.each([
+    ['en', /Open the link from your password reset email again/],
+    ['ar', /افتح الرابط من إيميل تغيير كلمة المرور تاني/],
+  ] as const)(
+    'tells the shopper in %s to open the link from the email again',
+    async (lang, text) => {
+      h.lang = lang;
+      window.history.replaceState(null, '', '/en/auth/reset-password');
+      render(<ResetPasswordClient />);
+      expect(await screen.findByText(text)).toBeTruthy();
+    }
+  );
 });

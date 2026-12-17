@@ -889,7 +889,7 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      /** Storefront path + query (`/auth/reset-password?token=...`); the origin and language prefix are added here. */
+      /** Storefront path with the token in the #fragment (`emailedTokenPath`); the origin and language prefix are added here. */
       resetPath: string;
       expiresInMinutes: number;
     },
@@ -978,7 +978,7 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      /** Storefront path + query (`/auth/verify-email?token=...`); the origin and language prefix are added here. */
+      /** Storefront path with the token in the #fragment (`emailedTokenPath`); the origin and language prefix are added here. */
       verificationPath: string;
       expiresInHours: number;
     },

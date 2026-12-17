@@ -13,6 +13,8 @@
  * One slot: the capture is bound to its page (the `/ar` or `/en` prefix is ignored, so a language switch keeps it) and to the
  * history entry it was read on (`history.length`): a remount reuses it, a new visit (a navigation pushes an entry) does not.
  */
+import { replaceAddressBar } from '@ebda/shared';
+
 interface Captured {
   page: string;
   token: string;
@@ -51,7 +53,7 @@ export function takeEmailedToken(): string | null {
     const url = new URL(window.location.href);
     url.searchParams.delete('token');
     url.hash = '';
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    replaceAddressBar(`${url.pathname}${url.search}`, window.location.search);
   } else if (captured && (captured.page !== page || captured.entry !== window.history.length)) {
     captured = null;
   }
@@ -67,6 +69,8 @@ export function takeEmailedToken(): string | null {
 export function hasEmailedToken(): boolean {
   const page = pageKey(window.location.pathname);
   if (captured && captured.page === page) return true;
+  // a refresh of a page that already verified: the module state is gone, the history entry still says "verified"
+  if (EMAILED_PAGES.has(page) && verifiedOnThisPage()) return true;
   if (settled && settled.page === page && settled.entry === window.history.length) return true;
   // only the emailed sign-in pages: a `?token=` on any other page (an unsubscribe or review link) is not ours to protect
   return EMAILED_PAGES.has(page) && tokenInAddressBar() !== null;
@@ -104,12 +108,7 @@ export function markVerifiedOnThisPage(): void {
   window.history.replaceState({ ...state, [VERIFIED_STATE_KEY]: true }, '');
 }
 
-/**
- * Swap the address bar for the language switch WITHOUT navigating, and tell Next's router. Next patches `replaceState` and
- * syncs `usePathname` only when the state it is handed is NOT its own (`__NA` / `_N`): passing the existing `history.state`
- * back would skip that sync and leave `usePathname` on the old language prefix. So a fresh object goes in (Next copies its
- * internals into it), carrying only our own "verified" marker.
- */
+/** The language switch's swap of the address (see `replaceAddressBar`); the verified marker stays. */
 export function replaceAddressInPlace(url: string): void {
-  window.history.replaceState(verifiedOnThisPage() ? { [VERIFIED_STATE_KEY]: true } : {}, '', url);
+  replaceAddressBar(url);
 }

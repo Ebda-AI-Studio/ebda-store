@@ -266,6 +266,7 @@ export {
   urlCarriesSensitiveQuery,
   pageBlockedForThirdParties,
   pageCarriesSigninCredential,
+  scrubHistoryEntryQuery,
   scrubSentryEvent,
   scrubSentryBreadcrumb,
   scrubPostHogCapture,
@@ -273,6 +274,7 @@ export {
   REDACTED_QUERY_VALUE,
 } from './sentry-url-scrub';
 export * from './page-not-ready';
+export { replaceAddressBar } from './router-address';
 export { newCspNonce, isValidCspNonce, nonceScriptSrc } from './csp-nonce';
 
 export { isEbdaMediaUrl, EBDA_MEDIA_HOSTS } from './media-url';
