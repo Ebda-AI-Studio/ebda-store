@@ -4,6 +4,8 @@
  * tests/unit/order-event-labels.test.ts fails when the API writes an order action or status with no entry here, so a new event
  * cannot reach a merchant as its raw name. (A shopper sees a smaller allow-list, worded in apps/web shopper-order-status.ts.)
  */
+import { getProviderEntry } from './providers/catalog';
+
 // pq-allow(unused-export): the table the guard test (tests/unit/order-event-labels.test.ts) walks; the pages read it through orderEventLabel
 export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   // placed
@@ -123,6 +125,50 @@ export function orderEventLabel(kind: string, locale: 'en' | 'ar'): string {
   if (l) return l[locale];
   if (kind.startsWith('shipment.')) return locale === 'ar' ? 'تحديث على الشحنة' : 'Shipment update';
   return locale === 'ar' ? 'تحديث على الطلب' : 'Order update';
+}
+
+const ACTOR_ROLE_WORDS: Record<string, { en: string; ar: string }> = {
+  store_admin: { en: 'store admin', ar: 'مدير متجر' },
+  staff: { en: 'staff', ar: 'موظف' },
+  super_admin: { en: 'platform admin', ar: 'مدير عام' },
+};
+
+/** The words for the role of whoever did something on a timeline; an unknown role has none (the caller shows no role). */
+export function actorRoleWord(role: string, locale: 'en' | 'ar'): string | undefined {
+  return ACTOR_ROLE_WORDS[role]?.[locale];
+}
+
+/** The remarks our own booking code writes into a shipment's history, worded for the merchant (stored text is mapped when shown). */
+const SHIPMENT_REMARKS: Record<string, { en: string; ar: string }> = {
+  'Updated by the merchant': { en: 'Updated by the store', ar: 'اتحدّثت من المتجر' },
+  'Cancelled with carrier': { en: 'Cancelled with the carrier', ar: 'اتلغت عند شركة الشحن' },
+  'Marked cancelled by the merchant (carrier did not cancel)': {
+    en: 'Marked cancelled by the store (the carrier did not cancel)',
+    ar: 'المتجر سجّلها ملغية (شركة الشحن ما لغتهاش)',
+  },
+  'Cancelled (nothing was booked with the carrier)': {
+    en: 'Cancelled (nothing was booked with a carrier)',
+    ar: 'اتلغت (ماكانش فيه حجز عند شركة شحن)',
+  },
+};
+
+/**
+ * The words for the remark of a shipment history entry. The booking writes `Shipment created via <carrier code>`: the carrier is named
+ * as the store shows it (Bosta / بوسطة), and `manual` (the store ships it itself) has words of its own. Any other text is a carrier's
+ * own wording and stays as it is.
+ */
+export function shipmentRemarkLabel(text: string, locale: 'en' | 'ar'): string {
+  const created = /^Shipment created via (\S+)$/.exec(text);
+  if (created) {
+    const code = created[1];
+    if (code === 'manual')
+      return locale === 'ar'
+        ? 'المتجر هو اللي بيشحن الطلب بنفسه'
+        : 'The store ships this order itself';
+    const name = getProviderEntry(code)?.name[locale] ?? code;
+    return locale === 'ar' ? `تم إنشاء الشحنة مع ${name}` : `Shipment created with ${name}`;
+  }
+  return SHIPMENT_REMARKS[text]?.[locale] ?? text;
 }
 
 /** The words for every event on a MERCHANT's return timeline (guarded by the same test: every `resourceType: 'return'` action). */

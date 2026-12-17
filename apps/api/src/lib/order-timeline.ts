@@ -53,7 +53,12 @@ interface StatusAuditKind {
   status: string | undefined;
   /** A row that names no status may still pair with the event just before it (the assistant's tool rows). */
   anyIfUnknown: boolean;
+  /** The row lends the name of whoever did it but is its own line (a shipment booking): it is not a duplicate of the event. */
+  keepRow?: boolean;
 }
+
+/** The merchant's Ship button and the assistant's booking tool name the status the booking moves the order to (new rows only). */
+const BOOKING_AUDIT_ACTION = 'shipment.booked';
 
 /** Whether an audit row records a status change, and which one. Null = not a status audit. */
 function statusAuditOf(action: string, details: unknown): StatusAuditKind | null {
@@ -64,6 +69,11 @@ function statusAuditOf(action: string, details: unknown): StatusAuditKind | null
   if (action === TOOL_STATUS_AUDIT_ACTION)
     return { status: str(d.toStatus ?? d.newStatus), anyIfUnknown: true };
   if (action === PROVIDER_REFUND_AUDIT_ACTION) return { status: 'refunded', anyIfUnknown: false };
+  if (action === BOOKING_AUDIT_ACTION) {
+    // a row stored before it named a status lends nothing: a name is never guessed for an old row
+    const to = str(d.toStatus);
+    return to ? { status: to, anyIfUnknown: false, keepRow: true } : null;
+  }
   const named = action.startsWith('order.') ? action.slice('order.'.length) : '';
   // `order.cancelled` from the assistant / MCP names its status in the action; the assistant's own rows carry none at all.
   return REAL_STATUSES.has(named) ? { status: named, anyIfUnknown: false } : null;
@@ -139,5 +149,7 @@ export function buildStatusTimeline<A extends StatusAuditInput>(
     if (name) row.actorName = name;
     rows.push(row);
   }
-  return { rows, covered: new Set(paired.values()) };
+  const covered = new Set<A>();
+  for (const a of paired.values()) if (!statusAuditOf(a.action, a.details)?.keepRow) covered.add(a);
+  return { rows, covered };
 }

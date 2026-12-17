@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
-import { orderEventLabel, orderStatusWord } from '@ebda/shared';
+import { orderEventLabel, orderStatusWord, shipmentRemarkLabel } from '@ebda/shared';
 
 interface TimelineRow {
   at: string;
@@ -264,7 +264,14 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
                       <p className="mt-0.5 text-xs text-muted-foreground">{row.location}</p>
                     )}
                     {row.details && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{row.details}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {row.source === 'shipment'
+                          ? shipmentRemarkLabel(
+                              row.details,
+                              intlLocaleForUi().startsWith('ar') ? 'ar' : 'en'
+                            )
+                          : row.details}
+                      </p>
                     )}
                     <time dateTime={row.at} className="mt-1 block text-xs text-muted-foreground">
                       {new Date(row.at).toLocaleString(intlLocaleForUi(), {

@@ -12,6 +12,7 @@ import {
 const m = vi.hoisted(() => ({
   featureEnabled: vi.fn(),
   insertAuditLog: vi.fn(),
+  auditLog: vi.fn(),
   lookup: vi.fn(),
   refund: vi.fn(),
   order: {} as Record<string, unknown>,
@@ -58,7 +59,7 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', () => ({ auditLog: m.auditLog }));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled, setFeature: m.setFeature },
 }));
@@ -191,6 +192,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.featureEnabled.mockResolvedValue(true);
   m.insertAuditLog.mockResolvedValue(undefined);
+  m.auditLog.mockResolvedValue(undefined);
   m.lookup.mockResolvedValue(refundOk());
   m.refund.mockResolvedValue({ refundId: 'rf1', amount: 7500, status: 'completed' });
   m.order = {
@@ -764,6 +766,29 @@ describe('gold, shipping, purchase orders, wholesale specifics', () => {
     );
     expect(m.ship.create).not.toHaveBeenCalled();
   });
+  it('shipping_book names "shipped" on its completed audit row only when THIS call made the booking', async () => {
+    const t = tool('shipping_book');
+    const args = parse('shipping_book', { orderId: 'O1', carrier: 'bosta' });
+    const completed = () =>
+      m.auditLog.mock.calls.map(c => c[0]).filter(e => e.details.phase === 'completed');
+    // the service says it booked
+    m.ship.create.mockImplementation(async (_s, _o, _c, opts) => {
+      opts.outcome.booked = true;
+      return { id: 'SH1', status: 'created' };
+    });
+    await t.apply!(ctx(), args, await t.preview!(ctx(), args));
+    expect(completed()).toHaveLength(1);
+    expect(completed()[0].details).toMatchObject({ toStatus: 'shipped', via: 'assistant' });
+    // the service returns a row another call booked: no status is named, so nobody is credited with "Order shipped"
+    m.auditLog.mockClear();
+    m.ship.create.mockImplementation(async () => ({ id: 'SH0', status: 'created' }));
+    await t.apply!(ctx(), args, await t.preview!(ctx(), args));
+    expect(completed()).toHaveLength(1);
+    expect(completed()[0].details).not.toHaveProperty('toStatus');
+    // the intent row never names a status either way
+    for (const c of m.insertAuditLog.mock.calls)
+      expect(c[0].details).not.toHaveProperty('toStatus');
+  });
   it('shipping_book names the cash, says when nothing is collected, says why it refuses, and carries the amount it showed', async () => {
     const t = tool('shipping_book');
     const args = parse('shipping_book', { orderId: 'O1', carrier: 'bosta' });
@@ -771,7 +796,7 @@ describe('gold, shipping, purchase orders, wholesale specifics', () => {
     expect(owed.summary.en).toMatch(/courier collects 40 EGP/);
     expect(owed.summary.ar).toContain('الكوريير هيحصّل');
     await t.apply!(ctx(), args, owed);
-    expect(m.ship.create.mock.calls[0][3]).toEqual({ expectedCod: 4000 });
+    expect(m.ship.create.mock.calls[0][3]).toMatchObject({ expectedCod: 4000 });
 
     m.ship.get.mockResolvedValue({
       shipment: null,
