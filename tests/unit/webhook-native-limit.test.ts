@@ -58,11 +58,18 @@ const run = (mw: any, req: any) =>
   );
 const req = (ip = '203.0.113.7') => ({ ip, baseUrl: '/api/v1/webhooks' });
 
+let clock = Date.parse('2026-12-17T00:00:00Z');
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  clock += 3_600_000; // each test starts in a fresh alert window
+  vi.setSystemTime(clock);
   clearCfBindings();
   sendAlert.mockClear();
 });
-afterEach(() => clearCfBindings());
+afterEach(() => {
+  clearCfBindings();
+  vi.useRealTimers();
+});
 
 describe('webhookNativeLimit', () => {
   it('past the budget a delivery is a retryable 429 with Retry-After, never a 2xx; another source is unaffected', async () => {
@@ -89,6 +96,15 @@ describe('webhookNativeLimit', () => {
     expect(JSON.stringify(sendAlert.mock.calls[0])).not.toContain('203.0.113.7');
     await run(webhookNativeLimit('WEBHOOK_BILLING_LIMITER', 'billing'), req());
     expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+  it('a flood alerts once per window per isolate: the repeats never reach sendAlert (its de-duplication costs a Durable Object call)', async () => {
+    setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(0) } as any);
+    const mw = webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment');
+    for (let i = 0; i < 5; i++) await run(mw, req());
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(clock + 6 * 60_000);
+    await run(mw, req());
+    expect(sendAlert).toHaveBeenCalledTimes(2);
   });
   it('a delivery inside the budget raises no alert', async () => {
     setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(5) } as any);
