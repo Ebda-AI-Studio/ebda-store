@@ -67,6 +67,7 @@ vi.mock('../src/lib/identity-client', async orig => ({
 import '../src/lib/store-scope-resolver';
 import orderRoutes from '../src/routes/order.routes';
 import returnRoutes from '../src/routes/return.routes';
+import shippingCarrierRoutes from '../src/routes/shipping-carrier.routes';
 import { auditLog } from '../src/middleware/security';
 import { orderNoNews } from '../src/lib/order-news';
 import { writeMerchantAudit } from '../src/mcp/run-as-merchant';
@@ -95,6 +96,7 @@ beforeAll(async () => {
   app.use(express.json());
   app.use('/stores/:storeId/orders', orderRoutes);
   app.use('/stores/:storeId/returns', returnRoutes);
+  app.use('/stores', shippingCarrierRoutes); // the customer tracking read: /stores/public/:storeId/orders/:orderId/tracking
   app.use(
     (
       err: { statusCode?: number; code?: string; message?: string },
@@ -317,7 +319,12 @@ describe('timelines of a Durable Object store', () => {
     expect(kindsOf(r).filter(k => k === 'order.cancelled')).toHaveLength(1);
   });
 
-  const addEvent = (s: { id: string; orderId: string; q: Function }, from: string, to: string) =>
+  const addEvent = (
+    s: { id: string; orderId: string; q: Function },
+    from: string,
+    to: string,
+    at = Date.now()
+  ) =>
     s.q(
       `INSERT INTO order_events (id, store_id, order_id, from_status, to_status, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
       crypto.randomUUID(),
@@ -325,7 +332,7 @@ describe('timelines of a Durable Object store', () => {
       s.orderId,
       from,
       to,
-      Date.now()
+      at
     );
   const rowsOf = (r: { json: any }) =>
     r.json.data.timeline as Array<{ kind: string; actorName?: string }>;
@@ -360,23 +367,150 @@ describe('timelines of a Durable Object store', () => {
     }
   });
 
-  it('a status change by a tool (order.status_updated, order.cancelled) shows once, and the merchant keeps who did it', async () => {
+  // Fixed times, never the wall clock: the order is filed long before, every event and audit row is stamped by hand.
+  const T0 = Date.UTC(2026, 5, 1, 10, 0, 0);
+  const fixedShop = async () => {
     const s = await shop();
-    await addEvent(s, 'pending', 'shipped');
-    await assistant(s, 'order', s.orderId, 'order.status_updated', 'intent', {
-      toStatus: 'shipped',
-    });
-    await assistant(s, 'order', s.orderId, 'order.status_updated', 'completed', {
-      toStatus: 'shipped',
-    });
-    await addEvent(s, 'shipped', 'cancelled');
-    await assistant(s, 'order', s.orderId, 'order.cancelled', 'completed');
+    await s.q(`UPDATE orders SET created_at = ? WHERE id = ?`, T0 - 86_400_000, s.orderId);
+    return s;
+  };
+  /** The assistant's completed row (real shape, no status) stamped at T0 + sec. */
+  const assistantAt = async (
+    s: Awaited<ReturnType<typeof shop>>,
+    action: string,
+    sec: number,
+    extra?: Record<string, unknown>
+  ) => {
+    await assistant(s, 'order', s.orderId, action, 'completed', extra);
+    await s.q(
+      `UPDATE audit_logs SET created_at = ? WHERE resource_id = ? AND action = ? AND created_at > ?`,
+      T0 + sec * 1000,
+      s.orderId,
+      action,
+      T0 + 3_600_000
+    );
+  };
+
+  it('a status change by a tool (order.status_updated, order.cancelled) shows once, and the merchant keeps who did it', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'pending', 'shipped', T0);
+    // the REAL assistant row: its details are only `via` and `conversationId` (kit.ts), never the new status
+    await assistantAt(s, 'order.status_updated', 1);
+    await addEvent(s, 'shipped', 'cancelled', T0 + 20_000);
+    await assistantAt(s, 'order.cancelled', 21);
     const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
     expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
     expect(rows.filter(x => x.kind === 'order.cancelled')).toHaveLength(1);
     expect(rows.map(x => x.kind)).not.toContain('order.status_updated');
     expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
     expect(rows.find(x => x.kind === 'order.cancelled')?.actorName).toBe('Staff Member');
+  });
+
+  it('shipped then cancelled: a status-less row that sits nearer the cancel still takes shipped; the cancelled row takes the cancel', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'confirmed', 'shipped', T0);
+    await addEvent(s, 'shipped', 'cancelled', T0 + 30_000);
+    await assistantAt(s, 'order.status_updated', 28);
+    await assistantAt(s, 'order.cancelled', 34);
+    const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+    expect(rows.filter(x => x.kind === 'order.cancelled')).toHaveLength(1);
+    expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
+    expect(rows.map(x => x.kind)).not.toContain('order.status_updated');
+    expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
+  });
+
+  it('delivered followed at once by a full provider money-back: two events, two rows, no stray audit row', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'shipped', 'delivered', T0);
+    await addEvent(s, 'delivered', 'refunded', T0 + 2_000);
+    await assistantAt(s, 'order.status_updated', 3);
+    await assistantAt(s, 'order.refund_via_provider', 6);
+    const k = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner)).map(
+      x => x.kind
+    );
+    expect(k.filter(x => x === 'order.delivered')).toHaveLength(1);
+    expect(k.filter(x => x === 'order.refunded')).toHaveLength(1);
+    expect(k).not.toContain('order.refund_via_provider');
+    expect(k).not.toContain('order.status_updated');
+  });
+
+  it('one assistant action lends its name to ONE event: a carrier update just after its row stays unnamed', async () => {
+    const s = await fixedShop();
+    // the assistant ships the order (real row: no status in its details); the carrier marks it delivered 1 s after the row
+    await addEvent(s, 'confirmed', 'shipped', T0);
+    await assistantAt(s, 'order.status_updated', 9);
+    await addEvent(s, 'shipped', 'delivered', T0 + 10_000);
+    const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+    expect(rows.filter(x => x.kind === 'order.shipped')).toHaveLength(1);
+    expect(rows.filter(x => x.kind === 'order.delivered')).toHaveLength(1);
+    expect(rows.map(x => x.kind)).not.toContain('order.status_updated');
+    expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
+    expect(rows.find(x => x.kind === 'order.delivered')?.actorName).toBeUndefined();
+  });
+
+  it('one assistant row and two events before it within a minute: the nearer earlier event takes the name', async () => {
+    const s = await fixedShop();
+    await addEvent(s, 'pending', 'confirmed', T0);
+    await addEvent(s, 'confirmed', 'processing', T0 + 15_000);
+    await assistantAt(s, 'order.status_updated', 20);
+    const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+    expect(rows.find(x => x.kind === 'order.processing')?.actorName).toBe('Staff Member');
+    expect(rows.find(x => x.kind === 'order.confirmed')?.actorName).toBeUndefined();
+  });
+
+  describe('shipment history: a shopper gets our status, never the carrier free text', () => {
+    const REMARK = 'Marked cancelled by the merchant (carrier did not cancel)';
+    const withShipment = async () => {
+      const s = await shop();
+      await s.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, s.orderId);
+      await s.q(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, status_history, pickup_address, delivery_address)
+         VALUES (?, ?, ?, 'bosta', 'TRK1', 'in_transit', ?, '{}', '{}')`,
+        crypto.randomUUID(),
+        s.id,
+        s.orderId,
+        JSON.stringify([
+          { status: 'created', timestamp: '2026-12-01T10:00:00.000Z', description: REMARK },
+          {
+            status: 'in_transit',
+            timestamp: '2026-12-01T12:00:00.000Z',
+            location: 'Hub 7 (internal sort code 44)',
+            description: 'driver note: gate code 1234',
+          },
+        ])
+      );
+      return s;
+    };
+
+    it('order timeline: the shopper gets the status and time only; the merchant keeps the text', async () => {
+      const s = await withShipment();
+      const url = `/stores/${s.id}/orders/${s.orderId}/timeline`;
+      const shopper = await http(url, 'cust-1', 'customer');
+      expect(shopper.status).toBe(200);
+      const ship = (shopper.json.data.timeline as any[]).filter(r => r.source === 'shipment');
+      expect(ship.map(r => r.kind).sort()).toEqual(['shipment.created', 'shipment.in_transit']);
+      expect(shopper.text).not.toContain(REMARK);
+      expect(shopper.text).not.toContain('gate code');
+      expect(shopper.text).not.toContain('Hub 7');
+      const merchant = await http(url, s.owner);
+      expect(merchant.text).toContain(REMARK);
+      expect(merchant.text).toContain('Hub 7');
+    });
+
+    it('the customer tracking read returns the same history without the free text; the merchant still gets it', async () => {
+      const s = await withShipment();
+      const url = `/stores/public/${s.id}/orders/${s.orderId}/tracking`;
+      const shopper = await http(url, 'cust-1', 'customer');
+      expect(shopper.status).toBe(200);
+      const hist = shopper.json.data.shipment.statusHistory as any[];
+      expect(hist.map(h => h.status)).toEqual(['created', 'in_transit']);
+      for (const h of hist) expect(Object.keys(h).sort()).toEqual(['status', 'timestamp']);
+      expect(shopper.text).not.toContain(REMARK);
+      expect(shopper.text).not.toContain('gate code');
+      const merchant = await http(url, s.owner);
+      expect(merchant.status).toBe(200);
+      expect(merchant.text).toContain(REMARK);
+    });
   });
 
   it('the return timeline: a failed assistant approval is not an event; a completed one shows once', async () => {

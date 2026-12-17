@@ -32,6 +32,10 @@ let pendingPop: ReturnType<typeof setTimeout> | null = null;
  * from that page lands on the sentinel (same URL as the page before): skip it once so Back is not a dead press.
  */
 let parkedHref: string | null = null;
+/** `history.length` when the skip was armed: a longer history means the merchant navigated on, so the skip is stale. */
+let parkedLength = 0;
+/** The reload check has run for this document load (module state lives exactly as long as the document). */
+let documentChecked = false;
 let skipperInstalled = false;
 function installSkipper() {
   if (skipperInstalled) return;
@@ -39,6 +43,12 @@ function installSkipper() {
   window.addEventListener('popstate', () => {
     if (!parkedHref || hasUnsavedChanges()) return;
     if (window.location.href !== parkedHref) return;
+    // One entry only: anything the merchant pushed since the skip was armed (went elsewhere, came back by a link to the same
+    // URL) lengthens the history, so the skip is dropped: that later entry is a page to show, not the parked one.
+    if (window.history.length !== parkedLength) {
+      parkedHref = null;
+      return;
+    }
     parkedHref = null;
     window.history.back();
   });
@@ -53,6 +63,21 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     consequence: t('consequence'),
     confirmLabel: t('confirmLabel'),
   };
+
+  // A reload keeps `history.state`, so a DOCUMENT can start ON a sentinel the previous load parked, while the module
+  // state above is gone. If the very first guard of this document mounts clean on it, the first Back would land on the
+  // same-URL entry below it and do nothing: skip it once. Only the first mount of the document counts: a later mount
+  // (leave a dirty form and come back, "Undo changes" refetching) sees a sentinel of THIS load, which the normal
+  // paths below already handle; arming for it would skip the merchant's own page. A dirty start is guarded normally.
+  useEffect(() => {
+    if (documentChecked) return;
+    documentChecked = true;
+    if (dirty || hasUnsavedChanges() || !isSentinel(window.history.state)) return;
+    parkedHref = window.location.href;
+    parkedLength = window.history.length;
+    installSkipper();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
+  }, []);
 
   useEffect(() => {
     if (!dirty) return;
@@ -169,11 +194,14 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
           // No window any more (a test environment torn down inside the 300 ms): nothing left to pop. The timer itself must
           // survive the unmount, so it is guarded here rather than cleared in the cleanup.
           if (typeof window === 'undefined') return;
+          // The sentinel is being dropped (or judged below): a skip armed for it earlier must not outlive it.
+          parkedHref = null;
           const skipStranded = () => {
             // A router.push landed on top of the sentinel: skip it when Back comes down to it.
             if (window.location.href === armedHref || window.history.length <= lengthAfterArm)
               return;
             parkedHref = armedHref;
+            parkedLength = window.history.length;
             installSkipper();
           };
           if (window.location.href !== armedHref || !isSentinel(window.history.state))

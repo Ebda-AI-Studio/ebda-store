@@ -11,7 +11,10 @@ describe('shopperTimelineLabel', () => {
     ['order.partial_refund', 'audit', false, 'A partial refund was recorded'],
     ['order.refund_via_provider', 'audit', false, 'A refund was recorded'],
     ['order.refund_via_provider', 'audit', true, 'اتسجّل استرداد'],
-    ['shipment.in_transit', 'shipment', false, 'Shipment update'],
+    ['shipment.in_transit', 'shipment', false, 'In transit'],
+    ['shipment.in_transit', 'shipment', true, 'الشحنة في الطريق'],
+    ['shipment.out_for_delivery', 'shipment', false, 'Out for delivery'],
+    ['shipment.some_new_carrier_state', 'shipment', false, 'Shipment update'],
   ] as const)('%s (%s, ar=%s)', (kind, source, ar, words) => {
     expect(shopperTimelineLabel(kind, source, ar)).toBe(words);
   });

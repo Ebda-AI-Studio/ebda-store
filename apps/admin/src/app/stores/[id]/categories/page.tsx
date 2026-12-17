@@ -14,6 +14,7 @@ import { type DragEndEvent } from '@dnd-kit/core';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ImageUpload } from '../../../../components/ImageUpload';
 import { SearchInput } from '../../../../components/SearchInput';
+import { Toggle } from '../../../../components/Toggle';
 import { apiGet, apiPost, apiPut, apiDelete, fieldErrorsFrom } from '../../../../lib/api';
 import { textFieldValue } from '../../../../lib/form-text';
 import { CategoryForm, type CategoryFormData } from './CategoryForm';
@@ -504,6 +505,21 @@ export default function StoreCategoriesPage() {
         </div>
       )}
 
+      {/* Categories List: first, so it is on screen when the page opens; the two settings cards follow it. */}
+      <div className="mb-4 rounded-md border bg-card shadow-sm overflow-hidden">
+        <CategoryTable
+          categories={filteredCategories}
+          isLoading={isLoading}
+          deletingId={deletingId}
+          storeId={storeId}
+          onEdit={openEditForm}
+          onDelete={setDeleteTarget}
+          onAddFirst={openAddForm}
+          onDragEnd={search.trim() ? undefined : handleDragEnd}
+          reordering={reordering}
+        />
+      </div>
+
       {/* Best Sellers virtual category cover. The storefront treats
           Best Sellers like any other category tile, so the merchant
           should be able to give it the same visual treatment. The
@@ -542,23 +558,12 @@ export default function StoreCategoriesPage() {
             <p className="text-sm font-medium text-foreground">{t('showBestSellersCardTitle')}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('showBestSellersCardHint')}</p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={showBestSellersTile}
-            aria-label={t('showBestSellersCardTitle')}
+          <Toggle
+            checked={showBestSellersTile}
+            onChange={on => saveShowBestSellersTile(on)}
             disabled={savingShowBestSellersTile}
-            onClick={() => saveShowBestSellersTile(!showBestSellersTile)}
-            className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-              showBestSellersTile ? 'bg-primary' : 'bg-muted-foreground/30'
-            }`}
-          >
-            <span
-              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                showBestSellersTile ? 'translate-x-5' : 'translate-x-0.5'
-              }`}
-            />
-          </button>
+            label={t('showBestSellersCardTitle')}
+          />
         </div>
       </div>
 
@@ -623,21 +628,6 @@ export default function StoreCategoriesPage() {
             <strong dir="rtl">{countUnitAr || t('countUnitArSample')}</strong>
           </span>
         </div>
-      </div>
-
-      {/* Categories List */}
-      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
-        <CategoryTable
-          categories={filteredCategories}
-          isLoading={isLoading}
-          deletingId={deletingId}
-          storeId={storeId}
-          onEdit={openEditForm}
-          onDelete={setDeleteTarget}
-          onAddFirst={openAddForm}
-          onDragEnd={search.trim() ? undefined : handleDragEnd}
-          reordering={reordering}
-        />
       </div>
 
       {/* Delete Confirmation Dialog */}
