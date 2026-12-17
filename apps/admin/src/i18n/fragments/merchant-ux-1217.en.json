@@ -37,6 +37,8 @@
       "linkButton": "Link {count} selected",
       "linked": "Linked {count}",
       "someFailed": "{count} could not be linked, they stay ticked so you can try again",
+      "progress": "Saving {done} of {total}…",
+      "waiting": "Saving is paced to stay under the write limit. Done {done} of {total}, the rest follows in a moment…",
       "selectAll": "Select all",
       "clearAll": "Clear all",
       "removeLinkButton": "Unlink {count} selected",

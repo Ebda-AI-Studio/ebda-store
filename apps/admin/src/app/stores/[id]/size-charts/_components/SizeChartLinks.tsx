@@ -9,7 +9,7 @@
  * a category's chart is what its other products inherit.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
@@ -25,6 +25,14 @@ interface Named {
   /** The chart this row uses now (the list endpoints return the full row). */
   sizeChartId?: string | null;
 }
+
+/** The API allows 30 writes a minute per merchant (`writeLimiter`); this panel keeps below it so other work is not starved. */
+const WRITES_PER_WINDOW = 24;
+const WRITE_WINDOW_MS = 60_000;
+/** A 429 answer is waited out this many times per row before the row counts as failed. */
+const RETRIES = 3;
+const isRateLimited = (e: { code?: string; status?: number }) =>
+  e.status === 429 || e.code === 'RATE_LIMITED';
 
 const rowClass = 'flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 text-sm';
 
@@ -55,6 +63,8 @@ export function SizeChartLinks({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [known, setKnown] = useState<Record<string, Named>>({});
   const [busy, setBusy] = useState(false);
+  // When this panel's recent writes went out (rolling minute), to pace the next ones.
+  const sentAt = useRef<number[]>([]);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -136,7 +146,31 @@ export function SizeChartLinks({
     for (const key of keys) {
       const [kind, id] = [key[0], key.slice(2)];
       const url = `/api/v1/stores/${storeId}/${kind === 'c' ? 'categories' : 'products'}/${id}`;
-      const r = await apiPut(url, { sizeChartId: value });
+      if (keys.length > 1)
+        setMessage({ kind: 'ok', text: t('progress', { done: done.size, total: keys.length }) });
+      // Stay under the API's write limit (30 a minute, shared with the rest of the admin): wait for room first.
+      const room = () => {
+        const now = Date.now();
+        sentAt.current = sentAt.current.filter(s => now - s < WRITE_WINDOW_MS);
+        return sentAt.current.length < WRITES_PER_WINDOW
+          ? 0
+          : sentAt.current[0]! + WRITE_WINDOW_MS - now;
+      };
+      let wait = room();
+      while (wait > 0) {
+        setMessage({ kind: 'ok', text: t('waiting', { done: done.size, total: keys.length }) });
+        await new Promise(r => setTimeout(r, wait));
+        wait = room();
+      }
+      let r = await apiPut(url, { sizeChartId: value });
+      sentAt.current.push(Date.now());
+      // Rate limited anyway (other writes use the same budget): wait out the window and ask again for this row.
+      for (let tries = 0; r.error && isRateLimited(r.error) && tries < RETRIES; tries++) {
+        setMessage({ kind: 'ok', text: t('waiting', { done: done.size, total: keys.length }) });
+        await new Promise(res => setTimeout(res, WRITE_WINDOW_MS));
+        r = await apiPut(url, { sizeChartId: value });
+        sentAt.current.push(Date.now());
+      }
       if (r.error) failed.push(key);
       else done.add(key);
     }

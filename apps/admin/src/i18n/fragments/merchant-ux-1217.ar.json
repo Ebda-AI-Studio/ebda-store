@@ -37,6 +37,8 @@
       "linkButton": "اربط {count} مختار",
       "linked": "اتربط {count}",
       "someFailed": "{count} ما اتربطوش، فاضلين متعلّم عليهم عشان تحاول تاني",
+      "progress": "بنحفظ {done} من {total}…",
+      "waiting": "الحفظ بيمشي على مهل عشان ما نعديش حد الطلبات. خلص {done} من {total} والباقي بعد لحظة…",
       "selectAll": "اختار الكل",
       "clearAll": "شيل الاختيار",
       "removeLinkButton": "افصل {count} مختار",

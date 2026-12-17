@@ -13126,7 +13126,9 @@
       "clearAll": "Clear all",
       "removeLinkButton": "Unlink {count} selected",
       "unlinked": "Unlinked {count}",
-      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again"
+      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again",
+      "progress": "Saving {done} of {total}…",
+      "waiting": "Saving is paced to stay under the write limit. Done {done} of {total}, the rest follows in a moment…"
     }
   },
   "policyUpdates": {

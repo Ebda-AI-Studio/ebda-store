@@ -224,6 +224,70 @@ describe('SizeChartLinks', () => {
     });
   });
 
+  // #1524 review (non-blocking 4): the API allows 30 writes a minute. 40 ticked rows must all go through: paced, with a
+  // progress line, and a 429 waits and retries instead of failing the row.
+  describe('many rows at once respect the write limit', () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      id: `m${i}`,
+      name: `Cat ${i}`,
+      nameAr: null,
+    }));
+    const stamps: number[] = [];
+    const run = async (ms: number) => {
+      for (let waited = 0; waited < ms; waited += 1000) await vi.advanceTimersByTimeAsync(1000);
+    };
+    afterEach(() => vi.useRealTimers());
+
+    const openMany = async () => {
+      apiGet.mockImplementation(async (url: string) =>
+        url.includes('/categories')
+          ? { data: { categories: many }, error: null }
+          : { data: { products: [] }, error: null }
+      );
+      render(
+        <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
+      );
+      await screen.findByLabelText('Cat 0');
+      fireEvent.click(screen.getByTestId('select-all-categories'));
+      vi.useFakeTimers();
+      stamps.length = 0;
+    };
+
+    it('40 rows all link, never more than 24 writes in any minute, with a progress line', async () => {
+      apiPut.mockImplementation(async () => {
+        stamps.push(Date.now());
+        return { data: {}, error: null };
+      });
+      await openMany();
+      fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+      await vi.advanceTimersByTimeAsync(0);
+      // the writes are instant here, so the 25th row is already waiting for room: progress says how far it got
+      expect(screen.getByRole('status').textContent).toBe('waiting 24 40');
+      expect(stamps).toHaveLength(24);
+      await run(180_000);
+      expect(stamps).toHaveLength(40);
+      for (const s of stamps)
+        expect(stamps.filter(x => x >= s && x < s + 60_000).length).toBeLessThanOrEqual(24);
+      expect(screen.getByRole('status').textContent).toBe('linked 40');
+    });
+
+    it('a 429 waits and tries the same row again instead of failing it', async () => {
+      let first = true;
+      apiPut.mockImplementation(async () => {
+        if (first) {
+          first = false;
+          return { data: null, error: { code: 'RATE_LIMITED', status: 429, message: 'slow' } };
+        }
+        return { data: {}, error: null };
+      });
+      await openMany();
+      fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
+      await run(180_000);
+      expect(apiPut.mock.calls.length).toBe(41); // 40 rows + the one retry
+      expect(screen.getByRole('status').textContent).toBe('linked 40');
+    });
+  });
+
   it('a failed product search says it failed, not "No product found"', async () => {
     apiGet.mockImplementation(async (url: string) =>
       url.includes('/categories')
