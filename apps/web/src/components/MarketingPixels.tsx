@@ -8,7 +8,7 @@ import { useFeatures } from '../contexts/FeatureContext';
 import { useConsent } from '../contexts/ConsentContext';
 
 import { REGION, isPersonalDataTerm } from '@ebda/shared';
-import { urlCarriesPixelBlockedQuery } from '../lib/pixel-url-guard';
+import { pageBlockedForPixels } from '../lib/pixel-url-guard';
 interface MarketingPixelsProps {
   pixels: MarketingPixels;
   /** The per-request CSP nonce (middleware.ts). Stamped on every pixel script: a browser without 'strict-dynamic' still honours it. */
@@ -67,7 +67,12 @@ function MarketingPixelsInner({ pixels, nonce }: MarketingPixelsProps) {
   // The pixels read the page URL themselves and send it to their network. A URL carrying a typed
   // term, an email, a phone or a one-time token (`?q=`, `?token=`, ...) therefore gets no pixel
   // at all: no library, no PageView, no event (Ruling PIXEL-CONSENT-1, launch blocker 32).
-  const urlSafeForPixels = !urlCarriesPixelBlockedQuery(searchParams);
+  // The whole page, not only the query: the emailed verify / reset pages and a credential in the #fragment count too.
+  const urlSafeForPixels = !pageBlockedForPixels({
+    pathname: pathname ?? '',
+    search: searchParams?.toString() ?? '',
+    hash: typeof window === 'undefined' ? '' : window.location.hash,
+  });
   const allowFire = featureEnabled && marketingConsentGranted && urlSafeForPixels;
   armPixelEvents(allowFire);
 

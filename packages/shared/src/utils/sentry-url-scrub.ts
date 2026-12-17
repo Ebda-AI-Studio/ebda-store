@@ -32,7 +32,11 @@ const TELEGRAM_BOT_TOKEN_RE = /\bbot\d{5,}:[A-Za-z0-9_-]{20,}/gi;
  */
 const SECRET_PARAM_RE =
   /token|secret|signature|credential|password|passwd|authorization|api[-_]?key|access[-_]?key|private[-_]?key|^(?:key|sig|auth|apikey|jwt|bearer)$|[-_]key$/i;
-const SECRET_PARAM_VALUE_RE = /(^|[?&;])([^=&#?\s;]+)=([^&#\s"';]*)/g;
+// A parameter starts at the string start, `?`, `&`, `;` or `#`: the emailed one-time links carry their credential in the
+// FRAGMENT (`#token=…` shopper and staff links, `#code=…` owner links), and SDKs record the full page address.
+const SECRET_PARAM_VALUE_RE = /(^|[?&;#])([^=&#?\s;]+)=([^&#\s"';]*)/g;
+/** Keys that are a credential only inside a #fragment. */
+const FRAGMENT_CODE_RE = /^(?:code|otp)$/i;
 
 /**
  * Editor preview credentials carried in the storefront PAGE address inside the admin editor iframe: `_builder` (the canvas
@@ -63,6 +67,32 @@ export function urlCarriesSensitiveQuery(
   return Array.from(keys).some(k => isFormFieldParam(k) || isPreviewCredential(k));
 }
 
+/**
+ * The pages an emailed one-time link opens: the storefront's `/auth/verify-email` and `/auth/reset-password` (with or without
+ * the `/ar` or `/en` language prefix), and the owner app's `/verify-email`, `/reset-password` and `/accept-invite`.
+ */
+const EMAILED_SIGNIN_PAGE_RE =
+  /^(?:\/(?:ar|en))?(?:\/auth)?\/(?:verify-email|reset-password|accept-invite)\/?$/i;
+
+/**
+ * Whether a page is unfit for ANY third-party script that reads the page address (ad pixels, analytics, session capture): the
+ * emailed verify / reset pages themselves (whatever the address bar holds at that moment, the one-time token is taken out of it
+ * on load but a script may read it first), a sensitive key in the QUERY, or a credential in the #FRAGMENT (`#token=`, `#code=`,
+ * `#otp=`, and the usual sensitive keys). A harmless fragment such as `#reviews` is fine.
+ */
+export function pageBlockedForThirdParties(loc: {
+  pathname: string;
+  search: string;
+  hash: string;
+}): boolean {
+  if (EMAILED_SIGNIN_PAGE_RE.test(loc.pathname)) return true;
+  if (urlCarriesSensitiveQuery(loc.search)) return true;
+  const fragment = new URLSearchParams(loc.hash.replace(/^#/, ''));
+  if (urlCarriesSensitiveQuery(fragment)) return true;
+  for (const key of fragment.keys()) if (FRAGMENT_CODE_RE.test(key)) return true;
+  return false;
+}
+
 function decodeKey(key: string): string {
   try {
     return decodeURIComponent(key.replace(/\+/g, ' '));
@@ -79,10 +109,19 @@ export function redactUrlSecrets(text: string): string {
     out = out.replace(TELEGRAM_BOT_TOKEN_RE, `bot${REDACTED_QUERY_VALUE}`);
   }
   if (out.includes('=')) {
-    out = out.replace(SECRET_PARAM_VALUE_RE, (whole, lead: string, key: string, value: string) =>
-      value && value !== REDACTED_QUERY_VALUE && isPrivateParam(decodeKey(key))
-        ? `${lead}${key}=${REDACTED_QUERY_VALUE}`
-        : whole
+    const src = out;
+    out = src.replace(
+      SECRET_PARAM_VALUE_RE,
+      (whole, lead: string, key: string, value: string, offset: number) =>
+        value &&
+        value !== REDACTED_QUERY_VALUE &&
+        (isPrivateParam(decodeKey(key)) ||
+          // inside a #fragment a bare `code` / `otp` is the emailed one-time code (`/reset-password?email=…#code=482913`);
+          // in a query `code` stays readable (a coupon code is not a credential)
+          (FRAGMENT_CODE_RE.test(decodeKey(key)) &&
+            src.slice(0, offset + lead.length).includes('#')))
+          ? `${lead}${key}=${REDACTED_QUERY_VALUE}`
+          : whole
     );
   }
   return out;

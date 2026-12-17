@@ -34,7 +34,11 @@ import {
 } from './attribution';
 import { EBDA_FUNNEL, type FunnelStep, type SignupTracking } from './funnel';
 // Relative (not the barrel): this subpath stays a small, pure browser module.
-import { scrubPostHogCapture, urlCarriesSensitiveQuery } from '../utils/sentry-url-scrub';
+import {
+  pageBlockedForThirdParties,
+  scrubPostHogCapture,
+  urlCarriesSensitiveQuery,
+} from '../utils/sentry-url-scrub';
 
 export interface TrackerConfig {
   /** Public Meta Pixel id (NEXT_PUBLIC_EBDA_META_PIXEL_ID). Empty -> Meta never loads. */
@@ -205,6 +209,8 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
    */
   const urlBlockedForPixel = () => {
     if (pixelQuerySensitive(win.location.search)) return true;
+    // the emailed verify / reset pages, and a credential in the #fragment (the one-time links carry it there)
+    if (pageBlockedForThirdParties(win.location)) return true;
     // fbevents also reads the referrer (`rl`) and sends it on EVERY event, including later SPA routes (document.referrer
     // does not change on pushState), so a sensitive landing referrer keeps the pixel silent for the whole visit: on purpose.
     try {
@@ -255,6 +261,9 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
 
   function loadPostHog(): void {
     if (phStarted || !config.posthogKey) return;
+    // Analytics and session capture read the page address too: stay off the emailed sign-in pages and any page whose
+    // address carries a credential. Not "started", so a later clean page can still load it.
+    if (pageBlockedForThirdParties(win.location)) return;
     phStarted = true;
     const host = config.posthogHost || 'https://eu.i.posthog.com';
     const s = doc.createElement('script');
@@ -300,7 +309,12 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       );
     }
     // The $pageview is posthog's own (history_change); do not double count it.
-    if (c.analytics && config.posthogKey && step !== 'page_view') {
+    if (
+      c.analytics &&
+      config.posthogKey &&
+      step !== 'page_view' &&
+      !pageBlockedForThirdParties(win.location)
+    ) {
       const props = {
         ...(opts?.props ?? {}),
         ...(opts?.eventId ? { event_id: opts.eventId } : {}),
