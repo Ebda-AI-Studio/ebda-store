@@ -108,7 +108,21 @@ vi.mock('@api/services/setup-guide.service', () => ({
   SetupGuideService: { get: async () => ({}) },
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => undefined) }));
-vi.mock('@api/services/ai.service', () => ({ recordUsage: vi.fn(async () => undefined) }));
+const order = vi.hoisted(() => ({ events: [] as string[] }));
+vi.mock('@api/services/ai.service', () => ({
+  recordUsage: vi.fn(async () => {
+    order.events.push('usage');
+  }),
+}));
+vi.mock('@api/smart-layer/turn-reservation', async importOriginal => ({
+  ...(await importOriginal<typeof import('@api/smart-layer/turn-reservation')>()),
+  reserveTurn: async () => ({
+    othersTokens: 0,
+    release: async () => {
+      order.events.push('release');
+    },
+  }),
+}));
 vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn(async () => undefined) }));
 vi.mock('@api/lib/store-ai-switch', () => ({ isStoreAiEnabled: vi.fn(async () => true) }));
 vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () => null }));
@@ -412,6 +426,30 @@ describe('assistant route: turns', () => {
         .mocked(recordUsage)
         .mock.calls.some(c => (c[5] as { model?: string })?.model === 'uncounted-call')
     ).toBe(true);
+  });
+
+  it('the turn gives its reservation back once, AFTER its usage rows are written, whether it answers or throws', async () => {
+    const w = billedWrap();
+    configureAssistant({ ai: w.ai, help, controls: mode() } as never);
+    order.events.length = 0;
+    expect((await turn(A)).status).toBe(200);
+    await new Promise(r => setTimeout(r, 20));
+    expect(order.events.filter(e => e === 'release')).toHaveLength(1);
+    expect(order.events.lastIndexOf('usage')).toBeLessThan(order.events.indexOf('release'));
+    // a turn that throws
+    const real = h.journal!.call;
+    h.journal = {
+      ...h.journal!,
+      call: async (op: string, args: unknown[]) => {
+        if (op.toLowerCase().includes('append')) throw new Error('journal down');
+        return real(op, args);
+      },
+    } as never;
+    order.events.length = 0;
+    expect((await turn(A)).status).toBeGreaterThanOrEqual(500);
+    await new Promise(r => setTimeout(r, 20));
+    expect(order.events.filter(e => e === 'release')).toHaveLength(1);
+    expect(order.events.lastIndexOf('usage')).toBeLessThan(order.events.indexOf('release'));
   });
 
   it('refuses a malformed body and an over-long message with 400', async () => {

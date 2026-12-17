@@ -244,6 +244,7 @@ assistantRoutes.post(
   '/turn',
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
+    let releaseReservation: () => void = () => undefined;
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
@@ -257,16 +258,18 @@ assistantRoutes.post(
       // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
       // COST-LIMITS-1216: the day's output-token budget, read once; every model call of the turn asks the meter first (ai-guard.ts runInTime).
       const meter = await openTurnMeter(req.params.storeId!);
-      // The turn's share of the shared reservation is given back however the request ends (answered, refused, thrown, client gone); if the Worker dies
-      // first it expires with its time bucket (turn-reservation.ts).
+      // The turn's share of the shared reservation is given back when the TURN is over and its usage rows are written (not when the client leaves:
+      // the turn keeps making model calls after a disconnect), on every path out of this handler. A client that goes away stops further model calls.
+      // If the Worker dies first the slice expires with its time bucket (turn-reservation.ts).
       let released = false;
-      const release = () => {
+      releaseReservation = () => {
         if (released) return;
         released = true;
         cfWaitUntil(meter.release());
       };
-      res.once('finish', release);
-      res.once('close', release);
+      res.once('close', () => {
+        if (!res.writableEnded) meter.abort();
+      });
       const { adapter, forUndo, ctx } = await engineFor(
         req,
         turn.locale,
@@ -277,6 +280,7 @@ assistantRoutes.post(
         meter
       );
       if (meter.exhausted) {
+        releaseReservation(); // no model call will be made: nothing to keep reserved
         // Already at the cap: no model call at all, a friendly message. The storefront and the other AI features are unaffected.
         res.setHeader('Cache-Control', 'private, no-store');
         res.json({
@@ -329,6 +333,8 @@ assistantRoutes.post(
             await recordUsage(req.params.storeId!, 'assistant', 0, missing, false, {
               model: 'uncounted-call',
             }).catch(() => undefined);
+          // the usage is in the ledger now: only then does the turn give its reserved slice back
+          releaseReservation();
         });
       stages.push([current, Date.now() - mark]);
       const on = new Set(adapter.tools().map(t => t.name));
@@ -380,6 +386,7 @@ assistantRoutes.post(
         },
       });
     } catch (err) {
+      releaseReservation(); // a failure before or after the engine ran (a no-op once already given back)
       next(err);
     }
   }

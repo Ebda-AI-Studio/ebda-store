@@ -34,6 +34,8 @@ export const LEDGER_READ_FAILED_ALLOWANCE_TOKENS = 3_000;
 export type TurnMeter = {
   /** Give back this turn's shared reservation (idempotent, never throws); a no-op for a meter built without one. */
   release(): Promise<void>;
+  /** The client went away: no further model call is made this turn (not a cap refusal, nothing is shown for it). */
+  abort(): void;
   /** Called before every model call; throws AssistantCapReached when the day's tokens or the turn's calls are used up. */
   before(): void;
   /** The output tokens a finished call reported. */
@@ -72,10 +74,15 @@ export function newTurnMeter(
   let capHit = false;
   let capKind: 'tokens' | 'calls' | null = null;
   let hasAnswer = false;
+  let aborted = false;
   const over = (): boolean => usedToday + spent >= cap;
   return {
     release,
+    abort() {
+      aborted = true;
+    },
     before() {
+      if (aborted) throw new AssistantCapReached('calls');
       if (over()) {
         capHit = true;
         capKind ??= 'tokens';
@@ -151,10 +158,11 @@ export function unrecordedOutput(
  * turns at the edge of the cap cannot each pass it. `release()` gives this turn's reservation back (call it when the turn ends, whatever the outcome).
  */
 export async function openTurnMeter(storeId: string, now: number = Date.now()): Promise<TurnMeter> {
-  const [used, reservation] = await Promise.all([
-    assistantOutputToday(storeId),
-    reserveTurn(storeId, now),
-  ]);
+  // In ORDER, not in parallel: reserve first, then read the ledger. A turn that finishes between the two is then counted twice at worst (its slice
+  // and its recorded usage), never missed. Cost: one extra round trip of latency per turn. The ledger read is a primary read (the code uses no D1
+  // read sessions or replicas), and a finishing turn records its usage BEFORE it releases its slice (assistant.routes.ts).
+  const reservation = await reserveTurn(storeId, now);
+  const used = await assistantOutputToday(storeId);
   return newTurnMeter(
     used + reservation.othersTokens,
     dailyOutputCap(),

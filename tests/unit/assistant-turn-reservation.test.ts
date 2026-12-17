@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   calls: 0,
   ledger: 0,
   ledgerThrows: false,
+  events: [] as string[],
 }));
 
 vi.mock('@api/services/redis.service', () => {
@@ -45,6 +46,7 @@ vi.mock('@api/services/redis.service', () => {
           h.calls++;
           await Promise.resolve();
           if (h.fail) throw new Error('DO down');
+          h.events.push('reserve');
           return steps.map(s => [null, s()] as [null, number | null]);
         },
       };
@@ -55,6 +57,7 @@ vi.mock('@api/services/redis.service', () => {
 });
 vi.mock('@api/services/ai.service', () => ({
   aiTokensToday: async () => {
+    h.events.push('read');
     if (h.ledgerThrows) throw new Error('db down');
     return { input: 0, output: h.ledger };
   },
@@ -99,6 +102,7 @@ beforeEach(() => {
   h.calls = 0;
   h.ledger = 0;
   h.ledgerThrows = false;
+  h.events = [];
 });
 
 describe('parallel turns at the edge of the daily cap', () => {
@@ -136,6 +140,30 @@ describe('parallel turns at the edge of the daily cap', () => {
     h.ledger = dailyOutputCap() - 10_000;
     await openTurnMeter('s1', NOW);
     expect((await openTurnMeter('s2', NOW)).exhausted).toBe(false);
+  });
+});
+
+describe('order of the reservation and the ledger read', () => {
+  it('the slice is reserved first and the ledger read after, so a turn that finishes in between is counted twice at worst, never missed', async () => {
+    await openTurnMeter('s1', NOW);
+    expect(h.events).toEqual(['reserve', 'read']);
+  });
+});
+
+describe('a closed connection', () => {
+  it('stops further model calls without being a cap refusal, and keeps the reservation until release', async () => {
+    h.ledger = dailyOutputCap() - 10_000;
+    const m = await openTurnMeter('s1', NOW);
+    m.before();
+    m.abort();
+    expect(() => m.before()).toThrow();
+    expect(m.capHit).toBe(false); // not shown as a cap sentence
+    // the slice is still held: another turn sees it until this one releases
+    const other = await openTurnMeter('s1', NOW);
+    expect(other.exhausted).toBe(true);
+    await other.release();
+    await m.release();
+    expect((await openTurnMeter('s1', NOW)).exhausted).toBe(false);
   });
 });
 
