@@ -68,6 +68,8 @@ for (const [saveDelayMs, readMs] of CASES)
             ),
           readMs
         );
+    // the frame element exists before its document has loaded: wait until the skeleton is gone
+    await expect(page.getByTestId('canvas-skeleton')).toHaveCount(0);
     expect(Object.keys(await themeOfCanvas())).toEqual([]);
 
     if (narrow(page))
@@ -85,16 +87,31 @@ for (const [saveDelayMs, readMs] of CASES)
     // reload first, then for the NEW frame to have received its document. A canvas that never comes back still fails here (the
     // waits are bounded), and nothing is swallowed.
     await expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+    // the new frame's element exists before its document has loaded: wait until the skeleton is gone again
+    await expect(page.getByTestId('canvas-skeleton')).toHaveCount(0);
     await expect
       .poll(async () => Object.keys(await themeOfCanvas()).length, { timeout: 30_000 })
       .toBeGreaterThan(0);
     const painted = await themeOfCanvas();
 
-    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both.
+    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both. A reload
+    // would come after the step's draft save is answered, so hold until that answer before checking the frame source.
+    const draftSaved = () =>
+      page.waitForResponse(r => r.request().method() === 'PUT' && /\/draft(\?|$)/.test(r.url()));
+    const stillOnTheSameFrame = () =>
+      expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+
+    let saved = draftSaved();
     await page.getByTestId('undo').click();
     await expect.poll(async () => Object.keys(await themeOfCanvas())).toEqual([]);
+    await saved;
+    await page.waitForTimeout(500); // the preset's reload came about 0.3 s after its save was answered: allow the same here
+    await stillOnTheSameFrame();
 
+    saved = draftSaved();
     await page.getByTestId('redo').click();
     await expect.poll(themeOfCanvas).toEqual(painted);
-    await expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+    await saved;
+    await page.waitForTimeout(500);
+    await stillOnTheSameFrame();
   });
