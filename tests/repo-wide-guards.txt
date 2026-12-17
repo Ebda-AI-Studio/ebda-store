@@ -357,3 +357,4 @@ tests/unit/audit-archive-private-bucket.test.ts
 tests/unit/slugify.test.ts
 tests/unit/store-backend-flag.test.ts
 tests/unit/store-directory-cache.test.ts
+tests/unit/no-signin-token-in-query.test.ts
