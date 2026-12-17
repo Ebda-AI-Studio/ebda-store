@@ -13280,7 +13280,7 @@
     },
     "intro": {
       "heading": "How it works",
-      "body": "Pick the events you care about and give us an HTTPS address. We send each event as JSON with a signature header, so your server can check it really came from us. If your server is down we retry for about 24 hours.",
+      "body": "Pick the events you care about and give us an HTTPS address. We send each event as JSON with a signature header, so your server can check it really came from us. If your server is down we try up to 4 times over about 7 hours.",
       "pii": "Customer name, email and phone are never included unless you turn that on for an endpoint.",
       "docs": "Developer guide"
     },
