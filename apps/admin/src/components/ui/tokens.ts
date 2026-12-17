@@ -57,6 +57,13 @@ export const ELEVATION = {
 export const FIELD_CLASSES =
   'h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60';
 
+/**
+ * A fee / threshold box: the same field look at a fixed width. `FIELD_CLASSES` carries `w-full`, which wins over a later
+ * `w-24` in the generated CSS (the «apply fee to all areas» boxes stacked at full width); swap the width instead.
+ */
+export const narrowField = (base: string, width: 'w-20' | 'w-24' | 'w-28') =>
+  base.replace('w-full', width);
+
 /** A multi-line field: same border, radius, padding rhythm and focus ring as FIELD_CLASSES, grows from 96px, 16px text on phones. */
 export const TEXTAREA_CLASSES =
   'min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60';

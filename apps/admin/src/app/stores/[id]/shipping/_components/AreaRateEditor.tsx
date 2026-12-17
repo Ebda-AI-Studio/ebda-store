@@ -30,14 +30,7 @@ import {
 } from './areaRateValidation';
 
 import { Button } from '@/components/ui/Button';
-import { FIELD_CLASSES } from '@/components/ui/tokens';
-
-/**
- * A fee / threshold box: the same field look at a fixed 96 px. `FIELD_CLASSES` carries `w-full`, which wins over a later
- * `w-24` in the generated CSS, so the «apply fee to all areas» boxes stacked at full width; swap the width instead.
- */
-export const narrowField = (base: string, width: 'w-20' | 'w-24' | 'w-28') =>
-  base.replace('w-full', width);
+import { FIELD_CLASSES, narrowField } from '@/components/ui/tokens';
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 interface AreaRate {

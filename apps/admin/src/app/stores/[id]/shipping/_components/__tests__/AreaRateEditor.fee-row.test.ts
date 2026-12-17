@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FIELD_CLASSES } from '@/components/ui/tokens';
-import { narrowField } from '../AreaRateEditor';
+import { FIELD_CLASSES, narrowField } from '@/components/ui/tokens';
 
 /**
  * Register 3416 (finding 17): the «apply fee to all areas» boxes were stacked over the full width. FIELD_CLASSES carries
