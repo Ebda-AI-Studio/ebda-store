@@ -345,6 +345,23 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     fetchRates();
   }, [fetchRates]);
 
+  // The delivery estimate the store already holds is shown in the first-run boxes, so it is never replaced unseen.
+  // Whatever the merchant has typed meanwhile wins.
+  useEffect(() => {
+    let live = true;
+    void apiGet<{
+      store?: { settings?: { deliveryDays?: { min?: unknown; max?: unknown } | null } };
+    }>(`/api/v1/stores/${storeId}`).then(({ data }) => {
+      const dd = data?.store?.settings?.deliveryDays;
+      if (!live || typeof dd?.min !== 'number' || typeof dd?.max !== 'number') return;
+      setOneDaysMin(prev => (prev === '' ? String(dd.min) : prev));
+      setOneDaysMax(prev => (prev === '' ? String(dd.max) : prev));
+    });
+    return () => {
+      live = false;
+    };
+  }, [storeId]);
+
   // ── Static Egypt row updates ─────────────────────────────────────────────
 
   function updateRow(key: string, patch: Partial<AreaRowState>) {

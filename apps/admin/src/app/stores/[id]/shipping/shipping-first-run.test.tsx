@@ -4,7 +4,7 @@
  * Egypt (fee + optional free-over) and one click saves it; once any rate exists the card is gone.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { EGYPT_GOVERNORATES } from '@ebda/shared';
 
 // Stable references: the editor's fetch effect depends on `t` and the toast functions.
@@ -99,6 +99,37 @@ describe('shipping rates first run', () => {
       fireEvent.click(screen.getByText('firstRunSave'));
       await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
       expect(apiPut.mock.calls[0]![0]).toContain('/area-rates/bulk');
+    });
+
+    // #1524 finding 4: a merchant who already set 3 to 5 days saw empty boxes and replaced it without notice.
+    it('the estimate already set is shown in the boxes before it can be replaced', async () => {
+      apiGet.mockImplementation(async (url: string) =>
+        url.endsWith('/area-rates')
+          ? { data: { rates: [] }, error: null }
+          : { data: { store: { settings: { deliveryDays: { min: 3, max: 5 } } } }, error: null }
+      );
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      await waitFor(() =>
+        expect((screen.getByLabelText('firstRunDaysMin') as HTMLInputElement).value).toBe('3')
+      );
+      expect((screen.getByLabelText('firstRunDaysMax') as HTMLInputElement).value).toBe('5');
+    });
+
+    it('what the merchant already typed is not overwritten when the stored estimate arrives late', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>(r => (release = r));
+      apiGet.mockImplementation(async (url: string) => {
+        if (url.endsWith('/area-rates')) return { data: { rates: [] }, error: null };
+        await gate;
+        return { data: { store: { settings: { deliveryDays: { min: 3, max: 5 } } } }, error: null };
+      });
+      render(<AreaRateEditor storeId="s1" />);
+      await screen.findByText('firstRunSave');
+      fireEvent.change(screen.getByLabelText('firstRunDaysMin'), { target: { value: '1' } });
+      release();
+      await act(async () => {});
+      expect((screen.getByLabelText('firstRunDaysMin') as HTMLInputElement).value).toBe('1');
     });
 
     it('only one of the two days: nothing is saved yet and the card says why', async () => {
