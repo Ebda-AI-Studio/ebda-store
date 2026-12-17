@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuthFormSubmit } from '../../../hooks/useAuthFormSubmit';
 import { forgetEmailedToken, takeEmailedToken } from '../../../lib/emailed-token';
 import Link from '../../../components/StoreLink';
@@ -35,23 +35,29 @@ function ResetPasswordForm() {
   const shown = (e: string) =>
     e.includes(PAIR_SEP) ? t(...(e.split(PAIR_SEP) as [string, string])) : e;
 
-  // A new link opened in THIS tab (same page, only the fragment differs: no page load, so the mount effect does not run again):
-  // take its token, drop any error about the old one, and clean the bar.
-  useEffect(() => {
-    const onHashChange = () => {
-      if (!new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token')) return;
-      setToken(takeEmailedToken());
-      setError('');
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, [setError]);
-
+  // Counts the links taken: an answer for a link that is no longer the newest is dropped (it must not show on the new link,
+  // turn the page to "reset successfully", or clear the new link's token).
+  const link = useRef(0);
   const [success, setSuccess] = useState(false);
   const [formData, setFormData] = useState({
     newPassword: '',
     confirmPassword: '',
   });
+
+  // A new link opened in THIS tab (same page, only the fragment differs: no page load, so the mount effect does not run again):
+  // take its token, drop any error about the old one, and clean the bar.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (!new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token')) return;
+      link.current += 1;
+      setToken(takeEmailedToken());
+      setSuccess(false);
+      setFormData({ newPassword: '', confirmPassword: '' });
+      setError('');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [setError]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,10 +87,25 @@ function ResetPasswordForm() {
       return;
     }
 
+    const mine = link.current;
+    let stale = false;
     const ok = await submit(
       async () => {
         // The API's reset-password endpoint accepts { token, password }
-        const result = await api.resetPassword(activeToken, formData.newPassword);
+        let result;
+        try {
+          result = await api.resetPassword(activeToken, formData.newPassword);
+        } catch (err) {
+          if (mine !== link.current) {
+            stale = true; // the answer is for a link that is no longer the newest: not shown
+            return;
+          }
+          throw err;
+        }
+        if (mine !== link.current) {
+          stale = true;
+          return;
+        }
 
         if (!result.success) {
           // A throttle is "wait and try again", not a failure of the link —
@@ -99,7 +120,7 @@ function ResetPasswordForm() {
       },
       pair('Failed to reset password. Please try again.', 'تغيير كلمة المرور منفعش. جرّب تاني.')
     );
-    if (ok) {
+    if (ok && !stale && mine === link.current) {
       forgetEmailedToken();
       setSuccess(true);
     }

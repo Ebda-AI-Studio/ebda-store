@@ -35,6 +35,9 @@ export default function VerifyEmailClient() {
   const [errorReason, setErrorReason] = useState<ErrorReason>('invalid');
   // Guard against StrictMode double-invoke in development
   const called = useRef(false);
+  // Each verify() is numbered: a link pasted while an earlier one is still being answered starts a newer attempt, and an
+  // answer that is not the newest one's is dropped (it must not replace the newer result, nor clear the newer token).
+  const attempt = useRef(0);
 
   const errorMessage =
     errorReason === 'no-token'
@@ -50,6 +53,8 @@ export default function VerifyEmailClient() {
         : t('The verification link is invalid or has expired.', 'رابط التأكيد مش صالح أو انتهى.');
 
   async function verify() {
+    const mine = ++attempt.current;
+    const latest = () => mine === attempt.current;
     setState('loading');
     // The token rides in the #fragment (a link mailed before that change has `?token=`). Read once, taken out of the
     // address bar at once and kept in memory, so "Try again" below posts the SAME token.
@@ -75,6 +80,7 @@ export default function VerifyEmailClient() {
       });
 
       const json = await res.json().catch(() => null);
+      if (!latest()) return;
 
       if (res.ok && json?.success) {
         forgetEmailedToken();
@@ -97,6 +103,7 @@ export default function VerifyEmailClient() {
         setState('error');
       }
     } catch {
+      if (!latest()) return;
       setRetryReason('network');
       setState('retry');
     }
