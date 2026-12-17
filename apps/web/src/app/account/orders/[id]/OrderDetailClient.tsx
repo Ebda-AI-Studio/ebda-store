@@ -3,7 +3,7 @@
 import { VariantText } from '@ebda/ui';
 import { MINUS, SignedAmount } from '@/lib/bidi';
 import { Sheet } from '@/components/ui/Sheet';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocalePrice } from '../../../../hooks/useLocalePrice';
 import { useNumerals } from '../../../../hooks/useNumerals';
 import Link from '../../../../components/StoreLink';
@@ -32,7 +32,8 @@ import {
   paymentProviderLabel,
   paymentMethodLabel,
 } from '@/lib/order-labels';
-import { shopperStatusChange, shopperTimelineLabel } from '@/lib/shopper-order-status';
+import { shopperStatusChange } from '@/lib/shopper-order-status';
+import { useOrderTimeline } from './useOrderTimeline';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -192,21 +193,13 @@ export default function OrderDetailClient() {
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   // Order timeline (collapsible, lazy-loaded)
-  const [timelineExpanded, setTimelineExpanded] = useState(false);
-  const [timelineRows, setTimelineRows] = useState<
-    Array<{
-      at: string;
-      source: string;
-      kind: string;
-      label: string;
-      fromStatus?: string;
-      toStatus?: string;
-      details?: string;
-      location?: string;
-    }>
-  >([]);
-  const [timelineLoading, setTimelineLoading] = useState(false);
-  const [timelineFetched, setTimelineFetched] = useState(false);
+  const {
+    expanded: timelineExpanded,
+    rows: timelineRows,
+    loading: timelineLoading,
+    failed: timelineFailed,
+    toggle: handleTimelineToggle,
+  } = useOrderTimeline(order, language);
 
   useEffect(() => {
     if (orderId) {
@@ -258,35 +251,6 @@ export default function OrderDetailClient() {
       setCancelling(false);
     }
   }
-
-  const fetchTimeline = useCallback(async () => {
-    if (timelineFetched || !order) return;
-    setTimelineLoading(true);
-    try {
-      const result = await api.getOrderTimeline(order.storeId, order.id);
-      if (result.success && result.data) {
-        // Only rows we have words for: an event the shopper page does not know is left out, never printed as its raw name.
-        setTimelineRows(
-          (result.data.timeline ?? []).flatMap(row => {
-            const label = shopperTimelineLabel(row.kind, row.source, language === 'ar');
-            return label ? [{ ...row, label }] : [];
-          })
-        );
-      }
-    } catch {
-      // non-blocking — timeline is supplementary info
-    } finally {
-      setTimelineLoading(false);
-      setTimelineFetched(true);
-    }
-  }, [order, timelineFetched, language]);
-
-  const handleTimelineToggle = useCallback(() => {
-    setTimelineExpanded(v => {
-      if (!v) fetchTimeline();
-      return !v;
-    });
-  }, [fetchTimeline]);
 
   // Per-tenant wrappers — render in the store's timezone using the
   // visitor's chosen language. The bare-date version uses the long preset
@@ -1068,7 +1032,15 @@ export default function OrderDetailClient() {
                 <div className="h-5 w-5 animate-spin rounded-full border-b-2 border-primary" />
               </div>
             )}
-            {!timelineLoading && timelineRows.length === 0 && (
+            {!timelineLoading && timelineFailed && (
+              <p role="alert" className="py-4 text-center text-sm text-destructive-ink">
+                {t(
+                  'Could not load the timeline. Close it and open it again to retry',
+                  'معرفناش نحمّل المسار. اقفله وافتحه تاني وجرّب'
+                )}
+              </p>
+            )}
+            {!timelineLoading && !timelineFailed && timelineRows.length === 0 && (
               <p className="py-4 text-center text-sm text-muted-foreground">
                 {t('No timeline events yet', 'مفيش أحداث لسه')}
               </p>
