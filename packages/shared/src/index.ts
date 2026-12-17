@@ -7,6 +7,7 @@ export * from './brand';
 export * from './brand/billing-vat';
 export * from './buyer-key';
 export * from './order-event-labels';
+export * from './payment-event-labels';
 export * from './guest-return';
 export * from './whatsapp-optin-wording';
 export * from './server-owned-settings';

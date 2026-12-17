@@ -6,7 +6,13 @@ import { Modal } from '@ebda/ui';
 import { apiGet } from '@/lib/api';
 import { useT } from '@/i18n/useT';
 import { intlLocaleForUi, relativeAgo } from '@/lib/format';
-import { minorToDecimalString } from '@ebda/shared';
+import {
+  minorToDecimalString,
+  paymentDetailsText,
+  paymentEventLabel,
+  paymentProviderName,
+  paymentStatusWord,
+} from '@ebda/shared';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -37,13 +43,9 @@ interface PaymentEventPayload extends PaymentEvent {
 // version of the raw event type for anything not in the translated set.
 // ---------------------------------------------------------------------------
 
-function getLabel(
-  t: (key: string) => string,
-  hasKey: (key: string) => boolean,
-  eventType: string
-): string {
-  const key = `eventTypes.${eventType}`;
-  return hasKey(key) ? t(key) : eventType.replace(/_/g, ' ');
+/** The page's language for the shared payment words (tests/unit/payment-event-labels.test.ts guards every event type and reason). */
+function wordsLocale(): 'en' | 'ar' {
+  return intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
 }
 
 // `details` may be a string OR a JSON object (payment-confirm writes
@@ -61,22 +63,7 @@ function walletTrimOf(
 }
 
 function formatDetails(details: unknown): string | null {
-  if (details == null) return null;
-  if (typeof details === 'string') return details.trim() || null;
-  if (typeof details === 'object') {
-    const d = details as Record<string, unknown>;
-    const parts: string[] = [];
-    if (typeof d.reason === 'string') parts.push(d.reason.replace(/_/g, ' '));
-    if (typeof d.providerStatus === 'string') parts.push(`(${d.providerStatus})`);
-    if (typeof d.source === 'string') parts.push(`· ${d.source}`);
-    if (parts.length) return parts.join(' ');
-    try {
-      return JSON.stringify(d);
-    } catch {
-      return null;
-    }
-  }
-  return String(details);
+  return paymentDetailsText(details, wordsLocale());
 }
 
 // ---------------------------------------------------------------------------
@@ -183,7 +170,7 @@ function absoluteTime(iso: string): string {
 function StatusChip({ from, to }: { from: string; to: string }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-      <span>{from}</span>
+      <span>{paymentStatusWord(from, wordsLocale())}</span>
       <svg
         className="h-3 w-3 shrink-0"
         fill="none"
@@ -193,7 +180,7 @@ function StatusChip({ from, to }: { from: string; to: string }) {
       >
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
       </svg>
-      <span>{to}</span>
+      <span>{paymentStatusWord(to, wordsLocale())}</span>
     </span>
   );
 }
@@ -202,17 +189,8 @@ function StatusChip({ from, to }: { from: string; to: string }) {
 // Provider badge
 // ---------------------------------------------------------------------------
 
-const PROVIDER_LABELS: Record<string, string> = {
-  paymob: 'Paymob',
-  kashier: 'Kashier',
-  fawry: 'Fawry',
-  geidea: 'Geidea',
-  instapay: 'InstaPay',
-  cod: 'COD',
-};
-
 function ProviderBadge({ provider }: { provider: string }) {
-  const label = PROVIDER_LABELS[provider.toLowerCase()] ?? provider;
+  const label = paymentProviderName(provider, wordsLocale());
   return (
     <span className="inline-flex items-center rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-medium text-foreground">
       {label}
@@ -295,11 +273,7 @@ interface EventRowProps {
 function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
   const t = useT('components.paymentEventsTimeline');
   const [showPayload, setShowPayload] = useState(false);
-  const label = getLabel(
-    key => t(key as Parameters<typeof t>[0]),
-    key => t.has(key as Parameters<typeof t.has>[0]),
-    event.eventType
-  );
+  const label = paymentEventLabel(event.eventType, wordsLocale());
   const iconVariant = getIconVariant(event.eventType);
   const trim = walletTrimOf(event.details);
   const detailsText = trim

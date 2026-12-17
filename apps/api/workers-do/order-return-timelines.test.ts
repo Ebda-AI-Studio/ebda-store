@@ -458,6 +458,70 @@ describe('timelines of a Durable Object store', () => {
     expect(rows.find(x => x.kind === 'order.confirmed')?.actorName).toBeUndefined();
   });
 
+  describe('the real /ship route: the merchant who ships is named on "Order shipped"', () => {
+    const SHIP = { carrier: 'manual', manual: { carrierName: 'Own van', trackingNumber: 'T-1' } };
+    const processingShop = async () => {
+      const s = await fixedShop();
+      await s.q(`UPDATE orders SET status = 'processing' WHERE id = ?`, s.orderId);
+      return s;
+    };
+    const ship = (s: { id: string; orderId: string; owner: string }) =>
+      http(`/stores/${s.id}/orders/${s.orderId}/ship`, s.owner, 'store_admin', SHIP);
+    const bookedRows = (s: { q: Function; orderId: string }) =>
+      s.q(
+        `SELECT details FROM audit_logs WHERE resource_id = ? AND action = 'shipment.booked'`,
+        s.orderId
+      ) as Promise<unknown[]>;
+
+    it('a merchant ships: the timeline names them on "Order shipped", and the booking is its own line', async () => {
+      const s = await processingShop();
+      const r = await ship(s);
+      expect(r.status, r.text).toBe(201);
+      const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+      expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
+      expect(rows.filter(x => x.kind === 'shipment.booked')).toHaveLength(1);
+    });
+
+    it("a carrier's automatic update names nobody", async () => {
+      const s = await processingShop();
+      expect((await ship(s)).status).toBe(201);
+      await addEvent(s, 'shipped', 'delivered', Date.now() + 5_000);
+      const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
+      expect(rows.find(x => x.kind === 'order.delivered')?.actorName).toBeUndefined();
+      // an order shipped with no merchant row at all (the automatic booking after confirmation) is named by nobody either
+      const auto = await processingShop();
+      await addEvent(auto, 'processing', 'shipped', T0);
+      const autoRows = rowsOf(
+        await http(`/stores/${auto.id}/orders/${auto.orderId}/timeline`, auto.owner)
+      );
+      expect(autoRows.find(x => x.kind === 'order.shipped')?.actorName).toBeUndefined();
+    });
+
+    it('a second call writes no second row and books no second parcel', async () => {
+      const s = await processingShop();
+      const first = await ship(s);
+      const second = await ship(s);
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      expect(second.json.data.shipment.id).toBe(first.json.data.shipment.id);
+      expect(await bookedRows(s)).toHaveLength(1);
+      expect((await s.q(`SELECT id FROM shipments WHERE order_id = ?`, s.orderId)).length).toBe(1);
+    });
+
+    it('an audit write that fails never fails or undoes the booking (the courier is already booked)', async () => {
+      const s = await processingShop();
+      await s.q(`DROP TABLE audit_logs`);
+      const r = await ship(s);
+      expect(r.status, r.text).toBe(201);
+      expect(
+        (await s.q(`SELECT status FROM shipments WHERE order_id = ?`, s.orderId))[0]
+      ).toBeTruthy();
+      expect((await s.q(`SELECT status FROM orders WHERE id = ?`, s.orderId))[0].status).toBe(
+        'shipped'
+      );
+    });
+  });
+
   describe('shipment history: a shopper gets our status, never the carrier free text', () => {
     const REMARK = 'Marked cancelled by the merchant (carrier did not cancel)';
     const withShipment = async () => {
