@@ -17,6 +17,7 @@ import {
   analyse,
   familyNamespaces,
   isRedirectOnlyPage,
+  namedByImporter,
   readFacts,
 } from '../../apps/admin/scripts/i18n-route-namespaces';
 
@@ -110,6 +111,60 @@ describe('the walker', () => {
     expect(isRedirectOnlyPage('export default function P() { return <div />; }')).toBe(false);
   });
 
+  it('a no-argument useT() is refused, like every other namespace the walker cannot read', () => {
+    expect(readFacts('const t = useT();').dynamicCalls).toEqual(['']);
+    expect(readFacts("const t = useT('orders');").dynamicCalls).toEqual([]);
+    // inside a comment it is not code
+    expect(readFacts('// const t = useT();').dynamicCalls).toEqual([]);
+  });
+
+  describe('a run-time-namespace component: what its importer asks it to render', () => {
+    const families = { order: 'orders', campaign: 'campaigns', product: 'products' };
+    const badge = 'components/OrderStatusBadge.tsx';
+    it('no family means the default (orders); an explicit family means its own namespace', () => {
+      expect(namedByImporter('<OrderStatusBadge status={s} />', badge, families)).toEqual([
+        'orders',
+      ]);
+      expect(
+        namedByImporter('<OrderStatusBadge status={s} family="campaign" />', badge, families)
+      ).toEqual(['campaigns']);
+    });
+    it('a file that mixes default and explicit badges needs both', () => {
+      const src = `
+        <OrderStatusBadge status={order.status} />
+        <OrderStatusBadge status="agent" family="product" />`;
+      expect(namedByImporter(src, badge, families).sort()).toEqual(['orders', 'products']);
+    });
+    it('a default badge whose props contain arrows and braces is still seen as default', () => {
+      const src = `
+        <OrderStatusBadge
+          label={items.map(i => <b key={i}>{i}</b>)}
+          status={s}
+        />
+        <OrderStatusBadge family="campaign" status={s} />`;
+      expect(namedByImporter(src, badge, families).sort()).toEqual(['campaigns', 'orders']);
+    });
+    it('spread props or a run-time family could be anything: every family', () => {
+      expect(namedByImporter('<OrderStatusBadge {...props} />', badge, families).sort()).toEqual([
+        'campaigns',
+        'orders',
+        'products',
+      ]);
+      expect(
+        namedByImporter('<OrderStatusBadge family={f} status={s} />', badge, families).sort()
+      ).toEqual(['campaigns', 'orders', 'products']);
+    });
+    it('a badge in a comment does not count', () => {
+      expect(
+        namedByImporter(
+          '// <OrderStatusBadge status={s} />\n<OrderStatusBadge family="product" status={s} />',
+          badge,
+          families
+        )
+      ).toEqual(['products']);
+    });
+  });
+
   it('follows runtime and static imports but not type-only ones', () => {
     const f = readFacts(`
       import type { A } from './types';
@@ -156,7 +211,7 @@ describe('matching a URL to its route', () => {
     walk(join(ADMIN, 'src/app'));
     const rows = new Set(Object.keys(ROUTE_NAMESPACES));
     for (const dir of pages) {
-      // a page that only redirects never renders on the client: no row, the unmatched set covers its URL
+      // a page that only redirects has no row of its own; the layouts around it still mount (see the next test)
       if (isRedirectOnlyPage(readFileSync(join(dir, 'page.tsx'), 'utf8'))) continue;
       const route =
         '/' +
@@ -170,6 +225,40 @@ describe('matching a URL to its route', () => {
       expect(rows.has(route), `${route} has no row`).toBe(true);
       expect(routeKeyFor(url === '/' ? '/' : url), `${url} resolves to the wrong row`).toBe(route);
     }
+  });
+});
+
+describe('a page that only redirects still mounts its layouts', () => {
+  // /stores/<id>/hero and /dashboard answer 200 and redirect in the browser, so the store layout (banners, plan gates) renders
+  // first. Its texts must be there, or a raw key shows for a moment before the redirect.
+  const fresh = analyse(ADMIN);
+
+  it('has layout texts for every redirect-only page, through a prefix row', () => {
+    expect(Object.keys(fresh.redirectOnly).length).toBeGreaterThan(0);
+    for (const [pattern, need] of Object.entries(fresh.redirectOnly)) {
+      const url = pattern.replace(/\[[^\]]+\]/g, 'x1');
+      const have = namespacesFor(url);
+      const lacking = need.filter(n => !have.includes(n));
+      expect(lacking, `${pattern} (${url}) lacks the texts of its layouts`).toEqual([]);
+      // below the root the area has a prefix row; a page at the root falls into the unmatched row, which holds the same set
+      if (pattern.split('/').filter(Boolean).length > 1)
+        expect(routeKeyFor(url), `${url} has no area row`).toMatch(/\/\*$/);
+    }
+  });
+
+  it('the store layout is covered for an address nothing matches under /stores/<id>/', () => {
+    const storeLayout = new Set(
+      [...Object.entries(fresh.redirectOnly)]
+        .filter(([p]) => p.startsWith('/stores/[id]/'))
+        .flatMap(([, v]) => v)
+    );
+    const have = namespacesFor('/stores/x1/no-such-area');
+    for (const n of storeLayout) expect(have, n).toContain(n);
+  });
+
+  it('a prefix row never names a page: only the area it belongs to', () => {
+    for (const key of Object.keys(ROUTE_NAMESPACES).filter(k => k.endsWith('/*')))
+      expect(key).toMatch(/^\/(?:[^/]+\/)*\*$/);
   });
 });
 

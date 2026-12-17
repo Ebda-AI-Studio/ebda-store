@@ -45,6 +45,7 @@ export function ensureNamespaces(
   const key = requestKey(locale, names);
   const existing = inflight.get(key);
   if (existing) return existing;
+  failed.delete(key); // a failure of an earlier request is not this one's
   const url = `/api/i18n?l=${encodeURIComponent(locale)}&n=${encodeURIComponent(names.join(','))}&v=${encodeURIComponent(version)}`;
   const p = doFetch(url, { credentials: 'same-origin' })
     .then(async res => {
@@ -81,6 +82,39 @@ export const markFullLoad = () => {
   fullLoad = true;
 };
 
+let wanted: string | null = null;
+/** The page the merchant is going to (or is on) right now; the last render says it. */
+export const setWantedTarget = (target: string) => {
+  wanted = target;
+};
+export const isWantedTarget = (target: string) => wanted === target;
+
+let prefetching = false;
+const prefetchTried = new Set<string>();
+/**
+ * Fetch texts on link intent (hover, focus, touch start). Adds no load: at most one such request at a time, each area tried
+ * once per tab, only texts that are missing, and it is silent on failure (the real navigation then asks for itself).
+ */
+export function prefetchNamespaces(
+  area: string,
+  locale: string,
+  namespaces: readonly string[],
+  version: string,
+  doFetch?: typeof fetch
+): void {
+  const tried = `${locale}|${area}`; // the language is part of the key: a switch fetches the new language's texts
+  if (prefetching || prefetchTried.has(tried)) return;
+  const missing = missingNamespaces(locale, namespaces);
+  if (missing.length === 0) return;
+  prefetchTried.add(tried);
+  prefetching = true;
+  // A failure stays recorded for the navigation that shares this request (it then loads the page from the server); a
+  // prefetch nobody follows leaves it unread, and the next request for the same texts clears it.
+  void ensureNamespaces(locale, missing, version, doFetch).then(() => {
+    prefetching = false;
+  });
+}
+
 /** Test helper: forget everything. */
 // pq-allow(unused-export): test seam, imported by the admin-intl-provider tests
 export function resetMessageStore(): void {
@@ -88,4 +122,7 @@ export function resetMessageStore(): void {
   inflight.clear();
   failed.clear();
   fullLoad = false;
+  wanted = null;
+  prefetching = false;
+  prefetchTried.clear();
 }

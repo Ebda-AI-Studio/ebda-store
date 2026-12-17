@@ -12,6 +12,7 @@ const labels = new Proxy({} as HubLabels, { get: (_t, key) => String(key) });
 
 /** Directories that are not merchant pages or are deliberately outside every hub. */
 const OUTSIDE_HUBS = new Set([
+  'dashboard', // redirects to the store home
   'features', // super-admin only (own nav item)
   'hero', // retired route, redirects
   'inventory', // retired route, redirects to /stock/inventory

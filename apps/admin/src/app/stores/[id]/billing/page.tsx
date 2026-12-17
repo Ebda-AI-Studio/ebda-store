@@ -51,6 +51,7 @@ import {
   planLabel,
   trialEndMethod,
 } from '../../../../components/billing/format';
+import { localizedReason } from '../../../../components/billing/reason-text';
 import { EbdaBillingReceipt } from '../../../../components/billing/EbdaBillingReceipt';
 import { pickReceiptCharge } from '../../../../components/billing/receipt-charge';
 import { chosenInterval, rejectedChoice } from '../../../../components/billing/rejected-choice';
@@ -1226,7 +1227,9 @@ export default function StoreBillingPage() {
                             document.getElementById('instapay-upload')?.scrollIntoView()
                           }
                         />
-                        {c.reviewNote && <p className="mt-1">{c.reviewNote}</p>}
+                        {c.reviewNote && (
+                          <p className="mt-1">{localizedReason(c.reviewNote, locale)}</p>
+                        )}
                         {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
