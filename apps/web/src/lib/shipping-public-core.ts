@@ -17,11 +17,23 @@ import type { PublicShippingZone } from './structured-data';
  * MOUNT PATH: shipping routes are mounted under `/stores`, so the public endpoints are
  * `/stores/public/:storeId/shipping[...]` — NOT `/public/:storeId/shipping`.
  */
-export function shippingBase(apiUrl: string, storeId: string): string {
+function shippingBase(apiUrl: string, storeId: string): string {
   return `${apiUrl}/stores/public/${encodeURIComponent(storeId)}/shipping`;
 }
 
-export function shippingZonesFrom(zonesJson: unknown, ratesJson: unknown): PublicShippingZone[] {
+/** Both sources, read with the caller's own `getJson` (the server one has a deadline, the browser one has none). */
+export async function readShippingZones(
+  apiUrl: string,
+  storeId: string,
+  getJson: (url: string) => Promise<unknown>
+): Promise<PublicShippingZone[]> {
+  if (!storeId || storeId === 'demo') return [];
+  const base = shippingBase(apiUrl, storeId);
+  const [zonesJson, ratesJson] = await Promise.all([getJson(base), getJson(`${base}/area-rates`)]);
+  return shippingZonesFrom(zonesJson, ratesJson);
+}
+
+function shippingZonesFrom(zonesJson: unknown, ratesJson: unknown): PublicShippingZone[] {
   const out: PublicShippingZone[] = [];
 
   const zones = (zonesJson as { data?: { zones?: unknown } } | null)?.data?.zones;

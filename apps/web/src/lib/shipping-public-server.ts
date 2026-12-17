@@ -1,6 +1,6 @@
 import { API_URL } from './api';
 import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
-import { shippingBase, shippingZonesFrom } from './shipping-public-core';
+import { readShippingZones } from './shipping-public-core';
 import type { PublicShippingZone } from './structured-data';
 
 /**
@@ -25,11 +25,5 @@ async function fetchJson(url: string): Promise<unknown> {
 export async function fetchPublicShippingZonesServer(
   storeId: string
 ): Promise<PublicShippingZone[]> {
-  if (!storeId || storeId === 'demo') return [];
-  const base = shippingBase(API_URL, storeId);
-  const [zonesJson, ratesJson] = await Promise.all([
-    fetchJson(base),
-    fetchJson(`${base}/area-rates`),
-  ]);
-  return shippingZonesFrom(zonesJson, ratesJson);
+  return readShippingZones(API_URL, storeId, fetchJson);
 }
