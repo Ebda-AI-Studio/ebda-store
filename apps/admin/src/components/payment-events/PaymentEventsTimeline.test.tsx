@@ -146,11 +146,11 @@ it('English: a declined attempt is not "paid", an executed refund is not "Paid",
   expect(text).toContain('This payment attempt did not go through');
   expect(text).toContain('Payment received and recorded'); // only the event whose own record says completed
   expect(text.match(/Payment received and recorded/g)).toHaveLength(1);
-  expect(text).toContain('Amount in the message: 100.00 EGP');
+  expect(text).toContain('Amount in the message: EGP 100.00');
   expect(text).toContain('The provider accepted the refund request');
-  expect(text).toContain('Expected amount: 100.00 EGP');
-  expect(text).toContain('Amount in the message: 50.00 USD');
-  expect(text).toContain('Amount requested: 75.00');
+  expect(text).toContain('Expected amount: EGP 100.00');
+  expect(text).toContain('Amount in the message: USD 50.00');
+  expect(text).toContain('Amount requested: EGP 75.00');
   expect(text).toContain('customer changed their mind');
   expect(text).toContain('Not confirmed. Check the order status');
   // the technical block exists for the ids; it is closed, except for the event nobody can read
@@ -185,7 +185,7 @@ it('English: a declined attempt is not "paid", an executed refund is not "Paid",
   expect(text).toContain(
     'The store recorded a refund it sent by InstaPay: the payment is partly refunded'
   );
-  expect(text).toContain('Amount sent: 10.00');
+  expect(text).toContain('Amount sent: EGP 10.00');
   expect(text).not.toContain('merchant_recorded_instapay_refund');
   expect(text).toContain('extraFact: zz-42');
   expect(text).toContain('claimId: claim-1');
@@ -197,10 +197,10 @@ it('Arabic: the same page, one register, no English sentence of ours', async () 
   const page = await open('ar');
   const text = page.textContent ?? '';
   expect(text).toContain('محاولة الدفع دي ماتمّتش');
-  expect(text).toContain('المبلغ في الرسالة: 100.00 EGP');
-  expect(text).toContain('المزوّد قبل طلب الاسترداد');
-  expect(text).toContain('المبلغ المتوقع: 100.00 EGP');
-  expect(text).toContain('مش متأكد. راجع حالة الطلب');
+  expect(text).toContain('المبلغ في الرسالة: 100.00 ج.م');
+  expect(text).toContain('شركة الدفع قبلت طلب الاسترداد');
+  expect(text).toContain('المبلغ المتوقع: 100.00 ج.م');
+  expect(text).toContain('الدفعة لسه مش مؤكدة. راجع حالة الطلب');
   expect(text).not.toMatch(
     /did not go through|The provider accepted|Expected amount|Amount in the message|Not confirmed/
   );

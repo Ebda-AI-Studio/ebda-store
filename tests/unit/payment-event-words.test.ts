@@ -261,17 +261,9 @@ describe('every event the writers produce has a row (the exact row is asserted i
       'checked_paid',
       'checked_failed',
       'paid_on_closed_order',
-      'store_confirmed_transfer',
-      'instapay_expired',
-      'receipt_submitted',
-      'receipt_rejected',
-      'cod_recorded',
       'ignored_cash_switch',
       'ignored_late_refund',
       'refund_requested',
-      'refund_recorded_full',
-      'refund_recorded_partial',
-      'status_moved',
       'unknown',
     ]);
     const dead = Object.keys(PAYMENT_EVENT_ROWS).filter(k => !reached.has(k) && !hand.has(k));
@@ -771,11 +763,11 @@ describe('what the sentence says is true of what the event stored', () => {
         paidCurrency: 'USD',
       },
     });
-    expect(s).toContain('Expected amount: 100.00 EGP');
-    expect(s).toContain('Amount in the message: 50.00 USD');
+    expect(s).toContain('Expected amount: EGP 100.00');
+    expect(s).toContain('Amount in the message: USD 50.00');
     expect(
       say({ eventType: 'refund_initiated', details: { isFullRefund: false, amount: 7500 } })
-    ).toContain('Amount requested: 75.00');
+    ).toContain('Amount requested: EGP 75.00');
     for (const d of [
       { amount: 1 },
       { paidAmount: 1 },
@@ -787,6 +779,27 @@ describe('what the sentence says is true of what the event stored', () => {
         expect(say({ eventType: t, details: d })).not.toMatch(/(^|\| |, )(Amount|Paid|Expected): /);
   });
 
+  it('an amount is "in the message" only when the message stated it; money reads in the language format', () => {
+    // a status check that stated no amount stores OUR amount
+    const ours = {
+      eventType: 'webhook',
+      fromStatus: 'pending',
+      toStatus: 'completed',
+      details: { reason: 'confirmed_by_status_only', amountUnverified: true, paidAmount: 3000 },
+    };
+    expect(say(ours, 'en')).toContain('Amount due: EGP 30.00');
+    expect(say(ours, 'en')).not.toMatch(/in the message/);
+    expect(say(ours, 'ar')).toContain('المبلغ المطلوب: 30.00 ج.م');
+    expect(say(ours, 'ar')).not.toMatch(/في الرسالة/);
+    // a late refund notice without an amount stores 0: the 0 is not shown
+    const none = {
+      eventType: 'late_capture_refunded',
+      details: { refundedMinor: 0, refundedTotalMinor: 3000, lateCaptureMinor: 3000 },
+    };
+    expect(say(none, 'en')).not.toMatch(/Refund amount in this notice|EGP 0\.00/);
+    expect(say(none, 'ar')).not.toMatch(/مبلغ الاسترداد في الإشعار|(^|[^0-9])0\.00/);
+  });
+
   it('an unknown event is neutral, with its technical details open', () => {
     const x = explainPaymentEvent(OLD[12].e, 'en');
     expect(x.headline).toBe('Not confirmed. Check the order status');
@@ -794,7 +807,7 @@ describe('what the sentence says is true of what the event stored', () => {
     expect(x.technicalOpen).toBe(true);
     expect(x.technical).toEqual([['event', 'reconciliation']]);
     expect(explainPaymentEvent(OLD[0].e, 'en').technicalOpen).toBe(false);
-    expect(say(OLD[13].e, 'ar')).toBe('مش متأكد. راجع حالة الطلب');
+    expect(say(OLD[13].e, 'ar')).toBe('الدفعة لسه مش مؤكدة. راجع حالة الطلب');
   });
 
   it('the rule order: a marker beats the status movement, and the more careful sentence wins', () => {

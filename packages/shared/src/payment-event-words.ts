@@ -13,7 +13,7 @@
  *  - A combination no row covers is "Not confirmed. Check the order status.", its details open.
  */
 import { getProviderEntry } from './providers/catalog';
-import { minorToDecimalString } from './region';
+import { formatMoney } from './region';
 
 type Words = { en: string; ar: string };
 type Locale = 'en' | 'ar';
@@ -28,7 +28,7 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   received: w('Payment received and recorded', 'الدفعة وصلت واتسجّلت'),
   received_status_only: w(
     "Payment recorded from the provider's status. The amount was not stated",
-    'الدفعة اتسجّلت من حالة المزوّد. المبلغ ما اتذكرش'
+    'الدفعة اتسجّلت من حالة شركة الدفع. المبلغ ما اتذكرش'
   ),
   received_status_stated: w(
     'Payment recorded: a status check stated the amount and it matches the order',
@@ -41,27 +41,27 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   attempt_failed: w('This payment attempt did not go through', 'محاولة الدفع دي ماتمّتش'),
   message_no_change: w(
     'Message received from the provider. Nothing changed',
-    'وصلت رسالة من المزوّد. ومفيش تغيير'
+    'وصلت رسالة من شركة الدفع. ومفيش تغيير'
   ),
   held_amount: w(
     'Not confirmed: the amount in the message differs from the order. Check the order before shipping',
-    'مش متأكد: المبلغ في الرسالة مختلف عن الطلب. راجع الطلب قبل الشحن'
+    'الدفعة لسه مش مؤكدة: المبلغ في الرسالة مختلف عن الطلب. راجع الطلب قبل الشحن'
   ),
   held_amount_missing: w(
     'Not confirmed: the message did not state an amount. Check the order before shipping',
-    'مش متأكد: الرسالة ما ذكرتش مبلغ. راجع الطلب قبل الشحن'
+    'الدفعة لسه مش مؤكدة: الرسالة ما ذكرتش مبلغ. راجع الطلب قبل الشحن'
   ),
   held_currency: w(
     'Not confirmed: the message is in another currency. Check the order before shipping',
-    'مش متأكد: الرسالة بعملة تانية. راجع الطلب قبل الشحن'
+    'الدفعة لسه مش مؤكدة: الرسالة بعملة تانية. راجع الطلب قبل الشحن'
   ),
   held_stays_held: w(
     'Still not confirmed: a status check that stated no amount does not change that. Check the amount at the provider before shipping',
-    'لسه مش متأكد: فحص الحالة ما ذكرش مبلغ، فده ما غيّرش حاجة. راجع المبلغ عند المزوّد قبل الشحن'
+    'الدفعة لسه مش مؤكدة: فحص الحالة ما ذكرش مبلغ، فده ما غيّرش حاجة. راجع المبلغ عند شركة الدفع قبل الشحن'
   ),
   held_failed_check: w(
     'Still not confirmed: a status check now says this payment attempt did not go through, but the amount in the earlier message is kept. Check the payment at the provider before cancelling or shipping',
-    'لسه مش متأكد: فحص الحالة بيقول إن محاولة الدفع دي ماتمّتش، بس المبلغ في الرسالة اللي قبلها متسجّل. راجع الدفع عند المزوّد قبل الإلغاء أو الشحن'
+    'الدفعة لسه مش مؤكدة: فحص الحالة بيقول إن محاولة الدفع دي ماتمّتش، بس المبلغ في الرسالة اللي قبلها متسجّل. راجع الدفع عند شركة الدفع قبل الإلغاء أو الشحن'
   ),
   late_capture_held: w(
     'A payment came in through an old link after the order moved to cash. The order was not marked paid again. Check whether it was already refunded before you refund the customer or cancel the cash collection',
@@ -77,11 +77,11 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   ),
   late_refund_no_amount: w(
     'The provider reported a refund of the late payment without an amount. Check it at the provider',
-    'المزوّد بلّغ عن استرداد للدفعة المتأخرة من غير مبلغ. راجعه عند المزوّد'
+    'شركة الدفع بلّغت عن استرداد للدفعة المتأخرة من غير مبلغ. راجعه عند شركة الدفع'
   ),
   paid_on_closed_order: w(
     'Not applied: the provider reports a payment on an order that is cancelled or closed. Check the order',
-    'ما اتطبّقش: المزوّد بيقول إن فيه دفعة على طلب ملغي أو مقفول. راجع الطلب'
+    'ما اتطبّقش: شركة الدفع بتقول إن فيه دفعة على طلب ملغي أو مقفول. راجع الطلب'
   ),
   ignored_downgrade: w(
     'Message received. Nothing changed: it would have moved a paid payment back to an earlier status',
@@ -101,63 +101,63 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   ),
   refund_notice_full: w(
     'The provider reports a refund and it was recorded: the payment is now fully refunded',
-    'المزوّد بلّغ عن استرداد واتسجّل: الدفعة بقت مرجّعة بالكامل'
+    'شركة الدفع بلّغت عن استرداد واتسجّل: الدفعة بقت مرجّعة بالكامل'
   ),
   refund_notice_partial: w(
     'The provider reports a refund and it was recorded: the payment is partly refunded',
-    'المزوّد بلّغ عن استرداد واتسجّل: الدفعة مرجّع جزء منها'
+    'شركة الدفع بلّغت عن استرداد واتسجّل: جزء من الدفعة اترجّع'
   ),
   refund_notice_recorded: w(
     'The provider reports a completed refund. Recorded; the payment was already fully refunded',
-    'المزوّد بلّغ عن استرداد مكتمل. اتسجّل، والدفعة كانت مرجّعة بالكامل قبل كده'
+    'شركة الدفع بلّغت عن استرداد مكتمل. اتسجّل، والدفعة كانت مرجّعة بالكامل قبل كده'
   ),
   refund_notice_matched: w(
     'The provider reports a refund that matches a refund request already made. It is not counted twice',
-    'المزوّد بلّغ عن استرداد بيطابق طلب استرداد اتعمل قبل كده. وما اتحسبش مرتين'
+    'شركة الدفع بلّغت عن استرداد بيطابق طلب استرداد اتعمل قبل كده. وما اتحسبش مرتين'
   ),
   refund_notice_held_open_claim: w(
     'Not booked: the provider reports a completed refund under an id we do not know, while a refund sent from here is still open. Match it to that request, or book it by hand',
-    'ما اتسجّلش: المزوّد بلّغ عن استرداد مكتمل برقم ما نعرفوش، وفيه استرداد اتبعت من هنا لسه مفتوح. اربطه بالطلب ده أو سجّله بإيدك'
+    'ما اتسجّلش: شركة الدفع بلّغت عن استرداد مكتمل برقم ما نعرفوش، وفيه استرداد اتبعت من هنا لسه مفتوح. اربطه بالطلب ده أو سجّله بإيدك'
   ),
   refund_notice_held_amount: w(
     "Not booked: the amount of the provider's refund notice was missing or could not be used, so the refunded total was not raised. Check the provider dashboard",
-    'ما اتسجّلش: مبلغ إشعار الاسترداد من المزوّد ناقص أو مش مظبوط، فإجمالي المسترد ما زادش. راجع لوحة المزوّد'
+    'ما اتسجّلش: مبلغ إشعار الاسترداد من شركة الدفع ناقص أو مش مظبوط، فإجمالي المسترد ما زادش. راجع لوحة شركة الدفع'
   ),
   refund_notice_held_source: w(
     'Not booked: the provider reports a completed refund and we could not tell which refund it is. Check the provider dashboard',
-    'ما اتسجّلش: المزوّد بلّغ عن استرداد مكتمل وما عرفناش ده أنهي استرداد. راجع لوحة المزوّد'
+    'ما اتسجّلش: شركة الدفع بلّغت عن استرداد مكتمل وما عرفناش ده أنهي استرداد. راجع لوحة شركة الدفع'
   ),
   refund_notice_failed: w(
     'Warning: the provider reports the refund failed',
-    'تحذير: المزوّد بيقول إن الاسترداد فشل'
+    'تحذير: شركة الدفع بتقول إن الاسترداد فشل'
   ),
   refund_notice_pending: w(
     'The provider reports the refund is still pending',
-    'المزوّد بيقول إن الاسترداد لسه معلّق'
+    'شركة الدفع بتقول إن الاسترداد لسه معلّق'
   ),
   refund_checked: w(
     'The store checked the refund with the provider',
-    'المتجر راجع الاسترداد مع المزوّد'
+    'المتجر راجع الاسترداد مع شركة الدفع'
   ),
   checked_paid: w(
     "The provider's record shows the payment went through. Recorded",
-    'سجل المزوّد بيقول إن الدفع تمّ. اتسجّل'
+    'سجل شركة الدفع بيقول إن الدفع تمّ. اتسجّل'
   ),
   checked_failed: w(
     "The provider's record shows this payment attempt did not go through",
-    'سجل المزوّد بيقول إن محاولة الدفع دي ماتمّتش'
+    'سجل شركة الدفع بيقول إن محاولة الدفع دي ماتمّتش'
   ),
   confirmed_match: w(
     "Message checked against the provider's own record. It matches",
-    'الرسالة اتراجعت على سجل المزوّد نفسه. وبتطابقه'
+    'الرسالة اتراجعت على سجل شركة الدفع نفسه. ومطابقة له'
   ),
   corrected_status: w(
     "The message differed from the provider's own record. The provider's record was used",
-    'الرسالة اختلفت عن سجل المزوّد نفسه. واتاخد بسجل المزوّد'
+    'الرسالة اختلفت عن سجل شركة الدفع نفسه. واعتمدنا سجل شركة الدفع'
   ),
   corrected_kind: w(
     "The message and the provider's own record disagree on what this is. Nothing was applied. Check it",
-    'الرسالة وسجل المزوّد نفسه مختلفين في نوع الحاجة دي. ومفيش حاجة اتطبّقت. راجعها'
+    'الرسالة وسجل شركة الدفع نفسه مختلفين في نوع الحاجة دي. ومفيش حاجة اتطبّقت. راجعها'
   ),
   store_confirmed_transfer: w(
     'The store confirmed the InstaPay transfer',
@@ -179,24 +179,24 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   ),
   refund_requested_full: w(
     'Full refund requested. The provider has not confirmed it yet',
-    'اتطلب استرداد كامل. والمزوّد لسه ما أكّدش'
+    'اتطلب استرداد كامل. وشركة الدفع لسه ما أكّدتش'
   ),
   refund_requested_partial: w(
     'Partial refund requested. The provider has not confirmed it yet',
-    'اتطلب استرداد جزئي. والمزوّد لسه ما أكّدش'
+    'اتطلب استرداد جزئي. وشركة الدفع لسه ما أكّدتش'
   ),
   refund_requested: w(
     'Refund requested. The provider has not confirmed it yet',
-    'اتطلب استرداد. والمزوّد لسه ما أكّدش'
+    'اتطلب استرداد. وشركة الدفع لسه ما أكّدتش'
   ),
-  refund_accepted: w('The provider accepted the refund request', 'المزوّد قبل طلب الاسترداد'),
+  refund_accepted: w('The provider accepted the refund request', 'شركة الدفع قبلت طلب الاسترداد'),
   refund_recorded_full: w(
     'Full refund recorded through the provider',
-    'الاسترداد الكامل اتسجّل عن طريق المزوّد'
+    'الاسترداد الكامل اتسجّل عن طريق شركة الدفع'
   ),
   refund_recorded_partial: w(
     'Partial refund recorded through the provider',
-    'الاسترداد الجزئي اتسجّل عن طريق المزوّد'
+    'الاسترداد الجزئي اتسجّل عن طريق شركة الدفع'
   ),
   instapay_refund_full: w(
     'The store recorded a refund it sent by InstaPay: the payment is now fully refunded',
@@ -204,7 +204,7 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   ),
   instapay_refund_partial: w(
     'The store recorded a refund it sent by InstaPay: the payment is partly refunded',
-    'المتجر سجّل استرداد بعته بإنستاباي: الدفعة مرجّع جزء منها'
+    'المتجر سجّل استرداد بعته بإنستاباي: جزء من الدفعة اترجّع'
   ),
   refund_store_recorded: w(
     'The store recorded a refund made outside the platform',
@@ -216,18 +216,18 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
   ),
   refund_unknown: w(
     'Refund outcome unknown. Check with the provider',
-    'نتيجة الاسترداد مش معروفة. راجع المزوّد'
+    'نتيجة الاسترداد مش معروفة. راجع شركة الدفع'
   ),
   refund_review: w('Refund needs a human check', 'الاسترداد محتاج مراجعة'),
   refund_absorbed: w(
     "The provider's refund notice matched a refund request already made",
-    'إشعار الاسترداد من المزوّد طابق طلب اتعمل قبل كده'
+    'إشعار الاسترداد من شركة الدفع طابق طلب اتعمل قبل كده'
   ),
   refund_over: w(
     'Warning: the refunds are above what was charged',
     'تحذير: الاستردادات أكتر من المبلغ المدفوع'
   ),
-  unknown: w('Not confirmed. Check the order status', 'مش متأكد. راجع حالة الطلب'),
+  unknown: w('Not confirmed. Check the order status', 'الدفعة لسه مش مؤكدة. راجع حالة الطلب'),
 };
 
 /** The payment statuses (the `PaymentStatus` enum): what OUR record said when the event was written. */
@@ -247,18 +247,18 @@ export const PAYMENT_STATUS_WORDS: Record<string, Words> = {
 
 /** What the provider says about a refund (`providerStatus` on a manual refund check): the provider's words, never ours. */
 const REFUND_CHECK_WORDS: Record<string, Words> = {
-  pending: w('The provider says the refund is pending', 'المزوّد بيقول إن الاسترداد معلّق'),
-  completed: w('The provider says the refund is complete', 'المزوّد بيقول إن الاسترداد اكتمل'),
+  pending: w('The provider says the refund is pending', 'شركة الدفع بتقول إن الاسترداد معلّق'),
+  completed: w('The provider says the refund is complete', 'شركة الدفع بتقول إن الاسترداد اكتمل'),
   failed: w(
     'Warning: the provider says the refund failed',
-    'تحذير: المزوّد بيقول إن الاسترداد فشل'
+    'تحذير: شركة الدفع بتقول إن الاسترداد فشل'
   ),
 };
 
 /** Extra sentence for a reason code on a refused or reviewed refund. Known codes are NEVER printed as text a person typed. */
 const REASON_NOTES: Record<string, Words> = {
-  provider_rejected: w('The provider refused the request', 'المزوّد رفض الطلب'),
-  provider_unavailable: w('The provider could not be reached', 'ما قدرناش نوصل للمزوّد'),
+  provider_rejected: w('The provider refused the request', 'شركة الدفع رفضت الطلب'),
+  provider_unavailable: w('The provider could not be reached', 'ما قدرناش نوصل لشركة الدفع'),
   claim_without_amount: w('The request had no amount', 'الطلب كان من غير مبلغ'),
   refund_journal_clamped: w(
     'Part of the refund could not be booked in the accounts',
@@ -279,7 +279,7 @@ const REASON_NOTES: Record<string, Words> = {
   reconciled_by_merchant: w('Settled by hand by the store', 'المتجر سوّاه بإيده'),
 };
 
-const NEUTRAL_PROVIDER: Words = w('Payment provider', 'مزوّد الدفع');
+const NEUTRAL_PROVIDER: Words = w('Payment provider', 'شركة الدفع');
 
 /** The provider as the store shows it (Paymob / باي موب...); an unknown code is "Payment provider". */
 export function paymentProviderName(code: string, locale: Locale): string {
@@ -700,10 +700,10 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
     headline =
       row === 'corrected_kind'
         ? locale === 'ar'
-          ? `سجل المزوّد نفسه بيقول إن ده ${kindWord(g.kind, 'ar')}، والرسالة قالت ${kindWord(c.kind, 'ar')}. ومفيش حاجة اتطبّقت. راجعه`
+          ? `سجل شركة الدفع نفسه بيقول إن ده ${kindWord(g.kind, 'ar')}، والرسالة قالت ${kindWord(c.kind, 'ar')}. ومفيش حاجة اتطبّقت. راجعه`
           : `The provider's own record says this is a ${kindWord(g.kind, 'en')}, but the message said ${kindWord(c.kind, 'en')}. Nothing was applied. Check it`
         : locale === 'ar'
-          ? `الرسالة قالت إن ${kindWord(c.kind, 'ar')} ${gatewayWord(c.status, 'ar')}، وسجل المزوّد بيقول: ${gatewayWord(g.status, 'ar')}. واتاخد بسجل المزوّد`
+          ? `الرسالة قالت إن ${kindWord(c.kind, 'ar')} ${gatewayWord(c.status, 'ar')}، وسجل شركة الدفع بيقول: ${gatewayWord(g.status, 'ar')}. واعتمدنا سجل شركة الدفع`
           : `The message said the ${kindWord(c.kind, 'en')} ${gatewayWord(c.status, 'en')}, but the provider's own record says ${gatewayWord(g.status, 'en')}. The provider's record was used`;
   }
 
@@ -741,13 +741,25 @@ export function explainPaymentEvent(e: PaymentEventInput, locale: Locale): Expla
   const addAmount = (label: Words, v: unknown, cur: unknown) => {
     if (typeof v !== 'number' || !Number.isFinite(v)) return;
     const code = typeof cur === 'string' && cur.trim() ? cur.trim().toUpperCase() : null;
+    // the admin's own money format per language (`30.00 ج.م` / `EGP 30.00`), in the stored currency when there is one
     amounts.push(
-      `${label[locale]}: ${minorToDecimalString(v, code ?? undefined)}${code ? ` ${code}` : ''}`
+      `${label[locale]}: ${formatMoney(v, locale, { currency: code ?? undefined, fixedDecimals: true })}`
     );
   };
+  // `paidAmount` on a status check that stated no amount is OUR due amount, never the message's
+  const statusOnly = d.reason === 'confirmed_by_status_only' || d.amountUnverified === true;
   for (const a of AMOUNT_KINDS) {
     if (typeof d[a.key] !== 'number') continue;
-    addAmount(a.label, d[a.key], a.currencyKey ? d[a.currencyKey] : undefined);
+    // a late refund notice with no amount stores 0: it is not an amount anybody stated
+    if (row === 'late_refund_no_amount' && a.key === 'refundedMinor') {
+      used.add(a.key);
+      continue;
+    }
+    const label =
+      statusOnly && (a.key === 'paidAmount' || a.key === 'paidAmountFils')
+        ? w('Amount due', 'المبلغ المطلوب')
+        : a.label;
+    addAmount(label, d[a.key], a.currencyKey ? d[a.currencyKey] : undefined);
     used.add(a.key);
     if (a.currencyKey && typeof d[a.currencyKey] === 'string') used.add(a.currencyKey);
   }

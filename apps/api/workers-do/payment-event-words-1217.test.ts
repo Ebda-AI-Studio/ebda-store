@@ -86,14 +86,18 @@ async function seed(store: string, provider = 'paymob'): Promise<Ctx> {
     })
   );
   const ref = `tx-${store}`;
-  const p = val(
-    await op(stub, store, 'paymentCreate', {
-      orderId: o.orderId,
-      provider,
-      amount: o.total,
-      transactionId: ref,
-    })
-  );
+  // `instapay-hold`: the InstaPay hold is opened by the scenario itself (instapayInitiate), no payment row yet
+  const p =
+    provider === 'instapay-hold'
+      ? { paymentId: '' }
+      : val(
+          await op(stub, store, 'paymentCreate', {
+            orderId: o.orderId,
+            provider,
+            amount: o.total,
+            transactionId: ref,
+          })
+        );
   const c: Ctx = {
     stub,
     store,
@@ -183,7 +187,7 @@ const scenarios: Array<{
     run: async c => void (await c.pay('w1', { amount: 2000 })),
     want: ['created:created', 'reconciliation:held_amount'],
     never: [[1, /Paid|Received|تم الدفع/]],
-    says: [[1, 'Expected amount: 30.00 EGP']],
+    says: [[1, 'Expected amount: EGP 30.00']],
   },
   {
     name: 'webhook completed OVER',
@@ -331,7 +335,7 @@ const scenarios: Array<{
       'webhook:refund_notice_held_amount',
     ],
     never: [[4, /\bRefund recorded\b|\bRefunded\b|اترجّع|الاسترداد اتسجّل/]],
-    says: [[4, 'Amount in the message: 30.00']],
+    says: [[4, 'Amount in the message: EGP 30.00']],
   },
   {
     name: 'Kashier: notice under an id we do not know while our own refund is open (finding 1: HELD)',
@@ -452,7 +456,7 @@ const scenarios: Array<{
     ],
     says: [
       [2, 'The store recorded a refund it sent'],
-      [2, 'Amount sent: 10.00'],
+      [2, 'Amount sent: EGP 10.00'],
     ],
     never: [[2, /merchant_recorded_instapay_refund/]],
   },
@@ -519,6 +523,191 @@ const scenarios: Array<{
     never: [[1, /record was used|تم الدفع/]],
     says: [[1, 'Nothing was applied']],
   },
+  {
+    name: 'a short message held, then the FULL amount stated by a later signed message',
+    money: 'held at first (order not paid); the second message completes it and the order is paid',
+    run: async c => {
+      await c.pay('w1', { amount: 2000 });
+      await c.pay('w2');
+    },
+    want: ['created:created', 'reconciliation:held_amount', 'webhook:received'],
+    never: [[1, /\bPaid\b|Received|تم الدفع/]],
+  },
+  {
+    name: 'a short message held, then the FULL amount stated by a status check',
+    money: 'held at first (order not paid); the check states the full amount and the order is paid',
+    run: async c => {
+      await c.pay('w1', { amount: 2000 });
+      await c.pay(`status-poll:${c.ref}:completed`, {}, { kind: 'payment', status: 'SUCCESS' });
+    },
+    want: [
+      'created:created',
+      'reconciliation:held_amount',
+      'webhook_confirmed:confirmed_match',
+      'webhook:received',
+    ],
+  },
+  {
+    name: 'a status check that STATES the amount (no earlier message)',
+    money: 'payment completed at the amount the check stated, order paid',
+    run: async c =>
+      void (await c.pay(
+        `status-poll:${c.ref}:completed`,
+        {},
+        { kind: 'payment', status: 'SUCCESS' }
+      )),
+    want: ['created:created', 'webhook_confirmed:confirmed_match', 'webhook:received'],
+  },
+  {
+    name: 'a status check with no amount, then a SHORT signed message',
+    money: 'order paid on our amount (unverified); the short message is then held, nothing moves',
+    run: async c => {
+      await c.pay(
+        `status-poll:${c.ref}:completed`,
+        { amountUnverified: true },
+        { kind: 'payment', status: 'SUCCESS' }
+      );
+      await c.pay('w2', { amount: 2000 });
+    },
+    want: [
+      'created:created',
+      'webhook_confirmed:confirmed_match',
+      'webhook:received_status_only',
+      'reconciliation:held_amount',
+    ],
+  },
+  {
+    name: 'a refund through the provider with a person reason, recorded as the route records it',
+    money:
+      'the refund is sent and the payment is raised to refunded; the event keeps the typed reason',
+    run: async c => {
+      await c.pay('w1');
+      const b = await c.do('refundBegin', {
+        paymentId: c.paymentId,
+        reason: 'item arrived broken',
+      });
+      await c.do('refundComplete', { claimId: b.claimId, refundId: 'R1' });
+      await c.do('paymentEventRecord', {
+        paymentId: c.paymentId,
+        orderId: c.orderId,
+        eventType: 'refund',
+        fromStatus: 'completed',
+        toStatus: 'refunded',
+        provider: 'paymob',
+        details: {
+          refundId: 'R1',
+          amount: c.total,
+          reason: 'item arrived broken',
+          initiatedBy: 'owner',
+        },
+      });
+    },
+    want: [
+      'created:created',
+      'webhook:received',
+      'refund_initiated:refund_requested_full',
+      'refund_completed:refund_accepted',
+      'refund:refund_recorded_full',
+    ],
+    says: [[4, 'item arrived broken']],
+  },
+  {
+    name: 'a partial refund through the provider with a person reason',
+    money: 'the payment is raised to partly refunded',
+    run: async c => {
+      await c.pay('w1');
+      await c.do('paymentEventRecord', {
+        paymentId: c.paymentId,
+        orderId: c.orderId,
+        eventType: 'refund',
+        fromStatus: 'completed',
+        toStatus: 'partially_refunded',
+        provider: 'paymob',
+        details: { refundId: 'R1', amount: 1000, reason: 'one item missing', initiatedBy: 'owner' },
+      });
+    },
+    want: ['created:created', 'webhook:received', 'refund:refund_recorded_partial'],
+    never: [[2, /fully|بالكامل/]],
+  },
+  {
+    name: 'cash collected on delivery',
+    money: 'the COD payment is completed and the order paid',
+    provider: 'cod',
+    run: async c => {
+      await c.do('orderStatus', { orderId: c.orderId, status: 'confirmed' });
+      await c.do('orderStatus', { orderId: c.orderId, status: 'shipped' });
+      await c.do('orderStatus', { orderId: c.orderId, status: 'delivered' });
+    },
+    want: ['created:created', 'status_change:cod_recorded'],
+  },
+  {
+    name: 'the store confirms an InstaPay transfer',
+    money: 'the hold is confirmed and the payment completed',
+    provider: 'instapay-hold',
+    run: async c => {
+      await c.do('instapayInitiate', { orderId: c.orderId, expiresAt: Date.now() + 3_600_000 });
+      await c.do('confirmPayment', { orderId: c.orderId, actorUserId: 'staff-1' });
+    },
+    want: ['created:created', 'admin_action:store_confirmed_transfer'],
+  },
+  {
+    name: 'an InstaPay hold expires',
+    money: 'the unconfirmed hold is cancelled and the payment failed',
+    provider: 'instapay-hold',
+    run: async c => {
+      await c.do('instapayInitiate', { orderId: c.orderId, expiresAt: Date.now() - 1000 });
+      await c.do('expireHold', { orderId: c.orderId });
+    },
+    want: ['created:created', 'status_change:instapay_expired'],
+  },
+  {
+    name: 'an InstaPay receipt is submitted, then rejected by the store',
+    money: 'nothing moves: the payment stays pending, the hold restarts',
+    provider: 'instapay-hold',
+    run: async c => {
+      await c.do('instapayInitiate', { orderId: c.orderId, expiresAt: Date.now() + 3_600_000 });
+      const d = await c.do('receiptCreate', {
+        orderId: c.orderId,
+        storageKey: `k-${c.store}`,
+        mimeType: 'image/png',
+        sizeBytes: 10,
+        sha256: `sha-${c.store}`,
+      });
+      await c.do('receiptSubmit', {
+        orderId: c.orderId,
+        receiptId: d.id,
+        referenceKey: `ref-${c.store}`,
+        flags: [],
+        extractionStatus: 'pending',
+        expectedAmountMinor: c.total,
+        expectedReceiver: null,
+        fields: {
+          amountMinor: c.total,
+          reference: `ref-${c.store}`,
+          transferredAt: Date.now(),
+          payerName: null,
+          payerAddress: null,
+          payerMobile: null,
+          payerBank: null,
+          receiverName: null,
+          receiverHandle: null,
+          receiverMobile: null,
+          note: null,
+        },
+      });
+      await c.do('receiptReject', {
+        orderId: c.orderId,
+        receiptId: d.id,
+        note: 'the reference is wrong',
+        actorId: 'staff-1',
+      });
+    },
+    want: ['created:created', 'status_change:receipt_submitted', 'admin_action:receipt_rejected'],
+    never: [
+      [1, /\bPaid\b|Confirmed|تم الدفع/],
+      [2, /\bPaid\b|Confirmed|تم الدفع/],
+    ],
+  },
 ];
 
 describe('PAYMENT-WORDS-1217 the events the real writers store, each against one exact row', () => {
@@ -541,6 +730,24 @@ describe('PAYMENT-WORDS-1217 the events the real writers store, each against one
         );
       });
       expect(got).toEqual(sc.want);
+      // an amount is labelled "in the message" only when the message stated it: a status check that stated no amount stores OUR
+      // amount, and an amount-less refund notice stores 0: neither is ever shown as something a message said
+      for (const r of rows) {
+        const d = JSON.parse(r.details);
+        const ours = d.reason === 'confirmed_by_status_only' || d.amountUnverified === true;
+        for (const l of ['en', 'ar'] as const) {
+          const x = explainPaymentEvent(asInput(r), l);
+          const text = [x.headline, ...x.notes].join(' | ');
+          if (ours)
+            expect(text, `${l}: our amount shown as the message's`).not.toMatch(
+              /in the message|في الرسالة/
+            );
+          if (classifyPaymentEvent(asInput(r)) === 'late_refund_no_amount')
+            expect(text, `${l}: a refund amount shown for a notice without one`).not.toMatch(
+              /Refund amount in this notice|مبلغ الاسترداد في الإشعار/
+            );
+        }
+      }
       for (const [i, frag] of sc.says ?? [])
         expect(
           [
