@@ -105,7 +105,7 @@ test.describe('the history entry keeps nothing of the mailed address (Next store
   /**
    * The entry must BECOME clean within 1.5 s (`replaceAddressBar` sweeps until about 1 s, as the router writes its entry once
    * more while it settles), and then STAY clean: it is read again after one more second. A longer wait alone would hide a late
-   * write; an entry that is still dirty after 1.5 s is a real leak, not a slow test.
+   * write; an entry that is still dirty after 1.5 s is a leak or a very slow machine.
    */
   async function becomesAndStaysClean(page: Page, leaks: string[]) {
     const dirty = async () => {
@@ -126,7 +126,12 @@ test.describe('the history entry keeps nothing of the mailed address (Next store
     const leaks = ['123456', 'owner', 'shop.test'];
     await becomesAndStaysClean(page, leaks);
     // a router refresh (the language switch does one while a link is live) must not bring the address back either
+    const before = await page.locator('html').getAttribute('lang');
     await page.getByTestId('language-toggle').click();
+    // the switch has happened (and its router refresh with it) before the entry is read
+    await expect(page.locator('html')).not.toHaveAttribute('lang', before ?? '', {
+      timeout: 30_000,
+    });
     await becomesAndStaysClean(page, leaks);
     expect(page.url()).not.toContain('owner');
   });
