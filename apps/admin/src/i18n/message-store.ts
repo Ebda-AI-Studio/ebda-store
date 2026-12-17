@@ -71,6 +71,7 @@ export function takeFailure(locale: string, namespaces: readonly string[]): Erro
 }
 
 /** Test helper: forget everything. */
+// pq-allow(unused-export): test seam, imported by the admin-intl-provider tests
 export function resetMessageStore(): void {
   loaded.clear();
   inflight.clear();

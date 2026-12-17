@@ -7,6 +7,7 @@ import { CORE_NAMESPACES, ROUTE_NAMESPACES } from './route-namespaces.generated'
  */
 
 /** Pseudo-route for a URL no page matches (the 404 page, an error boundary): the root special files' texts. */
+// pq-allow(unused-export): imported by tests/unit/admin-i18n-route-namespaces.test.ts
 export const UNMATCHED_ROUTE = '/*';
 
 /** Cache key for the catalogue slices (a hash of ar.json + en.json set at build time, see next.config.js). */
@@ -39,6 +40,7 @@ const TABLE: Compiled[] = Object.keys(ROUTE_NAMESPACES)
   .sort(bySpecificity);
 
 /** The route pattern a pathname belongs to, or null when no page matches. */
+// pq-allow(unused-export): test seam, imported by tests/unit/admin-i18n-route-namespaces.test.ts
 export function routeKeyFor(pathname: string): string | null {
   const segs = split(pathname.split(/[?#]/)[0] ?? '');
   for (const c of TABLE) {
