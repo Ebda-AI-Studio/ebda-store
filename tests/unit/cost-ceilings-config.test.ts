@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CRON_SCHEDULE } from '@api/cf/cron';
+import { JOB_RETRY_DELAYS_SECONDS } from '@api/lib/jobs/run-queue';
 
 const ROOT = join(__dirname, '..', '..');
 const parsed = ts.parseConfigFileTextToJson(
@@ -24,6 +25,21 @@ describe('ebda-jobs retries', () => {
     expect(c.max_retries).toBeGreaterThan(0);
     expect(c.max_retries).toBeLessThanOrEqual(3);
     expect(c.dead_letter_queue).toBe('ebda-jobs-dlq');
+  });
+});
+
+describe('ebda-jobs backoff keeps the outage window', () => {
+  const consumer = () =>
+    (config.queues.consumers as Array<Record<string, any>>).find(x => x.queue === 'ebda-jobs')!;
+  it('one delay per platform retry, spanning 20 to 30 minutes in all (3 retries cover an outage as 10 short ones did)', () => {
+    expect(JOB_RETRY_DELAYS_SECONDS).toHaveLength(consumer().max_retries);
+    const total = JOB_RETRY_DELAYS_SECONDS.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(20 * 60);
+    expect(total).toBeLessThanOrEqual(30 * 60);
+  });
+  it('the first retry stays quick (a merchant watching a shipment) and the last is the longest', () => {
+    expect(JOB_RETRY_DELAYS_SECONDS[0]).toBeLessThanOrEqual(120);
+    expect(JOB_RETRY_DELAYS_SECONDS[2]).toBeGreaterThan(JOB_RETRY_DELAYS_SECONDS[0]);
   });
 });
 
