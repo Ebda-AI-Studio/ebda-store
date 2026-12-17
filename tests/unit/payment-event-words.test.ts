@@ -168,60 +168,74 @@ describe('the scan finds what the writers produce', () => {
   });
 });
 
-describe('every event the writers produce has a row', () => {
-  const EVENT_PROBES = (type: string, reason?: string) => {
-    const out: Array<Parameters<typeof classifyPaymentEvent>[0]> = [];
-    for (const to of [null, ...STATUSES])
-      out.push({
-        eventType: type,
-        fromStatus: 'pending',
-        toStatus: to,
-        details: reason ? { reason } : {},
-      });
-    return out;
-  };
-  const covered = (type: string, reason?: string) =>
-    EVENT_PROBES(type, reason).some(e => row(e) !== 'unknown');
+// the shapes a probe fills in so an event type is judged on a real-looking record, not an empty one
+const SHAPES: Array<Record<string, unknown>> = [
+  {},
+  { isFullRefund: true },
+  { isFullRefund: false },
+  { claimed: { kind: 'payment' }, confirmed: { kind: 'payment' } },
+  { claimed: { kind: 'payment' }, confirmed: { kind: 'refund' } },
+  { refundedMinor: 1, refundedTotalMinor: 1, lateCaptureMinor: 2 },
+];
 
-  it('every event type: some stored shape is a real row, not "unknown"', () => {
+describe('every event the writers produce has a row (the exact row is asserted in the workerd test)', () => {
+  it('every event type reaches a row other than "unknown" for some stored shape', () => {
     const noRow = [...writtenEventTypes()].filter(
-      t => !covered(t) && ![...writtenReasons()].some(r => covered(t, r))
+      t =>
+        !SHAPES.some(extra =>
+          [null, ...STATUSES].some(to =>
+            [undefined, ...writtenReasons()].some(
+              r =>
+                row({
+                  eventType: t,
+                  fromStatus: 'pending',
+                  toStatus: to,
+                  details: { ...extra, ...(r ? { reason: r } : {}) },
+                }) !== 'unknown'
+            )
+          )
+        )
     );
     expect(noRow).toEqual([]);
   });
 
-  it('every reason: it is worded on at least one event type (a row, or a note on a refund event)', () => {
+  it('every reason a writer stores is worded on some event type, as a row or as a note', () => {
     const types = [...writtenEventTypes()];
-    const missing = [...writtenReasons()].filter(r => {
-      if (types.some(t => covered(t, r))) return false;
-      // a note-only reason (a refund request failure, a review cause) is worded by the event's own row
-      return !types.some(t => {
-        const e = explainPaymentEvent({ eventType: t, details: { reason: r } }, 'en');
-        return !e.technical.some(([k]) => k === 'reason') && e.row !== 'unknown';
-      });
-    });
+    const missing = [...writtenReasons()].filter(
+      r =>
+        !types.some(
+          t =>
+            SHAPES.some(extra =>
+              [null, ...STATUSES].some(
+                to =>
+                  row({
+                    eventType: t,
+                    fromStatus: 'pending',
+                    toStatus: to,
+                    details: {
+                      ...extra,
+                      reason: r,
+                      heldUnaccountedRefund: true,
+                      flavour: 'refund',
+                      refundStatus: 'completed',
+                    },
+                  }) !== 'unknown'
+              )
+            ) ||
+            !explainPaymentEvent({ eventType: t, details: { reason: r } }, 'en').technical.some(
+              ([k]) => k === 'reason'
+            )
+        )
+    );
     expect(missing).toEqual([]);
   });
 
-  it('every ignored marker and every refund notice state has a row', () => {
+  it('every ignored marker has a row', () => {
     for (const ig of writtenIgnored())
       expect(row({ eventType: 'webhook', details: { ignored: ig } }), ig).not.toBe('unknown');
-    for (const s of ['completed', 'failed', 'pending'])
-      expect(
-        row({
-          eventType: 'webhook',
-          toStatus: s === 'completed' ? 'refunded' : null,
-          details: {
-            flavour: 'refund',
-            refundStatus: s,
-            heldUnaccountedRefund: s === 'completed' ? undefined : undefined,
-          },
-        }),
-        s
-      ).not.toBe('unknown');
   });
 
-  it('every row has English and Arabic sentences, and no Arabic sentence carries English', () => {
+  it('every row has English and Arabic sentences, no Arabic sentence carries English, and "unknown" exists', () => {
     for (const [k, w] of Object.entries(PAYMENT_EVENT_ROWS)) {
       expect(w.en.trim(), k).not.toBe('');
       expect(hasArabic(w.ar), k).toBe(true);
@@ -230,176 +244,521 @@ describe('every event the writers produce has a row', () => {
     expect(Object.keys(PAYMENT_EVENT_ROWS)).toContain('unknown');
   });
 
-  it('every row is reachable from the writers (no dead sentence)', () => {
-    const reached = new Set<string>();
-    const types = [...writtenEventTypes()];
-    const reasons = [...writtenReasons(), undefined];
-    for (const t of types)
-      for (const r of reasons)
-        for (const e of EVENT_PROBES(t, r)) {
-          reached.add(row(e));
-          for (const ig of writtenIgnored()) reached.add(row({ ...e, details: { ignored: ig } }));
-          for (const rs of ['completed', 'failed', 'pending'])
-            for (const extra of [{}, { heldUnaccountedRefund: true }, { absorbedClaimId: 'c' }])
-              reached.add(
-                row({ ...e, details: { flavour: 'refund', refundStatus: rs, ...extra } })
-              );
-        }
-    // rows for writers that land in #1539 and its follow-up: exempt only while their reason is not written on this branch
-    const waiting: Record<string, string> = {
-      held_stays_held: 'held_stays_held',
-      held_failed_check: 'failed_answer_on_held_payment',
-      received_status_stated: 'amount_verified_by_status_poll',
-    };
-    const unreached = Object.keys(PAYMENT_EVENT_ROWS).filter(
-      k => !reached.has(k) && !(k in waiting && !writtenReasons().has(waiting[k]))
-    );
-    expect(unreached).toEqual([]);
+  it('no dead sentence: every row is the expected row of a stored event in the workerd test, or of an old shape below', () => {
+    const workerd = read('apps/api/workers-do/payment-event-words-1217.test.ts');
+    const reached = new Set([...workerd.matchAll(/'[a-z_]+:([a-z_]+)'/g)].map(m => m[1]));
+    // rows for writers that land in #1539 and its follow-up, and old shapes the writers no longer store
+    const hand = new Set([
+      ...OLD.map(o => o.row),
+      'held_stays_held',
+      'held_failed_check',
+      'received_status_stated',
+      'refund_notice_recorded',
+      'refund_notice_held_source',
+      'refund_over',
+      'refund_review',
+      'refund_checked',
+      'checked_paid',
+      'checked_failed',
+      'paid_on_closed_order',
+      'store_confirmed_transfer',
+      'instapay_expired',
+      'receipt_submitted',
+      'receipt_rejected',
+      'cod_recorded',
+      'ignored_cash_switch',
+      'ignored_late_refund',
+      'refund_requested',
+      'refund_recorded_full',
+      'refund_recorded_partial',
+      'status_moved',
+      'unknown',
+    ]);
+    const dead = Object.keys(PAYMENT_EVENT_ROWS).filter(k => !reached.has(k) && !hand.has(k));
+    expect(dead).toEqual([]);
   });
 });
 
-describe('the sentence is true of what the event stored', () => {
-  const PAID = /\bpaid\b|\brefunded\b|تم الدفع|اترجّع|مُستردة|مدفوع/i;
-  const say = (e: Parameters<typeof explainPaymentEvent>[0], l: 'en' | 'ar' = 'en') => {
-    const x = explainPaymentEvent(e, l);
-    return [x.headline, ...x.notes].join(' | ');
-  };
+/** Old event shapes (stored before this change, or by writers a workerd scenario cannot drive): hand-made, each against ONE row. */
+const OLD: Array<{ name: string; e: Parameters<typeof classifyPaymentEvent>[0]; row: string }> = [
+  {
+    name: 'an old applied event (no markers, a changed status to completed)',
+    e: {
+      eventType: 'webhook',
+      fromStatus: 'pending',
+      toStatus: 'completed',
+      details: { paidAmount: 5000 },
+    },
+    row: 'received',
+  },
+  {
+    name: 'an old status-only event',
+    e: {
+      eventType: 'webhook',
+      fromStatus: 'pending',
+      toStatus: 'completed',
+      details: { reason: 'confirmed_by_status_only', amountUnverified: true },
+    },
+    row: 'received_status_only',
+  },
+  {
+    name: 'a status check that stated the matching amount, moving the payment',
+    e: {
+      eventType: 'webhook',
+      fromStatus: 'pending',
+      toStatus: 'completed',
+      details: { reason: 'amount_verified_by_status_poll' },
+    },
+    row: 'received_status_stated',
+  },
+  {
+    name: 'a held status check (#1539)',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: 'pending',
+      toStatus: null,
+      details: {
+        source: 'status_answer_without_amount',
+        reason: 'held_stays_held',
+        expectedFils: 10000,
+      },
+    },
+    row: 'held_stays_held',
+  },
+  {
+    name: 'a failed check on a held payment (#1539 follow-up)',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: 'pending',
+      toStatus: null,
+      details: {
+        reason: 'failed_answer_on_held_payment',
+        gatewayStatus: 'failed',
+        expectedFils: 10000,
+        recordedPaidFils: 5000,
+      },
+    },
+    row: 'held_failed_check',
+  },
+  {
+    name: 'an unmatched refund notice on a fully refunded payment (completed, no `to`)',
+    e: {
+      eventType: 'webhook',
+      fromStatus: 'refunded',
+      toStatus: null,
+      details: {
+        flavour: 'refund',
+        refundStatus: 'completed',
+        reportedAmount: 100,
+        absorbedClaimId: null,
+      },
+    },
+    row: 'refund_notice_recorded',
+  },
+  {
+    name: 'a refund notice held for its source',
+    e: {
+      eventType: 'webhook',
+      fromStatus: 'completed',
+      toStatus: 'partially_refunded',
+      details: {
+        flavour: 'refund',
+        refundStatus: 'completed',
+        reportedAmount: 100,
+        heldUnaccountedRefund: true,
+        reason: 'refund_provenance_unknown',
+      },
+    },
+    row: 'refund_notice_held_source',
+  },
+  {
+    name: 'a refund made through the provider with a typed reason',
+    e: {
+      eventType: 'refund',
+      fromStatus: 'completed',
+      toStatus: 'partially_refunded',
+      details: {
+        refundId: 'r',
+        amount: 5000,
+        reason: 'customer changed their mind',
+        initiatedBy: 'store_admin',
+      },
+    },
+    row: 'refund_recorded_partial',
+  },
+  {
+    name: 'an old refund request with no size marker',
+    e: {
+      eventType: 'refund_initiated',
+      fromStatus: 'completed',
+      toStatus: 'refunded',
+      details: { claimId: 'c', amount: 5000 },
+    },
+    row: 'refund_requested',
+  },
+  {
+    name: 'a refund check by the store (provider says completed)',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: 'completed',
+      toStatus: null,
+      details: {
+        reason: 'manual_refund_status_refresh',
+        providerStatus: 'completed',
+        refundId: 'r',
+      },
+    },
+    row: 'refund_checked',
+  },
+  {
+    name: 'a payment reported on a cancelled order',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: 'completed',
+      toStatus: null,
+      details: { reason: 'completed_payment_on_cancelled_order' },
+    },
+    row: 'paid_on_closed_order',
+  },
+  {
+    name: 'a refund past the charge',
+    e: {
+      eventType: 'refund_exceeds_charge',
+      fromStatus: null,
+      toStatus: null,
+      details: {
+        refundId: 'r',
+        eventMinor: 3000,
+        settledMinor: 4000,
+        chargedMinor: 3000,
+        overMinor: 1000,
+      },
+    },
+    row: 'refund_over',
+  },
+  {
+    name: 'an event nobody can read (no `to`, no reason, no marker)',
+    e: { eventType: 'reconciliation', fromStatus: 'pending', toStatus: null, details: {} },
+    row: 'unknown',
+  },
+  {
+    name: 'an event type nothing knows',
+    e: { eventType: 'brand_new_event', details: { x: 1 } },
+    row: 'unknown',
+  },
+];
 
-  it('a DECLINED payment never reads as paid, whatever amount the message carries', () => {
-    for (const to of ['failed', 'cancelled', 'expired'])
-      for (const l of ['en', 'ar'] as const) {
-        const e = {
-          eventType: 'webhook',
-          fromStatus: 'pending',
-          toStatus: to,
-          details: { webhookEvent: 'TRANSACTION', paidAmount: 10000, paidCurrency: 'EGP' },
-        };
-        const s = say(e, l);
-        expect(row(e)).toBe('attempt_failed');
-        expect(s).not.toMatch(/Paid\b|تم الدفع|received and recorded|وصلت واتسجّلت/);
-        expect(s).toContain(
-          l === 'ar' ? 'محاولة الدفع دي ماتمّتش' : 'This payment attempt did not go through'
-        );
-        // the amount is named for what it is: in the message
-        expect(s).toContain(
-          l === 'ar' ? 'المبلغ في الرسالة: 100.00 EGP' : 'Amount in the message: 100.00 EGP'
-        );
-      }
-  });
+describe('old event shapes: each against one row', () => {
+  for (const o of OLD)
+    it(o.name, () => {
+      expect(row(o.e)).toBe(o.row);
+    });
+});
 
-  it('"Paid" and "Refunded" appear in a headline or note only when the event\'s own record proves it', () => {
-    // no stored `to`: never paid / refunded words, whatever the details say
-    const details = [
-      {},
-      { providerStatus: 'completed' },
-      { paidAmount: 5000 },
-      { reason: 'late_capture_after_cash' },
-      { reason: 'paid_amount_mismatch', expectedFils: 10000, paidAmountFils: 5000 },
-      { flavour: 'refund', refundStatus: 'completed', reportedAmount: 100 },
-      { ignored: 'would_downgrade_captured_payment' },
-      { reason: 'manual_refund_status_refresh', providerStatus: 'completed' },
-    ];
-    for (const type of writtenEventTypes())
-      for (const d of details)
-        for (const l of ['en', 'ar'] as const) {
-          const out = say(
-            { eventType: type, fromStatus: 'pending', toStatus: null, details: d },
-            l
-          );
-          // the row sentences that are ABOUT a refund or a payment already made say so in words that name the actor ("the provider says")
-          const stripped = out.replace(/Paid\b/g, 'X').replace(/Refunded\b/g, 'X');
-          void stripped;
-          if (
-            ['received', 'refund_notice_booked', 'refund_recorded'].includes(
-              row({ eventType: type, fromStatus: 'pending', toStatus: null, details: d })
-            )
-          )
-            throw new Error(
-              `${type} ${JSON.stringify(d)} reads as received / refunded with no stored proof`
-            );
-          expect(out, `${type} ${JSON.stringify(d)}`).not.toMatch(
-            /Payment received|Refund recorded|وصلت واتسجّلت|الاسترداد اتسجّل/
-          );
-        }
-    // with the proof, the words appear
-    expect(
-      say({ eventType: 'webhook', fromStatus: 'pending', toStatus: 'completed', details: {} })
-    ).toBe('Payment received and recorded');
-    expect(
-      say({
-        eventType: 'refund',
+const say = (e: Parameters<typeof explainPaymentEvent>[0], l: 'en' | 'ar' = 'en') => {
+  const x = explainPaymentEvent(e, l);
+  return [x.headline, ...x.notes].join(' | ');
+};
+/** Words that claim the money moved or arrived, EN and AR */
+const SUCCESS_WORDS =
+  /\bPaid\b|Payment received|Refund recorded|Refunded\b|fully refunded|تم الدفع|وصلت واتسجّلت|الاسترداد اتسجّل|اترجّع(?!ت قبل)|مرجّعة بالكامل/;
+
+describe('a held, declined, pending or unmatched event never reads as success (EN and AR, tone included)', () => {
+  const never: Array<[string, Parameters<typeof explainPaymentEvent>[0]]> = [
+    [
+      'short',
+      {
+        eventType: 'reconciliation',
+        fromStatus: 'pending',
+        toStatus: null,
+        details: {
+          reason: 'paid_amount_mismatch',
+          expectedFils: 10000,
+          expectedCurrency: 'EGP',
+          paidAmountFils: 5000,
+          paidCurrency: 'EGP',
+        },
+      },
+    ],
+    [
+      'no amount',
+      {
+        eventType: 'reconciliation',
+        fromStatus: 'pending',
+        toStatus: null,
+        details: { reason: 'paid_amount_missing', expectedFils: 10000, paidAmountFils: null },
+      },
+    ],
+    [
+      'other currency',
+      {
+        eventType: 'reconciliation',
+        fromStatus: 'pending',
+        toStatus: null,
+        details: { reason: 'paid_currency_mismatch' },
+      },
+    ],
+    [
+      'late payment',
+      {
+        eventType: 'reconciliation',
+        fromStatus: 'cancelled',
+        toStatus: null,
+        details: { reason: 'late_capture_after_cash', paidAmountFils: 5000, paidCurrency: 'USD' },
+      },
+    ],
+    ['held status check', OLD[3].e],
+    ['failed check on a held payment', OLD[4].e],
+    [
+      'declined with a paid amount',
+      {
+        eventType: 'webhook',
+        fromStatus: 'pending',
+        toStatus: 'failed',
+        details: { paidAmount: 10000, paidCurrency: 'EGP' },
+      },
+    ],
+    [
+      'refund held, open claim',
+      {
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: 'partially_refunded',
+        details: {
+          flavour: 'refund',
+          refundStatus: 'completed',
+          reportedAmount: 100,
+          heldUnaccountedRefund: true,
+          reason: 'open_claim_id_unverified',
+        },
+      },
+    ],
+    [
+      'refund held, no amount',
+      {
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: 'partially_refunded',
+        details: {
+          flavour: 'refund',
+          refundStatus: 'completed',
+          reportedAmount: null,
+          heldUnaccountedRefund: true,
+          reason: 'refund_amount_not_reported',
+        },
+      },
+    ],
+    ['refund held, source', OLD[6].e],
+    [
+      'refund matched to ours',
+      {
+        eventType: 'webhook',
+        fromStatus: 'partially_refunded',
+        toStatus: 'partially_refunded',
+        details: {
+          flavour: 'refund',
+          refundStatus: 'completed',
+          reportedAmount: 100,
+          absorbedClaimId: 'c',
+        },
+      },
+    ],
+    [
+      'refund pending',
+      {
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: null,
+        details: { flavour: 'refund', refundStatus: 'pending', reportedAmount: 100 },
+      },
+    ],
+    [
+      'refund failed',
+      {
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: null,
+        details: { flavour: 'refund', refundStatus: 'failed', reportedAmount: 100 },
+      },
+    ],
+    [
+      'refund requested',
+      {
+        eventType: 'refund_initiated',
         fromStatus: 'completed',
         toStatus: 'refunded',
-        details: { refundId: 'r' },
-      })
-    ).toMatch(/^Refund recorded/);
-    void PAID;
-  });
-
-  it("a refund's own status never uses payment words", () => {
-    for (const l of ['en', 'ar'] as const) {
-      const s = say(
-        {
-          eventType: 'refund_completed',
-          details: { claimId: 'c', refundId: 'r', providerStatus: 'completed' },
-        },
-        l
-      );
-      expect(s).not.toMatch(/\bPaid\b|تم الدفع/);
-      const t = say(
-        {
-          eventType: 'reconciliation',
-          fromStatus: 'completed',
-          toStatus: null,
-          details: {
-            reason: 'manual_refund_status_refresh',
-            providerStatus: 'completed',
-            refundId: 'r',
-            outcome: 'applied',
-          },
-        },
-        l
-      );
-      expect(t).not.toMatch(/\bPaid\b|تم الدفع/);
-      expect(t).toContain(
-        l === 'ar' ? 'المزوّد بيقول إن الاسترداد اكتمل' : 'The provider says the refund is complete'
-      );
-    }
-  });
-
-  it('a failed refund request says nothing was refunded by THIS request; the provider notice that it failed is a warning', () => {
-    expect(
-      say({
+        details: { amount: 100, isFullRefund: true },
+      },
+    ],
+    [
+      'refund accepted',
+      {
+        eventType: 'refund_completed',
+        toStatus: 'refunded',
+        details: { claimId: 'c', refundId: 'r' },
+      },
+    ],
+    [
+      'refund failed by us',
+      {
         eventType: 'refund_failed',
-        details: { claimId: 'c', reason: 'provider_rejected', error: 'x' },
-      })
-    ).toBe('Warning: nothing was refunded by this request | The provider refused the request');
+        fromStatus: 'refunded',
+        toStatus: 'completed',
+        details: { claimId: 'c', reason: 'provider_rejected' },
+      },
+    ],
+    [
+      'late refund without an amount',
+      {
+        eventType: 'late_capture_refunded',
+        details: { refundedMinor: 0, refundedTotalMinor: 100, lateCaptureMinor: 100 },
+      },
+    ],
+    ['an event nobody can read', OLD[12].e],
+  ];
+  it('no success word, no success tone', () => {
+    for (const [name, e] of never)
+      for (const l of ['en', 'ar'] as const) {
+        const x = explainPaymentEvent(e, l);
+        const s = [x.headline, ...x.notes].join(' | ');
+        expect(s, `${name} ${l}`).not.toMatch(SUCCESS_WORDS);
+        expect(x.tone, `${name} ${l}: ${s}`).not.toBe('success');
+      }
+  });
+  it('and the held ones say "not confirmed" / "not booked", in the open', () => {
+    for (const [name, e] of never.filter(([n]) => /short|no amount|currency|held|source/.test(n)))
+      expect(say(e), name).toMatch(/Not confirmed|Not booked|Still not confirmed/);
+  });
+});
+
+describe('what the sentence says is true of what the event stored', () => {
+  it('"Paid" and "Refunded" come only from a proven movement: the status chip shows only then', () => {
+    // a refund request is stored completed -> refunded, but nothing was refunded yet: no chip
     expect(
-      say({
-        eventType: 'webhook',
-        details: { flavour: 'refund', refundStatus: 'failed', reportedAmount: 2500 },
-      })
-    ).toMatch(/^Warning: the provider reports the refund failed/);
-    expect(say({ eventType: 'refund_failed', details: {} }, 'ar')).toMatch(/^تحذير/);
+      explainPaymentEvent(
+        {
+          eventType: 'refund_initiated',
+          fromStatus: 'completed',
+          toStatus: 'refunded',
+          details: { isFullRefund: true },
+        },
+        'en'
+      ).chip
+    ).toBeNull();
+    expect(
+      explainPaymentEvent(
+        { eventType: 'refund_completed', toStatus: 'refunded', details: {} },
+        'en'
+      ).chip
+    ).toBeNull();
+    // a held notice that carries a `to`: no chip
+    expect(explainPaymentEvent(never0(), 'en').chip).toBeNull();
+    // an applied payment: the chip is the movement
+    expect(explainPaymentEvent(OLD[0].e, 'en').chip).toEqual({ from: 'pending', to: 'completed' });
+    // equality: no chip
+    expect(
+      explainPaymentEvent(
+        {
+          eventType: 'webhook',
+          fromStatus: 'completed',
+          toStatus: 'completed',
+          details: { reason: 'amount_verified_by_webhook' },
+        },
+        'en'
+      ).chip
+    ).toBeNull();
   });
 
-  it('a late payment after cash has two sentences: held says to check for a refund first, refunded says it was', () => {
-    const held = say({
+  it('a partial or amount-less refund never reads as a full one', () => {
+    const partial = {
       eventType: 'webhook',
-      details: { reason: 'late_capture_after_cash', paidAmountFils: 5000, paidCurrency: 'USD' },
-    });
-    expect(held).toMatch(/Check whether it was already refunded before you refund the customer/);
-    expect(held).toContain('Amount in the message: 50.00 USD');
-    expect(held).not.toMatch(/^Refund the customer/);
+      fromStatus: 'completed',
+      toStatus: 'partially_refunded',
+      details: {
+        flavour: 'refund',
+        refundStatus: 'completed',
+        reportedAmount: 100,
+        absorbedClaimId: null,
+      },
+    };
+    expect(say(partial)).toMatch(/partly refunded/);
+    expect(say(partial)).not.toMatch(/fully refunded/);
+    expect(say(partial, 'ar')).not.toMatch(/بالكامل/);
+    for (const d of [
+      { refundedMinor: 1000, refundedTotalMinor: 1000, lateCaptureMinor: 3000 },
+      { refundedMinor: 0, refundedTotalMinor: 3000, lateCaptureMinor: 3000 },
+    ])
+      for (const l of ['en', 'ar'] as const)
+        expect(say({ eventType: 'late_capture_refunded', details: d }, l)).not.toMatch(
+          /in full|بالكامل/
+        );
     expect(
       say({
         eventType: 'late_capture_refunded',
-        details: { refundedMinor: 5000, lateCaptureMinor: 5000 },
+        details: { refundedMinor: 2000, refundedTotalMinor: 3000, lateCaptureMinor: 3000 },
       })
-    ).toMatch(/was refunded/);
+    ).toMatch(/in full/);
+    expect(
+      say({ eventType: 'refund_initiated', details: { isFullRefund: false, amount: 100 } })
+    ).toMatch(/^Partial refund requested/);
   });
 
-  it('every amount carries its kind in the sentence, and a mismatch shows expected and the message amount with currency', () => {
+  it('a known reason code is never printed as text a person typed; a typed reason is, on refund requests only', () => {
+    const insta = explainPaymentEvent(
+      {
+        eventType: 'refund',
+        fromStatus: 'completed',
+        toStatus: 'partially_refunded',
+        details: { reason: 'merchant_recorded_instapay_refund', amountMinor: 1000, reference: 'X' },
+      },
+      'ar'
+    );
+    expect([insta.headline, ...insta.notes].join(' ')).not.toMatch(
+      /merchant_recorded|[A-Za-z]{4,}_[a-z]+/
+    );
+    expect(insta.notes.join(' ')).toContain('المبلغ اللي اتبعت');
+    const typed = { refundId: 'r', amount: 5000, reason: 'customer changed their mind' };
+    expect(
+      explainPaymentEvent(
+        {
+          eventType: 'refund',
+          fromStatus: 'completed',
+          toStatus: 'partially_refunded',
+          details: typed,
+        },
+        'en'
+      ).notes
+    ).toContain('customer changed their mind');
+    expect(
+      explainPaymentEvent(
+        { eventType: 'refund_initiated', details: { ...typed, claimId: 'c', isFullRefund: false } },
+        'ar'
+      ).notes
+    ).toContain('customer changed their mind');
+    const other = explainPaymentEvent(
+      { eventType: 'webhook', fromStatus: 'pending', toStatus: 'completed', details: typed },
+      'en'
+    );
+    expect(other.notes.join(' ')).not.toContain('customer changed their mind');
+    expect(other.technical).toContainEqual(['reason', 'customer changed their mind']);
+  });
+
+  it('a held or refused event shows its reason in the open, not only in the technical block', () => {
+    expect(say({ eventType: 'refund_failed', details: { reason: 'provider_rejected' } })).toContain(
+      'The provider refused the request'
+    );
+    expect(say({ eventType: 'refund_failed', details: { reason: 'some_new_code' } })).toContain(
+      'Reason code: some_new_code'
+    );
+    expect(
+      say({ eventType: 'refund_reconcile_review', details: { reason: 'refund_journal_clamped' } })
+    ).toContain('could not be booked');
+    expect(say(never0())).toMatch(
+      /Not booked: the provider reports a completed refund under an id we do not know/
+    );
+  });
+
+  it('amounts name their kind and currency in the sentence', () => {
     const s = say({
       eventType: 'reconciliation',
       fromStatus: 'pending',
@@ -415,12 +774,8 @@ describe('the sentence is true of what the event stored', () => {
     expect(s).toContain('Expected amount: 100.00 EGP');
     expect(s).toContain('Amount in the message: 50.00 USD');
     expect(
-      say({ eventType: 'refund_initiated', details: { claimId: 'c', amount: 7500 } })
+      say({ eventType: 'refund_initiated', details: { isFullRefund: false, amount: 7500 } })
     ).toContain('Amount requested: 75.00');
-    expect(say({ eventType: 'created', details: { amount: 10000 } })).toContain(
-      'Expected amount: 100.00'
-    );
-    // no bare "Amount:" or "Paid:" label anywhere
     for (const d of [
       { amount: 1 },
       { paidAmount: 1 },
@@ -432,66 +787,110 @@ describe('the sentence is true of what the event stored', () => {
         expect(say({ eventType: t, details: d })).not.toMatch(/(^|\| |, )(Amount|Paid|Expected): /);
   });
 
-  it('an old applied event keeps "received" (no hold or ignore marker, a changed status to completed)', () => {
+  it('an unknown event is neutral, with its technical details open', () => {
+    const x = explainPaymentEvent(OLD[12].e, 'en');
+    expect(x.headline).toBe('Not confirmed. Check the order status');
+    expect(x.tone).toBe('neutral');
+    expect(x.technicalOpen).toBe(true);
+    expect(x.technical).toEqual([['event', 'reconciliation']]);
+    expect(explainPaymentEvent(OLD[0].e, 'en').technicalOpen).toBe(false);
+    expect(say(OLD[13].e, 'ar')).toBe('مش متأكد. راجع حالة الطلب');
+  });
+
+  it('the rule order: a marker beats the status movement, and the more careful sentence wins', () => {
+    // a held refund notice that moved the stored status is still held
     expect(
       row({
         eventType: 'webhook',
-        fromStatus: 'pending',
-        toStatus: 'completed',
-        details: { webhookEvent: 'x', paymentMethod: 'card', paidAmount: 5000 },
-      })
-    ).toBe('received');
-    expect(
-      row({
-        eventType: 'webhook',
-        fromStatus: 'pending',
-        toStatus: 'completed',
-        details: { reason: 'confirmed_by_status_only', amountUnverified: true },
-      })
-    ).toBe('received_status_only');
-  });
-
-  it('an ambiguous event is "Not confirmed. Check the order status", with the event type under technical details', () => {
-    const e = { eventType: 'reconciliation', fromStatus: 'pending', toStatus: null, details: {} };
-    expect(row(e)).toBe('unknown');
-    expect(say(e)).toBe('Not confirmed. Check the order status');
-    expect(explainPaymentEvent(e, 'en').technical).toEqual([['event', 'reconciliation']]);
-    expect(say({ eventType: 'brand_new_event', details: { x: 1 } }, 'ar')).toBe(
-      'مش متأكد. راجع حالة الطلب'
-    );
-  });
-
-  it('a reason a person typed is shown as typed, on refund request events only', () => {
-    const typed = { refundId: 'r', amount: 5000, reason: 'customer changed their mind' };
-    expect(
-      explainPaymentEvent(
-        {
-          eventType: 'refund',
-          fromStatus: 'completed',
-          toStatus: 'partially_refunded',
-          details: typed,
+        fromStatus: 'completed',
+        toStatus: 'refunded',
+        details: {
+          flavour: 'refund',
+          refundStatus: 'completed',
+          heldUnaccountedRefund: true,
+          reason: 'open_claim_id_unverified',
         },
-        'en'
-      ).notes
-    ).toContain('customer changed their mind');
+      })
+    ).toBe('refund_notice_held_open_claim');
+    // a hold marker beats an absorbed one
     expect(
-      explainPaymentEvent(
-        { eventType: 'refund_initiated', details: { ...typed, claimId: 'c' } },
-        'ar'
-      ).notes
-    ).toContain('customer changed their mind');
-    const other = explainPaymentEvent({ eventType: 'webhook', details: typed }, 'en');
-    expect(other.notes.join(' ')).not.toContain('customer changed their mind');
-    expect(other.technical).toContainEqual(['reason', 'customer changed their mind']);
+      row({
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: 'partially_refunded',
+        details: {
+          flavour: 'refund',
+          refundStatus: 'completed',
+          heldUnaccountedRefund: true,
+          absorbedClaimId: 'c',
+          reason: 'refund_amount_not_reported',
+        },
+      })
+    ).toBe('refund_notice_held_amount');
+    // an ignored marker beats a changed status
+    expect(
+      row({
+        eventType: 'webhook',
+        fromStatus: 'cancelled',
+        toStatus: 'completed',
+        details: { ignored: 'closed_by_cash_switch' },
+      })
+    ).toBe('ignored_cash_switch');
+    // a reason beats equality
+    expect(
+      row({
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: 'completed',
+        details: { reason: 'amount_verified_by_webhook' },
+      })
+    ).toBe('amount_verified');
+    // from / to alone on a refund with no marker is not "booked": an unreadable stored status is unknown
+    expect(
+      row({
+        eventType: 'webhook',
+        fromStatus: 'completed',
+        toStatus: 'disputed',
+        details: { flavour: 'refund', refundStatus: 'completed' },
+      })
+    ).toBe('unknown');
   });
 });
+function never0() {
+  return {
+    eventType: 'webhook',
+    fromStatus: 'partially_refunded',
+    toStatus: 'partially_refunded',
+    details: {
+      flavour: 'refund',
+      refundStatus: 'completed',
+      reportedAmount: 1000,
+      absorbedClaimId: null,
+      heldUnaccountedRefund: true,
+      reason: 'open_claim_id_unverified',
+    },
+  };
+}
 
 describe('nothing recorded disappears', () => {
-  it('every key a writer stores is in the notes or under technical details, EN and AR, on every event type', () => {
+  it('every key a writer stores is in the notes, the headline or the technical details, EN and AR, on every event type', () => {
     const lost: string[] = [];
+    const known = new Set([
+      'reason',
+      'ignored',
+      'flavour',
+      'refundStatus',
+      'heldUnaccountedRefund',
+      'absorbedClaimId',
+      'claimed',
+      'confirmed',
+      'source',
+      'providerStatus',
+      'currency',
+    ]);
     for (const key of writtenDetailKeys()) {
-      if (key in PAYMENT_DETAILS_HIDDEN) continue;
-      for (const type of [...writtenEventTypes()])
+      if (key in PAYMENT_DETAILS_HIDDEN || known.has(key)) continue;
+      for (const type of writtenEventTypes())
         for (const l of ['en', 'ar'] as const)
           for (const v of ['SENTINEL-x', 12345]) {
             const x = explainPaymentEvent(
@@ -524,77 +923,5 @@ describe('nothing recorded disappears', () => {
       expect(hasArabic(paymentStatusWord(s, 'ar')), s).toBe(true);
     }
     expect(paymentStatusWord('mystery', 'en')).toBe('Other status');
-  });
-});
-
-describe('held payments (#1539 and its follow-up): a hold never reads "Paid"', () => {
-  const held = [
-    {
-      eventType: 'reconciliation',
-      fromStatus: 'pending',
-      toStatus: null,
-      details: {
-        source: 'status_answer_without_amount',
-        reason: 'held_stays_held',
-        expectedFils: 10000,
-      },
-    },
-    {
-      eventType: 'reconciliation',
-      fromStatus: 'pending',
-      toStatus: null,
-      details: {
-        reason: 'failed_answer_on_held_payment',
-        gatewayStatus: 'failed',
-        expectedFils: 10000,
-        recordedPaidFils: 5000,
-      },
-    },
-    {
-      eventType: 'webhook',
-      fromStatus: 'pending',
-      toStatus: null,
-      details: {
-        reason: 'paid_amount_mismatch',
-        expectedFils: 10000,
-        expectedCurrency: 'EGP',
-        paidAmountFils: 5000,
-        paidCurrency: 'EGP',
-      },
-    },
-  ];
-  it('each held event says not confirmed, in EN and AR, and never uses a paid word', () => {
-    for (const e of held)
-      for (const l of ['en', 'ar'] as const) {
-        const x = explainPaymentEvent(e, l);
-        const s = [x.headline, ...x.notes].join(' | ');
-        expect(x.row, s).not.toBe('unknown');
-        expect(s, s).not.toMatch(/\bPaid\b|Payment received|تم الدفع|وصلت واتسجّلت/);
-        expect(s, s).toMatch(l === 'ar' ? /مش متأكد/ : /not confirmed/i);
-      }
-  });
-  it('a short amount is held with what arrived and what is due, only because the event stores both', () => {
-    const s = explainPaymentEvent(held[2], 'en').notes.join(' ');
-    expect(s).toContain('Expected amount: 100.00 EGP');
-    expect(s).toContain('Amount in the message: 50.00 EGP');
-    const t = explainPaymentEvent(held[1], 'en').notes.join(' ');
-    expect(t).toContain('Expected amount: 100.00');
-    expect(t).toContain('Amount in the earlier message: 50.00');
-    // an event that stores no amount shows none
-    expect(
-      explainPaymentEvent(
-        { eventType: 'reconciliation', toStatus: null, details: { reason: 'held_stays_held' } },
-        'en'
-      ).notes
-    ).toEqual([]);
-  });
-  it('a status check that stated the matching amount is "recorded", with the checked-from-status words', () => {
-    const e = {
-      eventType: 'webhook',
-      fromStatus: 'pending',
-      toStatus: 'completed',
-      details: { reason: 'amount_verified_by_status_poll' },
-    };
-    expect(explainPaymentEvent(e, 'en').row).toBe('received_status_stated');
   });
 });

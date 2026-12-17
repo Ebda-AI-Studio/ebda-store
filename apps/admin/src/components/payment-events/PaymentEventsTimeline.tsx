@@ -67,40 +67,13 @@ function walletTrimOf(
 
 type IconVariant = 'success' | 'failure' | 'webhook' | 'admin';
 
-/** The icon follows the ROW (what the event's own record proves), not the event type's name. */
-function getIconVariant(row: string): IconVariant {
-  if (
-    [
-      'received',
-      'received_status_only',
-      'refund_recorded',
-      'refund_notice_booked',
-      'checked_paid',
-    ].includes(row)
-  )
-    return 'success';
-  if (
-    row.startsWith('held_') ||
-    [
-      'attempt_failed',
-      'checked_failed',
-      'refund_failed',
-      'refund_notice_failed',
-      'refund_unknown',
-      'refund_over',
-      'late_capture_held',
-      'paid_on_closed_order',
-      'unknown',
-    ].includes(row)
-  )
-    return 'failure';
-  if (
-    row.startsWith('ignored_') ||
-    row.startsWith('refund_notice_') ||
-    ['message_no_change', 'status_moved', 'confirmed_match', 'confirmed_corrected'].includes(row)
-  )
-    return 'webhook';
-  return 'admin';
+/** The icon follows the TONE of the row (what the event's own record proves): only a proven row is a check mark. */
+function getIconVariant(tone: 'success' | 'warning' | 'neutral', row: string): IconVariant {
+  if (tone === 'success') return 'success';
+  if (tone === 'warning') return 'failure';
+  return row.startsWith('ignored_') || row === 'message_no_change' || row === 'status_moved'
+    ? 'webhook'
+    : 'admin';
 }
 
 function EventIcon({ variant }: { variant: IconVariant }) {
@@ -285,7 +258,7 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
   // worded from what this event stored (its type, from / to status and details), never from the payment as it is today
   const said = explainPaymentEvent(event, wordsLocale());
   const label = said.headline;
-  const iconVariant = getIconVariant(said.row);
+  const iconVariant = getIconVariant(said.tone, said.row);
   const trim = walletTrimOf(event.details);
   const notes = trim
     ? [
@@ -298,7 +271,7 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
     : said.notes;
 
   return (
-    <li className="relative flex gap-3">
+    <li className="relative flex gap-3" data-row={said.row} data-tone={said.tone}>
       {/* Vertical connector line — hidden on last item */}
       {!isLast && <div className="absolute left-4 top-8 bottom-0 w-px bg-border" aria-hidden />}
 
@@ -312,9 +285,8 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
 
         {/* Meta row — chips + time */}
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          {event.fromStatus && event.toStatus && (
-            <StatusChip from={event.fromStatus} to={event.toStatus} />
-          )}
+          {/* the chip only when the row proves the movement (a refund request or a held notice stores a `to` that is not one) */}
+          {said.chip && <StatusChip from={said.chip.from} to={said.chip.to} />}
           {event.provider && <ProviderBadge provider={event.provider} />}
 
           {/* Relative time with absolute on hover */}
@@ -332,7 +304,7 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
         )}
         {/* every other recorded key and value, closed by default */}
         {said.technical.length > 0 && (
-          <details className="mt-1 text-xs text-muted-foreground">
+          <details className="mt-1 text-xs text-muted-foreground" open={said.technicalOpen}>
             <summary className="cursor-pointer">{t('technicalDetails')}</summary>
             <dl dir="ltr" className="mt-1 space-y-0.5 break-words opacity-80">
               {said.technical.map(([k, v]) => (

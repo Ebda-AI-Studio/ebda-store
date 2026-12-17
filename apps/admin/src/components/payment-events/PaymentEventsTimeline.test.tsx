@@ -82,12 +82,35 @@ const EVENTS = [
   }),
   // an unknown code
   ev('e5', 'brand_new_event', { extraFact: 'zz-42' }),
-  // a refund the staff typed a reason for
-  ev('e6', 'refund_initiated', {
-    claimId: 'claim-2',
-    amount: 7500,
-    reason: 'customer changed their mind',
-  }),
+  // a refund the staff typed a reason for: stored completed -> refunded, but only REQUESTED
+  ev(
+    'e6',
+    'refund_initiated',
+    { claimId: 'claim-2', amount: 7500, reason: 'customer changed their mind', isFullRefund: true },
+    { fromStatus: 'completed', toStatus: 'refunded' }
+  ),
+  // the real shape of a HELD refund notice: the writer still stores a `to`
+  ev(
+    'e7',
+    'webhook',
+    {
+      flavour: 'refund',
+      refundId: 'WH-1',
+      refundStatus: 'completed',
+      reportedAmount: 1000,
+      absorbedClaimId: null,
+      heldUnaccountedRefund: true,
+      reason: 'open_claim_id_unverified',
+    },
+    { fromStatus: 'partially_refunded', toStatus: 'partially_refunded' }
+  ),
+  // the merchant's InstaPay refund
+  ev(
+    'e8',
+    'refund',
+    { reason: 'merchant_recorded_instapay_refund', amountMinor: 1000, reference: 'IP-1' },
+    { fromStatus: 'completed', toStatus: 'partially_refunded', provider: 'instapay' }
+  ),
 ];
 
 beforeEach(() => {
@@ -130,10 +153,40 @@ it('English: a declined attempt is not "paid", an executed refund is not "Paid",
   expect(text).toContain('Amount requested: 75.00');
   expect(text).toContain('customer changed their mind');
   expect(text).toContain('Not confirmed. Check the order status');
-  // the technical block exists for the ids and the unknown code, and is closed
+  // the technical block exists for the ids; it is closed, except for the event nobody can read
   const blocks = [...page.querySelectorAll('details')];
   expect(blocks.length).toBeGreaterThan(0);
-  for (const d of blocks) expect(d.hasAttribute('open')).toBe(false);
+  for (const d of blocks) {
+    const li = d.closest('li');
+    expect(d.hasAttribute('open'), li?.getAttribute('data-row') ?? '').toBe(
+      li?.getAttribute('data-row') === 'unknown'
+    );
+  }
+  // held, declined, requested and unmatched events are never a success (the icon follows the tone)
+  const toneOf = (row: string) =>
+    page.querySelector(`li[data-row="${row}"]`)?.getAttribute('data-tone');
+  expect(toneOf('attempt_failed')).toBe('warning');
+  expect(toneOf('held_currency')).toBe('warning');
+  expect(toneOf('refund_notice_held_open_claim')).toBe('warning');
+  expect(toneOf('refund_requested_full')).toBe('neutral');
+  expect(toneOf('unknown')).toBe('neutral');
+  expect(toneOf('received')).toBe('success');
+  // the held notice and the request store a `to`, but show no status chip; the reason is in the open
+  expect(
+    page.querySelector('li[data-row="refund_notice_held_open_claim"] .rounded-full.border')
+  ).toBeNull();
+  expect(
+    page.querySelector('li[data-row="refund_requested_full"] .rounded-full.border')
+  ).toBeNull();
+  expect(text).toContain(
+    'Not booked: the provider reports a completed refund under an id we do not know'
+  );
+  // the InstaPay refund: recorded by the store, the amount as sent, no code printed
+  expect(text).toContain(
+    'The store recorded a refund it sent by InstaPay: the payment is partly refunded'
+  );
+  expect(text).toContain('Amount sent: 10.00');
+  expect(text).not.toContain('merchant_recorded_instapay_refund');
   expect(text).toContain('extraFact: zz-42');
   expect(text).toContain('claimId: claim-1');
   // the old English fragments never come back
