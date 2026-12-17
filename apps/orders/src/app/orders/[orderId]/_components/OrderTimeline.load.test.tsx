@@ -81,3 +81,41 @@ it.each([
   expect(screen.getByText('Order update')).toBeTruthy();
   expect(screen.queryByText(/brand new thing/i)).toBeNull();
 });
+
+it('a status change reads in the merchant words, never the stored codes; both languages have every status', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      reply(
+        200,
+        JSON.stringify({
+          success: true,
+          data: {
+            timeline: [
+              {
+                at: '2026-12-01T10:00:00.000Z',
+                source: 'order',
+                kind: 'order.confirmed',
+                fromStatus: 'pending',
+                toStatus: 'confirmed',
+              },
+              {
+                at: '2026-12-01T09:00:00.000Z',
+                source: 'order',
+                kind: 'order.processing',
+                fromStatus: 'mystery_state',
+                toStatus: 'processing',
+              },
+            ],
+          },
+        })
+      )
+    )
+  );
+  render(<OrderTimeline storeId="s1" orderId="o1" />);
+  toggle();
+  expect(await screen.findByText(MESSAGES.en.status.pending)).toBeTruthy();
+  expect(screen.queryByText('pending')).toBeNull();
+  expect(screen.queryByText('mystery_state')).toBeNull(); // an unworded status hides the chip, not the code
+  for (const s of Object.keys(MESSAGES.en.status)) expect(MESSAGES.ar.status[s], s).toBeTruthy();
+});

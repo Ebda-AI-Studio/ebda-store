@@ -736,6 +736,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       delivered: 'تم التوصيل',
       cancelled: 'ملغى',
       refunded: 'مُسترد',
+      disputed: 'فيه نزاع',
     },
     instapay: {
       confirm: 'أكّد إن الفلوس وصلت',

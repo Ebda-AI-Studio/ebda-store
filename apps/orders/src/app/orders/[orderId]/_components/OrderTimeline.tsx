@@ -180,15 +180,23 @@ export function OrderTimeline({ storeId, orderId }: OrderTimelineProps) {
                       <span className="text-sm font-medium text-foreground">
                         {kindLabel(row.kind, locale)}
                       </span>
-                      {row.fromStatus && row.toStatus && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <span className="rounded-full bg-muted px-2 py-0.5">
-                            {row.fromStatus}
+                      {/* the merchant's status words, never the stored codes; a status with no words hides the chip */}
+                      {row.fromStatus &&
+                        row.toStatus &&
+                        t.status[row.fromStatus] &&
+                        t.status[row.toStatus] && (
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <span className="rounded-full bg-muted px-2 py-0.5">
+                              {t.status[row.fromStatus]}
+                            </span>
+                            <span aria-hidden className="rtl:rotate-180">
+                              →
+                            </span>
+                            <span className="rounded-full bg-muted px-2 py-0.5">
+                              {t.status[row.toStatus]}
+                            </span>
                           </span>
-                          <span aria-hidden>→</span>
-                          <span className="rounded-full bg-muted px-2 py-0.5">{row.toStatus}</span>
-                        </span>
-                      )}
+                        )}
                     </div>
                     {row.actorName && (
                       <p className="mt-0.5 text-xs text-muted-foreground">
