@@ -26,6 +26,15 @@ export interface BroadcastBudget {
   refund(unusedRecipients: number): Promise<void>;
 }
 
+function budgetUnavailable(): AppError {
+  const messageEn =
+    'The daily sending allowance could not be checked right now. Try again in a few minutes.';
+  return new AppError(503, 'NEWSLETTER_BUDGET_UNAVAILABLE', messageEn, {
+    messageEn,
+    messageAr: 'مش قادرين نتأكد من حد الإرسال اليومي دلوقتي. جرّب تاني بعد دقايق.',
+  });
+}
+
 /**
  * Reserve `recipients` from today's broadcast budget BEFORE anything is sent. Throws 429 `NEWSLETTER_DAILY_CAP` when it does not fit
  * (nothing stays reserved) and 503 `NEWSLETTER_BUDGET_UNAVAILABLE` when the counter cannot be reached.
@@ -39,11 +48,7 @@ export async function reserveBroadcastBudget(
   const client = redis.getClient();
   if (!client || !redis.isAvailable()) {
     logger.warn({ storeId }, '[newsletter] broadcast budget counter unavailable, not sending');
-    throw new AppError(
-      503,
-      'NEWSLETTER_BUDGET_UNAVAILABLE',
-      'The daily sending allowance could not be checked right now. Try again in a few minutes.'
-    );
+    throw budgetUnavailable();
   }
   const [cap, sent, queued] = await Promise.all([
     storeCampaignDailyCap(storeId),
@@ -63,11 +68,7 @@ export async function reserveBroadcastBudget(
     used = last;
   } catch (err) {
     logger.warn({ err, storeId }, '[newsletter] broadcast budget check failed, not sending');
-    throw new AppError(
-      503,
-      'NEWSLETTER_BUDGET_UNAVAILABLE',
-      'The daily sending allowance could not be checked right now. Try again in a few minutes.'
-    );
+    throw budgetUnavailable();
   }
   const refund = async (n: number): Promise<void> => {
     const back = Math.max(0, Math.min(units, Math.floor(n / BROADCAST_COUNT_UNIT)));
@@ -80,12 +81,14 @@ export async function reserveBroadcastBudget(
   const remaining = Math.max(0, cap - others - (broadcastToday - units * BROADCAST_COUNT_UNIT));
   if (others + broadcastToday > cap) {
     await refund(units * BROADCAST_COUNT_UNIT);
-    throw new AppError(
-      429,
-      'NEWSLETTER_DAILY_CAP',
-      `Your plan allows ${cap} marketing emails a day (campaigns, cart reminders and newsletters together). ${remaining} left for today; this send needs ${recipients}.`,
-      { cap, remaining, requested: recipients }
-    );
+    const messageEn = `Your plan allows ${cap} marketing emails a day (campaigns, cart reminders and newsletters together). ${remaining} left for today; this send needs ${recipients}.`;
+    throw new AppError(429, 'NEWSLETTER_DAILY_CAP', messageEn, {
+      cap,
+      remaining,
+      requested: recipients,
+      messageEn,
+      messageAr: `باقتك بتسمح بـ ${cap} إيميل تسويقي في اليوم (الحملات وتذكيرات السلة والنشرة معًا). فاضل ${remaining} النهارده، والإرسال ده محتاج ${recipients}.`,
+    });
   }
   return { refund };
 }

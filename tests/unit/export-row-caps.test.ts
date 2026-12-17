@@ -106,6 +106,13 @@ describe('xlsx import row ceiling', () => {
       code: 'XLSX_TOO_MANY_ROWS',
     });
   }, 60_000);
+  it('the refusal carries its text in both languages for the admin (details.messageAr / messageEn)', async () => {
+    const buf = await book(XLSX_IMPORT_MAX_ROWS + 1);
+    const err = await xlsxBufferToImportCsv(buf).catch(e => e);
+    expect(err.details.messageEn).toContain(String(XLSX_IMPORT_MAX_ROWS));
+    expect(err.details.messageAr).toMatch(/[؀-ۿ]/);
+    expect(err.details.messageAr).toContain(String(XLSX_IMPORT_MAX_ROWS));
+  }, 60_000);
   it('a normal file imports as before', async () => {
     const csv = await xlsxBufferToImportCsv(await book(3));
     expect(csv.trim().split('\n')).toHaveLength(4);

@@ -121,6 +121,19 @@ describe('broadcast daily cap', () => {
     expect(await code(reserveBroadcastBudget('s1', 400, NOW))).toBe('ok');
   });
 
+  it('both refusals carry Arabic and English text for the admin (details.messageAr / messageEn)', async () => {
+    const ar = /[؀-ۿ]/;
+    const cap = await reserveBroadcastBudget('s1', 600, NOW).catch(e => e);
+    expect(cap.code).toBe('NEWSLETTER_DAILY_CAP');
+    expect(cap.details.messageEn).toContain('500');
+    expect(cap.details.messageAr).toMatch(ar);
+    h.available.value = false;
+    const down = await reserveBroadcastBudget('s1', 10, NOW).catch(e => e);
+    expect(down.code).toBe('NEWSLETTER_BUDGET_UNAVAILABLE');
+    expect(down.details.messageEn).toBeTruthy();
+    expect(down.details.messageAr).toMatch(ar);
+  });
+
   it('fails closed: no counter means no broadcast (503, nothing reserved)', async () => {
     h.available.value = false;
     expect(await code(reserveBroadcastBudget('s1', 10, NOW))).toBe(

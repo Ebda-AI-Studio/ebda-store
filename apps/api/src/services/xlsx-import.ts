@@ -93,7 +93,11 @@ export async function xlsxBufferToImportCsv(
         413,
         'XLSX_TOO_MANY_ROWS',
         `The file has more than ${XLSX_IMPORT_MAX_ROWS} product rows. Split it into files of at most ${XLSX_IMPORT_MAX_ROWS} rows and import them one by one.`,
-        { limit: XLSX_IMPORT_MAX_ROWS }
+        {
+          limit: XLSX_IMPORT_MAX_ROWS,
+          messageEn: `The file has more than ${XLSX_IMPORT_MAX_ROWS} product rows. Split it into files of at most ${XLSX_IMPORT_MAX_ROWS} rows and import them one by one.`,
+          messageAr: `الملف فيه أكتر من ${XLSX_IMPORT_MAX_ROWS} صف منتجات. قسّمه لملفات كل واحد لحد ${XLSX_IMPORT_MAX_ROWS} صف واستورد كل ملف لوحده.`,
+        }
       );
 
     const rowOut = rowToProduct(
