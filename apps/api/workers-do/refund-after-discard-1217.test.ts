@@ -21,7 +21,7 @@ const decode = <T = any>(a: Answer): T => {
 };
 
 /** A delivered, card-paid order of 2 tees (10000, cost 4000) and 1 cap (5000, cost 2000); stock left after it: 3 tees, 4 caps. */
-async function world(store: string, paidBy: 'kashier' | 'cod' | 'wallet' = 'kashier') {
+async function world(store: string, paidBy: 'kashier' | 'cod' | 'wallet' | 'instapay' = 'kashier') {
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
   const raw = async (name: string, args: object, key?: string) =>
     (await stub.moneyOp(store, name, encodeRpc(args), key)) as Answer;
@@ -510,6 +510,106 @@ describe('REFUND-AFTER-DISCARD-1217: the line refund only takes units that did n
     expect(await w.stock()).toEqual([5, 5]);
     await w.op('returnFinish', { returnId, refundMethod: 'cash', userId: 'u' });
     expect(await w.stock()).toEqual([5, 5]);
+  });
+});
+
+// Every door that can give back the rest of an order, each from the same start: 2 tees and 1 cap delivered (3 tees, 4 caps left),
+// one tee returned as "do not restock" for cash. Whatever the door, the other tee and the cap come back: 4 tees, 5 caps.
+describe('REFUND-AFTER-DISCARD-1217: each door that gives back the rest', () => {
+  const REST = TOTAL - TEE;
+  const start = async (store: string, paidBy?: 'kashier' | 'cod' | 'instapay') => {
+    const w = await world(store, paidBy);
+    await w.giveBack([w.item('i1', 1, false)], 'cash');
+    expect(await w.stock()).toEqual([3, 4]); // the thrown-away tee did not come back
+    return w;
+  };
+  const inventory = async (w: World) => (await w.gl())['1200'] ?? 0;
+
+  it('door A: the order status is set to refunded (order page, orders list, assistant tools, WhatsApp)', async () => {
+    const w = await start('door-status', 'cod');
+    await w.refundWhole('cash');
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
+  });
+
+  it('door A, with another order for one tee placed in between: 3 + 1 - 1, not 3 + 2 - 1', async () => {
+    const w = await start('door-status-between', 'cod');
+    await w.all(`UPDATE products SET inventory = inventory - 1 WHERE id = 'p1'`);
+    await w.refundWhole('cash');
+    expect(await w.stock()).toEqual([3, 5]);
+  });
+
+  it('door B: "refund via provider" for what is left of the card payment', async () => {
+    const w = await start('door-provider');
+    const c = await w.op('refundBegin', { paymentId: 'pay' });
+    await w.op('refundComplete', { claimId: c.claimId, refundId: 'rf-rest' });
+    await w.op('refundBook', { orderId: ORD, external: true });
+    await w.op('refundBook', { orderId: ORD, keepPaymentStatus: true });
+    await w.op('journalRefund', { orderId: ORD });
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
+  });
+
+  it('door C: the provider reports a full refund made in its own dashboard (webhook), twice', async () => {
+    const w = await start('door-webhook');
+    for (let i = 0; i < 2; i++)
+      await w.op('paymentWebhook', {
+        input: {
+          provider: 'kashier',
+          eventId: 'ev-dash',
+          providerRef: 'tx-1',
+          kind: 'refund',
+          status: 'completed',
+          amount: TOTAL,
+          rawPayload: {},
+          refund: { refundId: 'dash-1', status: 'completed', amount: TOTAL },
+        },
+        confirmed: { kind: 'refund', status: 'SUCCESS' },
+      });
+    await w.op('journalRefund', { orderId: ORD });
+    expect((await w.all(`SELECT status FROM orders`))[0].status).toBe('refunded');
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
+  });
+
+  it('door D: an InstaPay refund of the rest is recorded, then the status is set', async () => {
+    const w = await start('door-instapay', 'instapay');
+    await w.op('instapayRefundRecord', {
+      orderId: ORD,
+      referenceKey: 'IPN-1',
+      amountMinor: REST,
+      record: {},
+    });
+    await w.op('refundBook', { orderId: ORD, keepPaymentStatus: true });
+    await w.op('journalRefund', { orderId: ORD });
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
+  });
+
+  it('door E: the rest comes back as a return paid in cash (returns page, or "partial refund" on the order)', async () => {
+    const w = await start('door-return-cash');
+    await w.giveBack([w.item('i1', 1, true), w.item('i2', 1, true)], 'cash');
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
+  });
+
+  it('door F: the rest comes back as a return paid to the card, which closes the order', async () => {
+    const w = await start('door-return-card');
+    await w.giveBack([w.item('i1', 1, true), w.item('i2', 1, true)], 'original');
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
+  });
+
+  it('door G: a line refund of the rest', async () => {
+    const w = await start('door-line');
+    const lines = [
+      { orderItemId: 'i1', quantity: 1 },
+      { orderItemId: 'i2', quantity: 1 },
+    ];
+    await w.op('refundBook', { orderId: ORD, refundKey: 'L1', lines });
+    await w.op('journalPartialReturn', { orderId: ORD, refundKey: 'L1', items: lines });
+    expect(await w.stock()).toEqual([4, 5]);
+    expect(await inventory(w)).toBe(-4000);
   });
 });
 

@@ -54,6 +54,26 @@ Line refund (an engine operation; no screen or route sends lines to it, the comp
 A refund that already happened (`external`) is never refused: it is recorded for the units left and flagged
 `quantity_already_returned`.
 
+## Doors
+
+The stock defect depends on how the rest of the order is given back. Same start for each: one tee discarded (cash), stock 3, 4.
+Expected at every door: stock 4, 5 and 1200 at -4000.
+
+| Door                                                                                                 | Whole-order restore runs                       | Discarded unit back in stock on main |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------ |
+| A. order status set to refunded (order page, orders list, assistant tools, WhatsApp)                 | yes                                            | yes                                  |
+| B. refund via provider                                                                               | yes                                            | yes                                  |
+| C. provider webhook for a full refund                                                                | yes                                            | yes                                  |
+| D. InstaPay refund recorded, then the status is set                                                  | yes                                            | yes                                  |
+| E. the rest as a return paid in cash, store credit or bank transfer (returns page, "partial refund") | no                                             | no                                   |
+| F. the rest as a card return                                                                         | only when it uses up the card payment (row 13) | yes in row 13, otherwise no          |
+| G. line refund                                                                                       | no                                             | no                                   |
+
+There is no bulk refund. A courier return to origin leaves a delivered order to the returns flow.
+
+An on-hand count alone can hide it: with another order for one tee placed in between, main ends at 4, the same number a correct
+refund gives without that order. The right number is 3.
+
 ## Where
 
 - `refundable.ts` `discardedByItem`: one list, read by stock and by books. It includes a return whose refund is claimed but not
