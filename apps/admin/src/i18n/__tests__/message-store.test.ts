@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   catalogueFor,
   ensureNamespaces,
@@ -14,6 +15,19 @@ const answer = (version: string | null, body: unknown) => async () =>
   });
 
 beforeEach(() => resetMessageStore());
+afterEach(() => vi.useRealTimers());
+
+describe('a failure belongs to the request that made it', () => {
+  it('a failure recorded by an earlier request is not handed to a later one that succeeded', async () => {
+    catalogueFor('ar', { common: { a: 'x' } });
+    await ensureNamespaces('ar', ['orders'], 'v1', async () => {
+      throw new Error('offline');
+    });
+    // the same namespaces again, this time answered: the old failure must not survive it
+    await ensureNamespaces('ar', ['orders'], 'v1', answer('v1', { orders: { title: 'ok' } }));
+    expect(takeFailure('ar', ['orders'])).toBeNull();
+  });
+});
 
 describe('ensureNamespaces and the build version', () => {
   it('keeps the texts when the server answers for the version the page asked for', async () => {

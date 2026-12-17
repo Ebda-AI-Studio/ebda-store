@@ -60,6 +60,7 @@ import {
   readEitherCookie,
 } from '../lib/cookie-names';
 import { RenderClockProvider } from '../contexts/RenderClockContext';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../lib/fetch-deadline';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -176,9 +177,10 @@ async function fetchDraftBundleForCurrentRequest(
 ): Promise<{ typography: unknown; theme: unknown } | null> {
   if (!storeId || !draftToken) return null;
   try {
-    const res = await fetch(
+    // The admin's unsaved-changes preview only: a slow read shows the saved look, never holds the shell.
+    const res = await fetchWithDeadline(
       `${apiUrl}/public/stores/${storeId}/layout?_layoutDraft=${encodeURIComponent(draftToken)}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
     );
     if (!res.ok) return null;
     const json = await res.json();

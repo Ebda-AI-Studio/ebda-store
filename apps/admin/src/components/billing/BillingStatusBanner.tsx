@@ -12,8 +12,10 @@ import type { BillingInfo } from './types';
 
 /**
  * One-line, store-wide billing banner (suspension, overdue, due within 7
- * days) linking to the billing page. Fetches the billing state once per store
- * id; stays hidden on the billing page, which shows the full notice itself.
+ * days) linking to the billing page. Fetches the billing state when the store
+ * changes and again each time the merchant leaves the billing page (a payment
+ * there changes the banner); makes no request ON the billing page, where it is
+ * hidden because the page shows the full notice itself and asks for the same data.
  */
 export function BillingStatusBanner({ storeId }: { storeId: string }) {
   const t = useT('billing.notice');
@@ -25,8 +27,10 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
     storeStatus: string | null;
   } | null>(null);
 
+  // The billing page asks for the same data itself and the banner is hidden there: one request on a fresh load of it.
+  const onBillingPage = pathname.endsWith('/billing');
   useEffect(() => {
-    if (!storeId) return;
+    if (!storeId || onBillingPage) return;
     let cancelled = false;
     void apiGet<{ billing?: BillingInfo; storeStatus?: string | null }>(
       `/api/v1/stores/${storeId}/billing`
@@ -38,9 +42,9 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, onBillingPage]);
 
-  if (pathname.endsWith('/billing')) return null;
+  if (onBillingPage) return null;
   const info = billing?.storeId === storeId ? billing.info : null;
   const kind = billingNotice(info, billing?.storeId === storeId ? billing.storeStatus : null);
   if (!info || !kind) return null;

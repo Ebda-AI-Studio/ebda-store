@@ -360,7 +360,7 @@ describe('review follow-ups (#519)', () => {
   });
 
   it('R1: a 500 on a sitemap path leaves as 503 + Retry-After, never cached; other paths keep their 500', async () => {
-    for (const path of ['/sitemap.xml', '/sitemap-0.xml']) {
+    for (const path of ['/sitemap.xml', '/sitemap-0.xml', '/robots.txt']) {
       const res = await retryableUnavailable(new Response('boom', { status: 500 }), path);
       expect(res.status).toBe(503);
       expect(res.headers.get('retry-after')).toBe('30');

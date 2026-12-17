@@ -4,6 +4,7 @@ import { getStoreByTenantParam } from '@/lib/store-resolver';
 import { API_URL } from '@/lib/api';
 import { decodeRouteParam } from '@/lib/route-params';
 import { resolveStorefrontLocale } from '@/lib/seo/resolve-locale';
+import { fetchWithDeadline } from '@/lib/fetch-deadline';
 import { buildProductMetadata, ProductDetailBody } from '@/app/products/[slug]/ProductDetailBody';
 
 // NOTE: no `generateStaticParams` here — see the parent layout's
@@ -34,14 +35,17 @@ export async function generateMetadata({
     const storeId = store.id !== 'demo' ? store.id : null;
     if (!storeId) return { title: 'Product' };
 
-    const response = await fetch(`${API_URL}/public/products/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 60, tags: [`products:${storeId}`] },
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Store-ID': store.id,
-        ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-      },
-    });
+    const response = await fetchWithDeadline(
+      `${API_URL}/public/products/${encodeURIComponent(slug)}`,
+      {
+        next: { revalidate: 60, tags: [`products:${storeId}`] },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Store-ID': store.id,
+          ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+        },
+      }
+    );
 
     if (!response.ok) return { title: 'Product Not Found' };
 

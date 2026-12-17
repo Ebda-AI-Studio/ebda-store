@@ -97,6 +97,31 @@ describe('robots.txt and the demo showroom', () => {
     expect(r.sitemap).toBeUndefined();
   });
 
+  // A lookup that never answers must not become the open answer for a closed or hidden store: robots.txt fails (the crawler
+  // retries) instead of advertising the store and its sitemap.
+  it('a lookup that never answers within 8 s is an error, not the open answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', fetchMock);
+      const done = robots().then(
+        value => ({ value }),
+        (error: Error) => ({ error })
+      );
+      await vi.advanceTimersByTimeAsync(3_500);
+      // still waiting: the old 3 s limit no longer decides
+      let settled = false;
+      void done.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const out = await done;
+      expect('error' in out).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a platform host (no x-store-domain) asks the API nothing', async () => {
     req.host = 'ebda.app';
     req.storeDomain = null;

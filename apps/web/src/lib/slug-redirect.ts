@@ -1,4 +1,5 @@
 import { API_URL } from './api';
+import { fetchWithDeadline, rethrowDeadline } from './fetch-deadline';
 import { storeAbsoluteUrl } from './structured-data';
 import type { ResolvedStore } from './store-resolver';
 import { headers } from 'next/headers';
@@ -23,7 +24,7 @@ export async function fetchSlugRedirect(
 ): Promise<string | null> {
   if (!store.id || store.id === 'demo') return null;
   try {
-    const res = await fetch(
+    const res = await fetchWithDeadline(
       `${API_URL}/public/redirects/resolve?type=${type}&slug=${encodeURIComponent(slug)}`,
       {
         // Cached 60s like the sibling product fetch (#904), keyed per store via
@@ -42,7 +43,9 @@ export async function fetchSlugRedirect(
     if (!res.ok) return null;
     const data = await res.json();
     return typeof data?.toSlug === 'string' ? data.toSlug : null;
-  } catch {
+  } catch (error) {
+    // "no redirect" ends in a 404 for the shopper (and for Google): a read that never answered is not that answer.
+    rethrowDeadline(error);
     return null;
   }
 }

@@ -66,12 +66,17 @@ describe('BillingStatusBanner', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('is hidden on the billing page itself (it shows the full notice there)', async () => {
+  it('is hidden on the billing page itself and asks nothing there (the page asks once for itself)', async () => {
     pathname.current = '/stores/s1/billing';
     reply(billingFixture({ overdue: true }));
-    const { container } = render(<BillingStatusBanner storeId="s1" />);
-    await waitFor(() => expect(apiGet).toHaveBeenCalled());
+    const { container, rerender } = render(<BillingStatusBanner storeId="s1" />);
+    await new Promise(r => setTimeout(r, 20));
+    expect(apiGet).not.toHaveBeenCalled();
     expect(container.textContent).toBe('');
+    // leaving the billing page for another screen of the store: now it asks, once
+    pathname.current = '/stores/s1/products';
+    rerender(<BillingStatusBanner storeId="s1" />);
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
   });
 
   it('a failed fetch shows nothing (the page itself surfaces billing errors)', async () => {
