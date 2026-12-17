@@ -1,0 +1,49 @@
+{
+  "components": {
+    "stickySaveBar": {
+      "saving": "بنحفظ، ممكن ياخد كام ثانية"
+    }
+  },
+  "shipping": {
+    "areaRates": {
+      "firstRunDays": "مدة التوصيل بأيام العمل (اختياري)",
+      "firstRunDaysMin": "من",
+      "firstRunDaysMax": "إلى",
+      "firstRunDaysTo": "لحد",
+      "firstRunDaysUnit": "يوم",
+      "firstRunDaysInvalid": "اكتب الرقمين كأيام صحيحة من 0 لـ 30، و«من» مش أكبر من «إلى»، أو سيب الاتنين فاضيين.",
+      "firstRunDaysFailed": "السعر اتحفظ، بس مدة التوصيل ما اتحفظتش. حطها من «مواعيد التوصيل»."
+    }
+  },
+  "sizeCharts": {
+    "page": {
+      "link": "اربط"
+    },
+    "links": {
+      "hint": "اختار الأقسام والمنتجات اللي هتظهر جدول المقاسات ده. جدول القسم بيشتغل كمان على منتجاته اللي مالهاش جدول خاص بيها.",
+      "categories": "الأقسام",
+      "products": "المنتجات",
+      "searchPlaceholder": "دوّر على منتج بالاسم أو كود المنتج",
+      "searchButton": "بحث",
+      "noProducts": "ملقيناش منتج",
+      "searchFailed": "البحث ما اشتغلش. جرّب تاني.",
+      "alreadyThis": "بيستخدم الجدول ده فعلاً",
+      "currentChart": "بيستخدم دلوقتي: {name}",
+      "anotherChart": "جدول تاني",
+      "replaceObject": "{count} من اللي اخترتهم بيستخدموا جدول مقاسات تاني",
+      "replaceConsequence": "الجدول الحالي هيتبدّل بالجدول ده، وهيظهر للعملاء في الصفحات دي.",
+      "replaceLabel": "بدّل الجدول",
+      "loadFailed": "الأقسام ما اتحمّلتش.",
+      "linkButton": "اربط {count} مختار",
+      "linked": "اتربط {count}",
+      "someFailed": "{count} ما اتربطوش، فاضلين متعلّم عليهم عشان تحاول تاني",
+      "progress": "بنحفظ {done} من {total}…",
+      "waiting": "الحفظ بيمشي على مهل عشان ما نعديش حد الطلبات. خلص {done} من {total} والباقي بعد لحظة…",
+      "selectAll": "اختار الكل",
+      "clearAll": "شيل الاختيار",
+      "removeLinkButton": "افصل {count} مختار",
+      "unlinked": "اتفصل {count}",
+      "someFailedUnlink": "{count} ما اتفصلوش، فاضلين متعلّم عليهم عشان تحاول تاني"
+    }
+  }
+}

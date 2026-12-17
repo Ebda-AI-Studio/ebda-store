@@ -1,0 +1,49 @@
+{
+  "components": {
+    "stickySaveBar": {
+      "saving": "Saving, this can take a few seconds"
+    }
+  },
+  "shipping": {
+    "areaRates": {
+      "firstRunDays": "Delivery time in business days (optional)",
+      "firstRunDaysMin": "From",
+      "firstRunDaysMax": "To",
+      "firstRunDaysTo": "to",
+      "firstRunDaysUnit": "days",
+      "firstRunDaysInvalid": "Enter both numbers as whole days from 0 to 30, with From no larger than To, or leave both empty.",
+      "firstRunDaysFailed": "The price was saved, but the delivery time was not. Set it in Delivery times."
+    }
+  },
+  "sizeCharts": {
+    "page": {
+      "link": "Link"
+    },
+    "links": {
+      "hint": "Pick the categories and products that should show this size chart. A category's chart is also used by its products that have none of their own.",
+      "categories": "Categories",
+      "products": "Products",
+      "searchPlaceholder": "Search a product by name or SKU",
+      "searchButton": "Search",
+      "noProducts": "No product found",
+      "searchFailed": "The search did not work. Try again.",
+      "alreadyThis": "already uses this chart",
+      "currentChart": "now uses: {name}",
+      "anotherChart": "another chart",
+      "replaceObject": "{count} selected already use another size chart",
+      "replaceConsequence": "Their current chart is replaced by this one. Shoppers see this chart on those pages.",
+      "replaceLabel": "Replace the chart",
+      "loadFailed": "Couldn't load the categories.",
+      "linkButton": "Link {count} selected",
+      "linked": "Linked {count}",
+      "someFailed": "{count} could not be linked, they stay ticked so you can try again",
+      "progress": "Saving {done} of {total}…",
+      "waiting": "Saving is paced to stay under the write limit. Done {done} of {total}, the rest follows in a moment…",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "removeLinkButton": "Unlink {count} selected",
+      "unlinked": "Unlinked {count}",
+      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again"
+    }
+  }
+}
