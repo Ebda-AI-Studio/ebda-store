@@ -4,7 +4,14 @@ import { NextIntlClientProvider } from 'next-intl';
 import { usePathname, useSearchParams } from 'next/navigation';
 import type { ComponentProps, ReactNode } from 'react';
 import { I18N_VERSION, namespacesFor, sameOriginTarget } from './route-messages';
-import { catalogueFor, ensureNamespaces, missingNamespaces, takeFailure } from './message-store';
+import {
+  catalogueFor,
+  ensureNamespaces,
+  fullLoadStarted,
+  markFullLoad,
+  missingNamespaces,
+  takeFailure,
+} from './message-store';
 
 type Props = {
   locale: string;
@@ -33,15 +40,19 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
   if (!isServer) {
     const missing = missingNamespaces(locale, namespacesFor(pathname));
     if (missing.length > 0) {
-      if (takeFailure(locale, missing)) {
-        // The fetch failed (offline, a deploy in between). Let the server render this page with its own texts: a full
-        // load of the target URL is the retry, and it can never show a raw key. The render stays suspended meanwhile.
-        // (The address bar still shows the old page while the transition is open, so the target is the hook values,
-        // query string included: packing-slips?ids=, login?returnTo=, orders?status= must survive.)
-        window.location.assign(sameOriginTarget(pathname, search));
-        throw new Promise<void>(() => {});
-      }
-      throw ensureNamespaces(locale, missing, I18N_VERSION);
+      // A full page load has been started: stay suspended until the browser leaves (never fetch again meanwhile).
+      if (fullLoadStarted()) throw new Promise<void>(() => {});
+      const target = sameOriginTarget(pathname, search);
+      // The failure is handled when the fetch settles, not in render: the browser's location is only touched there.
+      throw ensureNamespaces(locale, missing, I18N_VERSION).then(() => {
+        if (!takeFailure(locale, missing)) return;
+        // The fetch failed (offline, a deploy in between, a reply from another build). Let the server render this page
+        // with its own texts: a full load of the target is the retry, and it can never show a raw key. The address bar
+        // still shows the old page while the transition is open, so the target comes from the hooks, query string
+        // included: packing-slips?ids=, login?returnTo=, orders?status= must survive.
+        markFullLoad();
+        window.location.assign(target);
+      });
     }
   }
 

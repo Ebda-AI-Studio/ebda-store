@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import ar from '../../apps/admin/src/i18n/messages/ar.json';
 import en from '../../apps/admin/src/i18n/messages/en.json';
@@ -16,6 +16,7 @@ import {
 import {
   analyse,
   familyNamespaces,
+  isRedirectOnlyPage,
   readFacts,
 } from '../../apps/admin/scripts/i18n-route-namespaces';
 
@@ -95,6 +96,20 @@ describe('the walker', () => {
     expect([...f.namespaces].sort()).toEqual(['orders', 'products']);
   });
 
+  it('a page that only redirects has no row; a page that redirects in a branch and renders does', () => {
+    expect(
+      isRedirectOnlyPage(
+        "import { redirect } from 'next/navigation';\nexport default function P() { redirect('/'); }"
+      )
+    ).toBe(true);
+    expect(
+      isRedirectOnlyPage(
+        "export default async function P() { if (x) redirect('/a'); return <Orders id={1} />; }"
+      )
+    ).toBe(false);
+    expect(isRedirectOnlyPage('export default function P() { return <div />; }')).toBe(false);
+  });
+
   it('follows runtime and static imports but not type-only ones', () => {
     const f = readFacts(`
       import type { A } from './types';
@@ -141,6 +156,8 @@ describe('matching a URL to its route', () => {
     walk(join(ADMIN, 'src/app'));
     const rows = new Set(Object.keys(ROUTE_NAMESPACES));
     for (const dir of pages) {
+      // a page that only redirects never renders on the client: no row, the unmatched set covers its URL
+      if (isRedirectOnlyPage(readFileSync(join(dir, 'page.tsx'), 'utf8'))) continue;
       const route =
         '/' +
         dir

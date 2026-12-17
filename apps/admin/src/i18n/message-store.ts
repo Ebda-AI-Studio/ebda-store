@@ -74,10 +74,18 @@ export function takeFailure(locale: string, namespaces: readonly string[]): Erro
   return err;
 }
 
+let fullLoad = false;
+/** A full page load of the target was started after a failed text fetch: nothing may fetch again until it lands. */
+export const fullLoadStarted = () => fullLoad;
+export const markFullLoad = () => {
+  fullLoad = true;
+};
+
 /** Test helper: forget everything. */
 // pq-allow(unused-export): test seam, imported by the admin-intl-provider tests
 export function resetMessageStore(): void {
   loaded.clear();
   inflight.clear();
   failed.clear();
+  fullLoad = false;
 }

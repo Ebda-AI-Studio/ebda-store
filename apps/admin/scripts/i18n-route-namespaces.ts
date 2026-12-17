@@ -86,6 +86,12 @@ export function stripComments(src: string): string {
   return out;
 }
 
+/** A page whose whole job is `redirect(...)`: it calls it and renders no element. */
+export function isRedirectOnlyPage(src: string): boolean {
+  const code = stripComments(src);
+  return /\bredirect\(/.test(code) && !/<[A-Za-z]/.test(code.replace(/\b[A-Za-z]+<[^>]*>/g, ''));
+}
+
 function listFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -221,6 +227,9 @@ export function analyse(adminRoot: string): RouteNamespaces {
   walk(appDir);
 
   for (const dir of pageDirs) {
+    // A page that only redirects on the server never renders on the client, so it needs no texts and no row: its URL
+    // gets the unmatched-route set if it is ever hit through a client navigation.
+    if (isRedirectOnlyPage(readFileSync(join(dir, 'page.tsx'), 'utf8'))) continue;
     const rel = relative(appDir, dir)
       .split(sep)
       .filter(s => s && !/^\(.*\)$/.test(s));
