@@ -151,4 +151,35 @@ test.describe('the history entry keeps nothing of the mailed address (Next store
     await becomesAndStaysClean(page, [TOKEN]);
     expect(page.url()).not.toContain(TOKEN);
   });
+
+  for (const route of ['reset-password', 'verify-email']) {
+    test(`storefront ${route}: a second link opened in the same tab is taken, the address stays clean, and so does the history entry`, async ({
+      page,
+    }) => {
+      const SECOND = 's1~' + 'cd'.repeat(32);
+      await page.goto(`${FIXTURE}/auth/${route}#token=${TOKEN}`);
+      await expect(page.getByTestId('token')).toHaveText(TOKEN);
+      await becomesAndStaysClean(page, [TOKEN]);
+      await page.evaluate(() => {
+        (window as unknown as { __stayed: boolean }).__stayed = true; // a page load would drop it
+      });
+      // the shopper pastes the second mailed link into the SAME tab: only the fragment differs, so the browser does not load a page
+      await page.goto(`${FIXTURE}/auth/${route}#token=${SECOND}`);
+      await expect(page.getByTestId('token')).toHaveText(SECOND);
+      expect(
+        await page.evaluate(() => (window as unknown as { __stayed?: boolean }).__stayed)
+      ).toBe(true);
+      await becomesAndStaysClean(page, [TOKEN, SECOND]);
+      expect(page.url()).not.toContain(SECOND);
+      expect(page.url()).not.toContain('#');
+      await page.getByRole('button', { name: 'refresh' }).click();
+      await becomesAndStaysClean(page, [TOKEN, SECOND]);
+      expect(page.url()).not.toContain(SECOND);
+      await page.getByRole('link', { name: 'go elsewhere' }).click();
+      await expect(page).toHaveURL(/\/other$/);
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/auth/${route}$`));
+      await becomesAndStaysClean(page, [TOKEN, SECOND]);
+    });
+  }
 });
