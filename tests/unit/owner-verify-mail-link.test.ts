@@ -72,7 +72,7 @@ describe('the no-store branch of AuthService.sendVerificationEmail stays unreach
   const auth = read('apps/api/src/services/auth.service.ts');
 
   it('the production API Worker has no Postgres binding, so resendVerificationEmail answers before the branch', () => {
-    expect(read('apps/api/wrangler.jsonc')).not.toMatch(/hyper\x64rive/i); // the word, spelled so this guard is not itself counted as residue
+    expect(read('apps/api/wrangler.jsonc')).not.toMatch(/hyperdrive/i); // exempt in scripts/cf/decommission-neon.mjs RESIDUE_EXEMPT, with the reason
     const resend = auth.slice(auth.indexOf('static async resendVerificationEmail'));
     const guard = resend.indexOf('postgresRemovedOnThisWorker()');
     expect(guard).toBeGreaterThan(-1);
