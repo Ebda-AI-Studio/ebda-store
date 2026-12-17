@@ -1,4 +1,5 @@
 import { API_URL } from './api';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
 import type { PublicShippingZone } from './structured-data';
 
 /**
@@ -26,7 +27,11 @@ import type { PublicShippingZone } from './structured-data';
  */
 async function fetchJson(url: string): Promise<unknown> {
   try {
-    const res = await fetch(url, { next: { revalidate: 3600 } });
+    // SEO/agent detail only (Product JSON-LD shippingDetails): hidden when slow, never shown as "free delivery".
+    const res = await fetchWithDeadline(url, {
+      next: { revalidate: 3600 },
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+    });
     if (!res.ok) return null;
     return await res.json();
   } catch {

@@ -26,9 +26,14 @@ export const SMS_QUEUE_NAME = 'ebda-sms';
 export const EMAIL_DLQ_NAME = 'ebda-email-dlq';
 export const SMS_DLQ_NAME = 'ebda-sms-dlq';
 
-/** Retry delay for attempt n (1-based): 5 s, 10 s, 20 s... capped at 5 min. */
-export function retryDelaySeconds(attempts: number): number {
-  return Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
+/**
+ * Retry delay for attempt n (1-based): the 5 s, 10 s, 20 s... curve capped at 5 min, with jitter: a random point in
+ * the upper half of that step (never below half of it, never above the cap), whole seconds, so a batch that failed
+ * together (an outage, a rate limit) does not come back in lock step. `random` is injectable for tests.
+ */
+export function retryDelaySeconds(attempts: number, random: () => number = Math.random): number {
+  const step = Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
+  return Math.min(300, Math.max(1, Math.round(step * (0.5 + 0.5 * random()))));
 }
 
 export interface QueueMessageLike {

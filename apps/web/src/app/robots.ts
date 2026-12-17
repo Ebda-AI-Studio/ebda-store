@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { headers } from 'next/headers';
 import { API_URL } from '../lib/api';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../lib/fetch-deadline';
 import { getSiteUrl } from '../lib/structured-data';
 import { hideTags } from '../lib/hide-from-search';
 import { classifyResolve, type HostIndexing } from '../lib/store-indexing';
@@ -22,7 +23,9 @@ const DEMO_PRIVATE_PATHS = [
 async function hostIndexing(storeHost: string): Promise<HostIndexing> {
   if (!storeHost) return 'unknown';
   try {
-    const res = await fetch(`${API_URL}/public/store/resolve`, {
+    // A missed deadline is the existing 'unknown' verdict (robots.txt then says nothing about this host).
+    const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS,
       // Tagged so the merchant's "hide from search engines" toggle (purge of `store-domain:<host>`) reaches it at once.
       next: { revalidate: 300, tags: hideTags(storeHost) },
       headers: { 'Content-Type': 'application/json', 'x-store-domain': storeHost },

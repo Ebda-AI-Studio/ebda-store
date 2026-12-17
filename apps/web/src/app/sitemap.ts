@@ -5,6 +5,11 @@ import { resolveDefaultLanguage } from '@ebda/shared';
 import { API_URL } from '../lib/api';
 import { hidesFromSearch } from '../lib/hide-from-search';
 import { classifyResolve } from '../lib/store-indexing';
+import {
+  fetchWithDeadline,
+  isDeadlineError,
+  OPTIONAL_READ_DEADLINE_MS,
+} from '../lib/fetch-deadline';
 import { resolveStoreByDomain, StoreTemporarilyUnavailableError } from '../lib/store-resolver';
 import { resolveBottomBar } from '../templates/shared/display-helpers';
 import {
@@ -140,7 +145,7 @@ async function fetchProducts(storeId: string, maxPages: number): Promise<Product
   const products: ProductEntry[] = [];
   let page = 1;
   while (page <= maxPages) {
-    const res = await fetch(
+    const res = await fetchWithDeadline(
       `${API_URL}/public/products?page=${page}&limit=100&status=published&storeId=${storeId}`,
       {
         // The 1-hour TTL is the floor, not the control: the tag lets a product
@@ -151,13 +156,19 @@ async function fetchProducts(storeId: string, maxPages: number): Promise<Product
         next: { revalidate: 3600, tags: [`products:${storeId}`] },
         headers: { 'Content-Type': 'application/json', 'X-Store-ID': storeId },
       }
-    );
-    if (!res.ok) {
+    ).catch(error => {
+      // A page that never answers is the same "could not ask" as a non-2xx below.
+      if (isDeadlineError(error)) return null;
+      throw error;
+    });
+    if (!res?.ok) {
       // Page 1 is "could not ask" — the caller decides (the tenant branch
       // fails the render; the master fan-out degrades that one store to
       // static pages and counts it). A later page keeps what was fetched.
       if (page === 1) {
-        throw new SitemapSourceUnavailableError(`products page 1 → HTTP ${res.status}`);
+        throw new SitemapSourceUnavailableError(
+          `products page 1 → ${res ? `HTTP ${res.status}` : 'deadline'}`
+        );
       }
       break;
     }
@@ -200,7 +211,8 @@ type BundleEntry = { slug: string };
  */
 async function fetchBundles(storeId: string): Promise<BundleEntry[]> {
   try {
-    const res = await fetch(`${API_URL}/stores/public/${storeId}/bundles`, {
+    const res = await fetchWithDeadline(`${API_URL}/stores/public/${storeId}/bundles`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // degrades to "no bundles" by design, see above
       next: { revalidate: 3600, tags: [`products:${storeId}`] },
       headers: { 'Content-Type': 'application/json' },
     });
@@ -221,7 +233,8 @@ type CustomPageEntry = { slug: string; updatedAt?: string };
  */
 async function fetchCustomPages(storeId: string): Promise<CustomPageEntry[]> {
   try {
-    const res = await fetch(`${API_URL}/public/${storeId}/pages`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/${storeId}/pages`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // degrades to "no custom pages" by design, see above
       next: { revalidate: 3600, tags: [`pages:${storeId}`] },
       headers: { 'X-Store-ID': storeId },
     });

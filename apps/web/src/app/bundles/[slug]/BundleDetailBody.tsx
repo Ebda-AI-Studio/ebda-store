@@ -14,6 +14,7 @@ import {
 } from '../../../lib/structured-data';
 import { JsonLd } from '../../../components/JsonLd';
 import BundleDetailClient from './BundleDetailClient';
+import { fetchWithDeadline } from '../../../lib/fetch-deadline';
 
 import { fromMinor, REGION } from '@ebda/shared';
 /**
@@ -43,7 +44,7 @@ export async function fetchInitialBundle(
   // NOTE: network errors intentionally propagate (no try/catch) — a
   // transient fetch failure must 500, not be swallowed into a false 404.
   // See ProductDetailBody.fetchInitialProduct for the identical rationale.
-  const response = await fetch(
+  const response = await fetchWithDeadline(
     `${API_URL}/stores/public/${encodeURIComponent(storeId)}/bundles/${encodeURIComponent(slug)}`,
     {
       next: { revalidate: 60, tags: [`products:${store.id}`, `bundles:${store.id}`] },

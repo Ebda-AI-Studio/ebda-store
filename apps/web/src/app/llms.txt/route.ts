@@ -9,6 +9,7 @@ import { headers } from 'next/headers';
 import { API_URL } from '../../lib/api';
 import { hidesFromSearch } from '../../lib/hide-from-search';
 import { resolvedViaCookie } from '../../lib/agent-store-resolver';
+import { fetchWithDeadline } from '../../lib/fetch-deadline';
 import { canonicalStoreSuffix, storeOrigin, BRAND, resolveDefaultLanguage } from '@ebda/shared';
 
 import { minorToDecimalString, REGION } from '@ebda/shared';
@@ -88,7 +89,7 @@ async function fetchAllStores(): Promise<PublicStore[]> {
   const limit = 100;
 
   while (true) {
-    const res = await fetch(`${API_URL}/public/stores?page=${page}&limit=${limit}`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/stores?page=${page}&limit=${limit}`, {
       next: { revalidate: 3600 }, // platform list refreshes hourly
       headers: { 'Content-Type': 'application/json' },
     });
@@ -109,7 +110,7 @@ async function fetchAllStores(): Promise<PublicStore[]> {
 /** Fetch a single store by slug (includes contact info). */
 async function fetchStore(slug: string): Promise<PublicStore | null> {
   try {
-    const res = await fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/stores/${encodeURIComponent(slug)}`, {
       // Per-store detail refreshes every 10 min, AND carries the same
       // `store-slug:<slug>` tag the store resolver uses, so the API's
       // bustStoreCaches purge (bulk AEO/GEO/SEO sweeps, settings saves)
@@ -140,7 +141,7 @@ async function fetchStore(slug: string): Promise<PublicStore | null> {
 async function fetchStoreByHost(host: string): Promise<PublicStore | null> {
   if (!host) return null;
   try {
-    const res = await fetch(`${API_URL}/public/store/resolve`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
       next: { revalidate: 600, tags: [`store-domain:${host}`] },
       headers: { 'Content-Type': 'application/json', 'x-store-domain': host },
     });
@@ -169,7 +170,7 @@ async function fetchStoreByHost(host: string): Promise<PublicStore | null> {
  */
 async function fetchCategories(storeId: string): Promise<PublicCategory[] | null> {
   try {
-    const res = await fetch(`${API_URL}/public/categories`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/categories`, {
       next: { revalidate: 600 },
       headers: {
         'Content-Type': 'application/json',
@@ -201,7 +202,7 @@ async function fetchProducts(storeId: string): Promise<PublicProduct[] | null> {
 
   for (let page = 1; page <= maxPages; page++) {
     try {
-      const res = await fetch(
+      const res = await fetchWithDeadline(
         `${API_URL}/public/products?limit=${perPage}&page=${page}&status=active`,
         {
           // Tagged like the product feed so a gold-rate write (which revalidates `products:<store>`) drops this

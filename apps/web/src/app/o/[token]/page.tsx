@@ -5,6 +5,7 @@ import { API_URL } from '../../../lib/api';
 import { localizedMetadata } from '../../../lib/seo/localized-metadata';
 import { OrderStatusInstapay } from './OrderStatusInstapay';
 import { shopperOrderStatusLabel } from '@/lib/shopper-order-status';
+import { fetchWithDeadline, nullUnlessDeadline } from '@/lib/fetch-deadline';
 
 /**
  * The guest-safe order summary behind the COD WhatsApp button (Ruling WA-COD-V2-2). Server-rendered and read-only:
@@ -38,10 +39,14 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ to
   const { token } = await params;
   const h = await headers();
   const host = h.get('x-store-domain') ?? h.get('host') ?? '';
-  const res = await fetch(`${API_URL}/public/order-status/${encodeURIComponent(token)}`, {
-    cache: 'no-store',
-    headers: { 'x-store-domain': host },
-  }).catch(() => null);
+  // A missed deadline is the "try again" error page: never the 404 that tells a shopper their order does not exist.
+  const res = await fetchWithDeadline(
+    `${API_URL}/public/order-status/${encodeURIComponent(token)}`,
+    {
+      cache: 'no-store',
+      headers: { 'x-store-domain': host },
+    }
+  ).catch(nullUnlessDeadline);
   if (!res || res.status === 404) notFound();
   if (!res.ok) throw new Error('order status unavailable');
   const { data } = (await res.json()) as { data: Summary };

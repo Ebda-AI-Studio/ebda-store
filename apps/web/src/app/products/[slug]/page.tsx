@@ -6,6 +6,7 @@ import { decodeRouteParam } from '../../../lib/route-params';
 import { getPreviewDraftToken } from '../../../lib/preview-draft';
 import { resolveStorefrontLocale } from '../../../lib/seo/resolve-locale';
 import { builderTokenFrom } from '../../../lib/page-document';
+import { fetchWithDeadline } from '../../../lib/fetch-deadline';
 import { buildProductMetadata, ProductDetailBody } from './ProductDetailBody';
 
 /**
@@ -35,14 +36,17 @@ export async function generateMetadata({
     // /stores/:id/products/:slug endpoint always 401'd here (~4957x/day in
     // Sentry) before falling through to this public call. Hit the public
     // endpoint directly — it resolves the store from the X-Store-ID header.
-    const response = await fetch(`${API_URL}/public/products/${encodeURIComponent(slug)}`, {
-      next: { revalidate: 60, tags: [`products:${store.id}`] },
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Store-ID': store.id,
-        ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-      },
-    });
+    const response = await fetchWithDeadline(
+      `${API_URL}/public/products/${encodeURIComponent(slug)}`,
+      {
+        next: { revalidate: 60, tags: [`products:${store.id}`] },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Store-ID': store.id,
+          ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+        },
+      }
+    );
 
     if (!response.ok) {
       return { title: 'Product Not Found' };

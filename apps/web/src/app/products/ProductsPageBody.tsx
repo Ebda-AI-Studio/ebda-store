@@ -19,6 +19,11 @@ import { PageDocumentProvider } from '../../builder/render/PageDocument';
 import { allowedParentOrigins } from '../../builder/preview/allowed-parent-origins';
 import { canBuyNow, inStockNow } from '../../lib/can-buy-now';
 import { catalogueCache, withOwnerPreview } from '../../lib/owner-preview-fetch';
+import {
+  fetchWithDeadline,
+  nullUnlessDeadline,
+  OPTIONAL_READ_DEADLINE_MS,
+} from '../../lib/fetch-deadline';
 
 /**
  * Products (PLP) page body — extracted 2026-07-12 (tenant-cacheable
@@ -42,11 +47,15 @@ async function fetchPlpLayoutSettings(
 ): Promise<PlpLayoutSettings> {
   if (!store.id || store.id === 'demo') return {};
   try {
-    const res = await fetch(
+    // Page design only (card style, filters): a slow read falls back to the default design, the products still show.
+    const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, store.id, draftToken),
       draftToken
-        ? { cache: 'no-store' }
-        : { next: { revalidate: 60, tags: [`layout:${store.id}`] } }
+        ? { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        : {
+            next: { revalidate: 60, tags: [`layout:${store.id}`] },
+            deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+          }
     );
     if (!res.ok) return {};
     const json = await res.json();
@@ -105,18 +114,19 @@ async function fetchInitialData(
 
   // Fetch categories and first page of products in parallel
   const [categoriesResult, productsResult] = await Promise.all([
-    fetch(`${API_URL}/public/categories`, {
+    // A missed deadline is an error page (retry), never an empty product list shown as the truth.
+    fetchWithDeadline(`${API_URL}/public/categories`, {
       ...catalogueCache(60, [`categories:${store.id}`], builderToken),
       headers: storeHeaders,
     })
       .then(r => (r.ok ? r.json() : null))
-      .catch(() => null),
-    fetch(`${API_URL}/public/products?${productsQuery.toString()}`, {
+      .catch(nullUnlessDeadline),
+    fetchWithDeadline(`${API_URL}/public/products?${productsQuery.toString()}`, {
       ...catalogueCache(60, [`products:${store.id}`], builderToken),
       headers: storeHeaders,
     })
       .then(r => (r.ok ? r.json() : null))
-      .catch(() => null),
+      .catch(nullUnlessDeadline),
   ]);
 
   return {

@@ -26,6 +26,7 @@
 
 import { ImageResponse } from 'next/og';
 import { isAllowedAssetUrl } from '../../lib/og-asset-url';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../../lib/fetch-deadline';
 import {
   getStore,
   resolveStoreBySlug,
@@ -107,7 +108,11 @@ async function resolveLogoUrl(store: ResolvedStore): Promise<string | null> {
   }
   if (/\.svg(\?|#|$)/i.test(candidate) && isAllowedAssetUrl(candidate)) {
     try {
-      const res = await fetch(candidate, { next: { revalidate: 3600 }, redirect: 'error' });
+      const res = await fetchWithDeadline(candidate, {
+        next: { revalidate: 3600 },
+        redirect: 'error',
+        deadlineMs: OPTIONAL_READ_DEADLINE_MS, // the logo only: the card falls back to its text
+      });
       if (res.ok) {
         const svgBuf = Buffer.from(await res.arrayBuffer());
         return await rasterizeSvgToPng(svgBuf);

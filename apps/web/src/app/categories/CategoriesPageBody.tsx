@@ -5,6 +5,11 @@ import { resolveLayoutSettings, type CategoriesPageSettings } from '@ebda/shared
 import { breadcrumbJsonLd, itemList, storeAbsoluteUrl } from '../../lib/structured-data';
 import { JsonLd } from '../../components/JsonLd';
 import CategoriesClient from './CategoriesClient';
+import {
+  fetchWithDeadline,
+  OPTIONAL_READ_DEADLINE_MS,
+  rethrowDeadline,
+} from '../../lib/fetch-deadline';
 
 /**
  * Categories page body — extracted 2026-07-12 (tenant-cacheable routing,
@@ -23,11 +28,15 @@ async function fetchCategoriesPageSettings(
 ): Promise<CategoriesPageSettings | undefined> {
   if (!store.id || store.id === 'demo') return undefined;
   try {
-    const res = await fetch(
+    // Page design only (card style): a slow read falls back to the default design, the categories still show.
+    const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, store.id, draftToken),
       draftToken
-        ? { cache: 'no-store' }
-        : { next: { revalidate: 60, tags: [`layout:${store.id}`] } }
+        ? { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        : {
+            next: { revalidate: 60, tags: [`layout:${store.id}`] },
+            deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+          }
     );
     if (!res.ok) return undefined;
     const json = await res.json();
@@ -57,7 +66,7 @@ async function fetchCategories(store: { id: string; domain?: string }): Promise<
       headers['X-Store-ID'] = store.id;
     }
 
-    const response = await fetch(`${API_URL}/public/categories`, {
+    const response = await fetchWithDeadline(`${API_URL}/public/categories`, {
       next: { revalidate: 60, tags: [`categories:${store.id}`] },
       headers,
     });
@@ -71,7 +80,8 @@ async function fetchCategories(store: { id: string; domain?: string }): Promise<
       return data.data.categories;
     }
     return [];
-  } catch {
+  } catch (error) {
+    rethrowDeadline(error); // a slow read is an error page, not "no categories"
     return [];
   }
 }

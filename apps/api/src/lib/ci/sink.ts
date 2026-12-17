@@ -25,7 +25,14 @@ import {
 import { deterministicEventId, parseEnvelope, type CiEnvelope } from './envelope';
 
 /** Same curve as cf/queues.ts retryDelaySeconds (not imported: that module pulls the database into this one). */
-const retryDelaySeconds = (attempts: number) => Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
+const retryDelaySeconds = (attempts: number) =>
+  Math.min(
+    300,
+    Math.max(
+      1,
+      Math.round(Math.min(300, 5 * 2 ** Math.max(0, attempts - 1)) * (0.5 + 0.5 * Math.random()))
+    )
+  );
 
 const SEEN_TTL_SECONDS = 7 * 24 * 3600;
 const INDEX_CAS_ATTEMPTS = 6;

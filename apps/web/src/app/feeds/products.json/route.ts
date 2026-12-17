@@ -8,6 +8,11 @@ import {
 } from '../../../lib/locale-paths';
 import { headers } from 'next/headers';
 import { API_URL } from '../../../lib/api';
+import {
+  fetchWithDeadline,
+  isDeadlineError,
+  OPTIONAL_READ_DEADLINE_MS,
+} from '../../../lib/fetch-deadline';
 
 /**
  * Public AI product feed passthrough (agent_feed; all paid plans).
@@ -33,7 +38,8 @@ async function resolveStoreFromDomain(domain: string): Promise<{
 }> {
   const none = { id: null, slug: null, domain: null, defaultLanguage: undefined };
   try {
-    const res = await fetch(`${API_URL}/public/store/resolve`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // only picks the cache tag and link prefixes: `none` is the existing fallback
       next: {
         revalidate: 600,
         tags: [`store-domain:${domain.toLowerCase().replace(/^www\./, '')}`],
@@ -99,13 +105,23 @@ export async function GET() {
   const resolved = await resolveStoreFromDomain(domain);
   const storeId = resolved.id;
 
-  const upstream = await fetch(`${API_URL}/public/feed/products.json`, {
+  const upstream = await fetchWithDeadline(`${API_URL}/public/feed/products.json`, {
     headers: feedHeaders,
     // 10-minute TTL was the only freshness control here; the tag lets a
     // product save purge the feed immediately (agentic-commerce consumers
     // read this).
     next: storeId ? { revalidate: 600, tags: [`products:${storeId}`] } : { revalidate: 600 },
+  }).catch(error => {
+    // A feed that never answers is "temporarily unavailable" (below), never an empty feed.
+    if (isDeadlineError(error)) return null;
+    throw error;
   });
+  if (!upstream) {
+    return new Response('Product feed temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+    });
+  }
   // Only the API's definitive 404 is "no feed here". Any other failure (429,
   // 5xx) means the API could not be asked (#2224's class): answering 404 would
   // tell a feed consumer the store has no feed, and `.json` is on Cloudflare's

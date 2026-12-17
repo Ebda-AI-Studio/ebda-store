@@ -1,6 +1,7 @@
 import { resolveDefaultLanguage, storeOrigin } from '@ebda/shared';
 import { headers } from 'next/headers';
 import { API_URL } from './api';
+import { fetchWithDeadline, isDeadlineError, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
 import {
   LOCALE_PATH_HEADER,
   localePathsOn,
@@ -30,7 +31,8 @@ async function resolveStore(domain: string) {
     defaultLanguage: undefined as string | undefined,
   };
   try {
-    const res = await fetch(`${API_URL}/public/store/resolve`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // only picks the cache tag and link prefixes: `none` is the existing fallback
       next: {
         revalidate: 600,
         tags: [`store-domain:${domain.toLowerCase().replace(/^www\./, '')}`],
@@ -75,12 +77,22 @@ export async function serveCatalogueFeed(kind: FeedKind, request: Request): Prom
   const lang =
     (langParam as 'ar' | 'en' | null) ?? machineFileLocale(h.get(LOCALE_PATH_HEADER)) ?? 'ar';
   const qs = new URLSearchParams({ lang, ...(partParam ? { part: partParam } : {}) });
-  const upstream = await fetch(`${API_URL}/public/feed/${kind}?${qs}`, {
+  const upstream = await fetchWithDeadline(`${API_URL}/public/feed/${kind}?${qs}`, {
     headers: { 'x-store-domain': domain },
     next: resolved.id
       ? { revalidate: 300, tags: [`products:${resolved.id}`] }
       : { revalidate: 300 },
+  }).catch(error => {
+    // A feed that never answers is "temporarily unavailable" (below), never an empty feed.
+    if (isDeadlineError(error)) return null;
+    throw error;
   });
+  if (!upstream) {
+    return new Response('Product feed temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' },
+    });
+  }
   // Only the API's definitive 404 is "no feed here" (feature off / no such part). Any other failure means the API
   // could not be asked: 503 + no-store makes the platform retry and caches nothing.
   if (upstream.status === 404) return new Response('Not found', { status: 404 });

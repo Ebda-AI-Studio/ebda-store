@@ -58,9 +58,10 @@ export interface JobsBatchLike {
   messages: ReadonlyArray<QueueMessageLike>;
 }
 
-/** 5 s, 10 s, 20 s ... capped at 5 min (same curve as the email queue). */
-export function jobRetryDelaySeconds(attempts: number): number {
-  return Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
+/** 5 s, 10 s, 20 s ... capped at 5 min, jittered into the upper half of each step (same as the email queue). */
+export function jobRetryDelaySeconds(attempts: number, random: () => number = Math.random): number {
+  const step = Math.min(300, 5 * 2 ** Math.max(0, attempts - 1));
+  return Math.min(300, Math.max(1, Math.round(step * (0.5 + 0.5 * random()))));
 }
 
 export async function handleJobsBatch(batch: JobsBatchLike): Promise<void> {

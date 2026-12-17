@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { ReviewForm } from './ReviewForm';
 import { ReviewErrorView } from './ReviewErrorView';
 import { API_URL } from '../../../../lib/api';
+import { fetchWithDeadline } from '../../../../lib/fetch-deadline';
 import { getStoreOrNotFound } from '../../../../lib/store-resolver';
 
 interface ReviewProduct {
@@ -53,7 +54,8 @@ export default async function ReviewPage({ params, searchParams }: PageProps) {
   try {
     // API_URL already includes the /api/v1 prefix (see lib/api.ts) — do not
     // re-append it here or the request 404s on /api/v1/api/v1/...
-    const res = await fetch(
+    // A missed deadline lands in the catch below: the page's existing NETWORK state (a retry message).
+    const res = await fetchWithDeadline(
       `${API_URL}/public/reviews/can-submit?orderId=${encodeURIComponent(orderId)}&productId=${encodeURIComponent(productId)}&token=${encodeURIComponent(token)}`,
       {
         cache: 'no-store',
