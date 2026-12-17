@@ -29,6 +29,8 @@ import { ThemeSettingsPanel } from './ThemeSettingsPanel';
 import { THEME_PRESETS, docWithThemePatch, presetPatch } from './theme-panel-model';
 import { useBuilderDocument } from '../_lib/useBuilderDocument';
 import { useCoalescedSave } from '../_lib/useCoalescedSave';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { hasUnsavedChanges } from '@/hooks/unsaved-navigation';
 
 const baseDoc = {
   schemaVersion: 1,
@@ -41,14 +43,23 @@ const baseDoc = {
 function Harness() {
   const b = useBuilderDocument('store-1');
   const [published, setPublished] = useState('');
-  const saveTheme = useCoalescedSave(b.saveDraftNow, 50);
+  const theme = useCoalescedSave(b.saveDraftNow, 50);
+  useUnsavedChangesGuard(b.dirty); // as BuilderEditor does
   if (!b.doc) return null;
   const doc = b.doc;
   return (
     <div>
       <button onClick={b.undo} disabled={!b.canUndo} data-testid="undo" />
       <button onClick={b.redo} disabled={!b.canRedo} data-testid="redo" />
-      <button onClick={() => void b.publish().then(setPublished)} data-testid="publish" />
+      <button
+        onClick={() =>
+          void theme
+            .flush()
+            .then(() => b.publish())
+            .then(setPublished)
+        }
+        data-testid="publish"
+      />
       <output data-testid="published">{published}</output>
       <output data-testid="doc-theme">{JSON.stringify(doc.theme ?? {})}</output>
       <ThemeSettingsPanel
@@ -57,7 +68,7 @@ function Harness() {
         onSave={patch => {
           const next = docWithThemePatch(b.doc!, patch);
           if (next) b.replaceDocument(next as PageDefinition);
-          return saveTheme();
+          return theme.save();
         }}
       />
     </div>
@@ -148,6 +159,38 @@ describe('a preset click on the real document history', () => {
     fireEvent.click(screen.getByTestId('publish'));
     await waitFor(() => expect(screen.getByTestId('published').textContent).toBe('ok'));
     expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('Publish right after the last choice: the choice is written first, then published, nothing is lost', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    const order: string[] = [];
+    apiPut.mockImplementation(async (_u: string, body: { definition: { theme: object } }) => {
+      order.push(`put:${JSON.stringify(body.definition.theme)}`);
+      return { data: { rev: 2, warnings: [] }, error: null };
+    });
+    apiPost.mockImplementation(async () => {
+      order.push('publish');
+      return { data: { rev: 3 }, error: null };
+    });
+    fireEvent.click(screen.getByTestId(`preset-${THEME_PRESETS[0]!.id}`));
+    fireEvent.click(screen.getByTestId('feel-fontFamily-serif'));
+    fireEvent.click(screen.getByTestId('publish')); // inside the quiet moment
+    await waitFor(() => expect(screen.getByTestId('published').textContent).toBe('ok'));
+    expect(order).toHaveLength(2);
+    expect(order[0]).toContain('"fontFamily":"serif"'); // the LAST choice reached the server...
+    expect(order[0]).toContain(Object.values(presetPatch(THEME_PRESETS[0]!))[0] as string);
+    expect(order[1]).toBe('publish'); // ...before the publish
+  });
+
+  it('while a choice waits for its write the page warns on leaving; after the write it does not', async () => {
+    render(<Harness />);
+    await screen.findByTestId('undo');
+    expect(hasUnsavedChanges()).toBe(false);
+    fireEvent.click(screen.getByTestId('feel-fontFamily-serif'));
+    expect(hasUnsavedChanges()).toBe(true); // the document is ahead of the server: leave prompt / tab-close prompt
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
   });
 
   it('several quick choices are one draft write, and the last one wins (#1524 finding 6)', async () => {

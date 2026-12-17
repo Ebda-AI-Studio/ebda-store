@@ -137,7 +137,7 @@ export function BuilderEditor({
   const { success: toastSuccess, error: toastError, addToast } = useToast();
   const b = useBuilderDocument(storeId, pageKey);
   // One-click theme choices: one draft write after the last one (the document takes each at once).
-  const saveTheme = useCoalescedSave(b.saveDraftNow, 400);
+  const theme = useCoalescedSave(b.saveDraftNow, 400);
   const isHome = pageKey === 'home';
   const [store, setStore] = useState<StoreInfo | null>(null);
   // The LIVE typography (fonts + zones); the draft's patch is applied over it for the theme pane.
@@ -521,6 +521,7 @@ export function BuilderEditor({
   );
 
   const publish = async () => {
+    await theme.flush(); // a one-click theme choice still waiting for its write goes out before the publish
     const r = await b.publish();
     if (r === 'ok') {
       toastSuccess(t(publishedMessageKey(store?.status)));
@@ -823,7 +824,7 @@ export function BuilderEditor({
               // draft write (the last one wins); each is still its own Undo step.
               const next = docWithThemePatch(b.doc!, patch);
               if (next) b.replaceDocument(next as PageDefinition);
-              return saveTheme();
+              return theme.save();
             }}
             typography={{
               fonts: effectiveTypo.fonts as FontEntry[],

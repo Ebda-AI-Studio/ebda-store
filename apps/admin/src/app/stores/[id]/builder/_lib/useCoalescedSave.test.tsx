@@ -19,11 +19,11 @@ describe('useCoalescedSave', () => {
     const { result } = renderHook(() => useCoalescedSave(save, 400));
     const answers: Promise<boolean>[] = [];
     await act(async () => {
-      answers.push(result.current());
+      answers.push(result.current.save());
       await vi.advanceTimersByTimeAsync(100);
-      answers.push(result.current());
+      answers.push(result.current.save());
       await vi.advanceTimersByTimeAsync(100);
-      answers.push(result.current());
+      answers.push(result.current.save());
       expect(save).not.toHaveBeenCalled(); // still waiting for a quiet moment
       await vi.advanceTimersByTimeAsync(400);
     });
@@ -37,9 +37,9 @@ describe('useCoalescedSave', () => {
     let first!: Promise<boolean>;
     let second!: Promise<boolean>;
     await act(async () => {
-      first = result.current();
+      first = result.current.save();
       await vi.advanceTimersByTimeAsync(500);
-      second = result.current();
+      second = result.current.save();
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(save).toHaveBeenCalledTimes(2);
@@ -53,12 +53,48 @@ describe('useCoalescedSave', () => {
     const { result, rerender } = renderHook(({ fn }) => useCoalescedSave(fn, 400), {
       initialProps: { fn: a },
     });
-    act(() => void result.current());
+    act(() => void result.current.save());
     rerender({ fn: b }); // the save function changed before the quiet moment
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500);
     });
     expect(a).not.toHaveBeenCalled();
     expect(b).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a waiting write is never lost', () => {
+  it('flush() runs it now, once, and answers the callers', async () => {
+    const save = vi.fn(async () => true);
+    const { result } = renderHook(() => useCoalescedSave(save, 400));
+    let answer!: Promise<boolean>;
+    await act(async () => {
+      answer = result.current.save();
+      expect(save).not.toHaveBeenCalled();
+      await result.current.flush();
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await answer).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(save).toHaveBeenCalledTimes(1); // the timer was cancelled, no second write
+  });
+
+  it('flush() with nothing waiting writes nothing', async () => {
+    const save = vi.fn(async () => true);
+    const { result } = renderHook(() => useCoalescedSave(save, 400));
+    await act(async () => {
+      await result.current.flush();
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('leaving the panel (unmount) sends the waiting write instead of dropping it', async () => {
+    const save = vi.fn(async () => true);
+    const { result, unmount } = renderHook(() => useCoalescedSave(save, 400));
+    act(() => void result.current.save());
+    unmount();
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });

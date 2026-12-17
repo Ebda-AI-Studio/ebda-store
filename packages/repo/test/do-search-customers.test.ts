@@ -13,7 +13,11 @@ import {
   verifyProductIndex,
 } from '../src/do/search';
 import { searchOrderIds } from '../src/do/order-search';
-import { matchingCustomers, searchOrderNumbers } from '../src/do/search-customers';
+import {
+  matchingCustomers,
+  searchOrderNumbers,
+  searchOrdersByPhone,
+} from '../src/do/search-customers';
 import { buildCustomerPatterns, digitsOnly, normalizeArabicSearch } from '../../shared/src/search';
 
 function fx() {
@@ -391,5 +395,31 @@ describe('order search by the phone on a REGISTERED shopper’s order', () => {
     f.order('x1', { store: 's2', ship: { phone: '+201099998888' } });
     f.order('x2', { customer: 'c9', ship: { phone: '+201099998888' }, deleted: true });
     expect(searchOrderIds(f.db, 's1', '01099998888').phoneOrderIds).toEqual([]);
+  });
+});
+
+describe('the phone arm stays inside one store, on a bounded read', () => {
+  it('the statement is scoped by store_id (an index SEARCH on store_id, never a table SCAN) and every row it can return is capped', () => {
+    const f = fx();
+    const plan = f.raw
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL
+           AND json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?`
+      )
+      .all('s1', JSON.stringify(['+201099998888']), 1001)
+      .map(r => String((r as { detail: string }).detail));
+    expect(
+      plan.some(d => /SEARCH orders USING (COVERING )?INDEX \w*store_id\w* \(store_id=\?/.test(d))
+    ).toBe(true);
+    expect(plan.some(d => /^SCAN orders/.test(d))).toBe(false);
+  });
+  it('returns at most the limit it is given, and never above ORDER_SEARCH_CAP + 1', () => {
+    const f = fx();
+    for (let i = 0; i < 30; i++) f.order(`o${i}`, { ship: { phone: '+201099998888' } });
+    const v = ['+201099998888'];
+    expect(searchOrdersByPhone(f.db, 's1', v, 11)).toHaveLength(11);
+    expect(searchOrdersByPhone(f.db, 's1', v, 10 ** 9)).toHaveLength(30); // clamped to the cap, not unbounded
+    expect(searchOrdersByPhone(f.db, 's2', v)).toEqual([]); // another store: nothing
+    expect(searchOrdersByPhone(f.db, 's1', [])).toEqual([]);
   });
 });
