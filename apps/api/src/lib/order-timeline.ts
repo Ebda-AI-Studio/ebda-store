@@ -78,13 +78,45 @@ function auditMatchesEvent(
   return same && Math.abs(a.createdAt.getTime() - e.createdAt.getTime()) <= ACTOR_MATCH_MS;
 }
 
+/**
+ * ONE one-to-one pairing of status audit rows with the OrderEvents they record, shared by the actor names and by the dropping of
+ * duplicates: a row pairs with at most one event and an event with at most one row, nearest in time first. So one action never
+ * lends its name to a second event (the assistant ships an order, a carrier marks it delivered 30 s later: the name stays on
+ * `shipped`). The assistant's own rows carry no status (`via` and `conversationId` only), so they pair by time alone.
+ */
+function pairAuditsWithEvents<A extends { action: string; details: unknown; createdAt: Date }>(
+  audits: A[],
+  events: StatusEventInput[]
+): Map<StatusEventInput, A> {
+  const pairs: Array<{ a: A; e: StatusEventInput; gap: number }> = [];
+  for (const e of events) {
+    if (!REAL_STATUSES.has(e.toStatus)) continue;
+    for (const a of audits)
+      if (auditMatchesEvent(a, e))
+        pairs.push({ a, e, gap: Math.abs(a.createdAt.getTime() - e.createdAt.getTime()) });
+  }
+  pairs.sort((x, y) => x.gap - y.gap);
+  const byEvent = new Map<StatusEventInput, A>();
+  const used = new Set<A>();
+  for (const p of pairs) {
+    if (byEvent.has(p.e) || used.has(p.a)) continue;
+    byEvent.set(p.e, p.a);
+    used.add(p.a);
+  }
+  return byEvent;
+}
+
 export function statusTimelineRows(
   events: StatusEventInput[],
   audits: StatusAuditInput[],
   showActors: boolean
 ): StatusTimelineRow[] {
-  // every audit row that records the same change lends its actor, including the ones the timeline drops in favour of the event
-  const statusAudits = audits.filter(a => a.actorName && statusAuditOf(a.action, a.details));
+  const paired = showActors
+    ? pairAuditsWithEvents(
+        audits.filter(a => a.actorName),
+        events
+      )
+    : new Map<StatusEventInput, StatusAuditInput>();
   const rows: StatusTimelineRow[] = [];
   for (const e of events) {
     if (!REAL_STATUSES.has(e.toStatus)) continue;
@@ -95,10 +127,8 @@ export function statusTimelineRows(
       toStatus: e.toStatus,
     };
     if (e.fromStatus) row.fromStatus = e.fromStatus;
-    if (showActors) {
-      const match = statusAudits.find(a => auditMatchesEvent(a, e));
-      if (match?.actorName) row.actorName = match.actorName;
-    }
+    const name = paired.get(e)?.actorName;
+    if (name) row.actorName = name;
     rows.push(row);
   }
   return rows;
@@ -109,19 +139,16 @@ export function statusTimelineRows(
  * a full provider refund) is the SAME change as the `OrderEvent` `OrderService.updateStatus` appended: the timeline shows the event,
  * so the audit row is dropped, one row per event (its actor's name moves to the event: see statusTimelineRows). Two genuine events of
  * one kind keep their own rows: two partial refunds are not statuses and never match; a partial or queued provider refund has no
- * `refunded` event beside it, so it stays. Matching is one-to-one within ACTOR_MATCH_MS, oldest first.
+ * `refunded` event beside it, so it stays. Pairing is one-to-one, nearest in time first, within ACTOR_MATCH_MS.
  */
 export function dropAuditCoveredByEvents<
   A extends { action: string; createdAt: Date; details: unknown },
 >(audits: A[], events: StatusEventInput[]): A[] {
-  const free = events.filter(e => REAL_STATUSES.has(e.toStatus));
-  const covered = new Set<A>();
-  for (const a of [...audits].sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime())) {
-    if (a.action === STATUS_AUDIT_ACTION) continue; // the route drops these itself
-    const i = free.findIndex(e => auditMatchesEvent(a, e));
-    if (i < 0) continue;
-    free.splice(i, 1);
-    covered.add(a);
-  }
+  const covered = new Set<A>(
+    pairAuditsWithEvents(
+      audits.filter(a => a.action !== STATUS_AUDIT_ACTION), // the route drops its own rows itself
+      events
+    ).values()
+  );
   return audits.filter(a => !covered.has(a));
 }
