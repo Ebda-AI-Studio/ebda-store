@@ -261,7 +261,7 @@ assistantRoutes.post(
         meter
       );
       if (meter.exhausted) {
-        // Already at the cap: no model call at all, a friendly message with the upgrade chip. The storefront and the other AI features are unaffected.
+        // Already at the cap: no model call at all, a friendly message. The storefront and the other AI features are unaffected.
         res.setHeader('Cache-Control', 'private, no-store');
         res.json({
           success: true,

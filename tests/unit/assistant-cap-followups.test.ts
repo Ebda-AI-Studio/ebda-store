@@ -116,6 +116,31 @@ describe('a refused follow-up call keeps the answer and its billed tokens', () =
     expect(meter.capKind).toBe('calls');
     expect(meter.hasAnswer).toBe(true);
   });
+  it('a scope-classifier reply is NOT an answer: a refused next call still shows the cap sentence', async () => {
+    const run = vi.fn(async () => reply('{"inScope":true,"confidence":0.9}', 20));
+    const meter = newTurnMeter(0, 1e9, 1);
+    const ai = guardAssistantAi({ run } as never, undefined, undefined, 'en', undefined, meter);
+    await ai.run('m', {
+      messages: [
+        { role: 'system', content: 'Classify. Reply with JSON only.' },
+        { role: 'user', content: 'how many orders today' },
+      ],
+      max_tokens: 60,
+    } as never);
+    await ai.run('m', ASK as never); // the answer call: refused, step limit
+    expect(meter.capHit).toBe(true);
+    expect(meter.hasAnswer).toBe(false);
+  });
+  it('a wrong-language first answer whose regenerate is refused is not an answer either', async () => {
+    const run = vi.fn(async () =>
+      reply('Hello there, this is an English answer for the store.', 50)
+    );
+    const meter = newTurnMeter(0, 1e9, 1);
+    const ai = guardAssistantAi({ run } as never, undefined, undefined, 'ar', undefined, meter);
+    await ai.run('m', ASK as never);
+    expect(meter.capHit).toBe(true);
+    expect(meter.hasAnswer).toBe(false);
+  });
   it('the day limit and the step limit are told apart', () => {
     const day = newTurnMeter(10, 10, 8);
     expect(() => day.before()).toThrow();

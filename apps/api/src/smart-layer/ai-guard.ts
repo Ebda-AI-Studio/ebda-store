@@ -697,8 +697,6 @@ export function guardAssistantAi(
         try {
           const r = readChatResult(out);
           tokens = r.usage.outputTokens;
-          // a finished answer (text, no tool call): a refused LATER call must not replace it with the cap message
-          if (r.text && !r.toolCalls?.length) meter.answered();
         } catch {
           // an unreadable reply was still billed: charge the flat amount
           tokens = FAILED_CALL_TOKENS;
@@ -819,12 +817,20 @@ export function guardAssistantAi(
       const wrongLang1 = isWrongLanguage(text1, locale);
       const emptySlot1 = !wrongLang1 && hasEmptySlot(text1);
       const done1 = wrongLang1 ? null : await prepare(first, text1);
-      if (done1 && !done1.damaged && !emptySlot1) return withAnswerText(first, done1.text);
+      // a finished answer is marked only once it is ACCEPTED (not a classifier reply, not a wrong-language one): a refused LATER call must not replace it with the cap message
+      if (done1 && !done1.damaged && !emptySlot1) {
+        meter?.answered();
+        return withAnswerText(first, done1.text);
+      }
       // No better answer came: the first one, when it reads whole without the sentence that was dropped; else the fallback.
-      const settleFor1 = async (...billed: unknown[]): Promise<unknown> =>
-        done1 && !done1.damaged
-          ? billed.reduce<unknown>((acc, b) => addUsage(acc, b), withAnswerText(first, done1.text))
-          : fail(first, ...billed);
+      const settleFor1 = async (...billed: unknown[]): Promise<unknown> => {
+        if (!done1 || done1.damaged) return fail(first, ...billed);
+        meter?.answered();
+        return billed.reduce<unknown>(
+          (acc, b) => addUsage(acc, b),
+          withAnswerText(first, done1.text)
+        );
+      };
       const share = arabicShare(text1).share;
       if (languageRetried || !mayRetry()) {
         // the turn's one regenerate is spent: an answer in the other language is a failure, never shipped
@@ -849,11 +855,12 @@ export function guardAssistantAi(
         languageLog({ model, share: arabicShare(text2).share, attempt: 2, outcome: 'failed' });
         return settleFor1(second);
       }
+      meter?.answered();
       return addUsage(withAnswerText(second, done2.text), first);
     },
   };
   // A refused call (the day's budget or the turn's call cap) is an EMPTY reply: the engine ends the turn with its failure message and the route
-  // replaces it with the friendly cap message + the upgrade chip (`meter.capHit`). A model call is never made past the cap.
+  // replaces it with the friendly cap message (`meter.capHit`). A model call is never made past the cap.
   if (!meter) return guarded;
   return {
     async run(model, inputs) {
