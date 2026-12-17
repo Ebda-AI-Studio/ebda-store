@@ -480,6 +480,12 @@ describe('timelines of a Durable Object store', () => {
       const rows = rowsOf(await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner));
       expect(rows.find(x => x.kind === 'order.shipped')?.actorName).toBe('Staff Member');
       expect(rows.filter(x => x.kind === 'shipment.booked')).toHaveLength(1);
+      // the row stores the carrier the booking really used (read from the shipment, not from the request)
+      const stored = (await bookedRows(s)) as Array<{ details: string }>;
+      expect(JSON.parse(stored[0].details)).toMatchObject({
+        toStatus: 'shipped',
+        carrier: 'manual',
+      });
     });
 
     it("a carrier's automatic update names nobody", async () => {

@@ -284,9 +284,8 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
         short: minorToDecimalString(trim.short),
       })
     : formatDetails(event.details, event.eventType);
-  const technical = trim
-    ? null
-    : paymentTechnicalLine(event.eventType, event.details, wordsLocale());
+  // the wallet sentence above words reason + planned / credited / short; whatever else was stored still goes to the staff line
+  const technical = paymentTechnicalLine(event.eventType, event.details, wordsLocale());
 
   return (
     <li className="relative flex gap-3">
@@ -322,7 +321,7 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
           <p className="mt-1 text-xs text-muted-foreground">
             {detailsText}
             {technical && (
-              <span className="block opacity-70" dir="ltr">
+              <span className="block break-words opacity-70" dir="ltr">
                 {technical}
               </span>
             )}

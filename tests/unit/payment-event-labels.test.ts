@@ -182,8 +182,12 @@ describe('payment event words', () => {
       expect(t).not.toContain('MYSTERY_X');
       expect(t.length).toBeGreaterThan(10);
     }
+    // a plain string or an object with keys we do not word is never dropped: it goes to the staff line
     expect(paymentDetailsText('a free text string', 'en')).toBeNull();
-    expect(paymentDetailsText({ weird: 1 }, 'en')).toBeNull();
+    expect(paymentTechnicalLine('status_change', 'a free text string', 'en')).toBe(
+      'Technical: details: a free text string'
+    );
+    expect(paymentTechnicalLine('status_change', { weird: 1 }, 'en')).toBe('Technical: weird: 1');
   });
 
   it('the webhook check sentences the code stores add no note beyond the event label, and print no stored text', () => {
@@ -197,14 +201,14 @@ describe('payment event words', () => {
     expect(
       paymentDetailsText({ reason: 'gateway record payment completed' }, 'ar', 'webhook_confirmed')
     ).toBeNull();
-    // and they are not an unknown code needing a technical line
+    // the sentence the code stored is recorded: it goes, in full, to the staff line
     expect(
       paymentTechnicalLine(
         'webhook_confirmed',
         { reason: 'gateway record payment completed' },
         'en'
       )
-    ).toBeNull();
+    ).toBe('Technical: reason: gateway record payment completed');
   });
 
   it('a warning reads as a warning, in both languages', () => {
@@ -259,12 +263,16 @@ describe('payment event words', () => {
 
   it('a reason a person typed on a refund request is shown as typed; on any other event it is not', () => {
     const typed = { refundId: 'r1', amount: 5000, reason: 'customer changed their mind' };
-    expect(paymentDetailsText(typed, 'en', 'refund')).toBe('customer changed their mind');
+    expect(paymentDetailsText(typed, 'en', 'refund')).toBe(
+      'customer changed their mind, Amount: 50.00'
+    );
     expect(paymentDetailsText({ ...typed, reason: 'غيّر رأيه' }, 'ar', 'refund_initiated')).toBe(
-      'غيّر رأيه'
+      'غيّر رأيه، المبلغ: 50.00'
     );
     // another event type never prints free text: it reads as the neutral sentence
-    expect(paymentDetailsText(typed, 'en', 'status_change')).toBe('Details recorded');
+    expect(paymentDetailsText(typed, 'en', 'status_change')).toBe(
+      'Details recorded, Amount: 50.00'
+    );
     // a known code on a refund request still gets its words
     expect(paymentDetailsText({ reason: 'provider_rejected' }, 'en', 'refund_initiated')).toMatch(
       /^Warning/
@@ -285,7 +293,7 @@ describe('payment event words', () => {
     expect(paymentTechnicalLine('status_change', { reason: 'some_new_reason' }, 'ar')).toMatch(
       /^للمتابعة الفنية: reason: some_new_reason$/
     );
-    // known codes and person-typed refund reasons need no technical line
+    // known codes and person-typed refund reasons: nothing left over for the staff line
     expect(paymentTechnicalLine('refund', { reason: 'typed by a person' }, 'en')).toBeNull();
     expect(paymentTechnicalLine('status_change', { reason: 'switched_to_cash' }, 'en')).toBeNull();
     // the main text is still the neutral sentence

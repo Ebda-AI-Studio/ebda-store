@@ -525,7 +525,11 @@ router.post(
             userId: req.user?.userId,
             resourceType: 'order',
             resourceId: orderId,
-            details: { toStatus: 'shipped', carrier: carrier ?? (manual ? 'manual' : null) },
+            details: {
+              toStatus: 'shipped',
+              // the carrier the booking really used (the default one when the request named none)
+              carrier: shipment.carrier ?? carrier ?? (manual ? 'manual' : null),
+            },
             ip: req.ip,
             userAgent: req.headers['user-agent'],
           });

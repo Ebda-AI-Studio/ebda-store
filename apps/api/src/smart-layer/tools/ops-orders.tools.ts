@@ -402,7 +402,7 @@ const bookShipment = change<{
     action: 'shipment.booked',
     resourceType: 'order',
     resourceId: a => a.orderId,
-    details: () => ({ toStatus: 'shipped' }),
+    // `toStatus` is added by `run` only when THIS call made the booking (see the outcome below)
   },
   refs: orderRefs,
   state: (ctx, a) => readShipment(ctx, a.orderId),
@@ -460,17 +460,24 @@ const bookShipment = change<{
       affectedCount: 1,
     };
   },
-  run: async (ctx, a, st) => {
+  run: async (ctx, a, st, audit) => {
     const carrier = a.carrier ?? (st as ShipState).defaultCarrier ?? undefined;
+    // The service reports whether THIS call made the booking: only then does the audit row name the status the order moved
+    // to, so a booking another call made just before (an automatic one) is never credited to the assistant's user.
+    const outcome = { booked: false };
     const shipment = (await shippingCarrierService.createShipmentForOrder(
       ctx.storeId,
       a.orderId,
       carrier as never,
       carrier === 'manual' && a.carrierName && a.trackingNumber
-        ? { manual: { carrierName: a.carrierName, trackingNumber: a.trackingNumber } }
+        ? {
+            manual: { carrierName: a.carrierName, trackingNumber: a.trackingNumber },
+            outcome,
+          }
         : // the cash the merchant saw in the confirm text: a changed amount is refused (409), as on the order page
-          { expectedCod: (st as ShipState).codMinor }
+          { expectedCod: (st as ShipState).codMinor, outcome }
     )) as { id: string; status: string };
+    if (outcome.booked && audit) audit.toStatus = 'shipped';
     return { shipmentId: shipment.id, status: shipment.status };
   },
   inverse: a => ({ tool: 'shipment_cancel', args: { orderId: a.orderId } }),

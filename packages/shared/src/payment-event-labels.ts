@@ -43,8 +43,8 @@ export const PAYMENT_EVENT_TYPE_LABELS: Record<string, Words> = {
     ar: 'مزوّد الدفع قبل طلب الاسترداد',
   },
   refund_failed: {
-    en: 'Refund request failed, nothing was refunded',
-    ar: 'طلب الاسترداد فشل، ومفيش فلوس اترجعت',
+    en: 'Warning: the refund request failed, nothing was refunded',
+    ar: 'تحذير: طلب الاسترداد فشل، ومفيش فلوس اترجعت',
   },
   refund_indeterminate: {
     en: 'Refund outcome unknown: check with the provider',
@@ -240,6 +240,10 @@ export const PAYMENT_REASON_WORDS: Record<string, Words> = {
 const PAYMENT_SOURCE_WORDS: Record<string, Words> = {
   admin_refresh: { en: 'by the store, from the order page', ar: 'من المتجر، من صفحة الطلب' },
   guest_verify: { en: 'when the customer came back to the store', ar: 'لما العميل رجع للمتجر' },
+  gateway: {
+    en: "checked against the provider's own record",
+    ar: 'اتراجع على سجل مزوّد الدفع نفسه',
+  },
   auto_cancel_sweep: {
     en: 'by the automatic check of unpaid orders',
     ar: 'من الفحص التلقائي للطلبات غير المدفوعة',
@@ -273,88 +277,234 @@ export function paymentProviderName(code: string, locale: Locale): string {
 /** Event types whose `details.reason` is text a person typed (the refund request), shown as typed. */
 const PERSON_REASON_EVENTS = new Set(['refund', 'refund_initiated']);
 
-// The recorded amounts (integer piasters) on the over-refund, late-payment and refund-booking events, in words.
-const AMOUNT_FIELDS: Array<{ key: string; label: Words }> = [
+/**
+ * The state of a REFUND (what the provider answers for a refund request: pending / completed / failed). It is a different
+ * thing from a payment status: "completed" on a refund is "refunded", never "Paid".
+ */
+const REFUND_STATUS_WORDS: Record<string, Words> = {
+  pending: {
+    en: 'The refund was sent; the provider has not confirmed it yet',
+    ar: 'الاسترداد اتبعت، ومزوّد الدفع لسه مأكّدوش',
+  },
+  processing: {
+    en: 'The refund is being processed by the provider',
+    ar: 'مزوّد الدفع بيعالج الاسترداد',
+  },
+  completed: { en: 'The refund was completed', ar: 'الاسترداد اتنفّذ' },
+  failed: {
+    en: 'Warning: the refund failed, nothing was refunded',
+    ar: 'تحذير: الاسترداد فشل، ومفيش فلوس اترجعت',
+  },
+  cancelled: { en: 'The refund was cancelled', ar: 'الاسترداد اتلغى' },
+};
+
+/** Why a provider message was recorded but not applied (`details.ignored`). */
+const IGNORED_WORDS: Record<string, Words> = {
+  would_downgrade_captured_payment: {
+    en: "Not applied: the provider's message would have moved a paid payment back to an earlier status",
+    ar: 'مااتطبّقش: رسالة مزوّد الدفع كانت هترجّع دفعة مدفوعة لحالة أقدم',
+  },
+  late_capture_already_held: {
+    en: 'Not applied: a late payment through an old link is already recorded and held',
+    ar: 'مااتطبّقش: الدفعة المتأخرة من اللينك القديم متسجّلة ومتحفّظ عليها قبل كده',
+  },
+  closed_by_cash_switch: {
+    en: 'Not applied: this online payment was closed when the order switched to cash on delivery',
+    ar: 'مااتطبّقش: الدفعة الأونلاين دي اتقفلت لما الطلب اتحوّل للدفع عند الاستلام',
+  },
+  late_capture_refund_not_completed: {
+    en: 'Not applied: the refund of the late payment is not completed yet',
+    ar: 'مااتطبّقش: استرداد الدفعة المتأخرة لسه ما اكتملش',
+  },
+  late_capture_refund_seen: {
+    en: 'Not applied: a refund notice for the late payment was seen; the order was not changed',
+    ar: 'مااتطبّقش: وصل إشعار استرداد للدفعة المتأخرة، والطلب ماتغيّرش',
+  },
+};
+
+const FLAVOUR_WORDS: Record<string, Words> = {
+  refund: { en: 'Refund notice', ar: 'إشعار استرداد' },
+};
+
+// The recorded amounts (integer minor units) with their currency key, in words. `currencyKey` is the stored currency of that
+// amount: it is shown next to it, so 50 USD never reads as a plain 50.00 beside EGP figures.
+const AMOUNT_FIELDS: Array<{ key: string; label: Words; currencyKey?: string }> = [
+  {
+    key: 'expectedFils',
+    label: { en: 'Expected', ar: 'المتوقع' },
+    currencyKey: 'expectedCurrency',
+  },
+  { key: 'paidAmountFils', label: { en: 'Paid', ar: 'اللي اتدفع' }, currencyKey: 'paidCurrency' },
+  { key: 'paidAmount', label: { en: 'Paid', ar: 'اللي اتدفع' }, currencyKey: 'paidCurrency' },
   { key: 'chargedMinor', label: { en: 'Charged', ar: 'المدفوع' } },
   { key: 'settledMinor', label: { en: 'Refunds reported', ar: 'الاستردادات المبلّغ بيها' } },
   { key: 'refundedMinor', label: { en: 'Refunded', ar: 'المسترد' } },
+  { key: 'refundedTotalMinor', label: { en: 'Refunded in total', ar: 'إجمالي المسترد' } },
+  { key: 'refundedAmount', label: { en: 'Refunded so far', ar: 'المسترد لحد دلوقتي' } },
   { key: 'overMinor', label: { en: 'Over by', ar: 'الزيادة' } },
   { key: 'lateCaptureMinor', label: { en: 'Late payment', ar: 'الدفعة المتأخرة' } },
-  { key: 'paidAmountFils', label: { en: 'Paid', ar: 'اللي اتدفع' } },
+  { key: 'eventMinor', label: { en: 'This notice', ar: 'الإشعار ده' } },
+  {
+    key: 'reportedAmount',
+    label: { en: 'Reported by the provider', ar: 'المبلّغ بيه من المزوّد' },
+  },
+  { key: 'amount', label: { en: 'Amount', ar: 'المبلغ' }, currencyKey: 'currency' },
+  { key: 'amountMinor', label: { en: 'Amount', ar: 'المبلغ' }, currencyKey: 'currency' },
+  { key: 'planned', label: { en: 'Planned', ar: 'المخطط' } },
+  { key: 'credited', label: { en: 'Credited', ar: 'اللي اتضاف' } },
   { key: 'wanted', label: { en: 'Wanted', ar: 'المطلوب' } },
   { key: 'posted', label: { en: 'Booked', ar: 'اللي اتسجّل' } },
   { key: 'short', label: { en: 'Short by', ar: 'الناقص' } },
 ];
 
-function amountsText(d: Record<string, unknown>, locale: Locale): string | null {
-  const parts = AMOUNT_FIELDS.filter(
-    f => typeof d[f.key] === 'number' && Number.isFinite(d[f.key])
-  ).map(f => `${f.label[locale]}: ${minorToDecimalString(d[f.key] as number)}`);
-  return parts.length ? parts.join(locale === 'ar' ? '، ' : ', ') : null;
+/**
+ * Details no merchant should read, by key, each with its reason. Everything else a writer stores is worded or shown in the
+ * technical line, so nothing recorded can disappear (tests/unit/payment-event-labels.test.ts walks every key the writers store).
+ */
+// pq-allow(unused-export): the short list the guard test checks (every entry needs a reason)
+export const PAYMENT_DETAILS_HIDDEN: Record<string, string> = {
+  reconciledBy: 'personal data: the id of the staff member who settled it by hand',
+  matchedBy: 'personal data: the id of the staff member who matched the refund',
+};
+
+const joinWords = (locale: Locale, parts: string[]) => parts.join(locale === 'ar' ? '، ' : ', ');
+
+function shown(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return JSON.stringify(v);
+}
+
+/** Is `providerStatus` the state of a refund (a refund event, a manual refund status check, a refund notice)? */
+function isRefundContext(eventType: string, d: Record<string, unknown>): boolean {
+  return (
+    eventType === 'refund' ||
+    eventType.startsWith('refund_') ||
+    d.reason === 'manual_refund_status_refresh' ||
+    d.flavour === 'refund'
+  );
 }
 
 /**
- * The note under a payment event, in words: the reason, the recorded amounts, then the provider's status and where a
- * confirmation came from. Stored text of the webhook check (`gateway record ...`, `delivery said ...`) adds nothing beyond the
- * event's own label, so it has no note. A reason a person typed (on `refund` / `refund_initiated`) is shown as typed. Every other
- * unknown reason is "Details recorded" here; `paymentTechnicalLine` carries the code itself for staff.
+ * The whole explanation of a payment event's `details`: a note in words, and a small technical line for staff. Every key the
+ * writers store is either worded into the note or its key and value go into the technical line (a code with no words, a
+ * sentence the label already says, a bare id). Only `PAYMENT_DETAILS_HIDDEN` keys are left out, each with a reason.
  */
+function explain(
+  eventType: string,
+  details: unknown,
+  locale: Locale
+): { note: string | null; technical: string | null } {
+  const note: string[] = [];
+  const tech: string[] = [];
+  if (eventType && !PAYMENT_EVENT_TYPE_LABELS[eventType]) tech.push(`event: ${eventType}`);
+  if (details === null || details === undefined || details === '') return finish();
+  if (typeof details !== 'object' || Array.isArray(details)) {
+    tech.push(`details: ${shown(details)}`);
+    return finish();
+  }
+  const d = details as Record<string, unknown>;
+  const used = new Set<string>();
+  const take = (k: string) => {
+    used.add(k);
+    return d[k];
+  };
+  const refundCtx = isRefundContext(eventType, d);
+
+  if ('reason' in d) {
+    const r = take('reason');
+    if (typeof r === 'string' && r.trim()) {
+      if (PAYMENT_REASON_WORDS[r]) note.push(PAYMENT_REASON_WORDS[r][locale]);
+      else if (PERSON_REASON_EVENTS.has(eventType)) note.push(r.trim());
+      else {
+        // the webhook check's sentences (`delivery said ...`, `gateway record ...`) say more than the event label: kept in full
+        if (!/^(delivery said|gateway record)/.test(r)) note.push(NEUTRAL_REASON[locale]);
+        tech.push(`reason: ${r}`);
+      }
+    } else if (r !== null && r !== undefined && r !== '') tech.push(`reason: ${shown(r)}`);
+  }
+  for (const key of ['providerStatus', 'refundStatus'] as const) {
+    if (!(key in d)) continue;
+    const s = take(key);
+    if (typeof s !== 'string' || !s) {
+      if (s !== null && s !== undefined && s !== '') tech.push(`${key}: ${shown(s)}`);
+      continue;
+    }
+    const refundWords = REFUND_STATUS_WORDS[s];
+    if (key === 'refundStatus' || refundCtx) {
+      if (refundWords) note.push(refundWords[locale]);
+      else {
+        note.push(NEUTRAL_PROVIDER_STATUS[locale]);
+        tech.push(`${key === 'refundStatus' ? 'refund status' : 'provider status'}: ${s}`);
+      }
+    } else if (PAYMENT_STATUS_WORDS[s])
+      note.push(
+        `${locale === 'ar' ? 'حالة مزوّد الدفع' : 'Provider status'}: ${PAYMENT_STATUS_WORDS[s][locale]}`
+      );
+    else {
+      note.push(NEUTRAL_PROVIDER_STATUS[locale]);
+      tech.push(`provider status: ${s}`);
+    }
+  }
+  for (const [key, table] of [
+    ['ignored', IGNORED_WORDS],
+    ['flavour', FLAVOUR_WORDS],
+    ['source', PAYMENT_SOURCE_WORDS],
+  ] as const) {
+    if (!(key in d)) continue;
+    const v = take(key);
+    if (typeof v === 'string' && table[v]) note.push(table[v][locale]);
+    else if (v !== null && v !== undefined && v !== '') tech.push(`${key}: ${shown(v)}`);
+  }
+  // amounts, with the currency they were stored in
+  const amounts: string[] = [];
+  for (const f of AMOUNT_FIELDS) {
+    const v = d[f.key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    used.add(f.key);
+    const cur = f.currencyKey ? d[f.currencyKey] : undefined;
+    const code = typeof cur === 'string' && cur.trim() ? cur.trim().toUpperCase() : null;
+    if (code && f.currencyKey) used.add(f.currencyKey);
+    amounts.push(
+      `${f.label[locale]}: ${minorToDecimalString(v, code ?? undefined)}${code ? ` ${code}` : ''}`
+    );
+  }
+  if (amounts.length) note.push(joinWords(locale, amounts));
+  // everything else a writer stored: its key and value, for staff
+  for (const [k, v] of Object.entries(d)) {
+    if (used.has(k) || k in PAYMENT_DETAILS_HIDDEN) continue;
+    if (v === null || v === undefined || v === '') continue;
+    tech.push(`${k}: ${shown(v)}`);
+  }
+  return finish();
+
+  function finish() {
+    return {
+      note: note.length ? joinWords(locale, note) : null,
+      technical: tech.length
+        ? `${locale === 'ar' ? 'للمتابعة الفنية' : 'Technical'}: ${tech.join(' · ')}`
+        : null,
+    };
+  }
+}
+
+/** The note under a payment event, in words (reasons, statuses, amounts with their currency); see `explain`. */
 export function paymentDetailsText(
   details: unknown,
   locale: Locale,
   eventType?: string
 ): string | null {
-  if (!details || typeof details !== 'object') return null;
-  const d = details as Record<string, unknown>;
-  const parts: string[] = [];
-  if (typeof d.reason === 'string' && d.reason.trim()) {
-    const r = d.reason;
-    if (PAYMENT_REASON_WORDS[r]) parts.push(PAYMENT_REASON_WORDS[r][locale]);
-    else if (r.startsWith('delivery said') || r.startsWith('gateway record')) {
-      // the event label already says it
-    } else if (eventType && PERSON_REASON_EVENTS.has(eventType)) parts.push(r.trim());
-    else parts.push(NEUTRAL_REASON[locale]);
-  }
-  const amounts = amountsText(d, locale);
-  if (amounts) parts.push(amounts);
-  if (typeof d.providerStatus === 'string') {
-    const s = d.providerStatus;
-    parts.push(
-      PAYMENT_STATUS_WORDS[s]
-        ? `${locale === 'ar' ? 'حالة مزوّد الدفع' : 'Provider status'}: ${PAYMENT_STATUS_WORDS[s][locale]}`
-        : NEUTRAL_PROVIDER_STATUS[locale]
-    );
-  }
-  if (typeof d.source === 'string' && PAYMENT_SOURCE_WORDS[d.source])
-    parts.push(PAYMENT_SOURCE_WORDS[d.source][locale]);
-  return parts.length ? parts.join(locale === 'ar' ? '، ' : ', ') : null;
+  return explain(eventType ?? '', details, locale).note;
 }
 
 /**
- * A small technical line for staff, only when a code has no words: the raw event type, reason or provider status. The neutral
- * sentence stays the main text; this keeps the fact, so nothing recorded is ever lost. Null when every code is known.
+ * The small technical line for staff under the note: the raw code of anything with no words, and the key and value of every
+ * recorded detail the note does not word. The neutral sentence stays the main text. Null when the note says it all.
  */
 export function paymentTechnicalLine(
   eventType: string,
   details: unknown,
   locale: Locale
 ): string | null {
-  const codes: string[] = [];
-  if (!PAYMENT_EVENT_TYPE_LABELS[eventType]) codes.push(`event: ${eventType}`);
-  if (details && typeof details === 'object') {
-    const d = details as Record<string, unknown>;
-    if (
-      typeof d.reason === 'string' &&
-      d.reason.trim() &&
-      !PAYMENT_REASON_WORDS[d.reason] &&
-      !/^(delivery said|gateway record)/.test(d.reason) &&
-      !PERSON_REASON_EVENTS.has(eventType)
-    )
-      codes.push(`reason: ${d.reason}`);
-    if (typeof d.providerStatus === 'string' && !PAYMENT_STATUS_WORDS[d.providerStatus])
-      codes.push(`provider status: ${d.providerStatus}`);
-  }
-  return codes.length
-    ? `${locale === 'ar' ? 'للمتابعة الفنية' : 'Technical'}: ${codes.join(' · ')}`
-    : null;
+  return explain(eventType, details, locale).technical;
 }

@@ -224,7 +224,13 @@ type ChangeDef<A> = {
   state: (ctx: TurnCtx, a: A) => Promise<unknown>;
   describe: (ctx: TurnCtx, a: A, state: unknown) => Described | Promise<Described>;
   /** The mutation: MUST call the same service method the admin route calls. */
-  run: (ctx: TurnCtx, a: A, state: unknown) => Promise<unknown>;
+  run: (
+    ctx: TurnCtx,
+    a: A,
+    state: unknown,
+    /** The audit row's `details` bag: a tool may add a fact the run itself learned (the "completed" row reads it after the run). */
+    audit?: Record<string, unknown>
+  ) => Promise<unknown>;
   /** Restores `restore` through a tool (usually this one). `result` is what `run` returned (a create tool needs the new id). null = nothing to restore. */
   inverse?: (a: A, restore: unknown, result: unknown) => InverseOp | null;
   /** Text fields the tool shows masked on purpose (a shopper's number): never added in full by `completeCard`. Each one also needs an entry with a reason in the class test. */
@@ -613,6 +619,11 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
     async apply(ctx, a, draft) {
       if (d.stepUp) assertRecentLogin(ctx); // defence in depth: the routes check first, but nothing may reach the service on a stale sign-in
       try {
+        const auditDetails: Record<string, unknown> = {
+          via: 'assistant',
+          conversationId: ctx.conversationId,
+          ...d.audit.details?.(a),
+        };
         const result = await runAsMerchant(
           {
             ...gate(ctx),
@@ -622,13 +633,9 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
               resourceType: d.audit.resourceType,
               resourceId: d.audit.resourceId?.(a),
             },
-            details: {
-              via: 'assistant',
-              conversationId: ctx.conversationId,
-              ...d.audit.details?.(a),
-            },
+            details: auditDetails,
           },
-          async () => d.run(ctx, a, await d.state(ctx, a))
+          async () => d.run(ctx, a, await d.state(ctx, a), auditDetails)
         );
         // etagAfter is what the UNDO's preview will compute: for a same-tool inverse the targets' state; for a create tool whose inverse is another tool, that tool's state on the created id.
         // The change is WRITTEN at this point. A read that fails now must not report "failed": the card would open again and a second press would create it twice.
