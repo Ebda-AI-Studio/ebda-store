@@ -26,7 +26,6 @@
 
 import { ImageResponse } from 'next/og';
 import { isAllowedAssetUrl } from '../../lib/og-asset-url';
-import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../../lib/fetch-deadline';
 import {
   getStore,
   resolveStoreBySlug,
@@ -108,10 +107,13 @@ async function resolveLogoUrl(store: ResolvedStore): Promise<string | null> {
   }
   if (/\.svg(\?|#|$)/i.test(candidate) && isAllowedAssetUrl(candidate)) {
     try {
-      const res = await fetchWithDeadline(candidate, {
+      // The logo only: the card falls back to its text. A plain abort signal here (not fetchWithDeadline): the
+      // address comes from the store's own settings, and the helper is kept to API reads so it is never a
+      // request-forwarding primitive. Nothing else on the page reads this URL, so losing request dedupe costs nothing.
+      const res = await fetch(candidate, {
         next: { revalidate: 3600 },
         redirect: 'error',
-        deadlineMs: OPTIONAL_READ_DEADLINE_MS, // the logo only: the card falls back to its text
+        signal: AbortSignal.timeout(3_000),
       });
       if (res.ok) {
         const svgBuf = Buffer.from(await res.arrayBuffer());

@@ -65,8 +65,22 @@ export function untimedFetches(file: string, src: string): string[] {
   return out;
 }
 
-const isBrowserFile = (src: string) =>
-  /^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/[^\n]*\n\s*)*['"]use client['"]/.test(src);
+/** Skips leading whitespace and comments by index (no backtracking regex), then looks for the directive. */
+const isBrowserFile = (src: string) => {
+  let rest = src.trimStart();
+  for (;;) {
+    if (rest.startsWith('//')) {
+      const nl = rest.indexOf('\n');
+      if (nl < 0) return false;
+      rest = rest.slice(nl + 1).trimStart();
+    } else if (rest.startsWith('/*')) {
+      const end = rest.indexOf('*/');
+      if (end < 0) return false;
+      rest = rest.slice(end + 2).trimStart();
+    } else break;
+  }
+  return /^['"]use client['"]/.test(rest);
+};
 
 describe('every server-side fetch in the Next apps has a deadline', () => {
   it('the scanner flags a bare fetch in every position and accepts the guarded forms', () => {
