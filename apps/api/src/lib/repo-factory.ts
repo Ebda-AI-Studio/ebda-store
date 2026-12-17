@@ -954,6 +954,8 @@ export interface MoneyClient {
     refundExcess?: { orders: number; sample: string[] };
     /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
     refundMissing?: { returns: number; sample: string[] };
+    /** store credit given on standing orders with no refund journal entry; alert only, the repair tool does not book these */
+    storeCreditMissing?: { refunds: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
     /** counters that threw (the others still answered); a failed counter is not "0 found" */

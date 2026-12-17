@@ -266,6 +266,8 @@ async function repairMissingJournals(
         refundExcessSample: [] as string[],
         refundMissing: 0,
         refundMissingSample: [] as string[],
+        storeCreditMissing: 0,
+        storeCreditMissingSample: [] as string[],
         refundLoyaltyMissing: 0,
       };
     const now = Date.now();
@@ -286,6 +288,8 @@ async function repairMissingJournals(
       refundExcessSample: freshCount ? (stale.refundExcess?.sample ?? []) : [],
       refundMissing: freshCount ? (stale.refundMissing?.returns ?? 0) : 0,
       refundMissingSample: freshCount ? (stale.refundMissing?.sample ?? []) : [],
+      storeCreditMissing: freshCount ? (stale.storeCreditMissing?.refunds ?? 0) : 0,
+      storeCreditMissingSample: freshCount ? (stale.storeCreditMissing?.sample ?? []) : [],
       refundLoyaltyMissing: freshCount ? (stale.refundLoyaltyMissing?.orders ?? 0) : 0,
       counterErrors: freshCount ? (stale.counterErrors ?? []) : [],
     };
@@ -299,6 +303,7 @@ async function repairMissingJournals(
     r.staleMissing === 0 &&
     r.refundExcess === 0 &&
     r.refundMissing === 0 &&
+    r.storeCreditMissing === 0 &&
     r.refundLoyaltyMissing === 0
   )
     return 0;
@@ -373,6 +378,24 @@ async function repairMissingJournals(
           `books still show the sale as kept. Run the refund-journal repair for this store (POST /admin/accounting/refund-journal-repair, ` +
           `a dry run first; it books each return once); ledger rows are never edited. Reported once a day.`,
         context: { storeId, count: r.refundMissing, returns: r.refundMissingSample },
+      }).catch(() => undefined);
+    }
+    if (r.storeCreditMissing > 0) {
+      logger.error(
+        { storeId, count: r.storeCreditMissing },
+        '[order-created-stuck-sweep] store credit refunds have no refund journal entry'
+      );
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'journal.reconcile.store_credit_missing',
+        title: 'Books: store credit was given but never booked',
+        body:
+          `${r.storeCreditMissing} refund(s) paid as store credit have no refund journal entry, so the books do not show ` +
+          `what the store owes the customer. Nothing is repaired automatically and the refund-journal repair does not ` +
+          `cover these: a person should check each one. Reported once a day.`,
+        context: { storeId, count: r.storeCreditMissing, refunds: r.storeCreditMissingSample },
       }).catch(() => undefined);
     }
     if (r.refundLoyaltyMissing > 0) {

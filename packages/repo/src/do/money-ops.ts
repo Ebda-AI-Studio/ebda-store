@@ -47,6 +47,7 @@ import {
   countRefundJournalExcess,
   countRefundJournalMissing,
   countRefundLoyaltyMissing,
+  countStoreCreditJournalMissing,
   repairMissingSaleJournals,
 } from './ledger';
 import { applyWalletEntry, type WalletEntryType } from './refund';
@@ -1088,6 +1089,9 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         ) ?? 0,
       refundExcess: guarded('refundExcess', () => countRefundJournalExcess(db, storeId)),
       refundMissing: guarded('refundMissing', () => countRefundJournalMissing(db, storeId)),
+      storeCreditMissing: guarded('storeCreditMissing', () =>
+        countStoreCreditJournalMissing(db, storeId)
+      ),
       refundLoyaltyMissing: guarded('refundLoyaltyMissing', () =>
         countRefundLoyaltyMissing(db, storeId)
       ),
