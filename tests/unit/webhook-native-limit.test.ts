@@ -102,6 +102,10 @@ describe('webhookNativeLimit', () => {
     const mw = webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment');
     for (let i = 0; i < 5; i++) await run(mw, req());
     expect(sendAlert).toHaveBeenCalledTimes(1);
+    // the shared alert lock lasts 300 s and is taken a moment AFTER the local stamp: a rejection just past 300 s locally would find it still held
+    vi.setSystemTime(clock + 305_000);
+    await run(mw, req());
+    expect(sendAlert).toHaveBeenCalledTimes(1);
     vi.setSystemTime(clock + 6 * 60_000);
     await run(mw, req());
     expect(sendAlert).toHaveBeenCalledTimes(2);
