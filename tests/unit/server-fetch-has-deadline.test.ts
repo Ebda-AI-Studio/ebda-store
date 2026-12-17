@@ -66,6 +66,65 @@ export function untimedFetches(file: string, src: string): string[] {
 }
 
 /** Skips leading whitespace and comments by index (no backtracking regex), then looks for the directive. */
+/** Value imports of a file (`import type` and `export type` are erased, so they never reach the browser). */
+function importSpecifiers(src: string): string[] {
+  const out: string[] = [];
+  for (const m of src.matchAll(
+    /(?:^|\n)\s*(?:import|export)\s+(?!type\b)[^;'"]*?from\s*['"]([^'"]+)['"]/g
+  )) {
+    out.push(m[1]!);
+  }
+  for (const m of src.matchAll(/(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g)) out.push(m[1]!);
+  for (const m of src.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) out.push(m[1]!);
+  return out;
+}
+
+/** The tracked file an import of `spec` from `from` points at (apps/web: relative paths and the `@/` alias). */
+function resolveImport(from: string, spec: string, tracked: Set<string>): string | null {
+  let base: string;
+  if (spec.startsWith('@/')) base = `apps/web/src/${spec.slice(2)}`;
+  else if (spec.startsWith('.')) base = path.posix.join(path.posix.dirname(from), spec);
+  else return null;
+  for (const c of [
+    base,
+    ...['.ts', '.tsx', '.js', '.mjs'].map(e => base + e),
+    ...['.ts', '.tsx'].map(e => `${base}/index${e}`),
+  ]) {
+    if (tracked.has(c)) return c;
+  }
+  return null;
+}
+
+/**
+ * Every file the BROWSER can load: the 'use client' files and everything they import, transitively. A bare fetch there
+ * is browser code (the shopper can cancel it), and the server deadline helper must never be in it: a timeout there is
+ * cached or shown as "nothing", which is how a delivery promise could be built from a failed read.
+ */
+function browserReachable(files: string[]): { reach: Set<string>; via: Map<string, string> } {
+  const tracked = new Set(files);
+  const reach = new Set<string>();
+  const via = new Map<string, string>();
+  const queue: string[] = [];
+  for (const f of files) {
+    if (isBrowserFile(readFileSync(path.join(ROOT, f), 'utf8'))) {
+      reach.add(f);
+      queue.push(f);
+    }
+  }
+  while (queue.length) {
+    const f = queue.pop()!;
+    for (const spec of importSpecifiers(readFileSync(path.join(ROOT, f), 'utf8'))) {
+      const to = resolveImport(f, spec, tracked);
+      if (to && !reach.has(to)) {
+        reach.add(to);
+        via.set(to, f);
+        queue.push(to);
+      }
+    }
+  }
+  return { reach, via };
+}
+
 const isBrowserFile = (src: string) => {
   let rest = src.trimStart();
   for (;;) {
@@ -123,16 +182,56 @@ describe('every server-side fetch in the Next apps has a deadline', () => {
           !/(?:^|\/)(?:__tests__|node_modules|public|scripts)\/|\.test\.|\.d\.ts$/.test(f)
       );
     expect(files.length).toBeGreaterThan(500);
+    const { reach } = browserReachable(files);
     const offenders = files
-      .filter(f => !(f in ALLOW))
-      .flatMap(f => {
-        const src = readFileSync(path.join(ROOT, f), 'utf8');
-        return isBrowserFile(src) ? [] : untimedFetches(f, src);
-      });
+      .filter(f => !(f in ALLOW) && !reach.has(f))
+      .flatMap(f => untimedFetches(f, readFileSync(path.join(ROOT, f), 'utf8')));
     expect(
       offenders,
       'use fetchWithDeadline (apps/web/src/lib/fetch-deadline.ts), or add the file to ALLOW with the reason'
     ).toEqual([]);
+  });
+
+  it('the server deadline helper is never in the browser bundle (a timeout there would be cached or shown as "nothing")', () => {
+    const files = execFileSync('git', ['ls-files', 'apps/web'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n')
+      .filter(
+        f =>
+          /\.(?:ts|tsx)$/.test(f) &&
+          !/(?:^|\/)(?:__tests__|node_modules)\/|\.test\.|\.d\.ts$/.test(f)
+      );
+    const { reach, via } = browserReachable(files);
+    const helper = 'apps/web/src/lib/fetch-deadline.ts';
+    const tracked = new Set(files);
+    const offenders = [...reach]
+      .filter(f =>
+        importSpecifiers(readFileSync(path.join(ROOT, f), 'utf8')).some(
+          spec => resolveImport(f, spec, tracked) === helper
+        )
+      )
+      .map(f => `${f} (reached from ${via.get(f) ?? 'itself'})`);
+    expect(
+      offenders,
+      'a module the browser loads uses fetchWithDeadline: split the server read from the browser read (see shipping-public-server.ts)'
+    ).toEqual([]);
+    expect(reach.has(helper)).toBe(false);
+  });
+
+  it('the browser-reach scan sees through a shared module (self-test)', () => {
+    expect(
+      importSpecifiers(
+        "import { a } from './x';\nimport type { T } from './t';\nexport * from './y';"
+      )
+    ).toEqual(['./x', './y']);
+    expect(importSpecifiers("const m = await import('../z');")).toEqual(['../z']);
+    const tracked = new Set(['apps/web/src/lib/a.ts', 'apps/web/src/lib/b/index.ts']);
+    expect(resolveImport('apps/web/src/c/d.tsx', '../lib/a', tracked)).toBe(
+      'apps/web/src/lib/a.ts'
+    );
+    expect(resolveImport('apps/web/src/c/d.tsx', '@/lib/b', tracked)).toBe(
+      'apps/web/src/lib/b/index.ts'
+    );
+    expect(resolveImport('apps/web/src/c/d.tsx', 'react', tracked)).toBeNull();
   });
 
   it('every allow-list entry still exists and still has a bare fetch (no rotting exemptions)', () => {

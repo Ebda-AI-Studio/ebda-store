@@ -10,7 +10,12 @@ import {
 import { fetchCustomPage } from '../../apps/web/src/lib/custom-page';
 import { fetchSlugRedirect } from '../../apps/web/src/lib/slug-redirect';
 import { fetchStoreBySlug } from '../../apps/web/src/lib/agent-store-resolver';
+import { fetchPublicShippingZonesServer } from '../../apps/web/src/lib/shipping-public-server';
 import { fetchPublicShippingZones } from '../../apps/web/src/lib/shipping-public';
+import { API_URL } from '../../apps/web/src/lib/api';
+import { STORE_UNAVAILABLE_DIGEST } from '../../apps/web/src/lib/store-unavailable';
+
+const U = (p: string) => `${API_URL}${p}`;
 import { fetchCodOffer } from '../../apps/web/src/lib/cod-offer';
 
 /**
@@ -34,13 +39,13 @@ describe('fetchWithDeadline', () => {
   it('returns the response when it arrives in time and clears its timer', async () => {
     const res = new Response('ok');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res));
-    await expect(fetchWithDeadline('https://api.test/x')).resolves.toBe(res);
+    await expect(fetchWithDeadline(U('/x'))).resolves.toBe(res);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('rejects with FetchDeadlineError after the default deadline, without the URL in the message', async () => {
     vi.stubGlobal('fetch', vi.fn(hang));
-    const p = fetchWithDeadline('https://api.test/public/order-status/SECRET-TOKEN');
+    const p = fetchWithDeadline(U('/public/order-status/SECRET-TOKEN'));
     const settled = p.then(
       () => null,
       e => e
@@ -58,7 +63,7 @@ describe('fetchWithDeadline', () => {
   it('honours a per-call deadline and strips the option before calling fetch', async () => {
     const f = vi.fn(hang);
     vi.stubGlobal('fetch', f);
-    const settled = fetchWithDeadline('https://api.test/x', {
+    const settled = fetchWithDeadline(U('/x'), {
       deadlineMs: OPTIONAL_READ_DEADLINE_MS,
       headers: { a: 'b' },
     }).then(
@@ -77,7 +82,7 @@ describe('fetchWithDeadline', () => {
   it('passes a fetch error through unchanged (a dropped connection is not a deadline)', async () => {
     const boom = new TypeError('fetch failed');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(boom));
-    await expect(fetchWithDeadline('https://api.test/x')).rejects.toBe(boom);
+    await expect(fetchWithDeadline(U('/x'))).rejects.toBe(boom);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -87,7 +92,7 @@ describe('fetchWithDeadline', () => {
       'fetch',
       vi.fn(() => new Promise<Response>(r => (answer = r)))
     );
-    const settled = fetchWithDeadline('https://api.test/x').then(
+    const settled = fetchWithDeadline(U('/x')).then(
       () => null,
       e => e
     );
@@ -142,12 +147,76 @@ describe('what a missed deadline means at each kind of call site', () => {
     expect(((await settled) as { e?: unknown }).e).toBeInstanceOf(FetchDeadlineError);
   });
 
-  it('optional extras keep their fallback, after the SHORT deadline: shipping detail [] and COD badge null', async () => {
+  it('optional extras keep their fallback, after the SHORT deadline: server shipping detail [] and COD badge null', async () => {
     vi.stubGlobal('fetch', vi.fn(hang));
-    const zones = fetchPublicShippingZones('store-1');
+    const zones = fetchPublicShippingZonesServer('store-1');
     const cod = fetchCodOffer({ id: 'store-1', domain: null });
     await vi.advanceTimersByTimeAsync(OPTIONAL_READ_DEADLINE_MS);
     await expect(zones).resolves.toEqual([]);
     await expect(cod).resolves.toBeNull();
+  });
+
+  it('the BROWSER shipping read (delivery chip, receipt) has no deadline: a slow answer is used, never cached as "no zones"', async () => {
+    const zonesBody = {
+      data: {
+        zones: [{ name: 'Cairo', deliveryFee: 3000, estimatedDaysMin: 5, estimatedDaysMax: 7 }],
+      },
+    };
+    const slow = (url: string) =>
+      new Promise<Response>(resolve =>
+        setTimeout(
+          () =>
+            resolve(
+              new Response(JSON.stringify(String(url).endsWith('/area-rates') ? {} : zonesBody))
+            ),
+          4_000
+        )
+      );
+    vi.stubGlobal('fetch', vi.fn(slow));
+    const zones = fetchPublicShippingZones('store-1');
+    await vi.advanceTimersByTimeAsync(4_000);
+    const got = await zones;
+    expect(got).toHaveLength(1);
+    expect(got[0]!.estimatedDaysMin).toBe(5);
+  });
+
+  it('a missed deadline carries the retry digest, so the page shows "try again" with a 503, not a bare 500', async () => {
+    vi.stubGlobal('fetch', vi.fn(hang));
+    const settled = fetchWithDeadline(U('/x')).then(
+      () => null,
+      e => e
+    );
+    await vi.advanceTimersByTimeAsync(READ_DEADLINE_MS);
+    expect(((await settled) as { digest?: string }).digest).toBe(STORE_UNAVAILABLE_DIGEST);
+  });
+
+  it('only ever reaches the API origin, whatever address a caller derived', async () => {
+    const f = vi.fn();
+    vi.stubGlobal('fetch', f);
+    await expect(fetchWithDeadline('https://evil.example/steal')).rejects.toThrow(/API origin/);
+    await expect(fetchWithDeadline('//evil.example/steal')).rejects.toThrow(/API origin/);
+    expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe('secondary home rows hide on a deadline; the main content does not', () => {
+  it('a hung new-arrivals / best-seller / on-sale / category read never turns the home page into an error', async () => {
+    // asserted at the call-site pattern: the secondary reads carry the short deadline and swallow a miss
+    const src = (await import('node:fs')).readFileSync(
+      new URL('../../apps/web/src/app/HomePageBody.tsx', import.meta.url),
+      'utf8'
+    );
+    for (const marker of [
+      '/public/products?sort=newest',
+      '/public/products?sort=best_seller',
+      '/public/products?sort=on_sale',
+      '/public/products?category=',
+    ]) {
+      const at = src.indexOf(marker);
+      expect(at, marker).toBeGreaterThan(-1);
+      const call = src.slice(at, at + 700);
+      expect(call, marker).toContain('OPTIONAL_READ_DEADLINE_MS');
+      expect(call, marker).toContain('.catch(() => null)');
+    }
   });
 });

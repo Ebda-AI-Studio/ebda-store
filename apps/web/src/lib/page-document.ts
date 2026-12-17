@@ -1,6 +1,6 @@
 import { pageDefinitionSchema, type PageDefinition, type SectionPageKind } from '@ebda/shared';
 import { API_URL } from './api';
-import { fetchWithDeadline, rethrowDeadline } from './fetch-deadline';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
 
 /**
  * The section document of a product / collection / cart page (Ruling VE-3 amended), fetched on the
@@ -34,7 +34,7 @@ export async function fetchPageDocument(
     if (builderToken) {
       const res = await fetchWithDeadline(
         `${API_URL}/public/stores/${storeId}/builder-preview?token=${encodeURIComponent(builderToken)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
       );
       if (res.ok) {
         const definition = parse((await res.json())?.data?.definition, kind);
@@ -44,14 +44,14 @@ export async function fetchPageDocument(
     }
     const res = await fetchWithDeadline(`${API_URL}/public/stores/${storeId}/pages/${kind}`, {
       next: { revalidate: 60, tags: [`layout:${storeId}`] },
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS,
     });
     if (!res.ok) return undefined;
     const definition = parse((await res.json())?.data?.definition, kind);
     return definition ? { definition, editorMode: false } : undefined;
-  } catch (error) {
-    // The published section document decides what the page shows: a missed deadline is an error page, not the
-    // default sections. (This covers the editor-canvas draft read above too: the canvas shows an error, not stale sections.)
-    rethrowDeadline(error);
+  } catch {
+    // Keeps the contract in the header: any failure, a missed deadline included, is "no document" and the page renders
+    // in the default section order. Section order is layout; it never turns a product page or the cart into an error.
     return undefined;
   }
 }

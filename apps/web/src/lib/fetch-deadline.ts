@@ -20,6 +20,9 @@
  * The deadline covers the time to the response headers, not a body that stalls after them.
  */
 
+import { API_URL } from './api';
+import { STORE_UNAVAILABLE_DIGEST } from './store-unavailable';
+
 /** A read the page cannot render without. */
 // pq-allow(unused-export): the default deadline; tests/unit/web-fetch-deadline.test.ts pins it
 export const READ_DEADLINE_MS = 8_000;
@@ -29,6 +32,11 @@ export const OPTIONAL_READ_DEADLINE_MS = 3_000;
 // pq-allow(unused-export): thrown to callers and asserted in tests/unit/web-fetch-deadline.test.ts
 export class FetchDeadlineError extends Error {
   readonly deadlineMs: number;
+  /**
+   * The same digest the store resolver sets: Next forwards it to the error boundary, which then shows the "busy, try
+   * again" screen, and the edge rewrite answers 503 + Retry-After instead of a bare 500.
+   */
+  readonly digest = STORE_UNAVAILABLE_DIGEST;
   constructor(deadlineMs: number) {
     // No URL here: order and unsubscribe links carry a secret in the path or the query.
     super(`server fetch exceeded its ${deadlineMs} ms deadline`);
@@ -42,18 +50,37 @@ type DeadlineInit = RequestInit & {
   deadlineMs?: number;
 };
 
-export function fetchWithDeadline(
-  input: Parameters<typeof fetch>[0],
-  init: DeadlineInit = {}
-): Promise<Response> {
+/**
+ * The request address is rebuilt here from the API's own origin (the configured `API_URL`) plus the path and query of
+ * the one the caller named: this helper can only ever reach the API, whatever a caller derived from a request (a store
+ * slug, a host, a token). An address on any other origin is refused.
+ */
+function apiTarget(input: string | URL): string {
+  // On the server `API_URL` is the absolute upstream address. (A relative one only exists in the browser, where this
+  // helper is never loaded; the base keeps a jsdom component test that imports server code from throwing.)
+  const api = new URL(API_URL, 'http://localhost');
+  const target = new URL(String(input), api);
+  if (target.origin !== api.origin) {
+    throw new TypeError('fetchWithDeadline only reaches the API origin');
+  }
+  return `${api.origin}${target.pathname}${target.search}`;
+}
+
+export function fetchWithDeadline(input: string | URL, init: DeadlineInit = {}): Promise<Response> {
   const { deadlineMs = READ_DEADLINE_MS, ...rest } = init;
+  let address: string;
+  try {
+    address = apiTarget(input);
+  } catch (error) {
+    return Promise.reject(error); // callers' `.catch(...)` chains see it like any other failed read
+  }
   return new Promise<Response>((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       settled = true;
       reject(new FetchDeadlineError(deadlineMs));
     }, deadlineMs);
-    fetch(input, rest).then(
+    fetch(address, rest).then(
       response => {
         clearTimeout(timer);
         if (settled) {

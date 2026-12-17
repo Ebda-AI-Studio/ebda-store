@@ -230,20 +230,23 @@ async function fetchHomepageData(
     prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id, builderToken),
     prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id, builderToken),
     newArrivalsLimit > 0
-      ? fetchWithDeadline(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
+      ? // A secondary row: a slow read hides the row (as a failed read always did), only the main content fails the page.
+        fetchWithDeadline(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
           ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: OPTIONAL_READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
-          .catch(nullUnlessDeadline)
+          .catch(() => null)
       : Promise.resolve(null),
     bestSellersLimit > 0
       ? fetchWithDeadline(`${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}`, {
           ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: OPTIONAL_READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
-          .catch(nullUnlessDeadline)
+          .catch(() => null)
       : Promise.resolve(null),
     testimonialsQuery
       ? // An extra: a slow testimonials row hides the row, it does not hold or fail the page.
@@ -258,10 +261,14 @@ async function fetchHomepageData(
       categoryFetches.map(([slug, fetchLimit]) =>
         fetchWithDeadline(
           `${API_URL}/public/products?category=${encodeURIComponent(slug)}&limit=${fetchLimit}`,
-          { ...catalogueCache(60, [`products:${store.id}`], builderToken), headers: storeHeaders }
+          {
+            ...catalogueCache(60, [`products:${store.id}`], builderToken),
+            headers: storeHeaders,
+            deadlineMs: OPTIONAL_READ_DEADLINE_MS, // a secondary row: hidden when slow
+          }
         )
           .then(r => (r.ok ? r.json() : null))
-          .catch(nullUnlessDeadline)
+          .catch(() => null)
       )
     ),
     // Chunked so every referenced id is fetched (two shop-the-look sections alone can name 48
@@ -283,9 +290,10 @@ async function fetchHomepageData(
       ? fetchWithDeadline(`${API_URL}/public/products?sort=on_sale&limit=12`, {
           ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: OPTIONAL_READ_DEADLINE_MS, // a secondary row: hidden when slow
         })
           .then(r => (r.ok ? r.json() : null))
-          .catch(nullUnlessDeadline)
+          .catch(() => null)
       : Promise.resolve(null),
     // The chips row (Phase B3, Ruling B3-5): one capped request, only when the category row lists
     // tags. CACHE CLASS: BOUNDED-stale, the same `products:<storeId>` storefront tag as every list.

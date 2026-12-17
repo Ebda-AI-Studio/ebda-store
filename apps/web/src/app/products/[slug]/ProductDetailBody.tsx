@@ -10,7 +10,7 @@ import {
 } from '../../../lib/fetch-deadline';
 import { publicLayoutUrl } from '../../../lib/preview-draft';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
-import { fetchPublicShippingZones } from '../../../lib/shipping-public';
+import { fetchPublicShippingZonesServer } from '../../../lib/shipping-public-server';
 import { catalogueCache, withOwnerPreview } from '../../../lib/owner-preview-fetch';
 import {
   resolveLayoutSettings,
@@ -243,7 +243,7 @@ export async function ProductDetailBody({
       fetchProductDetailLayoutSettings(store.id, draftToken),
       // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
       // [] on any failure, so it can never turn a product page into an error.
-      fetchPublicShippingZones(store.id),
+      fetchPublicShippingZonesServer(store.id),
       // S-02: the COD half of the trust line, in the server HTML (no post-load shift).
       fetchCodOffer(store),
       // Asks nothing unless the merchant switched the instalment estimate on.
