@@ -58,7 +58,14 @@ function rig() {
       `SELECT count(*) n FROM payment_events WHERE payment_id = ? AND json_extract(details, '$.reason') = 'held_stays_held'`,
       paymentId
     ).n as number;
-  return { o, hook, poll, orderPay, payStatus, meta, heldEvents };
+  const eventUsers = () =>
+    raw
+      .prepare(
+        `SELECT triggered_by_user_id u FROM payment_events WHERE event_type = ? AND payment_id = ?`
+      )
+      .all('reconciliation', paymentId)
+      .map((e: any) => e.u);
+  return { o, hook, poll, orderPay, payStatus, meta, heldEvents, eventUsers };
 }
 
 const HELD = [
@@ -136,5 +143,17 @@ describe('a held payment stays held through a status poll that states no amount'
     const r = rig();
     expect(r.poll().outcome).toBe('applied');
     expect(r.orderPay()).toBe('paid');
+  });
+});
+
+describe('who pressed Refresh', () => {
+  it('a short amount found by a staff refresh is filed on the payment event with that staff id', () => {
+    const r = rig();
+    r.hook('status-poll:tx-1:completed:100:EGP', {
+      amount: 100,
+      rawPayload: { source: 'admin_refresh' },
+      triggeredByUserId: 'staff-9',
+    });
+    expect(r.eventUsers()).toContain('staff-9');
   });
 });

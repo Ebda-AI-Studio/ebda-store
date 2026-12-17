@@ -2801,7 +2801,8 @@ export class PaymentService {
     payment: { provider: string; transactionId: string; amount: number; currency?: string },
     status: 'completed' | 'failed' | 'expired' | 'cancelled',
     providerStatus: { paidAmount?: number; paidCurrency?: string; currency?: string },
-    source = 'auto_cancel_sweep'
+    source = 'auto_cancel_sweep',
+    triggeredByUserId: string | null = null
   ): Promise<{ outcome: string; orderId: string; paymentStatus: string }> {
     const money = await storeMoney(storeId);
     if (!money)
@@ -2836,12 +2837,15 @@ export class PaymentService {
           ? (providerStatus.paidCurrency ?? providerStatus.currency ?? payment.currency ?? null)
           : null,
         rawPayload: { source },
+        triggeredByUserId,
       },
       confirmed: { kind: 'payment', status: captured ? 'SUCCESS' : 'FAILURE' },
     });
     for (const a of result.alerts)
       void sendAlert({
-        level: 'p1',
+        // money that arrived short, over or in another currency is a P0 (as it was on main for a refresh), once per order
+        // and statement: the engine raises it once per distinct event id, the throttle bucket is per order
+        level: a.kind === 'amount_mismatch' ? 'p0' : 'p1',
         scope: 'store',
         store: { id: storeId, name: storeId },
         source: `payment.webhook.${a.kind}`,

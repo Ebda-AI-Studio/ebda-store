@@ -872,6 +872,8 @@ export interface PaymentWebhookInput {
    * a timeline event) until a signed webhook states the amount; a later short one raises the P1 `amount_mismatch`.
    */
   amountUnverified?: boolean;
+  /** A status poll started by a person (a staff Refresh): their id goes on the payment event, no customer data. */
+  triggeredByUserId?: string | null;
   now?: number;
 }
 /** The gateway's own record of the transaction (confirm-before-apply). */
@@ -1160,6 +1162,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,
@@ -1210,6 +1213,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,
@@ -1255,6 +1259,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,
@@ -1306,6 +1311,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,

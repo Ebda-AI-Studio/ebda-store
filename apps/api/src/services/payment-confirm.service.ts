@@ -108,7 +108,7 @@ export interface ConfirmPaymentInput {
 
 export interface ConfirmPaymentResult {
   /** Normalised order paymentStatus after reconciliation. */
-  paymentStatus: 'paid' | 'failed' | 'unpaid';
+  paymentStatus: 'paid' | 'failed' | 'unpaid' | 'refunded';
   /** Raw provider status ('completed' | 'failed' | 'expired' | 'pending' | ...). */
   providerStatus: string;
   /** True when this call performed a real state transition + fanout. */
@@ -506,7 +506,12 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
     return { paymentStatus: 'paid', providerStatus: status, statusChanged: false };
   if (failure && order.paymentStatus !== 'unpaid')
     return {
-      paymentStatus: order.paymentStatus === 'paid' ? 'paid' : 'unpaid',
+      paymentStatus:
+        order.paymentStatus === 'paid' ||
+        order.paymentStatus === 'failed' ||
+        order.paymentStatus === 'refunded'
+          ? order.paymentStatus
+          : 'unpaid',
       providerStatus: status,
       statusChanged: false,
     };
@@ -536,7 +541,8 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
     },
     status as 'completed' | 'failed' | 'expired' | 'cancelled',
     providerStatus,
-    source
+    source,
+    triggeredByUserId
   );
   const applied = r.outcome === 'applied';
   return {

@@ -33,6 +33,39 @@ describe('applyPolledStatusOnDo amountUnverified (#625)', () => {
     expect(input).toMatchObject({ amount: 85000, amountUnverified: true });
   });
 
+  it('money that arrived short raises a P0 (as a refresh did on main), a status note stays P1; who pressed Refresh rides along', async () => {
+    const { sendAlert } = await import('@api/services/alerts.service');
+    vi.mocked(sendAlert).mockClear();
+    h.paymentWebhook.mockResolvedValueOnce({
+      outcome: 'held',
+      paymentId: 'p1',
+      orderId: 'o1',
+      paymentStatus: 'pending',
+      orderStatus: 'pending',
+      alerts: [
+        { kind: 'amount_mismatch', paymentId: 'p1', orderId: 'o1', body: 'short' },
+        { kind: 'amount_unverified', paymentId: 'p1', orderId: 'o1', body: 'note' },
+      ],
+      postCommit: [],
+    } as any);
+    await PaymentService.applyPolledStatusOnDo(
+      's1',
+      pay,
+      'completed',
+      { paidAmount: 100, paidCurrency: 'EGP' },
+      'admin_refresh',
+      'staff-9'
+    );
+    const levels = vi
+      .mocked(sendAlert)
+      .mock.calls.map(c => [(c[0] as any).source, (c[0] as any).level]);
+    expect(levels).toEqual([
+      ['payment.webhook.amount_mismatch', 'p0'],
+      ['payment.webhook.amount_unverified', 'p1'],
+    ]);
+    expect((h.paymentWebhook.mock.calls.at(-1) as any)[0].input.triggeredByUserId).toBe('staff-9');
+  });
+
   it('a stated paidAmount is passed as the gateway said it, not flagged', async () => {
     await PaymentService.applyPolledStatusOnDo('s1', pay, 'completed', {
       paidAmount: 40000,

@@ -1676,6 +1676,7 @@ export interface DoWebhookInput {
   rawPayload?: unknown;
   /** #625: a status poll's amount is ours, not the gateway's (see the DO's PaymentWebhookInput) */
   amountUnverified?: boolean;
+  triggeredByUserId?: string | null;
 }
 export interface DoWebhookResult {
   outcome: 'applied' | 'replayed' | 'ignored' | 'held';
