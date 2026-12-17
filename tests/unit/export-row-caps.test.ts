@@ -5,7 +5,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import ExcelJS from 'exceljs';
 
-const h = vi.hoisted(() => ({ total: 0, taken: 0 }));
+const h = vi.hoisted(() => ({ total: 0, taken: 0, searchHits: 0 }));
+vi.mock('../../apps/api/src/services/product-search.service', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../apps/api/src/services/product-search.service')>()),
+  searchProductIds: async () => Array.from({ length: h.searchHits }, (_, i) => `p${i}`),
+}));
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
   storeDb: async () => ({
     product: {
@@ -36,6 +40,7 @@ vi.mock('../../apps/api/src/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
+import { PRODUCT_SEARCH_MAX_LIMIT } from '../../apps/api/src/services/product-search.service';
 import { BulkService } from '../../apps/api/src/services/bulk.service';
 import {
   xlsxBufferToImportCsv,
@@ -82,6 +87,20 @@ describe('product CSV export', () => {
     expect(h.taken).toBe(EXPORT_PRODUCTS_MAX_ROWS + 1);
     expect(onTruncated).toHaveBeenCalledWith(EXPORT_PRODUCTS_MAX_ROWS);
     expect(csv.trim().split('\n').length).toBe(EXPORT_PRODUCTS_MAX_ROWS + 1); // header + ceiling rows
+  });
+  it('a search that hit the search ceiling cannot prove the file is complete: the caller is told it may be partial', async () => {
+    h.total = 20; // the search returned only its capped id list, so the row check alone never sees "one past"
+    h.searchHits = PRODUCT_SEARCH_MAX_LIMIT;
+    const onTruncated = vi.fn();
+    await BulkService.exportProducts('s1', { search: 'lamp', onTruncated });
+    expect(onTruncated).toHaveBeenCalledWith(PRODUCT_SEARCH_MAX_LIMIT);
+  });
+  it('a search with fewer hits than its ceiling says nothing', async () => {
+    h.total = 20;
+    h.searchHits = 20;
+    const onTruncated = vi.fn();
+    await BulkService.exportProducts('s1', { search: 'lamp', onTruncated });
+    expect(onTruncated).not.toHaveBeenCalled();
   });
   it('a store at or under the ceiling is complete and says nothing', async () => {
     h.total = 5;

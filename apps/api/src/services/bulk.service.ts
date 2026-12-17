@@ -457,15 +457,17 @@ export class BulkService {
       where.deletedAt = null;
     }
 
+    let searchCapped = false;
     if (options?.search) {
       // Arabic-normalised names/terms/descriptions + SKU (product-search.service).
-      where.id = {
-        in: await searchProductIds(storeId, options.search, {
-          scope: 'admin',
-          includeDeleted: !!options.includeDeleted,
-          limit: PRODUCT_SEARCH_MAX_LIMIT,
-        }),
-      };
+      const ids = await searchProductIds(storeId, options.search, {
+        scope: 'admin',
+        includeDeleted: !!options.includeDeleted,
+        limit: PRODUCT_SEARCH_MAX_LIMIT,
+      });
+      // The search itself returns at most its ceiling of ids, so the "one row past the cap" check below can never see a bigger result: a full list is partial.
+      searchCapped = ids.length >= PRODUCT_SEARCH_MAX_LIMIT;
+      where.id = { in: ids };
     }
 
     // Hard ceiling to prevent OOM on very large stores.
@@ -488,7 +490,7 @@ export class BulkService {
     });
     // COST-LIMITS-1216: one row past the ceiling tells us the file is partial; the caller says so (file name + headers), never silently.
     const products = fetched.slice(0, EXPORT_PRODUCTS_MAX_ROWS);
-    if (isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS))
+    if (searchCapped || isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS))
       options?.onTruncated?.(EXPORT_PRODUCTS_MAX_ROWS);
 
     // CSV headers
