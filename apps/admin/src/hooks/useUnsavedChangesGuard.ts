@@ -32,6 +32,8 @@ let pendingPop: ReturnType<typeof setTimeout> | null = null;
  * from that page lands on the sentinel (same URL as the page before): skip it once so Back is not a dead press.
  */
 let parkedHref: string | null = null;
+/** `history.length` when the skip was armed: a longer history means the merchant navigated on, so the skip is stale. */
+let parkedLength = 0;
 /** The reload check has run for this document load (module state lives exactly as long as the document). */
 let documentChecked = false;
 let skipperInstalled = false;
@@ -41,6 +43,12 @@ function installSkipper() {
   window.addEventListener('popstate', () => {
     if (!parkedHref || hasUnsavedChanges()) return;
     if (window.location.href !== parkedHref) return;
+    // One entry only: anything the merchant pushed since the skip was armed (went elsewhere, came back by a link to the same
+    // URL) lengthens the history, so the skip is dropped: that later entry is a page to show, not the parked one.
+    if (window.history.length !== parkedLength) {
+      parkedHref = null;
+      return;
+    }
     parkedHref = null;
     window.history.back();
   });
@@ -66,6 +74,7 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
     documentChecked = true;
     if (dirty || hasUnsavedChanges() || !isSentinel(window.history.state)) return;
     parkedHref = window.location.href;
+    parkedLength = window.history.length;
     installSkipper();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
   }, []);
@@ -192,6 +201,7 @@ export function useUnsavedChangesGuard(dirty: boolean): void {
             if (window.location.href === armedHref || window.history.length <= lengthAfterArm)
               return;
             parkedHref = armedHref;
+            parkedLength = window.history.length;
             installSkipper();
           };
           if (window.location.href !== armedHref || !isSentinel(window.history.state))

@@ -418,6 +418,17 @@ describe('useUnsavedChangesGuard', () => {
         await wait(120);
         expect(path()).toBe('/page'); // not skipped to /prev
       });
+
+      it('the skip is for the parked entry only: after the merchant went to B and came back to the page by a link, Back from C lands on the page (#1524 finding 2)', async () => {
+        await stale();
+        render(<Fresh dirty={false} />); // reload-armed on the leftover sentinel
+        window.history.pushState({ nextRouter: 1 }, '', '/b'); // the merchant goes to page B
+        window.history.pushState({ nextRouter: 2 }, '', '/page'); // and back to the page by a link: a NEW entry, same URL
+        window.history.pushState({ nextRouter: 3 }, '', '/c');
+        window.history.back();
+        await wait(120);
+        expect(path()).toBe('/page'); // not skipped to /b
+      });
     });
   });
 });
