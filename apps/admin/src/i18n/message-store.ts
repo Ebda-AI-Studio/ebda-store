@@ -27,6 +27,10 @@ export function missingNamespaces(locale: string, needed: readonly string[]): st
   return needed.filter(n => !current || !(n in current));
 }
 
+/** How long a texts request may take before it counts as failed (a stalled connection, not a slow one). */
+// pq-allow(unused-export): test seam, imported by the message-store tests
+export const TEXTS_TIMEOUT_MS = 10_000;
+
 const failed = new Map<string, Error>();
 const requestKey = (locale: string, namespaces: readonly string[]) =>
   `${locale}|${[...namespaces].sort().join(',')}`;
@@ -47,7 +51,11 @@ export function ensureNamespaces(
   if (existing) return existing;
   failed.delete(key); // a failure of an earlier request is not this one's
   const url = `/api/i18n?l=${encodeURIComponent(locale)}&n=${encodeURIComponent(names.join(','))}&v=${encodeURIComponent(version)}`;
-  const p = doFetch(url, { credentials: 'same-origin' })
+  // A request that never answers must end: it would hold the prefetch slot (and so all prefetching in this tab) forever, and a
+  // navigation waiting on it would stay on the old screen. The abort covers the body too.
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), TEXTS_TIMEOUT_MS);
+  const p = doFetch(url, { credentials: 'same-origin', signal: limit.signal })
     .then(async res => {
       if (!res.ok) throw new Error(`texts ${res.status}`);
       // A server of another build (a deploy rolling out, a rollback, an old tab) may hold older or newer texts than
@@ -61,6 +69,7 @@ export function ensureNamespaces(
       failed.set(key, err instanceof Error ? err : new Error(String(err)));
     })
     .finally(() => {
+      clearTimeout(timer);
       inflight.delete(key);
     });
   inflight.set(key, p);

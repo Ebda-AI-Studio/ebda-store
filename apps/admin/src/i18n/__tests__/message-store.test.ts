@@ -4,8 +4,10 @@ import {
   catalogueFor,
   ensureNamespaces,
   missingNamespaces,
+  prefetchNamespaces,
   resetMessageStore,
   takeFailure,
+  TEXTS_TIMEOUT_MS,
 } from '../message-store';
 
 const answer = (version: string | null, body: unknown) => async () =>
@@ -26,6 +28,30 @@ describe('a failure belongs to the request that made it', () => {
     // the same namespaces again, this time answered: the old failure must not survive it
     await ensureNamespaces('ar', ['orders'], 'v1', answer('v1', { orders: { title: 'ok' } }));
     expect(takeFailure('ar', ['orders'])).toBeNull();
+  });
+});
+
+describe('a stalled texts request has a time limit', () => {
+  /** A request that never answers, and gives up only when it is told to. */
+  const stalled = (calls: string[]): typeof fetch =>
+    ((url: string, init?: RequestInit) => {
+      calls.push(url);
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    }) as unknown as typeof fetch;
+
+  it('it fails after the limit, so the one-at-a-time slot of the intent prefetch is free again', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    catalogueFor('ar', { common: { a: 'x' } });
+    prefetchNamespaces('orders', 'ar', ['orders'], 'v1', stalled(calls));
+    prefetchNamespaces('products', 'ar', ['products'], 'v1', stalled(calls));
+    expect(calls).toHaveLength(1); // one at a time while the first is open
+    await vi.advanceTimersByTimeAsync(TEXTS_TIMEOUT_MS + 10);
+    prefetchNamespaces('products', 'ar', ['products'], 'v1', stalled(calls));
+    expect(calls).toHaveLength(2); // the stalled one did not turn prefetching off for the tab
+    expect(takeFailure('ar', ['orders'])).not.toBeNull();
   });
 });
 
