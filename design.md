@@ -490,7 +490,7 @@ When sizes change here:
 1. Update the relevant tailwind classes in `apps/web/src/templates/**`
 2. Commit with `fix(web): design.md tighten <surface> per ecommerce benchmark`
 3. Sync the change to the affected memory file under
-   `~/.claude/projects/-Users-ahmadsharaf-Desktop-projects-force-
+   `~/.claude/projects/<home-slug>-Desktop-projects-force-
 website-builder/memory/` so future sessions read the rationale.
 
 This file is the single source of truth for sizing across the platform.
