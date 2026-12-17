@@ -128,6 +128,20 @@ describe('storefront reset password link', () => {
     expect(h.resetPassword).not.toHaveBeenCalled();
   });
 
+  it('from the no-token view, a new link opened in the same tab brings the form back and resets with that token', async () => {
+    window.history.replaceState(null, '', '/en/auth/reset-password');
+    render(<ResetPasswordClient />);
+    expect(await screen.findByText(/No reset token found/)).toBeTruthy();
+    const NEXT = 's1~' + 'cd'.repeat(32);
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${NEXT}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(screen.queryByText(/No reset token found/)).toBeNull());
+    expect(screen.getAllByLabelText(/password/i, { selector: 'input' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Reset Password/i })).toBeTruthy();
+    await submitNewPassword();
+    await waitFor(() => expect(h.resetPassword).toHaveBeenCalledWith(NEXT, STRONG));
+  });
+
   it('the links on the page are tall enough to tap (44 px)', async () => {
     window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
     render(<ResetPasswordClient />);

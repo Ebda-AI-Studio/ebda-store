@@ -39,6 +39,9 @@ export default function VerifyEmailClient() {
   // Each verify() is numbered: a link pasted while an earlier one is still being answered starts a newer attempt, and an
   // answer that is not the newest one's is dropped (it must not replace the newer result, nor clear the newer token).
   const attempt = useRef(0);
+  // Set once ANY attempt on this page succeeded. A success is final: the address is verified, so a later answer from a newer
+  // link (a throttle, a 5xx, a refusal of a second link) must never replace "Email Verified!" with a retry or an error.
+  const verified = useRef(false);
 
   const errorMessage =
     errorReason === 'no-token'
@@ -86,6 +89,7 @@ export default function VerifyEmailClient() {
         // takes the two links to belong to the same account, which is what a resend produces; a link of another account that
         // succeeds says "verified" for that address, which is true.) An older link's refusal or throttle stays dropped.
         if (res.ok && json?.success) {
+          verified.current = true;
           forgetEmailedToken();
           markVerifiedOnThisPage();
           setState('success');
@@ -94,8 +98,13 @@ export default function VerifyEmailClient() {
       }
 
       if (res.ok && json?.success) {
+        verified.current = true;
         forgetEmailedToken();
         markVerifiedOnThisPage();
+        setState('success');
+      } else if (verified.current) {
+        // An earlier link already verified this page: the newest link's refusal or throttle changes nothing the shopper needs.
+        if (res.status !== 429 && json?.error?.code !== 'RATE_LIMITED' && res.status < 500 && json) forgetEmailedToken();
         setState('success');
       } else if (res.status === 429 || json?.error?.code === 'RATE_LIMITED') {
         setRetryReason('throttled');
@@ -115,6 +124,10 @@ export default function VerifyEmailClient() {
       }
     } catch {
       if (!latest()) return;
+      if (verified.current) {
+        setState('success');
+        return;
+      }
       setRetryReason('network');
       setState('retry');
     }

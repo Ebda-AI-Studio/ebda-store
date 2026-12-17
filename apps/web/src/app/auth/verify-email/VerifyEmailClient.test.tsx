@@ -311,8 +311,12 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
   /** A request the test answers by hand, in whatever order it likes. */
   function pending() {
     let resolve!: (r: Response) => void;
-    const promise = new Promise<Response>(r => (resolve = r));
-    return { promise, resolve };
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<Response>((r, j) => {
+      resolve = r;
+      reject = j;
+    });
+    return { promise, resolve, reject };
   }
   async function pasteLink(token: string) {
     window.history.replaceState({}, '', `/auth/verify-email#token=${token}`);
@@ -398,6 +402,45 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     expect(screen.getByText('Email Verified!')).toBeTruthy();
   });
 
+  it.each([
+    ['throttled', () => jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }), 'Too many attempts'],
+    ['refused', () => jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }), 'Invalid Link'],
+    ['a 5xx', () => jsonRes(503, { success: false, error: { code: 'UNAVAILABLE' } }), "We couldn't verify right now"],
+  ])(
+    'the old link succeeds late, THEN the new link is %s: Email Verified! stays (a success is final)',
+    async (_label, answer, wrongHeading) => {
+      const a = pending();
+      const b = pending();
+      globalThis.fetch = vi
+        .fn()
+        .mockReturnValueOnce(a.promise)
+        .mockReturnValueOnce(b.promise) as never;
+      await mount();
+      await pasteLink('linkB');
+      await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+      expect(screen.getByText('Email Verified!')).toBeTruthy();
+      await act(async () => b.resolve(answer()));
+      expect(screen.getByText('Email Verified!')).toBeTruthy();
+      expect(screen.queryByText(wrongHeading)).toBeNull();
+      expect(screen.queryByText('Try again')).toBeNull();
+    }
+  );
+
+  it('the old link succeeds late, THEN the new link hits a network failure: Email Verified! stays', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    await act(async () => b.reject(new TypeError('Failed to fetch')));
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+  });
+
   it('an old link REFUSED late stays dropped (only a success is shown late)', async () => {
     const a = pending();
     const b = pending();
@@ -452,7 +495,7 @@ describe('a missing, invalid or expired link offers "Send a new link"', () => {
     expect(screen.queryByText(/no account|not found/i)).toBeNull();
   });
 
-  it('the answer is the same when the route fails for an unknown address (no account claim either way)', async () => {
+  it('the answer to a send makes no claim about whether an account exists', async () => {
     resend.post.mockResolvedValue({ success: true, data: { message: 'x' } });
     await mountError('TOKEN_INVALID');
     await ask('nobody@nowhere.co');
