@@ -28,7 +28,11 @@ function rig() {
     amount: o.total,
     transactionId: 'tx-1',
   });
-  const hook = (eventId: string, extra: Record<string, unknown>) =>
+  const hook = (
+    eventId: string,
+    extra: Record<string, unknown>,
+    gateway: 'SUCCESS' | 'FAILURE' | 'PENDING' = 'SUCCESS'
+  ) =>
     op('paymentWebhook', {
       input: {
         provider: 'kashier',
@@ -40,7 +44,7 @@ function rig() {
         currency: 'EGP',
         ...extra,
       },
-      confirmed: { kind: 'payment', status: 'SUCCESS' },
+      confirmed: { kind: 'payment', status: gateway },
     });
   // exactly what `applyPolledStatusOnDo` sends for a gateway answer that states no amount
   const poll = () =>
@@ -65,7 +69,14 @@ function rig() {
       )
       .all('reconciliation', paymentId)
       .map((e: any) => e.u);
-  return { o, hook, poll, orderPay, payStatus, meta, heldEvents, eventUsers };
+  // exactly what `applyPolledStatusOnDo` sends for a failed / expired / cancelled gateway answer
+  const failedPoll = (status: 'failed' | 'expired' | 'cancelled') =>
+    hook(
+      `status-poll:tx-1:${status}`,
+      { status, amount: null, currency: null, rawPayload: { source: 'admin_refresh' } },
+      'FAILURE'
+    );
+  return { o, hook, poll, failedPoll, orderPay, payStatus, meta, heldEvents, eventUsers };
 }
 
 const HELD = [
@@ -155,5 +166,63 @@ describe('who pressed Refresh', () => {
       triggeredByUserId: 'staff-9',
     });
     expect(r.eventUsers()).toContain('staff-9');
+  });
+});
+
+// A held payment keeps its recorded paid amount and its hold through ANY answer that is not a capture: a signed per-attempt
+// callback that says failed / pending (Paymob and Kashier send one per card attempt), and a status poll on a held row that is
+// already `failed`. Before, only a poll on a pending row was guarded; every other answer took the plain write, which wiped
+// the recorded short amount and moved the payment (and an unpaid order) to failed.
+describe('a held payment stays held through any answer that is not a capture', () => {
+  for (const gateway of ['FAILURE', 'PENDING'] as const) {
+    it(`a signed ${gateway} callback keeps the amount, the hold and the order unpaid`, () => {
+      const r = rig();
+      r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+      expect(r.orderPay()).toBe('unpaid');
+      const status = gateway === 'FAILURE' ? 'failed' : 'pending';
+
+      const out = r.hook(`kashier:tx-1:${gateway}`, { status, amount: null }, gateway);
+
+      expect(out.outcome).toBe('held');
+      expect(r.orderPay()).toBe('unpaid'); // never moved to failed
+      expect(r.payStatus()).toBe('pending');
+      expect(r.meta()).toMatchObject({
+        amountMismatch: true,
+        mismatchReason: 'paid_amount_mismatch',
+        paidAmount: r.o.total - 1000,
+        paidCurrency: 'EGP',
+      });
+    });
+  }
+
+  it('a held row that is already failed, then polled failed: the recorded amount and the hold stay', () => {
+    const r = rig();
+    // a declined first attempt failed the payment, then a short capture arrived on it (the hold keeps the row's status)
+    r.hook('kashier:tx-1:FAILURE', { status: 'failed', amount: null }, 'FAILURE');
+    expect(r.payStatus()).toBe('failed');
+    expect(r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 }).outcome).toBe('held');
+
+    const out = r.failedPoll('failed');
+
+    expect(out.outcome).toBe('held');
+    expect(r.meta()).toMatchObject({
+      amountMismatch: true,
+      paidAmount: r.o.total - 1000,
+      paidCurrency: 'EGP',
+    });
+    // still settled by a signed message that states the amount due
+    expect(r.hook('kashier:tx-1:SUCCESS:2', {}).outcome).toBe('applied');
+    expect(r.orderPay()).toBe('paid');
+  });
+
+  it('an expired or cancelled poll on a held pending payment keeps it too, and a repeat is a replay', () => {
+    for (const status of ['expired', 'cancelled'] as const) {
+      const r = rig();
+      r.hook('kashier:tx-1:SUCCESS', { amount: r.o.total - 1000 });
+      expect(r.failedPoll(status).outcome).toBe('held');
+      expect(r.failedPoll(status).outcome).toBe('replayed');
+      expect(r.orderPay()).toBe('unpaid');
+      expect(r.meta()).toMatchObject({ amountMismatch: true, paidAmount: r.o.total - 1000 });
+    }
   });
 });

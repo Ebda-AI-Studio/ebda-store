@@ -1199,15 +1199,14 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     });
     return finish('held', 'late_capture_after_cash');
   }
-  // A payment HELD for its amount (a signed message said money was taken) is not failed by a status POLL that says failed /
-  // expired / cancelled: the recorded paid amount and the hold stay, the payment keeps its state, and it is recorded and
-  // alerted ONCE (the poll's id is fixed for that answer, so the next polls are replays). Never drop the money fact.
-  if (
-    (status === 'failed' || status === 'expired' || status === 'cancelled') &&
-    meta.amountMismatch === true &&
-    input.eventId.startsWith('status-poll:') &&
-    (p.status === 'pending' || p.status === 'processing')
-  ) {
+  // A payment HELD for its amount (a signed message said money was taken) keeps its recorded paid amount, its hold and its
+  // state through ANY answer that is not a capture: a status poll or a signed per-attempt callback (Paymob and Kashier send one
+  // per card attempt) that says failed / expired / cancelled / pending, whatever state the row is in (a held row can already be
+  // `failed` by an earlier declined attempt). Recorded once per answer (a repeated answer is a replay) and, when it says the
+  // payment did not go through, alerted. Only a capture that states the amount due clears the hold. Never drop the money fact.
+  if (status !== 'completed' && meta.amountMismatch === true) {
+    const saysNotPaid = status !== 'pending' && status !== 'processing';
+    const reason = saysNotPaid ? 'failed_answer_on_held_payment' : 'pending_answer_on_held_payment';
     addPaymentEvent(db, {
       storeId: input.storeId,
       paymentId: p.id,
@@ -1218,26 +1217,28 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       provider: input.provider,
       payload: input.rawPayload,
       details: {
-        reason: 'failed_answer_on_held_payment',
+        reason,
         gatewayStatus: status,
+        webhookEvent: input.event ?? null,
         expectedFils: p.amount,
         recordedPaidFils: meta.paidAmount ?? null,
       },
       now,
     });
-    alerts.push({
-      kind: 'amount_mismatch',
-      paymentId: p.id,
-      orderId: p.order_id,
-      body: `Order ${o.order_number}: the ${input.provider} payment is held for its amount (a message said money was taken) but a status check now says ${status}. The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
-      context: {
-        expected: p.amount,
-        expectedCurrency: p.currency,
-        recordedPaid: meta.paidAmount ?? null,
-        reason: 'failed_answer_on_held_payment',
-      },
-    });
-    return finish('held', 'failed_answer_on_held_payment');
+    if (saysNotPaid)
+      alerts.push({
+        kind: 'amount_mismatch',
+        paymentId: p.id,
+        orderId: p.order_id,
+        body: `Order ${o.order_number}: the ${input.provider} payment is held for its amount (a message said money was taken) but ${input.eventId.startsWith('status-poll:') ? 'a status check' : 'a gateway message'} now says ${status}. The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
+        context: {
+          expected: p.amount,
+          expectedCurrency: p.currency,
+          recordedPaid: meta.paidAmount ?? null,
+          reason,
+        },
+      });
+    return finish('held', reason);
   }
   // Paid-amount reconciliation (money-integrity F3, review I-4 of PR 455): a `completed` delivery confirms the order ONLY when
   // it states the amount due (within the tolerance) in the payment's currency. Short, over, a missing amount or another
