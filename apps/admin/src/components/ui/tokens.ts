@@ -61,7 +61,7 @@ export const FIELD_CLASSES =
  * A fee / threshold box: the same field look at a fixed width. `FIELD_CLASSES` carries `w-full`, which wins over a later
  * `w-24` in the generated CSS (the «apply fee to all areas» boxes stacked at full width); swap the width instead.
  */
-export const narrowField = (base: string, width: 'w-20' | 'w-24' | 'w-28') =>
+export const narrowField = (base: string, width: 'w-20' | 'w-24' | 'w-28' | 'w-32') =>
   base.replace('w-full', width);
 
 /** A multi-line field: same border, radius, padding rhythm and focus ring as FIELD_CLASSES, grows from 96px, 16px text on phones. */

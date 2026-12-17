@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIELD_CLASSES, narrowField } from '@/components/ui/tokens';
 
@@ -72,6 +74,27 @@ describe('delivery fee boxes keep their narrow width', () => {
     const narrow = inputs.filter(i => NARROW.test(i.className));
     expect(narrow.length).toBeGreaterThanOrEqual(2); // the apply-to-all row: fee and free-over
     for (const i of narrow) expect(i.className).not.toMatch(/(^|\s)w-full(\s|$)/);
+  });
+
+  it('the add-location panel opens with its fee box narrow too, and no input anywhere carries w-full with a second width', async () => {
+    render(<AreaRateEditor storeId="s1" />);
+    await waitFor(() => expect(document.querySelectorAll('input').length).toBeGreaterThan(0));
+    fireEvent.click(await screen.findByText('addCustomLocation'));
+    const fee = document.querySelector('input[placeholder="0.00"]') as HTMLInputElement;
+    expect(fee.className).toMatch(NARROW);
+    // the pattern, not one class: w-full next to any other fixed width
+    const twice = Array.from(document.querySelectorAll('input')).filter(
+      i => /(^|\s)w-full(\s|$)/.test(i.className) && /(^|\s)w-\d+(\s|$)/.test(i.className)
+    );
+    expect(twice.map(i => i.className)).toEqual([]);
+  });
+
+  it('no field in the editor is written as FIELD_CLASSES followed by a width (the second width loses to w-full)', () => {
+    const src = readFileSync(
+      join(process.cwd(), 'apps/admin/src/app/stores/[id]/shipping/_components/AreaRateEditor.tsx'),
+      'utf8'
+    );
+    expect(src.match(/\$\{FIELD_CLASSES\}[^`]*\bw-(\d+|auto|px)\b/g) ?? []).toEqual([]);
   });
 
   it('the first-run card boxes (nothing priced yet) are narrow too, with no w-full', async () => {

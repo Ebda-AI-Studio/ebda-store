@@ -1488,7 +1488,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 [addKey]: { ...addForm, area: e.target.value },
                               }))
                             }
-                            className={`${FIELD_CLASSES} w-32`}
+                            className={narrowField(FIELD_CLASSES, 'w-32')}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1504,7 +1504,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 [addKey]: { ...addForm, areaAr: e.target.value },
                               }))
                             }
-                            className={`${FIELD_CLASSES} w-32`}
+                            className={narrowField(FIELD_CLASSES, 'w-32')}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1708,7 +1708,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                     [govAddKey]: { ...govAddForm, area: e.target.value },
                                   }))
                                 }
-                                className={`${FIELD_CLASSES} w-32`}
+                                className={narrowField(FIELD_CLASSES, 'w-32')}
                               />
                             </div>
                             <div className="flex flex-col gap-1">
@@ -1724,7 +1724,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                     [govAddKey]: { ...govAddForm, areaAr: e.target.value },
                                   }))
                                 }
-                                className={`${FIELD_CLASSES} w-32`}
+                                className={narrowField(FIELD_CLASSES, 'w-32')}
                               />
                             </div>
                             <div className="flex flex-col gap-1">
@@ -1898,7 +1898,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                     placeholder="0.00"
                     value={addLocForm.feeMajor}
                     onChange={e => setAddLocForm(prev => ({ ...prev, feeMajor: e.target.value }))}
-                    className={`${FIELD_CLASSES} w-28 text-end`}
+                    className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                   />
                   <span className="text-xs text-muted-foreground">{t('currency')}</span>
                 </div>
