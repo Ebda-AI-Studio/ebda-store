@@ -30,6 +30,12 @@ import {
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+
+/**
+ * A fee / threshold box: the same field look at a fixed 96 px. `FIELD_CLASSES` carries `w-full`, which wins over a later
+ * `w-24` in the generated CSS, so the «apply fee to all areas» boxes stacked at full width; swap the width instead.
+ */
+export const NARROW_FIELD_CLASSES = FIELD_CLASSES.replace('w-full', 'w-24');
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 interface AreaRate {
@@ -179,7 +185,7 @@ function FeeInputs({
           value={feeMajor}
           onChange={e => onFeeChange(e.target.value)}
           aria-label={feeLabel}
-          className={`${FIELD_CLASSES} w-24 text-end`}
+          className={`${NARROW_FIELD_CLASSES} text-end`}
         />
         <span className="whitespace-nowrap text-xs text-muted-foreground">
           {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
@@ -197,7 +203,7 @@ function FeeInputs({
           value={thresholdMajor}
           onChange={e => onThresholdChange(e.target.value)}
           aria-label={freeOverLabel}
-          className={`${FIELD_CLASSES} w-24 text-end`}
+          className={`${NARROW_FIELD_CLASSES} text-end`}
         />
         <span className="text-xs text-muted-foreground">{currencyLabel}</span>
       </div>
@@ -1063,7 +1069,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkFeeMajor}
                   onChange={e => setGlobalBulkFeeMajor(e.target.value)}
                   aria-label={t('applyAllGlobalFee')}
-                  className={`${FIELD_CLASSES} w-24 text-end`}
+                  className={`${NARROW_FIELD_CLASSES} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1084,7 +1090,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkThresholdMajor}
                   onChange={e => setGlobalBulkThresholdMajor(e.target.value)}
                   aria-label={t('applyAllGlobalThreshold')}
-                  className={`${FIELD_CLASSES} w-24 text-end`}
+                  className={`${NARROW_FIELD_CLASSES} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1227,7 +1233,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkFeeMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('applyAll')}
-                      className={`${FIELD_CLASSES} w-24`}
+                      className={NARROW_FIELD_CLASSES}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1252,7 +1258,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkThresholdMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('freeOver')}
-                      className={`${FIELD_CLASSES} w-24`}
+                      className={NARROW_FIELD_CLASSES}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1446,7 +1452,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                   [addKey]: { ...addForm, feeMajor: e.target.value },
                                 }))
                               }
-                              className={`${FIELD_CLASSES} w-24 text-end`}
+                              className={`${NARROW_FIELD_CLASSES} text-end`}
                             />
                             <span className="text-xs text-muted-foreground">{t('currency')}</span>
                           </div>
@@ -1668,7 +1674,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                       [govAddKey]: { ...govAddForm, feeMajor: e.target.value },
                                     }))
                                   }
-                                  className={`${FIELD_CLASSES} w-24 text-end`}
+                                  className={`${NARROW_FIELD_CLASSES} text-end`}
                                 />
                                 <span className="text-xs text-muted-foreground">
                                   {t('currency')}

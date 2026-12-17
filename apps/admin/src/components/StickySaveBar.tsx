@@ -68,6 +68,11 @@ export function StickySaveBar({
           <p className="text-sm font-medium text-destructive-ink" role="alert">
             {error}
           </p>
+        ) : saving ? (
+          // A slow save (a long price grid) must say it is working, not keep showing "unsaved changes".
+          <p className="text-sm text-foreground" role="status" aria-live="polite">
+            {t('saving')}
+          </p>
         ) : dirty ? (
           <p className="text-sm text-foreground" role="status">
             {dirtyLabel ?? t('dirtyMessage')}

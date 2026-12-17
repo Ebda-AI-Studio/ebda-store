@@ -22,6 +22,7 @@ import {
   SizeChartEditor,
   type SizeChartDraft,
 } from './_components/SizeChartEditor';
+import { SizeChartLinks } from './_components/SizeChartLinks';
 import { Button } from '@/components/ui/Button';
 
 interface StoredSizeChart extends SizeChartDraft {
@@ -44,6 +45,8 @@ export default function SizeChartsPage() {
   // null = list only; 'new' = creating; otherwise the id being edited.
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<SizeChartDraft>(EMPTY_SIZE_CHART);
+  // The chart whose "link to products and categories" panel is open.
+  const [linking, setLinking] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The inline editor holds typed rows: guard navigation / tab close while it differs from what opened.
@@ -192,19 +195,37 @@ export default function SizeChartsPage() {
                 <div className="flex items-center gap-3 text-sm">
                   <button
                     type="button"
+                    onClick={() => setLinking(l => (l === c.id ? null : c.id))}
+                    aria-expanded={linking === c.id}
+                    data-testid={`link-chart-${c.id}`}
+                    className="min-h-11 text-primary hover:underline"
+                  >
+                    {t('link')}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openEdit(c)}
-                    className="text-primary hover:underline"
+                    className="min-h-11 text-primary hover:underline"
                   >
                     {t('edit')}
                   </button>
                   <button
                     type="button"
                     onClick={() => void remove(c)}
-                    className="text-destructive-ink hover:underline"
+                    className="min-h-11 text-destructive-ink hover:underline"
                   >
                     {t('delete')}
                   </button>
                 </div>
+                {linking === c.id && (
+                  <div className="basis-full">
+                    <SizeChartLinks
+                      storeId={storeId}
+                      chartId={c.id}
+                      onLinked={() => void fetchCharts()}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

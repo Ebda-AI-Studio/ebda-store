@@ -7463,7 +7463,8 @@
       "dirtyMessage": "You have changes that are not saved yet",
       "reset": "Undo changes",
       "save": "Save",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "saving": "Saving, this can take a few seconds"
     },
     "formFooter": {
       "cancel": "Cancel"
@@ -13045,7 +13046,8 @@
       "usedBy": "{products} products · {categories} categories",
       "deleteObject": "The size chart \"{name}\"",
       "deleteConsequence": "Products and categories linked to it will show without a size chart.",
-      "deleteLabel": "Delete the chart"
+      "deleteLabel": "Delete the chart",
+      "link": "Link"
     },
     "editor": {
       "createTitle": "New size chart",
@@ -13092,6 +13094,18 @@
       "productHint": "Shoppers get a “Size guide” button next to the size picker.",
       "categoryHint": "Products in this category use this chart unless they have their own.",
       "manage": "Manage size charts"
+    },
+    "links": {
+      "hint": "Pick the categories and products that should show this size chart. A category's chart is also used by its products that have none of their own.",
+      "categories": "Categories",
+      "products": "Products",
+      "searchPlaceholder": "Search a product by name or SKU",
+      "searchButton": "Search",
+      "noProducts": "No product found",
+      "loadFailed": "Couldn't load the categories.",
+      "linkButton": "Link {count} selected",
+      "linked": "Linked {count}",
+      "someFailed": "{count} could not be linked, they stay ticked so you can try again"
     }
   },
   "policyUpdates": {

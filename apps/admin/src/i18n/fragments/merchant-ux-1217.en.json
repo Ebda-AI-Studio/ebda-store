@@ -1,0 +1,24 @@
+{
+  "components": {
+    "stickySaveBar": {
+      "saving": "Saving, this can take a few seconds"
+    }
+  },
+  "sizeCharts": {
+    "page": {
+      "link": "Link"
+    },
+    "links": {
+      "hint": "Pick the categories and products that should show this size chart. A category's chart is also used by its products that have none of their own.",
+      "categories": "Categories",
+      "products": "Products",
+      "searchPlaceholder": "Search a product by name or SKU",
+      "searchButton": "Search",
+      "noProducts": "No product found",
+      "loadFailed": "Couldn't load the categories.",
+      "linkButton": "Link {count} selected",
+      "linked": "Linked {count}",
+      "someFailed": "{count} could not be linked, they stay ticked so you can try again"
+    }
+  }
+}
