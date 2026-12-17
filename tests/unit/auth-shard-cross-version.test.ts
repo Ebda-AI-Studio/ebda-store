@@ -100,7 +100,7 @@ describe('release 2 (writer) vs release 1 (reader): what R2 mints must hash wher
     }
   });
 
-  it('the minted jti is `<userId>.<uuid>` at BOTH mint sites (access token, impersonation)', () => {
+  it('the access-token and impersonation mint sites sign `<userId>.<uuid>` (refresh, MFA challenge and invite tokens are not access tokens and keep plain uuids; not scanned here)', () => {
     expect(mintedJti()).toMatch(new RegExp(`^${UID}\\.[0-9a-f-]{36}$`));
     const src = fs.readFileSync(
       path.resolve(__dirname, '../../apps/api/src/routes/admin.routes.ts'),
