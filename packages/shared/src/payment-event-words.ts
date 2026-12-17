@@ -858,7 +858,7 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
     why: 'no real adapter delivers a payment without an amount',
   },
   held_currency: { mode: 'careful', why: 'the v2 adapters only deliver EGP' },
-  held_stays_held: { mode: 'careful', why: 'writer exists only in #1539' },
+  held_stays_held: { mode: 'driven', test: 'a status check with no amount after a short report' },
   held_failed_check: { mode: 'careful', why: 'writer exists only in #1539' },
   late_capture_held: { mode: 'driven', test: 'a late payment after the order moved to cash' },
   late_refund_full: { mode: 'driven', test: 'a late payment after the order moved to cash' },

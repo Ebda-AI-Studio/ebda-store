@@ -645,6 +645,22 @@ const scenarios: Array<{
     never: [[1, /The notice said|record was used|مطابق/]],
   },
   {
+    name: 'a status check with no amount after a short report (#1539: a held payment stays held)',
+    money:
+      'held for its amount; the check states none, so it proves nothing and the order stays unpaid',
+    run: async c => {
+      await c.pay('w1', { amount: 2000 });
+      await c.poll('completed');
+    },
+    want: [
+      'created:created',
+      'reconciliation:held_amount',
+      'webhook_confirmed:confirmed_match',
+      'reconciliation:held_stays_held',
+    ],
+    never: [[3, /\bPaid\b|Received|تم الدفع|وصلت/]],
+  },
+  {
     name: 'the merchant records a refund as store credit',
     money: 'the payment is marked refunded; the method is stored',
     run: async c => {
