@@ -36,9 +36,9 @@ Stock after the sale: 3 tees, 4 caps. One tee pays back 10260, the cap 5130. All
 | 14  | as 3, but the return's books event runs last                                | 5, 4               | as 3                                         | as 3                                               |
 | 15  | as 3, but the books job runs before "the rest was paid in cash" is recorded | 5, 4               | 1010 +25650, 1020 -25650, lost 2000          | stock, cost and cash wrong                         |
 | 16  | a do-not-restock return opened and never completed; whole                   | 5, 5               | nothing                                      | right                                              |
-| 24  | cash on delivery: cap discarded, cash; whole, cash                          | 5, 4               | lost 2000                                    | stock and cost wrong                               |
-| 25  | paid from the wallet: cap discarded, cash; whole                            | 5, 4               | 1020 -5130, 2150 +5130, lost 2000            | stock, cost and cash wrong                         |
-| 26  | cap cost raised after the sale                                              | 5, 4               | write-off capped at the cost the sale booked | stock and cost wrong                               |
+| 24  | cash on delivery: cap discarded, cash; whole, cash                          | 5, 4               | lost 2000                                    | stock wrong (the test stops there)                 |
+| 25  | paid from the wallet: cap discarded, cash; whole                            | 5, 4               | 1020 -5130, 2150 +5130, lost 2000            | stock wrong (the test stops there)                 |
+| 26  | cap cost raised after the sale                                              | not checked        | write-off capped at the cost the sale booked | nothing written off, cash not credited             |
 
 Rows 1 to 16 each run every step again, with and without an idempotency key: same stock, same books, no new entry.
 

@@ -513,6 +513,35 @@ describe('REFUND-AFTER-DISCARD-1217: the line refund only takes units that did n
   });
 });
 
+/** Read-only, per store: whole-order reversals from before this change that have the defect (the same text is in the PR). */
+const PAST_DISCARDS = `SELECT o.id AS id, SUM(ri.quantity) AS units, SUM(ri.quantity * COALESCE(oi.cost_price, 0)) AS cost
+  FROM orders o JOIN returns r ON r.order_id = o.id JOIN return_items ri ON ri.return_id = r.id JOIN order_items oi ON oi.id = ri.order_item_id
+ WHERE o.status IN ('refunded', 'cancelled') AND o.refund_reversed_at < ?1 AND r.status = 'completed'
+   AND r.type IN ('return', 'refund') AND ri.condition = 'no_restock'
+ GROUP BY o.id`;
+const PAST_CASH = `SELECT o.id AS id, r.refund_method AS method, SUM(r.refund_amount) AS amount
+  FROM orders o JOIN returns r ON r.order_id = o.id
+  JOIN journal_entries s ON s.source = 'order' AND s.source_id = o.id AND s.status = 'reversed'
+ WHERE o.status IN ('refunded', 'cancelled') AND o.refund_reversed_at < ?1 AND r.status = 'completed'
+   AND r.refund_method IN ('cash', 'bank_transfer')
+   AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE l.entry_id = s.id AND l.debit > 0
+                    AND a.code = CASE r.refund_method WHEN 'cash' THEN '1020' ELSE '1030' END)
+ GROUP BY o.id, r.refund_method`;
+
+describe('REFUND-AFTER-DISCARD-1217: finding the orders reversed before this change', () => {
+  it('27. the read-only queries name the order, the units, their cost and the cash, and only before the given time', async () => {
+    const w = await world('after-discard-find');
+    await w.giveBack([w.item('i2', 1, false)], 'cash');
+    const soon = Date.now() + 60_000;
+    expect(await w.all(PAST_DISCARDS, soon)).toEqual([]); // the order still stands
+    await w.refundWhole();
+    expect(await w.all(PAST_DISCARDS, soon)).toEqual([{ id: ORD, units: 1, cost: 2000 }]);
+    expect(await w.all(PAST_CASH, soon)).toEqual([{ id: ORD, method: 'cash', amount: CAP }]);
+    expect(await w.all(PAST_DISCARDS, now - 60_000)).toEqual([]);
+    expect(await w.all(PAST_CASH, now - 60_000)).toEqual([]);
+  });
+});
+
 describe('REFUND-AFTER-DISCARD-1217: the nightly books check sees store credit that was never booked (row 3322)', () => {
   const nightly = (w: World) => w.op('journalStaleCount', { day: '2026-12-17', maxAgeHours: 24 });
   const age = (w: World) => w.all(`UPDATE returns SET updated_at = updated_at - 7200000`);
