@@ -592,67 +592,9 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
       statusChanged: false,
     };
 
-  if (status === 'completed') {
-    const paidAmount = providerStatus.paidAmount;
-    const sameCurrency =
-      !providerStatus.paidCurrency || !providerStatus.currency
-        ? true
-        : providerStatus.paidCurrency === providerStatus.currency;
-    if (
-      typeof paidAmount === 'number' &&
-      Number.isFinite(paidAmount) &&
-      typeof payment.amount === 'number' &&
-      sameCurrency &&
-      Math.abs(payment.amount - paidAmount) > AMOUNT_TOLERANCE_FILS &&
-      paidAmount < payment.amount
-    ) {
-      logger.error(
-        {
-          paymentId: payment.id,
-          orderId: order.id,
-          expectedFils: payment.amount,
-          paidAmountFils: paidAmount,
-          source,
-        },
-        '[PAYMENT CONFIRM] provider-reported paid amount is less than expected - holding order unpaid'
-      );
-      await recordPaymentEventForStore({
-        paymentId: payment.id,
-        storeId: order.storeId,
-        orderId: order.id,
-        eventType: 'reconciliation',
-        fromStatus: payment.status as PaymentStatus,
-        toStatus: null,
-        provider: payment.provider,
-        triggeredByUserId,
-        details: {
-          source,
-          reason: 'paid_amount_mismatch',
-          expectedFils: payment.amount,
-          paidAmountFils: paidAmount,
-          providerStatus: status,
-        },
-      });
-      void sendAlert({
-        level: 'p0',
-        scope: 'store',
-        store: { id: order.storeId, name: order.storeId },
-        source: 'payment.confirm.amount_mismatch',
-        title: 'payment.confirm.amount_mismatch',
-        body: `Order ${order.id}: ${payment.provider} reports paid ${paidAmount} piastres but the order total is ${payment.amount} piastres. Order was NOT marked as paid - investigate before fulfilling.`,
-        context: {
-          orderId: order.id,
-          paymentId: payment.id,
-          provider: payment.provider,
-          expectedFils: payment.amount,
-          paidAmountFils: paidAmount,
-          source,
-        },
-      }).catch(() => undefined);
-      return { paymentStatus: 'unpaid', providerStatus: status, statusChanged: false };
-    }
-  }
-
+  // A short, over or other-currency amount the gateway STATES is NOT gated here any more: it goes to the engine like every
+  // other answer, which stores it as a hold on the payment (flag + ONE event + ONE alert per distinct statement), so a later
+  // answer that states nothing cannot settle it.
   // the reference the payment was created with: the caller's, else the stored row's
   const transactionId =
     payment.transactionId ??

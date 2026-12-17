@@ -1203,7 +1203,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
   const amountGiven = typeof input.amount === 'number' && Number.isFinite(input.amount);
   // A payment already HELD for its amount stays held through a status answer that stated none (`amountUnverified`): that
   // answer's `amount` is our own expected figure, so it proves nothing. Only a message that states a real amount and currency
-  // matching what is due clears it (below). Recorded and alerted ONCE: the poll's event id is fixed per payment, so the
+  // matching what is due clears it (below). Recorded and alerted ONCE: the poll's event id for "stated nothing" is fixed, so the
   // next polls are replays and write nothing.
   if (
     status === 'completed' &&
@@ -1245,6 +1245,19 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
           : Math.abs(p.amount - (input.amount as number)) > AMOUNT_TOLERANCE_FILS
             ? 'paid_amount_mismatch'
             : null;
+  // A status poll (its event id carries what the gateway STATED) that tells an already captured payment nothing new writes
+  // nothing: no unverified-mark on a verified payment, no second event, no second fan-out. Answers that DO say something
+  // (a stated short / over / other-currency amount, a matching amount that verifies a status-only capture or clears a hold)
+  // go on below. This also keeps the ids a poll filed BEFORE the id carried the amount (`status-poll:<ref>:completed`)
+  // from meaning a second settlement: the first poll with the new id finds the payment captured and is ignored.
+  if (
+    status === 'completed' &&
+    p.status === 'completed' &&
+    input.eventId.startsWith('status-poll:') &&
+    (input.amountUnverified === true ||
+      (mismatch === null && meta.amountUnverified !== true && meta.amountMismatch !== true))
+  )
+    return finish('ignored', 'poll_adds_nothing');
   // the order was already confirmed by a status-only poll at the full amount (#625): a short / other-currency signed
   // webhook now means the customer was treated as paid in full when they were not
   const confirmedByStatusOnly = p.status === 'completed' && meta.amountUnverified === true;

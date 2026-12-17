@@ -2331,6 +2331,25 @@ export class PaymentService {
         (heldBefore && !statesDue));
 
     if (isAmountUnderpaid) {
+      // what was wrong, in words the merchant can act on (short, over, another currency, or no amount at all)
+      const statedAmount =
+        typeof webhookData.amount === 'number' && Number.isFinite(webhookData.amount)
+          ? webhookData.amount
+          : null;
+      const heldReason: 'paid_amount_missing' | 'paid_currency_mismatch' | 'paid_amount_mismatch' =
+        statedAmount === null
+          ? 'paid_amount_missing'
+          : webhookData.currency !== payment.currency
+            ? 'paid_currency_mismatch'
+            : 'paid_amount_mismatch';
+      const heldWords =
+        heldReason === 'paid_amount_missing'
+          ? `reports paid with NO amount stated (the order total is ${payment.amount} piastres)`
+          : heldReason === 'paid_currency_mismatch'
+            ? `reports paid ${statedAmount} piastres in ${webhookData.currency || 'an unstated currency'} but the order is in ${payment.currency}`
+            : statedAmount! > payment.amount
+              ? `reports paid ${statedAmount} piastres, MORE than the order total of ${payment.amount} piastres`
+              : `reports paid ${statedAmount} piastres, LESS than the order total of ${payment.amount} piastres`;
       logger.error(
         {
           paymentId: payment.id,
@@ -2352,9 +2371,10 @@ export class PaymentService {
         provider,
         providerPayload: payload as Prisma.InputJsonValue,
         details: {
-          reason: 'paid_amount_mismatch',
+          reason: heldReason,
           expectedFils: payment.amount,
-          paidAmountFils: webhookData.amount,
+          paidAmountFils: statedAmount,
+          paidCurrency: webhookData.currency ?? null,
           webhookEvent: webhookData.event,
         },
       });
@@ -2368,7 +2388,7 @@ export class PaymentService {
         },
         source: 'payment.webhook.amount_mismatch',
         title: 'payment.webhook.amount_mismatch',
-        body: `Order ${payment.orderId}: ${provider} webhook reports paid ${webhookData.amount} piastres but the order total is ${payment.amount} piastres. Order was NOT marked as paid — investigate before fulfilling.`,
+        body: `Order ${payment.orderId}: ${provider} webhook ${heldWords}. Order was NOT marked as paid — investigate before fulfilling.`,
         context: {
           orderId: payment.orderId,
           paymentId: payment.id,
@@ -2821,21 +2841,31 @@ export class PaymentService {
     if (!money)
       throw new AppError(500, 'NOT_A_DO_STORE', 'store is not served by its Durable Object');
     const captured = status === 'completed';
+    // #625: the gateway's answer stated no amount (or no currency), so `amount` is ours: the payment is marked unverified
+    // until a signed webhook states it (a short one then raises the P1 amount_mismatch)
+    const amountUnverified =
+      captured &&
+      (typeof providerStatus.paidAmount !== 'number' ||
+        !(providerStatus.paidCurrency ?? providerStatus.currency));
+    // The event id says WHAT WAS STATED: identical answers stay ONE event (a replay), a new statement is examined. (An id
+    // without the amount made every later answer a replay once one answer had been filed, so a full payment stated after a
+    // no-amount answer could never release a hold.) Ids stored before this form (`status-poll:<ref>:completed`) are never
+    // produced again; the engine ignores a poll that tells an already captured payment nothing new.
+    const stated = !captured
+      ? status
+      : amountUnverified
+        ? `${status}:unstated`
+        : `${status}:${providerStatus.paidAmount}:${providerStatus.paidCurrency ?? providerStatus.currency}`;
     const result = await money.paymentWebhook({
       input: {
         provider: payment.provider,
-        eventId: `status-poll:${payment.transactionId}:${status}`,
+        eventId: `status-poll:${payment.transactionId}:${stated}`,
         providerRef: payment.transactionId,
         kind: 'payment',
         status,
         amount: captured ? (providerStatus.paidAmount ?? payment.amount) : null,
-        // #625: the gateway's answer stated no amount, so `amount` is ours: the payment is marked unverified until a signed
-        // webhook states it (a short one then raises the P1 amount_mismatch)
         // (no stated currency is the same: our own currency below is a fallback, not the gateway's word)
-        amountUnverified:
-          captured &&
-          (typeof providerStatus.paidAmount !== 'number' ||
-            !(providerStatus.paidCurrency ?? providerStatus.currency)),
+        amountUnverified,
         currency: captured
           ? (providerStatus.paidCurrency ?? providerStatus.currency ?? payment.currency ?? null)
           : null,

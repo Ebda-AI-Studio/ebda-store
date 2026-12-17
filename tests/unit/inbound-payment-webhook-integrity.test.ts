@@ -268,7 +268,7 @@ describe.each(['paymob'] as const)(
       ['over', { amount: 6000, currency: 'EGP' }],
       ['another currency', { amount: 5000, currency: 'USD' }],
       ['no amount', { currency: 'EGP' }],
-    ])('a held payment stays held for a "completed" webhook stating: %s', async (_n, stated) => {
+    ])('a held payment stays held for a "completed" webhook stating: %s', async (name, stated) => {
       providerVerify.mockReturnValue(true);
       mockPayment('pending', 'pending');
       paymentFindFirst.mockResolvedValue({
@@ -287,6 +287,16 @@ describe.each(['paymob'] as const)(
       }
       expect(sendAlertMock).toHaveBeenCalledWith(
         expect.objectContaining({ level: 'p0', source: 'payment.webhook.amount_mismatch' })
+      );
+      // the alert says WHAT was wrong, in words a merchant can act on; never "undefined"
+      const body = (sendAlertMock.mock.calls.at(-1)?.[0] as { body: string }).body;
+      expect(body).not.toMatch(/undefined|null|NaN/);
+      expect(body).toMatch(
+        name === 'over'
+          ? /MORE than/
+          : name === 'another currency'
+            ? /in USD but the order is in EGP/
+            : /NO amount stated/
       );
     });
   }
