@@ -58,8 +58,73 @@ beforeAll(async () => {
     )
       .bind(`m-${f}`, `platform_cutover.${f}`)
       .run();
-  setCfBindings(e as unknown as CfBindings);
+  // the two steps of the live layout write, each with a hold the test can close: the D1 step (the directory row; the layout
+  // itself has no D1 column, so it is a count) and the DO step (applySettings)
+  const wrapped = Object.create(e, {
+    STORE_DO: {
+      value: {
+        idFromName: (n: string) => e.STORE_DO.idFromName(n),
+        get: (id: DurableObjectId) => {
+          const stub = e.STORE_DO.get(id) as unknown as Record<string, unknown>;
+          return new Proxy(stub, {
+            get(t, p) {
+              if (p === 'applySettings')
+                return async (...a: unknown[]) => {
+                  await holdAt('do');
+                  return (t.applySettings as (...x: unknown[]) => unknown)(...a);
+                };
+              if (typeof p === 'symbol' || p === 'then') return undefined;
+              // every other name is an RPC method of the real stub (it has no `bind`): forward the call
+              return (...a: unknown[]) => (t[p] as (...x: unknown[]) => unknown)(...a);
+            },
+          });
+        },
+      },
+    },
+    PLATFORM_DB: {
+      value: {
+        prepare: (text: string) => {
+          const st = e.PLATFORM_DB.prepare(text);
+          if (!/^\s*select\s+count\(\*\)[^]*\bfrom\s+"?stores"?/i.test(text)) return st;
+          const gated = (inner: D1PreparedStatement): D1PreparedStatement =>
+            new Proxy(inner, {
+              get(t, p) {
+                if (p === 'bind') return (...a: unknown[]) => gated(t.bind(...(a as [])));
+                const v = (t as unknown as Record<string, unknown>)[p as string];
+                if (p === 'first' || p === 'all' || p === 'run' || p === 'raw')
+                  return async (...a: unknown[]) => {
+                    await holdAt('d1');
+                    return (v as (...x: unknown[]) => unknown).apply(t, a);
+                  };
+                return typeof v === 'function' ? (v as () => unknown).bind(t) : v;
+              },
+            });
+          return gated(st);
+        },
+        batch: (s: D1PreparedStatement[]) => e.PLATFORM_DB.batch(s),
+        exec: (q: string) => e.PLATFORM_DB.exec(q),
+      },
+    },
+  });
+  setCfBindings(wrapped as unknown as CfBindings);
 });
+
+// a one-shot hold: the NEXT layout write that reaches `at` stops there until the test lets it go
+let hold: { at: 'd1' | 'do'; reached: () => void; release: Promise<void> } | null = null;
+async function holdAt(at: 'd1' | 'do') {
+  const h = hold;
+  if (!h || h.at !== at) return;
+  hold = null;
+  h.reached();
+  await h.release;
+}
+function armHold(at: 'd1' | 'do') {
+  let release!: () => void;
+  let reached!: () => void;
+  const reachedP = new Promise<void>(r => (reached = r));
+  hold = { at, reached, release: new Promise<void>(r => (release = r)) };
+  return { reached: reachedP, release };
+}
 
 const ARM = `CREATE TRIGGER IF NOT EXISTS fail_layout_write BEFORE UPDATE ON store_profile
   WHEN (SELECT armed FROM layout_fault) = 1
@@ -152,6 +217,40 @@ describe('publish is two writes on a Durable Object store', () => {
     expect(later.ok || later.code === 'NO_DRAFT').toBe(true);
     expect(await liveLayout(S)).toEqual(layoutB);
   });
+
+  // The repair's layout write is held at a step, a newer revision is published completely, then the repair is let go.
+  for (const at of ['d1', 'do'] as const) {
+    it(`a newer revision published while the repair is held ${at === 'd1' ? 'before the D1 step' : 'between the D1 step and the DO write'} is the one that stays live`, async () => {
+      const S =
+        at === 'd1'
+          ? '7b000000-0000-4000-8000-000000000005'
+          : '7b000000-0000-4000-8000-000000000006';
+      await liveStore(S);
+      const rev1 = await draftWith(S, 'best-sellers', true);
+      await press(S, rev1);
+      const rev2 = await draftWith(S, 'testimonials', false);
+      await arm(S, true);
+      expect(await fails(press(S, rev2))).toBe(true);
+      await arm(S, false);
+      const layoutB = await liveLayout(S); // still layout of rev 1
+
+      const h = armHold(at);
+      const repair = press(S, rev2); // reads rev 2, stops at the hold
+      await h.reached;
+      const rev3 = await draftWith(S, 'brand-story', true);
+      expect((await press(S, rev3)).ok).toBe(true); // rev 3 published completely, layout written
+      const layoutC = await liveLayout(S);
+      expect(layoutC).not.toEqual(layoutB);
+      h.release();
+      await repair; // the repair writes rev 2's layout, sees the head moved, writes rev 3's again
+      expect(await liveLayout(S)).toEqual(layoutC);
+      const rows = await sql<{ rev: number; status: string }>(
+        S,
+        "SELECT rev, status FROM store_page_revisions WHERE status = 'published'"
+      );
+      expect(rows.map(r => r.rev)).toEqual([3]);
+    });
+  }
 
   it('a late press for an older revision never overwrites a newer one', async () => {
     const S = '7b000000-0000-4000-8000-000000000004';
