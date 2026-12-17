@@ -85,6 +85,7 @@ import {
   dropAuditCoveredByEvents,
   statusTimelineRows,
 } from '../lib/order-timeline';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -2765,13 +2766,15 @@ router.get(
       }
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
-        for (const entry of history) {
+        // A shopper gets the status and the time only: the description and location are the carrier's / merchant's free text.
+        const shown = isStoreViewer ? history : shopperShipmentHistory(history);
+        for (const entry of shown) {
+          const full = entry as ShipmentHistoryEntry;
           rows.push({
             at: entry.timestamp,
             source: 'shipment',
             kind: `shipment.${entry.status}`,
-            details: entry.description,
-            location: entry.location,
+            ...(isStoreViewer ? { details: full.description, location: full.location } : {}),
           });
         }
       }

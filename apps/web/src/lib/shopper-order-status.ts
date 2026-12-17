@@ -28,6 +28,18 @@ const TIMELINE_EVENT: Record<string, readonly [ar: string, en: string]> = {
   'order.refund_via_provider': ['اتسجّل استرداد', 'A refund was recorded'],
 };
 
+/** A shipment's own steps, in our words (the carrier's free text is never sent to a shopper; see lib/customer-shipment.ts). */
+const SHIPMENT_STEP: Record<string, readonly [ar: string, en: string]> = {
+  created: ['اتسجّلت الشحنة', 'Shipment booked'],
+  picked_up: ['شركة الشحن استلمت الشحنة', 'Picked up by the carrier'],
+  in_transit: ['الشحنة في الطريق', 'In transit'],
+  out_for_delivery: ['الشحنة خرجت للتوصيل', 'Out for delivery'],
+  delivered: ['الشحنة اتسلّمت', 'Delivered'],
+  failed: ['محاولة التوصيل ماتمّتش', 'Delivery attempt failed'],
+  returned: ['الشحنة رجعت للمتجر', 'Returned to the store'],
+  cancelled: ['الشحنة اتلغت', 'Shipment cancelled'],
+};
+
 /**
  * The words for one row of the shopper's order timeline, or null for a row it has no words for (an unknown event is left out,
  * never printed as its raw name). A status row (`order.<status>`) reads as that status; a shipment update has its own line.
@@ -36,7 +48,9 @@ export function shopperTimelineLabel(kind: string, source: string, ar: boolean):
   const pick = (p: readonly [string, string]) => (ar ? p[0] : p[1]);
   if (TIMELINE_EVENT[kind]) return pick(TIMELINE_EVENT[kind]);
   if (source === 'shipment' && kind.startsWith('shipment.'))
-    return pick(['تحديث على الشحنة', 'Shipment update']);
+    return pick(
+      SHIPMENT_STEP[kind.slice('shipment.'.length)] ?? ['تحديث على الشحنة', 'Shipment update']
+    );
   const m = /^order\.([a-z_]+)$/.exec(kind);
   if (m && m[1] in STATUS) return shopperOrderStatusLabel(m[1], ar);
   return null;

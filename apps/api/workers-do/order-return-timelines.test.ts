@@ -67,6 +67,7 @@ vi.mock('../src/lib/identity-client', async orig => ({
 import '../src/lib/store-scope-resolver';
 import orderRoutes from '../src/routes/order.routes';
 import returnRoutes from '../src/routes/return.routes';
+import shippingCarrierRoutes from '../src/routes/shipping-carrier.routes';
 import { auditLog } from '../src/middleware/security';
 import { orderNoNews } from '../src/lib/order-news';
 import { writeMerchantAudit } from '../src/mcp/run-as-merchant';
@@ -95,6 +96,7 @@ beforeAll(async () => {
   app.use(express.json());
   app.use('/stores/:storeId/orders', orderRoutes);
   app.use('/stores/:storeId/returns', returnRoutes);
+  app.use('/stores', shippingCarrierRoutes); // the customer tracking read: /stores/public/:storeId/orders/:orderId/tracking
   app.use(
     (
       err: { statusCode?: number; code?: string; message?: string },
@@ -406,6 +408,61 @@ describe('timelines of a Durable Object store', () => {
     // one audit row, two events within a minute of it: the nearer event (processing, +5 s vs -20 s) takes the name
     expect(rows.find(x => x.kind === 'order.processing')?.actorName).toBe('Staff Member');
     expect(rows.find(x => x.kind === 'order.confirmed')?.actorName).toBeUndefined();
+  });
+
+  describe('shipment history: a shopper gets our status, never the carrier free text', () => {
+    const REMARK = 'Marked cancelled by the merchant (carrier did not cancel)';
+    const withShipment = async () => {
+      const s = await shop();
+      await s.q(`UPDATE orders SET customer_id = 'cust-1' WHERE id = ?`, s.orderId);
+      await s.q(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, status_history, pickup_address, delivery_address)
+         VALUES (?, ?, ?, 'bosta', 'TRK1', 'in_transit', ?, '{}', '{}')`,
+        crypto.randomUUID(),
+        s.id,
+        s.orderId,
+        JSON.stringify([
+          { status: 'created', timestamp: '2026-12-01T10:00:00.000Z', description: REMARK },
+          {
+            status: 'in_transit',
+            timestamp: '2026-12-01T12:00:00.000Z',
+            location: 'Hub 7 (internal sort code 44)',
+            description: 'driver note: gate code 1234',
+          },
+        ])
+      );
+      return s;
+    };
+
+    it('order timeline: the shopper gets the status and time only; the merchant keeps the text', async () => {
+      const s = await withShipment();
+      const url = `/stores/${s.id}/orders/${s.orderId}/timeline`;
+      const shopper = await http(url, 'cust-1', 'customer');
+      expect(shopper.status).toBe(200);
+      const ship = (shopper.json.data.timeline as any[]).filter(r => r.source === 'shipment');
+      expect(ship.map(r => r.kind).sort()).toEqual(['shipment.created', 'shipment.in_transit']);
+      expect(shopper.text).not.toContain(REMARK);
+      expect(shopper.text).not.toContain('gate code');
+      expect(shopper.text).not.toContain('Hub 7');
+      const merchant = await http(url, s.owner);
+      expect(merchant.text).toContain(REMARK);
+      expect(merchant.text).toContain('Hub 7');
+    });
+
+    it('the customer tracking read returns the same history without the free text; the merchant still gets it', async () => {
+      const s = await withShipment();
+      const url = `/stores/public/${s.id}/orders/${s.orderId}/tracking`;
+      const shopper = await http(url, 'cust-1', 'customer');
+      expect(shopper.status).toBe(200);
+      const hist = shopper.json.data.shipment.statusHistory as any[];
+      expect(hist.map(h => h.status)).toEqual(['created', 'in_transit']);
+      for (const h of hist) expect(Object.keys(h).sort()).toEqual(['status', 'timestamp']);
+      expect(shopper.text).not.toContain(REMARK);
+      expect(shopper.text).not.toContain('gate code');
+      const merchant = await http(url, s.owner);
+      expect(merchant.status).toBe(200);
+      expect(merchant.text).toContain(REMARK);
+    });
   });
 
   it('the return timeline: a failed assistant approval is not an event; a completed one shows once', async () => {
