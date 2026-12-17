@@ -30,7 +30,7 @@ const retryDelaySeconds = (attempts: number) =>
     300,
     Math.max(
       1,
-      Math.round(Math.min(300, 5 * 2 ** Math.max(0, attempts - 1)) * (0.5 + 0.5 * Math.random()))
+      Math.round(Math.min(300, 5 * 2 ** Math.max(0, attempts - 1)) * (1 + 0.5 * Math.random()))
     )
   );
 

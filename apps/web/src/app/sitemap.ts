@@ -5,11 +5,7 @@ import { resolveDefaultLanguage } from '@ebda/shared';
 import { API_URL } from '../lib/api';
 import { hidesFromSearch } from '../lib/hide-from-search';
 import { classifyResolve } from '../lib/store-indexing';
-import {
-  fetchWithDeadline,
-  isDeadlineError,
-  OPTIONAL_READ_DEADLINE_MS,
-} from '../lib/fetch-deadline';
+import { fetchWithDeadline, isDeadlineError, READ_DEADLINE_MS } from '../lib/fetch-deadline';
 import { resolveStoreByDomain, StoreTemporarilyUnavailableError } from '../lib/store-resolver';
 import { resolveBottomBar } from '../templates/shared/display-helpers';
 import {
@@ -161,14 +157,15 @@ async function fetchProducts(storeId: string, maxPages: number): Promise<Product
       if (isDeadlineError(error)) return null;
       throw error;
     });
-    if (!res?.ok) {
+    // A page that never answers is "could not ask" on EVERY page: a 200 sitemap with the later products missing would be
+    // taken by Google as the truth (a failed non-2xx answer on a later page keeps what was fetched, as before).
+    if (!res) throw new SitemapSourceUnavailableError(`products page ${page} → deadline`);
+    if (!res.ok) {
       // Page 1 is "could not ask" — the caller decides (the tenant branch
       // fails the render; the master fan-out degrades that one store to
       // static pages and counts it). A later page keeps what was fetched.
       if (page === 1) {
-        throw new SitemapSourceUnavailableError(
-          `products page 1 → ${res ? `HTTP ${res.status}` : 'deadline'}`
-        );
+        throw new SitemapSourceUnavailableError(`products page 1 → HTTP ${res.status}`);
       }
       break;
     }
@@ -212,7 +209,7 @@ type BundleEntry = { slug: string };
 async function fetchBundles(storeId: string): Promise<BundleEntry[]> {
   try {
     const res = await fetchWithDeadline(`${API_URL}/stores/public/${storeId}/bundles`, {
-      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // degrades to "no bundles" by design, see above
+      deadlineMs: READ_DEADLINE_MS,
       next: { revalidate: 3600, tags: [`products:${storeId}`] },
       headers: { 'Content-Type': 'application/json' },
     });
@@ -220,7 +217,9 @@ async function fetchBundles(storeId: string): Promise<BundleEntry[]> {
     const data = await res.json();
     const bundles: BundleEntry[] = data?.data?.bundles ?? [];
     return bundles.map(b => ({ slug: b.slug })); // slug is all the sitemap reads (#1290)
-  } catch {
+  } catch (error) {
+    // A non-2xx answer is "no bundles" by design; a read that never answers is "could not ask", never a 200 without them.
+    if (isDeadlineError(error)) throw new SitemapSourceUnavailableError('bundles → deadline');
     return [];
   }
 }
@@ -234,14 +233,15 @@ type CustomPageEntry = { slug: string; updatedAt?: string };
 async function fetchCustomPages(storeId: string): Promise<CustomPageEntry[]> {
   try {
     const res = await fetchWithDeadline(`${API_URL}/public/${storeId}/pages`, {
-      deadlineMs: OPTIONAL_READ_DEADLINE_MS, // degrades to "no custom pages" by design, see above
+      deadlineMs: READ_DEADLINE_MS,
       next: { revalidate: 3600, tags: [`pages:${storeId}`] },
       headers: { 'X-Store-ID': storeId },
     });
     if (!res.ok) return [];
     const pages: CustomPageEntry[] = (await res.json())?.data?.pages ?? [];
     return pages.map(p => ({ slug: p.slug, updatedAt: p.updatedAt }));
-  } catch {
+  } catch (error) {
+    if (isDeadlineError(error)) throw new SitemapSourceUnavailableError('custom pages → deadline');
     return [];
   }
 }

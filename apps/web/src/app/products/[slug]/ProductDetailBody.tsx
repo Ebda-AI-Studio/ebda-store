@@ -3,11 +3,7 @@ import { permanentRedirect, notFound } from 'next/navigation';
 import type { ResolvedStore } from '../../../lib/store-resolver';
 import { API_URL } from '../../../lib/api';
 import { StoreTemporarilyUnavailableError } from '../../../lib/store-unavailable';
-import {
-  fetchWithDeadline,
-  isDeadlineError,
-  OPTIONAL_READ_DEADLINE_MS,
-} from '../../../lib/fetch-deadline';
+import { fetchWithDeadline, isDeadlineError, READ_DEADLINE_MS } from '../../../lib/fetch-deadline';
 import { publicLayoutUrl } from '../../../lib/preview-draft';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
 import { fetchPublicShippingZonesServer } from '../../../lib/shipping-public-server';
@@ -63,10 +59,10 @@ export async function fetchProductDetailLayoutSettings(
     const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, storeId, draftToken),
       draftToken
-        ? { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        ? { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
         : {
             next: { revalidate: 60, tags: [`layout:${storeId}`] },
-            deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+            deadlineMs: READ_DEADLINE_MS,
           }
     );
     if (!res.ok) return resolveLayoutSettings({});

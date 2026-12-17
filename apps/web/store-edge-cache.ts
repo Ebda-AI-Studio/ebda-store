@@ -2,6 +2,7 @@ import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from
 import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
+import { carryCompleteness, renderWasComplete } from './render-completeness';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -501,7 +502,22 @@ function clientCopy(
   return out;
 }
 
-/** Per-isolate single flight: the stored template a running fill will produce (null = not storable). */
+/** Read `copy` to its end, then put it only if the render `rendered` took no fallback (Ruling RENDER-COMPLETE-1). */
+async function storeIfComplete(
+  cache: Pick<Cache, 'put'>,
+  key: string,
+  copy: Response,
+  rendered: Response
+): Promise<void> {
+  const body = await copy.arrayBuffer();
+  if (!renderWasComplete(rendered)) return;
+  await cache.put(
+    key,
+    new Response(body, { status: copy.status, statusText: copy.statusText, headers: copy.headers })
+  );
+}
+
+/** Per-isolate single flight:the stored template a running fill will produce (null = not storable). */
 const inFlight = new Map<string, Promise<Response | null>>();
 
 async function fill(
@@ -515,7 +531,11 @@ async function fill(
   const running = inFlight.get(key);
   if (running) {
     const template = await running.catch(() => null);
-    if (template) return clientCopy(template.clone(), 'COALESCED', request, urlLocale);
+    if (template)
+      return carryCompleteness(
+        template,
+        clientCopy(template.clone(), 'COALESCED', request, urlLocale)
+      );
     return origin(request);
   }
   let settle: (t: Response | null) => void = () => {};
@@ -554,10 +574,12 @@ async function fill(
     );
     stored.headers.set('Cache-Control', `public, max-age=${STORE_EDGE_STALE_S}`);
     stored.headers.delete('vary');
-    const template = stored.clone();
+    const template = carryCompleteness(res, stored.clone());
     settle(template);
-    ctx.waitUntil(deps.cache.put(key, stored).catch(() => {}));
-    return clientCopy(res, 'MISS', request, urlLocale);
+    // Ruling RENDER-COMPLETE-1: the page streams, so whether it fell back anywhere is known only once its body has been read to
+    // the end. Store after that, and only a complete render; an incomplete one leaves any stored copy exactly as it was.
+    ctx.waitUntil(storeIfComplete(deps.cache, key, stored, res).catch(() => {}));
+    return carryCompleteness(res, clientCopy(res, 'MISS', request, urlLocale));
   } catch (err) {
     settle(null);
     throw err;

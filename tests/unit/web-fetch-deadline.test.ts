@@ -199,24 +199,4 @@ describe('what a missed deadline means at each kind of call site', () => {
   });
 });
 
-describe('secondary home rows hide on a deadline; the main content does not', () => {
-  it('a hung new-arrivals / best-seller / on-sale / category read never turns the home page into an error', async () => {
-    // asserted at the call-site pattern: the secondary reads carry the short deadline and swallow a miss
-    const src = (await import('node:fs')).readFileSync(
-      new URL('../../apps/web/src/app/HomePageBody.tsx', import.meta.url),
-      'utf8'
-    );
-    for (const marker of [
-      '/public/products?sort=newest',
-      '/public/products?sort=best_seller',
-      '/public/products?sort=on_sale',
-      '/public/products?category=',
-    ]) {
-      const at = src.indexOf(marker);
-      expect(at, marker).toBeGreaterThan(-1);
-      const call = src.slice(at, at + 700);
-      expect(call, marker).toContain('OPTIONAL_READ_DEADLINE_MS');
-      expect(call, marker).toContain('.catch(() => null)');
-    }
-  });
-});
+// The secondary home rows and the main content: tests/unit/web-error-not-empty.test.ts (it runs the real page).

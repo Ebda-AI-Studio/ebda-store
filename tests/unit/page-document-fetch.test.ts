@@ -67,7 +67,7 @@ describe('fetchPageDocument', () => {
   });
 
   it.each(['cart', 'product'] as const)(
-    'a %s document that never answers is undefined after the short deadline (default section order), never an error',
+    'a %s document that never answers is undefined after the 8 s read deadline (default section order), never an error',
     async kind => {
       vi.useFakeTimers();
       try {
@@ -79,7 +79,13 @@ describe('fetchPageDocument', () => {
           v => ({ v }),
           e => ({ e })
         );
-        await vi.advanceTimersByTimeAsync(3_000);
+        // 8 s, not 3: the section order shapes the page, so it waits the full read deadline before the default order
+        await vi.advanceTimersByTimeAsync(7_999);
+        let early = false;
+        void settled.then(() => (early = true));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(early).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
         expect(await settled).toEqual({ v: undefined });
       } finally {
         vi.useRealTimers();
@@ -97,7 +103,7 @@ describe('fetchPageDocument', () => {
       );
       vi.stubGlobal('fetch', f);
       const p = fetchPageDocument('s1', 'product', TOKEN);
-      await vi.advanceTimersByTimeAsync(3_000);
+      await vi.advanceTimersByTimeAsync(8_000);
       // the draft read hit its deadline: the catch answers "no document", the page keeps today's order
       expect(await p).toBeUndefined();
     } finally {

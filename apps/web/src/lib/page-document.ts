@@ -1,6 +1,6 @@
 import { pageDefinitionSchema, type PageDefinition, type SectionPageKind } from '@ebda/shared';
 import { API_URL } from './api';
-import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
+import { fetchWithDeadline, READ_DEADLINE_MS } from './fetch-deadline';
 
 /**
  * The section document of a product / collection / cart page (Ruling VE-3 amended), fetched on the
@@ -34,7 +34,7 @@ export async function fetchPageDocument(
     if (builderToken) {
       const res = await fetchWithDeadline(
         `${API_URL}/public/stores/${storeId}/builder-preview?token=${encodeURIComponent(builderToken)}`,
-        { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
       );
       if (res.ok) {
         const definition = parse((await res.json())?.data?.definition, kind);
@@ -44,7 +44,7 @@ export async function fetchPageDocument(
     }
     const res = await fetchWithDeadline(`${API_URL}/public/stores/${storeId}/pages/${kind}`, {
       next: { revalidate: 60, tags: [`layout:${storeId}`] },
-      deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+      deadlineMs: READ_DEADLINE_MS,
     });
     if (!res.ok) return undefined;
     const definition = parse((await res.json())?.data?.definition, kind);

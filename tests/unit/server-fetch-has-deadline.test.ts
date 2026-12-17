@@ -48,6 +48,55 @@ function closeOf(src: string, from: number): number {
   return i;
 }
 
+/**
+ * The code of `src` with comments and the text of string literals removed (the code inside a template's `${...}` stays), so a
+ * deadline is looked for in the call itself: not in a comment, and not in a URL such as `/api/timeout`.
+ */
+function codeOnly(src: string): string {
+  let out = '';
+  let i = 0;
+  const copyTemplate = (): void => {
+    i++; // the opening backtick
+    while (i < src.length && src[i] !== '`') {
+      if (src[i] === '\\') i += 2;
+      else if (src[i] === '$' && src[i + 1] === '{') {
+        let depth = 1;
+        i += 2;
+        out += ' ';
+        while (i < src.length && depth) {
+          if (src[i] === '{') depth++;
+          else if (src[i] === '}') depth--;
+          if (depth) out += src[i];
+          i++;
+        }
+      } else i++;
+    }
+    i++; // the closing backtick
+  };
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+    } else if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end < 0 ? src.length : end + 2;
+    } else if (c === '"' || c === "'") {
+      i++;
+      while (i < src.length && src[i] !== c && src[i] !== '\n') i += src[i] === '\\' ? 2 : 1;
+      i++;
+      out += ' ';
+    } else if (c === '`') copyTemplate();
+    else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** A deadline in the CODE of a call: a `signal`, an `AbortSignal.timeout(`, or a `timeout:` / `deadlineMs:` option. */
+const HAS_DEADLINE = /\bsignal\b|\bAbortSignal\.timeout\b|\b(?:timeout|deadlineMs|deadline)\s*:/;
+
 export function untimedFetches(file: string, src: string): string[] {
   const out: string[] = [];
   const lines = src.split('\n');
@@ -60,7 +109,7 @@ export function untimedFetches(file: string, src: string): string[] {
       continue;
     // `fetch(request: Request): Response {`  - a method declaration, not a call.
     if (/^\s*(?::\s*[^={;]+)?\{/.test(src.slice(end))) continue;
-    if (!/signal|timeout|deadline/i.test(call)) out.push(`${file}:${line}`);
+    if (!HAS_DEADLINE.test(codeOnly(call))) out.push(`${file}:${line}`);
   }
   return out;
 }
@@ -164,6 +213,16 @@ describe('every server-side fetch in the Next apps has a deadline', () => {
     expect(untimedFetches('a.ts', '// await fetch(u)\n * fetch(u)')).toEqual([]);
   });
 
+  it('a deadline is found in the code of the call, not in a comment or a URL', () => {
+    expect(untimedFetches('a.ts', "await fetch('https://x.test/timeout');")).toEqual(['a.ts:1']);
+    expect(untimedFetches('a.ts', 'await fetch(`${base}/signal/deadline`);')).toEqual(['a.ts:1']);
+    expect(untimedFetches('a.ts', 'await fetch(u, {\n  // signal: later\n});')).toEqual(['a.ts:1']);
+    expect(untimedFetches('a.ts', 'await fetch(u, { /* timeout: 5 */ });')).toEqual(['a.ts:1']);
+    expect(untimedFetches('a.ts', 'await fetch(u, { signal });')).toEqual([]);
+    expect(untimedFetches('a.ts', 'await fetch(`${base}/x`, { signal: ctl.signal });')).toEqual([]);
+    expect(untimedFetches('a.ts', 'await fetch(u, { deadlineMs: 3000 });')).toEqual([]);
+  });
+
   it('recognises a browser file by its use-client directive', () => {
     expect(isBrowserFile("'use client';\nimport x from 'y';")).toBe(true);
     expect(isBrowserFile("// comment\n'use client';")).toBe(true);
@@ -183,8 +242,29 @@ describe('every server-side fetch in the Next apps has a deadline', () => {
       );
     expect(files.length).toBeGreaterThan(500);
     const { reach } = browserReachable(files);
+    const tracked = new Set(files);
+    // A file the browser loads that is ALSO imported by a server file (not itself loaded by the browser) runs on the server too:
+    // its fetch is a server fetch. Only a 'use client' file, or a module only browser files import, is browser-only.
+    // Walked transitively from the server files, stopping at a 'use client' file (its imports are browser code).
+    const usedByServer = new Set<string>();
+    const queue = files.filter(f => !reach.has(f));
+    const seen = new Set(queue);
+    while (queue.length) {
+      const f = queue.pop()!;
+      for (const spec of importSpecifiers(readFileSync(path.join(ROOT, f), 'utf8'))) {
+        const to = resolveImport(f, spec, tracked);
+        if (!to) continue;
+        usedByServer.add(to);
+        if (seen.has(to) || isBrowserFile(readFileSync(path.join(ROOT, to), 'utf8'))) continue;
+        seen.add(to);
+        queue.push(to);
+      }
+    }
+    const browserOnly = (f: string) =>
+      reach.has(f) &&
+      (isBrowserFile(readFileSync(path.join(ROOT, f), 'utf8')) || !usedByServer.has(f));
     const offenders = files
-      .filter(f => !(f in ALLOW) && !reach.has(f))
+      .filter(f => !(f in ALLOW) && !browserOnly(f))
       .flatMap(f => untimedFetches(f, readFileSync(path.join(ROOT, f), 'utf8')));
     expect(
       offenders,

@@ -3,7 +3,7 @@ import { API_URL } from '../../lib/api';
 import { publicLayoutUrl } from '../../lib/preview-draft';
 import { resolveLayoutSettings, type LocationsPageSettings } from '@ebda/shared';
 import LocationsClient from './LocationsClient';
-import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../../lib/fetch-deadline';
+import { fetchWithDeadline, READ_DEADLINE_MS } from '../../lib/fetch-deadline';
 
 /**
  * Locations page body — extracted 2026-07-12 (tenant-cacheable routing,
@@ -29,10 +29,10 @@ async function fetchLocationsPageSettings(
     const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, store.id, draftToken),
       draftToken
-        ? { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        ? { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
         : {
             next: { revalidate: 60, tags: [`layout:${store.id}`] },
-            deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+            deadlineMs: READ_DEADLINE_MS,
           }
     );
     if (!res.ok) return undefined;

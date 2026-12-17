@@ -40,6 +40,7 @@ import { langOnlyCookieHeader } from './src/lib/cookie-names';
 import { DEMO_HOSTS } from './src/lib/demo-hosts';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
+import { carryCompleteness, renderWasComplete } from './render-completeness';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -228,17 +229,22 @@ export async function serveDemoEdge(
   cache: Pick<Cache, 'match' | 'put'> = (caches as unknown as { default: Cache }).default
 ): Promise<Response> {
   // Ruling RESOLVE-BULLETPROOF-1: a store-unresolvable render leaves as 503 + Retry-After, never 500 (and never stored).
-  const origin = (r: Request) =>
-    render(r)
-      .then(res => retryableUnavailable(res, new URL(r.url).pathname))
-      .then(suspendedStore503);
+  // Ruling RENDER-COMPLETE-1: each layer below hands the render's completeness on to the copy it returns.
+  const origin = async (r: Request): Promise<Response> => {
+    const raw = await render(r);
+    const out = await suspendedStore503(await retryableUnavailable(raw, new URL(r.url).pathname));
+    return carryCompleteness(raw, out);
+  };
   const requestKey = build ? demoEdgeKey(request) : null;
   if (!requestKey || !build) return origin(request);
   const key = buildScopedKey(requestKey, build);
   const path = new URL(request.url).pathname;
 
-  const store = async (res: Response) => {
-    const copy = new Response(res.body, res);
+  const store = async (res: Response, rendered: Response) => {
+    // The body is read to its end first: only then is it known whether the render took a fallback (Ruling RENDER-COMPLETE-1).
+    const body = await res.arrayBuffer();
+    if (!renderWasComplete(rendered)) return;
+    const copy = new Response(body, res);
     copy.headers.delete('set-cookie');
     copy.headers.set('Cache-Control', `public, max-age=${DEMO_EDGE_STALE_S}`);
     copy.headers.set('x-edge-cached-at', String(Date.now()));
@@ -254,7 +260,7 @@ export async function serveDemoEdge(
       if (age < DEMO_EDGE_STALE_S) {
         ctx.waitUntil(
           origin(new Request(request))
-            .then(r => (isStorable(r, path) ? store(r) : undefined))
+            .then(r => (isStorable(r, path) ? store(r.clone(), r) : undefined))
             .catch(() => {})
         );
         return withEdgeHeaders(hit, 'STALE', request);
@@ -269,6 +275,6 @@ export async function serveDemoEdge(
   const verdict = isDemoHost(new URL(key).hostname).catch(() => false);
   const res = await origin(request);
   if (!isStorable(res, path) || !(await verdict)) return res;
-  ctx.waitUntil(store(res.clone()).catch(() => {}));
-  return withEdgeHeaders(res, 'MISS', request);
+  ctx.waitUntil(store(res.clone(), res).catch(() => {}));
+  return carryCompleteness(res, withEdgeHeaders(res, 'MISS', request));
 }

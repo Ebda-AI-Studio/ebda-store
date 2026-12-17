@@ -19,11 +19,7 @@ import { PageDocumentProvider } from '../../builder/render/PageDocument';
 import { allowedParentOrigins } from '../../builder/preview/allowed-parent-origins';
 import { canBuyNow, inStockNow } from '../../lib/can-buy-now';
 import { catalogueCache, withOwnerPreview } from '../../lib/owner-preview-fetch';
-import {
-  fetchWithDeadline,
-  nullUnlessDeadline,
-  OPTIONAL_READ_DEADLINE_MS,
-} from '../../lib/fetch-deadline';
+import { fetchWithDeadline, nullUnlessDeadline, READ_DEADLINE_MS } from '../../lib/fetch-deadline';
 
 /**
  * Products (PLP) page body — extracted 2026-07-12 (tenant-cacheable
@@ -51,10 +47,10 @@ async function fetchPlpLayoutSettings(
     const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, store.id, draftToken),
       draftToken
-        ? { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        ? { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
         : {
             next: { revalidate: 60, tags: [`layout:${store.id}`] },
-            deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+            deadlineMs: READ_DEADLINE_MS,
           }
     );
     if (!res.ok) return {};

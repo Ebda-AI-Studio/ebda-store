@@ -5,11 +5,7 @@ import { resolveLayoutSettings, type CategoriesPageSettings } from '@ebda/shared
 import { breadcrumbJsonLd, itemList, storeAbsoluteUrl } from '../../lib/structured-data';
 import { JsonLd } from '../../components/JsonLd';
 import CategoriesClient from './CategoriesClient';
-import {
-  fetchWithDeadline,
-  OPTIONAL_READ_DEADLINE_MS,
-  rethrowDeadline,
-} from '../../lib/fetch-deadline';
+import { fetchWithDeadline, READ_DEADLINE_MS, rethrowDeadline } from '../../lib/fetch-deadline';
 
 /**
  * Categories page body — extracted 2026-07-12 (tenant-cacheable routing,
@@ -32,10 +28,10 @@ async function fetchCategoriesPageSettings(
     const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, store.id, draftToken),
       draftToken
-        ? { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
+        ? { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
         : {
             next: { revalidate: 60, tags: [`layout:${store.id}`] },
-            deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+            deadlineMs: READ_DEADLINE_MS,
           }
     );
     if (!res.ok) return undefined;

@@ -14,6 +14,23 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { timeApiFetch } from './request-timing';
+import { markIncomplete } from './render-completeness';
+
+/**
+ * Ruling RENDER-COMPLETE-1: an API read that throws or answers 429/5xx may be turned into a fallback by the page that asked, so the
+ * render it belongs to is marked incomplete (the edge caches then keep nothing of it). A 4xx such as 404 is a real answer.
+ */
+async function watchApiRead(isApi: boolean, call: () => Promise<Response>): Promise<Response> {
+  if (!isApi) return call();
+  try {
+    const res = await call();
+    if (res.status >= 500 || res.status === 429) markIncomplete();
+    return res;
+  } catch (error) {
+    markIncomplete();
+    throw error;
+  }
+}
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
 /** The signed value a render with no shopper behind it forwards (Ruling RL-SSR-IP-6). */
@@ -150,7 +167,9 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
   const wrapped = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const fwd = store.getStore();
     if (!fwd || originOf(input) !== apiOrigin)
-      return timeApiFetch(input, apiOrigin, () => inner(input, init));
+      return watchApiRead(originOf(input) === apiOrigin, () =>
+        timeApiFetch(input, apiOrigin, () => inner(input, init))
+      );
     const base = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(base);
     // A shopper render forwards the address (address + v2 signature). A render with no shopper forwards ONLY a v2 signature over the address
@@ -189,8 +208,10 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
     }
     // Keep every other init field (Next's `next: { revalidate, tags }` included). A redirect is NOT followed unless the
     // caller asked for it: the signed address must never be carried to whatever host a 3xx names.
-    return timeApiFetch(input, apiOrigin, () =>
-      inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' })
+    return watchApiRead(true, () =>
+      timeApiFetch(input, apiOrigin, () =>
+        inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' })
+      )
     );
   };
   globalThis.fetch = wrapped as typeof fetch;

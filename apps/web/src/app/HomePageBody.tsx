@@ -30,6 +30,7 @@ import {
   fetchWithDeadline,
   nullUnlessDeadline,
   OPTIONAL_READ_DEADLINE_MS,
+  READ_DEADLINE_MS,
   rethrowDeadline,
 } from '../lib/fetch-deadline';
 
@@ -230,11 +231,12 @@ async function fetchHomepageData(
     prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id, builderToken),
     prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id, builderToken),
     newArrivalsLimit > 0
-      ? // A secondary row: a slow read hides the row (as a failed read always did), only the main content fails the page.
+      ? // A row that shapes the page: it waits the full read deadline, then the row is hidden and the render is marked
+        // incomplete (never stored for other visitors, Ruling RENDER-COMPLETE-1). Only the main content fails the page.
         fetchWithDeadline(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
           ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
-          deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+          deadlineMs: READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -243,7 +245,7 @@ async function fetchHomepageData(
       ? fetchWithDeadline(`${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}`, {
           ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
-          deadlineMs: OPTIONAL_READ_DEADLINE_MS,
+          deadlineMs: READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -264,7 +266,7 @@ async function fetchHomepageData(
           {
             ...catalogueCache(60, [`products:${store.id}`], builderToken),
             headers: storeHeaders,
-            deadlineMs: OPTIONAL_READ_DEADLINE_MS, // a secondary row: hidden when slow
+            deadlineMs: READ_DEADLINE_MS, // a row that shapes the page: hidden when slow, render not stored
           }
         )
           .then(r => (r.ok ? r.json() : null))
@@ -290,7 +292,7 @@ async function fetchHomepageData(
       ? fetchWithDeadline(`${API_URL}/public/products?sort=on_sale&limit=12`, {
           ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
-          deadlineMs: OPTIONAL_READ_DEADLINE_MS, // a secondary row: hidden when slow
+          deadlineMs: READ_DEADLINE_MS, // a row that shapes the page: hidden when slow, render not stored
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)

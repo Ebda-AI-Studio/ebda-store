@@ -45,6 +45,9 @@ export class FetchDeadlineError extends Error {
   }
 }
 
+/** Same key as `apps/web/render-completeness.ts` (a global, so this bundle needs no import of the Worker's module). */
+const INCOMPLETE_HOOK = Symbol.for('ebda.render.incomplete');
+
 type DeadlineInit = RequestInit & {
   /** Override the default deadline for this call, in milliseconds. */
   deadlineMs?: number;
@@ -74,10 +77,17 @@ export function fetchWithDeadline(input: string | URL, init: DeadlineInit = {}):
   } catch (error) {
     return Promise.reject(error); // callers' `.catch(...)` chains see it like any other failed read
   }
+  // The render that is running now (bound here, because the timer below fires outside its async context).
+  const markIncomplete = (globalThis as Record<symbol, unknown>)[INCOMPLETE_HOOK] as
+    | (() => (() => void) | undefined)
+    | undefined;
+  const mark = markIncomplete?.();
   return new Promise<Response>((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {
       settled = true;
+      // A caller may fall back on this error; the page it renders is then not complete (Ruling RENDER-COMPLETE-1).
+      mark?.();
       reject(new FetchDeadlineError(deadlineMs));
     }, deadlineMs);
     fetch(address, rest).then(
