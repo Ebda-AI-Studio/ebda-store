@@ -5,7 +5,7 @@
  * any shard fails, is cancelled or is missing, and must never read a skipped unit job as a pass when code changed.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -13,7 +13,16 @@ import yaml from 'js-yaml';
 // @ts-expect-error - plain .mjs script, no type declarations
 import * as sel from '../../scripts/ci/pr-unit-select.mjs';
 
-const { shardCount, shardsFor, select, MAX_TESTS, SHARD_TWO_AT, SHARD_THREE_AT } = sel;
+const {
+  shardCount,
+  shardsFor,
+  select,
+  repoWideTests,
+  listedRepoWideGuards,
+  MAX_TESTS,
+  SHARD_TWO_AT,
+  SHARD_THREE_AT,
+} = sel;
 const ROOT = path.resolve(__dirname, '../..');
 const ci = yaml.load(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as any;
 const none = () => [] as string[];
@@ -45,27 +54,50 @@ describe('shardCount follows the number of selected tests', () => {
 });
 
 describe('select reports how many tests it chose', () => {
-  it('related: counts the referencing tests only (the repo-wide guards, about 55 s in all, come on top)', () => {
+  it('related: counts the referencing tests plus the repo-wide guards', () => {
     const refs = () => ['tests/unit/a.test.ts', 'tests/unit/b.test.ts'];
     const wide = () => ['tests/unit/guard.test.ts'];
     const r = select(['apps/api/src/x.ts'], refs, undefined, wide);
     expect(r.mode).toBe('related');
-    expect(r.selected).toBe(2);
+    expect(r.selected).toBe(3);
   });
 
-  it('a suite-sized selection (over MAX_TESTS referencing tests) is full, counted, and gets 3 shards', () => {
-    const many = () =>
-      Array.from({ length: MAX_TESTS + 250 }, (_, i) => `tests/unit/t${i}.test.ts`);
-    const r = select(['apps/api/src/x.ts'], many);
-    expect(r.mode).toBe('full');
-    expect(r.selected).toBe(MAX_TESTS + 250);
-    expect(shardCount(r.selected)).toBe(3);
+  it('full is always 3 shards, whatever the count (401 or 939 referencing tests run the same paths)', () => {
+    for (const n of [MAX_TESTS + 1, MAX_TESTS + 250, 939]) {
+      const many = () => Array.from({ length: n }, (_, i) => `tests/unit/t${i}.test.ts`);
+      const r = select(['apps/api/src/x.ts'], many);
+      expect(r.mode).toBe('full');
+      expect(shardsFor(r)).toBe(3);
+    }
   });
 
-  it('a docs-only diff selects only the repo-wide guards and runs on one shard', () => {
+  it('a docs-only diff counts its guards and runs on one shard', () => {
     const r = select(['docs/readme.md'], none, undefined, () => ['tests/unit/guard.test.ts']);
-    expect(r.selected).toBe(0);
-    expect(shardCount(r.selected)).toBe(1);
+    expect(r.selected).toBe(1);
+    expect(shardsFor(r)).toBe(1);
+  });
+
+  it('a docs-only diff gets the small set main ran (core + narrow scanners), a code diff gets every scanner', () => {
+    const docs = repoWideTests(['docs/readme.md'], true);
+    const code = repoWideTests(['apps/web/src/lib/x.ts'], false);
+    const listed = listedRepoWideGuards();
+    const core = listedRepoWideGuards(undefined, true);
+    expect(core.length).toBeGreaterThan(0);
+    expect(core.length).toBeLessThan(listed.length / 5);
+    for (const f of core) expect(docs).toContain(f);
+    expect(docs.length).toBeLessThan(100); // main ran 53 for a one-line docs change
+    for (const f of listed) expect(code).toContain(f);
+    expect(code.length).toBeGreaterThan(docs.length + 200);
+  });
+
+  it('the core ends at the marker line, and a file without a marker is all core', () => {
+    const text = 'a.test.ts\n# == every other scanner (x)\nb.test.ts\n';
+    expect(listedRepoWideGuards(() => text, true)).toEqual(['a.test.ts']);
+    expect(listedRepoWideGuards(() => text, false)).toEqual(['a.test.ts', 'b.test.ts']);
+    expect(listedRepoWideGuards(() => 'a.test.ts\nb.test.ts\n', true)).toEqual([
+      'a.test.ts',
+      'b.test.ts',
+    ]);
   });
 
   it('the script prints unit_shards, and an unreadable diff fails closed to the full run on one counted shard', () => {
@@ -129,63 +161,129 @@ describe('workflow wiring', () => {
   });
 });
 
-describe('the roll-up Unit Tests (affected)', () => {
+describe('the roll-up Unit Tests (affected), run for real with a fake gh that applies the real jq filter to a jobs JSON', () => {
   const gate = ci.jobs['unit-gate'].steps[0];
+  const hasJq = spawnSync('jq', ['--version']).status === 0;
   const dir = mkdtempSync(path.join(tmpdir(), 'unit-gate-'));
-  const gh = path.join(dir, 'gh');
-  // a fake `gh api ...` that prints one page with the number of passed shards of the expected count
-  const run = (env: Record<string, string>, passedShards: number) => {
-    writeFileSync(gh, `#!/bin/sh\necho ${passedShards}\n`);
-    chmodSync(gh, 0o755);
-    const r = spawnSync('bash', ['-e', '-c', gate.run], {
+  const job = (name: string, conclusion: string) => ({ name, conclusion });
+  const shards = (n: number, conclusions: string[] = []) =>
+    Array.from({ length: n }, (_, i) =>
+      job(`Unit shard ${i + 1}/${n} (affected)`, conclusions[i] ?? 'success')
+    );
+  const other = [
+    job('Lint', 'success'),
+    job('Unit Tests (affected)', 'in_progress'),
+    job('Unit shard ${{ matrix.shard }}/3', 'skipped'), // the unrendered name of a skipped job
+  ];
+
+  /** pages[i] is the jobs JSON `gh` returns on its (i+1)th call; the last one repeats. */
+  const run = (env: Record<string, string>, pages: unknown[][], runScript: string = gate.run) => {
+    for (const f of readdirSync(dir)) if (f.startsWith('jobs-')) rmSync(path.join(dir, f));
+    pages.forEach((jobs, i) =>
+      writeFileSync(path.join(dir, `jobs-${i + 1}.json`), JSON.stringify({ jobs }))
+    );
+    writeFileSync(path.join(dir, 'calls'), '0');
+    // gh api --paginate <url> --jq <filter>: apply <filter> to the n-th jobs page with the real jq
+    writeFileSync(
+      path.join(dir, 'gh'),
+      `#!/bin/bash
+n=$(( $(cat "${dir}/calls") + 1 )); echo $n > "${dir}/calls"
+f="${dir}/jobs-$n.json"; [ -f "$f" ] || f="${dir}/jobs-${pages.length}.json"
+while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && { filter="$2"; break; }; shift; done
+jq -r "$filter" "$f"
+`
+    );
+    chmodSync(path.join(dir, 'gh'), 0o755);
+    const r = spawnSync('bash', ['-e', '-c', runScript], {
       encoding: 'utf8',
-      env: { PATH: `${dir}:${process.env.PATH}`, REPO: 'o/r', RUN_ID: '1', GH_TOKEN: 'x', ...env },
+      env: {
+        PATH: `${dir}:${process.env.PATH}`,
+        REPO: 'o/r',
+        RUN_ID: '1',
+        GH_TOKEN: 'x',
+        RETRY_SLEEP: '0',
+        ...env,
+      },
     });
-    return { code: r.status, out: r.stdout + r.stderr };
+    return {
+      code: r.status,
+      out: r.stdout + r.stderr,
+      calls: Number(readFileSync(path.join(dir, 'calls'), 'utf8')),
+    };
   };
   const base = { CHANGES: 'success', UNIT: 'success', CODE: 'true', EXPECTED_SHARDS: '3' };
 
-  it('passes when every expected shard passed', () => {
-    expect(run(base, 3).code).toBe(0);
-    expect(run({ ...base, EXPECTED_SHARDS: '1' }, 1).code).toBe(0);
-    expect(run({ ...base, EXPECTED_SHARDS: '2' }, 2).code).toBe(0);
+  it.skipIf(!hasJq)('passes when every expected shard passed (1, 2 and 3 shards)', () => {
+    for (const n of [1, 2, 3])
+      expect(run({ ...base, EXPECTED_SHARDS: String(n) }, [[...other, ...shards(n)]]).code).toBe(0);
   });
+
+  it.skipIf(!hasJq)(
+    'does not count shards of another count, a failed shard or an unrendered name',
+    () => {
+      // 3 expected, a 1/1 job is not one of them
+      expect(run(base, [[...other, ...shards(1)]]).code).toBe(1);
+      // one of three failed
+      const r = run(base, [[...other, ...shards(3, ['success', 'failure', 'success'])]]);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('expected 3 passed unit shards, found 2');
+      // none at all
+      expect(run(base, [other]).code).toBe(1);
+    }
+  );
+
+  it.skipIf(!hasJq)('breaking the job-name pattern in the roll-up turns it red', () => {
+    const broken = String(gate.run).replace('Unit shard [0-9]+/', 'Unit shards [0-9]+/');
+    expect(broken).not.toBe(gate.run);
+    expect(run(base, [[...other, ...shards(3)]], broken).code).toBe(1);
+    expect(run(base, [[...other, ...shards(3)]]).code).toBe(0);
+  });
+
+  it.skipIf(!hasJq)(
+    'retries: a shard whose conclusion is not visible yet does not turn it red',
+    () => {
+      const late = shards(3, ['success', 'success', 'in_progress']);
+      const r = run(base, [
+        [...other, ...late],
+        [...other, ...shards(3)],
+      ]);
+      expect(r.code).toBe(0);
+      expect(r.calls).toBe(2);
+      // still short after every attempt: red, after 4 calls
+      const never = run(base, [[...other, ...late]]);
+      expect(never.code).toBe(1);
+      expect(never.calls).toBe(4);
+    }
+  );
 
   it.each(['failure', 'cancelled'])('fails when the unit job is %s (any shard failed)', unit => {
-    expect(run({ ...base, UNIT: unit }, 3).code).toBe(1);
-  });
-
-  it('fails when a shard is missing even though the job result reads success', () => {
-    const r = run(base, 2);
-    expect(r.code).toBe(1);
-    expect(r.out).toContain('expected 3 passed unit shards, found 2');
-    expect(run({ ...base, EXPECTED_SHARDS: '2' }, 1).code).toBe(1);
-    expect(run(base, 0).code).toBe(1);
+    expect(run({ ...base, UNIT: unit }, [[...shards(3)]]).code).toBe(1);
   });
 
   it('a skipped unit job is a pass only when no code changed', () => {
-    expect(run({ ...base, UNIT: 'skipped', CODE: 'false' }, 0).code).toBe(0);
-    expect(run({ ...base, UNIT: 'skipped', CODE: 'true' }, 0).code).toBe(1);
-    expect(run({ ...base, UNIT: 'skipped', CODE: '' }, 0).code).toBe(0);
+    expect(run({ ...base, UNIT: 'skipped', CODE: 'false' }, [[]]).code).toBe(0);
+    expect(run({ ...base, UNIT: 'skipped', CODE: 'true' }, [[]]).code).toBe(1);
+    expect(run({ ...base, UNIT: 'skipped', CODE: '' }, [[]]).code).toBe(0);
   });
 
   it('fails when the affected paths could not be computed', () => {
-    expect(run({ ...base, CHANGES: 'failure' }, 3).code).toBe(1);
+    expect(run({ ...base, CHANGES: 'failure' }, [[...shards(3)]]).code).toBe(1);
   });
 
   it('cleanup', () => rmSync(dir, { recursive: true, force: true }));
 });
 
 describe('the thresholds match the measured runs', () => {
-  it('a selection just over MAX_TESTS gets 2 shards, a large one 3; related selections seen so far (up to about 360) stay on one runner', () => {
-    expect(shardCount(MAX_TESTS + 1)).toBe(2);
-    expect(shardCount(354)).toBe(1); // measured: 322 s on one runner
-    expect(shardCount(138)).toBe(1); // measured: 526 s
-    expect(shardCount(638)).toBe(3); // measured: 1801 s on one runner, over the 3-shard 12 to 17 minutes
+  it('related selections (referencing + repo-wide) stay on one runner until 600, as the runs seen so far did', () => {
+    expect(shardCount(337)).toBe(1); // run 49971357880: 337 files ran in 526 s
+    expect(shardCount(599)).toBe(1);
+    expect(shardCount(600)).toBe(2);
+    expect(shardCount(799)).toBe(2);
+    expect(shardCount(800)).toBe(3);
   });
 });
 
-describe('a full run of unknown size is the whole suite', () => {
+describe('a full run is the whole suite', () => {
   it.each([
     ['a lockfile change', ['package-lock.json']],
     ['a root config change', ['vitest.shared.ts']],
@@ -197,7 +295,7 @@ describe('a full run of unknown size is the whole suite', () => {
   });
   it('a related run takes the count from its selection', () => {
     expect(shardsFor({ mode: 'related', files: [], selected: 0 })).toBe(1);
-    expect(shardsFor({ mode: 'related', files: [], selected: 450 })).toBe(2);
-    expect(shardsFor({ mode: 'full', files: [], selected: 450 })).toBe(2);
+    expect(shardsFor({ mode: 'related', files: [], selected: 700 })).toBe(2);
+    expect(shardsFor({ mode: 'full', files: [], selected: 450 })).toBe(3);
   });
 });

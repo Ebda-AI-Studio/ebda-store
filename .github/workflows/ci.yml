@@ -554,8 +554,14 @@ jobs:
           esac
           if [ "$UNIT" = "success" ]; then
             # every shard of the expected count must exist and have passed: a shard missing from the matrix cannot turn the roll-up green
-            passed=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq "[.jobs[] | select(.name | test(\"^Unit shard [0-9]+/$EXPECTED_SHARDS \\\\(affected\\\\)\$\")) | select(.conclusion == \"success\")] | length" | awk '{ n += $1 } END { print n + 0 }')
-            echo "passed unit shards: $passed of $EXPECTED_SHARDS"
+            # a short retry: a brief API error, or a shard whose conclusion is not visible yet, must not turn a green run red
+            passed=0
+            for attempt in 1 2 3 4; do
+              passed=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq "[.jobs[] | select(.name | test(\"^Unit shard [0-9]+/$EXPECTED_SHARDS \\\\(affected\\\\)\$\")) | select(.conclusion == \"success\")] | length" | awk '{ n += $1 } END { print n + 0 }') || passed=0
+              echo "attempt $attempt: passed unit shards: $passed of $EXPECTED_SHARDS"
+              [ "$passed" = "$EXPECTED_SHARDS" ] && break
+              [ "$attempt" -lt 4 ] && sleep "${RETRY_SLEEP:-10}"
+            done
             [ "$passed" = "$EXPECTED_SHARDS" ] || { echo "::error::expected $EXPECTED_SHARDS passed unit shards, found $passed"; exit 1; }
           fi
 

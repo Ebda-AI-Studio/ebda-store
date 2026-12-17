@@ -24,7 +24,7 @@ const slowRaw = lines('tests/repo-wide-slow.txt');
 const slow = slowRaw.map(l => l.replace(/\s*#.*/, ''));
 
 /** What makes a test a repo scanner: it lists directories or the git tree (a test that also makes a temp dir can still scan the repo). */
-const SCANS = /readdirSync|globSync|\bglob\(|ls-files|git['",\s]+grep|\bwalk\(/;
+const SCANS = /readdirSync|globSync|\bglob\(|ls-files|git['",\s]+grep|['"`]grep['"`]|\bwalk\(/;
 const UNIT_TEST = /\.test\.(ts|tsx|mjs|js)$/;
 const NOT_UNIT = /^tests\/(integration|e2e)\/|workers-do|workers-test|^tests\/router-proof\//;
 

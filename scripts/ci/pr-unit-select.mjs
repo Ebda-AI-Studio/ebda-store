@@ -16,8 +16,8 @@
  * REPO-WIDE (register row 800): a test that walks the whole tree is neither imported nor named by the file that breaks it. Every test that reads the whole
  * repo (WHOLE_REPO below, no hand-kept list) is added to each PR; on a docs-only PR the `Repo guards` job runs the ones that can notice docs.
  *
- * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<NEWLINE-separated list, heredoc form>. The workflow derives the
- * shard count from unit_mode and `all`. Node builtins only (runs in the `changes` job before any npm ci).
+ * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_shards=1|2|3 (UNIT-SHARDS-1: `full` is always 3; related
+ * counts the referencing tests plus the repo-wide guards), unit_selected, unit_related=<NEWLINE-separated list, heredoc form>. Node builtins only (runs in the `changes` job before any npm ci).
  * CLI: node scripts/ci/pr-unit-select.mjs --base <sha> [--docs-list <file>]
  */
 import { execFileSync } from 'node:child_process';
@@ -35,11 +35,10 @@ export const MAX_TESTS = 400;
  * (job limit 45); three shards of the full suite took 12 to 17 minutes. At least 1, never more than 3: zero selected is ONE shard (an empty
  * matrix would skip the job, and a skipped job must never read as a pass).
  */
-export const SHARD_TWO_AT = 400;
-export const SHARD_THREE_AT = 600;
-/** A full run whose size is unknown (a config or lockfile change, an unreadable diff) is the whole suite: 3 shards, never 1. */
-export const shardsFor = r =>
-  r.mode === 'full' && r.selected === undefined ? 3 : shardCount(r.selected ?? 0);
+export const SHARD_TWO_AT = 600;
+export const SHARD_THREE_AT = 800;
+/** A `full` run is the whole affected suite whatever the count (401 or 939 referencing tests run the same paths): always 3 shards. */
+export const shardsFor = r => (r.mode === 'full' ? 3 : shardCount(r.selected ?? 0));
 export function shardCount(selected) {
   if (!Number.isFinite(selected) || selected < SHARD_TWO_AT) return 1;
   return selected < SHARD_THREE_AT ? 2 : 3;
@@ -99,12 +98,13 @@ export function needles(code) {
 
 /**
  * The guards that read the WHOLE repo: they list or search it with git, or run a guard of scripts/foundation. By content, no hand-kept list. The other
- * scanners walk one directory; all 273 together took 276 s on a hosted machine (run 48103921402), so those stay with the merge queue.
+ * scanners walk one directory: they are listed by hand in tests/repo-wide-guards.txt (REPO-WIDE-GUARDS-2: every one runs on a code PR, a docs-only PR
+ * runs the core entries only). Cost: 273 scanners took 276 s on a hosted machine once (run 48103921402); the unit step of this PR with all of them took 287 s.
  */
 export const WHOLE_REPO =
   /git[ '",]+(ls-files|grep)\b|['"`]ls-files['"`]|['"`]grep['"`]|scripts\/foundation\/[\w-]+\.mjs/;
 /** The repo-wide guards that could notice this diff (all of them unless it is only docs, workflows, texts or tests). */
-export const repoWideTests = files => [
+export const repoWideTests = (files, docsOnly = false) => [
   ...new Set([
     ...narrowScanners(
       scannerTests().filter(f =>
@@ -112,7 +112,7 @@ export const repoWideTests = files => [
       ),
       files.map(f => f.trim())
     ),
-    ...listedRepoWideGuards(),
+    ...listedRepoWideGuards(undefined, docsOnly),
   ]),
 ];
 
@@ -121,26 +121,31 @@ export const repoWideTests = files => [
  * directory is not found by WHOLE_REPO's content rule (#1488 was ejected from the merge queue by two of them). preflight.sh runs the same list.
  */
 export const REPO_WIDE_GUARDS_FILE = 'tests/repo-wide-guards.txt';
+/** The line in tests/repo-wide-guards.txt that ends the CORE entries (what a docs-only PR runs); every scanner after it runs on code PRs only. */
+export const CORE_GUARDS_END = '# == every other scanner';
 export function listedRepoWideGuards(
-  read = () => readFileSync(new URL(`../../${REPO_WIDE_GUARDS_FILE}`, import.meta.url), 'utf8')
+  read = () => readFileSync(new URL(`../../${REPO_WIDE_GUARDS_FILE}`, import.meta.url), 'utf8'),
+  coreOnly = false
 ) {
-  return read()
-    .split('\n')
-    .map(l => l.replace(/#.*/, '').trim())
-    .filter(Boolean);
+  let lines = read().split('\n');
+  const end = lines.findIndex(l => l.startsWith(CORE_GUARDS_END));
+  if (coreOnly && end >= 0) lines = lines.slice(0, end);
+  return lines.map(l => l.replace(/#.*/, '').trim()).filter(Boolean);
 }
 
 export function select(files, grepTests, scope = loadScope(), repoWide = () => []) {
   const pre = precheck(files);
   if (pre.mode === 'full') return { mode: 'full', files: [], reason: pre.reason };
-  const wide = repoWide(files).filter(f => inUnitScope(f, scope));
-  if (pre.code.length === 0)
+  // a docs-only PR gets the small set main ran before the full scanner list (the core entries + the narrow scanners), not every scanner
+  const docsOnly = pre.code.length === 0;
+  const wide = repoWide(files, docsOnly).filter(f => inUnitScope(f, scope));
+  if (docsOnly)
     return {
       mode: 'related',
       files: wide,
       reason: 'docs-only',
       docsOnly: true,
-      selected: 0, // only the repo-wide guards (about 55 s in all): one shard
+      selected: wide.length,
     };
   const refs = grepTests(needles([...pre.code, ...pre.docs])).filter(f => inUnitScope(f, scope));
   if (refs.length > MAX_TESTS)
@@ -162,7 +167,8 @@ export function select(files, grepTests, scope = loadScope(), repoWide = () => [
       ]),
     ],
     reason: `${refs.length} referencing tests, ${wide.length} repo-wide`,
-    selected: refs.length, // the repo-wide guards (about 55 s in all) come on top and are not counted
+    // what the run starts from: the referencing tests plus the repo-wide guards (`vitest related` also follows the import graph, so the run can be larger)
+    selected: refs.length + wide.length,
   };
 }
 

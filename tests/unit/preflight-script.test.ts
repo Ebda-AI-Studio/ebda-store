@@ -5,7 +5,17 @@
  *    `vitest related` never selects);
  *  - the PR body check warns (never fails) when "## Preflight" is missing.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkPrBody, preflightWarnings } from '../../.github/pr-quality/pr-body-check.mjs';
@@ -106,4 +116,45 @@ describe('preflight.sh cannot be read as green when it was not', () => {
     // the final summary is printed before `exit`, on the last output line
     expect(sh.indexOf('PREFLIGHT INCOMPLETE')).toBeGreaterThan(sh.indexOf('# 4. the reminder'));
   });
+});
+
+describe('preflight.sh run for real against a fake vitest', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'preflight-'));
+  const fake = (name: string, body: string) => {
+    writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  // `gh` must not reach the network; `npx vitest ...` is the fake run
+  fake('gh', 'exit 1');
+  const run = (npxBody: string) => {
+    fake('npx', npxBody);
+    // --base HEAD: an empty diff, so the related run is skipped (full) and only the guards step runs the fake
+    const r = spawnSync('bash', ['scripts/ci/preflight.sh', '--base', 'HEAD'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+    });
+    return { code: r.status, out: r.stdout + r.stderr, last: r.stdout.trimEnd().split('\n').pop() };
+  };
+
+  it('a run that exits 0 but prints "Unhandled Errors" fails preflight', () => {
+    const r = run('echo " Test Files  1 passed (1)"; echo "⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯"; exit 0');
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('vitest reported Unhandled Errors');
+    expect(r.last).toMatch(/^PREFLIGHT FAILED/);
+  });
+
+  it('a clean run is not failed for it, and the skipped related run is said loudly in the last line', () => {
+    const r = run('echo " Test Files  1 passed (1)"; exit 0');
+    expect(r.out).not.toContain('Unhandled Errors');
+    expect(r.code).toBe(0);
+    expect(r.last).toMatch(/^PREFLIGHT INCOMPLETE/);
+    expect(r.last).toContain('NOT green');
+  });
+
+  it('a failing run still fails', () => {
+    expect(run('echo " Tests  1 failed"; exit 1').code).toBe(1);
+  });
+
+  it('cleanup', () => rmSync(dir, { recursive: true, force: true }));
 });
