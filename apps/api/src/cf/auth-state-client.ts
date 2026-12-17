@@ -32,10 +32,11 @@ export function shardKey(key: string): string {
   // instances (lib public-limit-prefetch). A tenant key (`t:<storeId>`) is its own subject, on its own shard.
   const rl = PUBLIC_RL_KEY.exec(key);
   if (rl) return `rl-client:${rl[1]}`;
-  // COST-LIMITS-1216: an access token's jti is `<userId>.<uuid>`: its denylist key lives on the shard of that user's token
-  // version (`user:tv:<userId>`), so the two revocation reads of one request are ONE batched call. A plain-uuid jti (a token
-  // minted before this) keeps hashing on its own, and a denial is written and read under the same key string, so it is found
-  // either way: revocation stays exact, nothing is memoised.
+  // COST-LIMITS-1216: a jti of the form `<userId>.<uuid>` has its denylist key on the shard of that user's token version
+  // (`user:tv:<userId>`), so the two revocation reads of one request are ONE batched call. A plain-uuid jti keeps hashing on its
+  // own key, exactly as before. TWO RELEASES: this rule ships (release 1) BEFORE anything mints the `<userId>.<uuid>` format
+  // (release 2, services/session-tokens.ts + routes/admin.routes.ts). A release must only mint a format whose shard the previous
+  // release computes the same way, or a rollback loses denials (tests/unit/auth-shard-cross-version.test.ts, frozen main rule).
   const jti = JTI_DENY_KEY.exec(key);
   if (jti) return `user:tv:${jti[1]}`;
   return key.replace(/:(attempts|locked|row)$/, '');

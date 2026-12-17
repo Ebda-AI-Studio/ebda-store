@@ -30,6 +30,19 @@ describe('realtime presence markers (COST-LIMITS-1216 (d))', () => {
     await expect(markPresent(undefined, 'store:s1')).resolves.toBeUndefined();
   });
 
+  it('a first put that fails is retried once, so one blip does not leave the room unmarked', async () => {
+    const store = new Map<string, string>();
+    let n = 0;
+    const put = vi.fn(async (k: string, v: string) => {
+      if (n++ === 0) throw new Error('kv blip');
+      store.set(k, v);
+    });
+    const kv = { put, get: async (k: string) => store.get(k) ?? null } as never;
+    await markPresent(kv, 'store:s9');
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(await hasPresence(kv, 'store:s9')).toBe(true);
+  });
+
   it('writes only when the marker is missing or older than a day (KV writes are billed)', async () => {
     const store = new Map<string, string>();
     const put = vi.fn(async (k: string, v: string) => void store.set(k, v));

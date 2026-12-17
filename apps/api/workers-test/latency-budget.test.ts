@@ -112,23 +112,25 @@ const ops: Record<string, string[]> = {};
  * 37 ceiling was stale: 19 measured before this change).
  * Merge of PERF-ORDER-PURGE-1 onto PERF-BATCH-1: order create is 31 calls / 18 waves (measured on workerd, 2026-11-19): the purge touch
  * is one serial wave after the batched limiter prefetch brought the order path to 17. Cost if wrong: one serial DO hop (~1 wave) on order create.
- * COST-LIMITS-1216 (PR-2 DO batching), measured on workerd 2026-12-16, remote calls / waves before -> after: product list 3/4 -> 3/2 and pdp
- * 3/4 -> 3/3 (the status generation is memoised 1 s; 2 calls on a warm run, 3 when the cache fill lands late), order create 31/18 -> 28/16 (independent stock/write RPCs of a microtask are one call),
- * customer /auth/me 4/3 -> 3/3 and merchant order list 6/4 -> 4/4 (the jti denylist and the token version share a shard: ONE call).
- * The merchant token below carries a current-format jti (`<userId>.<uuid>`); revocation is exact and is asserted at the end.
+ * COST-LIMITS-1216 (DO batching), RELEASE 1 (the reader release): the budgets below are UNCHANGED from main, because release 1 alone
+ * barely moves these routes. Measured on workerd 2026-12-17, remote calls / waves, main then release 1 (two runs each): product list 3/2 then
+ * 3/2, pdp 3/3 then 3/3, order create 29/15-16 then 27-28/15, customer /auth/me 4/3 then 4/3, merchant order list 5/4 then 5/4. Release 1
+ * still mints plain-uuid jtis and sends writes one by one; the savings (jti + token version in ONE call, batched stock/write RPCs) come
+ * from release 2 (feat/do-calls-per-request-2), which tightens the budgets. A failed run prints the measured table.
+ * The merchant token below carries a plain-uuid jti, like a real login of this release; revocation of BOTH formats is asserted at the end.
  * The NEON-SCALE-1 targets (public reads 0 D1 / 0 DO; a cart or order write ONE batched DO call) are NOT met yet: the order and
  * cart paths still make 10 StoreDO calls each (see the PR's follow-ups). Lower a ceiling whenever a change lowers the count.
  */
 const BUDGET: Record<string, { remote: number; waves: number }> = {
   'store resolve': { remote: 1, waves: 2 },
-  'product list': { remote: 3, waves: 2 },
-  pdp: { remote: 3, waves: 3 },
+  'product list': { remote: 3, waves: 4 },
+  pdp: { remote: 3, waves: 4 },
   'cart get': { remote: 2, waves: 2 },
   'cart add (guest)': { remote: 15, waves: 13 },
-  'order create (guest, cod)': { remote: 28, waves: 16 },
+  'order create (guest, cod)': { remote: 31, waves: 18 },
   'customer sign-in': { remote: 13, waves: 7 },
-  'customer /auth/me': { remote: 3, waves: 3 },
-  'merchant order list': { remote: 4, waves: 4 },
+  'customer /auth/me': { remote: 4, waves: 3 },
+  'merchant order list': { remote: 6, waves: 4 },
 };
 async function measure(name: string, res: Response): Promise<{ tally: Tally; body: string }> {
   const body = await res.text();
@@ -180,12 +182,8 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     expect(created.status).toBe(200);
     storeId = ((await created.json()) as { id: string }).id;
     await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
-    // a current access token's jti is `<userId>.<uuid>` (COST-LIMITS-1216): its denylist entry shares the token-version shard
-    ownerTok = await accessToken({
-      userId: owner,
-      jti: `${owner}.${crypto.randomUUID()}`,
-      role: 'store_admin',
-    });
+    // release 1 still mints plain-uuid jtis (COST-LIMITS-1216 two-release rollout), so the merchant token carries one, like a real login
+    ownerTok = await accessToken({ userId: owner, jti: 'j-budget-owner', role: 'store_admin' });
 
     productId = crypto.randomUUID();
     const now = Date.now();
@@ -320,6 +318,10 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
       })
     );
 
+    // one line per route so a re-measure is a read, not a guess: `name: remote calls / serial waves`
+    const summary = Object.entries(measured)
+      .map(([name, t]) => `${name}: ${remote(t)} / ${t['io-waves']}`)
+      .join('\n');
     const over = Object.entries(BUDGET).flatMap(([name, b]) => {
       const t = measured[name];
       if (!t) return [`${name}: not measured`];
@@ -331,11 +333,14 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
           : []),
       ];
     });
-    expect(over, `${over.join('\n')}\nops:\n${JSON.stringify(ops, null, 1)}`).toEqual([]);
+    expect(
+      over,
+      `${over.join('\n')}\nmeasured (remote calls / serial waves):\n${summary}\nops:\n${JSON.stringify(ops, null, 1)}`
+    ).toEqual([]);
   }, 120_000);
 
-  // COST-LIMITS-1216: the jti denylist and the token version are ONE batched read now, and the check is still exact (no memo)
-  it('a denied jti and a bumped token version answer 401 on the very next request (current and old jti format)', async () => {
+  // COST-LIMITS-1216: release 1 READS both jti formats; the check is exact (no memo) for each
+  it('a denied jti and a bumped token version answer 401 on the very next request (both jti formats)', async () => {
     const owner = 'owner-budget';
     const list = (t: string) =>
       api(`/stores/${storeId}/orders?limit=1`, { headers: { authorization: `Bearer ${t}` } });
@@ -355,7 +360,7 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     expect((await list(tok2)).status).toBe(401);
     await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
 
-    // a token minted before the change (a plain-uuid jti) is denied just the same
+    // the plain-uuid jti (what release 1 mints) is denied just the same
     const oldJti = crypto.randomUUID();
     const old = await accessToken({ userId: owner, jti: oldJti, role: 'store_admin' });
     expect((await list(old)).status).toBe(200);

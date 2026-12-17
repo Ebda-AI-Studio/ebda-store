@@ -56,6 +56,38 @@ describe('coalesceCalls', () => {
     expect(out[2]).toEqual({ status: 'fulfilled', value: 'ok-c' });
   });
 
+  it('a synchronous throw in sendOne rejects the caller (never a promise that never settles)', async () => {
+    const one = vi.fn((): Promise<string> => {
+      throw new Error('sync boom');
+    });
+    const many = vi.fn();
+    const send = coalesceCalls<string, string>(one, many);
+    const out = await Promise.race([
+      send('a').then(
+        () => 'resolved',
+        (e: Error) => e.message
+      ),
+      new Promise(r => setTimeout(() => r('hung'), 200)),
+    ]);
+    expect(out).toBe('sync boom');
+  });
+
+  it('a synchronous throw in sendMany rejects every caller of the batch', async () => {
+    const one = vi.fn();
+    const many = vi.fn((): Promise<never> => {
+      throw new Error('sync batch boom');
+    });
+    const send = coalesceCalls<string, string>(one, many);
+    const out = await Promise.race([
+      Promise.allSettled([send('a'), send('b')]),
+      new Promise(r => setTimeout(() => r('hung'), 200)),
+    ]);
+    expect((out as PromiseSettledResult<string>[]).map(o => o.status)).toEqual([
+      'rejected',
+      'rejected',
+    ]);
+  });
+
   it('a failed batch rejects every caller and is NOT retried item by item (an op that ran must not run twice)', async () => {
     const one = vi.fn(async (a: string) => a);
     const many = vi.fn(async () => {

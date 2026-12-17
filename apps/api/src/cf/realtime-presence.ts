@@ -10,8 +10,10 @@
  * only rewritten when it is missing or older than {@link REFRESH_MS} (a read is the cost of every connect, a write at most one per
  * room per day). The TTL is 7 days, so a room that keeps connecting never loses its marker.
  *
- * It only ever SKIPS on a definite "no marker": no KV binding, a failed read or a failed write leaves delivery exactly as before
- * (call the DO). Residual: KV is eventually consistent (<= 60 s), so an event emitted in another data centre within a minute of the
+ * It only ever SKIPS on a definite "no marker": no KV binding or a failed READ leaves delivery exactly as before (call the DO).
+ * A failed WRITE is NOT fail-open: the put is retried once, and if both attempts fail on a room's first connect there is no marker,
+ * so live events for that room are skipped until a later connect (of any socket for the room) writes one. Only the live refresh is
+ * lost, never data. Residual: KV is eventually consistent (<= 60 s), so an event emitted in another data centre within a minute of the
  * very FIRST socket of a room is not delivered live; realtime is best-effort UI refresh and the page reads the data on load.
  * A marker outlives its last socket (TTL), costing only the call it used to make.
  */
@@ -32,9 +34,18 @@ export async function markPresent(
   try {
     const at = Number(await kv.get(key(room)));
     if (Number.isFinite(at) && at > 0 && now - at < PRESENCE_REFRESH_MS) return;
-    await kv.put(key(room), String(now), { expirationTtl: TTL_S });
   } catch {
-    /* a missing marker only costs a skipped emit, so the failure is not worth failing a socket for */
+    /* a failed read: fall through and write (a rewrite only costs one put) */
+  }
+  // one retry: a write that fails on a room's FIRST connect leaves no marker, and emits to that room are skipped until a later
+  // connect writes it (see the header: this is the one place delivery is NOT fail-open)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await kv.put(key(room), String(now), { expirationTtl: TTL_S });
+      return;
+    } catch {
+      /* retried once, then given up: a socket is not worth failing for a marker */
+    }
   }
 }
 

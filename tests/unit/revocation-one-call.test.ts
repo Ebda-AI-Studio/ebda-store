@@ -35,8 +35,8 @@ class FakeAuthStateNamespace {
 
 const UID = '11111111-1111-4111-8111-111111111111';
 const UUID = '22222222-2222-4222-8222-222222222222';
-const NEW_JTI = `${UID}.${UUID}`; // a current access token: <userId>.<uuid>
-const OLD_JTI = UUID; // a token minted before this change
+const NEW_JTI = `${UID}.${UUID}`; // <userId>.<uuid>: minted from release 2 on; release 1 already READS it
+const OLD_JTI = UUID; // a plain-uuid jti: what release 1 still mints
 
 let ns: FakeAuthStateNamespace;
 let redis: CfRedis;
@@ -59,7 +59,7 @@ describe('shard co-location of a current token', () => {
     expect(shardOf(`jti:deny:${NEW_JTI}`)).toBe(shardOf(`user:tv:${UID}`));
     expect(shardKey(`jti:deny:${NEW_JTI}`)).toBe(`user:tv:${UID}`);
   });
-  it('a plain-uuid jti (minted before) keeps hashing on its own key, so an old denial is still found', () => {
+  it('a plain-uuid jti keeps hashing on its own key (the same shard as before this change), so its denial is found', () => {
     expect(shardKey(`jti:deny:${OLD_JTI}`)).toBe(`jti:deny:${OLD_JTI}`);
     expect(shardOf(`jti:deny:${OLD_JTI}`)).not.toBeNaN();
   });
@@ -91,7 +91,7 @@ describe('the two revocation reads of one request', () => {
     expect((await revocationReads(NEW_JTI))[1]).toBe('4');
   });
 
-  it('an OLD token (plain uuid jti): both reads still answer correctly (two shards, two calls, one wave)', async () => {
+  it('a plain-uuid jti (what release 1 mints): both reads still answer correctly (two shards, two calls, one wave)', async () => {
     await redis.set(`user:tv:${UID}`, '2');
     await redis.setex(`jti:deny:${OLD_JTI}`, 60, '1');
     ns.calls.length = 0;
@@ -123,16 +123,9 @@ describe('the two revocation reads of one request', () => {
   });
 });
 
-// OLD-JTI-COMPAT-1216: a token minted before the `<userId>.<uuid>` jti (a plain-uuid jti) is still honoured: it hashes on its own
-// key and its denial is found there. The longest lifetime of such a token is the impersonation token's 1 h or JWT_EXPIRES_IN
-// (default 30 min); an operator override would have to exceed 30 days to outlive this date. After it, no valid access token has a
-// plain jti, so the "OLD token" cases above and the plain-jti paragraph of docs/plans/2026-12-16-do-calls.md are deleted (the
-// shard rule itself stays: it is how the current format co-locates).
-describe('old-jti compatibility has an end date', () => {
-  it('fails after 2027-01-16 so the plain-jti cases are removed, not kept for ever', () => {
-    expect(
-      Date.now() < Date.UTC(2027, 0, 16),
-      'OLD-JTI-COMPAT-1216 has expired: delete the plain-uuid jti cases in this file, in latency-budget.test.ts and the compat note in docs/plans/2026-12-16-do-calls.md'
-    ).toBe(true);
-  });
-});
+// TODO(OLD-JTI-COMPAT-1216, review on or after 2027-01-16): release 1 still mints plain-uuid jtis; the `<userId>.<uuid>` format
+// is minted by release 2 (branch feat/do-calls-per-request-2). Once release 2 has been live for 30 days (the longest access token
+// is the impersonation token's 1 h or JWT_EXPIRES_IN, default 30 min) no valid access token has a plain jti: delete the plain-uuid
+// ("OLD_JTI") cases in this file and in latency-budget.test.ts, and the compat note in docs/plans/2026-12-16-do-calls.md. The
+// shard rule itself stays (it is how the current format co-locates). This is a comment, not a test: a date-triggered test would
+// turn main red on a day when nothing changed.
