@@ -259,11 +259,16 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     }
   }
 
+  /**
+   * Analytics and session capture read the page address too: stay off the emailed sign-in pages and any page whose address
+   * carries a credential (query or #fragment).
+   */
+  const analyticsBlocked = () => pageBlockedForThirdParties(win.location);
+
   function loadPostHog(): void {
     if (phStarted || !config.posthogKey) return;
-    // Analytics and session capture read the page address too: stay off the emailed sign-in pages and any page whose
-    // address carries a credential. Not "started", so a later clean page can still load it.
-    if (pageBlockedForThirdParties(win.location)) return;
+    // Not "started" when blocked, so a later clean page can still load it.
+    if (analyticsBlocked()) return;
     phStarted = true;
     const host = config.posthogHost || 'https://eu.i.posthog.com';
     const s = doc.createElement('script');
@@ -309,12 +314,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       );
     }
     // The $pageview is posthog's own (history_change); do not double count it.
-    if (
-      c.analytics &&
-      config.posthogKey &&
-      step !== 'page_view' &&
-      !pageBlockedForThirdParties(win.location)
-    ) {
+    if (c.analytics && config.posthogKey && step !== 'page_view' && !analyticsBlocked()) {
       const props = {
         ...(opts?.props ?? {}),
         ...(opts?.eventId ? { event_id: opts.eventId } : {}),
