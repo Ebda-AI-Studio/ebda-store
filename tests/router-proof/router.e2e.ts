@@ -55,6 +55,8 @@ test.describe('admin emailed pages (the real admin app)', () => {
         window.localStorage.setItem('admin-lang', 'en');
     });
     await page.goto(`${ADMIN}/reset-password?email=a%40b.co#code=123456`);
+    // the page cleans its address once it is hydrated (the server HTML shows the form earlier)
+    await page.waitForURL(u => !u.href.includes('123456'), { timeout: 60_000 });
     await expect(page.locator('html')).toHaveAttribute('lang', 'en', { timeout: 30_000 });
     expect(page.url()).not.toContain('123456');
     expect(page.url()).not.toContain('email=');
@@ -69,6 +71,8 @@ test.describe('admin language switch on a live link (the real admin app)', () =>
     page,
   }) => {
     await page.goto(`${ADMIN}/reset-password?email=a%40b.co#code=123456`);
+    // the page cleans its address once it is hydrated (the server HTML shows the form earlier)
+    await page.waitForURL(u => !u.href.includes('123456'), { timeout: 60_000 });
     const before = await page.locator('html').getAttribute('lang');
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
     await page.evaluate(() => {
@@ -83,5 +87,46 @@ test.describe('admin language switch on a live link (the real admin app)', () =>
     );
     expect(page.url()).not.toContain('123456');
     await expect(page.locator('input[type="password"]').first()).toBeVisible();
+  });
+});
+
+test.describe('the history entry keeps nothing of the mailed address (Next stores the rendered query in it)', () => {
+  const state = (page: Page) => page.evaluate(() => JSON.stringify(window.history.state));
+
+  test('admin reset page: the address, the email and the code are in no part of history.state', async ({
+    page,
+  }) => {
+    await page.goto(`${ADMIN}/reset-password?email=owner%40shop.test#code=123456`);
+    await page.waitForURL(u => !u.href.includes('123456'), { timeout: 60_000 });
+    await expect(page.locator('input[type="password"]').first()).toBeVisible();
+    const clean = (s: string) => {
+      expect(s).not.toContain('123456');
+      expect(s).not.toContain('owner');
+      expect(s).not.toContain('shop.test');
+    };
+    await page.waitForTimeout(1500); // the router writes its entry once more as it settles
+    clean(await state(page));
+    // a router refresh (the language switch does one while a link is live) must not bring the address back either
+    await page.getByTestId('language-toggle').click();
+    await page.waitForTimeout(2500);
+    clean(await state(page));
+    expect(page.url()).not.toContain('owner');
+  });
+
+  test('storefront reset page, legacy ?token= link: no part of the token in history.state, after a refresh and after Back', async ({
+    page,
+  }) => {
+    await page.goto(`${FIXTURE}/auth/reset-password?token=${TOKEN}&utm_source=mail`);
+    await expect(page.getByTestId('token')).toHaveText(TOKEN);
+    expect(await state(page)).not.toContain(TOKEN);
+    await page.getByRole('button', { name: 'refresh' }).click();
+    await page.waitForTimeout(800);
+    expect(await state(page)).not.toContain(TOKEN);
+    await page.getByRole('link', { name: 'go elsewhere' }).click();
+    await expect(page).toHaveURL(/\/other$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/auth\/reset-password\?utm_source=mail$/);
+    expect(await state(page)).not.toContain(TOKEN);
+    expect(page.url()).not.toContain(TOKEN);
   });
 });

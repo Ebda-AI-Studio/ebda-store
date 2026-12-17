@@ -199,6 +199,7 @@ export const ROUTER_PROOF_PATHS = [
   /^apps\/web\/src\/app\/auth\/(reset-password|verify-email)\//,
   /^apps\/web\/src\/(components\/(MinimalChrome|LanguageSwitcher)|contexts\/LanguageContext)[.\w]*\.tsx?$/,
   /^apps\/admin\/src\/(lib\/emailed-link|components\/AdminLanguageSwitcher|app\/(reset-password|verify-email))/,
+  /^packages\/shared\/src\/utils\/(router-address|sentry-url-scrub)\.ts$/,
   /^(package\.json|package-lock\.json)$/,
   /^apps\/(web|admin)\/package\.json$/,
   /^tests\/router-proof\//,

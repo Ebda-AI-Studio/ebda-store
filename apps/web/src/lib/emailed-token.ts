@@ -13,6 +13,8 @@
  * One slot: the capture is bound to its page (the `/ar` or `/en` prefix is ignored, so a language switch keeps it) and to the
  * history entry it was read on (`history.length`): a remount reuses it, a new visit (a navigation pushes an entry) does not.
  */
+import { replaceAddressBar } from '@ebda/shared';
+
 interface Captured {
   page: string;
   token: string;
@@ -51,7 +53,7 @@ export function takeEmailedToken(): string | null {
     const url = new URL(window.location.href);
     url.searchParams.delete('token');
     url.hash = '';
-    replaceAddressBar(`${url.pathname}${url.search}`);
+    replaceAddressBar(`${url.pathname}${url.search}`, window.location.search);
   } else if (captured && (captured.page !== page || captured.entry !== window.history.length)) {
     captured = null;
   }
@@ -104,47 +106,6 @@ export function verifiedOnThisPage(): boolean {
 export function markVerifiedOnThisPage(): void {
   const state = (window.history.state ?? {}) as Record<string, unknown>;
   window.history.replaceState({ ...state, [VERIFIED_STATE_KEY]: true }, '');
-}
-
-/** The history state without the router's own keys: what this app puts there itself (the verified marker). */
-function ownHistoryState(): Record<string, unknown> {
-  const own = { ...((window.history.state ?? {}) as Record<string, unknown>) };
-  delete own.__NA;
-  delete own._N;
-  delete own.__PRIVATE_NEXTJS_INTERNALS_TREE;
-  return own;
-}
-
-/**
- * Hand the router the address: true once Next's `replaceState` patch took it (the entry now carries `__NA` again), or when
- * there was no router entry to lose. Next's patch skips a state that is its own (`__NA` / `_N`), so the state given here has
- * none of those keys: the patch copies its entry into it and updates `usePathname`, `useSearchParams` and the canonical URL
- * the router writes back on a refresh. Without the patch the browser stores the state as given, so it is put back at once.
- */
-function adoptAddress(url: string): boolean {
-  const before = window.history.state as { __NA?: boolean } | null;
-  window.history.replaceState(ownHistoryState(), '', url);
-  const after = window.history.state as { __NA?: boolean } | null;
-  if (!before?.__NA || after?.__NA) return true;
-  window.history.replaceState(before, '', url); // no patch yet: keep Next's entry, so Back and a traversal still work
-  return false;
-}
-
-/**
- * Replace the address bar (no navigation) next to Next's app router, in whatever order the effects ran: the page's effect runs
- * BEFORE the router installs its `replaceState` patch. Without the patch the entry is kept and the router adopts the address
- * as soon as the patch is there, so no later `router.refresh()` writes the old address (with its token) back into the bar.
- */
-function replaceAddressBar(url: string): void {
-  if (adoptAddress(url)) return;
-  let tries = 0;
-  const retry = () => {
-    // the visit moved on (another path): nothing of ours to hand over
-    if (window.location.pathname + window.location.search !== url) return;
-    if (adoptAddress(url) || ++tries >= 40) return;
-    window.setTimeout(retry, 25);
-  };
-  window.setTimeout(retry, 0);
 }
 
 /** The language switch's swap of the address (see `replaceAddressBar`); the verified marker stays. */
