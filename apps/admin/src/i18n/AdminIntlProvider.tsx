@@ -14,6 +14,7 @@ import {
   addressRefused,
   catalogueFor,
   ensureNamespaces,
+  fullLoadCleared,
   fullLoadStarted,
   isWantedTarget,
   markFullLoad,
@@ -23,7 +24,7 @@ import {
   takeFailure,
   takeFullLoadSlot,
 } from './message-store';
-import { reportMissingText } from './missing-report';
+import { logIntlError, missingTextFallback } from './missing-report';
 
 /** No intent prefetch on a connection that is metered or slow: it must never add load where load costs the merchant. */
 function connectionAllowsPrefetch(): boolean {
@@ -99,7 +100,10 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
     const missing = missingNamespaces(locale, namespacesFor(pathname));
     if (missing.length > 0) {
       // A full page load has been started: stay suspended until the browser leaves (never fetch again meanwhile).
-      if (fullLoadStarted() || addressRefused(target)) throw new Promise<void>(() => {});
+      // While that is running, a link waits on the flag: it renders again by itself when the flag clears (Stay, or Back).
+      if (fullLoadStarted()) throw fullLoadCleared();
+      // This address already had its one load and failed again: it asks for nothing more (other links work).
+      if (addressRefused(target)) throw new Promise<void>(() => {});
       // The failure is handled when the fetch settles, not in render: the browser's location is only touched there.
       throw ensureNamespaces(locale, missing, I18N_VERSION).then(() => {
         if (!takeFailure(locale, missing)) return;
@@ -125,7 +129,8 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
       messages={catalogue}
       formats={formats}
       timeZone={timeZone}
-      onError={isServer ? undefined : reportMissingText}
+      onError={isServer ? undefined : logIntlError}
+      getMessageFallback={isServer ? undefined : missingTextFallback}
     >
       {children}
     </NextIntlClientProvider>

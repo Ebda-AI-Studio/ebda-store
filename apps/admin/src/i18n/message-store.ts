@@ -84,13 +84,26 @@ let pageshowArmed = false;
  */
 // pq-allow(unused-export): test seam, imported by the message-store and provider tests
 export const FULL_LOAD_RESET_MS = 3_000;
+/** What a link clicked while the flag is set waits on: ONE promise, resolved when the flag clears, so React renders it again. */
+let flagCleared: { promise: Promise<void>; resolve: () => void } | null = null;
 const clearFullLoad = () => {
   fullLoad = false;
   if (fullLoadTimer !== undefined) clearTimeout(fullLoadTimer);
   fullLoadTimer = undefined;
+  flagCleared?.resolve();
+  flagCleared = null;
 };
 /** A full page load of the target was started after a failed text fetch: nothing may fetch again until it lands. */
 export const fullLoadStarted = () => fullLoad;
+/** The promise to suspend on while {@link fullLoadStarted}: it settles when the flag clears (reset, or the page shown again). */
+export const fullLoadCleared = (): Promise<void> => {
+  if (!flagCleared) {
+    let resolve!: () => void;
+    const promise = new Promise<void>(r => (resolve = r));
+    flagCleared = { promise, resolve };
+  }
+  return flagCleared.promise;
+};
 export const markFullLoad = () => {
   fullLoad = true;
   if (fullLoadTimer !== undefined) clearTimeout(fullLoadTimer);

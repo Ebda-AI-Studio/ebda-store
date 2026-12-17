@@ -231,6 +231,23 @@ function withLocationSpy() {
   };
 }
 
+describe('the real /api/i18n route and this client agree', () => {
+  it('a soft navigation is served by the real route handler (version header, shape) and shows the real text', async () => {
+    const { GET } = await import('../../app/api/i18n/route');
+    const real = vi.fn(async (url: string) => GET(new Request(new URL(url, 'https://admin.test'))));
+    vi.stubGlobal('fetch', real);
+    const spy = withLocationSpy();
+    try {
+      mountAt('/stores/s1/billing', 'billing');
+      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('الفوترة'));
+      expect(real).toHaveBeenCalled();
+      expect(spy.assign).not.toHaveBeenCalled(); // the real answer was accepted, no full load
+    } finally {
+      spy.restore();
+    }
+  });
+});
+
 describe('a failed fetch for a navigation the merchant left', () => {
   it('does nothing: the tab is not loaded to a page they are no longer going to', async () => {
     const spy = withLocationSpy();
@@ -331,6 +348,32 @@ describe('a failed fetch for a navigation the merchant left', () => {
     }
   });
 
+  it('Stay, then Customers is clicked inside the 3 s: it opens by itself when the flag clears, with no other click', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = withLocationSpy();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(async (url: string) => answerFor(url));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const view = mountAt('/login', 'nav');
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1)); // "Stay": the page is still here
+      pathname = '/stores/s1/customers';
+      view.rerender(tree('customers')); // clicked while the flag is set: waits
+      expect(screen.queryByTestId('text')?.textContent).not.toBe('customers');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100); // nobody clicks anything else
+      });
+      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('customers'));
+    } finally {
+      spy.restore();
+      vi.useRealTimers();
+    }
+  });
+
   it('Back (pageshow): the page is shown again, so a failed address may start its one load again', async () => {
     const spy = withLocationSpy();
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('version mismatch')));
@@ -366,7 +409,9 @@ describe('a failed fetch for a navigation the merchant left', () => {
       });
       pathname = '/stores/s1/customers';
       view.rerender(tree('customers'));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      // (the pending Orders transition asks again when the flag clears: one more request than the Customers one)
+      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('customers'));
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
       spy.restore();
       vi.useRealTimers();
@@ -476,7 +521,7 @@ describe('texts are fetched when the merchant shows intent to open a link', () =
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('only one request at a time: a second area waits until the first has finished', async () => {
+  it('only one request at a time: an intent for a second area while one runs is dropped (not queued)', async () => {
     let release!: () => void;
     const fetchMock = vi.fn(
       (url: string) => new Promise<Response>(res => (release = () => res(answerFor(url))))
@@ -556,19 +601,6 @@ describe('a missing text is reported', () => {
     expect(out.message).toContain('namespace x');
   });
 
-  it('keeps next-intl console error outside production, and none in production', async () => {
-    const { reportMissingText } = await import('../missing-report');
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const err = { code: 'MISSING_MESSAGE', message: 'Could not resolve `consoleNs.title`' };
-    reportMissingText(err);
-    expect(spy).toHaveBeenCalledWith('[admin i18n]', err.code, err.message);
-    spy.mockClear();
-    vi.stubEnv('NODE_ENV', 'production');
-    try {
-      reportMissingText({ code: 'MISSING_MESSAGE', message: 'Could not resolve `prodNs.title`' });
-      expect(spy).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+  // the console line outside production, the quiet console in production and the production message shape are tested in
+  // missing-report-production.test.ts against the real production files of use-intl
 });
