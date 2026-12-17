@@ -533,7 +533,9 @@ async function fill(
   ctx: Ctx,
   origin: Origin,
   deps: StoreEdgeDeps,
-  urlLocale: UrlLocale
+  urlLocale: UrlLocale,
+  /** The visitor waits on this render (counts MISS); a background refresh behind a STALE answer already counted its request. */
+  countMiss = false
 ): Promise<Response> {
   const running = inFlight.get(key);
   if (running) {
@@ -593,7 +595,7 @@ async function fill(
         stored,
         res,
         () => note(deps, 'UNSTORED', 'incomplete-render'),
-        () => note(deps, 'MISS')
+        () => countMiss && note(deps, 'MISS')
       ).catch(() => {})
     );
     return carryCompleteness(res, clientCopy(res, 'MISS', request, urlLocale));
@@ -644,7 +646,7 @@ export async function serveStoreEdge(
   } catch {
     // cache or epoch store unavailable: render normally
   }
-  const res = await fill(key, request, ctx, origin, deps, urlLocale);
+  const res = await fill(key, request, ctx, origin, deps, urlLocale, true);
   // MISS / COALESCED = rendered for the cache; no state header = rendered but not storable (non-200, store not active).
   // A MISS is counted by `fill` once the streamed body has been read (complete = MISS, incomplete = UNSTORED).
   const state = res.headers.get('x-store-edge') ?? 'UNSTORED';
