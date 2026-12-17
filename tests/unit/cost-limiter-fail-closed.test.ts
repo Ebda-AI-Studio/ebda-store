@@ -11,10 +11,12 @@ import {
   CfRateLimitStore,
   FAIL_CLOSED_HITS,
   LOCAL_ALLOWANCE,
+  LOCAL_ALLOWANCE_PER_IP,
   RL_COST_BEARING_PREFIXES,
   failsOpen,
   isCostBearing,
   resetLocalAllowance,
+  runWithClientIp,
 } from '../../apps/api/src/cf/rate-limit-store';
 import { clearCfBindings, setCfBindings, type CfBindings } from '../../apps/api/src/cf/bindings';
 
@@ -95,13 +97,19 @@ describe('on a Durable Object error', () => {
       expect((await request(a).post('/x')).status).toBe(200);
   });
 
-  it("the allowance is per key: one noisy client does not spend another client's", async () => {
+  it("the allowance is per client address: one noisy client does not spend another client's", async () => {
     brokenAuthState();
     const store = new CfRateLimitStore('rl:cart:');
     store.init({ windowMs: 60_000 } as never);
-    for (let i = 0; i < LOCAL_ALLOWANCE; i++) await store.increment('noisy');
-    expect((await store.increment('noisy')).totalHits).toBe(FAIL_CLOSED_HITS);
-    expect((await store.increment('quiet')).totalHits).toBeLessThan(FAIL_CLOSED_HITS);
+    await runWithClientIp('203.0.113.1', async () => {
+      for (let i = 0; i < LOCAL_ALLOWANCE_PER_IP; i++) await store.increment('noisy');
+      expect((await store.increment('noisy')).totalHits).toBe(FAIL_CLOSED_HITS);
+      // a different limiter key (a caller-chosen session value) from the same address is still the same allowance
+      expect((await store.increment('another-session')).totalHits).toBe(FAIL_CLOSED_HITS);
+    });
+    await runWithClientIp('203.0.113.2', async () => {
+      expect((await store.increment('quiet')).totalHits).toBeLessThan(FAIL_CLOSED_HITS);
+    });
   });
 
   it('when the counter works the allowance is not used: the real count decides', async () => {
