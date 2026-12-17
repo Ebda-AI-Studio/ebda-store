@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { orderPhoneSearchVariants } from '@ebda/shared';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { orderSearchIds, ORDER_SEARCH_CUSTOMER_ID_CAP } from '../lib/order-search-ids';
 import { matchingCustomers, type CustomerMatches } from './admin-search.service';
@@ -421,8 +422,21 @@ async function orderSearchArmsOnDo(
   if (r.numberIds.length) arms.push({ id: { in: r.numberIds } });
   if (r.userIds.length) arms.push({ customerId: { in: r.userIds } });
   if (r.guestOrderIds.length) arms.push({ id: { in: r.guestOrderIds } });
+  if (r.phoneOrderIds?.length) arms.push({ id: { in: r.phoneOrderIds } });
   if (arms.length === 0) arms.push({ id: { in: [] } });
   return arms;
+}
+
+/**
+ * The arm that finds an order by the phone it holds itself (`shipping_address.phone`), for a typed COMPLETE number in any form
+ * (+20 / 010 / 0020 / spaces / Arabic digits): every stored spelling of it, the same variants the open-order limit counts by.
+ * The customer lookup reads the profile phone and the GUEST snapshot only, so a registered shopper whose profile holds no phone,
+ * or another one, was not found by the number on their order. Empty for anything that is not one complete number.
+ */
+function orderPhoneArms(search: string): Prisma.OrderWhereInput[] {
+  const variants = orderPhoneSearchVariants(search);
+  if (variants.length === 0) return [];
+  return [{ OR: variants.map(v => ({ shippingAddress: { path: ['phone'], equals: v } })) }];
 }
 
 export async function orderSearchWhere(
@@ -464,6 +478,7 @@ export async function orderSearchWhere(
     { orderNumber: contains },
     { customer: { is: { OR: customerMatch } } },
     guestJsonMatch,
+    ...orderPhoneArms(search),
   ];
   // A customer searching THEIR OWN orders (`indexed: false`) never calls the store-wide id lookup:
   // the lookup answers for the whole store, and only a store viewer may ask the store a question.
@@ -508,6 +523,8 @@ export async function orderSearchWhere(
   } else if (guestOrderIds.length > 0) {
     arms.push({ id: { in: guestOrderIds } });
   }
+  // The phone the order holds itself (any buyer): see `orderPhoneArms`.
+  arms.push(...orderPhoneArms(search));
   // Nothing matched anywhere: an explicit match-nothing arm (an empty OR is easy to misread).
   if (arms.length === 0) arms.push({ id: { in: [] } });
   return arms;
@@ -794,6 +811,7 @@ export class OrderService {
     // "Refunded X" on the payment card: payments + merchant-booked partial refunds (refundedTotal's header says why).
     // Only an order whose money was captured can have been refunded, so the extra reads are skipped otherwise.
     let refundedTotalMinor: number | null = null;
+    let nothingLeftToRefund = false;
     if (
       ['paid', 'refunded', 'disputed'].includes(order.paymentStatus) ||
       order.status === 'refunded'
@@ -816,7 +834,13 @@ export class OrderService {
           repo.db.return.findMany({
             // an EXCHANGE moves no money (its refundAmount is only the create-time estimate): never a refund
             where: { storeId, orderId, status: 'completed', type: { not: 'exchange' } },
-            select: { id: true, refundMethod: true, refundAmount: true, type: true },
+            select: {
+              id: true,
+              refundMethod: true,
+              refundAmount: true,
+              type: true,
+              items: { select: { orderItemId: true, quantity: true } },
+            },
           }),
           repo.db.walletTransaction.findMany({
             where: { storeId, orderId, type: { in: [...WALLET_REFUND_TYPES] } },
@@ -829,6 +853,14 @@ export class OrderService {
           doneReturns,
           walletRows
         );
+        // the rule the money engine refuses on (refundOrder, `refuseIfNothingLeft`): every unit back AND no money left
+        const back = new Map<string, number>();
+        for (const i of doneReturns.flatMap(r => r.items ?? []))
+          back.set(i.orderItemId, (back.get(i.orderItemId) ?? 0) + i.quantity);
+        nothingLeftToRefund =
+          refundedTotalMinor >= order.total &&
+          order.items.length > 0 &&
+          order.items.every(i => (back.get(i.id) ?? 0) >= i.quantity);
       } catch (err) {
         // Display-only figure: the order must still load. The card falls back to summing its payment rows.
         logger.warn({ err, storeId, orderId }, '[order.getById] refunded total unavailable');
@@ -837,6 +869,7 @@ export class OrderService {
     const result: typeof order & {
       warehouseAllocations?: Array<Record<string, unknown>>;
       refundedTotal?: number | null;
+      nothingLeftToRefund?: boolean;
       instapay?: {
         customerReference: string | null;
         customerReferenceAt: string | null;
@@ -862,6 +895,7 @@ export class OrderService {
     }
 
     result.refundedTotal = refundedTotalMinor;
+    result.nothingLeftToRefund = nothingLeftToRefund;
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [result]);
       return withState as typeof result & { receiptPending?: boolean };
@@ -3219,6 +3253,8 @@ export class OrderService {
        * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
        */
       silentFanout?: boolean;
+      /** `refunded` only: the caller has just recorded the last of the money (InstaPay), so "nothing left" is expected here. */
+      moneyJustRecorded?: boolean;
     } = {}
   ) {
     // Cancel on a store's Durable Object (Ruling CF-ORDERS-1): the status flip AND the whole reversal (stock, coupon, loyalty,
@@ -3257,7 +3293,8 @@ export class OrderService {
     {
       const money = await storeMoney(storeId);
       if (money) {
-        if (status === 'refunded') return OrderService.refundOnDo(money, storeId, orderId);
+        if (status === 'refunded')
+          return OrderService.refundOnDo(money, storeId, orderId, opts.moneyJustRecorded === true);
         return OrderService.advanceOnDo(
           money,
           storeId,
@@ -3554,7 +3591,12 @@ export class OrderService {
     }
   }
 
-  private static async refundOnDo(money: MoneyClient, storeId: string, orderId: string) {
+  private static async refundOnDo(
+    money: MoneyClient,
+    storeId: string,
+    orderId: string,
+    moneyJustRecorded = false
+  ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
       where: { id: orderId, storeId },
@@ -3578,7 +3620,17 @@ export class OrderService {
         'This order has no captured payment, so it cannot be marked refunded'
       );
     const requestedAt = new Date();
-    const r = await money.refundBook({ orderId, keepPaymentStatus: true });
+    const r = await money
+      .refundBook({ orderId, keepPaymentStatus: true, refuseIfNothingLeft: !moneyJustRecorded })
+      .catch((err: unknown) => {
+        if (!(err instanceof AppError && err.code === 'ALREADY_REFUNDED')) throw err;
+        const messageEn = 'This order has already been fully refunded. Nothing was changed.';
+        const messageAr = 'الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.';
+        throw new AppError(409, 'ALREADY_REFUNDED', `${messageEn} / ${messageAr}`, {
+          messageEn,
+          messageAr,
+        });
+      });
     if (!r.replayed) {
       const hadCapturedPayment = hasCapturedPayment(before);
       await OrderService.applyRefundEffects(storeId, orderId, {

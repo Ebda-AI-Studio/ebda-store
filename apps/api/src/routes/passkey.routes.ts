@@ -21,6 +21,7 @@ import { AppError } from '../middleware/error-handler';
 import { AuthService } from '../services/auth.service';
 import { PasskeyService, assertPasskeyOrigin } from '../services/passkey.service';
 import { pageLanguage, setSessionCookies } from './auth.routes';
+import { sessionAnswerData } from '../lib/relay-migration';
 
 /**
  * Passkeys (WebAuthn). Mounted at `/auth/passkeys`. Design + rulings: docs/plans/done/2026-10-21-passkeys.md.
@@ -164,7 +165,10 @@ router.post(
       });
 
       setSessionCookies(res, result.accessToken, result.refreshToken);
-      res.json({ success: true, data: { ...result, csrfToken } });
+      res.json({
+        success: true,
+        data: sessionAnswerData(result, { origin: req.headers.origin, csrfToken }),
+      });
     } catch (error) {
       await auditLog({
         action: 'passkey.login.failed',

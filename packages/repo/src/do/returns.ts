@@ -12,7 +12,9 @@ import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } f
 import {
   assertRefundable,
   assertWithinPaid,
+  lineRefundedByItem,
   MANUAL_RETURN_METHODS,
+  NO_RESTOCK_CONDITION,
   recordTrimmedCredit,
   refundableBalance,
 } from './refundable';
@@ -529,7 +531,6 @@ export const isGuestReturnCustomer = (customerId: unknown): boolean =>
   typeof customerId === 'string' && customerId.startsWith(GUEST_RETURN_PREFIX);
 
 /** return_items.condition marker: the merchant chose not to restock this line (damaged / not resellable). */
-const NO_RESTOCK_CONDITION = 'no_restock';
 
 function returnNumber(now: number): string {
   const b = new Uint8Array(3);
@@ -660,6 +661,8 @@ export function createReturn(db: SyncSql, a: ReturnCreateArgs): { returnId: stri
 
     assertOrderNotBusy(db, storeId, o.id as string);
     const claimed = backorderCancelled(db, storeId, o.id as string).qty;
+    for (const [itemId, q] of lineRefundedByItem(db, storeId, o.id as string))
+      claimed.set(itemId, (claimed.get(itemId) ?? 0) + q);
     for (const r of db.all(
       `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
         WHERE r.store_id = ?1 AND r.order_id = ?2 AND r.status NOT IN ('rejected', 'cancelled')`,
@@ -2377,6 +2380,8 @@ export function quoteOrderRefund(
   const bal = refundableBalance(db, storeId, orderId);
   const lines = orderLines(db, storeId, orderId);
   const claimed = backorderCancelled(db, storeId, orderId).qty;
+  for (const [itemId, q] of lineRefundedByItem(db, storeId, orderId))
+    claimed.set(itemId, (claimed.get(itemId) ?? 0) + q);
   for (const r of db.all(
     `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
       WHERE r.store_id = ?1 AND r.order_id = ?2 AND r.status NOT IN ('rejected', 'cancelled')`,

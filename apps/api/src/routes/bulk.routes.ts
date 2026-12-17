@@ -3,9 +3,14 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { BulkService } from '../services/bulk.service';
-import { PRODUCT_SEARCH_MAX_LIMIT, searchProductIds } from '../services/product-search.service';
+import { BulkService, exportSearchIds } from '../services/bulk.service';
 import { xlsxBufferToImportCsv } from '../services/xlsx-import';
+import {
+  EXPORT_PRODUCTS_MAX_ROWS,
+  exportFilename,
+  isTruncated,
+  markExportTruncated,
+} from '../lib/exports/truncation';
 import { importCsvToPlatformCsv } from '../services/csv-import';
 import { buildImportPreview, mergeImportCheckErrors } from '../services/import-preview';
 import { currentStoreId, prisma, ProductStatus } from '@ebda/database';
@@ -74,11 +79,15 @@ router.get(
       const { storeId } = req.params;
       const { status, category, search, includeDeleted } = req.query;
 
+      let truncatedAt = 0;
       const csv = await BulkService.exportProducts(storeId, {
         status: status as ProductStatus | undefined,
         category: category as string | undefined,
         search: search as string | undefined,
         includeDeleted: includeDeleted === 'true',
+        onTruncated: cap => {
+          truncatedAt = cap;
+        },
       });
 
       // Audit log
@@ -93,9 +102,10 @@ router.get(
       });
 
       res.setHeader('Content-Type', 'text/csv');
+      if (truncatedAt) markExportTruncated(res, truncatedAt);
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename=products_${storeId}_${Date.now()}.csv`
+        `attachment; filename=${exportFilename(`products_${storeId}_${Date.now()}.csv`, truncatedAt > 0, truncatedAt)}`
       );
       res.send(csv);
     } catch (error) {
@@ -122,17 +132,14 @@ router.get(
       const where: Record<string, unknown> = { storeId };
       if (status) where.status = status as ProductStatus;
       if (includeDeleted !== 'true') where.deletedAt = null;
+      let capped = false;
       if (search) {
-        where.id = {
-          in: await searchProductIds(storeId, search as string, {
-            scope: 'admin',
-            includeDeleted: includeDeleted === 'true',
-            limit: PRODUCT_SEARCH_MAX_LIMIT,
-          }),
-        };
+        const found = await exportSearchIds(storeId, search as string, includeDeleted === 'true');
+        capped = found.capped;
+        where.id = { in: found.ids };
       }
 
-      const products = await (
+      const fetched = await (
         await storeDb(storeId)
       ).product.findMany({
         where,
@@ -142,8 +149,12 @@ router.get(
           tags: { include: { tag: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 10000,
+        take: EXPORT_PRODUCTS_MAX_ROWS + 1,
       });
+      // COST-LIMITS-1216: a partial file says so (file name + headers); see lib/exports/truncation.ts
+      const truncated = capped || isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS);
+      const products = fetched.slice(0, EXPORT_PRODUCTS_MAX_ROWS);
+      if (truncated) markExportTruncated(res, EXPORT_PRODUCTS_MAX_ROWS);
 
       const rows = products.map(p => ({
         id: p.id,
@@ -186,7 +197,11 @@ router.get(
 
       const date = new Date().toISOString().slice(0, 10);
       await streamXlsxResponse(res, {
-        filename: `products-${storeId}-${date}.xlsx`,
+        filename: exportFilename(
+          `products-${storeId}-${date}.xlsx`,
+          truncated,
+          EXPORT_PRODUCTS_MAX_ROWS
+        ),
         sheetName: 'Products',
         columns: [
           { header: 'ID', key: 'id', width: 38 },

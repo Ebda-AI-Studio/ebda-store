@@ -13,7 +13,9 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 export function useInlineFormGuard(
   open: boolean,
   value: unknown,
-  scopeKey: string | null = null
+  scopeKey: string | null = null,
+  /** Something other than typed text is in flight (writes that must finish): leaving warns while it is true. */
+  busy = false
 ): { markClean: () => void } {
   const [, bump] = useState(0);
   const snap = open ? JSON.stringify(value) : '';
@@ -22,7 +24,7 @@ export function useInlineFormGuard(
   latest.current = snap;
   if (!open) base.current = null;
   else if (!base.current || base.current.key !== scopeKey) base.current = { key: scopeKey, snap };
-  const dirty = open && base.current !== null && snap !== base.current.snap;
+  const dirty = busy || (open && base.current !== null && snap !== base.current.snap);
   useUnsavedChangesGuard(dirty);
   const markClean = useCallback(() => {
     if (base.current) base.current = { key: base.current.key, snap: latest.current };

@@ -7,6 +7,7 @@ import { API_URL } from '../../../lib/api';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
 import { getSiteUrl, storeAbsoluteUrl } from '../../../lib/structured-data';
 import { jsonLdScriptContent } from '../../../lib/json-ld-script';
+import { fetchWithDeadline } from '../../../lib/fetch-deadline';
 import { BlogPostClient, type BlogDetail } from './BlogPostClient';
 
 /**
@@ -42,10 +43,13 @@ export async function fetchPost(storeId: string, slug: string): Promise<BlogDeta
   // has ever existed in production (0 rows), so no reader met it.
   // `X-Store-ID` (LAUNCH-RL-MISS-3): the API's store-miss limiter leaves a dead blog link uncounted only when the
   // store was verified from this header and it equals the path id; without it every 404 here is a counted miss.
-  const res = await fetch(`${API_URL}/public/${storeId}/blog/${encodeURIComponent(slug)}`, {
-    headers: { 'X-Store-ID': storeId },
-    next: { revalidate: 60, tags: [`blog:${storeId}`] },
-  });
+  const res = await fetchWithDeadline(
+    `${API_URL}/public/${storeId}/blog/${encodeURIComponent(slug)}`,
+    {
+      headers: { 'X-Store-ID': storeId },
+      next: { revalidate: 60, tags: [`blog:${storeId}`] },
+    }
+  );
   if (res.status === 404) return null; // definitive miss → caller resolves redirect / 404s
   if (!res.ok) throw new Error(`blog post fetch failed: ${res.status}`); // transient (5xx) → let it 500
   const json = await res.json();

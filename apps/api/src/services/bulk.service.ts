@@ -25,6 +25,7 @@ import { stampHumanEdits } from './ai-autofill.service';
 import { assertWithinLimit } from './plan-limit.service';
 import { PRODUCT_SEARCH_MAX_LIMIT, searchProductIds } from './product-search.service';
 import { requestStoreReindex } from '../lib/search/reindex';
+import { EXPORT_PRODUCTS_MAX_ROWS, isTruncated } from '../lib/exports/truncation';
 import {
   bundleFkViolationKind,
   planBundlePinnedVariantSkips,
@@ -435,6 +436,26 @@ interface ExportOptions {
   category?: string;
   search?: string;
   includeDeleted?: boolean;
+  /** Called with the row ceiling when the store has more products than the export holds (the file is partial). */
+  onTruncated?: (cap: number) => void;
+}
+
+/**
+ * The product ids an export filtered by search covers (Arabic-normalised names/terms/descriptions + SKU, product-search.service). The search returns at
+ * most its own ceiling of ids, so the export's "one row past the cap" check can never see a bigger result: `capped` says the list may be partial.
+ * Every export that takes a search goes through here (CSV and XLSX), so none can present a capped search as complete.
+ */
+export async function exportSearchIds(
+  storeId: string,
+  search: string,
+  includeDeleted: boolean
+): Promise<{ ids: string[]; capped: boolean }> {
+  const ids = await searchProductIds(storeId, search, {
+    scope: 'admin',
+    includeDeleted,
+    limit: PRODUCT_SEARCH_MAX_LIMIT,
+  });
+  return { ids, capped: ids.length >= PRODUCT_SEARCH_MAX_LIMIT };
 }
 
 export class BulkService {
@@ -454,20 +475,16 @@ export class BulkService {
       where.deletedAt = null;
     }
 
+    let searchCapped = false;
     if (options?.search) {
-      // Arabic-normalised names/terms/descriptions + SKU (product-search.service).
-      where.id = {
-        in: await searchProductIds(storeId, options.search, {
-          scope: 'admin',
-          includeDeleted: !!options.includeDeleted,
-          limit: PRODUCT_SEARCH_MAX_LIMIT,
-        }),
-      };
+      const found = await exportSearchIds(storeId, options.search, !!options.includeDeleted);
+      searchCapped = found.capped;
+      where.id = { in: found.ids };
     }
 
     // Hard ceiling to prevent OOM on very large stores.
     // Most stores have well under 10,000 products.
-    const products = await (
+    const fetched = await (
       await storeDb(storeId)
     ).product.findMany({
       where,
@@ -481,8 +498,12 @@ export class BulkService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: 10000,
+      take: EXPORT_PRODUCTS_MAX_ROWS + 1,
     });
+    // COST-LIMITS-1216: one row past the ceiling tells us the file is partial; the caller says so (file name + headers), never silently.
+    const products = fetched.slice(0, EXPORT_PRODUCTS_MAX_ROWS);
+    if (searchCapped || isTruncated(fetched.length, EXPORT_PRODUCTS_MAX_ROWS))
+      options?.onTruncated?.(EXPORT_PRODUCTS_MAX_ROWS);
 
     // CSV headers
     const headers = [

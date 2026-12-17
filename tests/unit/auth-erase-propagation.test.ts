@@ -401,7 +401,7 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
   /**
    * THE reachable collision. `@@unique([storeId, email])` is a plain
    * case-SENSITIVE Postgres index and nothing lowercases email on write, so
-   * `Ahmad@gmail.com` and `ahmad@gmail.com` are two legal rows in one store —
+   * `Jane@gmail.com` and `jane@gmail.com` are two legal rows in one store —
    * and this read uses `mode: 'insensitive'`, so it returns BOTH. (The phone
    * branch cannot collide: `@@unique([storeId, phone])` forecloses it.)
    */

@@ -284,13 +284,13 @@ describe('resend / test', () => {
 });
 
 describe('retry schedule', () => {
-  it('6 bounded attempts, first immediate, then 1m 10m 1h 6h 17h', () => {
-    expect([1, 2, 3, 4, 5, 6].map(delayBeforeAttempt)).toEqual([0, 60, 600, 3600, 21600, 61200]);
+  it('4 bounded attempts (COST-LIMITS-1216), first immediate, then 5m 1h 6h', () => {
+    expect([1, 2, 3, 4].map(delayBeforeAttempt)).toEqual([0, 300, 3600, 21600]);
   });
-  it('decides retry until attempt 6, then failed; test events never retry', () => {
+  it('decides retry until attempt 4, then failed; test events never retry', () => {
     expect(decideAfterAttempt({ ok: false, attempt: 1, isTest: false })).toBe('retry');
-    expect(decideAfterAttempt({ ok: false, attempt: 5, isTest: false })).toBe('retry');
-    expect(decideAfterAttempt({ ok: false, attempt: 6, isTest: false })).toBe('failed');
+    expect(decideAfterAttempt({ ok: false, attempt: 3, isTest: false })).toBe('retry');
+    expect(decideAfterAttempt({ ok: false, attempt: 4, isTest: false })).toBe('failed');
     expect(decideAfterAttempt({ ok: false, attempt: 1, isTest: true })).toBe('failed');
     expect(decideAfterAttempt({ ok: true, attempt: 3, isTest: false })).toBe('success');
   });

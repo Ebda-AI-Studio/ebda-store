@@ -19,7 +19,13 @@ import express from 'express';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import type { Request } from 'express';
-import { skipGlobalRateLimit } from '@api/middleware/global-rate-limit-skip';
+import {
+  WEBHOOK_LIMITED_ROUTES,
+  skipGlobalRateLimit,
+} from '@api/middleware/global-rate-limit-skip';
+import { clearCfBindings, setCfBindings } from '@api/cf/bindings';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Runs `app` on an in-memory request/response pair: no listening port, no network, nothing to
@@ -216,5 +222,60 @@ describe('req.path at app-level really is the full mounted path', () => {
     expect(status).toBe(200);
     expect(seenPath).toBe('/api/v1/auth/refresh');
     expect(seenSkip).toBe(true);
+  });
+});
+
+describe('webhooks use their own limiter, not the global mutation counter', () => {
+  const LIMITERS = {
+    WEBHOOK_PAYMENT_LIMITER: { limit: async () => ({ success: true }) },
+    WEBHOOK_BILLING_LIMITER: { limit: async () => ({ success: true }) },
+    WEBHOOK_ALERT_LIMITER: { limit: async () => ({ success: true }) },
+  };
+  const PATHS = [
+    '/api/v1/webhooks/payment/paymob',
+    '/api/v1/webhooks/payment/paymob/s/store-1',
+    '/api/v1/webhooks/payment',
+    '/api/v1/webhooks/shipping/bosta/store-1/tok',
+    '/api/v1/webhooks/billing/paymob',
+    '/api/v1/alerts/webhooks/sentry',
+    '/api/v1/alerts/webhooks/generic',
+  ];
+  afterEach(() => clearCfBindings());
+
+  it('skips the global counter for exactly those routes while their limiter is configured', () => {
+    setCfBindings(LIMITERS as never);
+    for (const path of PATHS) expect(skipGlobalRateLimit(req({ path })), path).toBe(true);
+  });
+
+  it('without the limiter binding the route stays counted (nothing becomes unlimited)', () => {
+    clearCfBindings();
+    for (const path of PATHS) expect(skipGlobalRateLimit(req({ path })), path).toBe(false);
+    setCfBindings({ WEBHOOK_BILLING_LIMITER: LIMITERS.WEBHOOK_BILLING_LIMITER } as never);
+    expect(skipGlobalRateLimit(req({ path: '/api/v1/webhooks/payment/paymob' }))).toBe(false);
+    expect(skipGlobalRateLimit(req({ path: '/api/v1/webhooks/billing/paymob' }))).toBe(true);
+  });
+
+  it('lookalike and traversal paths, other methods and every other route stay counted', () => {
+    setCfBindings(LIMITERS as never);
+    for (const path of [
+      '/api/v1/webhooks',
+      '/api/v1/webhooks/payment/paymob/extra/deep/x',
+      '/api/v1/webhooks/payment/../../auth/login',
+      '/api/v1/webhooks/shipping/bosta/store-1',
+      '/api/v1/webhooks/shipping/other/store-1/tok',
+      '/api/v1/webhooks-x/payment/paymob',
+      '/api/v1/alerts/webhooks/unknown',
+      '/api/v1/alerts/webhooks/sentry/extra',
+      '/api/v1/orders',
+      '/api/v1/auth/login',
+    ])
+      expect(skipGlobalRateLimit(req({ path })), path).toBe(false);
+    expect(skipGlobalRateLimit(req({ method: 'DELETE', path: PATHS[0] }))).toBe(false);
+  });
+
+  it('every mount in the exemption list carries its limiter in app.ts (the pairing is pinned)', () => {
+    const app = readFileSync(join(__dirname, '..', '..', 'apps/api/src/app.ts'), 'utf8');
+    for (const w of WEBHOOK_LIMITED_ROUTES)
+      expect(app, w.mount).toContain(`app.use('${w.mount}', webhookNativeLimit('${w.binding}'`);
   });
 });

@@ -591,6 +591,17 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByLabelText('pay.payerRef')).toBeNull();
   });
 
+  it('a rejected claim whose stored note is "rejected by owner" shows the team decision, as the notice does', async () => {
+    mockApi(
+      billing({ subscription: trialing, billing: instapayChosen }),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'rejected by owner' }]
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('The Ebda Store team rejected it after review')).toBeTruthy();
+    expect(screen.queryByText('rejected by owner')).toBeNull();
+  });
+
   it('a rejected claim shows its reason and an "upload the right receipt" action', async () => {
     mockApi(
       billing({ subscription: trialing, billing: instapayChosen }),

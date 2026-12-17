@@ -22,6 +22,7 @@ import {
   SizeChartEditor,
   type SizeChartDraft,
 } from './_components/SizeChartEditor';
+import { SizeChartLinks } from './_components/SizeChartLinks';
 import { Button } from '@/components/ui/Button';
 
 interface StoredSizeChart extends SizeChartDraft {
@@ -44,10 +45,15 @@ export default function SizeChartsPage() {
   // null = list only; 'new' = creating; otherwise the id being edited.
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<SizeChartDraft>(EMPTY_SIZE_CHART);
+  // The chart whose "link to products and categories" panel is open.
+  const [linking, setLinking] = useState<string | null>(null);
+  // A chart's link writes are running (paced: over a minute for many rows): its panel stays open, leaving warns, and no
+  // other chart starts a loop of its own.
+  const [writing, setWriting] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The inline editor holds typed rows: guard navigation / tab close while it differs from what opened.
-  useInlineFormGuard(editing !== null, draft, editing);
+  useInlineFormGuard(editing !== null, draft, editing, writing !== null);
 
   const fetchCharts = useCallback(async () => {
     const { data, error: apiError } = await apiGet<{ sizeCharts: StoredSizeChart[] }>(
@@ -190,21 +196,44 @@ export default function SizeChartsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
-                  <button
+                  <Button
+                    variant="link"
+                    size="sm"
                     type="button"
-                    onClick={() => openEdit(c)}
-                    className="text-primary hover:underline"
+                    onClick={() => setLinking(l => (l === c.id ? null : c.id))}
+                    disabled={writing !== null}
+                    aria-expanded={linking === c.id}
+                    data-testid={`link-chart-${c.id}`}
                   >
+                    {t('link')}
+                  </Button>
+                  <Button variant="link" size="sm" type="button" onClick={() => openEdit(c)}>
                     {t('edit')}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="link"
+                    size="sm"
                     type="button"
                     onClick={() => void remove(c)}
-                    className="text-destructive-ink hover:underline"
+                    disabled={writing !== null}
+                    className="text-destructive-ink"
                   >
                     {t('delete')}
-                  </button>
+                  </Button>
                 </div>
+                {linking === c.id && (
+                  <div className="basis-full">
+                    <SizeChartLinks
+                      storeId={storeId}
+                      chartId={c.id}
+                      chartNames={Object.fromEntries(
+                        charts.map(x => [x.id, sizeChartName(x, lang)])
+                      )}
+                      onLinked={() => void fetchCharts()}
+                      onWriting={w => setWriting(w ? c.id : null)}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

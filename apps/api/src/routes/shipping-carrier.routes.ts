@@ -29,6 +29,8 @@ import { adminReadLimiter, auditLog } from '../middleware/security';
 import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { AppError } from '../middleware/error-handler';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
+import logger from '../lib/logger';
 
 const router = Router();
 
@@ -495,12 +497,45 @@ router.post(
       const { storeId, orderId } = req.params;
       const { carrier, manual, place, expectedCod } = shipOrderSchema.parse(req.body);
 
+      // The service reports whether THIS call made the booking. A repeat press, a booking another call is still making
+      // (`creating`, re-booked only after the claim goes stale) and two presses at once all get the existing row back and book
+      // nothing, so only the call that booked writes the row below.
+      const outcome = { booked: false };
       const shipment = await shippingCarrierService.createShipmentForOrder(
         storeId,
         orderId,
         carrier,
-        { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
+        {
+          manual,
+          expectedCod,
+          place: place && carrier ? { carrier, ...place } : undefined,
+          outcome,
+        }
       );
+
+      // Who pressed Ship: the booking moves the order to shipped as a system event with no actor, so without this row the
+      // timeline cannot name the person (the PUT status route writes one for confirmed / processing). `toStatus` lets the
+      // timeline pair it with that event; rows stored before this carry no status and are never given a name.
+      // The courier is already booked here: writing this row must never fail the request or undo the booking.
+      if (outcome.booked)
+        try {
+          await auditLog({
+            action: 'shipment.booked',
+            storeId,
+            userId: req.user?.userId,
+            resourceType: 'order',
+            resourceId: orderId,
+            details: {
+              toStatus: 'shipped',
+              // the carrier the booking really used (the default one when the request named none)
+              carrier: shipment.carrier ?? carrier ?? (manual ? 'manual' : null),
+            },
+            ip: req.ip,
+            userAgent: req.headers['user-agent'],
+          });
+        } catch (err) {
+          logger.error({ err, orderId, storeId }, '[ship] booking audit row not written');
+        }
 
       res.status(201).json({ success: true, data: { shipment } });
     } catch (error) {
@@ -1045,7 +1080,11 @@ router.get(
         success: true,
         data: {
           orderNumber: order.orderNumber,
-          shipment: shipment ?? null,
+          // a shopper reads the status and the time of each step, never the carrier's / merchant's free text
+          shipment:
+            shipment && user?.role === 'customer'
+              ? { ...shipment, statusHistory: shopperShipmentHistory(shipment.statusHistory) }
+              : (shipment ?? null),
         },
       });
     } catch (error) {

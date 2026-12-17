@@ -63,3 +63,52 @@ describe('admin switches have accessible names', () => {
     expect(bad).toEqual([]);
   });
 });
+
+/**
+ * WCAG 4.1.2 for buttons that show no words: a `<button>` / `<Button>` whose whole content is one glyph (✕ × ✎ ← →) or one icon
+ * (an `<svg>` or a self-closing icon component) must carry `aria-label` / `aria-labelledby` / `title`, or hold an `sr-only` text.
+ * No baseline: the rows found are fixed, this keeps it at zero.
+ */
+export function namelessIconButtons(file: string, raw: string): string[] {
+  const src = stripComments(raw);
+  const out: string[] = [];
+  const open = /<(button|Button)(?=[\s>])/g;
+  let m: RegExpExecArray | null;
+  while ((m = open.exec(src))) {
+    const tag = openingTag(src, m.index);
+    if (tag.endsWith('/>') || /aria-label(?:ledby)?=|\btitle=|\{\.\.\.[a-z]/i.test(tag)) continue;
+    const end = src.indexOf(`</${m[1]}>`, m.index + tag.length);
+    if (end < 0) continue;
+    const body = src.slice(m.index + tag.length, end).trim();
+    if (/sr-only/.test(body)) continue;
+    const glyph = body.length > 0 && body.length <= 3 && !/[A-Za-z0-9؀-ۿ{<]/.test(body);
+    const svg = /^<svg[\s\S]*<\/svg>$/.test(body) && (body.match(/<svg/g) ?? []).length === 1;
+    const icon = /^<[A-Z][A-Za-z0-9]*\b[^<>]*\/>$/.test(body);
+    if (glyph || svg || icon) out.push(`${file}:${src.slice(0, m.index).split('\n').length}`);
+  }
+  return out;
+}
+
+describe('admin icon-only buttons have accessible names', () => {
+  it('self-test: catches a glyph or icon button with no name, accepts named ones', () => {
+    expect(namelessIconButtons('a.tsx', '<button onClick={a}>✕</button>')).toEqual(['a.tsx:1']);
+    expect(
+      namelessIconButtons('a.tsx', '<Button size="icon">\n<Trash2 className="h-4" />\n</Button>')
+    ).toEqual(['a.tsx:1']);
+    expect(
+      namelessIconButtons('a.tsx', '<button><svg viewBox="0 0 1 1"><path d="M0"/></svg></button>')
+    ).toEqual(['a.tsx:1']);
+    expect(namelessIconButtons('a.tsx', '<button aria-label={t("x")}>✕</button>')).toEqual([]);
+    expect(namelessIconButtons('a.tsx', '<button title="x">✕</button>')).toEqual([]);
+    expect(
+      namelessIconButtons('a.tsx', '<button><svg/><span className="sr-only">x</span></button>')
+    ).toEqual([]);
+    expect(namelessIconButtons('a.tsx', '<button><Plus />{t("add")}</button>')).toEqual([]);
+  });
+  it('no icon-only button in apps/admin/src is nameless', () => {
+    const bad = walk(SRC).flatMap(p =>
+      namelessIconButtons(relative(SRC, p), readFileSync(p, 'utf8'))
+    );
+    expect(bad).toEqual([]);
+  });
+});

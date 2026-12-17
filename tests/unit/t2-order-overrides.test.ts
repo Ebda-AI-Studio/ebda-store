@@ -55,11 +55,13 @@ describe('order routes source contract', () => {
   });
 
   it('the customer timeline hides the coupon, MOQ, stock and shipping override audit rows (BE:S-26)', () => {
-    const set = src.match(/CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>\(\[([\s\S]*?)\]\)/);
-    expect(set?.[1]).toContain('COUPON_OVERRIDE_AUDIT_ACTION');
-    expect(set?.[1]).toContain("'order.moq_override'");
-    expect(set?.[1]).toContain("'order.stock_override'");
-    expect(set?.[1]).toContain('ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION');
-    expect(src).toContain('!isStoreViewer && CUSTOMER_HIDDEN_AUDIT_ACTIONS.has(a.action)');
+    // an explicit allow-list: an override (or any other bookkeeping action) is hidden by not being named
+    // (behaviour: apps/api/workers-do/order-return-timelines.test.ts, customer view)
+    const set = src.match(/CUSTOMER_VISIBLE_AUDIT_ACTIONS = new Set<string>\(\[([\s\S]*?)\]\)/);
+    expect(set?.[1]).toBeTruthy();
+    expect(set?.[1]).not.toContain('COUPON_OVERRIDE_AUDIT_ACTION');
+    expect(set?.[1]).not.toContain('override');
+    expect(set?.[1]).not.toContain("'order.stock_override'");
+    expect(src).toContain('!isStoreViewer && !CUSTOMER_VISIBLE_AUDIT_ACTIONS.has(a.action)');
   });
 });

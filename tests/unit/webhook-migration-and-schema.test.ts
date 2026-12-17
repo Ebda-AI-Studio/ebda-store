@@ -109,10 +109,11 @@ describe('endpoint contracts', () => {
     expect(planIncludesWebhooks('basic')).toBe(false);
     expect(planIncludesWebhooks('free')).toBe(false);
   });
-  it('retry schedule is 6 bounded attempts over about 24h', () => {
+  it('retry schedule is 4 bounded attempts (COST-LIMITS-1216) over about 7h', () => {
+    expect(WEBHOOK_MAX_ATTEMPTS).toBe(4);
     expect(WEBHOOK_RETRY_DELAYS_SEC).toHaveLength(WEBHOOK_MAX_ATTEMPTS);
     const total = WEBHOOK_RETRY_DELAYS_SEC.reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThan(23 * 3600);
-    expect(total).toBeLessThanOrEqual(25 * 3600);
+    expect(total).toBeGreaterThan(6 * 3600);
+    expect(total).toBeLessThanOrEqual(8 * 3600);
   });
 });

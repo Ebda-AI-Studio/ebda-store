@@ -16,8 +16,10 @@ export const UNAVAILABLE_RETRY_AFTER_S = 30;
  * R1: a sitemap that could not ask its API (`SitemapSourceUnavailableError`, app/sitemap.ts) fails the render on purpose so
  * Google keeps its last-good sitemap. Next answers that with a bare 500 that carries no marker; on a sitemap path the only
  * expected 500 IS that error, so it leaves as the same 503 + Retry-After a page gets (Search Console retries both).
+ * robots.txt is the same: its store lookup that never answers fails the render on purpose (a hidden or closed store must not get
+ * the open answer), and a 503 there tells a crawler to retry rather than to treat the file as broken.
  */
-const SITEMAP_PATH = /^\/sitemap[^/]*\.xml$/;
+const SITEMAP_PATH = /^\/(?:sitemap[^/]*\.xml|robots\.txt)$/;
 
 export async function retryableUnavailable(res: Response, path?: string): Promise<Response> {
   if (res.status === 500 && path && SITEMAP_PATH.test(path)) {

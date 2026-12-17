@@ -78,6 +78,9 @@ describe('admin ICU numbers render Latin digits (issue 1971)', () => {
     const request = readFileSync(resolve(__dirname, '../request.ts'), 'utf8');
     const layout = readFileSync(resolve(__dirname, '../../app/layout.tsx'), 'utf8');
     expect(request).toMatch(/formats:\s*intlFormats/);
-    expect(layout).toMatch(/<NextIntlClientProvider[^>]*formats=\{intlFormats\}/);
+    // The layout hands the formats to AdminIntlProvider (route-scoped texts), which passes them to next-intl's provider.
+    const provider = readFileSync(resolve(__dirname, '../AdminIntlProvider.tsx'), 'utf8');
+    expect(layout).toMatch(/<AdminIntlProvider[^>]*formats=\{intlFormats\}/);
+    expect(provider).toMatch(/<NextIntlClientProvider[^>]*formats=\{formats\}/);
   });
 });

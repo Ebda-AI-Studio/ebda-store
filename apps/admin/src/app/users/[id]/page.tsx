@@ -8,6 +8,8 @@ import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { Toggle } from '../../../components/Toggle';
+import { PasswordRules } from '@/components/auth/PasswordRules';
+import { isStrongPassword, passwordRefusalKey } from '../../../lib/onboarding-validation';
 import { apiGet, apiPut, apiDelete } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
@@ -56,6 +58,8 @@ export default function UserDetailPage() {
   const [editEmail, setEditEmail] = useState<string>('');
   const [editPassword, setEditPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
+  // The password rows turn red only after a refused save, never while typing.
+  const [passwordTried, setPasswordTried] = useState(false);
   // The server copy (re-set after every load and save, together with the fields) is the baseline key, so a saved
   // edit is clean again and the snapshot is taken when the fields were last filled from the server.
   useInlineFormGuard(
@@ -120,6 +124,12 @@ export default function UserDetailPage() {
       setSaveMessage({ type: 'error', text: t('passwordMismatch') });
       return;
     }
+    // The shared password policy, checked before the request; the rows turn red once this has refused a save.
+    if (editPassword && !isStrongPassword(editPassword)) {
+      setPasswordTried(true);
+      setSaveMessage({ type: 'error', text: t(passwordRefusalKey(editPassword)) });
+      return;
+    }
     setIsSaving(true);
     setSaveMessage(null);
     const resolvedStatusNow = user.status || (user.isActive ? 'active' : 'inactive');
@@ -157,6 +167,8 @@ export default function UserDetailPage() {
         // pre-filled.
         setEditPassword('');
         setConfirmPassword('');
+        // the next password typed starts neutral again (rows turn red only after a refused save)
+        setPasswordTried(false);
         setSaveMessage({ type: 'success', text: t('updateSuccess') });
       } else if (apiError) {
         setSaveMessage({
@@ -376,6 +388,7 @@ export default function UserDetailPage() {
                     autoComplete="new-password"
                     value={editPassword}
                     onChange={e => setEditPassword(e.target.value)}
+                    aria-describedby="edit-password-rules"
                     className={FIELD_CLASSES}
                   />
                   <input
@@ -387,6 +400,13 @@ export default function UserDetailPage() {
                     className={FIELD_CLASSES}
                   />
                 </div>
+                {editPassword && (
+                  <PasswordRules
+                    id="edit-password-rules"
+                    password={editPassword}
+                    submitted={passwordTried}
+                  />
+                )}
                 {editPassword && editPassword !== confirmPassword && (
                   <p className="text-xs text-destructive-ink">{t('passwordMismatch')}</p>
                 )}

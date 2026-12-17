@@ -18,7 +18,12 @@ import { reconcileStoreAccess } from './account.service';
 import { instapayDetails } from './account.service';
 import { supportContact } from './manual-config';
 import { emitEbdaConversion } from '../ebda-ads-emit';
-import { purchaseEventId, billingPaymentNumber, EBDA_BILLING_BARCODE_SHAPE } from '@ebda/shared';
+import {
+  purchaseEventId,
+  billingPaymentNumber,
+  EBDA_BILLING_BARCODE_SHAPE,
+  localizedReviewNote,
+} from '@ebda/shared';
 import { ensureEmailBarcode } from '../barcode-image.service';
 import type { EmailBarcode } from '../email-templates/_barcode';
 import { notReceivedText } from '../email-templates/subscription-billing';
@@ -394,8 +399,8 @@ async function runOne(effect: BillingEffect): Promise<void> {
                   : 'We could not accept your transfer receipt',
               message:
                 lang === 'ar'
-                  ? `السبب: ${effect.note}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.${openUntil}`
-                  : `Reason: ${effect.note}. Open billing and upload the right receipt.${openUntil}`,
+                  ? `السبب: ${localizedReviewNote(effect.note, lang)}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.${openUntil}`
+                  : `Reason: ${localizedReviewNote(effect.note, lang)}. Open billing and upload the right receipt.${openUntil}`,
             }
           : {
               type: 'billing_store_restored',
@@ -438,7 +443,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
           afterPaid: afterPaid || undefined,
           reason:
             effect.kind === 'payment_rejected'
-              ? `${effect.note}${openUntil && `.${openUntil}`}`
+              ? `${localizedReviewNote(effect.note, lang)}${openUntil && `.${openUntil}`}`
               : undefined,
           barcode,
           paymentNumber,

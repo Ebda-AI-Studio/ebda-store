@@ -108,7 +108,7 @@ export function PersonalisationCard({ value, onChange, bare = false }: Props) {
         </p>
       </div>
 
-      <label className="flex items-center justify-between gap-4">
+      <label className="flex min-h-11 items-center justify-between gap-4">
         <span className="text-sm font-medium text-foreground">{t('allow')}</span>
         <Toggle checked={value.enabled} onChange={enabled => set({ enabled })} label={t('allow')} />
       </label>

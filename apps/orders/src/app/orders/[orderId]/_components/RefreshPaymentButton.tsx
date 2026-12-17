@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { apiPost } from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { fmt } from '@/lib/format';
 
 interface RefreshPaymentButtonProps {
   storeId: string;
@@ -42,10 +41,11 @@ export function RefreshPaymentButton({
         return;
       }
       if (data.statusChanged) {
-        notify(fmt(ta.paymentUpdatedTo, { status: data.paymentStatus }), 'success');
+        // no stored code in the sentence (the order page shows the new state)
+        notify(ta.paymentUpdatedTo, 'success');
         onRefreshed?.();
       } else {
-        notify(fmt(ta.providerStatusNoChange, { status: data.providerStatus }), 'info');
+        notify(ta.providerStatusNoChange, 'info');
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : ta.refreshFailed, 'error');

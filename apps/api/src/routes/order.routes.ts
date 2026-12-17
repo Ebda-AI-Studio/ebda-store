@@ -41,15 +41,22 @@ import {
   storefrontOrigin,
   phoneOrBlankSchema,
 } from '@ebda/shared';
-import { COUPON_OVERRIDE_AUDIT_ACTION } from '../lib/coupon-override';
 
 const ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION = 'order.shipping_override';
-/** Audit actions that exist for the merchant only; the customer timeline skips them (BE:S-26). */
-const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
-  COUPON_OVERRIDE_AUDIT_ACTION,
-  'order.moq_override',
-  'order.stock_override',
-  ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION,
+/**
+ * The audit actions a CUSTOMER's order timeline may show (BE:S-26, widened to an explicit list because store-less rows of an order,
+ * many of them the merchant's own bookkeeping, now reach this read). Anything not named here is the merchant's: the coupon / MOQ /
+ * stock / shipping-fee overrides, payment refresh and invoice-queue records, a typed-in order's mark. The customer gets no notes or
+ * descriptions from these rows and no staff names.
+ */
+const CUSTOMER_VISIBLE_AUDIT_ACTIONS = new Set<string>([
+  'order.created',
+  'order.shipped',
+  'order.delivered',
+  'order.cancelled',
+  'order.status.updated',
+  'order.partial_refund',
+  'order.refund_via_provider',
 ]);
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
@@ -73,7 +80,8 @@ import {
   receiptPendingList,
 } from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
-import { STATUS_AUDIT_ACTION, statusTimelineRows } from '../lib/order-timeline';
+import { STATUS_AUDIT_ACTION, buildStatusTimeline } from '../lib/order-timeline';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -1524,7 +1532,7 @@ router.post(
       // guest verify-on-return endpoint uses, so manual refresh + webhook +
       // verify-on-return all transition state identically and only fan out
       // once. (single source of truth — `payment-confirm.service.ts`)
-      const { statusChanged } = await confirmPaymentFromProviderStatus({
+      const confirmed = await confirmPaymentFromProviderStatus({
         payment: {
           id: payment.id,
           status: payment.status,
@@ -1544,6 +1552,8 @@ router.post(
         source: 'admin_refresh',
         triggeredByUserId: user.userId,
       });
+
+      const { statusChanged } = confirmed;
 
       await auditLog({
         action: 'order.payment_refreshed',
@@ -1574,7 +1584,7 @@ router.post(
         success: true,
         data: {
           providerStatus: status.status,
-          paymentStatus: status.status === 'completed' ? 'paid' : status.status,
+          paymentStatus: confirmed.paymentStatus,
           statusChanged,
         },
       });
@@ -2688,7 +2698,8 @@ router.get(
       const audits = await listAuditWithActors(
         storeId,
         { resourceType: 'order', resourceId: orderId },
-        200
+        200,
+        order.createdAt
       );
 
       // 1b. Every status change (confirm / ship / cancel ...), whoever made it: see lib/order-timeline.ts.
@@ -2701,13 +2712,19 @@ router.get(
       }
 
       const auditKinds = new Set<string>();
-      for (const a of audits) {
+      // ONE pairing of audit rows with status events: it names the actors AND says which audit rows the events already show.
+      const named = audits.map(a => ({
+        ...a,
+        actorName: a.user ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim() : undefined,
+      }));
+      const statusTimeline = buildStatusTimeline(statusEvents, named, isStoreViewer);
+      // An `order.<status>` audit row is the same change as its OrderEvent: one row per event, never both.
+      for (const a of named.filter(x => !statusTimeline.covered.has(x))) {
         // The status route's audit row is shown through its OrderEvent (same change, with from/to).
         if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
-        // A coupon-rule override (#1370) is the merchant's internal record —
-        // who waived which rule and why — never shown to the customer.
-        // BE:S-26: the merchant's internal override records (coupon waiver, MOQ waiver, custom shipping fee) are never shown to the customer.
-        if (!isStoreViewer && CUSTOMER_HIDDEN_AUDIT_ACTIONS.has(a.action)) continue;
+        // A customer sees only the named events (CUSTOMER_VISIBLE_AUDIT_ACTIONS): the merchant's override records (#1370, BE:S-26)
+        // and every other bookkeeping row stay hidden, whatever store they were filed under.
+        if (!isStoreViewer && !CUSTOMER_VISIBLE_AUDIT_ACTIONS.has(a.action)) continue;
         auditKinds.add(a.action);
         const d = a.details as Record<string, any>;
         rows.push({
@@ -2716,7 +2733,7 @@ router.get(
           kind: a.action,
           fromStatus: d?.fromStatus ?? d?.from ?? d?.previousStatus,
           toStatus: d?.toStatus ?? d?.to ?? d?.newStatus,
-          details: d?.notes ?? d?.description,
+          details: isStoreViewer ? (d?.notes ?? d?.description) : undefined,
           actorName:
             isStoreViewer && a.user
               ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
@@ -2724,35 +2741,31 @@ router.get(
         });
       }
 
-      rows.push(
-        ...statusTimelineRows(
-          statusEvents,
-          audits.map(a => ({
-            action: a.action,
-            createdAt: a.createdAt,
-            details: a.details,
-            actorName: a.user
-              ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
-              : undefined,
-          })),
-          isStoreViewer
-        )
-      );
+      rows.push(...statusTimeline.rows);
       const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
 
       // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
-      const shipment = await db.shipment
-        .findFirst({ where: { orderId, storeId }, select: { statusHistory: true } })
-        .catch(() => null);
+      // `db` reads on a Durable Object store are thenables, not Promises (no `.catch`): try/await, never a chained `.catch`.
+      let shipment: { statusHistory: unknown } | null = null;
+      try {
+        shipment = await db.shipment.findFirst({
+          where: { orderId, storeId },
+          select: { statusHistory: true },
+        });
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] shipment history unreadable');
+      }
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
-        for (const entry of history) {
+        // A shopper gets the status and the time only: the description and location are the carrier's / merchant's free text.
+        const shown = isStoreViewer ? history : shopperShipmentHistory(history);
+        for (const entry of shown) {
+          const full = entry as ShipmentHistoryEntry;
           rows.push({
             at: entry.timestamp,
             source: 'shipment',
             kind: `shipment.${entry.status}`,
-            details: entry.description,
-            location: entry.location,
+            ...(isStoreViewer ? { details: full.description, location: full.location } : {}),
           });
         }
       }

@@ -88,6 +88,18 @@ export function isPasswordPolicyMet(password: string): boolean {
   return PASSWORD_RULES.every(rule => rule.test(password));
 }
 
+/**
+ * The longest password a form accepts (the merchant signup, reset and staff schemas cap at the same number). It is a
+ * ceiling, not a sixth rule: the checklist stays at five rows and a longer password gets a sentence, never a silent
+ * truncation by `maxLength`.
+ */
+export const PASSWORD_MAX_LENGTH = 128;
+
+/** The rules AND the ceiling: what a client form calls before it sends a new password. */
+export function isPasswordAcceptable(password: string): boolean {
+  return password.length <= PASSWORD_MAX_LENGTH && isPasswordPolicyMet(password);
+}
+
 /** Structural slice of a zod refinement context (v3 and v4 both satisfy it). */
 interface IssueSink {
   addIssue(issue: { code: 'custom'; message: string }): void;

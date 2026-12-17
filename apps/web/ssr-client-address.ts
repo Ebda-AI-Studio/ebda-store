@@ -14,6 +14,70 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { timeApiFetch } from './request-timing';
+import { markReadFailed, markReadOk, watchingReads } from './render-completeness';
+
+/**
+ * Ruling RENDER-COMPLETE-1: an API read that throws or answers 429/5xx may be turned into a fallback by the page that asked, so the
+ * render it belongs to is marked incomplete (the edge caches then keep nothing of it). A 4xx such as 404 is a real answer.
+ */
+async function watchApiRead(
+  isApi: boolean,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  call: () => Promise<Response>
+): Promise<Response> {
+  // Only a GET/HEAD read made by a PAGE render is watched and buffered. Every other call (the relay's shopper writes: cart, orders,
+  // payments, sign-in; relayed reads; anything outside a render) passes through exactly as it was: a write whose answer breaks
+  // after its headers must reach the browser as the API sent it, never as a failure of the call (the add may have landed).
+  const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  if (!isApi || (method !== 'GET' && method !== 'HEAD') || !watchingReads()) return call();
+  // The read is identified by method + address, so a retry of the same read that then succeeds clears its own failure.
+  const key = `${method} ${
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  }`;
+  try {
+    const res = await call();
+    if (res.status >= 500 || res.status === 429) {
+      markReadFailed(key);
+      return res;
+    }
+    return await readJsonBody(key, res);
+  } catch (error) {
+    markReadFailed(key);
+    throw error;
+  }
+}
+
+/**
+ * A JSON answer is read to its end here, once, for every caller (the callers `catch` a body that broke or does not parse and fall
+ * back, which the status alone cannot show). A body that breaks or is not JSON marks the render; a good one is handed on as a
+ * fresh response with the same status and headers. Other content types, and bodiless answers, pass through untouched.
+ */
+async function readJsonBody(key: string, res: Response): Promise<Response> {
+  const type = res.headers.get('content-type') ?? '';
+  if (!/\bjson\b/i.test(type) || res.body === null || res.status === 204 || res.status === 304) {
+    markReadOk(key);
+    return res;
+  }
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (error) {
+    markReadFailed(key); // the body broke after the headers
+    throw error;
+  }
+  try {
+    if (text !== '') JSON.parse(text);
+    markReadOk(key);
+  } catch {
+    markReadFailed(key); // a 200 that is not JSON
+  }
+  return new Response(text, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
 /** The signed value a render with no shopper behind it forwards (Ruling RL-SSR-IP-6). */
@@ -150,7 +214,9 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
   const wrapped = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const fwd = store.getStore();
     if (!fwd || originOf(input) !== apiOrigin)
-      return timeApiFetch(input, apiOrigin, () => inner(input, init));
+      return watchApiRead(originOf(input) === apiOrigin, input, init, () =>
+        timeApiFetch(input, apiOrigin, () => inner(input, init))
+      );
     const base = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(base);
     // A shopper render forwards the address (address + v2 signature). A render with no shopper forwards ONLY a v2 signature over the address
@@ -189,8 +255,10 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
     }
     // Keep every other init field (Next's `next: { revalidate, tags }` included). A redirect is NOT followed unless the
     // caller asked for it: the signed address must never be carried to whatever host a 3xx names.
-    return timeApiFetch(input, apiOrigin, () =>
-      inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' })
+    return watchApiRead(true, input, init, () =>
+      timeApiFetch(input, apiOrigin, () =>
+        inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' })
+      )
     );
   };
   globalThis.fetch = wrapped as typeof fetch;

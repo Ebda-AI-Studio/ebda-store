@@ -17,7 +17,8 @@
  * Two modes. ABSOLUTE (default, nightly/main on a quiet runner): startup CPU must stay under the
  * ceiling in the JSON. RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
  * profiled in the SAME job on the SAME runner, samples alternate PR/base, and the PR fails only
- * when it is slower than the base by more than `relative.ratio` plus `relative.slackMs`. A loaded
+ * when the MEDIAN of its samples is slower than the base's median by more than `relative.ratio` plus `relative.slackMs`
+ * (relativeEstimate; CI takes 15 pairs; docs/design/startup-budget-relative-estimator.md). A loaded
  * shared runner slows both bundles alike, so the absolute ceiling (which flaked at 189 ms vs 140 ms
  * on a starved runner, 2026-10-25) is replaced by the comparison on PRs, but ONLY while a baseline was actually built and
  * profiled (see cpuGate); if it cannot be built the absolute ceiling is enforced and the full error is annotated. Bundle size is deterministic and stays an
@@ -61,13 +62,28 @@ export function activeMs(profile) {
 }
 
 /**
- * The stable estimate of a set of startup-CPU samples: the MIN of the real ones. A sample of 0 (or less, or NaN) is a
+ * The estimate the ABSOLUTE ceiling (main, nightly, no baseline) judges: the MIN of the real ones. The PR-vs-main comparison
+ * uses relativeEstimate (the median) instead. A sample of 0 (or less, or NaN) is a
  * profile that recorded nothing, not a fast start; taking it as the minimum made the base read "not measured (base 0)"
  * and failed an unrelated PR (#260, 2026-10-27: samples 127.8, 128.6, 0, 147.2, 124.9). 0 when no sample is real.
  */
 export function minSample(xs) {
   const real = xs.filter(x => Number.isFinite(x) && x > 0);
   return real.length ? Math.min(...real) : 0;
+}
+
+/**
+ * The estimate the PR-vs-main COMPARISON judges: the MEDIAN of the real samples (same filter as minSample: a profile that recorded
+ * nothing is not a sample; 0 when none is real). The minimum of 5 is a poor estimator here: on 12 recorded CI runs the 5 samples of
+ * ONE bundle span 1 to 15 percent (median 6), and the minimum is the single luckiest of them, so two identical bundles can differ
+ * by more than the 1 percent + 2 ms the gate allows (#1526: PR 206.6 vs main 201.9 ms, main alone 201.9 to 215.8; 4 of the last 14
+ * runs failed on four branches). The median of 15 interleaved pairs has a false-failure rate under 3 percent in the simulation of
+ * docs/design/startup-budget-relative-estimator.md and detects a real +10 ms at 95+ percent. Thresholds are untouched.
+ * The ABSOLUTE arm (no baseline) keeps minSample, but nothing runs it for the API Worker today (see the design note).
+ */
+export function relativeEstimate(xs) {
+  const real = xs.filter(x => Number.isFinite(x) && x > 0);
+  return real.length ? median(real) : 0;
 }
 
 export function median(xs) {
@@ -129,19 +145,50 @@ export function cpuGate({ baselineRequested = false, baseBuilt = false } = {}) {
  * The whole verdict of a run. Invariant (guard test): the absolute CPU check may be skipped only in `relative` mode with a
  * named reason AND a baseline measurement that the relative check then uses; anything else throws instead of passing green.
  */
-export function verdict({ measured, budget, banned = [], gate, baselineMs }) {
+export function verdict({ measured, budget, banned = [], gate, baselineMs, prMs }) {
   const skip = gate.skipAbsoluteCpu;
   if (skip && (gate.mode !== 'relative' || !gate.reason || !(baselineMs > 0)))
     throw new Error(
       `startup CPU gate skipped without a named reason and a baseline measurement (mode ${gate.mode}, baseline ${baselineMs}): refusing to pass with every CPU gate off`
     );
+  // relative mode compares the PR ESTIMATE with the baseline estimate: both are given, never a silent fall back to the PR minimum
+  if (gate.mode === 'relative' && prMs === undefined)
+    throw new Error(
+      'relative startup CPU comparison without a PR estimate (prMs): refusing to compare the PR minimum with the baseline median'
+    );
   return [
     ...budgetProblems(measured, budget, { skipCpu: skip }),
     ...banned,
-    ...(gate.mode === 'relative'
-      ? relativeProblems(measured.startupCpuMs, baselineMs, budget.relative)
-      : []),
+    ...(gate.mode === 'relative' ? relativeProblems(prMs, baselineMs, budget.relative) : []),
   ];
+}
+
+/**
+ * Samples to verdict, the one place the estimators are wired (main() calls only this): the absolute ceiling reads the MIN of the PR
+ * samples, the relative comparison reads the MEDIAN of the PR samples against the MEDIAN of the baseline samples. A test pins both,
+ * so a refactor that feeds the comparison the minimum (or drops the baseline median) turns it red.
+ * @param {{ samples: number[], baseSamples?: number[], sizes: { bundleBytes: number, bundleGzipBytes: number }, budget: object, banned?: string[], gate: object }} a
+ * @returns {{ problems: string[], measured: object, relativeComparison?: { estimator: string, pairs: number, prMs: number, baseMs: number } }}
+ */
+export function samplesVerdict({ samples, baseSamples, sizes, budget, banned = [], gate }) {
+  const measured = { startupCpuMs: minSample(samples), ...sizes };
+  const relativeComparison = baseSamples
+    ? {
+        estimator: 'median',
+        pairs: samples.length,
+        prMs: relativeEstimate(samples),
+        baseMs: relativeEstimate(baseSamples),
+      }
+    : undefined;
+  const problems = verdict({
+    measured,
+    budget,
+    banned,
+    gate,
+    baselineMs: relativeComparison?.baseMs,
+    prMs: relativeComparison?.prMs,
+  });
+  return { problems, measured, ...(relativeComparison ? { relativeComparison } : {}) };
 }
 
 /**
@@ -193,6 +240,14 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the Prisma Postgres engine (schema, data model, query compiler; about 52 KB gzip) in worker.js; `npm run db:generate` takes it out (scripts/ci/slim-prisma-client.mjs, design note docs/design/api-bundle-prisma-engine-out.md)',
   },
   {
+    re: /node_modules\/(ajv|ajv-formats)\//,
+    why: 'ajv in worker.js (about 36 KB gzip, built again for every MCP request); the alias block maps ajv and ajv-formats to apps/api/src/cf/stubs/ajv.ts and ajv-formats.ts, which are checked by tests/unit/ops/api-bundle-ajv-stub.test.ts (plan docs/plans/2026-12-17-api-bundle-headroom.md)',
+  },
+  {
+    re: /node_modules\/semver\//,
+    why: 'semver in worker.js (47 files, about 15 KB gzip) for three Node-version checks in jsonwebtoken; the alias block maps it to apps/api/src/cf/stubs/semver.ts, checked by tests/unit/ops/api-bundle-semver-stub.test.ts (plan docs/plans/2026-12-17-api-bundle-headroom.md)',
+  },
+  {
     re: /node_modules\/(pg|pg-pool|pg-protocol|@prisma\/adapter-pg)\//,
     why: 'the Postgres driver in worker.js, which has no Postgres; the alias block maps it to apps/api/src/cf/stubs/pg.ts (design note docs/design/api-bundle-prisma-engine-out.md)',
   },
@@ -207,6 +262,41 @@ export function bannedInputProblems(metafile, bundleName = 'worker.js') {
     const hits = inputs.filter(f => re.test(f));
     return hits.length ? [`${hits.length} banned bundle input(s): ${why}; e.g. ${hits[0]}`] : [];
   });
+}
+
+/**
+ * Stand-ins (the alias block of apps/api/wrangler.jsonc) that were checked against ONE known caller each. The metafile says who
+ * imports them; a new importer would get a stand-in instead of the real package and nobody would know. Plan
+ * docs/plans/2026-12-17-api-bundle-headroom.md; guard tests tests/unit/ops/api-bundle-{ajv,semver}-stub.test.ts.
+ */
+export const STAND_IN_IMPORTERS = [
+  {
+    stub: /(^|\/)src\/cf\/stubs\/semver\.ts$/,
+    allowed:
+      /node_modules\/jsonwebtoken\/lib\/(psSupported|asymmetricKeyDetailsSupported|rsaPssKeyDetailsSupported)\.js$/,
+    why: 'the semver stand-in answers only the three Node-version questions of jsonwebtoken',
+  },
+  {
+    stub: /(^|\/)src\/cf\/stubs\/ajv(-formats)?\.ts$/,
+    allowed: /node_modules\/@modelcontextprotocol\/sdk\/dist\/esm\/validation\/ajv-provider\.js$/,
+    why: 'the ajv stand-ins exist only for the MCP SDK default validator, which is read only by elicitInput',
+  },
+];
+
+/** One problem per stand-in that something other than its checked caller imports (from `inputs[].imports` of the metafile). */
+export function standInImporterProblems(metafile) {
+  const problems = [];
+  for (const { stub, allowed, why } of STAND_IN_IMPORTERS) {
+    const strangers = Object.entries(metafile?.inputs ?? {})
+      .filter(([, v]) => (v.imports ?? []).some(i => stub.test(i.path)))
+      .map(([f]) => f)
+      .filter(f => !allowed.test(f));
+    if (strangers.length)
+      problems.push(
+        `${strangers.length} unexpected importer(s) of a stand-in: ${why}; e.g. ${strangers[0]}`
+      );
+  }
+  return problems;
 }
 
 // Fake values only: just enough for config/index.ts to pass its NODE_ENV=production checks.
@@ -394,10 +484,11 @@ async function main() {
     if (built.status !== 0)
       throw new Error(`wrangler dry-run failed:\n${built.stdout}\n${built.stderr}`);
     const bundle = path.join(outdir, BUNDLE_NAME);
-    const banned = bannedInputProblems(
-      JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8')),
-      BUNDLE_NAME
-    );
+    const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
+    const banned = [
+      ...bannedInputProblems(metafile, BUNDLE_NAME),
+      ...standInImporterProblems(metafile),
+    ];
     // web, admin and api must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~300-550 KB bigger escaped bundle.
     {
       const esc = utf8EscapeProblems(readFileSync(bundle, 'utf8'), BUNDLE_NAME);
@@ -447,13 +538,17 @@ async function main() {
         rmSync(base.outdir, { recursive: true, force: true });
       }
     }
-    const measured = {
-      // MIN of the runs: scheduler noise only ever adds CPU time, so the minimum is the stable estimate.
-      startupCpuMs: minSample(samples),
-      bundleBytes: bytes,
-      bundleGzipBytes: gzip,
-    };
     const gate = cpuGate({ baselineRequested: !!baselineRef, baseBuilt: !!base });
+    // measured.startupCpuMs is the MIN of the runs and feeds the ABSOLUTE ceiling only (scheduler noise only adds CPU time; no baseline
+    // to pair with). The PR-vs-main comparison judges the medians (relativeComparison): both come out of samplesVerdict.
+    const { problems, measured, relativeComparison } = samplesVerdict({
+      samples,
+      baseSamples: base ? baseSamples : undefined,
+      sizes: { bundleBytes: bytes, bundleGzipBytes: gzip },
+      budget,
+      banned,
+      gate,
+    });
     console.log(`startup CPU gate: ${gate.mode} (${gate.reason})`);
     const record = {
       measured,
@@ -468,8 +563,11 @@ async function main() {
             baseline: {
               ref: baselineRef,
               startupCpuMs: minSample(baseSamples),
+              medianMs: relativeEstimate(baseSamples),
               samplesMs: baseSamples.map(s => Math.round(s * 10) / 10),
             },
+            // what the comparison judged: the median of every interleaved pair on each side (see relativeEstimate)
+            relativeComparison,
           }
         : {}),
       budget: {
@@ -484,17 +582,10 @@ async function main() {
     if (process.env.GITHUB_STEP_SUMMARY) {
       writeFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
+        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
         { flag: 'a' }
       );
     }
-    const problems = verdict({
-      measured,
-      budget,
-      banned,
-      gate,
-      baselineMs: base ? record.baseline.startupCpuMs : undefined,
-    });
     const { blocking, reported } = partitionCpuProblems(
       problems,
       process.argv.includes('--cpu-report-only')

@@ -490,6 +490,7 @@ export default function NewStockAdjustmentPage() {
   const locale = useLocale();
   const t = useT('stock.adjustments');
   const tNew = useT('stock.adjustments.new');
+  const tCommon = useT('common');
   const askConfirm = useConfirm();
 
   // Pre-fill from query params (linked from inventory page)
@@ -671,6 +672,7 @@ export default function NewStockAdjustmentPage() {
         <Button
           type="button"
           onClick={() => removeItem(i)}
+          aria-label={tCommon('delete')}
           disabled={items.length <= 1}
           variant="link"
           size="sm"

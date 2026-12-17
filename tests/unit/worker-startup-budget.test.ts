@@ -10,6 +10,7 @@ import {
   median,
   minSample,
   relativeProblems,
+  standInImporterProblems,
   verdict,
 } from '../../scripts/ci/worker-startup-budget.mjs';
 import budget from '../../scripts/ci/worker-startup-budget.json';
@@ -86,6 +87,35 @@ describe('minSample: a profile that recorded nothing is not the fastest start', 
     const base = minSample([127.8, 128.6, 0, 147.2, 124.9]);
     const pr = minSample([109.7, 101.1, 112.5, 138.4, 104.2]);
     expect(relativeProblems(pr, base, { ratio: 0.2, slackMs: 20 })).toEqual([]);
+  });
+});
+
+describe('stand-ins have only their checked importers (plan 2026-12-17-api-bundle-headroom)', () => {
+  const importing = (importer: string, stub: string) => ({
+    inputs: { [importer]: { imports: [{ path: stub, kind: 'require-call' }] } },
+  });
+  const JWT = '../../node_modules/jsonwebtoken/lib/psSupported.js';
+  const SDK = '../../node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js';
+  it('the three jsonwebtoken files may import the semver stand-in, the SDK provider the ajv ones', () => {
+    expect(standInImporterProblems(importing(JWT, 'src/cf/stubs/semver.ts'))).toEqual([]);
+    expect(standInImporterProblems(importing(SDK, 'src/cf/stubs/ajv.ts'))).toEqual([]);
+    expect(standInImporterProblems(importing(SDK, 'src/cf/stubs/ajv-formats.ts'))).toEqual([]);
+    expect(standInImporterProblems({ inputs: {} })).toEqual([]);
+  });
+  it('any other importer is named', () => {
+    const semver = standInImporterProblems(
+      importing('../../node_modules/some-new-dep/index.js', 'src/cf/stubs/semver.ts')
+    );
+    expect(semver).toHaveLength(1);
+    expect(semver[0]).toMatch(/some-new-dep/);
+    const ajv = standInImporterProblems(
+      importing('src/mcp/own-validator.ts', 'src/cf/stubs/ajv.ts')
+    );
+    expect(ajv).toHaveLength(1);
+    expect(ajv[0]).toMatch(/own-validator/);
+    // the SDK may not use the semver one, nor jsonwebtoken the ajv one
+    expect(standInImporterProblems(importing(SDK, 'src/cf/stubs/semver.ts'))).toHaveLength(1);
+    expect(standInImporterProblems(importing(JWT, 'src/cf/stubs/ajv.ts'))).toHaveLength(1);
   });
 });
 
@@ -228,8 +258,12 @@ describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE
     const gate = cpuGate({ baselineRequested: true, baseBuilt: true });
     expect(gate.skipAbsoluteCpu).toBe(true);
     expect(gate.reason).toBeTruthy();
-    expect(verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100 })).toEqual([]);
-    expect(verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100 })).toHaveLength(1);
+    expect(
+      verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100, prMs: 120 })
+    ).toEqual([]);
+    expect(
+      verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100, prMs: 200 })
+    ).toHaveLength(1);
   });
   it('no baseline requested (main, nightly) is the absolute ceiling', () => {
     const gate = cpuGate({});

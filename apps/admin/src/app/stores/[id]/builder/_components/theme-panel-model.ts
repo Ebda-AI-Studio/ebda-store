@@ -162,3 +162,16 @@ export function matchesQuery(
     String(s.id).toLowerCase().includes(q)
   );
 }
+
+/**
+ * The document with a one-click theme patch applied, or `null` when the patch is empty. An empty patch is only a RETRY of a
+ * failed draft save (Save after a failed choice): it must not write a second, identical history step, or one Undo would
+ * appear to do nothing. BuilderEditor and the history test both call this, so removing the condition turns a test red.
+ */
+export function docWithThemePatch<D extends { theme?: object | null }>(
+  doc: D,
+  patch: Record<string, unknown>
+): D | null {
+  if (Object.keys(patch).length === 0) return null;
+  return { ...doc, theme: { ...doc.theme, ...patch } };
+}

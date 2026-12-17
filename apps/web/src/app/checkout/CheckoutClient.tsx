@@ -101,7 +101,7 @@ import {
   priceChangedLines,
 } from '@/lib/gold-display';
 import { couponErrorCopy } from '../../lib/coupon-errors';
-import { estimateLoyaltyRedemption } from './_lib/loyaltyEstimate';
+import { estimateLoyaltyRedemption, pointsForOrder } from './_lib/loyaltyEstimate';
 import { repriceAfterCouponRemoval, isShippingSettled } from './_lib/repriceAfterCouponRemoval';
 import { useLastListing } from '../../hooks/useLastListing';
 import { useWallet } from '../../hooks/useWallet';
@@ -1288,12 +1288,19 @@ export default function CheckoutClient() {
   // Loyalty discount estimate — the server's computeRedemption, mirrored in
   // estimateLoyaltyRedemption so the summary matches what the API will apply:
   // clamp to balance, gate at the minimum, cap at maxRedeemPercentage% of the
-  // goods value remaining after the primary (coupon-or-promotion) discount.
+  // goods value remaining after the primary (coupon-or-promotion) discount,
+  // items at a wholesale or quantity price left out (Ruling B2B-M3).
   // The server re-validates; this is display-only.
-  const redeemableAfterCoupon = Math.max(0, subtotal - primaryDiscount);
+  const loyaltyOffer = loyalty
+    ? pointsForOrder(
+        loyalty,
+        { subtotal, items: cartContextItems, primaryDiscount },
+        loyalty.points
+      )
+    : null;
   const { loyaltyDiscount, pointsToSend } =
-    redeemEnabled && loyalty
-      ? estimateLoyaltyRedemption(loyalty, pointsToRedeem, redeemableAfterCoupon, loyalty.points)
+    redeemEnabled && loyalty && loyaltyOffer
+      ? estimateLoyaltyRedemption(loyalty, pointsToRedeem, loyaltyOffer.redeemable, loyalty.points)
       : { loyaltyDiscount: 0, pointsToSend: 0 };
 
   const discount = primaryDiscount + loyaltyDiscount;
@@ -2953,18 +2960,22 @@ export default function CheckoutClient() {
               onRemoveCoupon={removeCoupon}
               couponError={couponError}
               loyalty={
-                loyalty
+                loyalty && loyaltyOffer
                   ? {
                       points: loyalty.points,
+                      maxPoints: loyaltyOffer.maxPoints,
+                      block: loyaltyOffer.block,
+                      partlyExcluded: loyaltyOffer.partlyExcluded,
                       pointsValue: loyalty.pointsValue,
                       minRedeemPoints: loyalty.minRedeemPoints,
-                      enabled: redeemEnabled,
+                      enabled: redeemEnabled && !loyaltyOffer.block,
                       onToggle: setRedeemEnabled,
                       pointsToRedeem,
                       onPointsChange: setPointsToRedeem,
                       // the server's answer wins: a discount it did not give is never shown (live bug ORD-TQ4PC1-Z30B8)
-                      loyaltyDiscount: loyaltyNotApplied ? 0 : loyaltyDiscount,
+                      loyaltyDiscount: serverQuote?.loyalty?.discount ?? loyaltyDiscount,
                       notApplied: loyaltyNotApplied,
+                      notAppliedReason: serverQuote?.loyalty?.reason,
                     }
                   : undefined
               }

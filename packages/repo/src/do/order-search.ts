@@ -1,5 +1,11 @@
 import { normalizeArabicSearch } from '../../../shared/src/search/arabic-normalize';
-import { ORDER_SEARCH_CAP, matchingCustomers, searchOrderNumbers } from './search-customers';
+import { orderPhoneSearchVariants } from '../../../shared/src/search/order-phone';
+import {
+  ORDER_SEARCH_CAP,
+  matchingCustomers,
+  searchOrderNumbers,
+  searchOrdersByPhone,
+} from './search-customers';
 import type { SyncSql } from './sync-sql';
 
 /** The most registered customers / guest orders one admin order search resolves on a DO store (json_each: one bound parameter). */
@@ -12,6 +18,8 @@ export interface OrderSearchIds {
   userIds: string[];
   /** guest orders (no customer) whose contact snapshot matches */
   guestOrderIds: string[];
+  /** orders holding the typed COMPLETE phone number on the order itself (any buyer, guest or registered) */
+  phoneOrderIds: string[];
   /** a cap was hit: the answer is incomplete, the caller refuses instead of answering a short list */
   truncated: boolean;
 }
@@ -29,13 +37,15 @@ export function searchOrderIds(
   numberLimit = DO_ORDER_SEARCH_CAP
 ): OrderSearchIds {
   const term = (search ?? '').trim();
-  if (!term) return { numberIds: [], userIds: [], guestOrderIds: [], truncated: false };
+  if (!term)
+    return { numberIds: [], userIds: [], guestOrderIds: [], phoneOrderIds: [], truncated: false };
   // Only a term made of digits (with #, spaces, dashes) is also tried as the number's digits alone ("#١٢٣٤" finds "EB-1234").
   const folded = normalizeArabicSearch(term);
   const digits = /^[#\s-]*[0-9][0-9\s-]*$/.test(folded) ? folded.replace(/\D/g, '') : '';
   const numberIds = new Set(searchOrderNumbers(db, storeId, term, numberLimit + 1));
   if (digits.length >= 4 && digits !== term)
     for (const i of searchOrderNumbers(db, storeId, digits, numberLimit + 1)) numberIds.add(i);
+  const phoneIds = searchOrdersByPhone(db, storeId, orderPhoneSearchVariants(term));
   const m = matchingCustomers(db, storeId, term, {
     userCap: DO_ORDER_SEARCH_CAP,
     guestCap: DO_ORDER_SEARCH_CAP,
@@ -44,6 +54,7 @@ export function searchOrderIds(
     numberIds: [...numberIds].slice(0, numberLimit),
     userIds: m.userIds,
     guestOrderIds: m.guestOrderIds,
-    truncated: numberIds.size > numberLimit || m.truncated,
+    phoneOrderIds: phoneIds.slice(0, DO_ORDER_SEARCH_CAP),
+    truncated: numberIds.size > numberLimit || m.truncated || phoneIds.length > DO_ORDER_SEARCH_CAP,
   };
 }

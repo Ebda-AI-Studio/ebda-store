@@ -25,7 +25,7 @@ import {
   pickCampaignContent,
   renderCampaignEmail,
   resolveRecipientLocale,
-  sentInLast24h,
+  sentTowardDailyCap,
   storeDefaultLanguage,
   storefrontBaseUrl,
   type CampaignStoreContext,
@@ -352,7 +352,7 @@ const campaignSendFn = inngest.createFunction(
       if (!campaign || !store) return { aborted: 'CAMPAIGN_OR_STORE_MISSING' as const };
 
       const audience = await inCampaignStore(storeId, () => buildCampaignAudience(storeId));
-      const alreadySent = await inCampaignStore(storeId, () => sentInLast24h(storeId));
+      const alreadySent = await inCampaignStore(storeId, () => sentTowardDailyCap(storeId));
       const dailyCap = await storeCampaignDailyCap(storeId);
       // Other campaigns of this store still `sending` have recipient rows `queued` that `alreadySent` (sent rows only)
       // does not see. The per-store concurrency limit of 1 is per STEP, so a second campaign's materialize can run between

@@ -2,6 +2,15 @@ import { loadExcelJS } from '../lib/lazy-modules';
 import { AppError } from '../middleware/error-handler';
 
 import { parsePriceCell } from './price-cell';
+
+/** COST-LIMITS-1216: most product rows one xlsx import reads (same figure as the product export ceiling). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const XLSX_IMPORT_MAX_ROWS = 10_000;
+/** Highest row number and widest header an import sheet may have: five times the product ceiling, and far wider than any product sheet. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const XLSX_IMPORT_MAX_ROW_SPAN = 50_000;
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const XLSX_IMPORT_MAX_COLUMNS = 200;
 /**
  * Convert an XLSX buffer into the platform's CSV import format.
  *
@@ -52,6 +61,24 @@ export async function xlsxBufferToImportCsv(
     throw new AppError(400, 'EMPTY_XLSX', 'The uploaded file has no sheets.');
   }
 
+  // A product sheet is a few thousand rows by a few dozen columns: a row span or header width far beyond that is refused BEFORE anything walks it
+  // (the walk below visits only rows that exist, but the row numbers themselves are bounded here too). Checked in this order: the row span is a
+  // cheap property of the loaded sheet; the width is only read once the span is known to be sane.
+  const tooLarge = (): AppError =>
+    new AppError(
+      413,
+      'XLSX_SHEET_TOO_LARGE',
+      `The sheet is larger than a product list needs (more than ${XLSX_IMPORT_MAX_ROW_SPAN} rows from the top, or more than ${XLSX_IMPORT_MAX_COLUMNS} columns). Remove the empty area and import again.`,
+      {
+        rowSpan: XLSX_IMPORT_MAX_ROW_SPAN,
+        columns: XLSX_IMPORT_MAX_COLUMNS,
+        messageEn: `The sheet is larger than a product list needs (more than ${XLSX_IMPORT_MAX_ROW_SPAN} rows from the top, or more than ${XLSX_IMPORT_MAX_COLUMNS} columns). Remove the empty area and import again.`,
+        messageAr: `الشيت أكبر من اللي قايمة المنتجات محتاجاه (أكتر من ${XLSX_IMPORT_MAX_ROW_SPAN} صف من فوق، أو أكتر من ${XLSX_IMPORT_MAX_COLUMNS} عمود). امسح المنطقة الفاضية وارفع الملف تاني.`,
+      }
+    );
+  if (sheet.rowCount > XLSX_IMPORT_MAX_ROW_SPAN) throw tooLarge();
+  if (sheet.columnCount > XLSX_IMPORT_MAX_COLUMNS) throw tooLarge();
+
   // Find the header row — first row that contains at least two non-empty cells.
   let headerRowNum = 0;
   let headerCells: string[] = [];
@@ -77,11 +104,25 @@ export async function xlsxBufferToImportCsv(
 
   // Collect data rows.
   const outRows: ProductRowOut[] = [];
-  for (let r = headerRowNum + 1; r <= sheet.rowCount; r++) {
-    const row = sheet.getRow(r);
+  let dataRows = 0;
+  // Only rows that exist are visited (never `getRow` over a range: that creates every row it touches); `r` is the sheet's own row number.
+  sheet.eachRow({ includeEmpty: false }, (row, r) => {
+    if (r <= headerRowNum) return;
     const values: string[] = headerCells.map((_, i) => cellText(row.getCell(i + 1).value));
     // Skip completely empty rows.
-    if (values.every(v => !v.trim())) continue;
+    if (values.every(v => !v.trim())) return;
+    // COST-LIMITS-1216: a file past the row ceiling is REFUSED whole (never half-imported): 10 MB of tiny rows is otherwise 100k+ rows of CPU.
+    if (++dataRows > XLSX_IMPORT_MAX_ROWS)
+      throw new AppError(
+        413,
+        'XLSX_TOO_MANY_ROWS',
+        `The file has more than ${XLSX_IMPORT_MAX_ROWS} product rows. Split it into files of at most ${XLSX_IMPORT_MAX_ROWS} rows and import them one by one.`,
+        {
+          limit: XLSX_IMPORT_MAX_ROWS,
+          messageEn: `The file has more than ${XLSX_IMPORT_MAX_ROWS} product rows. Split it into files of at most ${XLSX_IMPORT_MAX_ROWS} rows and import them one by one.`,
+          messageAr: `الملف فيه أكتر من ${XLSX_IMPORT_MAX_ROWS} صف منتجات. قسّمه لملفات كل واحد لحد ${XLSX_IMPORT_MAX_ROWS} صف واستورد كل ملف لوحده.`,
+        }
+      );
 
     const rowOut = rowToProduct(
       values,
@@ -95,7 +136,7 @@ export async function xlsxBufferToImportCsv(
       r
     );
     if (rowOut) outRows.push(rowOut);
-  }
+  });
 
   if (outRows.length === 0) {
     throw new AppError(400, 'NO_ROWS', 'The sheet has a header but no importable data rows.');

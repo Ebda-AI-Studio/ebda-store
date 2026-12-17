@@ -37,7 +37,7 @@ async function send(
   body: unknown,
   s?: Session,
   origin = SLUG_HOST
-): Promise<{ status: number; code?: string; data: Record<string, any> }> {
+): Promise<{ status: number; code?: string; data: Record<string, any>; setCookie: string[] }> {
   const r = await e.API.fetch(`https://api.ebda.app/api/v1${path}`, {
     method,
     headers: {
@@ -55,7 +55,12 @@ async function send(
     body: JSON.stringify(body),
   });
   const json = (await r.json()) as Body;
-  return { status: r.status, code: json.error?.code, data: json.data ?? {} };
+  return {
+    status: r.status,
+    code: json.error?.code,
+    data: json.data ?? {},
+    setCookie: r.headers.getSetCookie(),
+  };
 }
 interface Session {
   token: string;
@@ -104,7 +109,15 @@ async function shopper(store: string, phone?: string) {
       csrf: '',
     } as Session);
     expect(r.status, JSON.stringify(r)).toBe(200);
-    return { token: r.data.accessToken, sid, csrf: r.data.csrfToken ?? '' };
+    // A browser Origin: the session is the HttpOnly `token` cookie, never the body (sessionAnswerData). Take it from Set-Cookie.
+    expect(r.data).not.toHaveProperty('accessToken');
+    const cookie = r.setCookie.find(c => c.startsWith('token='));
+    expect(cookie, 'the login set the token cookie').toBeTruthy();
+    return {
+      token: cookie!.slice('token='.length).split(';')[0]!,
+      sid,
+      csrf: r.data.csrfToken ?? '',
+    };
   };
   const stored = async () => (await doOp(store, 'getProfile', { userId: id })).phone as string;
   return { id, signIn, stored };
