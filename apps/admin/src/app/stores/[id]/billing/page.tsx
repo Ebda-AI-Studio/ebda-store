@@ -1550,7 +1550,7 @@ export default function StoreBillingPage() {
                         </Button>
                       ) : (
                         <span className="text-muted-foreground">
-                          {localizedReason(c.failureReason, locale) ?? '—'}
+                          {localizedReason(c.failureReason, locale, 'payment') ?? '—'}
                         </span>
                       ),
                   },

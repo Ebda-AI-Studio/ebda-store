@@ -69,7 +69,10 @@ function receiptFact(b: BillingInfo, t: Translate, locale: UiLocale): string {
 }
 
 const reasonText = (b: BillingInfo, t: Translate, locale: UiLocale) => {
-  const note = localizedReason(b.receiptReview?.rejected?.note, locale)?.replace(/[.\s]+$/, '');
+  const note = localizedReason(b.receiptReview?.rejected?.note, locale, 'receipt')?.replace(
+    /[.\s]+$/,
+    ''
+  );
   return note ? t('receiptReason', { note }) : '';
 };
 

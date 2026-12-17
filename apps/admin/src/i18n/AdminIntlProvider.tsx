@@ -20,6 +20,7 @@ import {
   prefetchNamespaces,
   setWantedTarget,
   takeFailure,
+  takeFullLoadSlot,
 } from './message-store';
 import { reportMissingText } from './missing-report';
 
@@ -108,7 +109,7 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
         // still shows the old page while the transition is open, so the target comes from the hooks, query string
         // included: packing-slips?ids=, login?returnTo=, orders?status= must survive.
         markFullLoad();
-        window.location.assign(target);
+        if (takeFullLoadSlot(target)) window.location.assign(target); // never restart a load that is still running
       });
     }
   }

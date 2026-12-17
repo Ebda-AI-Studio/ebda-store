@@ -102,6 +102,17 @@ export const markFullLoad = () => {
   }
 };
 
+const loadStarted = new Set<string>();
+/**
+ * At most ONE automatic full page load per failed address. The 3 s reset above cannot tell "the merchant chose Stay" from "the
+ * document is still loading", so a slow load must never be restarted by a second failure of the same address.
+ */
+export const takeFullLoadSlot = (target: string): boolean => {
+  if (loadStarted.has(target)) return false;
+  loadStarted.add(target);
+  return true;
+};
+
 let wanted: string | null = null;
 /** The page the merchant is going to (or is on) right now; the last render says it. */
 export const setWantedTarget = (target: string) => {
@@ -122,10 +133,11 @@ export function prefetchNamespaces(
   version: string,
   doFetch?: typeof fetch
 ): void {
-  if (prefetching || prefetchTried.has(area)) return;
+  const tried = `${locale}|${area}`; // the language is part of the key: a switch fetches the new language's texts
+  if (prefetching || prefetchTried.has(tried)) return;
   const missing = missingNamespaces(locale, namespaces);
   if (missing.length === 0) return;
-  prefetchTried.add(area);
+  prefetchTried.add(tried);
   prefetching = true;
   // A failure stays recorded for the navigation that shares this request (it then loads the page from the server); a
   // prefetch nobody follows leaves it unread, and the next request for the same texts clears it.
@@ -144,4 +156,5 @@ export function resetMessageStore(): void {
   wanted = null;
   prefetching = false;
   prefetchTried.clear();
+  loadStarted.clear();
 }

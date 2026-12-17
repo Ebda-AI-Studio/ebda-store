@@ -11,7 +11,15 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search),
 }));
 
-const sentry = vi.hoisted(() => ({ captureMessage: vi.fn() }));
+const sentry = vi.hoisted(() => {
+  const processors: Array<(e: Record<string, unknown>) => unknown> = [];
+  return {
+    processors,
+    captureMessage: vi.fn(),
+    withScope: (cb: (scope: unknown) => void) =>
+      cb({ addEventProcessor: (p: (e: Record<string, unknown>) => unknown) => processors.push(p) }),
+  };
+});
 vi.mock('@sentry/nextjs', () => sentry);
 
 import { AdminIntlProvider } from '../AdminIntlProvider';
@@ -264,6 +272,32 @@ describe('a failed fetch for a navigation the merchant left', () => {
     }
   });
 
+  it('starts at most ONE automatic page load per failed address (a slow load is never restarted)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = withLocationSpy();
+    const fetchMock = vi.fn().mockRejectedValue(new Error('version mismatch'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const view = mountAt('/login', 'nav');
+      pathname = '/stores/s1/orders';
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1));
+      // the load is slow: the flag reset passes and the suspended tree renders again, the fetch fails again
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100);
+      });
+      view.rerender(tree('orders'));
+      await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(1));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(spy.assign).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.restore();
+      vi.useRealTimers();
+    }
+  });
+
   it('after the merchant chose Stay on the leave prompt, the next navigation fetches again (links are not dead)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const spy = withLocationSpy();
@@ -346,6 +380,20 @@ describe('texts are fetched when the merchant shows intent to open a link', () =
     expect(screen.queryByTestId('wait')).toBeNull();
     expect(screen.getByTestId('text').textContent).toBe('orders');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('the language is part of the prefetch key: after a language switch the area is fetched again', async () => {
+    const fetchMock = okFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    const { prefetchNamespaces } = await import('../message-store');
+    prefetchNamespaces('/stores/[id]/orders', 'ar', ['orders'], I18N_VERSION);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await new Promise(r => setTimeout(r, 20));
+    prefetchNamespaces('/stores/[id]/orders', 'en', ['orders'], I18N_VERSION);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    prefetchNamespaces('/stores/[id]/orders', 'ar', ['orders'], I18N_VERSION); // loaded: nothing
+    await new Promise(r => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('asks for nothing that is already loaded, nothing off this site, and nothing for a new tab or a download', async () => {
@@ -434,5 +482,41 @@ describe('a missing text is reported', () => {
     expect(sentry.captureMessage).toHaveBeenCalledTimes(1);
     view.rerender(tree('anotherGhost'));
     expect(sentry.captureMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('the event carries no page URL, query, headers or breadcrumbs', () => {
+    expect(sentry.processors.length).toBeGreaterThan(0);
+    const event = {
+      message: 'admin i18n: missing text in namespace x',
+      request: {
+        url: 'https://admin.example/stores/s1/orders?token=abc',
+        headers: { cookie: 'a' },
+      },
+      breadcrumbs: [{ message: 'click' }],
+    };
+    const out = sentry.processors.reduce<Record<string, unknown>>(
+      (e, p) => p(e) as Record<string, unknown>,
+      event
+    ) as Record<string, unknown>;
+    expect(out.request).toBeUndefined();
+    expect(out.breadcrumbs).toBeUndefined();
+    expect(JSON.stringify(out)).not.toContain('token=abc');
+    expect(out.message).toContain('namespace x');
+  });
+
+  it('keeps next-intl console error outside production, and none in production', async () => {
+    const { reportMissingText } = await import('../missing-report');
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const err = { code: 'MISSING_MESSAGE', message: 'Could not resolve `consoleNs.title`' };
+    reportMissingText(err);
+    expect(spy).toHaveBeenCalledWith(err);
+    spy.mockClear();
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      reportMissingText({ code: 'MISSING_MESSAGE', message: 'Could not resolve `prodNs.title`' });
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
