@@ -21,6 +21,8 @@ const { init, posthog } = vi.hoisted(() => {
 });
 vi.mock('posthog-js', () => ({ default: posthog }));
 vi.mock('@sentry/nextjs', () => ({ setTag: vi.fn(), setContext: vi.fn() }));
+const nav = vi.hoisted(() => ({ pathname: '/' }));
+vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }));
 vi.mock('../lib/posthog-purge', () => ({ purgePostHogStorage: vi.fn() }));
 vi.mock('../contexts/ConsentContext', () => ({
   useConsent: () => ({ consent: { marketing: true, analytics: true } }),
@@ -32,7 +34,10 @@ const HOSTS = ['https://ameliaaurum.com', 'https://amelia.ebda.app'];
 
 function open(host: string, pathAndHash: string) {
   window.history.replaceState(null, '', pathAndHash);
-  expect(window.location.pathname + window.location.hash).toBe(pathAndHash);
+  nav.pathname = window.location.pathname;
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+    pathAndHash
+  );
   void host; // the path is host-independent; both host classes are exercised by the same guard
 }
 
@@ -71,5 +76,38 @@ describe.each(HOSTS)('PostHogProvider on %s', host => {
     expect(beforeSend(cap)).toBeTruthy();
     open(host, '/en/auth/reset-password#token=abc');
     expect(beforeSend(cap)).toBeNull();
+  });
+});
+
+describe('PostHogProvider: only sign-in and token pages are blocked, and a clean page retries', () => {
+  beforeEach(() => {
+    init.mockClear();
+    posthog.__loaded = false;
+    vi.stubEnv('NEXT_PUBLIC_POSTHOG_KEY', 'phc_test');
+  });
+
+  it('starts after an in-app navigation from a blocked page to a clean one', () => {
+    open('https://amelia.ebda.app', '/en/auth/reset-password#token=abc');
+    const view = render(<PostHogProvider>x</PostHogProvider>);
+    expect(init).not.toHaveBeenCalled();
+    // the shopper moves on inside the app (no reload): the provider tries again
+    open('https://amelia.ebda.app', '/en/products/x');
+    view.rerender(<PostHogProvider>x</PostHogProvider>);
+    expect(init).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['/en/cart?restore=abc123', '/en/search?q=lamp', '/en/products/x?utm_source=meta'])(
+    'does not block %s (those addresses stay scrubbed, analytics keeps running)',
+    path => {
+      open('https://ameliaaurum.com', path);
+      render(<PostHogProvider>x</PostHogProvider>);
+      expect(init).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('still blocks a secret-looking query key', () => {
+    open('https://ameliaaurum.com', '/en/unsubscribe?token=abc');
+    render(<PostHogProvider>x</PostHogProvider>);
+    expect(init).not.toHaveBeenCalled();
   });
 });

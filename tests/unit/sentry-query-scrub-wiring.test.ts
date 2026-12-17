@@ -92,7 +92,7 @@ describe('PostHog capture scrubbing is wired everywhere', () => {
     rel => {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       // the scrubber is the hook itself, or runs inside it (the storefront provider first drops captures made on a sign-in page)
-      expect(src).toMatch(/posthog\.init\([\s\S]*?before_send:[^\n]*scrubPostHogCapture/);
+      expect(src).toMatch(/posthog\.init\([\s\S]*?before_send:[\s\S]{0,200}?scrubPostHogCapture/);
     }
   );
 });

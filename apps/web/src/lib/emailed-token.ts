@@ -21,6 +21,13 @@ interface Captured {
 
 let captured: Captured | null = null;
 
+/**
+ * The page already ANSWERED for its token (verified, reset done, or the link was refused). The token is gone, but the page now
+ * shows that answer from its own state, so a language switch must still change it in place: a navigation would load a new page
+ * with no token and replace "Email Verified!" with "Invalid Link".
+ */
+let settled: { page: string; entry: number } | null = null;
+
 /** The storefront pages a one-time sign-in link opens. */
 const EMAILED_PAGES = new Set(['/auth/verify-email', '/auth/reset-password']);
 
@@ -39,6 +46,7 @@ export function takeEmailedToken(): string | null {
   const found = tokenInAddressBar();
   if (found) {
     captured = { page, token: found, entry: window.history.length };
+    settled = null;
     // Drop the token from the bar now (keeping any other query parameter), before anything records the URL.
     const url = new URL(window.location.href);
     url.searchParams.delete('token');
@@ -47,6 +55,7 @@ export function takeEmailedToken(): string | null {
   } else if (captured && (captured.page !== page || captured.entry !== window.history.length)) {
     captured = null;
   }
+  if (settled && (settled.page !== page || settled.entry !== window.history.length)) settled = null;
   return captured?.token ?? null;
 }
 
@@ -58,11 +67,23 @@ export function takeEmailedToken(): string | null {
 export function hasEmailedToken(): boolean {
   const page = pageKey(window.location.pathname);
   if (captured && captured.page === page) return true;
+  if (settled && settled.page === page && settled.entry === window.history.length) return true;
   // only the emailed sign-in pages: a `?token=` on any other page (an unsubscribe or review link) is not ours to protect
   return EMAILED_PAGES.has(page) && tokenInAddressBar() !== null;
 }
 
-/** After a success or a refused link: never reused this visit. */
+/**
+ * After a success or a refused link: the token is never reused this visit. The page keeps its answer on screen, so the
+ * language switch still changes it in place (`hasEmailedToken` stays true for this page and history entry).
+ */
 export function forgetEmailedToken(): void {
+  if (captured) settled = { page: captured.page, entry: captured.entry };
   captured = null;
+}
+
+/** Forget everything, including the answered-page marker. */
+// pq-allow(unused-export): test seam, imported by the emailed-token tests
+export function resetEmailedTokenState(): void {
+  captured = null;
+  settled = null;
 }

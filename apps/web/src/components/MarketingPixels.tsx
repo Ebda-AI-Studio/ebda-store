@@ -2,7 +2,7 @@
 
 import Script from 'next/script';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useEffect, Suspense } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import type { MarketingPixels } from '@ebda/shared';
 import { useFeatures } from '../contexts/FeatureContext';
 import { useConsent } from '../contexts/ConsentContext';
@@ -68,11 +68,22 @@ function MarketingPixelsInner({ pixels, nonce }: MarketingPixelsProps) {
   // term, an email, a phone or a one-time token (`?q=`, `?token=`, ...) therefore gets no pixel
   // at all: no library, no PageView, no event (Ruling PIXEL-CONSENT-1, launch blocker 32).
   // The whole page, not only the query: the emailed verify / reset pages and a credential in the #fragment count too.
-  const urlSafeForPixels = !pageBlockedForPixels({
-    pathname: pathname ?? '',
-    search: searchParams?.toString() ?? '',
-    hash: typeof window === 'undefined' ? '' : window.location.hash,
-  });
+  // The #fragment exists only in the browser, so it is read AFTER mount (never during render: the server would render without it
+  // and the two would disagree) and again on every route or hash change. Until it is read the pixels stay off.
+  const [hash, setHash] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => setHash(window.location.hash);
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, [pathname, searchParams]);
+  const urlSafeForPixels =
+    hash !== null &&
+    !pageBlockedForPixels({
+      pathname: pathname ?? '',
+      search: searchParams?.toString() ?? '',
+      hash,
+    });
   const allowFire = featureEnabled && marketingConsentGranted && urlSafeForPixels;
   armPixelEvents(allowFire);
 

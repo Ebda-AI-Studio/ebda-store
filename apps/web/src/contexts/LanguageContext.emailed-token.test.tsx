@@ -11,7 +11,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { LanguageProvider, useLanguage } from './LanguageContext';
-import { forgetEmailedToken, takeEmailedToken } from '../lib/emailed-token';
+import { LocalePathProvider, useLocalePath } from './LocalePathContext';
+import { forgetEmailedToken, resetEmailedTokenState, takeEmailedToken } from '../lib/emailed-token';
 
 const TOKEN = 's1~' + 'ef'.repeat(32);
 
@@ -56,7 +57,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  forgetEmailedToken();
+  resetEmailedTokenState();
   vi.useRealTimers();
   Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
   assign.mockClear();
@@ -104,6 +105,57 @@ describe('storefront language switch with an emailed link', () => {
     expect(takeEmailedToken()).toBe(TOKEN);
     expect(JSON.stringify([...store])).not.toContain(TOKEN);
     expect(document.cookie).not.toContain(TOKEN);
+  });
+
+  it('after the page ANSWERED (verified, or a refused link) the switch still changes in place: no navigation to a tokenless page', async () => {
+    window.history.replaceState(null, '', `/en/auth/verify-email#token=${TOKEN}`);
+    expect(takeEmailedToken()).toBe(TOKEN);
+    forgetEmailedToken(); // what the page does on success or a refused link
+    render(
+      <LanguageProvider defaultLanguage="en">
+        <Switch />
+      </LanguageProvider>
+    );
+    await clickSwitch();
+    expect(navigationAttempted()).toBe(false);
+    expect(window.location.pathname).toBe('/ar/auth/verify-email');
+  });
+
+  it('links follow the new language after an in-place switch', async () => {
+    window.history.replaceState(null, '', `/en/auth/verify-email#token=${TOKEN}`);
+    takeEmailedToken();
+    function Probe() {
+      return <span data-testid="locale">{useLocalePath() ?? 'none'}</span>;
+    }
+    render(
+      <LocalePathProvider locale="en">
+        <LanguageProvider defaultLanguage="en">
+          <Switch />
+          <Probe />
+        </LanguageProvider>
+      </LocalePathProvider>
+    );
+    expect(screen.getByTestId('locale').textContent).toBe('en');
+    await clickSwitch();
+    expect(screen.getByTestId('locale').textContent).toBe('ar');
+  });
+
+  it('a page with no language prefix keeps none after an in-place switch', async () => {
+    window.history.replaceState(null, '', `/auth/verify-email#token=${TOKEN}`);
+    takeEmailedToken();
+    function Probe() {
+      return <span data-testid="locale">{useLocalePath() ?? 'none'}</span>;
+    }
+    render(
+      <LocalePathProvider locale={null}>
+        <LanguageProvider defaultLanguage="en">
+          <Switch />
+          <Probe />
+        </LanguageProvider>
+      </LocalePathProvider>
+    );
+    await clickSwitch();
+    expect(screen.getByTestId('locale').textContent).toBe('none');
   });
 
   it('a token still in the address bar (the switch ran before the page read it) is kept too', async () => {

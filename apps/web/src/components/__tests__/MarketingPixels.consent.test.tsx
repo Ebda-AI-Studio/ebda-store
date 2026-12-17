@@ -19,9 +19,10 @@ vi.mock('next/script', () => ({
     React.createElement('script', { id, src, 'data-inline': children ?? '' }),
 }));
 let urlSearch = '';
+let urlPath = '/';
 let consentValue: { marketing: boolean } | null = null;
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/',
+  usePathname: () => urlPath,
   useSearchParams: () => new URLSearchParams(urlSearch),
 }));
 vi.mock('../../contexts/FeatureContext', () => ({
@@ -69,6 +70,8 @@ const providerCalls = () => Object.values(spies).reduce((n, s) => n + s.mock.cal
 
 beforeEach(() => {
   urlSearch = '';
+  urlPath = '/';
+  window.history.replaceState(null, '', '/');
   consentValue = null;
   net = vi.fn();
   vi.stubGlobal('fetch', net);
@@ -152,5 +155,51 @@ describe('no pixel on a URL that carries a term, an email, a phone or a token', 
     consentValue = { marketing: true };
     urlSearch = '?sort=newest&category=c1&utm_source=meta';
     expect(mount()).toContain('meta-pixel');
+  });
+});
+
+describe('emailed sign-in links keep the credential in the #fragment: the pixels stay off', () => {
+  beforeEach(() => {
+    consentValue = { marketing: true };
+  });
+
+  it.each(['#token=abc123', '#code=482913', '#a=1&token=abc123'])(
+    'an ordinary page opened with %s: no provider script, no call, no request',
+    hash => {
+      window.history.replaceState(null, '', `/en/products/x${hash}`);
+      urlPath = '/en/products/x';
+      expect(mount()).toEqual([]);
+      expect(providerCalls()).toBe(0);
+      expect(net).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['/en/auth/reset-password', '/ar/auth/verify-email', '/auth/reset-password'])(
+    'the sign-in page %s itself gets no pixel, with a clean address bar too',
+    path => {
+      window.history.replaceState(null, '', path);
+      urlPath = path;
+      expect(mount()).toEqual([]);
+      expect(providerCalls()).toBe(0);
+    }
+  );
+
+  it('a harmless fragment does not switch the pixels off', () => {
+    window.history.replaceState(null, '', '/en/products/x#reviews');
+    urlPath = '/en/products/x';
+    expect(mount()).toContain('meta-pixel');
+  });
+
+  it('the fragment is read after mount and again on a hash change (a later #token= switches them off)', async () => {
+    window.history.replaceState(null, '', '/en/products/x');
+    urlPath = '/en/products/x';
+    const { container } = render(<MarketingPixelsProvider pixels={ALL} />);
+    expect(container.querySelector('script#meta-pixel')).not.toBeNull();
+    const { act } = await import('@testing-library/react');
+    act(() => {
+      window.history.replaceState(null, '', '/en/products/x#token=abc123');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(container.querySelector('script#meta-pixel')).toBeNull();
   });
 });

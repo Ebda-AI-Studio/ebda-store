@@ -36,6 +36,7 @@ import { EBDA_FUNNEL, type FunnelStep, type SignupTracking } from './funnel';
 // Relative (not the barrel): this subpath stays a small, pure browser module.
 import {
   pageBlockedForThirdParties,
+  pageCarriesSigninCredential,
   scrubPostHogCapture,
   urlCarriesSensitiveQuery,
 } from '../utils/sentry-url-scrub';
@@ -263,7 +264,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
    * Analytics and session capture read the page address too: stay off the emailed sign-in pages and any page whose address
    * carries a credential (query or #fragment).
    */
-  const analyticsBlocked = () => pageBlockedForThirdParties(win.location);
+  const analyticsBlocked = () => pageCarriesSigninCredential(win.location);
 
   function loadPostHog(): void {
     if (phStarted || !config.posthogKey) return;

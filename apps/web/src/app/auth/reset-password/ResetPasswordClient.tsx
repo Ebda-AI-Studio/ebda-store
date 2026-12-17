@@ -37,7 +37,9 @@ function ResetPasswordForm() {
     e.preventDefault();
     setError('');
 
-    if (!token) {
+    // The page may be submitted before its first effect ran (the server HTML is usable): read the address bar now.
+    const activeToken = token ?? takeEmailedToken();
+    if (!activeToken) {
       setError(
         t(
           'Invalid or missing reset token. Please request a new password reset link.',
@@ -62,7 +64,7 @@ function ResetPasswordForm() {
     const ok = await submit(
       async () => {
         // The API's reset-password endpoint accepts { token, password }
-        const result = await api.resetPassword(token, formData.newPassword);
+        const result = await api.resetPassword(activeToken, formData.newPassword);
 
         if (!result.success) {
           // A throttle is "wait and try again", not a failure of the link —
@@ -157,7 +159,7 @@ function ResetPasswordForm() {
                     value={formData.newPassword}
                     onChange={e => setFormData({ ...formData, newPassword: e.target.value })}
                     required
-                    disabled={!token}
+                    disabled={token === null}
                     aria-describedby="reset-password-rules"
                   />
                   <PasswordChecklist id="reset-password-rules" value={formData.newPassword} />
@@ -169,7 +171,7 @@ function ResetPasswordForm() {
                     value={formData.confirmPassword}
                     onChange={e => setFormData({ ...formData, confirmPassword: e.target.value })}
                     required
-                    disabled={!token}
+                    disabled={token === null}
                   />
 
                   <Button
@@ -177,7 +179,7 @@ function ResetPasswordForm() {
                     className="w-full"
                     size="lg"
                     isLoading={isLoading}
-                    disabled={!token || !isPasswordPolicyMet(formData.newPassword)}
+                    disabled={token === null || !isPasswordPolicyMet(formData.newPassword)}
                   >
                     {t('Reset Password', 'إعادة تعيين كلمة المرور')}
                   </Button>

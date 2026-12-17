@@ -265,6 +265,7 @@ export {
   redactUrlSecrets,
   urlCarriesSensitiveQuery,
   pageBlockedForThirdParties,
+  pageCarriesSigninCredential,
   scrubSentryEvent,
   scrubSentryBreadcrumb,
   scrubPostHogCapture,

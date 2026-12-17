@@ -2,9 +2,10 @@
 
 import { purgePostHogStorage } from '../lib/posthog-purge';
 import { useEffect, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import posthog from 'posthog-js';
 import * as Sentry from '@sentry/nextjs';
-import { pageBlockedForThirdParties, scrubPostHogCapture } from '@ebda/shared';
+import { pageCarriesSigninCredential, scrubPostHogCapture } from '@ebda/shared';
 import { useConsent } from '../contexts/ConsentContext';
 
 /**
@@ -35,11 +36,13 @@ interface Props {
 
 /** The live page address is a sign-in page or carries a credential (query or #fragment): no third-party analytics. */
 function pageBlocked(): boolean {
-  return pageBlockedForThirdParties(window.location);
+  return pageCarriesSigninCredential(window.location);
 }
 
 export function PostHogProvider({ children }: Props) {
   const { consent } = useConsent();
+  // A blocked sign-in page is left by navigating in the app (no reload): the effect below runs again on every route change.
+  const pathname = usePathname();
   const marketingConsentGranted = consent?.marketing === true;
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const apiHost = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://eu.i.posthog.com';
@@ -105,7 +108,7 @@ export function PostHogProvider({ children }: Props) {
     } catch {
       // Sentry not initialised (DSN unset) — ignore.
     }
-  }, [apiKey, apiHost, marketingConsentGranted]);
+  }, [apiKey, apiHost, marketingConsentGranted, pathname]);
 
   return <>{children}</>;
 }

@@ -80,16 +80,29 @@ const EMAILED_SIGNIN_PAGE_RE =
  * on load but a script may read it first), a sensitive key in the QUERY, or a credential in the #FRAGMENT (`#token=`, `#code=`,
  * `#otp=`, and the usual sensitive keys). A harmless fragment such as `#reviews` is fine.
  */
-export function pageBlockedForThirdParties(loc: {
+export function pageBlockedForThirdParties(loc: PageLocation): boolean {
+  return pageCarriesSigninCredential(loc) || urlCarriesSensitiveQuery(loc.search);
+}
+
+interface PageLocation {
   pathname: string;
   search: string;
   hash: string;
-}): boolean {
+}
+
+/**
+ * The narrower question analytics and session capture ask: is this an emailed sign-in page, or does its address carry a
+ * CREDENTIAL (a secret-looking key in the query such as `token`, or anything sensitive in the #fragment)? A typed search term or
+ * a cart-restore link does not qualify: those stay scrubbed and analytics keeps running (the pixels use the wider check above).
+ */
+export function pageCarriesSigninCredential(loc: PageLocation): boolean {
   if (EMAILED_SIGNIN_PAGE_RE.test(loc.pathname)) return true;
-  if (urlCarriesSensitiveQuery(loc.search)) return true;
+  for (const key of new URLSearchParams(loc.search).keys())
+    if (SECRET_PARAM_RE.test(key)) return true;
   const fragment = new URLSearchParams(loc.hash.replace(/^#/, ''));
   if (urlCarriesSensitiveQuery(fragment)) return true;
-  for (const key of fragment.keys()) if (FRAGMENT_CODE_RE.test(key)) return true;
+  for (const key of fragment.keys())
+    if (FRAGMENT_CODE_RE.test(key) || SECRET_PARAM_RE.test(key)) return true;
   return false;
 }
 

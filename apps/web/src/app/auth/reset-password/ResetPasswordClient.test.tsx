@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 
 const h = vi.hoisted(() => ({ resetPassword: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { resetPassword: h.resetPassword } }));
@@ -28,7 +29,7 @@ vi.mock('../../../contexts/LanguageContext', () => ({
 }));
 
 import ResetPasswordClient from './ResetPasswordClient';
-import { forgetEmailedToken } from '../../../lib/emailed-token';
+import { resetEmailedTokenState } from '../../../lib/emailed-token';
 
 const TOKEN = 's1~' + 'cd'.repeat(32);
 const STRONG = 'N3w!Passw0rd';
@@ -38,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  forgetEmailedToken();
+  resetEmailedTokenState();
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/');
 });
@@ -73,6 +74,30 @@ describe('storefront reset password link', () => {
     await waitFor(() => expect(h.resetPassword).toHaveBeenCalledWith(TOKEN, STRONG));
     expect(window.location.search).toBe('');
     expect(window.location.href).not.toContain(TOKEN);
+  });
+
+  it('the server HTML is usable: the fields are not disabled before the page scripts run', () => {
+    const html = renderToString(<ResetPasswordClient />);
+    expect(html).toContain('type="password"');
+    // the attribute, not the `disabled:` utility classes
+    expect(html).not.toMatch(/<input[^>]*"\s+disabled(=|\s|\/|>)/);
+    expect(html).not.toMatch(/<input[^>]*\sdisabled=/);
+  });
+
+  it('a password over 128 characters is refused on the reset form with a sentence, and nothing is sent', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    const long = 'Aa1!' + 'x'.repeat(126); // 130 characters, all five rules met
+    const [pw, confirm] = await waitFor(() => {
+      const inputs = screen.getAllByLabelText(/password/i, { selector: 'input' });
+      expect((inputs[0] as HTMLInputElement).disabled).toBe(false);
+      return inputs;
+    });
+    fireEvent.change(pw, { target: { value: long } });
+    fireEvent.change(confirm, { target: { value: long } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    expect(await screen.findByText(/at most 128 characters/)).toBeTruthy();
+    expect(h.resetPassword).not.toHaveBeenCalled();
   });
 
   it('no token on the page: the form stays off and says so', async () => {

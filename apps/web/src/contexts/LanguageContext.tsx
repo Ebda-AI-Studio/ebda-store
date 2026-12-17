@@ -6,6 +6,7 @@ import { BRAND } from '@ebda/shared';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import { LANG_COOKIE, LEGACY_LANG_COOKIE } from '../lib/cookie-names';
 import { hasEmailedToken } from '../lib/emailed-token';
+import { LocalePathProvider, useLocalePath } from './LocalePathContext';
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type Language = 'en' | 'ar';
@@ -69,6 +70,11 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     getInitialLanguage(defaultLanguage)
   );
   const direction: Direction = language === 'ar' ? 'rtl' : 'ltr';
+  // The page's `/ar|/en` prefix is set once by the root layout. After an IN-PLACE switch (below) the address bar carries the
+  // new prefix, so the links built from it must follow, or "Go to Login" would still point at the old language.
+  const layoutLocale = useLocalePath();
+  const [switchedLocale, setSwitchedLocale] = useState<Language | null>(null);
+  const linkLocale = layoutLocale === null ? null : (switchedLocale ?? layoutLocale);
 
   // Use useLayoutEffect to avoid flash - sync document attributes (falls back to useEffect on server)
   useIsomorphicLayoutEffect(() => {
@@ -101,8 +107,10 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
       // valid link into "invalid", so the language changes IN PLACE: the page already renders from this state, and only the
       // address bar's language prefix is swapped (no token, no navigation). Register row 3518.
       if (hasEmailedToken()) {
-        if (target)
+        if (target) {
           window.history.replaceState(window.history.state, '', target + window.location.search);
+          setSwitchedLocale(lang);
+        }
         return;
       }
       // Defer the navigation so the cookie write commits first
@@ -126,7 +134,7 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     <LanguageContext.Provider
       value={{ language, direction, isRtl: language === 'ar', setLanguage, t }}
     >
-      {children}
+      <LocalePathProvider locale={linkLocale}>{children}</LocalePathProvider>
     </LanguageContext.Provider>
   );
 }

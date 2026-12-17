@@ -28,7 +28,7 @@ vi.mock('next/link', () => ({
 }));
 
 import VerifyEmailClient from './VerifyEmailClient';
-import { forgetEmailedToken } from '../../../lib/emailed-token';
+import { resetEmailedTokenState } from '../../../lib/emailed-token';
 
 function jsonRes(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  forgetEmailedToken();
+  resetEmailedTokenState();
   globalThis.fetch = ORIGINAL_FETCH;
 });
 
@@ -50,6 +50,31 @@ async function mount() {
     render(<VerifyEmailClient />);
   });
 }
+
+describe('VerifyEmailClient after a successful verification', () => {
+  it('a refresh or a language switch that loads the page again shows "Email Verified!", not "Invalid Link"', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    cleanup();
+    // the page loads again: a clean address bar, no token, a fresh module state (a real reload)
+    resetEmailedTokenState();
+    window.history.replaceState(window.history.state, '', '/auth/verify-email'); // a real refresh keeps this entry's state
+    globalThis.fetch = vi.fn() as never;
+    await mount();
+    expect(screen.queryByText('Invalid Link')).toBeNull();
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('a visit with no token and no earlier success still says the link is missing', async () => {
+    window.history.replaceState({}, '', '/auth/verify-email');
+    await mount();
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
+  });
+});
 
 describe('VerifyEmailClient', () => {
   it('rate-limited: no "Invalid Link", and Try again re-posts the same token', async () => {

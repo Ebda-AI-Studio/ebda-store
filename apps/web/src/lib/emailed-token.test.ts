@@ -5,7 +5,12 @@
  * expires, and the page drops the token from the address bar at once either way.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { forgetEmailedToken, hasEmailedToken, takeEmailedToken } from './emailed-token';
+import {
+  forgetEmailedToken,
+  resetEmailedTokenState,
+  hasEmailedToken,
+  takeEmailedToken,
+} from './emailed-token';
 
 const TOKEN = 's1~' + 'ab'.repeat(32);
 
@@ -14,7 +19,7 @@ function visit(url: string) {
 }
 
 afterEach(() => {
-  forgetEmailedToken();
+  resetEmailedTokenState();
   visit('/');
 });
 
@@ -54,11 +59,15 @@ describe('takeEmailedToken', () => {
     expect(hasEmailedToken()).toBe(true);
   });
 
-  it('forgetting it (success, or a refused link) really drops it', () => {
+  it('forgetting it (success, or a refused link) drops the token but keeps the answered page in place', () => {
     visit(`/auth/verify-email#token=${TOKEN}`);
     takeEmailedToken();
     forgetEmailedToken();
     expect(takeEmailedToken()).toBeNull();
+    // the page still shows its answer: a language switch must not navigate to a tokenless page
+    expect(hasEmailedToken()).toBe(true);
+    // ... but another page, or a new visit, is not protected
+    visit('/auth/login');
     expect(hasEmailedToken()).toBe(false);
   });
 
