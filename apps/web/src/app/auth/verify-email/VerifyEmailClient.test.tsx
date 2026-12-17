@@ -210,3 +210,168 @@ describe('a reload loses the link: the copy says to open the email again', () =>
     expect(screen.getByText(text)).toBeTruthy();
   });
 });
+
+describe('VerifyEmailClient: the answer follows the language switch (review point 1 of #1532)', () => {
+  it('an expired link read in English shows Arabic after the switch, in place', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonRes(410, { success: false, error: { code: 'TOKEN_EXPIRED' } })
+      ) as never;
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<VerifyEmailClient />);
+    });
+    expect(
+      screen.getByText('This verification link has expired. Please request a new one.')
+    ).toBeTruthy();
+    lang.language = 'ar';
+    await act(async () => view.rerender(<VerifyEmailClient />));
+    expect(screen.getByText('رابط التأكيد ده انتهى. اطلب رابط جديد.')).toBeTruthy();
+    expect(screen.queryByText(/This verification link has expired/)).toBeNull();
+  });
+
+  it('an invalid link and a missing token follow the switch too', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } })
+      ) as never;
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<VerifyEmailClient />);
+    });
+    expect(screen.getByText('The verification link is invalid or has expired.')).toBeTruthy();
+    lang.language = 'ar';
+    await act(async () => view.rerender(<VerifyEmailClient />));
+    expect(screen.getByText('رابط التأكيد مش صالح أو انتهى.')).toBeTruthy();
+    cleanup();
+    resetEmailedTokenState();
+    lang.language = 'en';
+    window.history.replaceState({}, '', '/auth/verify-email');
+    await act(async () => {
+      view = render(<VerifyEmailClient />);
+    });
+    expect(screen.getByText(/No verification token was found/)).toBeTruthy();
+    lang.language = 'ar';
+    await act(async () => view.rerender(<VerifyEmailClient />));
+    expect(screen.getByText('مفيش رمز تأكيد. افتح الرابط من الإيميل تاني.')).toBeTruthy();
+  });
+});
+
+describe('VerifyEmailClient: a new link opened in the same tab (review point 2 of #1532)', () => {
+  it('a hashchange to a new #token= is taken, verified, and the bar is cleaned', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+      .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
+    // the shopper pastes a fresh link into the same tab: same page, only the fragment differs (no page load)
+    window.history.replaceState({}, '', '/auth/verify-email#token=fresh456');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    const calls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    expect(JSON.parse(calls[1][1].body)).toEqual({ token: 'fresh456' });
+    expect(window.location.hash).toBe('');
+    expect(window.location.href).not.toContain('fresh456');
+  });
+
+  it('a hashchange with no token in it does nothing, and the listener is removed on unmount', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+    await mount();
+    const before = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length;
+    window.history.replaceState(window.history.state, '', '/auth/verify-email#section');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+    cleanup();
+    window.history.replaceState({}, '', '/auth/verify-email#token=after-unmount');
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+  });
+});
+
+describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
+  /** A request the test answers by hand, in whatever order it likes. */
+  function pending() {
+    let resolve!: (r: Response) => void;
+    const promise = new Promise<Response>(r => (resolve = r));
+    return { promise, resolve };
+  }
+  async function pasteLink(token: string) {
+    window.history.replaceState({}, '', `/auth/verify-email#token=${token}`);
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+  }
+
+  it('the new link succeeds, then the old link is refused: the page keeps "Email Verified!"', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount(); // link A (tok123) is in flight
+    await pasteLink('linkB');
+    await act(async () => b.resolve(jsonRes(200, { success: true, data: {} })));
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    await act(async () =>
+      a.resolve(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+    );
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+    expect(screen.queryByText('Invalid Link')).toBeNull();
+  });
+
+  it('the old link is refused first, then the new link is throttled: Try again posts the NEW token', async () => {
+    const a = pending();
+    const b = pending();
+    const fetchMock = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise)
+      .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} }));
+    globalThis.fetch = fetchMock as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () =>
+      a.resolve(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+    );
+    expect(screen.queryByText('Invalid Link')).toBeNull(); // the old answer is not shown while the new one is awaited
+    await act(async () =>
+      b.resolve(jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }))
+    );
+    expect(screen.getByText('Too many attempts')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ token: 'linkB' });
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+  });
+
+  it('the old link succeeds late, after the new link was refused: the newest answer stays', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () =>
+      b.resolve(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+    );
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
+    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    expect(screen.getByText('Invalid Link')).toBeTruthy();
+  });
+});
