@@ -11,10 +11,8 @@ import {
   UNMATCHED_ROUTE,
 } from './route-messages';
 import {
-  addressRefused,
   catalogueFor,
   ensureNamespaces,
-  fullLoadCleared,
   fullLoadStarted,
   isWantedTarget,
   markFullLoad,
@@ -22,7 +20,6 @@ import {
   prefetchNamespaces,
   setWantedTarget,
   takeFailure,
-  takeFullLoadSlot,
 } from './message-store';
 import { logIntlError, missingTextFallback } from './missing-report';
 
@@ -100,10 +97,7 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
     const missing = missingNamespaces(locale, namespacesFor(pathname));
     if (missing.length > 0) {
       // A full page load has been started: stay suspended until the browser leaves (never fetch again meanwhile).
-      // While that is running, a link waits on the flag: it renders again by itself when the flag clears (Stay, or Back).
-      if (fullLoadStarted()) throw fullLoadCleared();
-      // This address already had its one load and failed again: it asks for nothing more (other links work).
-      if (addressRefused(target)) throw new Promise<void>(() => {});
+      if (fullLoadStarted()) throw new Promise<void>(() => {});
       // The failure is handled when the fetch settles, not in render: the browser's location is only touched there.
       throw ensureNamespaces(locale, missing, I18N_VERSION).then(() => {
         if (!takeFailure(locale, missing)) return;
@@ -113,12 +107,8 @@ export function AdminIntlProvider({ locale, messages, formats, timeZone, childre
         // with its own texts: a full load of the target is the retry, and it can never show a raw key. The address bar
         // still shows the old page while the transition is open, so the target comes from the hooks, query string
         // included: packing-slips?ids=, login?returnTo=, orders?status= must survive.
-        // Take the slot first and mark the flag only when a load really starts: a refused second attempt for the same
-        // address (a load already ran and the merchant stayed, or it is still running) must not block the other links.
-        if (takeFullLoadSlot(target)) {
-          markFullLoad();
-          window.location.assign(target);
-        }
+        markFullLoad();
+        window.location.assign(target);
       });
     }
   }

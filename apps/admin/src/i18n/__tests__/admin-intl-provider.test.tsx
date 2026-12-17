@@ -24,7 +24,7 @@ vi.mock('@sentry/nextjs', () => sentry);
 
 import { AdminIntlProvider } from '../AdminIntlProvider';
 import { I18N_VERSION, sameOriginTarget } from '../route-messages';
-import { FULL_LOAD_RESET_MS, resetMessageStore } from '../message-store';
+import { resetMessageStore } from '../message-store';
 import { CORE_NAMESPACES } from '../route-namespaces.generated';
 
 /** A page that prints one text per namespace it needs. */
@@ -289,129 +289,26 @@ describe('a failed fetch for a navigation the merchant left', () => {
     }
   });
 
-  it('starts at most ONE automatic page load per failed address (a slow load is never restarted)', async () => {
+  it('Stay, touch nothing: the page the merchant is on (an unsaved form) is still there after 10 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const spy = withLocationSpy();
-    const fetchMock = vi.fn().mockRejectedValue(new Error('version mismatch'));
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(async (url: string) => answerFor(url));
     vi.stubGlobal('fetch', fetchMock);
     try {
       const view = mountAt('/login', 'nav');
+      expect(screen.getByTestId('text').textContent).toBe('القائمة'); // the page with the form
       pathname = '/stores/s1/orders';
       view.rerender(tree('orders'));
-      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1));
-      // the load is slow: the flag reset passes and the suspended tree renders again, the fetch fails again
+      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1)); // the browser asks "leave?", the merchant chooses Stay
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100);
+        await vi.advanceTimersByTimeAsync(10_000); // nobody touches anything
       });
-      view.rerender(tree('orders'));
-      await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(1));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(500);
-      });
+      expect(fetchMock).toHaveBeenCalledTimes(1); // the cancelled navigation does not ask again by itself
       expect(spy.assign).toHaveBeenCalledTimes(1);
-    } finally {
-      spy.restore();
-      vi.useRealTimers();
-    }
-  });
-
-  it('Stay, the same address fails again, then Customers opens: a refused second load does not block other links', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const spy = withLocationSpy();
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockImplementation(async (url: string) => answerFor(url));
-    vi.stubGlobal('fetch', fetchMock);
-    try {
-      const view = mountAt('/login', 'nav');
-      pathname = '/stores/s1/orders';
-      view.rerender(tree('orders'));
-      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1)); // "Stay": the page is still here
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100);
-      });
-      view.rerender(tree('orders')); // Orders again: fails again, and no second load is started
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(200);
-      });
-      expect(spy.assign).toHaveBeenCalledTimes(1);
-      // Customers right away (inside the 3 s): its texts load, nothing waits on a load that never started
-      pathname = '/stores/s1/customers';
-      view.rerender(tree('customers'));
-      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('customers'));
-    } finally {
-      spy.restore();
-      vi.useRealTimers();
-    }
-  });
-
-  it('Stay, then Customers is clicked inside the 3 s: it opens by itself when the flag clears, with no other click', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const spy = withLocationSpy();
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockImplementation(async (url: string) => answerFor(url));
-    vi.stubGlobal('fetch', fetchMock);
-    try {
-      const view = mountAt('/login', 'nav');
-      pathname = '/stores/s1/orders';
-      view.rerender(tree('orders'));
-      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1)); // "Stay": the page is still here
-      pathname = '/stores/s1/customers';
-      view.rerender(tree('customers')); // clicked while the flag is set: waits
-      expect(screen.queryByTestId('text')?.textContent).not.toBe('customers');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100); // nobody clicks anything else
-      });
-      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('customers'));
-    } finally {
-      spy.restore();
-      vi.useRealTimers();
-    }
-  });
-
-  it('Back (pageshow): the page is shown again, so a failed address may start its one load again', async () => {
-    const spy = withLocationSpy();
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('version mismatch')));
-    try {
-      const view = mountAt('/login', 'nav');
-      pathname = '/stores/s1/orders';
-      view.rerender(tree('orders'));
-      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1));
-      window.dispatchEvent(new Event('pageshow')); // restored from the back/forward cache
-      view.rerender(tree('orders'));
-      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(2));
-    } finally {
-      spy.restore();
-    }
-  });
-
-  it('after the merchant chose Stay on the leave prompt, the next navigation fetches again (links are not dead)', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const spy = withLocationSpy();
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockImplementation(async (url: string) => answerFor(url));
-    vi.stubGlobal('fetch', fetchMock);
-    try {
-      const view = mountAt('/login', 'nav');
-      pathname = '/stores/s1/orders';
-      view.rerender(tree('orders'));
-      await waitFor(() => expect(spy.assign).toHaveBeenCalledTimes(1));
-      // "Stay": the page is still here, the flag must not outlive the leave attempt
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(FULL_LOAD_RESET_MS + 100);
-      });
-      pathname = '/stores/s1/customers';
-      view.rerender(tree('customers'));
-      // (the pending Orders transition asks again when the flag clears: one more request than the Customers one)
-      await waitFor(() => expect(screen.getByTestId('text').textContent).toBe('customers'));
-      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByTestId('text')?.textContent).not.toBe('orders'); // Orders never replaced the page
     } finally {
       spy.restore();
       vi.useRealTimers();
