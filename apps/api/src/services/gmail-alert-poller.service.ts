@@ -19,7 +19,7 @@ import { sendAlert } from './alerts.service';
  *   2. Owner generates an App Password at myaccount.google.com/apppasswords
  *      named "Ebda Alert Poller" — Google returns a 16-char password
  *   3. Set Railway env vars:
- *        GMAIL_IMAP_USER             = ahmed0montaser@gmail.com
+ *        GMAIL_IMAP_USER             = <the Gmail address that receives the alert mail>
  *        GMAIL_IMAP_APP_PASSWORD     = <the 16-char password>
  *
  * Trigger: Inngest cron `*\/5 * * * *` (every 5 minutes). See
