@@ -5,7 +5,7 @@ import { useState, useCallback, useEffect } from 'react';
 import { Modal } from '@ebda/ui';
 import { apiGet } from '@/lib/api';
 import { useT } from '@/i18n/useT';
-import { intlLocaleForUi } from '@/lib/format';
+import { intlLocaleForUi, relativeAgo } from '@/lib/format';
 import { minorToDecimalString } from '@ebda/shared';
 
 // ---------------------------------------------------------------------------
@@ -166,20 +166,8 @@ function EventIcon({ variant }: { variant: IconVariant }) {
 }
 
 // ---------------------------------------------------------------------------
-// Relative time formatter (no external dep)
+// Relative time: relativeAgo (@/lib/format), in the UI language
 // ---------------------------------------------------------------------------
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.round(diff / 1000);
-  if (s < 60) return `${s}s ago`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.round(h / 24);
-  return `${d}d ago`;
-}
 
 function absoluteTime(iso: string): string {
   return new Date(iso).toLocaleString(intlLocaleForUi('en-GB'), {
@@ -347,7 +335,7 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
             className="text-xs text-muted-foreground cursor-default"
             title={absoluteTime(event.occurredAt)}
           >
-            {relativeTime(event.occurredAt)}
+            {relativeAgo(event.occurredAt)}
           </span>
         </div>
 

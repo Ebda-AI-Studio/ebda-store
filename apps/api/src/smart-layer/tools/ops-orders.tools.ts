@@ -398,7 +398,12 @@ const bookShipment = change<{
   undo: 'compensating',
   money: true,
   gate: SHIP_GATE,
-  audit: { action: 'shipment.booked', resourceType: 'order', resourceId: a => a.orderId },
+  audit: {
+    action: 'shipment.booked',
+    resourceType: 'order',
+    resourceId: a => a.orderId,
+    details: () => ({ toStatus: 'shipped' }),
+  },
   refs: orderRefs,
   state: (ctx, a) => readShipment(ctx, a.orderId),
   describe: (_ctx, a, st) => {

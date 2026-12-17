@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiGet } from '@/lib/api';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatDateTime, fmt } from '@/lib/format';
-import { orderEventLabel } from '@ebda/shared';
+import { orderEventLabel, shipmentRemarkLabel } from '@ebda/shared';
 
 interface TimelineRow {
   at: string;
@@ -204,7 +204,11 @@ export function OrderTimeline({ storeId, orderId }: OrderTimelineProps) {
                       <p className="mt-0.5 text-xs text-muted-foreground">{row.location}</p>
                     )}
                     {row.details && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{row.details}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {row.source === 'shipment'
+                          ? shipmentRemarkLabel(row.details, locale)
+                          : row.details}
+                      </p>
                     )}
                     <time dateTime={row.at} className="mt-1 block text-xs text-muted-foreground">
                       {formatDateTime(row.at, locale)}

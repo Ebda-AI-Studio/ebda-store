@@ -503,6 +503,20 @@ router.post(
         { manual, expectedCod, place: place && carrier ? { carrier, ...place } : undefined }
       );
 
+      // Who pressed Ship: the booking moves the order to shipped as a system event with no actor, so without this row the
+      // timeline cannot name the person (the PUT status route writes one for confirmed / processing). `toStatus` lets the
+      // timeline pair it with that event; rows stored before this carry no status and are never given a name.
+      await auditLog({
+        action: 'shipment.booked',
+        storeId,
+        userId: req.user?.userId,
+        resourceType: 'order',
+        resourceId: orderId,
+        details: { toStatus: 'shipped', carrier: carrier ?? (manual ? 'manual' : null) },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
       res.status(201).json({ success: true, data: { shipment } });
     } catch (error) {
       next(carrierErrorToHttp(error));

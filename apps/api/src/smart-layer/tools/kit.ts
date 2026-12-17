@@ -212,7 +212,13 @@ type ChangeDef<A> = {
   stepUp?: true;
   /** The SAME permission/roles/feature the admin route demands. */
   gate: Pick<MerchantGate, 'permission' | 'roles' | 'feature'>;
-  audit: { action: string; resourceType: string; resourceId?: (a: A) => string | undefined };
+  audit: {
+    action: string;
+    resourceType: string;
+    resourceId?: (a: A) => string | undefined;
+    /** Extra facts for the audit row (an order tool names the status it moves the order to, so the timeline can name who did it). */
+    details?: (a: A) => Record<string, unknown>;
+  };
   refs?: (a: A) => RefCheck[];
   /** Current state of the targets. Depends on the target ids only (never on the new values) so the etag taken after apply equals the one an undo preview takes. */
   state: (ctx: TurnCtx, a: A) => Promise<unknown>;
@@ -616,7 +622,11 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
               resourceType: d.audit.resourceType,
               resourceId: d.audit.resourceId?.(a),
             },
-            details: { via: 'assistant', conversationId: ctx.conversationId },
+            details: {
+              via: 'assistant',
+              conversationId: ctx.conversationId,
+              ...d.audit.details?.(a),
+            },
           },
           async () => d.run(ctx, a, await d.state(ctx, a))
         );
