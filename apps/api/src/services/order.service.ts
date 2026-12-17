@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { orderPhoneSearchVariants } from '@ebda/shared';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { orderSearchIds, ORDER_SEARCH_CUSTOMER_ID_CAP } from '../lib/order-search-ids';
 import { matchingCustomers, type CustomerMatches } from './admin-search.service';
@@ -421,8 +422,21 @@ async function orderSearchArmsOnDo(
   if (r.numberIds.length) arms.push({ id: { in: r.numberIds } });
   if (r.userIds.length) arms.push({ customerId: { in: r.userIds } });
   if (r.guestOrderIds.length) arms.push({ id: { in: r.guestOrderIds } });
+  if (r.phoneOrderIds?.length) arms.push({ id: { in: r.phoneOrderIds } });
   if (arms.length === 0) arms.push({ id: { in: [] } });
   return arms;
+}
+
+/**
+ * The arm that finds an order by the phone it holds itself (`shipping_address.phone`), for a typed COMPLETE number in any form
+ * (+20 / 010 / 0020 / spaces / Arabic digits): every stored spelling of it, the same variants the open-order limit counts by.
+ * The customer lookup reads the profile phone and the GUEST snapshot only, so a registered shopper whose profile holds no phone,
+ * or another one, was not found by the number on their order. Empty for anything that is not one complete number.
+ */
+function orderPhoneArms(search: string): Prisma.OrderWhereInput[] {
+  const variants = orderPhoneSearchVariants(search);
+  if (variants.length === 0) return [];
+  return [{ OR: variants.map(v => ({ shippingAddress: { path: ['phone'], equals: v } })) }];
 }
 
 export async function orderSearchWhere(
@@ -464,6 +478,7 @@ export async function orderSearchWhere(
     { orderNumber: contains },
     { customer: { is: { OR: customerMatch } } },
     guestJsonMatch,
+    ...orderPhoneArms(search),
   ];
   // A customer searching THEIR OWN orders (`indexed: false`) never calls the store-wide id lookup:
   // the lookup answers for the whole store, and only a store viewer may ask the store a question.
@@ -508,6 +523,8 @@ export async function orderSearchWhere(
   } else if (guestOrderIds.length > 0) {
     arms.push({ id: { in: guestOrderIds } });
   }
+  // The phone the order holds itself (any buyer): see `orderPhoneArms`.
+  arms.push(...orderPhoneArms(search));
   // Nothing matched anywhere: an explicit match-nothing arm (an empty OR is easy to misread).
   if (arms.length === 0) arms.push({ id: { in: [] } });
   return arms;

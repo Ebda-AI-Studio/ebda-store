@@ -319,3 +319,77 @@ describe('every writer keeps the index fresh (triggers mark, search flushes)', (
       expect(trig, c).toMatch(new RegExp(`UPDATE OF [^]*\\b${c}\\b[^]* ON products`));
   });
 });
+
+// #1524 review follow-up (item 7): an order stores the phone as +20..., the merchant types 010... (or the reverse).
+describe('order search by phone, whatever form each side is in', () => {
+  const FORMS_OF_ONE_NUMBER = [
+    '+201099998888',
+    '201099998888',
+    '00201099998888',
+    '01099998888',
+    '010 9999 8888',
+    '010-9999-8888',
+    '٠١٠٩٩٩٩٨٨٨٨',
+    '+٢٠ ١٠ ٩٩٩٩ ٨٨٨٨',
+    '1099998888',
+  ];
+  const guestFound = (stored: string, typed: string) => {
+    const f = fx();
+    f.order('g1', { ship: { firstName: 'Guest', phone: stored } });
+    f.order('g2', { ship: { firstName: 'Other', phone: '+201111111111' } });
+    return searchOrderIds(f.db, 's1', typed).guestOrderIds;
+  };
+  for (const stored of ['+201099998888', '01099998888', '00201099998888']) {
+    for (const typed of FORMS_OF_ONE_NUMBER) {
+      it(`stored ${stored}, typed ${typed}`, () => {
+        expect(guestFound(stored, typed)).toEqual(['g1']);
+      });
+    }
+  }
+  it('a partial number typed from the start finds it', () => {
+    for (const typed of ['0109999', '010 9999', '+20109', '109999']) {
+      expect(guestFound('+201099998888', typed)).toEqual(['g1']);
+    }
+  });
+});
+
+// The phone an order holds is its own snapshot (`shipping_address.phone`), whoever placed it: the open-order limit counts by
+// it (phoneVariants). A registered shopper's profile may hold no phone, or another one, so the search must read the order too.
+describe('order search by the phone on a REGISTERED shopper’s order', () => {
+  const ordersFor = (profilePhone: string | undefined, orderPhone: string, typed: string) => {
+    const f = fx();
+    f.customer('c1', 'Mona', 'Said', profilePhone ? { phone: profilePhone } : {});
+    f.order('o1', { customer: 'c1', ship: { firstName: 'Mona', phone: orderPhone } });
+    f.order('o2', { customer: null, ship: { firstName: 'Zed', phone: '+201111111111' } });
+    f.order('o3', { customer: 'c1', ship: { phone: '+201099998888' }, deleted: true });
+    const r = searchOrderIds(f.db, 's1', typed);
+    return { r, ids: [...r.numberIds, ...r.phoneOrderIds, ...r.guestOrderIds].sort() };
+  };
+  for (const typed of [
+    '01099998888',
+    '010 9999 8888',
+    '٠١٠٩٩٩٩٨٨٨٨',
+    '+201099998888',
+    '00201099998888',
+    '+٢٠ ١٠ ٩٩٩٩ ٨٨٨٨',
+  ]) {
+    it(`profile has no phone, order holds +20…, typed ${typed}`, () => {
+      expect(ordersFor(undefined, '+201099998888', typed).r.phoneOrderIds).toEqual(['o1']);
+    });
+  }
+  it('the profile holds another phone: the order is still found by ITS number', () => {
+    expect(ordersFor('01234567890', '+201099998888', '01099998888').r.phoneOrderIds).toEqual([
+      'o1',
+    ]);
+  });
+  it('a partial number, a name or an order number adds no phone arm', () => {
+    expect(ordersFor(undefined, '+201099998888', '0109999').r.phoneOrderIds).toEqual([]);
+    expect(ordersFor(undefined, '+201099998888', 'Mona').r.phoneOrderIds).toEqual([]);
+  });
+  it('another store’s order and a deleted one are never returned', () => {
+    const f = fx();
+    f.order('x1', { store: 's2', ship: { phone: '+201099998888' } });
+    f.order('x2', { customer: 'c9', ship: { phone: '+201099998888' }, deleted: true });
+    expect(searchOrderIds(f.db, 's1', '01099998888').phoneOrderIds).toEqual([]);
+  });
+});

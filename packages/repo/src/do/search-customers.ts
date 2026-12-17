@@ -183,3 +183,24 @@ export function searchOrderNumbers(
     )
     .map(r => r.id as string);
 }
+
+/**
+ * Live orders of this store whose OWN phone (`shipping_address.phone`, the snapshot the open-order limit counts by) is one of
+ * `variants` (every stored spelling of one complete number: see `orderPhoneSearchVariants`). Whoever placed the order, guest or
+ * registered. One bound parameter (json_each); one row above the cap tells the caller there are more.
+ */
+export function searchOrdersByPhone(
+  db: SyncSql,
+  storeId: string,
+  variants: string[],
+  limit = ORDER_SEARCH_CAP + 1
+): string[] {
+  if (!storeId || variants.length === 0 || !Number.isInteger(limit) || limit < 1) return [];
+  return db
+    .all(
+      `SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL
+         AND json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?`,
+      [storeId, JSON.stringify(variants), Math.min(limit, ORDER_SEARCH_CAP + 1)]
+    )
+    .map(r => r.id as string);
+}
