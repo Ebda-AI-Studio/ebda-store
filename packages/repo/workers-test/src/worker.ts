@@ -232,6 +232,7 @@ export class LiteDO extends DurableObject {
     amount?: number;
     lines?: Array<{ orderItemId: string; quantity: number }>;
     refundKey?: string;
+    external?: boolean;
   }): { ok: true; replayed: boolean } | { ok: false; code: string } {
     try {
       return {

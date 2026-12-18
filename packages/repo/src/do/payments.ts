@@ -32,6 +32,7 @@ import {
 } from '../../../shared/src/refunds/refund-settlement';
 import { cancelOrder, refundOrder } from './refund';
 import { issueCodReceiptTolerant, deferredReceiptMethod } from './fiscal';
+import { settleRefundTender } from './ledger';
 import { assertRefundable, queueMoneyAlert, refundableBalance } from './refundable';
 import { approveSubmittedReceipts, ensureReceiptSchema } from './instapay-receipts';
 import { MoneyError, type SyncSql } from './sync-sql';
@@ -872,6 +873,8 @@ export interface PaymentWebhookInput {
    * a timeline event) until a signed webhook states the amount; a later short one raises the P1 `amount_mismatch`.
    */
   amountUnverified?: boolean;
+  /** A status poll started by a person (a staff Refresh): their id goes on the payment event, no customer data. */
+  triggeredByUserId?: string | null;
   now?: number;
 }
 /** The gateway's own record of the transaction (confirm-before-apply). */
@@ -1160,6 +1163,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,
@@ -1196,6 +1200,49 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     });
     return finish('held', 'late_capture_after_cash');
   }
+  // A payment HELD for its amount (a signed message said money was taken) keeps its recorded paid amount, its hold and its
+  // state through ANY answer that is not a capture: a status poll or a signed per-attempt callback (Paymob and Kashier send one
+  // per card attempt) that says failed / expired / cancelled / pending, whatever state the row is in (a held row can already be
+  // `failed` by an earlier declined attempt). Recorded once per answer (a repeated answer is a replay) and, when it says the
+  // payment did not go through, alerted. Only a capture that states the amount due clears the hold. Never drop the money fact.
+  if (status !== 'completed' && meta.amountMismatch === true) {
+    const saysNotPaid = status !== 'pending' && status !== 'processing';
+    const reason = saysNotPaid ? 'failed_answer_on_held_payment' : 'pending_answer_on_held_payment';
+    addPaymentEvent(db, {
+      storeId: input.storeId,
+      paymentId: p.id,
+      orderId: p.order_id,
+      eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
+      from: p.status,
+      provider: input.provider,
+      payload: input.rawPayload,
+      details: {
+        reason,
+        gatewayStatus: status,
+        webhookEvent: input.event ?? null,
+        expectedFils: p.amount,
+        recordedPaidFils: meta.paidAmount ?? null,
+      },
+      now,
+    });
+    // its own kind (and so its own alert title): a declined card attempt on a held payment must never share a throttle bucket
+    // with a real short capture's `amount_mismatch`, which would swallow the second
+    if (saysNotPaid)
+      alerts.push({
+        kind: 'failed_answer_on_held_payment',
+        paymentId: p.id,
+        orderId: p.order_id,
+        body: `Order ${o.order_number}: the ${input.provider} payment is held for its amount (a message said money was taken) but ${input.eventId.startsWith('status-poll:') ? 'a status check' : 'a gateway message'} now says ${status}. The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
+        context: {
+          expected: p.amount,
+          expectedCurrency: p.currency,
+          recordedPaid: meta.paidAmount ?? null,
+          reason,
+        },
+      });
+    return finish('held', reason);
+  }
   // Paid-amount reconciliation (money-integrity F3, review I-4 of PR 455): a `completed` delivery confirms the order ONLY when
   // it states the amount due (within the tolerance) in the payment's currency. Short, over, a missing amount or another
   // currency is an external money fact: recorded in full on the payment (never rejected, never lost), the order NOT marked
@@ -1216,6 +1263,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,
@@ -1267,6 +1315,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       eventType: 'reconciliation',
+      userId: input.triggeredByUserId ?? null,
       from: p.status,
       provider: input.provider,
       payload: input.rawPayload,
@@ -1346,12 +1395,15 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     paidCurrency: input.currency ?? null,
     paidAmount: input.amount ?? null,
   };
+  // who verified a status-only capture THIS time: a signed message, or a status answer we fetched that stated the amount due
+  let verifiedBy: 'signed_webhook' | 'status_poll_stated' | null = null;
   if (unverified && meta.amountUnverified !== false) {
     nextMeta.amountUnverified = true;
     nextMeta.amountSource = 'status_poll_expected';
   } else if (status === 'completed' && !input.amountUnverified && meta.amountUnverified === true) {
+    verifiedBy = input.eventId.startsWith('status-poll:') ? 'status_poll_stated' : 'signed_webhook';
     nextMeta.amountUnverified = false;
-    nextMeta.amountSource = 'signed_webhook';
+    nextMeta.amountSource = verifiedBy;
     nextMeta.amountVerifiedAt = new Date(now).toISOString();
   }
   // a message that states a real amount and currency matching what is due (it passed the check above) clears an earlier hold
@@ -1395,14 +1447,25 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paidAmount: input.amount ?? null,
       ...(unverified
         ? { reason: 'confirmed_by_status_only', amountUnverified: true }
-        : nextMeta.amountSource === 'signed_webhook'
+        : verifiedBy === 'signed_webhook'
           ? { reason: 'amount_verified_by_webhook' }
-          : {}),
+          : verifiedBy === 'status_poll_stated'
+            ? { reason: 'amount_verified_by_status_poll' }
+            : {}),
     },
     now,
   });
-  // a failure only ever moves an UNPAID order (a paid / refunded one keeps its state, P08-2 a)
-  const failureOnSettledOrder = orderPay === 'failed' && o.payment_status !== 'unpaid';
+  // A failure only ever moves an UNPAID order (a paid / refunded one keeps its state, P08-2 a), and never an order with ANY payment
+  // held for its amount: a failed answer on payment B leaves alone the order whose payment A a message said took money. The
+  // hold is per ORDER; this payment's own row is still written above.
+  const otherPaymentHeld =
+    orderPay === 'failed' &&
+    db.all(
+      "SELECT 1 AS x FROM payments WHERE order_id = ? AND id <> ? AND json_extract(metadata, '$.amountMismatch') = 1 LIMIT 1",
+      [p.order_id, p.id]
+    ).length > 0;
+  const failureOnSettledOrder =
+    orderPay === 'failed' && (o.payment_status !== 'unpaid' || otherPaymentHeld);
   if (blockedTransition) {
     addOrderEvent(
       db,
@@ -1488,6 +1551,55 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
   )
     postCommit.push('payment_failed');
   return finish('applied', status);
+}
+
+/**
+ * Every payment of the store still HELD for its amount (`amountMismatch`: a signed message said money was taken, not the amount
+ * due), oldest first, read only, for the auto-cancel sweep's nightly reminder. It does not depend on the sweep's cancel list, so a
+ * hold is named whatever its order is doing: paid by another payment, moved out of pending, switched to cash (a late capture),
+ * or skipped tonight because the provider could not be reached. A hold stops waiting for a person when a message stating the
+ * amount due clears it (`amountMismatch` false) or when the sweep released it because the gateway refunded it in full (its
+ * `held_payment_refunded_released` event). `payments` holds at most `take` rows (1-100, default 50); `total` counts all of them.
+ */
+export function heldPaymentListOp(
+  db: SyncSql,
+  storeId: string,
+  a: Record<string, unknown>
+): {
+  total: number;
+  payments: Array<{ paymentId: string; orderId: string; orderNumber: string; provider: string }>;
+} {
+  const take =
+    typeof a.take === 'number' && Number.isFinite(a.take)
+      ? Math.min(Math.max(1, Math.trunc(a.take)), 100)
+      : 50;
+  const rows = db.all(
+    `WITH held AS MATERIALIZED (
+       SELECT p.id AS id, p.order_id AS order_id, p.provider AS provider, p.created_at AS created_at,
+              o.order_number AS order_number
+         FROM payments p JOIN orders o ON o.id = p.order_id
+        WHERE o.store_id = ?1 AND o.deleted_at IS NULL
+          AND json_extract(p.metadata, '$.amountMismatch') = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_events e
+             WHERE e.payment_id = p.id AND e.event_type = 'reconciliation'
+               AND json_extract(e.details, '$.reason') = 'held_payment_refunded_released'))
+     SELECT id, order_id, provider, order_number, (SELECT COUNT(*) FROM held) AS n
+       FROM held
+      ORDER BY created_at ASC, id ASC
+      LIMIT ?2`,
+    [storeId, take]
+  );
+  if (rows.length === 0) return { total: 0, payments: [] };
+  return {
+    total: Number(rows[0]!.n),
+    payments: rows.map(r => ({
+      paymentId: r.id as string,
+      orderId: r.order_id as string,
+      orderNumber: String(r.order_number),
+      provider: r.provider as string,
+    })),
+  };
 }
 
 function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult {
@@ -2292,6 +2404,21 @@ export function recordManualRefund(
         "UPDATE orders SET payment_status = 'refunded', updated_at = ? WHERE id = ? AND store_id = ?",
         [now, a.orderId, a.storeId]
       );
+    // REFUND-AFTER-DISCARD-1217: the books job may have reversed the sale before the merchant said how the money went back; move
+    // it to the account it left (posts nothing while the sale still stands). A books failure never undoes the recorded refund.
+    if (recorded > 0)
+      try {
+        db.transactionSync(() =>
+          settleRefundTender(db, { storeId: a.storeId, orderId: a.orderId, now })
+        );
+      } catch (e) {
+        queueMoneyAlert({
+          kind: 'refund_tender_not_booked',
+          orderId: a.orderId,
+          body: `Order ${a.orderId}: the refund recorded by the merchant (${recorded} piastres) could not be moved to its account in the books. A person should check this order's entries.`,
+          context: { method: a.method, code: e instanceof MoneyError ? e.code : 'UNKNOWN' },
+        });
+      }
     return { recorded, payments: rows.length };
   });
 }

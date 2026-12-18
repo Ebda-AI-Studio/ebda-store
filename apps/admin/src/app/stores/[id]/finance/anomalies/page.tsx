@@ -302,6 +302,7 @@ export default function AnomaliesPage() {
               type="button"
               disabled={meta.page === 1}
               onClick={() => load(meta.page - 1)}
+              aria-label={tc('previous')}
               variant="outline"
               size="sm"
             >
@@ -314,6 +315,7 @@ export default function AnomaliesPage() {
               type="button"
               disabled={meta.page >= meta.totalPages}
               onClick={() => load(meta.page + 1)}
+              aria-label={tc('next')}
               variant="outline"
               size="sm"
             >

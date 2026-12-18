@@ -146,9 +146,12 @@ function ResetPasswordForm() {
             <h2 className="text-3xl font-bold tracking-tight text-foreground">
               {t('Reset your password', 'إعادة تعيين كلمة المرور')}
             </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('Enter your new password below.', 'اكتب كلمة المرور الجديدة تحت.')}
-            </p>
+            {/* The no-token view has no form, so it does not say "below". */}
+            {token !== null && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t('Enter your new password below.', 'اكتب كلمة المرور الجديدة تحت.')}
+              </p>
+            )}
           </div>
 
           {/* Form */}
@@ -181,7 +184,7 @@ function ResetPasswordForm() {
                 </p>
                 <Link
                   href={storeUrl('/auth/login')}
-                  className="mt-4 inline-block font-medium text-primary hover:underline"
+                  className="mt-4 inline-flex min-h-[44px] items-center font-medium text-primary hover:underline"
                 >
                   {t('Back to sign in', 'العودة لتسجيل الدخول')}
                 </Link>
@@ -195,69 +198,85 @@ function ResetPasswordForm() {
                 )}
 
                 {token === null && (
-                  <div className="mb-4 rounded-lg bg-warning/10 p-3 text-sm text-warning-ink">
-                    {t(
-                      'No reset token found. Open the link from your password reset email again.',
-                      'ملقيناش رمز تغيير كلمة المرور. افتح الرابط من إيميل تغيير كلمة المرور تاني.'
-                    )}
+                  <div className="space-y-4 text-center">
+                    <div
+                      role="alert"
+                      className="rounded-lg bg-warning/10 p-3 text-sm text-warning-ink"
+                    >
+                      {t(
+                        'No reset token found. Open the link from your password reset email again.',
+                        'ملقيناش رمز تغيير كلمة المرور. افتح الرابط من إيميل تغيير كلمة المرور تاني.'
+                      )}
+                    </div>
+                    {/* No link, nothing to type a new password for: only the way to ask for a new one. */}
+                    <Link
+                      href={storeUrl('/auth/forgot-password')}
+                      className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-primary px-6 py-3 font-medium text-primary-foreground hover:bg-primary/90 transition"
+                    >
+                      {t('Ask for a new link', 'اطلب رابط جديد')}
+                    </Link>
                   </div>
                 )}
 
-                <ReadyForm onSubmit={handleSubmit} className="space-y-6">
-                  <Input
-                    label={t('New Password', 'كلمة المرور الجديدة')}
-                    type="password"
-                    autoComplete="new-password"
-                    value={formData.newPassword}
-                    onChange={e => setFormData({ ...formData, newPassword: e.target.value })}
-                    required
-                    disabled={token === null}
-                    aria-describedby="reset-password-rules"
-                  />
-                  <PasswordChecklist id="reset-password-rules" value={formData.newPassword} />
+                {token !== null && (
+                  <ReadyForm onSubmit={handleSubmit} className="space-y-6">
+                    <Input
+                      label={t('New Password', 'كلمة المرور الجديدة')}
+                      type="password"
+                      autoComplete="new-password"
+                      value={formData.newPassword}
+                      onChange={e => setFormData({ ...formData, newPassword: e.target.value })}
+                      required
+                      aria-describedby="reset-password-rules"
+                    />
+                    <PasswordChecklist id="reset-password-rules" value={formData.newPassword} />
 
-                  <Input
-                    label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
-                    type="password"
-                    autoComplete="new-password"
-                    value={formData.confirmPassword}
-                    onChange={e => setFormData({ ...formData, confirmPassword: e.target.value })}
-                    required
-                    disabled={token === null}
-                  />
+                    <Input
+                      label={t('Confirm New Password', 'تأكيد كلمة المرور الجديدة')}
+                      type="password"
+                      autoComplete="new-password"
+                      value={formData.confirmPassword}
+                      onChange={e => setFormData({ ...formData, confirmPassword: e.target.value })}
+                      required
+                    />
 
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    size="lg"
-                    isLoading={isLoading}
-                    disabled={token === null || !isPasswordPolicyMet(formData.newPassword)}
-                  >
-                    {t('Reset Password', 'إعادة تعيين كلمة المرور')}
-                  </Button>
-                </ReadyForm>
+                    <Button
+                      type="submit"
+                      className="w-full"
+                      size="lg"
+                      isLoading={isLoading}
+                      disabled={!isPasswordPolicyMet(formData.newPassword)}
+                    >
+                      {t('Reset Password', 'إعادة تعيين كلمة المرور')}
+                    </Button>
+                  </ReadyForm>
+                )}
 
-                <div className="mt-4 text-center">
-                  <Link
-                    href={storeUrl('/auth/login')}
-                    className="text-sm text-primary hover:underline"
-                  >
-                    {t('Back to sign in', 'العودة لتسجيل الدخول')}
-                  </Link>
-                </div>
+                {token !== null && (
+                  <div className="mt-4 text-center">
+                    <Link
+                      href={storeUrl('/auth/login')}
+                      className="inline-flex min-h-[44px] items-center text-sm text-primary hover:underline"
+                    >
+                      {t('Back to sign in', 'العودة لتسجيل الدخول')}
+                    </Link>
+                  </div>
+                )}
               </>
             )}
           </div>
 
-          <p className="text-center text-xs text-muted-foreground">
-            {t('Need a new reset link?', 'محتاج رابط جديد؟')}{' '}
-            <Link
-              href={storeUrl('/auth/forgot-password')}
-              className="text-primary underline underline-offset-2"
-            >
-              {t('Request password reset', 'طلب إعادة تعيين كلمة المرور')}
-            </Link>
-          </p>
+          {token !== null && (
+            <p className="text-center text-xs text-muted-foreground">
+              {t('Need a new reset link?', 'محتاج رابط جديد؟')}{' '}
+              <Link
+                href={storeUrl('/auth/forgot-password')}
+                className="inline-flex min-h-[44px] items-center text-primary underline underline-offset-2"
+              >
+                {t('Request password reset', 'طلب إعادة تعيين كلمة المرور')}
+              </Link>
+            </p>
+          )}
         </div>
       </div>
     </MinimalChrome>

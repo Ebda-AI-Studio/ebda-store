@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from '../../../components/StoreLink';
 import { MinimalChrome } from '../../../components';
+import ResendVerification from '../../../components/ResendVerification';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { API_URL } from '../../../lib/api';
@@ -38,6 +39,7 @@ export default function VerifyEmailClient() {
   // Each verify() is numbered: a link pasted while an earlier one is still being answered starts a newer attempt, and an
   // answer that is not the newest one's is dropped (it must not replace the newer result, nor clear the newer token).
   const attempt = useRef(0);
+  const mounted = useRef(false);
 
   const errorMessage =
     errorReason === 'no-token'
@@ -54,7 +56,7 @@ export default function VerifyEmailClient() {
 
   async function verify() {
     const mine = ++attempt.current;
-    const latest = () => mine === attempt.current;
+    const latest = () => mounted.current && mine === attempt.current;
     setState('loading');
     // The token rides in the #fragment (a link mailed before that change has `?token=`). Read once, taken out of the
     // address bar at once and kept in memory, so "Try again" below posts the SAME token.
@@ -110,9 +112,16 @@ export default function VerifyEmailClient() {
   }
 
   useEffect(() => {
-    if (called.current) return;
-    called.current = true;
-    verify();
+    mounted.current = true;
+    if (!called.current) {
+      called.current = true;
+      void verify();
+    }
+    // An unmounted request must not touch the shared token or the current history entry.
+    // Strict Mode's effect replay reactivates the same instance without re-submitting the link.
+    return () => {
+      mounted.current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -260,6 +269,14 @@ export default function VerifyEmailClient() {
                   {t('Invalid Link', 'رابط غير صالح')}
                 </h1>
                 <p className="mt-2 text-muted-foreground">{errorMessage}</p>
+                {/* A missing, invalid or expired link: ask for a new one. The route answers the same for every address. */}
+                <div className="mt-6 text-start">
+                  <ResendVerification
+                    email=""
+                    signInLink={false}
+                    label={t('Send a new link', 'ابعتلي رابط جديد')}
+                  />
+                </div>
                 <div className="mt-8 flex flex-col gap-3">
                   <Link
                     href={storeUrl('/auth/login')}

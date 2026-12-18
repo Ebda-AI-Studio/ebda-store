@@ -811,6 +811,7 @@ export class OrderService {
     // "Refunded X" on the payment card: payments + merchant-booked partial refunds (refundedTotal's header says why).
     // Only an order whose money was captured can have been refunded, so the extra reads are skipped otherwise.
     let refundedTotalMinor: number | null = null;
+    let nothingLeftToRefund = false;
     if (
       ['paid', 'refunded', 'disputed'].includes(order.paymentStatus) ||
       order.status === 'refunded'
@@ -833,7 +834,13 @@ export class OrderService {
           repo.db.return.findMany({
             // an EXCHANGE moves no money (its refundAmount is only the create-time estimate): never a refund
             where: { storeId, orderId, status: 'completed', type: { not: 'exchange' } },
-            select: { id: true, refundMethod: true, refundAmount: true, type: true },
+            select: {
+              id: true,
+              refundMethod: true,
+              refundAmount: true,
+              type: true,
+              items: { select: { orderItemId: true, quantity: true } },
+            },
           }),
           repo.db.walletTransaction.findMany({
             where: { storeId, orderId, type: { in: [...WALLET_REFUND_TYPES] } },
@@ -846,6 +853,14 @@ export class OrderService {
           doneReturns,
           walletRows
         );
+        // the rule the money engine refuses on (refundOrder, `refuseIfNothingLeft`): every unit back AND no money left
+        const back = new Map<string, number>();
+        for (const i of doneReturns.flatMap(r => r.items ?? []))
+          back.set(i.orderItemId, (back.get(i.orderItemId) ?? 0) + i.quantity);
+        nothingLeftToRefund =
+          refundedTotalMinor >= order.total &&
+          order.items.length > 0 &&
+          order.items.every(i => (back.get(i.id) ?? 0) >= i.quantity);
       } catch (err) {
         // Display-only figure: the order must still load. The card falls back to summing its payment rows.
         logger.warn({ err, storeId, orderId }, '[order.getById] refunded total unavailable');
@@ -854,6 +869,7 @@ export class OrderService {
     const result: typeof order & {
       warehouseAllocations?: Array<Record<string, unknown>>;
       refundedTotal?: number | null;
+      nothingLeftToRefund?: boolean;
       instapay?: {
         customerReference: string | null;
         customerReferenceAt: string | null;
@@ -879,6 +895,7 @@ export class OrderService {
     }
 
     result.refundedTotal = refundedTotalMinor;
+    result.nothingLeftToRefund = nothingLeftToRefund;
     if (opts.withReceiptState) {
       const [withState] = await withReceiptPending(storeId, [result]);
       return withState as typeof result & { receiptPending?: boolean };
@@ -3226,6 +3243,8 @@ export class OrderService {
       unpaidOnly?: boolean;
       /** The nightly sweep: do not cancel an order switched to cash since the sweep read it (found-money 3393). */
       unlessCod?: boolean;
+      /** The nightly sweep: do not cancel an order whose payment is held for its amount since the sweep read it. */
+      unlessHeld?: boolean;
       /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
       codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
@@ -3236,6 +3255,8 @@ export class OrderService {
        * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
        */
       silentFanout?: boolean;
+      /** `refunded` only: the caller has just recorded the last of the money (InstaPay), so "nothing left" is expected here. */
+      moneyJustRecorded?: boolean;
     } = {}
   ) {
     // Cancel on a store's Durable Object (Ruling CF-ORDERS-1): the status flip AND the whole reversal (stock, coupon, loyalty,
@@ -3274,7 +3295,8 @@ export class OrderService {
     {
       const money = await storeMoney(storeId);
       if (money) {
-        if (status === 'refunded') return OrderService.refundOnDo(money, storeId, orderId);
+        if (status === 'refunded')
+          return OrderService.refundOnDo(money, storeId, orderId, opts.moneyJustRecorded === true);
         return OrderService.advanceOnDo(
           money,
           storeId,
@@ -3571,7 +3593,12 @@ export class OrderService {
     }
   }
 
-  private static async refundOnDo(money: MoneyClient, storeId: string, orderId: string) {
+  private static async refundOnDo(
+    money: MoneyClient,
+    storeId: string,
+    orderId: string,
+    moneyJustRecorded = false
+  ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
       where: { id: orderId, storeId },
@@ -3595,7 +3622,17 @@ export class OrderService {
         'This order has no captured payment, so it cannot be marked refunded'
       );
     const requestedAt = new Date();
-    const r = await money.refundBook({ orderId, keepPaymentStatus: true });
+    const r = await money
+      .refundBook({ orderId, keepPaymentStatus: true, refuseIfNothingLeft: !moneyJustRecorded })
+      .catch((err: unknown) => {
+        if (!(err instanceof AppError && err.code === 'ALREADY_REFUNDED')) throw err;
+        const messageEn = 'This order has already been fully refunded. Nothing was changed.';
+        const messageAr = 'الطلب ده اتسترد بالكامل قبل كده. مفيش حاجة اتغيّرت.';
+        throw new AppError(409, 'ALREADY_REFUNDED', `${messageEn} / ${messageAr}`, {
+          messageEn,
+          messageAr,
+        });
+      });
     if (!r.replayed) {
       const hadCapturedPayment = hasCapturedPayment(before);
       await OrderService.applyRefundEffects(storeId, orderId, {
@@ -3751,6 +3788,7 @@ export class OrderService {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
       unlessCod?: boolean;
+      unlessHeld?: boolean;
       codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
@@ -3777,6 +3815,7 @@ export class OrderService {
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
       ...(opts.unlessCod ? { unlessCod: true } : {}),
+      ...(opts.unlessHeld ? { unlessHeld: true } : {}),
       ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });

@@ -128,6 +128,7 @@ export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
               {callHref && (
                 <a
                   href={callHref}
+                  aria-label={t('callCustomer')}
                   className={buttonVariants({
                     variant: 'outline',
                     className: 'justify-center gap-2',
@@ -153,6 +154,7 @@ export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
               {waHref && (
                 <a
                   href={waHref}
+                  aria-label={t('whatsappCustomer')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className={buttonVariants({
@@ -169,6 +171,7 @@ export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
               {mailHref && (
                 <a
                   href={mailHref}
+                  aria-label={t('email')}
                   className={buttonVariants({
                     variant: 'outline',
                     className: 'justify-center gap-2',

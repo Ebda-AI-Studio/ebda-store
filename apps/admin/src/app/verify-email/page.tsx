@@ -120,8 +120,11 @@ export default function VerifyEmailPage() {
               {alreadyConfirmed}
             </>
           )}
-          <p className="text-center text-sm">
-            <Link href="/forgot-password" className="text-primary-ink hover:underline">
+          <p className="flex justify-center text-center text-sm">
+            <Link
+              href="/forgot-password"
+              className="inline-flex min-h-11 items-center text-primary-ink hover:underline"
+            >
               {t('forgotPassword')}
             </Link>
           </p>

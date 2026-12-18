@@ -378,3 +378,5 @@ tests/unit/review-page-sends-host-store.test.ts
 tests/unit/shopper-writes-own-domain-csrf.test.ts
 tests/unit/smart-layer-bypass-guard.test.ts
 tests/unit/storefront-raw-writes-guard.test.ts
+tests/unit/ops/api-bundle-ajv-stub.test.ts
+tests/unit/ops/api-bundle-semver-stub.test.ts

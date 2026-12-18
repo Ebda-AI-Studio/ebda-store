@@ -24,6 +24,8 @@ const sendAlert = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../src/services/alerts.service', () => ({ sendAlert }));
 
 import '../src/lib/store-scope-resolver';
+import { V2ProviderBridge } from '../src/services/payment-providers/v2-bridge';
+import { createKashierProvider } from '../src/services/payment-providers/kashier.provider';
 import { confirmPaymentFromProviderStatus } from '../src/services/payment-confirm.service';
 import { storeMoney } from '../src/lib/repo-factory';
 
@@ -74,6 +76,12 @@ async function shop() {
             s.storage.sql.exec(`SELECT metadata AS m FROM payments`).one().m as string
           ) as { amountMismatch?: boolean }
         ).amountMismatch === true,
+      paymentStatus: s.storage.sql.exec(`SELECT status AS p FROM payments`).one().p as string,
+      paidAmount: (
+        JSON.parse(s.storage.sql.exec(`SELECT metadata AS m FROM payments`).one().m as string) as {
+          paidAmount?: number | null;
+        }
+      ).paidAmount,
       heldEvents: s.storage.sql
         .exec(`SELECT count(*) AS n FROM payment_events WHERE details LIKE '%held_stays_held%'`)
         .one().n as number,
@@ -97,6 +105,38 @@ const message = async (store: string, m: Message, i: number) => {
   });
   if ((r.postCommit as string[] | undefined)?.includes('order_paid')) paidFanouts++;
 };
+// What the gateway answers to "Refresh payment". `orderTotalOnly` is produced by the REAL Kashier adapter and the real v2
+// bridge from an order entry that carries only the order's own amount (no captured field): the answer the confirm service
+// reads is whatever the adapters make of it, so a fallback to the order total shows up here.
+const providerStatusFor = async (a: Answer) => {
+  if (a === 'orderTotalOnly')
+    return new V2ProviderBridge(
+      createKashierProvider({
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              data: [
+                { merchantOrderId: 'tx-1', orderId: 'u-1', status: 'CAPTURED', amount: '100.00' },
+              ],
+              pagination: { page: 1, pages: 1 },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          ),
+      }),
+      { mode: 'sandbox', merchantId: 'MID-1', apiKey: 'k', secretKey: 's' }
+    ).getPaymentStatus('tx-1');
+  return {
+    success: true,
+    provider: 'kashier',
+    transactionId: 'tx-1',
+    invoiceId: 'tx-1',
+    status: 'completed',
+    amount: 0,
+    currency: 'EGP',
+    ...answerStates(a),
+  };
+};
 const answer = async (store: string, a: Answer, readOrderPaid: () => Promise<boolean>) => {
   // the route reads the order, then asks the service
   const paid = await readOrderPaid();
@@ -111,16 +151,7 @@ const answer = async (store: string, a: Answer, readOrderPaid: () => Promise<boo
       transactionId: 'tx-1',
     },
     order: { id: 'o1', storeId: store, paymentStatus: paid ? 'paid' : 'unpaid', locale: null },
-    providerStatus: {
-      success: true,
-      provider: 'kashier',
-      transactionId: 'tx-1',
-      invoiceId: 'tx-1',
-      status: 'completed',
-      amount: 0,
-      currency: 'EGP',
-      ...answerStates(a),
-    } as never,
+    providerStatus: (await providerStatusFor(a)) as never,
     source: 'admin_refresh',
     triggeredByUserId: 'u1',
   });
@@ -171,6 +202,9 @@ describe('the table: a signed message and a status answer, every order', () => {
     const end = await s.read();
     expect(end).toMatchObject({ orderPaid: false, hold: true });
     expect(sendAlert).toHaveBeenCalledTimes(2); // the short statement once, the unstated answer once
+    // each alert is keyed by its ORDER, so a second held order in the same store is not swallowed by the throttle
+    for (const [opts] of sendAlert.mock.calls as unknown as [{ throttleBy?: string }][])
+      expect(opts.throttleBy).toBe('o1');
   });
 
   it('ids already stored on payments keep their meaning: an old answer is no second settlement and no second event', async () => {
@@ -221,6 +255,54 @@ describe('the table: a signed message and a status answer, every order', () => {
       (await poll('status-poll:tx-1:completed:unstated', { amountUnverified: true })).outcome
     ).toBe('replayed');
   });
+
+  // a held payment polled with a FAILED / EXPIRED / CANCELLED answer: the money fact stays (recorded amount, the hold, the payment
+  // state), one event and one alert; a later answer stating the amount due still settles it
+  it.each(['failed', 'expired', 'cancelled'] as const)(
+    'a %s answer for a held payment keeps the recorded amount and the hold, and alerts once',
+    async status => {
+      const s = await shop();
+      await message(s.id, 'short', 0);
+      const before = await s.read();
+      expect(before).toMatchObject({ hold: true, paidAmount: TOTAL - 1000 });
+      sendAlert.mockClear();
+      for (let i = 0; i < 3; i++) {
+        const r = await confirmPaymentFromProviderStatus({
+          payment: {
+            id: 'p1',
+            status: 'pending',
+            provider: 'kashier',
+            metadata: {},
+            amount: TOTAL,
+            currency: 'EGP',
+            transactionId: 'tx-1',
+          },
+          order: { id: 'o1', storeId: s.id, paymentStatus: 'unpaid', locale: null },
+          providerStatus: {
+            success: true,
+            provider: 'kashier',
+            transactionId: 'tx-1',
+            invoiceId: 'tx-1',
+            status,
+            amount: 0,
+            currency: 'EGP',
+          } as never,
+          source: 'admin_refresh',
+          triggeredByUserId: 'u1',
+        });
+        expect(r.statusChanged).toBe(false);
+      }
+      expect(await s.read()).toMatchObject({
+        orderPaid: false,
+        hold: true,
+        paidAmount: TOTAL - 1000,
+        paymentStatus: before.paymentStatus,
+      });
+      expect(sendAlert).toHaveBeenCalledTimes(1); // one alert for the contradiction, not one per poll
+      await message(s.id, 'matching', 1); // the amount due, stated by a signed message, still settles it
+      expect(await s.read()).toMatchObject({ orderPaid: true, hold: false });
+    }
+  );
 
   const pairs = TABLE.filter(r => r.steps.length === 2);
   const pairKey = (r: Row) => r.steps.map(s => ('m' in s ? 'm' : 'a')).join('');

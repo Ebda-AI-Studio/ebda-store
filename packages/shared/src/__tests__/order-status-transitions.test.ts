@@ -25,6 +25,12 @@ describe('orderStatusOptions', () => {
     }
   });
 
+  it('does not offer Refunded once returns gave back every unit and all the money', () => {
+    const order = { status: 'delivered', paymentStatus: 'paid' };
+    expect(orderStatusOptions({ ...order, nothingLeftToRefund: true })).toEqual([]);
+    expect(orderStatusOptions({ ...order, nothingLeftToRefund: false })).toEqual(['refunded']);
+  });
+
   it('returns a copy, so a caller cannot mutate the shared map', () => {
     const opts = orderStatusOptions({ status: 'delivered', paymentStatus: 'paid' });
     opts.push('pending');
