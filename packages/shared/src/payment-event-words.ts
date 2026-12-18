@@ -63,6 +63,14 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'Still not confirmed: a status check now says this payment attempt did not go through, but the amount reported earlier is kept. Check the payment at the provider before cancelling or shipping',
     'الدفعة لسه مش مؤكدة: فحص الحالة بيقول إن محاولة الدفع دي ماتمّتش، بس المبلغ المبلّغ عنه قبل كده متسجّل. راجع الدفع عند شركة الدفع قبل الإلغاء أو الشحن'
   ),
+  held_pending_check: w(
+    "Still not confirmed: the provider's latest answer says this payment is still pending, and the amount reported earlier is kept. Check the amount at the provider before shipping",
+    'الدفعة لسه مش مؤكدة: آخر رد من شركة الدفع بيقول إنها لسه معلّقة، والمبلغ المبلّغ عنه قبل كده متسجّل. راجع المبلغ عند شركة الدفع قبل الشحن'
+  ),
+  held_refund_released: w(
+    'No longer held: a status check at the provider says the held amount was given back to the customer, so this order is being cancelled. Check it at the provider',
+    'الدفعة مابقتش معلّقة: فحص الحالة عند شركة الدفع بيقول إن المبلغ المعلّق رجع للعميل، فالطلب ده بيتلغي. راجعه عند شركة الدفع'
+  ),
   late_capture_held: w(
     'A payment came in through an old link after the order moved to cash. The order was not marked paid again. Check whether it was already refunded before you refund the customer or cancel the cash collection',
     'وصلت دفعة من لينك قديم بعد ما الطلب اتحوّل للدفع عند الاستلام. الطلب ما اتعلّمش مدفوع تاني. شوف لو اترجّعت قبل كده قبل ما ترجّعها للعميل أو تلغي التحصيل'
@@ -326,6 +334,11 @@ function reasonRow(e: PaymentEventInput, reason: string): string {
       return 'held_stays_held';
     case 'failed_answer_on_held_payment':
       return 'held_failed_check';
+    case 'pending_answer_on_held_payment':
+      return 'held_pending_check';
+    // the nightly auto-cancel sweep: a held payment the provider reports as given back, released so the order can be cancelled
+    case 'held_payment_refunded_released':
+      return 'held_refund_released';
     case 'amount_verified_by_status_poll':
       return 'amount_verified';
     case 'amount_verified_by_webhook':
@@ -863,6 +876,14 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
   held_currency: { mode: 'careful', why: 'the v2 adapters only deliver EGP' },
   held_stays_held: { mode: 'driven', test: 'a status check with no amount after a short report' },
   held_failed_check: { mode: 'careful', why: 'writer exists only in #1539' },
+  held_pending_check: {
+    mode: 'careful',
+    why: 'written by the held-payment webhook and status paths of #1548; no scenario drives a pending answer yet',
+  },
+  held_refund_released: {
+    mode: 'careful',
+    why: 'written by the nightly auto-cancel sweep after a live provider call (#1548)',
+  },
   late_capture_held: { mode: 'driven', test: 'a late payment after the order moved to cash' },
   late_refund_full: { mode: 'driven', test: 'a late payment after the order moved to cash' },
   late_refund_partial: { mode: 'driven', test: 'a late payment after the order moved to cash' },
