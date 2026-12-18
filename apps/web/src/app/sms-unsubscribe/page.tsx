@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { localizedMetadata } from '@/lib/seo/localized-metadata';
 import { API_URL } from '../../lib/api';
+import { fetchWithDeadline } from '../../lib/fetch-deadline';
 import SmsUnsubscribeClient, { type SmsUnsubscribeInfo } from './SmsUnsubscribeClient';
 
 // Token-specific and never cacheable — same rationale as /unsubscribe.
@@ -32,7 +33,8 @@ export default async function SmsUnsubscribePage({ searchParams }: PageProps) {
     error = 'INVALID_TOKEN';
   } else {
     try {
-      const res = await fetch(
+      // GET only validates the link (the POST withdraws): safe to cut off. A miss is the page's NETWORK state.
+      const res = await fetchWithDeadline(
         `${API_URL}/public/sms-consent/unsubscribe?t=${encodeURIComponent(token)}`,
         { cache: 'no-store' }
       );

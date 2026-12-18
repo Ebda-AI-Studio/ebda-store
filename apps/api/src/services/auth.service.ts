@@ -43,10 +43,11 @@ import {
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
+import { emailedTokenPath } from '../lib/storefront-auth-link';
 import { loginGate } from './login-gate';
 import { redactOrderForCustomer } from './gold-rate/public';
 import { announcePasskeyPurge } from './passkey-purge';
-import { sendMerchantPasswordResetEmail, sendMerchantVerificationEmail } from './platform-mailer';
+import { sendMerchantPasswordResetEmail } from './platform-mailer';
 import { accountLockout } from './account-lockout.service';
 import {
   BRAND_STORE_APP_URL,
@@ -584,6 +585,25 @@ export class AuthService {
     storeId: string | null = null,
     language?: 'en' | 'ar'
   ): Promise<void> {
+    // Accounts with no storeId are merchants (self-serve signup). Their verification mail is sent by the identity service as the
+    // admin verify page with the address in the query and a 6 digit code in the fragment (identity-directory sendCodeMail), the
+    // only form the admin page accepts (apps/admin/src/lib/emailed-link.ts). A mailed token link can never work there, so this
+    // function does nothing for them, and it checks FIRST: before a token is deleted or written, so a refused call leaves no
+    // trace. It is unreachable on every deployed API (the Worker has no Postgres, so `resendVerificationEmail` answers before it;
+    // a no-store account gets the generic answer there; every register caller passes a store);
+    // tests/unit/owner-verify-mail-link.test.ts fails if that stops being true.
+    if (!storeId) {
+      logger.error(
+        { userId },
+        'sendVerificationEmail reached for an account with no store: merchant mails come from the identity service'
+      );
+      throw new AppError(
+        500,
+        'INTERNAL_ERROR',
+        'Merchant verification mails are sent by the identity service'
+      );
+    }
+
     // Delete any existing verification tokens for this user. Token rows are
     // user-keyed (RLS on app.current_user_id): every write runs AS the user.
     await withUser(userId, tx =>
@@ -618,32 +638,16 @@ export class AuthService {
     );
 
     // Send verification email
-    if (storeId) {
-      await EmailService.sendEmailVerification(
-        storeId,
-        {
-          email,
-          name,
-          verificationPath: `/auth/verify-email?token=${token}`,
-          expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
-        },
-        language
-      );
-    } else {
-      // Accounts with no storeId are merchants (self-serve signup): no store
-      // exists yet, so the branded per-store sender is unavailable. They get
-      // the platform-sender mail with a link to the admin app's verify page.
-      // Outside production this is captured, never sent (platform-mailer).
-      await sendMerchantVerificationEmail(
-        {
-          email,
-          name,
-          verificationUrl: `${config.adminUrl}/verify-email?token=${token}`,
-          expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
-        },
-        language
-      );
-    }
+    await EmailService.sendEmailVerification(
+      storeId,
+      {
+        email,
+        name,
+        verificationPath: emailedTokenPath('/auth/verify-email', token),
+        expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
+      },
+      language
+    );
   }
 
   /**
@@ -816,6 +820,12 @@ export class AuthService {
 
     // Enumeration defence: an already-verified account gets the same bytes as an unknown address (nothing is sent).
     if (user.emailVerified) {
+      return { ...GENERIC_RESEND_VERIFICATION_RESULT };
+    }
+
+    // A merchant (no store) is mailed by the identity service, never from here: the same generic answer, and no token work at all,
+    // so this branch cannot tell an existing merchant account from an unknown address.
+    if (!user.storeId) {
       return { ...GENERIC_RESEND_VERIFICATION_RESULT };
     }
 
@@ -2119,7 +2129,7 @@ export class AuthService {
           {
             email: user.email,
             name,
-            resetPath: `/auth/reset-password?token=${resetToken}`,
+            resetPath: emailedTokenPath('/auth/reset-password', resetToken),
             expiresInMinutes: RESET_TOKEN_TTL_MINUTES,
           },
           language

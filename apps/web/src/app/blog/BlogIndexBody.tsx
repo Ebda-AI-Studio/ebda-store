@@ -1,5 +1,6 @@
 import type { ResolvedStore } from '../../lib/store-resolver';
 import { API_URL } from '../../lib/api';
+import { fetchWithDeadline } from '../../lib/fetch-deadline';
 import { BlogIndexClient, type BlogListItem } from './BlogIndexClient';
 
 /**
@@ -16,7 +17,7 @@ export async function fetchBlogPosts(
   limit = 50
 ): Promise<{ posts: BlogListItem[]; disabled: boolean }> {
   if (!storeId || storeId === 'demo') return { posts: [], disabled: false };
-  const res = await fetch(`${API_URL}/public/${storeId}/blog?limit=${limit}`, {
+  const res = await fetchWithDeadline(`${API_URL}/public/${storeId}/blog?limit=${limit}`, {
     next: { revalidate: 60, tags: [`blog:${storeId}`] },
   });
   if (res.status === 404) return { posts: [], disabled: true };

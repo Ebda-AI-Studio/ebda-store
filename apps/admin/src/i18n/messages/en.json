@@ -3615,7 +3615,15 @@
       "newAreasToPrice": "{count, plural, one {{count} new area needs a price.} other {{count} new areas need a price.}} This governorate was not priced as a whole, so they stay closed at checkout until you set their price.",
       "newAreasFollow": "{count, plural, one {{count} new area follows} other {{count} new areas follow}} this governorate's price at checkout. Add a rate for an area to change its price or close it.",
       "allAreas": "All areas of this governorate",
-      "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}"
+      "allAreasUnpriced": "{count, plural, one {{count} area has no price and stays off until you price it.} other {{count} areas have no price and stay off until you price them.}}",
+      "firstRunDays": "Delivery time in business days (optional)",
+      "firstRunDaysMin": "From",
+      "firstRunDaysMax": "To",
+      "firstRunDaysTo": "to",
+      "firstRunDaysUnit": "days",
+      "firstRunDaysInvalid": "Enter both numbers as whole days from 0 to 30, with From no larger than To, or leave both empty.",
+      "firstRunDaysFailed": "The price was saved, but the delivery time was not. Set it in Delivery times.",
+      "firstRunDaysCleared": "Prices saved. The delivery time was removed, since you left both boxes empty."
     },
     "returnPolicy": {
       "title": "Return policy",
@@ -6463,7 +6471,11 @@
       "bestSellersCoverRemoved": "Best Sellers cover removed",
       "countUnitEnSample": "pieces",
       "countUnitArSample": "قطعة",
-      "moreMenu": "More category options"
+      "moreMenu": "More category options",
+      "reorderSaving": "Saving the new order…",
+      "reorderSaved": "Order saved",
+      "reorderFailed": "The new order was not saved. The list shows the saved order again, so try the move once more.",
+      "reorderFailedStale": "The new order was not saved, and the saved order could not be loaded again. The list may show an order that is not saved: reload the page."
     },
     "form": {
       "editTitle": "Edit Category",
@@ -7465,7 +7477,8 @@
       "dirtyMessage": "You have changes that are not saved yet",
       "reset": "Undo changes",
       "save": "Save",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "saving": "Saving, this can take a few seconds"
     },
     "formFooter": {
       "cancel": "Cancel"
@@ -13047,7 +13060,8 @@
       "usedBy": "{products} products · {categories} categories",
       "deleteObject": "The size chart \"{name}\"",
       "deleteConsequence": "Products and categories linked to it will show without a size chart.",
-      "deleteLabel": "Delete the chart"
+      "deleteLabel": "Delete the chart",
+      "link": "Link"
     },
     "editor": {
       "createTitle": "New size chart",
@@ -13094,6 +13108,32 @@
       "productHint": "Shoppers get a “Size guide” button next to the size picker.",
       "categoryHint": "Products in this category use this chart unless they have their own.",
       "manage": "Manage size charts"
+    },
+    "links": {
+      "hint": "Pick the categories and products that should show this size chart. A category's chart is also used by its products that have none of their own.",
+      "categories": "Categories",
+      "products": "Products",
+      "searchPlaceholder": "Search a product by name or SKU",
+      "searchButton": "Search",
+      "noProducts": "No product found",
+      "loadFailed": "Couldn't load the categories.",
+      "linkButton": "Link {count} selected",
+      "linked": "Linked {count}",
+      "someFailed": "{count} could not be linked, they stay ticked so you can try again",
+      "searchFailed": "The search did not work. Try again.",
+      "alreadyThis": "already uses this chart",
+      "currentChart": "now uses: {name}",
+      "anotherChart": "another chart",
+      "replaceObject": "{count} selected already use another size chart",
+      "replaceConsequence": "Their current chart is replaced by this one. Shoppers see this chart on those pages.",
+      "replaceLabel": "Replace the chart",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "removeLinkButton": "Unlink {count} selected",
+      "unlinked": "Unlinked {count}",
+      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again",
+      "progress": "Saving {done} of {total}…",
+      "waiting": "Saving is paced to stay under the write limit. Done {done} of {total}, the rest follows in a moment…"
     }
   },
   "policyUpdates": {

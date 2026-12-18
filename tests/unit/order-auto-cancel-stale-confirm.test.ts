@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   confirm: vi.fn(),
   sendAlert: vi.fn(),
   recordPaymentEvent: vi.fn(),
+  applyCaptured: vi.fn(),
+  onDo: { value: false },
 }));
 
 vi.mock('@ebda/database', async () =>
@@ -39,7 +41,10 @@ vi.mock('@api/services/order.service', () => ({
   OrderService: { updateStatus: h.updateStatus },
 }));
 vi.mock('@api/services/payment-providers/payment.factory', () => ({
-  PaymentService: { getPaymentStatus: h.getPaymentStatus },
+  PaymentService: {
+    getPaymentStatus: h.getPaymentStatus,
+    applyCapturedStatusOnDo: h.applyCaptured,
+  },
 }));
 vi.mock('@api/services/payment-confirm.service', () => ({
   confirmPaymentFromProviderStatus: h.confirm,
@@ -48,8 +53,8 @@ vi.mock('@api/services/alerts.service', () => ({ sendAlert: h.sendAlert }));
 vi.mock('@api/services/payment-event.service', () => ({
   recordPaymentEventForStore: h.recordPaymentEvent,
 }));
-// a Postgres store (no Durable Object money client)
-vi.mock('@api/lib/repo-factory', () => ({ storeMoney: async () => null }));
+// a Postgres store by default (no Durable Object money client); a test flips onDo
+vi.mock('@api/lib/repo-factory', () => ({ storeMoney: async () => (h.onDo.value ? {} : null) }));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -79,6 +84,7 @@ const step = { run: async <T>(_id: string, fn: () => Promise<T>): Promise<T> => 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.onDo.value = false;
   process.env.AUTO_CANCEL_RECONCILE_THROTTLE_MS = '0';
   h.findMany.mockResolvedValue([gatewayOrder('o1'), gatewayOrder('o2')]);
   h.getPaymentStatus.mockResolvedValue({ status: 'completed' });
@@ -174,5 +180,28 @@ describe('order-auto-cancel-unpaid — stale confirm on a paid order (#763)', ()
   it('still throws a 5xx AppError (control)', async () => {
     h.confirm.mockRejectedValueOnce(new AppError(503, 'UPSTREAM', 'db unavailable'));
     await expect(h.handler!({ step })).rejects.toThrow('db unavailable');
+  });
+});
+
+// the sweep counts a HELD payment and a no-change answer as what they are, never as "rescued"
+describe('order-auto-cancel-unpaid: held and unchanged are not rescued', () => {
+  it('Postgres: a payment held for its amount is counted held, not rescued, and is not cancelled', async () => {
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.confirm.mockResolvedValueOnce({ paymentStatus: 'unpaid', statusChanged: false });
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ rescued: 0, held: 1, unchanged: 0, cancelled: 0 });
+    expect(h.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('Durable Object: held and replayed answers are counted as themselves, applied is rescued', async () => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([gatewayOrder('o1'), gatewayOrder('o2'), gatewayOrder('o3')]);
+    h.applyCaptured
+      .mockResolvedValueOnce({ outcome: 'held', orderId: 'o1' })
+      .mockResolvedValueOnce({ outcome: 'replayed', orderId: 'o2' })
+      .mockResolvedValueOnce({ outcome: 'applied', orderId: 'o3' });
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ rescued: 1, held: 1, unchanged: 1, cancelled: 0 });
+    expect(h.updateStatus).not.toHaveBeenCalled();
   });
 });

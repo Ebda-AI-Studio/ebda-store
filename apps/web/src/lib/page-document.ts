@@ -1,5 +1,6 @@
 import { pageDefinitionSchema, type PageDefinition, type SectionPageKind } from '@ebda/shared';
 import { API_URL } from './api';
+import { fetchWithDeadline, READ_DEADLINE_MS } from './fetch-deadline';
 
 /**
  * The section document of a product / collection / cart page (Ruling VE-3 amended), fetched on the
@@ -31,9 +32,9 @@ export async function fetchPageDocument(
   if (!storeId || storeId === 'demo') return undefined;
   try {
     if (builderToken) {
-      const res = await fetch(
+      const res = await fetchWithDeadline(
         `${API_URL}/public/stores/${storeId}/builder-preview?token=${encodeURIComponent(builderToken)}`,
-        { cache: 'no-store' }
+        { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
       );
       if (res.ok) {
         const definition = parse((await res.json())?.data?.definition, kind);
@@ -41,13 +42,16 @@ export async function fetchPageDocument(
       }
       // an invalid token or another page's token: fall through to the published document
     }
-    const res = await fetch(`${API_URL}/public/stores/${storeId}/pages/${kind}`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/stores/${storeId}/pages/${kind}`, {
       next: { revalidate: 60, tags: [`layout:${storeId}`] },
+      deadlineMs: READ_DEADLINE_MS,
     });
     if (!res.ok) return undefined;
     const definition = parse((await res.json())?.data?.definition, kind);
     return definition ? { definition, editorMode: false } : undefined;
   } catch {
+    // Keeps the contract in the header: any failure, a missed deadline included, is "no document" and the page renders
+    // in the default section order. Section order is layout; it never turns a product page or the cart into an error.
     return undefined;
   }
 }

@@ -262,7 +262,7 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
 
   /**
    * Analytics and session capture read the page address too: stay off the emailed sign-in pages and any page whose address
-   * carries a credential (query or #fragment).
+   * carries a credential in its #fragment (a query is scrubbed, not blocked: a payment return keeps its analytics).
    */
   const analyticsBlocked = () => pageCarriesSigninCredential(win.location);
 

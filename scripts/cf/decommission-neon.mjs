@@ -50,6 +50,10 @@ export const RESIDUE_EXEMPT = [
   // NZ-17 Ruling NZ-17-EX-1: the applied Postgres migration history is an archive (kept for the restore drill and
   // to rebuild the Prisma schema's history); nothing executes it in production.
   'packages/database/prisma/migrations/',
+  // Reason (2026-12-17, #1532 review point 5): this guard asserts that the production API Worker's wrangler config has NO
+  // database proxy binding, which is why the owner verification mail's no-store branch cannot be reached. It has to name
+  // the binding to assert its absence; it runs no Postgres and holds no connection string.
+  'tests/unit/owner-verify-mail-link.test.ts',
 ];
 
 const { positionals, values: v } = parseArgs({

@@ -34,10 +34,21 @@ function bySpecificity(a: Compiled, b: Compiled): number {
 
 const split = (p: string) => p.split('/').filter(Boolean);
 
+const isPrefixKey = (k: string) => k !== UNMATCHED_ROUTE && k.endsWith('/*');
+
 const TABLE: Compiled[] = Object.keys(ROUTE_NAMESPACES)
-  .filter(k => k !== UNMATCHED_ROUTE)
+  .filter(k => k !== UNMATCHED_ROUTE && !isPrefixKey(k))
   .map(key => ({ key, segments: split(key) }))
   .sort(bySpecificity);
+
+/**
+ * Area rows (`/stores/[id]/*`): the texts of the layouts around a page that only redirects, and of any address under that
+ * area that no page matches. The longest area wins. A page's own row always wins over an area row.
+ */
+const AREAS: Compiled[] = Object.keys(ROUTE_NAMESPACES)
+  .filter(isPrefixKey)
+  .map(key => ({ key, segments: split(key.slice(0, -2)) }))
+  .sort((a, b) => b.segments.length - a.segments.length);
 
 /** The route pattern a pathname belongs to, or null when no page matches. */
 // pq-allow(unused-export): test seam, imported by tests/unit/admin-i18n-route-namespaces.test.ts
@@ -46,6 +57,10 @@ export function routeKeyFor(pathname: string): string | null {
   for (const c of TABLE) {
     if (c.segments.length !== segs.length) continue;
     if (c.segments.every((s, i) => isDynamic(s) || s === segs[i])) return c.key;
+  }
+  for (const a of AREAS) {
+    if (segs.length <= a.segments.length) continue;
+    if (a.segments.every((s, i) => isDynamic(s) || s === segs[i])) return a.key;
   }
   return null;
 }

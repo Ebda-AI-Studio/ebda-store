@@ -123,6 +123,8 @@ export interface OrderDetail {
   receiptCanRetry?: boolean;
   /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */
   refundedTotal?: number | null;
+  /** Completed returns gave back every unit and all the money: there is no refund left to offer. */
+  nothingLeftToRefund?: boolean;
   /**
    * Order provenance — 'web' (human checkout, default) | 'agent' (placed by
    * an AI agent via the MCP `place_order` tool). Nullable/optional because

@@ -4,6 +4,7 @@ import { API_URL, type PublicBundle } from '../../lib/api';
 import { breadcrumbJsonLd, itemList, storeAbsoluteUrl } from '../../lib/structured-data';
 import { JsonLd } from '../../components/JsonLd';
 import BundlesClient from './BundlesClient';
+import { fetchWithDeadline, rethrowDeadline } from '../../lib/fetch-deadline';
 
 /**
  * Bundles index (PLP-equivalent for fixed kits) page body — extracted the
@@ -41,7 +42,7 @@ async function fetchBundles(store: {
       'X-Store-ID': store.id,
       ...(store.domain ? { 'x-store-domain': store.domain } : {}),
     };
-    const response = await fetch(
+    const response = await fetchWithDeadline(
       `${API_URL}/stores/public/${encodeURIComponent(store.id)}/bundles`,
       {
         next: { revalidate: 60, tags: [`products:${store.id}`, `bundles:${store.id}`] },
@@ -52,7 +53,8 @@ async function fetchBundles(store: {
     if (!response.ok) return [];
     const data = await response.json();
     return data?.data?.bundles ?? [];
-  } catch {
+  } catch (error) {
+    rethrowDeadline(error); // a slow read is an error page, not "no bundles"
     return [];
   }
 }

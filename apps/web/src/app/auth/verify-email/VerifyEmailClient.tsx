@@ -24,21 +24,37 @@ type VerifyState = 'loading' | 'success' | 'error' | 'retry';
 
 type RetryReason = 'throttled' | 'network';
 
+/** Why the page shows an error: a CODE, translated when it is rendered, so a language switch changes the sentence in place. */
+type ErrorReason = 'no-token' | 'expired' | 'invalid';
+
 export default function VerifyEmailClient() {
   const storeUrl = useStoreUrl();
   const { t } = useLanguage();
   const [state, setState] = useState<VerifyState>('loading');
   const [retryReason, setRetryReason] = useState<RetryReason>('throttled');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorReason, setErrorReason] = useState<ErrorReason>('invalid');
   // Guard against StrictMode double-invoke in development
   const called = useRef(false);
+  // Each verify() is numbered: a link pasted while an earlier one is still being answered starts a newer attempt, and an
+  // answer that is not the newest one's is dropped (it must not replace the newer result, nor clear the newer token).
+  const attempt = useRef(0);
 
-  const invalidLinkCopy = t(
-    'The verification link is invalid or has expired.',
-    'رابط التأكيد مش صالح أو انتهى.'
-  );
+  const errorMessage =
+    errorReason === 'no-token'
+      ? t(
+          'No verification token was found. Open the link from your email again.',
+          'مفيش رمز تأكيد. افتح الرابط من الإيميل تاني.'
+        )
+      : errorReason === 'expired'
+        ? t(
+            'This verification link has expired. Please request a new one.',
+            'رابط التأكيد ده انتهى. اطلب رابط جديد.'
+          )
+        : t('The verification link is invalid or has expired.', 'رابط التأكيد مش صالح أو انتهى.');
 
   async function verify() {
+    const mine = ++attempt.current;
+    const latest = () => mine === attempt.current;
     setState('loading');
     // The token rides in the #fragment (a link mailed before that change has `?token=`). Read once, taken out of the
     // address bar at once and kept in memory, so "Try again" below posts the SAME token.
@@ -51,12 +67,7 @@ export default function VerifyEmailClient() {
         setState('success');
         return;
       }
-      setErrorMessage(
-        t(
-          'No verification token was provided. Please check the link in your email.',
-          'مفيش رمز تأكيد. بُص على الرابط اللي في بريدك.'
-        )
-      );
+      setErrorReason('no-token');
       setState('error');
       return;
     }
@@ -69,6 +80,7 @@ export default function VerifyEmailClient() {
       });
 
       const json = await res.json().catch(() => null);
+      if (!latest()) return;
 
       if (res.ok && json?.success) {
         forgetEmailedToken();
@@ -87,17 +99,11 @@ export default function VerifyEmailClient() {
         forgetEmailedToken();
         // The server's message is English-only; the shopper sees localized
         // copy keyed on the error code instead.
-        setErrorMessage(
-          json.error?.code === 'TOKEN_EXPIRED'
-            ? t(
-                'This verification link has expired. Please request a new one.',
-                'رابط التأكيد ده انتهى. اطلب رابط جديد.'
-              )
-            : invalidLinkCopy
-        );
+        setErrorReason(json.error?.code === 'TOKEN_EXPIRED' ? 'expired' : 'invalid');
         setState('error');
       }
     } catch {
+      if (!latest()) return;
       setRetryReason('network');
       setState('retry');
     }
@@ -110,8 +116,20 @@ export default function VerifyEmailClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A new link opened in THIS tab (pasted into the bar, or a second click on the mail): same page, only the fragment differs, so
+  // there is no page load and the effect above does not run again. Take the new token the same way. A separate effect, so a
+  // strict-mode remount (which skips the guarded one above) still has its listener.
+  useEffect(() => {
+    const onHashChange = () => {
+      if (new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token')) verify();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
-    <MinimalChrome>
+    <MinimalChrome languageSwitch>
       <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
         <div className="w-full max-w-md text-center">
           <div className="rounded-xl border bg-card p-8 shadow-sm">
@@ -195,12 +213,12 @@ export default function VerifyEmailClient() {
                 <p className="mt-2 text-muted-foreground" role="status">
                   {retryReason === 'throttled'
                     ? t(
-                        'Your link is still valid. Please wait a few minutes, then try again.',
-                        'رابطك لسه شغال. استنى كام دقيقة وجرّب تاني.'
+                        'Your link is still valid. Please wait a few minutes, then try again. If you reload this page, open the link from your email again.',
+                        'رابطك لسه شغال. استنى كام دقيقة وجرّب تاني. لو حدّثت الصفحة، افتح الرابط من الإيميل تاني.'
                       )
                     : t(
-                        'Please check your connection and try again. Your link is still valid.',
-                        'اتأكد من اتصالك وجرّب تاني. رابطك لسه شغال.'
+                        'Please check your connection and try again. Your link is still valid. If you reload this page, open the link from your email again.',
+                        'اتأكد من اتصالك وجرّب تاني. رابطك لسه شغال. لو حدّثت الصفحة، افتح الرابط من الإيميل تاني.'
                       )}
                 </p>
                 <div className="mt-8 flex flex-col gap-3">

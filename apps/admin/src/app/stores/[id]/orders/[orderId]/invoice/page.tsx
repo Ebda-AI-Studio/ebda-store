@@ -89,7 +89,13 @@ export default function OrderInvoicePage() {
         {/* Toolbar (the back control lives in the header: PAGE-HEADER-BACK-1) */}
         <div className="sticky top-0 z-10 mb-4 flex items-center justify-end gap-2 rounded-lg border border-border bg-background/95 p-2 backdrop-blur print:hidden">
           <div className="flex items-center gap-2">
-            <Button type="button" onClick={handleEmail} variant="outline" className="gap-2">
+            <Button
+              type="button"
+              onClick={handleEmail}
+              variant="outline"
+              className="gap-2"
+              aria-label={t('actions.email')}
+            >
               <svg
                 className="h-4 w-4"
                 fill="none"
@@ -106,7 +112,13 @@ export default function OrderInvoicePage() {
               </svg>
               <span className="hidden sm:inline">{t('actions.email')}</span>
             </Button>
-            <Button type="button" onClick={handleDownloadPdf} variant="outline" className="gap-2">
+            <Button
+              type="button"
+              onClick={handleDownloadPdf}
+              variant="outline"
+              className="gap-2"
+              aria-label={t('actions.downloadPdf')}
+            >
               <svg
                 className="h-4 w-4"
                 fill="none"

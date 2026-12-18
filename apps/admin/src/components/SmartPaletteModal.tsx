@@ -123,6 +123,7 @@ export function SmartPaletteModal({
   storeTemplate,
 }: SmartPaletteModalProps) {
   const t = useT('components.smartPalette');
+  const tCommon = useT('common');
   const askConfirm = useConfirm();
 
   // Layer A: template-derived defaults (lowest priority)
@@ -264,6 +265,7 @@ export function SmartPaletteModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label={tCommon('close')}
             className="text-muted-foreground hover:text-foreground"
           >
             ✕

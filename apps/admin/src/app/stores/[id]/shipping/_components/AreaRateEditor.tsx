@@ -14,6 +14,7 @@ import { EGYPT_GOVERNORATES, inheritingGovernorates, isAddedArea, REGION } from 
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
+import { parseDeliveryDaysInput } from '../../../../../lib/checkout-delivery-payload';
 import { RowActions } from '../../../../../components/RowActions';
 import {
   feeFieldOf,
@@ -29,7 +30,7 @@ import {
 } from './areaRateValidation';
 
 import { Button } from '@/components/ui/Button';
-import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { FIELD_CLASSES, narrowField } from '@/components/ui/tokens';
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 interface AreaRate {
@@ -179,7 +180,7 @@ function FeeInputs({
           value={feeMajor}
           onChange={e => onFeeChange(e.target.value)}
           aria-label={feeLabel}
-          className={`${FIELD_CLASSES} w-24 text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
         />
         <span className="whitespace-nowrap text-xs text-muted-foreground">
           {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
@@ -197,7 +198,7 @@ function FeeInputs({
           value={thresholdMajor}
           onChange={e => onThresholdChange(e.target.value)}
           aria-label={freeOverLabel}
-          className={`${FIELD_CLASSES} w-24 text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
         />
         <span className="text-xs text-muted-foreground">{currencyLabel}</span>
       </div>
@@ -226,6 +227,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   // First-run card ("one price for all of Egypt"): fee + free-over, saved in one click.
   const [oneFee, setOneFee] = useState('');
   const [oneThreshold, setOneThreshold] = useState('');
+  const [oneDaysMin, setOneDaysMin] = useState('');
+  const [oneDaysMax, setOneDaysMax] = useState('');
+  const [oneDaysInvalid, setOneDaysInvalid] = useState(false);
+  // The estimate the store held when this page loaded (null = none): only a difference from it is written.
+  const loadedDays = useRef<{ min: number; max: number } | null>(null);
 
   // Custom (non-static) rows — country/province/area added by the merchant
   const [customRows, setCustomRows] = useState<CustomRow[]>([]);
@@ -340,6 +346,24 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   useEffect(() => {
     fetchRates();
   }, [fetchRates]);
+
+  // The delivery estimate the store already holds is shown in the first-run boxes, so it is never replaced unseen.
+  // Whatever the merchant has typed meanwhile wins.
+  useEffect(() => {
+    let live = true;
+    void apiGet<{
+      store?: { settings?: { deliveryDays?: { min?: unknown; max?: unknown } | null } };
+    }>(`/api/v1/stores/${storeId}`).then(({ data }) => {
+      const dd = data?.store?.settings?.deliveryDays;
+      if (!live || typeof dd?.min !== 'number' || typeof dd?.max !== 'number') return;
+      loadedDays.current = { min: dd.min, max: dd.max };
+      setOneDaysMin(prev => (prev === '' ? String(dd.min) : prev));
+      setOneDaysMax(prev => (prev === '' ? String(dd.max) : prev));
+    });
+    return () => {
+      live = false;
+    };
+  }, [storeId]);
 
   // ── Static Egypt row updates ─────────────────────────────────────────────
 
@@ -638,6 +662,13 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     const feeMajor = oneFee.trim();
     if (feeMajor === '') return;
     const thresholdMajor = oneThreshold.trim();
+    // Delivery time (business days) is optional; both or neither. Checked BEFORE anything is saved.
+    const days = parseDeliveryDaysInput(oneDaysMin, oneDaysMax);
+    if (!days.ok) {
+      setOneDaysInvalid(true);
+      return;
+    }
+    setOneDaysInvalid(false);
     const next: AreaStateMap = { ...areaState };
     for (const gov of EGYPT_GOVERNORATES) {
       for (const area of gov.areas) {
@@ -650,8 +681,27 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         };
       }
     }
+    // What the store held WHEN THE MERCHANT CLICKED. Read before the save: a slow read of the store landing while the
+    // save runs would otherwise make untouched empty boxes look like a deliberate clear (and write null).
+    const was = loadedDays.current;
     // Saved: the grid is loaded again from the store. Refused: the card stays, with what was typed.
-    await handleSave({ areaState: next, customRows });
+    const saved = await handleSave({ areaState: next, customRows });
+    // The store-wide estimate rides its own settings key only (the server merges settings shallowly). Empty = untouched.
+    // Only a difference from what was loaded is written (another tab may have changed it since). Both boxes emptied
+    // on purpose, with an estimate stored, removes it, and says so.
+    const changed = days.value
+      ? !was || was.min !== days.value.min || was.max !== days.value.max
+      : was !== null;
+    if (saved && changed) {
+      const { error } = await apiPut(`/api/v1/stores/${storeId}`, {
+        settings: { deliveryDays: days.value },
+      });
+      if (error) toastError(t('errorTitle'), t('firstRunDaysFailed'));
+      else {
+        loadedDays.current = days.value;
+        if (!days.value) toastSuccess(t('savedTitle'), t('firstRunDaysCleared'));
+      }
+    }
   }
 
   const currentSnapshot = useMemo(
@@ -958,7 +1008,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFeePlaceholder')}
                   value={oneFee}
                   onChange={e => setOneFee(e.target.value)}
-                  className={`${FIELD_CLASSES} w-28`}
+                  className={narrowField(FIELD_CLASSES, 'w-28')}
                 />
                 <span>{t('currency')}</span>
               </span>
@@ -974,11 +1024,47 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFreeOverPlaceholder')}
                   value={oneThreshold}
                   onChange={e => setOneThreshold(e.target.value)}
-                  className={`${FIELD_CLASSES} w-28`}
+                  className={narrowField(FIELD_CLASSES, 'w-28')}
                 />
                 <span>{t('currency')}</span>
               </span>
             </label>
+            {/* Delivery time next to the price: without it a new shop opens with no dates on its products. */}
+            <div
+              role="group"
+              aria-label={t('firstRunDays')}
+              className="flex flex-col gap-1 text-sm text-muted-foreground"
+            >
+              <span className="mb-1">{t('firstRunDays')}</span>
+              <span className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                  inputMode="numeric"
+                  value={oneDaysMin}
+                  onChange={e => setOneDaysMin(e.target.value)}
+                  aria-label={t('firstRunDaysMin')}
+                  placeholder={t('firstRunDaysMin')}
+                  className={narrowField(FIELD_CLASSES, 'w-20')}
+                />
+                <span>{t('firstRunDaysTo')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                  inputMode="numeric"
+                  value={oneDaysMax}
+                  onChange={e => setOneDaysMax(e.target.value)}
+                  aria-label={t('firstRunDaysMax')}
+                  placeholder={t('firstRunDaysMax')}
+                  className={narrowField(FIELD_CLASSES, 'w-20')}
+                />
+                <span>{t('firstRunDaysUnit')}</span>
+              </span>
+            </div>
             <Button
               type="button"
               onClick={saveOnePrice}
@@ -988,6 +1074,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {saving ? t('saving') : t('firstRunSave')}
             </Button>
           </div>
+          {oneDaysInvalid && (
+            <p role="alert" className="text-sm text-destructive-ink">
+              {t('firstRunDaysInvalid')}
+            </p>
+          )}
         </section>
       )}
 
@@ -1063,7 +1154,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkFeeMajor}
                   onChange={e => setGlobalBulkFeeMajor(e.target.value)}
                   aria-label={t('applyAllGlobalFee')}
-                  className={`${FIELD_CLASSES} w-24 text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1084,7 +1175,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkThresholdMajor}
                   onChange={e => setGlobalBulkThresholdMajor(e.target.value)}
                   aria-label={t('applyAllGlobalThreshold')}
-                  className={`${FIELD_CLASSES} w-24 text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1227,7 +1318,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkFeeMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('applyAll')}
-                      className={`${FIELD_CLASSES} w-24`}
+                      className={narrowField(FIELD_CLASSES, 'w-28')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1252,7 +1343,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkThresholdMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('freeOver')}
-                      className={`${FIELD_CLASSES} w-24`}
+                      className={narrowField(FIELD_CLASSES, 'w-28')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1412,7 +1503,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 [addKey]: { ...addForm, area: e.target.value },
                               }))
                             }
-                            className={`${FIELD_CLASSES} w-32`}
+                            className={narrowField(FIELD_CLASSES, 'w-32')}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1428,7 +1519,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 [addKey]: { ...addForm, areaAr: e.target.value },
                               }))
                             }
-                            className={`${FIELD_CLASSES} w-32`}
+                            className={narrowField(FIELD_CLASSES, 'w-32')}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1446,7 +1537,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                   [addKey]: { ...addForm, feeMajor: e.target.value },
                                 }))
                               }
-                              className={`${FIELD_CLASSES} w-24 text-end`}
+                              className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                             />
                             <span className="text-xs text-muted-foreground">{t('currency')}</span>
                           </div>
@@ -1632,7 +1723,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                     [govAddKey]: { ...govAddForm, area: e.target.value },
                                   }))
                                 }
-                                className={`${FIELD_CLASSES} w-32`}
+                                className={narrowField(FIELD_CLASSES, 'w-32')}
                               />
                             </div>
                             <div className="flex flex-col gap-1">
@@ -1648,7 +1739,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                     [govAddKey]: { ...govAddForm, areaAr: e.target.value },
                                   }))
                                 }
-                                className={`${FIELD_CLASSES} w-32`}
+                                className={narrowField(FIELD_CLASSES, 'w-32')}
                               />
                             </div>
                             <div className="flex flex-col gap-1">
@@ -1668,7 +1759,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                       [govAddKey]: { ...govAddForm, feeMajor: e.target.value },
                                     }))
                                   }
-                                  className={`${FIELD_CLASSES} w-24 text-end`}
+                                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                                 />
                                 <span className="text-xs text-muted-foreground">
                                   {t('currency')}
@@ -1822,7 +1913,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                     placeholder="0.00"
                     value={addLocForm.feeMajor}
                     onChange={e => setAddLocForm(prev => ({ ...prev, feeMajor: e.target.value }))}
-                    className={`${FIELD_CLASSES} w-28 text-end`}
+                    className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                   />
                   <span className="text-xs text-muted-foreground">{t('currency')}</span>
                 </div>

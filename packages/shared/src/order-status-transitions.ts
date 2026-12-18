@@ -36,6 +36,8 @@ export const ORDER_STATUS_TRANSITIONS: Readonly<Record<string, readonly string[]
 export function orderStatusOptions(order: {
   status: string;
   paymentStatus?: string | null;
+  /** From the order detail: completed returns gave back every unit and all the money, so the API refuses `refunded`. */
+  nothingLeftToRefund?: boolean | null;
 }): string[] {
   const all = [...(ORDER_STATUS_TRANSITIONS[order.status] ?? [])];
   // An awaiting-confirmation order becomes `confirmed` only through the
@@ -43,7 +45,10 @@ export function orderStatusOptions(order: {
   // generic status picker.
   if (order.status === 'awaiting_payment_confirmation') return all.filter(s => s !== 'confirmed');
   const unpaid = order.paymentStatus !== 'paid';
-  if (unpaid && (order.status === 'pending' || order.status === 'cancelled')) {
+  if (
+    order.nothingLeftToRefund ||
+    (unpaid && (order.status === 'pending' || order.status === 'cancelled'))
+  ) {
     return all.filter(s => s !== 'refunded');
   }
   return all;

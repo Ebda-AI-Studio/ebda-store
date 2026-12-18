@@ -3,7 +3,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '../../lib/api';
 import { useT } from '@/i18n/useT';
-import { intlLocaleForUi } from '@/lib/format';
+import { intlLocaleForUi, relativeAgo } from '@/lib/format';
+import { actorRoleWord, returnEventLabel } from '@ebda/shared';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -28,18 +29,7 @@ interface ReturnTimelineRow {
 // Bilingual EN/AR label map for return audit actions
 // ---------------------------------------------------------------------------
 
-const ACTION_LABELS: Record<string, { en: string; ar: string }> = {
-  'return.created': { en: 'Return requested', ar: 'تم إنشاء طلب الإرجاع' },
-  'return.approved': { en: 'Return approved', ar: 'تمت الموافقة على الإرجاع' },
-  'return.rejected': { en: 'Return rejected', ar: 'تم رفض الإرجاع' },
-  'return.cancelled': { en: 'Return cancelled', ar: 'تم إلغاء الإرجاع' },
-  'return.received': { en: 'Items received', ar: 'تم استلام البضاعة' },
-  'return.completed': {
-    en: 'Return completed / refund issued',
-    ar: 'اكتمل الإرجاع وصدر الاسترداد',
-  },
-  'return.tracking_updated': { en: 'Tracking number updated', ar: 'تم تحديث رقم التتبع' },
-};
+// The words live in @ebda/shared (returnEventLabel), guarded by tests/unit/order-event-labels.test.ts.
 
 /** The stored refund method -> the option of the "Complete Return" dialog whose words name it. */
 const METHOD_LABEL: Record<string, string | undefined> = {
@@ -52,13 +42,9 @@ const METHOD_LABEL: Record<string, string | undefined> = {
   manual: 'manual',
 };
 
-function getLabel(action: string): { en: string; ar: string } {
-  return (
-    ACTION_LABELS[action] ?? {
-      en: action.replace(/[._]/g, ' '),
-      ar: action.replace(/[._]/g, ' '),
-    }
-  );
+/** The event's words in the language in use only (never both together, never the stored name). */
+function getLabel(action: string): string {
+  return returnEventLabel(action, intlLocaleForUi().startsWith('ar') ? 'ar' : 'en');
 }
 
 // ---------------------------------------------------------------------------
@@ -148,16 +134,8 @@ function TimelineIcon({ variant }: { variant: IconVariant }) {
 // Time helpers
 // ---------------------------------------------------------------------------
 
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.round(diff / 1000);
-  if (s < 60) return `${s}s ago`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.round(h / 24);
-  return `${d}d ago`;
+function wordsLocale(): 'en' | 'ar' {
+  return intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
 }
 
 function absoluteTime(iso: string): string {
@@ -270,23 +248,18 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
                     )}
                     <TimelineIcon variant={iconVariant} />
                     <div className="flex-1 min-w-0 pt-1">
-                      {/* Bilingual label */}
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span dir="ltr" className="text-sm font-medium text-foreground">
-                          {label.en}
-                        </span>
-                        <span dir="rtl" className="text-xs text-muted-foreground">
-                          {label.ar}
-                        </span>
+                        <span className="text-sm font-medium text-foreground">{label}</span>
                       </div>
 
                       {/* Actor */}
                       {row.actorName && (
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           {t('by')} {row.actorName}
-                          {row.actorRole && (
+                          {row.actorRole && actorRoleWord(row.actorRole, wordsLocale()) && (
                             <span className="ms-1 opacity-60">
-                              ({row.actorRole.replace('_', ' ')})
+                              {' '}
+                              ({actorRoleWord(row.actorRole, wordsLocale())})
                             </span>
                           )}
                         </p>
@@ -318,7 +291,7 @@ export function ReturnLifecycleTimeline({ storeId, returnId }: ReturnLifecycleTi
                         className="mt-1 block text-xs text-muted-foreground cursor-default"
                         title={absoluteTime(row.at)}
                       >
-                        {relativeTime(row.at)}
+                        {relativeAgo(row.at)}
                       </time>
                     </div>
                   </li>

@@ -89,6 +89,9 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   const [loadError, setLoadError] = useState(false);
   const [dataEpoch, setDataEpoch] = useState(0);
   const savedRef = useRef<PageDefinition | null>(null);
+  // A publish request was refused (422, network failure, lost answer): the draft IS saved (`savedRef` is untouched, so nothing
+  // counts as unsaved), but the next Publish must send the publish request again whatever the draft's state.
+  const publishRetryRef = useRef(false);
   const revRef = useRef(0);
   // One queue owns draft saves AND publication so our own writes never race.
   const pendingSave = useRef<Promise<boolean> | null>(null);
@@ -173,6 +176,10 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
           const errs = (res.error.details as { errors?: BuilderIssue[] } | undefined)?.errors ?? [];
           setErrors(errs);
           setSaveState('error');
+          // A write that failed may still have reached the server (its answer lost): what the server holds is UNKNOWN.
+          // Forget the last acknowledged document, so the next Save or Publish writes the present one with the revision
+          // check (a lost answer then shows as a conflict) instead of assuming the server already holds it.
+          savedRef.current = null;
         }
         return false;
       }
@@ -206,8 +213,12 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   // the latest document; later autosaves wait behind the publish request.
   const saveLatest = useCallback(async (): Promise<boolean> => {
     if (saveStateRef.current === 'conflict') return false;
-    let ok = saveStateRef.current !== 'error';
+    // An `error` that came from a REFUSED PUBLISH (not from a draft write) does not stop the next Publish: the draft is saved,
+    // only the publish request must be sent again (`publishRetryRef`).
+    let ok = saveStateRef.current !== 'error' || publishRetryRef.current;
     let current = historyRef.current?.present;
+    // After a failed write `savedRef` is null, so the present document is always written again (an Undo back to the last
+    // acknowledged one included): the error clears with that write, never without it.
     while (current && current !== savedRef.current) {
       if (!(await saveNow(current, revRef.current))) return false;
       ok = true;
@@ -247,6 +258,8 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
           }
           // Nothing to publish: the draft equals what is live.
           if (res.error.code === 'NO_DRAFT') {
+            publishRetryRef.current = false;
+            setSaveState(s => (s === 'error' ? 'saved' : s));
             outcome = 'ok';
             return true;
           }
@@ -258,8 +271,13 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
           const errs = (res.error.details as { errors?: BuilderIssue[] } | undefined)?.errors ?? [];
           if (errs.length > 0) setErrors(errs);
           setSaveState('error');
+          // The publish must be SENT again (it never stays "failed" without sending anything). `savedRef` is left alone: the
+          // draft write succeeded, so the server holds the document and nothing is unsaved.
+          publishRetryRef.current = true;
           return false;
         }
+        publishRetryRef.current = false;
+        setSaveState(s => (s === 'error' ? 'saved' : s));
         setPublishedRev(res.data!.rev);
         outcome = 'ok';
         return true;

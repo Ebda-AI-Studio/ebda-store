@@ -89,6 +89,10 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 type ReconcileOutcome =
   /** Provider confirmed payment — order is now paid. Do NOT cancel. */
   | { action: 'rescued' }
+  /** The payment is HELD for its amount: not paid by this run and NOT cancelled (a person looks). */
+  | { action: 'held' }
+  /** The answer changed nothing (a replay, or nothing to apply). Not cancelled, not counted as rescued. */
+  | { action: 'unchanged' }
   /** No gateway payment to check, or provider says not paid. Cancel it. */
   | { action: 'cancel' }
   /** Couldn't get a trustworthy answer. Leave it pending; retry tomorrow. */
@@ -203,13 +207,24 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
 
     if (stale.length === 0) {
       logger.info('order-auto-cancel-unpaid: nothing to cancel');
-      return { scanned: 0, cancelled: 0, failed: 0, rescued: 0, skipped: 0, staleConfirmed: 0 };
+      return {
+        scanned: 0,
+        cancelled: 0,
+        failed: 0,
+        rescued: 0,
+        held: 0,
+        unchanged: 0,
+        skipped: 0,
+        staleConfirmed: 0,
+      };
     }
 
     let cancelled = 0;
     let failed = 0;
     let rescued = 0;
     let skipped = 0;
+    let held = 0;
+    let unchanged = 0;
     let staleConfirmed = 0;
     const capturedOnTerminal: Array<{
       orderId: string;
@@ -271,6 +286,8 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
           // the shared single-writer so this transitions identically to a
           // webhook / verify-on-return confirmation and fans out exactly once.
           const doMoney = await storeMoney(order.storeId);
+          // what the settlement DID: applied = rescued; held = kept unpaid for its amount; anything else changed nothing
+          let settled = 'unchanged' as 'rescued' | 'held' | 'unchanged';
           const staleConfirm = await (
             doMoney
               ? PaymentService.applyCapturedStatusOnDo(
@@ -305,7 +322,21 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
                   })
                 )
           ).then(
-            () => null,
+            (r: { outcome: string } | { paymentStatus: string; statusChanged: boolean }) => {
+              settled =
+                'outcome' in r
+                  ? r.outcome === 'applied'
+                    ? 'rescued'
+                    : r.outcome === 'held'
+                      ? 'held'
+                      : 'unchanged'
+                  : r.statusChanged
+                    ? 'rescued'
+                    : r.paymentStatus === 'unpaid'
+                      ? 'held'
+                      : 'unchanged';
+              return null;
+            },
             (err: unknown) => {
               if (err instanceof AppError && err.code === 'INVALID_STATUS_TRANSITION') {
                 return { code: err.code };
@@ -355,6 +386,14 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
             },
             'order-auto-cancel-unpaid: RESCUED — provider reports paid, order was about to be cancelled'
           );
+          if (settled === 'held') {
+            logger.warn(
+              { orderId: order.id, storeId: order.storeId, provider: payment.provider },
+              'order-auto-cancel-unpaid: provider reports paid but the payment is HELD for its amount — not paid, not cancelled'
+            );
+            return { action: 'held' } as ReconcileOutcome;
+          }
+          if (settled === 'unchanged') return { action: 'unchanged' } as ReconcileOutcome;
           return { action: 'rescued' } as ReconcileOutcome;
         }
 
@@ -365,6 +404,10 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
 
       if (outcome.action === 'rescued') {
         rescued += 1;
+      } else if (outcome.action === 'held') {
+        held += 1;
+      } else if (outcome.action === 'unchanged') {
+        unchanged += 1;
       } else if (outcome.action === 'stale_confirmed') {
         staleConfirmed += 1;
         const p = order.payments[0];
@@ -467,7 +510,7 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
     // A skip means we could not reach a provider at all; one is noise, a
     // persistent count is an outage holding real orders in limbo. (Stale
     // confirms are NOT skips — see the alert above.)
-    if (rescued > 0 || skipped > 0) {
+    if (rescued > 0 || skipped > 0 || held > 0) {
       void sendAlert({
         level: rescued > 0 ? 'p1' : 'info',
         scope: 'platform',
@@ -476,8 +519,9 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
         body:
           `Auto-cancel sweep: ${rescued} order(s) were confirmed PAID by the provider and ` +
           `rescued from cancellation; ${skipped} order(s) were skipped because the provider ` +
-          `could not be reached. Repeated rescues indicate a webhook that is not firing.`,
-        context: { scanned: stale.length, cancelled, failed, rescued, skipped },
+          `could not be reached; ${held} order(s) were left unpaid and not cancelled because the payment is held for its amount. ` +
+          `Repeated rescues indicate a webhook that is not firing.`,
+        context: { scanned: stale.length, cancelled, failed, rescued, held, unchanged, skipped },
       }).catch(() => undefined);
     }
 
@@ -487,12 +531,23 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
         cancelled,
         failed,
         rescued,
+        held,
+        unchanged,
         skipped,
         staleConfirmed,
         thresholdDays: AUTO_CANCEL_UNPAID_DAYS,
       },
       'order-auto-cancel-unpaid completed'
     );
-    return { scanned: stale.length, cancelled, failed, rescued, skipped, staleConfirmed };
+    return {
+      scanned: stale.length,
+      cancelled,
+      failed,
+      rescued,
+      held,
+      unchanged,
+      skipped,
+      staleConfirmed,
+    };
   }
 );

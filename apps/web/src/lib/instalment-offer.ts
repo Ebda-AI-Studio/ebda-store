@@ -1,4 +1,5 @@
 import { API_URL } from './api';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from './fetch-deadline';
 
 /** Methods that let the shopper pay in instalments: Paymob valU, Kashier bnpl. (Paymob `kiosk` is one payment at an outlet.) */
 const INSTALMENT_METHODS = new Set(['valu', 'bnpl']);
@@ -23,7 +24,9 @@ export async function fetchInstalmentOffer(store: {
     ?.instalments;
   if (!store.id || store.id === 'demo' || setting?.enabled !== true) return null;
   try {
-    const res = await fetch(`${API_URL}/payments/config`, {
+    // An extra: no instalment estimate when it is slow (an estimate only, checkout prices from the server).
+    const res = await fetchWithDeadline(`${API_URL}/payments/config`, {
+      deadlineMs: OPTIONAL_READ_DEADLINE_MS,
       next: { revalidate: 60, tags: [`layout:${store.id}`] },
       headers: {
         'Content-Type': 'application/json',

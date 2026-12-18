@@ -14,6 +14,7 @@ import { type DragEndEvent } from '@dnd-kit/core';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ImageUpload } from '../../../../components/ImageUpload';
 import { SearchInput } from '../../../../components/SearchInput';
+import { Toggle } from '../../../../components/Toggle';
 import { apiGet, apiPost, apiPut, apiDelete, fieldErrorsFrom } from '../../../../lib/api';
 import { textFieldValue } from '../../../../lib/form-text';
 import { CategoryForm, type CategoryFormData } from './CategoryForm';
@@ -179,8 +180,9 @@ export default function StoreCategoriesPage() {
     [storeId, showError, toastSuccess, t]
   );
 
-  const fetchCategories = useCallback(async () => {
-    if (!storeId) return;
+  /** Resolves true when the list was loaded from the store. */
+  const fetchCategories = useCallback(async (): Promise<boolean> => {
+    if (!storeId) return false;
     setIsLoading(true);
     setError(null);
     try {
@@ -189,11 +191,13 @@ export default function StoreCategoriesPage() {
       );
       if (apiError) {
         setError(apiError.message || t('fetchFailed'));
-      } else {
-        setCategories(data?.categories || []);
+        return false;
       }
+      setCategories(data?.categories || []);
+      return true;
     } catch {
       setError(t('connectionError'));
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -212,18 +216,34 @@ export default function StoreCategoriesPage() {
   // failure. Reorder is only offered when no search filter is active (so the
   // visible index == the real canonical index).
   const [reordering, setReordering] = useState(false);
+  // What the merchant sees after a drag: saving, saved (kept on screen until the next change), or failed (kept until the
+  // next drag). The drag announcement for screen readers is not a save line.
+  // `failedStale`: not saved AND the saved order could not be loaded again, so the list may show an unsaved order.
+  const [orderStatus, setOrderStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'failed' | 'failedStale'
+  >('idle');
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
   const persistOrder = useCallback(
     async (ordered: Category[]) => {
       if (!storeId) return;
       setReordering(true);
+      setOrderStatus('saving');
       try {
         const { error: apiError } = await apiPut(`/api/v1/stores/${storeId}/categories/reorder`, {
           orderedIds: ordered.map(c => c.id),
         });
         if (apiError) {
+          setOrderStatus('failed');
           showError(t('errorTitle'), apiError.message ?? '');
-          fetchCategories(); // revert optimistic order to the server's truth
+          // revert optimistic order to the server's truth; say so only when that really happened
+          if (!(await fetchCategories())) setOrderStatus('failedStale');
+        } else {
+          setOrderStatus('saved');
         }
+      } catch {
+        setOrderStatus('failed');
+        if (!(await fetchCategories())) setOrderStatus('failedStale');
       } finally {
         setReordering(false);
       }
@@ -234,13 +254,15 @@ export default function StoreCategoriesPage() {
     (event: DragEndEvent) => {
       const { active, over } = event;
       if (!over || active.id === over.id) return;
-      setCategories(prev => {
-        const oldIndex = prev.findIndex(c => c.id === active.id);
-        const newIndex = prev.findIndex(c => c.id === over.id);
-        const next = arrayMove(prev, oldIndex, newIndex);
-        void persistOrder(next);
-        return next;
-      });
+      // Not inside a state updater: React may run an updater twice, and each run would write the order.
+      const prev = categoriesRef.current;
+      const oldIndex = prev.findIndex(c => c.id === active.id);
+      const newIndex = prev.findIndex(c => c.id === over.id);
+      if (oldIndex < 0 || newIndex < 0) return;
+      const next = arrayMove(prev, oldIndex, newIndex);
+      categoriesRef.current = next;
+      setCategories(next);
+      void persistOrder(next);
     },
     [persistOrder]
   );
@@ -428,7 +450,9 @@ export default function StoreCategoriesPage() {
           message: t('toastDeletedBody', { name: deleteTarget.name }),
           name: deleteTarget.name,
           restoreEndpoint: `/api/v1/stores/${storeId}/categories/${deleteTarget.id}/restore`,
-          onRestored: fetchCategories,
+          onRestored: async () => {
+            await fetchCategories();
+          },
         });
         await fetchCategories();
       } else {
@@ -504,6 +528,36 @@ export default function StoreCategoriesPage() {
         </div>
       )}
 
+      {/* Categories List: first, so it is on screen when the page opens; the two settings cards follow it. */}
+      {/* The live regions exist from the first render, empty, so a screen reader hears the text when it is filled in. */}
+      <p role="status" className="mb-2 min-h-5 text-sm text-muted-foreground">
+        {orderStatus === 'saving'
+          ? t('reorderSaving')
+          : orderStatus === 'saved'
+            ? t('reorderSaved')
+            : ''}
+      </p>
+      <p role="alert" className="mb-2 empty:mb-0 text-sm text-destructive-ink">
+        {orderStatus === 'failed'
+          ? t('reorderFailed')
+          : orderStatus === 'failedStale'
+            ? t('reorderFailedStale')
+            : ''}
+      </p>
+      <div className="mb-4 rounded-md border bg-card shadow-sm overflow-hidden">
+        <CategoryTable
+          categories={filteredCategories}
+          isLoading={isLoading}
+          deletingId={deletingId}
+          storeId={storeId}
+          onEdit={openEditForm}
+          onDelete={setDeleteTarget}
+          onAddFirst={openAddForm}
+          onDragEnd={search.trim() ? undefined : handleDragEnd}
+          reordering={reordering}
+        />
+      </div>
+
       {/* Best Sellers virtual category cover. The storefront treats
           Best Sellers like any other category tile, so the merchant
           should be able to give it the same visual treatment. The
@@ -542,23 +596,12 @@ export default function StoreCategoriesPage() {
             <p className="text-sm font-medium text-foreground">{t('showBestSellersCardTitle')}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('showBestSellersCardHint')}</p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={showBestSellersTile}
-            aria-label={t('showBestSellersCardTitle')}
+          <Toggle
+            checked={showBestSellersTile}
+            onChange={on => saveShowBestSellersTile(on)}
             disabled={savingShowBestSellersTile}
-            onClick={() => saveShowBestSellersTile(!showBestSellersTile)}
-            className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-              showBestSellersTile ? 'bg-primary' : 'bg-muted-foreground/30'
-            }`}
-          >
-            <span
-              className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                showBestSellersTile ? 'translate-x-5' : 'translate-x-0.5'
-              }`}
-            />
-          </button>
+            label={t('showBestSellersCardTitle')}
+          />
         </div>
       </div>
 
@@ -623,21 +666,6 @@ export default function StoreCategoriesPage() {
             <strong dir="rtl">{countUnitAr || t('countUnitArSample')}</strong>
           </span>
         </div>
-      </div>
-
-      {/* Categories List */}
-      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
-        <CategoryTable
-          categories={filteredCategories}
-          isLoading={isLoading}
-          deletingId={deletingId}
-          storeId={storeId}
-          onEdit={openEditForm}
-          onDelete={setDeleteTarget}
-          onAddFirst={openAddForm}
-          onDragEnd={search.trim() ? undefined : handleDragEnd}
-          reordering={reordering}
-        />
       </div>
 
       {/* Delete Confirmation Dialog */}

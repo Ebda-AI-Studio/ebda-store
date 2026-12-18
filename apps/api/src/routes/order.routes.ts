@@ -80,11 +80,8 @@ import {
   receiptPendingList,
 } from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
-import {
-  STATUS_AUDIT_ACTION,
-  dropAuditCoveredByEvents,
-  statusTimelineRows,
-} from '../lib/order-timeline';
+import { STATUS_AUDIT_ACTION, buildStatusTimeline } from '../lib/order-timeline';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -1535,7 +1532,7 @@ router.post(
       // guest verify-on-return endpoint uses, so manual refresh + webhook +
       // verify-on-return all transition state identically and only fan out
       // once. (single source of truth — `payment-confirm.service.ts`)
-      const { statusChanged } = await confirmPaymentFromProviderStatus({
+      const confirmed = await confirmPaymentFromProviderStatus({
         payment: {
           id: payment.id,
           status: payment.status,
@@ -1555,6 +1552,8 @@ router.post(
         source: 'admin_refresh',
         triggeredByUserId: user.userId,
       });
+
+      const { statusChanged } = confirmed;
 
       await auditLog({
         action: 'order.payment_refreshed',
@@ -1585,7 +1584,7 @@ router.post(
         success: true,
         data: {
           providerStatus: status.status,
-          paymentStatus: status.status === 'completed' ? 'paid' : status.status,
+          paymentStatus: confirmed.paymentStatus,
           statusChanged,
         },
       });
@@ -2713,8 +2712,14 @@ router.get(
       }
 
       const auditKinds = new Set<string>();
+      // ONE pairing of audit rows with status events: it names the actors AND says which audit rows the events already show.
+      const named = audits.map(a => ({
+        ...a,
+        actorName: a.user ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim() : undefined,
+      }));
+      const statusTimeline = buildStatusTimeline(statusEvents, named, isStoreViewer);
       // An `order.<status>` audit row is the same change as its OrderEvent: one row per event, never both.
-      for (const a of dropAuditCoveredByEvents(audits, statusEvents)) {
+      for (const a of named.filter(x => !statusTimeline.covered.has(x))) {
         // The status route's audit row is shown through its OrderEvent (same change, with from/to).
         if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
         // A customer sees only the named events (CUSTOMER_VISIBLE_AUDIT_ACTIONS): the merchant's override records (#1370, BE:S-26)
@@ -2736,20 +2741,7 @@ router.get(
         });
       }
 
-      rows.push(
-        ...statusTimelineRows(
-          statusEvents,
-          audits.map(a => ({
-            action: a.action,
-            createdAt: a.createdAt,
-            details: a.details,
-            actorName: a.user
-              ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
-              : undefined,
-          })),
-          isStoreViewer
-        )
-      );
+      rows.push(...statusTimeline.rows);
       const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
 
       // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
@@ -2765,13 +2757,15 @@ router.get(
       }
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
-        for (const entry of history) {
+        // A shopper gets the status and the time only: the description and location are the carrier's / merchant's free text.
+        const shown = isStoreViewer ? history : shopperShipmentHistory(history);
+        for (const entry of shown) {
+          const full = entry as ShipmentHistoryEntry;
           rows.push({
             at: entry.timestamp,
             source: 'shipment',
             kind: `shipment.${entry.status}`,
-            details: entry.description,
-            location: entry.location,
+            ...(isStoreViewer ? { details: full.description, location: full.location } : {}),
           });
         }
       }

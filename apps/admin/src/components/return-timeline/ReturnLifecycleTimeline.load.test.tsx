@@ -53,6 +53,7 @@ beforeEach(() => {
   vi.unstubAllGlobals();
   vi.stubGlobal('localStorage', store());
   vi.stubGlobal('sessionStorage', store());
+  document.documentElement.lang = 'en'; // the page's language drives the event words
 });
 afterEach(cleanup);
 
@@ -116,4 +117,102 @@ it('an empty history is still "no events yet" (a good answer with no rows)', asy
   toggle();
   expect(await screen.findByText(NO_EVENTS)).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+const STORED = JSON.stringify({
+  success: true,
+  data: {
+    returnNumber: 'R1',
+    timeline: [
+      {
+        id: 'e1',
+        at: '2026-12-01T10:00:00.000Z',
+        action: 'return.created_by_merchant', // a row already stored under this name
+        details: {},
+        actorName: null,
+        actorRole: null,
+      },
+      {
+        id: 'e2',
+        at: '2026-12-01T09:00:00.000Z',
+        action: 'return.brand_new_thing',
+        details: {},
+        actorName: null,
+        actorRole: null,
+      },
+    ],
+  },
+});
+
+it('English: one language only, and a stored "created by merchant" row reads properly', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => reply(200, STORED))
+  );
+  const { container } = show('en');
+  toggle();
+  expect(await screen.findByText('Return opened by the store')).toBeTruthy();
+  expect(screen.getByText('Return update')).toBeTruthy(); // an unworded kind, never "return brand new thing"
+  expect(container.textContent).not.toMatch(/[؀-ۿ]/); // no Arabic beside the English
+  expect(container.textContent).not.toMatch(/created by merchant|brand new thing/i);
+});
+
+it('Arabic: one language only', async () => {
+  document.documentElement.lang = 'ar';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => reply(200, STORED))
+  );
+  const { container } = show('ar');
+  toggle();
+  expect(await screen.findByText('المتجر فتح طلب الإرجاع')).toBeTruthy();
+  expect(container.textContent).not.toMatch(/Return opened|Return update|created by merchant/);
+});
+
+const WITH_ACTOR = () =>
+  JSON.stringify({
+    success: true,
+    data: {
+      returnNumber: 'R1',
+      timeline: [
+        {
+          id: 'e1',
+          at: new Date(Date.now() - 4 * 3_600_000).toISOString(),
+          action: 'return.approved',
+          details: {},
+          actorName: 'QA Launch',
+          actorRole: 'store_admin',
+        },
+      ],
+    },
+  });
+
+it('Arabic: the actor role is in Arabic with a space before it, and the age is in Arabic, not "4h ago"', async () => {
+  document.documentElement.lang = 'ar';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => reply(200, WITH_ACTOR()))
+  );
+  const { container } = show('ar');
+  toggle();
+  await screen.findByText(/QA Launch/);
+  const text = container.textContent ?? '';
+  expect(text).toContain('QA Launch (مدير متجر)');
+  expect(text).not.toContain('store admin');
+  expect(text).not.toMatch(/\bago\b|\dh\b/);
+  expect(text).toMatch(/قبل/);
+});
+
+it('English: the role is worded with a space and the age reads "4 hours ago"', async () => {
+  document.documentElement.lang = 'en';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => reply(200, WITH_ACTOR()))
+  );
+  const { container } = show('en');
+  toggle();
+  await screen.findByText(/QA Launch/);
+  const text = container.textContent ?? '';
+  expect(text).toContain('QA Launch (store admin)');
+  expect(text).toContain('4 hours ago');
 });

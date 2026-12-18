@@ -81,6 +81,7 @@ const setting = (
  * is a redirect, so a stub that grows content must be registered instead.
  */
 export const REDIRECT_ROUTES: Record<string, string> = {
+  '/dashboard': '/',
   '/hero': '/builder',
   '/insights': '/insights/dashboard',
   '/inventory': '/stock/inventory',
