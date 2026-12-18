@@ -336,37 +336,6 @@ const OLD: Array<{ name: string; e: Parameters<typeof classifyPaymentEvent>[0]; 
     row: 'held_failed_check',
   },
   {
-    name: 'a pending answer on a held payment (#1548): still held, never applied',
-    e: {
-      eventType: 'reconciliation',
-      fromStatus: 'pending',
-      toStatus: null,
-      details: {
-        reason: 'pending_answer_on_held_payment',
-        gatewayStatus: 'pending',
-        expectedFils: 10000,
-        recordedPaidFils: 5000,
-      },
-    },
-    row: 'held_pending_check',
-  },
-  {
-    name: 'the auto-cancel sweep releases a held payment the provider reports as given back (#1548)',
-    e: {
-      eventType: 'reconciliation',
-      fromStatus: null,
-      toStatus: null,
-      details: {
-        reason: 'held_payment_refunded_released',
-        source: 'auto_cancel_sweep',
-        providerStatus: 'refunded',
-        refundedAmount: 5000,
-        recordedPaidAmount: 5000,
-      },
-    },
-    row: 'held_refund_released',
-  },
-  {
     name: 'an unmatched refund notice on a fully refunded payment (completed, no `to`)',
     e: {
       eventType: 'webhook',
@@ -481,6 +450,37 @@ const OLD: Array<{ name: string; e: Parameters<typeof classifyPaymentEvent>[0]; 
       details: { reason: 'provider_paid_on_terminal_order' },
     },
     row: 'paid_on_closed_order',
+  },
+  {
+    name: 'a pending answer on a held payment (#1548): still held, never applied',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: 'pending',
+      toStatus: null,
+      details: {
+        reason: 'pending_answer_on_held_payment',
+        gatewayStatus: 'pending',
+        expectedFils: 10000,
+        recordedPaidFils: 5000,
+      },
+    },
+    row: 'held_pending_check',
+  },
+  {
+    name: 'the auto-cancel sweep releases a held payment the provider reports as given back (#1548)',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: null,
+      toStatus: null,
+      details: {
+        reason: 'held_payment_refunded_released',
+        source: 'auto_cancel_sweep',
+        providerStatus: 'refunded',
+        refundedAmount: 5000,
+        recordedPaidAmount: 5000,
+      },
+    },
+    row: 'held_refund_released',
   },
 ];
 
