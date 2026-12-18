@@ -16,8 +16,18 @@ vi.mock('next/link', () => ({
   ),
 }));
 vi.mock('../../../components/StoreLink', () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
   ),
 }));
 vi.mock('../../../components', () => ({
@@ -105,13 +115,38 @@ describe('storefront reset password link', () => {
     expect(h.resetPassword).not.toHaveBeenCalled();
   });
 
-  it('no token on the page: the form stays off and says so', async () => {
+  it('no token on the page: no form at all, only the notice and the way to ask for a new link', async () => {
     window.history.replaceState(null, '', '/en/auth/reset-password');
     render(<ResetPasswordClient />);
     expect(await screen.findByText(/No reset token found/)).toBeTruthy();
-    const inputs = screen.getAllByLabelText(/password/i, { selector: 'input' });
-    expect((inputs[0] as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryAllByLabelText(/password/i, { selector: 'input' })).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /Reset Password/i })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Ask for a new link' }).getAttribute('href')).toBe(
+      '/auth/forgot-password'
+    );
+    expect(screen.queryByText('Back to sign in')).toBeNull();
     expect(h.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it('from the no-token view, a new link opened in the same tab brings the form back and resets with that token', async () => {
+    window.history.replaceState(null, '', '/en/auth/reset-password');
+    render(<ResetPasswordClient />);
+    expect(await screen.findByText(/No reset token found/)).toBeTruthy();
+    const NEXT = 's1~' + 'cd'.repeat(32);
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${NEXT}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(screen.queryByText(/No reset token found/)).toBeNull());
+    expect(screen.getAllByLabelText(/password/i, { selector: 'input' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Reset Password/i })).toBeTruthy();
+    await submitNewPassword();
+    await waitFor(() => expect(h.resetPassword).toHaveBeenCalledWith(NEXT, STRONG));
+  });
+
+  it('the links on the page are tall enough to tap (44 px)', async () => {
+    window.history.replaceState(null, '', `/en/auth/reset-password#token=${TOKEN}`);
+    render(<ResetPasswordClient />);
+    for (const name of ['Back to sign in', 'Request password reset'])
+      expect(screen.getByRole('link', { name }).className).toContain('min-h-[44px]');
   });
 });
 
@@ -222,7 +257,10 @@ describe('storefront reset password: a second link in the same tab (review of #1
     expect(h.resetPassword).toHaveBeenCalledTimes(1); // B was never posted: nothing for the shopper to retry
   });
 
-  it('link B refused after A succeeded does not replace "reset successfully"', async () => {
+  // B is never POSTED here (the page does not send a second token while A is in flight), so nothing of B is "refused": the test
+  // checks that no refusal text of ANY kind replaces the success. It takes both links to belong to the same account, which is
+  // what a second reset request produces.
+  it('after A succeeded late, no refusal text replaces "reset successfully"', async () => {
     let accept!: () => void;
     h.resetPassword.mockImplementation((token: string) =>
       token === TOKEN

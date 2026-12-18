@@ -28,6 +28,7 @@ import {
   confirmInstapay,
   createPayment,
   expireInstapay,
+  heldPaymentListOp,
   initiateInstapay,
   markRefundIndeterminate,
   matchRefundToClaim,
@@ -234,6 +235,7 @@ export type MoneyOpName =
   | 'paymentIndexCheck'
   | 'paymentCreate'
   | 'paymentWebhook'
+  | 'heldPaymentList'
   | 'refundBegin'
   | 'refundComplete'
   | 'refundRelease'
@@ -396,6 +398,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'paymentIndexCheck',
   'paymentCreate',
   'paymentWebhook',
+  'heldPaymentList',
   'refundBegin',
   'refundComplete',
   'refundRelease',
@@ -719,6 +722,20 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         throw new MoneyError(
           'ORDER_SWITCHED_TO_CASH',
           'the order was switched to cash on delivery; not cancelled',
+          409
+        );
+    }
+    // The nightly sweep read the hold with its list a while ago: a payment of this order HELD for its amount (a message said money
+    // was taken, short / over / another currency) since then is never abandoned, a person decides. Decided in THIS section.
+    if (a.unlessHeld === true) {
+      const held = db.all(
+        "SELECT 1 FROM payments WHERE order_id = ? AND json_extract(metadata, '$.amountMismatch') = 1 LIMIT 1",
+        [orderId]
+      );
+      if (held.length > 0)
+        throw new MoneyError(
+          'ORDER_PAYMENT_HELD',
+          'a payment of this order is held for its amount; not cancelled',
           409
         );
     }
@@ -1154,6 +1171,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
   codReceiptPending: (db, storeId, a) => codReceiptPendingOp(db, storeId, a),
   codReceiptPendingList: (db, storeId, a) => codReceiptPendingListOp(db, storeId, a),
+  /** The payments still held for their amount, for the auto-cancel sweep's nightly reminder. Read only. */
+  heldPaymentList: (db, storeId, a) => heldPaymentListOp(db, storeId, a),
   codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */

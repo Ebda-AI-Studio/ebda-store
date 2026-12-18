@@ -20,6 +20,7 @@ export function withImagesBinding(source, flag) {
 }
 
 const DEDUPE_PLACEHOLDER = '11111111-1111-1111-1111-111111111111';
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const DEDUPE_BLOCK =
   /\n[ \t]*\/\/ Ruling INSTAPAY-AUTO-1a[^\n]*\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*\{[^{}]*"binding":[ \t]*"INSTAPAY_DEDUPE_DB"[^{}]*\},?/;
@@ -36,11 +37,11 @@ export function withDedupeBinding(source, dedupeId, platformId) {
       throw new Error('INSTAPAY_DEDUPE_DB placeholder survived the drop');
     return out;
   }
-  if (!UUID.test(dedupeId) || dedupeId === DEDUPE_PLACEHOLDER)
+  if (!UUID.test(dedupeId) || dedupeId === DEDUPE_PLACEHOLDER || dedupeId === ZERO_UUID)
     throw new Error(
       'EBDA_INSTAPAY_DEDUPE_D1_ID must be the provisioned D1 ebda-instapay-dedupe database id'
     );
-  if (dedupeId === platformId)
+  if (dedupeId.toLowerCase() === platformId?.toLowerCase())
     throw new Error('EBDA_INSTAPAY_DEDUPE_D1_ID must not be the platform D1');
   if (!source.includes(DEDUPE_PLACEHOLDER))
     throw new Error('wrangler config has no INSTAPAY_DEDUPE_DB placeholder');
@@ -57,11 +58,7 @@ function main() {
   });
   // D1 `ebda-platform` (task 2.4): a UUID, not the 32-hex shape of the one above.
   const d1Id = process.env.EBDA_PLATFORM_D1_ID || '';
-  const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
-  if (
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(d1Id) ||
-    d1Id === ZERO_UUID
-  )
+  if (!UUID.test(d1Id) || d1Id === ZERO_UUID)
     throw new Error('EBDA_PLATFORM_D1_ID must be the provisioned D1 ebda-platform database id');
   const source = withDedupeBinding(
     readFileSync(new URL('../apps/api/wrangler.jsonc', import.meta.url), 'utf8'),

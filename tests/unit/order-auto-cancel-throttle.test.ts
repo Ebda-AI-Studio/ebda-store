@@ -19,7 +19,12 @@ const h = vi.hoisted(() => ({
 
 vi.mock('@ebda/database', async () =>
   (await import('./helpers/database-mock')).databaseMock({
-    prisma: { order: { findMany: h.findMany }, $queryRaw: h.queryRaw },
+    prisma: {
+      order: { findMany: h.findMany },
+      // the nightly held read (none held here)
+      payment: { findMany: async () => [] },
+      $queryRaw: h.queryRaw,
+    },
   })
 );
 vi.mock('@api/lib/inngest/client', () => ({
