@@ -83,6 +83,10 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'Not applied: the provider reports a payment on an order that is cancelled or closed. Check the order',
     'ما اتطبّقش: شركة الدفع بتقول إن فيه دفعة على طلب ملغي أو مقفول. راجع الطلب'
   ),
+  captured_on_cancelled_order: w(
+    'This payment is captured, but its order is cancelled. Refund the customer or reinstate the order',
+    'الدفعة دي اتسحبت، بس الطلب بتاعها ملغي. رجّع الفلوس للعميل أو رجّع الطلب'
+  ),
   ignored_downgrade: w(
     'Report received. Nothing changed: it would have moved a paid payment back to an earlier status',
     'وصل بلاغ. ومفيش تغيير: كانت هترجّع دفعة مدفوعة لحالة أقدم'
@@ -335,8 +339,10 @@ function reasonRow(e: PaymentEventInput, reason: string): string {
     case 'late_capture_after_cash':
       return 'late_capture_held';
     case 'provider_paid_on_terminal_order':
-    case 'completed_payment_on_cancelled_order':
       return 'paid_on_closed_order';
+    // the hourly sweep: the payment row is already completed (money captured) and the order is cancelled
+    case 'completed_payment_on_cancelled_order':
+      return 'captured_on_cancelled_order';
     case 'manual_refund_status_refresh':
       return 'refund_checked';
     case 'provider_status_confirmed_paid':
@@ -519,6 +525,7 @@ export function paymentEventTone(row: string): 'success' | 'warning' | 'neutral'
       'late_capture_held',
       'late_refund_no_amount',
       'paid_on_closed_order',
+      'captured_on_cancelled_order',
       'corrected_kind',
     ].includes(row)
   )
@@ -863,6 +870,10 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
   paid_on_closed_order: {
     mode: 'careful',
     why: 'written by the auto-cancel job after a live provider call',
+  },
+  captured_on_cancelled_order: {
+    mode: 'careful',
+    why: 'written by the hourly reconcile sweep for a completed payment on a cancelled order; no scenario drives it',
   },
   ignored_downgrade: { mode: 'driven', test: 'a failed notice after the payment was captured' },
   ignored_late_held: { mode: 'driven', test: 'a late payment after the order moved to cash' },

@@ -406,14 +406,14 @@ const OLD: Array<{ name: string; e: Parameters<typeof classifyPaymentEvent>[0]; 
     row: 'refund_checked',
   },
   {
-    name: 'a payment reported on a cancelled order',
+    name: 'the sweep: a captured payment on a cancelled order',
     e: {
       eventType: 'reconciliation',
       fromStatus: 'completed',
       toStatus: null,
       details: { reason: 'completed_payment_on_cancelled_order' },
     },
-    row: 'paid_on_closed_order',
+    row: 'captured_on_cancelled_order',
   },
   {
     name: 'a refund past the charge',
@@ -440,6 +440,16 @@ const OLD: Array<{ name: string; e: Parameters<typeof classifyPaymentEvent>[0]; 
     name: 'an event type nothing knows',
     e: { eventType: 'brand_new_event', details: { x: 1 } },
     row: 'unknown',
+  },
+  {
+    name: 'a provider payment on an order the auto-cancel job closed',
+    e: {
+      eventType: 'reconciliation',
+      fromStatus: null,
+      toStatus: null,
+      details: { reason: 'provider_paid_on_terminal_order' },
+    },
+    row: 'paid_on_closed_order',
   },
 ];
 

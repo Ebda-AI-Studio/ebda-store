@@ -228,6 +228,7 @@ Amounts follow the admin's own money format per language (`EGP 30.00` in English
 | checked_paid, checked_failed              | written by the status check service after a live call to the provider                                                               |
 | refund_checked                            | written by the order route after a live call to the provider                                                                        |
 | paid_on_closed_order                      | written by the auto-cancel job after a live call to the provider                                                                    |
+| captured_on_cancelled_order               | written by the hourly reconcile sweep for a completed payment on a cancelled order; no scenario drives it                           |
 | refund_recorded_full / partial            | written by the refund route (`recordPaymentEventForStore`); the route is not run here, the scenarios that feed it are by hand       |
 | refund_review                             | `absorbed_under_a_different_refund_id`, `claim_released_after_webhook_reported_it_completed`, wallet trim: no scenario drives them  |
 | refund_over                               | `refund_exceeds_charge` (payments.ts) and `refund_over_reconciled` (the reconcile sweep): no scenario drives them                   |
