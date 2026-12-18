@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { cfBindings, cfWaitUntil } from '../../cf/bindings';
 import logger from '../logger';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
@@ -114,41 +115,63 @@ export function recordAiCall(e: AiCallEntry): void {
   try {
     const data = meterRow(e);
     const db = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
+    // No binding, no row: the meter never falls back to Postgres (see the note on `write` below), so this is the one case where a
+    // metered call goes unrecorded, and it says so rather than passing silently.
+    if (!db) {
+      logger.warn({ feature: e.feature }, 'ai_call_meter_no_platform_db');
+      return;
+    }
     const hourly =
-      db !== undefined &&
       HOURLY_FEATURES.has(e.feature) &&
       data.storeId !== null &&
       data.inputTokens === null &&
       data.outputTokens === null;
-    const write: Promise<unknown> = hourly
-      ? (() => {
+    // The meter writes to the platform D1 and NOWHERE else. It is not a fallback we skipped: this module is imported by every
+    // workers-safe caller (the embedding provider, the receipt and tax readers), and a Postgres path here needs
+    // `@ebda/database`, which drags pg into a workerd bundle (workers-test/embedding-provider.test.ts fails on it) and adds
+    // its load to Worker startup. It is also what the NEON-ZERO ratchet requires of a new file: no `prisma.<x>` anywhere in
+    // the Worker source. So with no PLATFORM_DB binding there is no row: the call still runs, and the miss is logged.
+    const write: Promise<unknown> = (() => {
           const at = Date.now();
+          if (hourly) {
+            return db
+              .prepare(
+                `INSERT INTO ai_call_meter (id, store_id, feature, model, outcome, rate_version, calls, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)
+                 ON CONFLICT(id) DO UPDATE SET calls = calls + 1`
+              )
+              .bind(
+                hourlyId(data, at),
+                data.storeId,
+                data.feature,
+                data.model,
+                data.outcome,
+                data.rateVersion,
+                Math.floor(at / HOUR_MS) * HOUR_MS
+              )
+              .run();
+          }
           return db
             .prepare(
-              `INSERT INTO ai_call_meter (id, store_id, feature, model, outcome, rate_version, calls, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)
-               ON CONFLICT(id) DO UPDATE SET calls = calls + 1`
+              `INSERT INTO ai_call_meter (id, store_id, feature, model, outcome, input_tokens, output_tokens, cached_input_tokens,
+                                          neurons_milli, rate_version, rate_note, calls, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)`
             )
             .bind(
-              hourlyId(data, at),
+              randomUUID(),
               data.storeId,
               data.feature,
               data.model,
               data.outcome,
+              data.inputTokens,
+              data.outputTokens,
+              data.cachedInputTokens,
+              data.neuronsMilli,
               data.rateVersion,
-              Math.floor(at / HOUR_MS) * HOUR_MS
+              data.rateNote,
+              at
             )
             .run();
-        })()
-      : (async () => {
-          // Loaded on demand, never at module load: this module is imported by workers-safe callers (the embedding provider,
-          // the receipt and tax readers), and a top-level `@ebda/database` import drags pg into every workerd bundle that
-          // meters a call (workers-test/embedding-provider.test.ts fails on it) and pays for it at Worker startup.
-          const [{ prisma }, { withSavepoint }] = await Promise.all([
-            import('@ebda/database'),
-            import('../savepoint.js'),
-          ]);
-          return withSavepoint(() => prisma.aiCallMeter.create({ data }));
         })();
     cfWaitUntil(
       write.catch(err => {

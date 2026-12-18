@@ -8,18 +8,62 @@ import { join, relative } from 'node:path';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from '@api/lib/ai/neuron-rates';
 import { recordAiCall } from '@api/lib/ai/call-meter';
 
-// the row recorded for one call, captured where it would be written (the pure row logic is not exported on its own)
+// The row recorded for one call, captured where it would be written (the pure row logic is not exported on its own).
+// The meter writes to the platform D1 and nowhere else - no Postgres fallback - so the harness is a fake D1 that names the
+// columns it was given, exactly as the real binding would.
 const written = vi.hoisted(() => [] as Array<Record<string, unknown>>);
-vi.mock('@ebda/database', () => ({
-  prisma: {
-    aiCallMeter: {
-      create: async ({ data }: { data: Record<string, unknown> }) => (written.push(data), data),
-    },
-  },
-}));
-vi.mock('@api/lib/savepoint', () => ({ withSavepoint: <T>(fn: () => T) => fn() }));
+const GENERAL_COLUMNS = [
+  'id',
+  'store_id',
+  'feature',
+  'model',
+  'outcome',
+  'input_tokens',
+  'output_tokens',
+  'cached_input_tokens',
+  'neurons_milli',
+  'rate_version',
+  'rate_note',
+  'calls',
+  'created_at',
+];
+const HOURLY_COLUMNS = [
+  'id',
+  'store_id',
+  'feature',
+  'model',
+  'outcome',
+  'rate_version',
+  'calls',
+  'created_at',
+];
 vi.mock('@api/cf/bindings', () => ({
-  cfBindings: () => undefined,
+  cfBindings: () => ({
+    PLATFORM_DB: {
+      prepare: (sql: string) => ({
+        bind: (...values: unknown[]) => ({
+          run: async () => {
+            const columns = sql.includes('cached_input_tokens') ? GENERAL_COLUMNS : HOURLY_COLUMNS;
+            const row: Record<string, unknown> = {};
+            columns.forEach((c, i) => (row[c] = values[i]));
+            written.push({
+              storeId: row.store_id,
+              feature: row.feature,
+              model: row.model,
+              outcome: row.outcome,
+              inputTokens: row.input_tokens ?? null,
+              outputTokens: row.output_tokens ?? null,
+              cachedInputTokens: row.cached_input_tokens ?? null,
+              neuronsMilli: row.neurons_milli ?? null,
+              rateVersion: row.rate_version ?? null,
+              rateNote: row.rate_note ?? null,
+            });
+            return {};
+          },
+        }),
+      }),
+    },
+  }),
   cfWaitUntil: (p: Promise<unknown>) => p,
 }));
 function rowOf(e: Parameters<typeof recordAiCall>[0]) {

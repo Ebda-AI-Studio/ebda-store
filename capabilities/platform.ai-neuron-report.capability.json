@@ -1,0 +1,39 @@
+{
+  "id": "platform.ai-neuron-report",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-17",
+  "titleAr": "تقرير استهلاك الـ neurons للذكاء الاصطناعي",
+  "titleEn": "AI neuron usage report (month to date, per store and plan)",
+  "screens": ["(none)"],
+  "api": ["GET /admin/super-admin/ai-neuron-report"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "platform-config",
+    "text": "platform-wide read-only report of measured Workers AI neurons this month, per store and per plan (counts and computed neurons only); it exists to choose an allowance, and it refuses, limits and warns nothing",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "كل متجر بيستهلك كام neurons في الشهر؟",
+      "عايز أعرف استهلاك الذكاء الاصطناعي لكل خطة"
+    ],
+    "en": ["How many AI neurons does a store of each plan use in a month?"]
+  },
+  "steps": ["Super-admin console only."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Read-only: the report changes nothing",
+    "A call whose token count the model did not return is counted as unknown, never as zero, and its store is flagged so the figure reads as at least"
+  ],
+  "gaps": []
+}
