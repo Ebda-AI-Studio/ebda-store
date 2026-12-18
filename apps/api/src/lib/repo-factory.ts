@@ -849,7 +849,8 @@ export interface MoneyClient {
   refundComplete(
     a: { claimId: string; refundId: string; providerStatus?: string; reason?: string },
     key?: string
-  ): Promise<{ orderStatus: string; booked: boolean; review: boolean }>;
+    // `flipped`: this refund reversed the order (absent from an object that still runs the previous version)
+  ): Promise<{ orderStatus: string; booked: boolean; review: boolean; flipped?: boolean }>;
   refundMatchClaim(a: {
     claimId: string;
     providerRefundId: string;
@@ -881,7 +882,10 @@ export interface MoneyClient {
     a: { claimId: string; reason: string; error?: string },
     key?: string
   ): Promise<{ released: boolean; review: boolean }>;
-  refundIndeterminate(a: { claimId: string; error: string }, key?: string): Promise<{ ok: true }>;
+  refundIndeterminate(
+    a: { claimId: string; error: string },
+    key?: string
+  ): Promise<{ ok: true; lateRefund?: DoLateRefund }>;
   refundBook(
     a: {
       orderId: string;
@@ -1378,6 +1382,8 @@ export interface MoneyClient {
       chargedMinor: number;
       refundedMinor: number;
     }>;
+    /** refunds held back without proof for a day, each once (absent from an object that still runs the previous version) */
+    held?: Array<{ orderNumber: string; claimedMinor: number; confirmedMinor: number }>;
     errors: string[];
     capped: boolean;
   }>;
@@ -1705,6 +1711,13 @@ export interface DoWebhookResult {
     context?: Record<string, unknown>;
   }>;
   postCommit: Array<'order_paid' | 'payment_failed' | 'order_reversed'>;
+  lateRefund?: DoLateRefund;
+}
+/** A refund of ours without an answer that the provider confirmed: booked on the order; its document and entry are still to be sent. */
+export interface DoLateRefund {
+  claimId: string;
+  refundId: string;
+  amount: number;
 }
 export interface DoRefundClaim {
   claimId: string;

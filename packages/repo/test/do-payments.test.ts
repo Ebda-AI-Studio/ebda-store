@@ -683,17 +683,20 @@ describe('refund webhook reconciled with the in-band claim', () => {
     expect(f.one('SELECT refunded_amount a FROM payments').a).toBe(2500);
   });
 
-  it('a stale claim (older than the window) cannot absorb: the webhook is a new refund and adds', async () => {
+  it('a stale claim (older than the window) is counted once with the webhook, and the send cap stays worst-case', async () => {
     const f = fx();
     const p = await f.paid(6);
     const c0 = beginRefund(f.db, { storeId: 's1', paymentId: p.paymentId, amount: 500, now: NOW });
     completeRefund(f.db, { storeId: 's1', claimId: c0.claimId, refundId: 'R0', now: NOW });
     beginRefund(f.db, { storeId: 's1', paymentId: p.paymentId, amount: 1000, now: NOW });
     await applyPaymentEvent(f.db, refundEv(p.ref, 'R1', 1000, { now: NOW + 10 * 60_000 }));
-    expect(f.one('SELECT refunded_amount a FROM payments').a).toBe(2500);
-    expect(
-      f.one(`SELECT count(*) n FROM payment_events WHERE event_type = 'refund_webhook_absorbed'`).n
-    ).toBe(0);
+    expect(f.one('SELECT refunded_amount a FROM payments').a).toBe(1500);
+    // the webhook may be another refund, with ours still on its way: what can be sent is the charge less 2500, not less 1500
+    const charge = f.one('SELECT amount a FROM payments').a as number;
+    const send = (amount?: number) =>
+      beginRefund(f.db, { storeId: 's1', paymentId: p.paymentId, amount, now: NOW + 11 * 60_000 });
+    expect(await code(() => send(charge - 2500 + 1))).toBe('REFUND_HELD_UNTIL_CONFIRMED');
+    expect(send()).toMatchObject({ amount: charge - 2500, isFullRefund: false });
   });
 
   it('a claim released AFTER a webhook absorbed it is not decremented: it is marked for review', async () => {
