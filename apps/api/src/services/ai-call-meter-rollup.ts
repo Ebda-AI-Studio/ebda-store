@@ -11,13 +11,6 @@
  * a failure never loses a row. One failing store never stops the rest: it is counted and the run reports it at the end.
  */
 import { regionDayStart, regionDayStartOffset } from '@ebda/shared';
-import {
-  deleteMeterCallsBefore,
-  lastMeterDay,
-  meterDayTotals,
-  oldestMeterCallAt,
-  upsertMeterDayRows,
-} from '@ebda-src/repo';
 import { cfBindings } from '../cf/bindings';
 import logger from '../lib/logger';
 
@@ -80,6 +73,14 @@ export async function rollUpAiCallMeter(
   db: RollupDb | undefined = (cfBindings() as { PLATFORM_DB?: RollupDb } | undefined)?.PLATFORM_DB
 ): Promise<RollupResult> {
   if (!db) throw new Error('platform database is not available');
+  // lazy: `@ebda-src/repo` resolves only in the Worker bundle, and the Node build loads this file (API-NODE-LOAD-1)
+  const {
+    deleteMeterCallsBefore,
+    lastMeterDay,
+    meterDayTotals,
+    oldestMeterCallAt,
+    upsertMeterDayRows,
+  } = await import('@ebda-src/repo');
   const result: RollupResult = { days: 0, rows: 0, deleted: 0, failedStores: 0 };
   const todayStart = regionDayStart(now);
 

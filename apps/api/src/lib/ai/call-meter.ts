@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { meterCall, meterHourlyCall } from '@ebda-src/repo';
+import type { meterCall, meterHourlyCall } from '@ebda-src/repo';
 import { cfBindings, cfWaitUntil } from '../../cf/bindings';
 import logger from '../logger';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
@@ -110,6 +110,20 @@ function hourlyId(row: MeterRow, at: number): string {
 /** The platform D1 binding; the SQL itself is in the query layer (packages/repo/src/platform/ai-call-meter.ts). */
 type D1Like = object;
 
+interface MeterSql {
+  meterCall: typeof meterCall;
+  meterHourlyCall: typeof meterHourlyCall;
+}
+let meterSql: MeterSql | undefined;
+let meterSqlLoading: Promise<MeterSql> | undefined;
+/**
+ * The query layer's meter writes, loaded once and lazily: `@ebda-src/repo` resolves only in the Worker bundle, and the Node build
+ * loads this file too (API-NODE-LOAD-1). Once loaded, a write starts in the same tick as the call.
+ */
+export function loadMeterSql(): Promise<MeterSql> {
+  return (meterSqlLoading ??= import('@ebda-src/repo').then(m => (meterSql = m)));
+}
+
 /** Record one call. Returns at once; the write is detached and cannot throw into the caller. */
 export function recordAiCall(e: AiCallEntry): void {
   try {
@@ -132,30 +146,32 @@ export function recordAiCall(e: AiCallEntry): void {
     // its load to Worker startup. It is also what the NEON-ZERO ratchet requires of a new file: no `prisma.<x>` anywhere in
     // the Worker source. So with no PLATFORM_DB binding there is no row: the call still runs, and the miss is logged.
     const at = Date.now();
-    const write: Promise<unknown> = hourly
-      ? meterHourlyCall(db, {
-          id: hourlyId(data, at),
-          storeId: data.storeId as string,
-          feature: data.feature,
-          model: data.model,
-          outcome: data.outcome,
-          rateVersion: data.rateVersion,
-          hourStart: Math.floor(at / HOUR_MS) * HOUR_MS,
-        })
-      : meterCall(db, {
-          id: randomUUID(),
-          storeId: data.storeId,
-          feature: data.feature,
-          model: data.model,
-          outcome: data.outcome,
-          inputTokens: data.inputTokens,
-          outputTokens: data.outputTokens,
-          cachedInputTokens: data.cachedInputTokens,
-          neuronsMilli: data.neuronsMilli,
-          rateVersion: data.rateVersion,
-          rateNote: data.rateNote,
-          at,
-        });
+    const send = (sql: MeterSql): Promise<unknown> =>
+      hourly
+        ? sql.meterHourlyCall(db, {
+            id: hourlyId(data, at),
+            storeId: data.storeId as string,
+            feature: data.feature,
+            model: data.model,
+            outcome: data.outcome,
+            rateVersion: data.rateVersion,
+            hourStart: Math.floor(at / HOUR_MS) * HOUR_MS,
+          })
+        : sql.meterCall(db, {
+            id: randomUUID(),
+            storeId: data.storeId,
+            feature: data.feature,
+            model: data.model,
+            outcome: data.outcome,
+            inputTokens: data.inputTokens,
+            outputTokens: data.outputTokens,
+            cachedInputTokens: data.cachedInputTokens,
+            neuronsMilli: data.neuronsMilli,
+            rateVersion: data.rateVersion,
+            rateNote: data.rateNote,
+            at,
+          });
+    const write = meterSql ? send(meterSql) : loadMeterSql().then(send);
     cfWaitUntil(
       write.catch(err => {
         logger.warn(

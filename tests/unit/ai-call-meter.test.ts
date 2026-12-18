@@ -2,11 +2,11 @@
  * COST-MEASURE-1217: the neuron meter's arithmetic, its rate table, and a source sweep that fails when a Workers AI model call is made without
  * being recorded. (The writes on workerd + D1: apps/api/workers-do/ai-call-meter-d1.test.ts.)
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from '@api/lib/ai/neuron-rates';
-import { recordAiCall } from '@api/lib/ai/call-meter';
+import { loadMeterSql, recordAiCall } from '@api/lib/ai/call-meter';
 
 // The row recorded for one call, captured where it would be written (the pure row logic is not exported on its own).
 // The meter writes to the platform D1 and nowhere else - no Postgres fallback - so the harness is a fake D1 that names the
@@ -66,6 +66,8 @@ vi.mock('@api/cf/bindings', () => ({
   }),
   cfWaitUntil: (p: Promise<unknown>) => p,
 }));
+// the meter loads its SQL lazily once; after that a write starts in the same tick, which rowOf reads
+beforeAll(() => loadMeterSql());
 function rowOf(e: Parameters<typeof recordAiCall>[0]) {
   written.length = 0;
   recordAiCall(e);

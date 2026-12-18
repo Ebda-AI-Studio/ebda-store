@@ -13,7 +13,6 @@ import {
   regionYearMonth,
 } from '@ebda/shared';
 import { cairoDay } from './ai-call-meter-rollup';
-import { lastMeterDay, meterRawStoreModels, meterRolledStoreModels } from '@ebda-src/repo';
 import { cfBindings } from '../cf/bindings';
 import { getEntitlements } from './plan-entitlements';
 
@@ -144,6 +143,9 @@ async function readRows(
 ): Promise<{ rows: StoreMonthRow[]; truncated: boolean }> {
   const db = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
   if (!db) throw new Error('platform database is not available');
+  // lazy: `@ebda-src/repo` resolves only in the Worker bundle (API-NODE-LOAD-1)
+  const { lastMeterDay, meterRawStoreModels, meterRolledStoreModels } =
+    await import('@ebda-src/repo');
   const firstDay = cairoDay(since);
   const lastDay = await lastMeterDay(db, firstDay);
   const rawFrom = lastDay
