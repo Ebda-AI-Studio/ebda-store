@@ -83,6 +83,10 @@ echo "   Put the lines above under \"## Preflight\" in the PR body (the body che
 if [ "$fail" -ne 0 ]; then
   echo "PREFLIGHT FAILED: a step above failed."
 elif [ "$related_skipped" -eq 1 ]; then
+  # Say WHAT did not run, by name: with the related run skipped, the guards above are all that ran here.
+  mapfile -t slow < <(sed 's/#.*//' tests/repo-wide-slow.txt 2>/dev/null | sed 's/[[:space:]]*$//' | grep -v '^$')
+  echo "preflight: guards NOT run here (${#slow[@]} slow scanners, tests/repo-wide-slow.txt; the merge queue runs them) and every other unit test (the related run was skipped; CI runs the full suite):"
+  for s in "${slow[@]}"; do echo "   - $s"; done
   echo "PREFLIGHT INCOMPLETE: the related unit run was SKIPPED (the diff is full), so only the guards ran. This is NOT green for the unit suite: run the changed areas' tests yourself (vitest related on the changed source files) before the push."
 else
   echo "PREFLIGHT OK: every step that ran passed."
