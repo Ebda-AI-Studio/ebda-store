@@ -319,6 +319,17 @@ describe('(c) PayAtFawry charge', () => {
     expect(await code(provider.createPayment(req(), stubCreds))).toBe('PROVIDER_UNAVAILABLE');
   });
 
+  it('a null reference number is no reference number (never the text "null"); a null orderAmount is our own amount', async () => {
+    const none = createFawryProvider({
+      fetchImpl: async () => respond({ statusCode: 200, referenceNumber: null }),
+    });
+    expect(await code(none.createPayment(req(), stubCreds))).toBe('PROVIDER_UNAVAILABLE');
+    const ok = createFawryProvider({
+      fetchImpl: async () => respond({ statusCode: 200, referenceNumber: '9', orderAmount: null }),
+    });
+    expect((await ok.createPayment(req(), stubCreds)).amountMinor).toBe(req().amountMinor);
+  });
+
   it('hosts: /ECommerceWeb on www.atfawry.com, hosted init on atfawry.com (live); staging for both in sandbox', async () => {
     const urls: string[] = [];
     const fetchImpl = async (url: string) => {
