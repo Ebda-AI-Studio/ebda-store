@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { meterCall, meterHourlyCall } from '@ebda-src/repo';
 import { cfBindings, cfWaitUntil } from '../../cf/bindings';
 import logger from '../logger';
 import { NEURON_RATES, RATE_VERSION, neuronsMilli } from './neuron-rates';
@@ -106,9 +107,8 @@ function hourlyId(row: MeterRow, at: number): string {
   return `h|${row.storeId}|${Math.floor(at / HOUR_MS) * HOUR_MS}|${row.feature}|${row.model}|${row.outcome}`;
 }
 
-type D1Like = {
-  prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } };
-};
+/** The platform D1 binding; the SQL itself is in the query layer (packages/repo/src/platform/ai-call-meter.ts). */
+type D1Like = object;
 
 /** Record one call. Returns at once; the write is detached and cannot throw into the caller. */
 export function recordAiCall(e: AiCallEntry): void {
@@ -131,48 +131,31 @@ export function recordAiCall(e: AiCallEntry): void {
     // `@ebda/database`, which drags pg into a workerd bundle (workers-test/embedding-provider.test.ts fails on it) and adds
     // its load to Worker startup. It is also what the NEON-ZERO ratchet requires of a new file: no `prisma.<x>` anywhere in
     // the Worker source. So with no PLATFORM_DB binding there is no row: the call still runs, and the miss is logged.
-    const write: Promise<unknown> = (() => {
-          const at = Date.now();
-          if (hourly) {
-            return db
-              .prepare(
-                `INSERT INTO ai_call_meter (id, store_id, feature, model, outcome, rate_version, calls, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)
-                 ON CONFLICT(id) DO UPDATE SET calls = calls + 1`
-              )
-              .bind(
-                hourlyId(data, at),
-                data.storeId,
-                data.feature,
-                data.model,
-                data.outcome,
-                data.rateVersion,
-                Math.floor(at / HOUR_MS) * HOUR_MS
-              )
-              .run();
-          }
-          return db
-            .prepare(
-              `INSERT INTO ai_call_meter (id, store_id, feature, model, outcome, input_tokens, output_tokens, cached_input_tokens,
-                                          neurons_milli, rate_version, rate_note, calls, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)`
-            )
-            .bind(
-              randomUUID(),
-              data.storeId,
-              data.feature,
-              data.model,
-              data.outcome,
-              data.inputTokens,
-              data.outputTokens,
-              data.cachedInputTokens,
-              data.neuronsMilli,
-              data.rateVersion,
-              data.rateNote,
-              at
-            )
-            .run();
-        })();
+    const at = Date.now();
+    const write: Promise<unknown> = hourly
+      ? meterHourlyCall(db, {
+          id: hourlyId(data, at),
+          storeId: data.storeId as string,
+          feature: data.feature,
+          model: data.model,
+          outcome: data.outcome,
+          rateVersion: data.rateVersion,
+          hourStart: Math.floor(at / HOUR_MS) * HOUR_MS,
+        })
+      : meterCall(db, {
+          id: randomUUID(),
+          storeId: data.storeId,
+          feature: data.feature,
+          model: data.model,
+          outcome: data.outcome,
+          inputTokens: data.inputTokens,
+          outputTokens: data.outputTokens,
+          cachedInputTokens: data.cachedInputTokens,
+          neuronsMilli: data.neuronsMilli,
+          rateVersion: data.rateVersion,
+          rateNote: data.rateNote,
+          at,
+        });
     cfWaitUntil(
       write.catch(err => {
         logger.warn(

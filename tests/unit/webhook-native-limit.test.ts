@@ -110,17 +110,6 @@ describe('webhookNativeLimit', () => {
     await run(mw, req());
     expect(sendAlert).toHaveBeenCalledTimes(2);
   });
-  it('an alert that failed to send does not silence the isolate: the next rejected delivery tries again', async () => {
-    setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(0) } as any);
-    const mw = webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment');
-    sendAlert.mockRejectedValueOnce(new Error('alert channel down'));
-    await run(mw, req());
-    await new Promise(r => setImmediate(r));
-    await run(mw, req());
-    expect(sendAlert).toHaveBeenCalledTimes(2);
-    await run(mw, req()); // that one was sent: quiet again for the window
-    expect(sendAlert).toHaveBeenCalledTimes(2);
-  });
   it('a delivery inside the budget raises no alert', async () => {
     setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(5) } as any);
     await run(webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment'), req());

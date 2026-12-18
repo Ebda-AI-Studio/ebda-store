@@ -482,6 +482,8 @@ export default defineConfig(async () => {
           replacement: here('../../packages/shared/src/search/franco-query.ts'),
         },
         { find: '@ebda/shared', replacement: here('../../packages/shared/src/index.ts') },
+        // the query layer, as wrangler.jsonc's alias block maps it (lib/ai/call-meter.ts takes its SQL from here)
+        { find: '@ebda-src/repo', replacement: here('../../packages/repo/src/index.ts') },
         // the same swap as wrangler.jsonc's alias block: the SDK's DOM-free XML parser (a Worker has no DOMParser).
         // Exact match only: the stub itself imports @aws-sdk/xml-builder/dist-es/* subpaths.
         { find: /^@aws-sdk\/xml-builder$/, replacement: here('./src/cf/stubs/aws-xml-builder.ts') },

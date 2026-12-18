@@ -11,6 +11,13 @@
  * a failure never loses a row. One failing store never stops the rest: it is counted and the run reports it at the end.
  */
 import { regionDayStart, regionDayStartOffset } from '@ebda/shared';
+import {
+  deleteMeterCallsBefore,
+  lastMeterDay,
+  meterDayTotals,
+  oldestMeterCallAt,
+  upsertMeterDayRows,
+} from '@ebda-src/repo';
 import { cfBindings } from '../cf/bindings';
 import logger from '../lib/logger';
 
@@ -20,6 +27,7 @@ const RESETTLE_DAYS = 3;
 const DELETE_BATCH = 500;
 const MAX_DELETE_BATCHES = 40;
 
+/** The platform D1 binding; the SQL is in the query layer (packages/repo/src/platform/ai-call-meter.ts). */
 interface Stmt {
   bind(...v: unknown[]): Stmt;
   all<T>(): Promise<{ results?: T[] }>;
@@ -67,23 +75,6 @@ export const cairoDay = (start: Date): string => {
 const rowId = (r: Pick<DayRow, 'storeId' | 'feature' | 'model' | 'rateVersion'>, day: string) =>
   `${r.storeId ?? 'platform'}|${day}|${r.feature}|${r.model}|${r.rateVersion}`;
 
-const UPSERT = `INSERT INTO ai_call_meter_daily
-  (id, store_id, day, feature, model, rate_version, calls, unknown_calls, input_tokens, output_tokens, cached_input_tokens, neurons_milli, upper_bound_calls, updated_at)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-  ON CONFLICT(id) DO UPDATE SET
-    calls = excluded.calls, unknown_calls = excluded.unknown_calls, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
-    cached_input_tokens = excluded.cached_input_tokens, neurons_milli = excluded.neurons_milli, upper_bound_calls = excluded.upper_bound_calls,
-    updated_at = excluded.updated_at`;
-
-const AGGREGATE = `SELECT store_id AS storeId, feature, model, COALESCE(rate_version, 'none') AS rateVersion,
-    COALESCE(SUM(calls), 0) AS calls,
-    COALESCE(SUM(CASE WHEN neurons_milli IS NULL THEN calls ELSE 0 END), 0) AS unknownCalls,
-    COALESCE(SUM(input_tokens), 0) AS inputTokens, COALESCE(SUM(output_tokens), 0) AS outputTokens,
-    COALESCE(SUM(cached_input_tokens), 0) AS cachedInputTokens, COALESCE(SUM(neurons_milli), 0) AS neuronsMilli,
-    COALESCE(SUM(CASE WHEN rate_note IS NOT NULL THEN calls ELSE 0 END), 0) AS upperBoundCalls
-  FROM ai_call_meter WHERE created_at >= ?1 AND created_at < ?2
-  GROUP BY store_id, feature, model, COALESCE(rate_version, 'none')`;
-
 export async function rollUpAiCallMeter(
   now: Date = new Date(),
   db: RollupDb | undefined = (cfBindings() as { PLATFORM_DB?: RollupDb } | undefined)?.PLATFORM_DB
@@ -93,22 +84,16 @@ export async function rollUpAiCallMeter(
   const todayStart = regionDayStart(now);
 
   // where to start: the last rolled day (so a missed run catches up) but never later than RESETTLE_DAYS back; the first run starts at the oldest raw row
-  const last = await db
-    .prepare(`SELECT MAX(day) AS day FROM ai_call_meter_daily`)
-    .bind()
-    .first<{ day: string | null }>();
-  const oldest = await db
-    .prepare(`SELECT MIN(created_at) AS at FROM ai_call_meter`)
-    .bind()
-    .first<{ at: number | null }>();
+  const lastDay = await lastMeterDay(db);
+  const oldestAt = await oldestMeterCallAt(db);
   const settleStart = regionDayStartOffset(todayStart, -RESETTLE_DAYS);
   let from: Date;
-  if (last?.day) {
+  if (lastDay) {
     // the earlier of the last rolled day (a missed run catches up) and the settle window
-    const lastStart = regionDayStart(new Date(`${last.day}T12:00:00Z`));
+    const lastStart = regionDayStart(new Date(`${lastDay}T12:00:00Z`));
     from = lastStart.getTime() < settleStart.getTime() ? lastStart : settleStart;
-  } else if (oldest?.at != null) {
-    from = regionDayStart(new Date(oldest.at));
+  } else if (oldestAt != null) {
+    from = regionDayStart(new Date(oldestAt));
   } else {
     return result; // nothing to roll up, nothing to delete
   }
@@ -118,35 +103,16 @@ export async function rollUpAiCallMeter(
   for (let start = from; start.getTime() < todayStart.getTime(); ) {
     const end = regionDayStartOffset(start, 1);
     const day = cairoDay(start);
-    const agg =
-      (await db.prepare(AGGREGATE).bind(start.getTime(), end.getTime()).all<DayRow>()).results ??
-      [];
+    const agg: DayRow[] = await meterDayTotals(db, start.getTime(), end.getTime());
     const byStore = new Map<string, DayRow[]>();
     for (const r of agg)
       byStore.set(r.storeId ?? 'platform', [...(byStore.get(r.storeId ?? 'platform') ?? []), r]);
     for (const [store, rows] of byStore) {
       try {
-        await db.batch(
-          rows.map(r =>
-            db
-              .prepare(UPSERT)
-              .bind(
-                rowId(r, day),
-                r.storeId,
-                day,
-                r.feature,
-                r.model,
-                r.rateVersion,
-                r.calls,
-                r.unknownCalls,
-                r.inputTokens,
-                r.outputTokens,
-                r.cachedInputTokens,
-                r.neuronsMilli,
-                r.upperBoundCalls,
-                now.getTime()
-              )
-          )
+        await upsertMeterDayRows(
+          db,
+          rows.map(r => ({ ...r, id: rowId(r, day), day })),
+          now.getTime()
         );
         result.rows += rows.length;
       } catch (err) {
@@ -171,13 +137,7 @@ export async function rollUpAiCallMeter(
       lastRolledStart.getTime()
     );
     for (let i = 0; i < MAX_DELETE_BATCHES; i++) {
-      const out = await db
-        .prepare(
-          `DELETE FROM ai_call_meter WHERE id IN (SELECT id FROM ai_call_meter WHERE created_at < ?1 LIMIT ${DELETE_BATCH})`
-        )
-        .bind(cutoff)
-        .run();
-      const n = out.meta?.changes ?? 0;
+      const n = await deleteMeterCallsBefore(db, cutoff, DELETE_BATCH);
       result.deleted += n;
       if (n < DELETE_BATCH) break;
     }

@@ -46,3 +46,19 @@ CREATE INDEX "ai_call_meter_daily_day_idx" ON "ai_call_meter_daily"("day");
 CREATE INDEX "ai_call_meter_daily_store_id_day_idx" ON "ai_call_meter_daily"("store_id", "day");
 
 ALTER TABLE "ai_call_meter_daily" ADD CONSTRAINT "ai_call_meter_daily_store_id_fkey" FOREIGN KEY ("store_id") REFERENCES "stores"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Strict RLS (R-EBDA-002): both tables carry store_id, so each gets the tenant policy in this file. Platform rows (store_id NULL)
+-- are not visible to ebda_app; production reads and writes the D1 twin, not these tables.
+ALTER TABLE "ai_call_meter" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ai_call_meter" FORCE ROW LEVEL SECURITY;
+CREATE POLICY ebda_tenant_isolation ON "ai_call_meter" AS PERMISSIVE FOR ALL TO ebda_app
+  USING (store_id = nullif(current_setting('app.current_store_id', true), ''))
+  WITH CHECK (store_id = nullif(current_setting('app.current_store_id', true), ''));
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "ai_call_meter" TO ebda_app;
+
+ALTER TABLE "ai_call_meter_daily" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ai_call_meter_daily" FORCE ROW LEVEL SECURITY;
+CREATE POLICY ebda_tenant_isolation ON "ai_call_meter_daily" AS PERMISSIVE FOR ALL TO ebda_app
+  USING (store_id = nullif(current_setting('app.current_store_id', true), ''))
+  WITH CHECK (store_id = nullif(current_setting('app.current_store_id', true), ''));
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "ai_call_meter_daily" TO ebda_app;
