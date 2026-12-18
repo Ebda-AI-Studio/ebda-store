@@ -199,6 +199,35 @@ describe('POST /:orderId/refresh-payment-status answers from the confirm service
     expect(res.body.data).toMatchObject({ paymentStatus: 'unpaid', statusChanged: false });
   });
 
+  it('the staff id of whoever pressed Refresh goes to the poll (it lands on the payment event)', async () => {
+    orderFindFirst.mockResolvedValue(order('unpaid'));
+    provider('completed');
+    applyPolledStatusOnDo.mockResolvedValue({
+      outcome: 'held',
+      orderId: ORDER_ID,
+      paymentStatus: 'pending',
+    });
+
+    await request(app).post(URL).send({});
+
+    expect(applyPolledStatusOnDo.mock.calls[0]![3]).toMatchObject({ status: 'completed' });
+    expect(applyPolledStatusOnDo.mock.calls[0]![4]).toBe('admin_refresh');
+    expect(applyPolledStatusOnDo.mock.calls[0]![5]).toBe('admin-1');
+  });
+
+  it.each(['failed', 'refunded'])(
+    'an order already %s and a failed answer: the answer says that, not "unpaid"',
+    async state => {
+      orderFindFirst.mockResolvedValue(order(state));
+      provider('expired');
+
+      const res = await request(app).post(URL).send({});
+
+      expect(applyPolledStatusOnDo).not.toHaveBeenCalled();
+      expect(res.body.data).toMatchObject({ paymentStatus: state, statusChanged: false });
+    }
+  );
+
   it('still waiting at the gateway: unpaid, nothing changed', async () => {
     orderFindFirst.mockResolvedValue(order('unpaid'));
     provider('pending');

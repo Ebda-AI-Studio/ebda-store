@@ -408,6 +408,13 @@ export interface PaymentStatusV2 {
    * `capturedMinor` and `refundedMinor` are then 0 placeholders and must never be read as money (#625). Absent = known.
    */
   amountsKnown?: boolean;
+  /**
+   * `false` when `capturedMinor` is NOT a field the gateway stated as captured / paid but a fallback to the ORDER's own
+   * amount (Kashier `amount` without `capturedAmount`, Fawry `orderAmount` without `paymentAmount`, Paymob
+   * `order.amount_cents` without the transaction's `amount_cents`). The order total is the figure we asked for, never proof
+   * of what was paid, so the bridge reports the paid amount as UNKNOWN then. Absent = stated.
+   */
+  capturedStated?: boolean;
 }
 
 export interface RefundV2Request {

@@ -108,7 +108,7 @@ export interface ConfirmPaymentInput {
 
 export interface ConfirmPaymentResult {
   /** Normalised order paymentStatus after reconciliation. */
-  paymentStatus: 'paid' | 'failed' | 'unpaid';
+  paymentStatus: 'paid' | 'failed' | 'unpaid' | 'refunded';
   /** Raw provider status ('completed' | 'failed' | 'expired' | 'pending' | ...). */
   providerStatus: string;
   /** True when this call performed a real state transition + fanout. */
@@ -144,6 +144,11 @@ export async function confirmPaymentFromProviderStatus(
   // A store on its Durable Object settles through the same `paymentWebhook` section a delivered webhook uses (Ruling NZ-A-4);
   // the Postgres reconciliation below is untouched for every other store.
   if (await storeMoney(order.storeId)) return confirmOnDo(input);
+
+  // A payment HELD for its amount (the webhook stored `amountMismatch`: a signed message said money was taken, not the amount
+  // due). A not-paid answer never fails it, and a paid answer settles it only when it STATES the amount due in the payment's
+  // currency (a missing figure is ours, so it proves nothing). Same rule as the Durable Object engine.
+  const held = (payment.metadata as { amountMismatch?: unknown } | null)?.amountMismatch === true;
 
   // Determine whether this is a genuine transition vs a redundant call.
   // We compare against the ORDER's current paymentStatus (the durable
@@ -242,6 +247,23 @@ export async function confirmPaymentFromProviderStatus(
       };
     }
 
+    if (held) {
+      const statedCurrency = providerStatus.paidCurrency ?? providerStatus.currency;
+      const settlesHold =
+        typeof paidAmount === 'number' &&
+        Number.isFinite(paidAmount) &&
+        !!statedCurrency &&
+        statedCurrency === (payment.currency ?? 'EGP') &&
+        Math.abs(payment.amount - paidAmount) <= AMOUNT_TOLERANCE_FILS;
+      if (!settlesHold) {
+        await holdStaysHeld(input, 'held_stays_held', {
+          statedPaidFils: typeof paidAmount === 'number' ? paidAmount : null,
+          statedCurrency: providerStatus.paidCurrency ?? null,
+        });
+        return { paymentStatus: 'unpaid', providerStatus: status, statusChanged: false };
+      }
+    }
+
     // Guard the order-status flip: a STALE provider confirmation on an order
     // that has since moved to a terminal state (refunded/cancelled) must not
     // regress it to 'confirmed'. Re-read the CURRENT status (the passed-in
@@ -287,6 +309,10 @@ export async function confirmPaymentFromProviderStatus(
         paidAt: providerStatus.paidAt ?? new Date(),
         metadata: {
           ...((payment.metadata as object) || {}),
+          // the answer stated the amount due (checked above): the earlier hold is cleared
+          ...(held
+            ? { amountMismatch: false, amountMismatchClearedAt: new Date().toISOString() }
+            : {}),
           confirmedVia: source,
           ...(triggeredByUserId ? { confirmedBy: triggeredByUserId } : {}),
           confirmedAt: new Date().toISOString(),
@@ -404,6 +430,12 @@ export async function confirmPaymentFromProviderStatus(
       };
     }
 
+    // a held payment keeps its hold, its recorded amount and its state: the order is not moved to failed
+    if (held) {
+      await holdStaysHeld(input, 'failed_answer_on_held_payment', { gatewayStatus: status });
+      return { paymentStatus: 'unpaid', providerStatus: status, statusChanged: false };
+    }
+
     // Conditional (M-064): re-decided against the CURRENT order row, so a webhook that paid it after our
     // snapshot (or an admin Refresh on a paid order) can never turn it into `failed`.
     await lockPaymentRow(payment.id);
@@ -413,7 +445,7 @@ export async function confirmPaymentFromProviderStatus(
         paymentStatus:
           failedClaim === 'already_failed'
             ? 'failed'
-            : failedClaim === 'not_found'
+            : failedClaim === 'not_found' || failedClaim === 'blocked_held'
               ? 'unpaid'
               : 'paid',
         providerStatus: status,
@@ -506,7 +538,12 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
     return { paymentStatus: 'paid', providerStatus: status, statusChanged: false };
   if (failure && order.paymentStatus !== 'unpaid')
     return {
-      paymentStatus: order.paymentStatus === 'paid' ? 'paid' : 'unpaid',
+      paymentStatus:
+        order.paymentStatus === 'paid' ||
+        order.paymentStatus === 'failed' ||
+        order.paymentStatus === 'refunded'
+          ? order.paymentStatus
+          : 'unpaid',
       providerStatus: status,
       statusChanged: false,
     };
@@ -536,7 +573,8 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
     },
     status as 'completed' | 'failed' | 'expired' | 'cancelled',
     providerStatus,
-    source
+    source,
+    triggeredByUserId
   );
   const applied = r.outcome === 'applied';
   return {
@@ -552,4 +590,60 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
     providerStatus: status,
     statusChanged: applied,
   };
+}
+
+/**
+ * A pull-side answer on a payment HELD for its amount changed nothing: recorded on the payment timeline (who pressed Refresh,
+ * no customer data) and alerted per order. P1, not P0: the hold itself already paged when it was stored, and this path has no
+ * event id to make a repeated press a replay (the alert throttle keeps one per order per 5 minutes).
+ */
+async function holdStaysHeld(
+  input: ConfirmPaymentInput,
+  reason: 'held_stays_held' | 'failed_answer_on_held_payment',
+  extra: Record<string, string | number | null>
+): Promise<void> {
+  const { payment, order, providerStatus, source, triggeredByUserId = null } = input;
+  const paid = (payment.metadata as { paidAmount?: unknown } | null)?.paidAmount;
+  const recordedPaid = typeof paid === 'number' ? paid : null;
+  await recordPaymentEvent({
+    paymentId: payment.id,
+    storeId: order.storeId,
+    orderId: order.id,
+    eventType: 'reconciliation',
+    fromStatus: payment.status as PaymentStatus,
+    toStatus: null,
+    provider: payment.provider,
+    triggeredByUserId,
+    details: {
+      source,
+      reason,
+      providerStatus: providerStatus.status,
+      expectedFils: payment.amount,
+      recordedPaidFils: recordedPaid,
+      ...extra,
+    },
+  });
+  const alertStore = await withStore(order.storeId, tx =>
+    tx.store.findUnique({ where: { id: order.storeId }, select: { name: true } })
+  ).catch(() => null);
+  void sendAlert({
+    level: 'p1',
+    scope: 'store',
+    store: { id: order.storeId, name: alertStore?.name ?? order.storeId },
+    source: `payment.confirm.${reason}`,
+    title: `payment.confirm.${reason}`,
+    throttleBy: order.id,
+    body:
+      reason === 'held_stays_held'
+        ? `Order ${order.id}: ${payment.provider} says paid, but the payment is held for its amount and this answer does not state the amount due. NOT marked paid: check the amount at the provider before fulfilling.`
+        : `Order ${order.id}: ${payment.provider} now says ${providerStatus.status}, but the payment is held for its amount (a message said money was taken). The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
+    context: {
+      orderId: order.id,
+      paymentId: payment.id,
+      provider: payment.provider,
+      expectedFils: payment.amount,
+      recordedPaidFils: recordedPaid,
+      source,
+    },
+  }).catch(() => undefined);
 }

@@ -9,7 +9,7 @@ import type { PaymentProvider } from '../../../services/payment-providers/types'
 import { sendAlert } from '../../../services/alerts.service';
 import { AppError } from '../../../middleware/error-handler';
 import { recordPaymentEventForStore } from '../../../services/payment-event.service';
-import { sweepStoresDb } from '../../jobs/store-db';
+import { sweepStoresDb, withStoreDb } from '../../jobs/store-db';
 import { storeMoney } from '../../repo-factory';
 import { OPEN_HOLD_PAYMENT_STATUSES } from '../../stock-hold-cap';
 
@@ -85,6 +85,63 @@ const RECONCILE_THROTTLE_MS = Number(process.env.AUTO_CANCEL_RECONCILE_THROTTLE_
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** The most held payments one store names in a night's reminder read (the alert itself names at most 20 orders). */
+const HELD_LIST_TAKE = 100;
+
+/** One payment still held for its amount, as the nightly reminder names it. */
+interface HeldPaymentRow {
+  storeId: string;
+  paymentId: string;
+  orderId: string;
+  orderNumber: string;
+  provider: string;
+}
+
+/**
+ * Every payment of a store still HELD for its amount (`amountMismatch`: a signed message said money was taken, not the amount
+ * due), oldest first. Read on its own, never from the cancel list, so the reminder names a hold whatever its order is doing:
+ * paid by another payment, moved out of pending, switched to cash (a late capture), or skipped tonight because the provider
+ * could not be reached. A hold cleared by a message stating the amount due, or released because the gateway refunded it in
+ * full (the `held_payment_refunded_released` event this sweep writes), is no longer listed. A store on its Durable Object
+ * answers from its own section (`heldPaymentList`); a Postgres store reads the same predicate through its store client.
+ */
+async function heldPaymentsOf(storeId: string): Promise<HeldPaymentRow[]> {
+  const money = await storeMoney(storeId);
+  if (money) {
+    const r = await money.heldPaymentList({ take: HELD_LIST_TAKE });
+    return r.payments.map(p => ({ storeId, ...p }));
+  }
+  const rows = await withStoreDb(storeId, db =>
+    db.payment.findMany({
+      where: {
+        order: { storeId, deletedAt: null },
+        metadata: { path: ['amountMismatch'], equals: true },
+        events: {
+          none: {
+            eventType: 'reconciliation',
+            details: { path: ['reason'], equals: 'held_payment_refunded_released' },
+          },
+        },
+      },
+      select: {
+        id: true,
+        orderId: true,
+        provider: true,
+        order: { select: { orderNumber: true } },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: HELD_LIST_TAKE,
+    })
+  );
+  return rows.map(p => ({
+    storeId,
+    paymentId: p.id,
+    orderId: p.orderId,
+    orderNumber: p.order.orderNumber,
+    provider: p.provider,
+  }));
+}
+
 /** Outcome of the pre-cancel reconciliation for a single order. */
 type ReconcileOutcome =
   /** Provider confirmed payment — order is now paid. Do NOT cancel. */
@@ -93,8 +150,11 @@ type ReconcileOutcome =
   | { action: 'held' }
   /** The answer changed nothing (a replay, or nothing to apply). Not cancelled, not counted as rescued. */
   | { action: 'unchanged' }
-  /** No gateway payment to check, or provider says not paid. Cancel it. */
-  | { action: 'cancel' }
+  /**
+   * No gateway payment to check, or provider says not paid. Cancel it. `releasedByRefund`: the payment WAS held, and the
+   * gateway says it gave that money back in full, so the cancel is not refused for the hold.
+   */
+  | { action: 'cancel'; releasedByRefund?: true }
   /** Couldn't get a trustworthy answer. Leave it pending; retry tomorrow. */
   | { action: 'skip'; reason: string }
   /**
@@ -106,7 +166,7 @@ type ReconcileOutcome =
   | { action: 'stale_confirmed'; code: string };
 
 /** What the sweep should do with one stale unpaid order. */
-export type AutoCancelDecision = 'reconcile_paid' | 'cancel' | 'skip';
+export type AutoCancelDecision = 'reconcile_paid' | 'cancel' | 'skip' | 'held' | 'release_refunded';
 
 /**
  * The whole rescue-vs-cancel-vs-skip decision, as a pure function.
@@ -119,7 +179,9 @@ export type AutoCancelDecision = 'reconcile_paid' | 'cancel' | 'skip';
  *   1. no gateway payment       → cancel  (COD / no link ever issued; nothing to ask)
  *   2. provider unreachable     → SKIP    (unknown ≠ unpaid — never cancel on a guess)
  *   3. provider says 'completed'→ reconcile as paid, do NOT cancel
- *   4. any other definite answer→ cancel  (failed / expired / cancelled / pending)
+ *   4. a HELD payment (amountMismatch) and any other answer → HELD (never cancelled; a person decides), except a refunded
+ *      answer that gave back at least the recorded paid amount → release_refunded (cancelled, as main did)
+ *   5. any other definite answer→ cancel  (failed / expired / cancelled / pending)
  *
  * Step 2 preceding step 4 is the entire safety property: an unreachable
  * provider must never fall through to the cancel branch.
@@ -131,10 +193,32 @@ export function decideAutoCancelAction(input: {
   providerReachable: boolean;
   /** Normalised provider status, when we got one. */
   providerStatus?: string;
+  /** The payment carries a hold for its amount (`amountMismatch`): a signed message said money was taken. */
+  paymentHeld?: boolean;
+  /** The held payment's recorded paid amount (piastres, the payment's currency); null when none was stated. */
+  heldPaidAmount?: number | null;
+  /** What the gateway says it has refunded on this payment (piastres), when its answer states it. */
+  refundedAmount?: number;
 }): AutoCancelDecision {
   if (!input.hasGatewayPayment) return 'cancel';
   if (!input.providerReachable) return 'skip';
   if (input.providerStatus === 'completed') return 'reconcile_paid';
+  if (input.paymentHeld) {
+    // the gateway gave back at least the money a message said was taken: nothing is held any more, so the order is abandoned
+    // like any other. Less, or a refund with no figure, or no recorded amount to compare with: still a person's call.
+    const refunded = input.refundedAmount;
+    const paid = input.heldPaidAmount;
+    if (
+      (input.providerStatus === 'refunded' || input.providerStatus === 'partially_refunded') &&
+      typeof refunded === 'number' &&
+      typeof paid === 'number' &&
+      refunded > 0 &&
+      refunded >= paid
+    )
+      return 'release_refunded';
+    // a held payment is not cancelled on a pending / failed / expired answer
+    return 'held';
+  }
   return 'cancel';
 }
 
@@ -205,8 +289,47 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
       });
     });
 
+    // The nightly reminder for HELD payments: one store-scoped alert per store naming each held order (at most 20 names), every
+    // night until a person settles it, including a night with nothing to cancel. The holds are read on their own
+    // (`heldPaymentsOf`), not taken from the cancel list, so a hold on an order this run never looked at is named too.
+    // Store-scoped so the tenant is the first thing read; the bucket is per store, so a second store's list is never swallowed
+    // by the first's. (Operator channel: there is no merchant-facing alert channel.)
+    const remindHeldPayments = async () => {
+      const heldPayments = await step.run('find-held-payments', () =>
+        sweepStoresDb(event, {
+          fetch: storeId => heldPaymentsOf(storeId),
+          orderKey: () => 0,
+          take: HELD_LIST_TAKE,
+        })
+      );
+      const heldByStore = new Map<string, Array<(typeof heldPayments)[number]>>();
+      for (const h of heldPayments) {
+        const list = heldByStore.get(h.storeId) ?? [];
+        // one line per ORDER: an order with two held payments is named once
+        if (!list.some(x => x.orderId === h.orderId)) list.push(h);
+        heldByStore.set(h.storeId, list);
+      }
+      for (const [storeId, list] of heldByStore) {
+        const named = list.slice(0, 20);
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store: { id: storeId, name: storeId },
+          source: 'order.auto_cancel.held_payments',
+          title: 'Payments held for their amount, waiting for a person',
+          body:
+            `${list.length} order(s) have a payment held for its amount: a gateway message said money was taken, but not ` +
+            `the amount due, and nobody has settled it yet. Check each at the provider, then settle or refund it: ` +
+            named.map(o => o.orderNumber).join(', ') +
+            (list.length > named.length ? ` and ${list.length - named.length} more` : ''),
+          context: { held: list.length, orders: named },
+        }).catch(() => undefined);
+      }
+    };
+
     if (stale.length === 0) {
       logger.info('order-auto-cancel-unpaid: nothing to cancel');
+      await remindHeldPayments();
       return {
         scanned: 0,
         cancelled: 0,
@@ -226,6 +349,10 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
     let held = 0;
     let unchanged = 0;
     let staleConfirmed = 0;
+    // this run's count of orders left alone for a hold (the nightly reminder below reads every hold on its own)
+    const noteHeld = () => {
+      held += 1;
+    };
     const capturedOnTerminal: Array<{
       orderId: string;
       orderNumber: string;
@@ -271,10 +398,29 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
           if (RECONCILE_THROTTLE_MS > 0) await sleep(RECONCILE_THROTTLE_MS);
         }
 
+        const heldMeta = payment?.metadata as
+          | { amountMismatch?: unknown; paidAmount?: unknown; paidCurrency?: unknown }
+          | null
+          | undefined;
+        const heldPayment = heldMeta?.amountMismatch === true;
+        // the recorded paid amount counts only when it was stated in the payment's own currency: a hold for another currency,
+        // or one whose currency was never stated, stays a person's call (a refund is never compared with an amount of unknown
+        // currency)
+        const recordedPaid = heldMeta?.paidAmount;
+        const recordedCurrency = heldMeta?.paidCurrency;
+        const heldPaidAmount =
+          typeof recordedPaid === 'number' &&
+          typeof recordedCurrency === 'string' &&
+          recordedCurrency === payment?.currency
+            ? recordedPaid
+            : null;
         const decision = decideAutoCancelAction({
           hasGatewayPayment,
           providerReachable,
           providerStatus: providerStatus?.status,
+          paymentHeld: heldPayment,
+          heldPaidAmount,
+          refundedAmount: providerStatus?.refundedAmount,
         });
 
         if (decision === 'skip') {
@@ -377,15 +523,19 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
             return { action: 'stale_confirmed', code: staleConfirm.code } as ReconcileOutcome;
           }
 
-          logger.warn(
-            {
-              orderId: order.id,
-              orderNumber: order.orderNumber,
-              storeId: order.storeId,
-              provider: payment.provider,
-            },
-            'order-auto-cancel-unpaid: RESCUED — provider reports paid, order was about to be cancelled'
-          );
+          // a hold the payment already carries stays a hold on a replay too (the engine answers `replayed` for an answer it
+          // already filed), so a held order is in the summary every night, not only the night its statement first arrived
+          if (settled === 'unchanged' && heldPayment) settled = 'held';
+          if (settled === 'rescued')
+            logger.warn(
+              {
+                orderId: order.id,
+                orderNumber: order.orderNumber,
+                storeId: order.storeId,
+                provider: payment.provider,
+              },
+              'order-auto-cancel-unpaid: RESCUED — provider reports paid, order was about to be cancelled'
+            );
           if (settled === 'held') {
             logger.warn(
               { orderId: order.id, storeId: order.storeId, provider: payment.provider },
@@ -397,6 +547,40 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
           return { action: 'rescued' } as ReconcileOutcome;
         }
 
+        // A payment HELD for its amount (a signed message said money was taken) is never cancelled on a not-paid answer: the
+        // money fact is recorded on the payment and the order shows in the summary every night until a person looks.
+        if (decision === 'held') {
+          logger.warn(
+            {
+              orderId: order.id,
+              storeId: order.storeId,
+              provider: payment.provider,
+              providerStatus: providerStatus?.status,
+            },
+            'order-auto-cancel-unpaid: payment is HELD for its amount — not cancelled, a person decides'
+          );
+          return { action: 'held' } as ReconcileOutcome;
+        }
+
+        // The held money went back to the customer in full at the gateway: recorded on the payment, then cancelled as main did.
+        if (decision === 'release_refunded') {
+          await recordPaymentEventForStore({
+            paymentId: payment.id,
+            storeId: order.storeId,
+            orderId: order.id,
+            eventType: 'reconciliation',
+            provider: payment.provider,
+            details: {
+              reason: 'held_payment_refunded_released',
+              source: 'auto_cancel_sweep',
+              providerStatus: providerStatus?.status,
+              refundedAmount: providerStatus?.refundedAmount,
+              recordedPaidAmount: heldPaidAmount,
+            },
+          });
+          return { action: 'cancel', releasedByRefund: true } as ReconcileOutcome;
+        }
+
         // Provider gave a definite not-paid answer (failed/expired/cancelled/
         // pending). The link is dead past the threshold — cancel is correct.
         return { action: 'cancel' } as ReconcileOutcome;
@@ -405,7 +589,7 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
       if (outcome.action === 'rescued') {
         rescued += 1;
       } else if (outcome.action === 'held') {
-        held += 1;
+        noteHeld();
       } else if (outcome.action === 'unchanged') {
         unchanged += 1;
       } else if (outcome.action === 'stale_confirmed') {
@@ -422,7 +606,10 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
       } else if (outcome.action === 'skip') {
         skipped += 1;
       } else {
-        const ok = await step.run(`cancel-${order.id}`, async () => {
+        // a hold the list did not see (a short capture landed since) is refused where the cancel is written; a hold the
+        // gateway has refunded in full is not a reason to refuse
+        const unlessHeld = !outcome.releasedByRefund;
+        const ok = await step.run(`cancel-${order.id}`, async (): Promise<boolean | 'held'> => {
           try {
             // updateStatus reads + writes the order via Prisma — run it inside the
             // order's tenant context so FORCE RLS policies (read + write) are
@@ -438,9 +625,12 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
                 await OrderService.updateStatus(order.storeId, order.id, 'cancelled', {
                   unpaidOnly: true,
                   unlessCod: true,
+                  ...(unlessHeld ? { unlessHeld: true } : {}),
                 }).then(
                   () => true,
-                  (err: { code?: string }) => {
+                  (err: { code?: string }): boolean | 'held' => {
+                    // held for its amount since the list was read: a person decides, it is counted held
+                    if (err?.code === 'ORDER_PAYMENT_HELD') return 'held';
                     // paid first, or switched to cash since the list was read (found-money 3393): left as it is
                     if (
                       err?.code === 'ORDER_ALREADY_PAID' ||
@@ -450,20 +640,34 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
                     throw err;
                   }
                 )
-              : await runInTenantContext(order.storeId, async () => {
+              : await runInTenantContext(order.storeId, async (): Promise<boolean | 'held'> => {
                   const rows = await prisma.$queryRaw<
-                    Array<{ status: string; payment_status: string; has_cod?: boolean }>
+                    Array<{
+                      status: string;
+                      payment_status: string;
+                      has_cod?: boolean;
+                      has_held?: boolean;
+                    }>
                   >`
                 SELECT status::text AS status, payment_status::text AS payment_status,
-                       EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.provider = 'cod') AS has_cod
+                       EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.provider = 'cod') AS has_cod,
+                       EXISTS (SELECT 1 FROM payments p WHERE p.order_id = orders.id AND p.metadata->>'amountMismatch' = 'true') AS has_held
                   FROM orders WHERE id = ${order.id} AND store_id = ${order.storeId} FOR UPDATE`;
                   const cur = rows[0];
                   if (!cur || cur.payment_status === 'paid' || cur.payment_status === 'refunded')
                     return false;
                   if (cur.has_cod) return false; // switched to cash since the list was read (found-money 3393)
+                  if (unlessHeld && cur.has_held) return 'held'; // held for its amount since the list was read
                   await OrderService.updateStatus(order.storeId, order.id, 'cancelled');
                   return true;
                 });
+            if (cancelled === 'held') {
+              logger.warn(
+                { orderId: order.id, storeId: order.storeId },
+                'order-auto-cancel-unpaid: payment became HELD for its amount while the sweep ran; not cancelled'
+              );
+              return 'held';
+            }
             if (!cancelled) {
               logger.warn(
                 { orderId: order.id, storeId: order.storeId },
@@ -479,7 +683,8 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
             return false;
           }
         });
-        if (ok) cancelled += 1;
+        if (ok === 'held') noteHeld();
+        else if (ok) cancelled += 1;
         else failed += 1;
       }
     }
@@ -503,6 +708,8 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
         context: { orders: capturedOnTerminal.slice(0, 20) },
       }).catch(() => undefined);
     }
+
+    await remindHeldPayments();
 
     // A rescue means real money was captured with every push path missed — the
     // merchant needs to know their fulfilment queue just gained an order, and

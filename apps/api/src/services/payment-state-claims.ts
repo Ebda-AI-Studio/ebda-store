@@ -12,7 +12,12 @@
 import { prisma } from '@ebda/database';
 
 export type PaidClaim = 'claimed' | 'already_paid' | 'blocked_status';
-export type FailedClaim = 'claimed' | 'already_failed' | 'blocked_paid_or_settled' | 'not_found';
+export type FailedClaim =
+  | 'claimed'
+  | 'already_failed'
+  | 'blocked_paid_or_settled'
+  | 'blocked_held'
+  | 'not_found';
 
 /**
  * unpaid|failed -> paid. Only the caller that gets `claimed` runs the fan-out.
@@ -71,11 +76,18 @@ export function paymentStatusesNotOverwrittenBy(
 
 /**
  * unpaid -> failed. A PAID (or refunded/disputed) order is never touched: `blocked_paid_or_settled`. A repeat on an
- * already-failed order is `already_failed` (no second "payment failed" push).
+ * already-failed order is `already_failed` (no second "payment failed" push). An order with ANY payment held for its amount
+ * (a signed message said money was taken on it) is not failed by a failed answer on another of its payments: `blocked_held`.
+ * The hold is checked per ORDER, in the same conditional update.
  */
 export async function claimOrderFailed(orderId: string, storeId: string): Promise<FailedClaim> {
   const res = await prisma.order.updateMany({
-    where: { id: orderId, storeId, paymentStatus: 'unpaid' },
+    where: {
+      id: orderId,
+      storeId,
+      paymentStatus: 'unpaid',
+      payments: { none: { metadata: { path: ['amountMismatch'], equals: true } } },
+    },
     data: { paymentStatus: 'failed' },
   });
   if (res.count === 1) return 'claimed';
@@ -85,5 +97,7 @@ export async function claimOrderFailed(orderId: string, storeId: string): Promis
   });
   // 0 rows AND no such order here (a Durable Object store's order is not in Postgres): never read as "paid or settled".
   if (!cur) return 'not_found';
+  // still unpaid, so the update was refused for a held payment of the order
+  if (cur.paymentStatus === 'unpaid') return 'blocked_held';
   return cur.paymentStatus === 'failed' ? 'already_failed' : 'blocked_paid_or_settled';
 }

@@ -71,6 +71,11 @@ export interface AlertOptions {
   body?: string;
   /** Structured context appended as a code block. */
   context?: Record<string, unknown>;
+  /**
+   * Gives this alert its own throttle bucket within (level, title, store): an opaque record id such as an ORDER id, so a
+   * second order's alert in the same store is not swallowed by the first's. Part of a Redis key: never personal data.
+   */
+  throttleBy?: string;
 }
 
 // Each (level + title) combo is throttled — a flapping payment provider
@@ -133,7 +138,12 @@ function toAlertMessage(opts: AlertOptions): AlertMessage {
 /** Longest title text used in a throttle key. */
 const THROTTLE_TITLE_MAX = 300;
 
-export function throttleKey(level: AlertLevel, title: string, storeId?: string): string {
+export function throttleKey(
+  level: AlertLevel,
+  title: string,
+  storeId?: string,
+  by?: string
+): string {
   // No hash at all: the bucket name IS the identity, so two distinct (level, store, title) can never share a bucket and a crafted
   // title cannot suppress a real P1. `level` is a fixed set, and the store id and the title each carry their own length, so no field can
   // spill into another. (The previous sha1 digest raised CodeQL js/weak-cryptographic-algorithm and js/insufficient-password-hash
@@ -143,7 +153,10 @@ export function throttleKey(level: AlertLevel, title: string, storeId?: string):
   // put those in `body` or `context`, which are not keyed. Titles are code-controlled constants of a few dozen characters; the cap only
   // bounds a runaway one. The full length stays in the key, so two titles that differ in length never share a bucket.
   const store = storeId ?? '';
-  return `alert-throttle:${level}:${store.length}:${store}:${title.length}:${title.slice(0, THROTTLE_TITLE_MAX)}`;
+  const base = `alert-throttle:${level}:${store.length}:${store}:${title.length}:${title.slice(0, THROTTLE_TITLE_MAX)}`;
+  // `by` (an order id) gives each order its own bucket, so a second order's alert is not swallowed by the first's. Length-prefixed
+  // like the other fields; an alert without it keeps the key it always had.
+  return by ? `${base}:by:${by.length}:${by.slice(0, THROTTLE_TITLE_MAX)}` : base;
 }
 
 /**
@@ -301,7 +314,7 @@ async function deliverAlert(opts: AlertOptions): Promise<AlertOutcome> {
   // throws — and that is exactly the state the dead-letter `lost` P1s
   // fire in (issue 2384). Fail-open stays local to the alert throttle;
   // acquireLock's other callers (cron leader locks) need fail-closed.
-  const lockName = throttleKey(opts.level, opts.title, opts.store?.id);
+  const lockName = throttleKey(opts.level, opts.title, opts.store?.id, opts.throttleBy);
   let slot: boolean;
   try {
     slot = await redis.acquireLock(lockName, THROTTLE_TTL_SECONDS);

@@ -29,6 +29,7 @@ describe('sendMoneyAlerts', () => {
       scope: 'store',
       store: { id: 'store-1' },
       source: 'money.paymentWebhook.wallet_giveback_trimmed',
+      throttleBy: 'o1',
       context: { storeId: 'store-1', orderId: 'o1', planned: 4000, credited: 0 },
     });
   });

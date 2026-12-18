@@ -413,4 +413,89 @@ describe('confirmPaymentFromProviderStatus', () => {
       expect(sendAlertMock).not.toHaveBeenCalled();
     });
   });
+
+  // A payment HELD for its amount (the Postgres webhook stored `amountMismatch`: a signed message said money was taken, not
+  // the amount due) is not failed by a not-paid answer, and not settled by a paid answer that states no amount (that
+  // answer's figure is ours). Only an answer that states the amount due, in the payment's currency, settles it.
+  describe('a held payment (Postgres store)', () => {
+    const heldPayment = {
+      ...basePayment,
+      currency: 'EGP',
+      metadata: { amountMismatch: true, paidAmount: 1000, paidCurrency: 'EGP' },
+    };
+    const unpaidOrder = { id: 'ord_1', storeId: 'store_1', paymentStatus: 'unpaid', locale: null };
+
+    it.each(['failed', 'expired', 'cancelled'] as const)(
+      'a %s answer leaves the payment and the order as they are, records it and alerts',
+      async st => {
+        const result = await confirmPaymentFromProviderStatus({
+          payment: heldPayment,
+          order: unpaidOrder,
+          providerStatus: statusResponse(st),
+          source: 'admin_refresh',
+          triggeredByUserId: 'user_9',
+        });
+        expect(result).toEqual({
+          paymentStatus: 'unpaid',
+          providerStatus: st,
+          statusChanged: false,
+        });
+        expect(txn).not.toHaveBeenCalled(); // no unpaid -> failed claim
+        expect(paymentUpdate).not.toHaveBeenCalled();
+        expect(recordEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            triggeredByUserId: 'user_9',
+            details: expect.objectContaining({ reason: 'failed_answer_on_held_payment' }),
+          })
+        );
+        expect(sendAlertMock).toHaveBeenCalledWith(
+          expect.objectContaining({ scope: 'store', throttleBy: 'ord_1' })
+        );
+      }
+    );
+
+    it.each([
+      ['no amount stated', {}],
+      ['a short amount', { paidAmount: 1000, paidCurrency: 'EGP' as const }],
+      ['an over amount', { paidAmount: 6000, paidCurrency: 'EGP' as const }],
+      ['another currency', { paidAmount: 5000, paidCurrency: 'USD' as const }],
+    ])('a completed answer with %s does not settle it', async (_n, stated) => {
+      const result = await confirmPaymentFromProviderStatus({
+        payment: heldPayment,
+        order: unpaidOrder,
+        providerStatus: statusResponse('completed', stated),
+        source: 'guest_verify',
+      });
+      expect(result).toEqual({
+        paymentStatus: 'unpaid',
+        providerStatus: 'completed',
+        statusChanged: false,
+      });
+      expect(txn).not.toHaveBeenCalled();
+      expect(paymentUpdate).not.toHaveBeenCalled();
+      expect(inngestSend).not.toHaveBeenCalled();
+    });
+
+    it('a completed answer that states the amount due settles it and clears the hold', async () => {
+      const result = await confirmPaymentFromProviderStatus({
+        payment: heldPayment,
+        order: unpaidOrder,
+        providerStatus: statusResponse('completed', { paidAmount: 5000, paidCurrency: 'EGP' }),
+        source: 'guest_verify',
+      });
+      expect(result).toEqual({
+        paymentStatus: 'paid',
+        providerStatus: 'completed',
+        statusChanged: true,
+      });
+      expect(paymentUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            metadata: expect.objectContaining({ amountMismatch: false }),
+          }),
+        })
+      );
+      expect(inngestSend).toHaveBeenCalledTimes(1);
+    });
+  });
 });

@@ -3243,6 +3243,8 @@ export class OrderService {
       unpaidOnly?: boolean;
       /** The nightly sweep: do not cancel an order switched to cash since the sweep read it (found-money 3393). */
       unlessCod?: boolean;
+      /** The nightly sweep: do not cancel an order whose payment is held for its amount since the sweep read it. */
+      unlessHeld?: boolean;
       /** The shopper's own cancel: every payment row COD and none captured, decided in the DO's section (T01-CANCEL-1). */
       codOnly?: boolean;
       /** Cancel only from these states, decided atomically on a DO store (Fixes #614); see MoneyClient.cancel. */
@@ -3786,6 +3788,7 @@ export class OrderService {
       restoreInventory?: boolean;
       unpaidOnly?: boolean;
       unlessCod?: boolean;
+      unlessHeld?: boolean;
       codOnly?: boolean;
       onlyFrom?: string[];
       exceptionNote?: string;
@@ -3812,6 +3815,7 @@ export class OrderService {
       // the auto-cancel sweep: the DO refuses (ORDER_ALREADY_PAID) when a payment landed first, in the same section
       ...(opts.unpaidOnly ? { unpaidOnly: true } : {}),
       ...(opts.unlessCod ? { unlessCod: true } : {}),
+      ...(opts.unlessHeld ? { unlessHeld: true } : {}),
       ...(opts.codOnly ? { codOnly: true } : {}),
       ...(opts.onlyFrom ? { onlyFrom: opts.onlyFrom, exceptionNote: opts.exceptionNote } : {}),
     });
