@@ -1,4 +1,4 @@
-import { normalizePhoneForStorage } from '../../../shared/src/region';
+import { normalizePhoneForStorage, phoneVariants } from '../../../shared/src/region';
 import {
   GOLD_PREPAID_ERROR_CODE,
   GOLD_PREPAID_MESSAGE,
@@ -8,6 +8,7 @@ import {
 import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { decrementProduct, decrementVariant, forceDecrementVariant, recordMovement } from './stock';
+import { applyRoute, planRoute, recordAllocations, type Allocation } from './warehouse-route';
 import { issueSaleDocument } from './fiscal';
 import { recordDiscountSplit } from './order-discount';
 import { assertMoqSatisfied, resolveCartPrices, type Buyer } from './pricing';
@@ -23,7 +24,12 @@ import { calculateShipping } from './shipping';
 import { computeOrderTaxFields } from './tax';
 import { codFeeForCheckout } from './cod-fee';
 import { assertGoldLinesPriceable, type GoldGateLine } from './gold';
-import { quoteRedemption, redeemPoints } from './loyalty';
+import {
+  quoteRedemption,
+  redeemPoints,
+  whyRedemptionRefused,
+  type RedemptionRefusal,
+} from './loyalty';
 import { indexEntity } from './payments';
 
 export interface CheckoutLine {
@@ -103,6 +109,11 @@ export interface OrderQuoteResult {
   tax: number;
   total: number;
   taxIncludedInPrice: boolean;
+  /**
+   * What became of the points the shopper asked to spend (present only when points were requested): the discount they gave, or why
+   * none was given. The checkout shows it, so a discount the server will not give is never promised.
+   */
+  loyalty?: { requested: number; applied: number; discount: number; reason?: RedemptionRefusal };
   /** one entry per loose line, in the order of `lines` of the input (bundle components are not quoted, as on Postgres) */
   lines: Array<{
     index: number;
@@ -178,6 +189,13 @@ function identity(input: CheckoutInput): { phone: string | null; email: string |
   const email = rawEmail.trim().toLowerCase();
   return { phone: phone || null, email: email || null };
 }
+/** An order of the same shopper, by contact: the phone in any spelling it may be stored under (`phoneVariants`), or the email. */
+export const SAME_CONTACT = `(json_extract(shipping_address, '$.phone') IN (SELECT value FROM json_each(?)) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+export const sameContactParams = (phone: string | null, email: string | null) => [
+  JSON.stringify(phoneVariants(phone)),
+  email,
+  email,
+];
 // An open hold is an order that took stock and has no captured payment: `unpaid`, or `failed` (a declined payment still holds
 // its units: the order stays payable for a retry and nothing else closes it; Ruling INV-AUDIT-2).
 const OPEN =
@@ -453,6 +471,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       qty: number;
       stockTaken: number;
     }[] = [];
+    // WAREHOUSE-ROUTE-1: where each fully-taken line came from (multi-warehouse stores only; empty otherwise)
+    const allocations: Allocation[] = [];
     const take = (productId: string, variantId: string | null, qty: number, lineIndex: number) => {
       if (input.dryRun) return; // a quote reserves nothing
       const p = db.all(
@@ -465,7 +485,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
           'SELECT allow_backorder FROM product_variants WHERE id = ? AND product_id = ?',
           [variantId, productId]
         )[0];
+        const route = planRoute(db, input.storeId, productId, variantId, qty);
         const r = decrementVariant(db, variantId, qty);
+        if (r.ok && route)
+          allocations.push(
+            ...applyRoute(db, input.storeId, route, productId, variantId, qty, { lineIndex })
+          );
         if (r.ok)
           return void recordMovement(db, {
             storeId: input.storeId,
@@ -505,7 +530,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
           available: r.newStock,
         });
       }
+      const route = planRoute(db, input.storeId, productId, null, qty);
       let r = decrementProduct(db, productId, qty);
+      if (r.ok && route)
+        allocations.push(
+          ...applyRoute(db, input.storeId, route, productId, null, qty, { lineIndex })
+        );
       if (!r.ok) {
         // backorder on a product WITHOUT variants: both the store feature and the product flag; the stock goes negative
         // (a real backorder debt, unlike a variant row which floors at 0) and the whole quantity counts as taken
@@ -676,13 +706,15 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       }
       throw err;
     }
-    if (!quote.matched && quote.storeHasAreaRates)
+    if (!quote.matched && (quote.storeHasAreaRates || quote.storeHasZones))
       throw new MoneyError(
         'AREA_NOT_DELIVERABLE',
         'Delivery is not available for the selected area',
         400
       );
     shipping = quote.freeShipping ? 0 : quote.shippingCost;
+    // Kept on the order: a 0 without a price is not "free", whatever the owner's prices are later.
+    let deliveryUnset = !quote.matched;
 
     // ---- 5. coupon (targeting, per-customer limit by phone/email) and promotions (best-of, never stacked) --------------
     const cartItems = cartItemsForTargeting(db, input.storeId, priced);
@@ -731,8 +763,10 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         );
       appliedCoupon = c;
       couponEval = t;
-      if (freeShip) shipping = 0;
-      else
+      if (freeShip) {
+        shipping = 0;
+        deliveryUnset = false;
+      } else
         couponValueDiscount = Math.max(
           0,
           computeDiscount(
@@ -762,12 +796,10 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     let couponCode: string | null = null;
     if (appliedCoupon && promo.couponApplied) {
       const c = appliedCoupon;
-      const identityWhere = input.customerId
-        ? 'customer_id = ?'
-        : `((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`;
+      const identityWhere = input.customerId ? 'customer_id = ?' : SAME_CONTACT;
       const identityParams = input.customerId
         ? [input.customerId]
-        : [who.phone, who.phone, who.email, who.email];
+        : sameContactParams(who.phone, who.email);
       const hasIdentity = !!(input.customerId || who.phone || who.email);
       const perUser = (c.usage_limit_per_user as number | null) || 0;
       if (perUser > 0) {
@@ -801,6 +833,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     // ---- 6. loyalty redemption quote (the debit is written after the order row exists) ---------------------------------
     let loyaltyPoints = 0;
     let loyaltyDiscount = 0;
+    let loyaltyOutcome: OrderQuoteResult['loyalty'];
     if (input.customerId && typeof input.pointsToRedeem === 'number' && input.pointsToRedeem > 0) {
       const redeemable = Math.max(
         0,
@@ -816,6 +849,23 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       if (q.applied) {
         loyaltyPoints = q.pointsToRedeem;
         loyaltyDiscount = q.discountFils;
+        loyaltyOutcome = {
+          requested: input.pointsToRedeem,
+          applied: q.pointsToRedeem,
+          discount: q.discountFils,
+        };
+      } else {
+        loyaltyOutcome = {
+          requested: input.pointsToRedeem,
+          applied: 0,
+          discount: 0,
+          reason: whyRedemptionRefused(db, {
+            storeId: input.storeId,
+            customerId: input.customerId,
+            subtotal: redeemable,
+            featureEnabled: input.loyaltyFeatureEnabled === true,
+          }),
+        };
       }
     }
 
@@ -844,6 +894,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         tax: taxFields.tax,
         total,
         taxIncludedInPrice: taxFields.taxIncludedInPrice === 1,
+        ...(loyaltyOutcome ? { loyalty: loyaltyOutcome } : {}),
         lines: priced.lines.map((l, index) => ({
           index,
           productId: l.productId,
@@ -894,8 +945,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       const ipWindowMs = (input.holdCaps?.ipWindowHours ?? 24) * 3_600_000;
       if (who.phone || who.email) {
         const n = db.all(
-          `SELECT count(*) AS n FROM orders WHERE store_id = ? AND ${OPEN} AND ((? IS NOT NULL AND json_extract(shipping_address, '$.phone') = ?) OR (? IS NOT NULL AND lower(json_extract(shipping_address, '$.email')) = ?))`,
-          [input.storeId, who.phone, who.phone, who.email, who.email]
+          `SELECT count(*) AS n FROM orders WHERE store_id = ? AND ${OPEN} AND ${SAME_CONTACT}`,
+          [input.storeId, ...sameContactParams(who.phone, who.email)]
         )[0].n as number;
         if (n >= cap)
           throw new MoneyError('TOO_MANY_OPEN_ORDERS', 'too many unpaid open orders', 429);
@@ -914,8 +965,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     const num = freshOrderNumber(db, now);
     const paymentStatus = fullyWalletPaid ? 'paid' : 'unpaid';
     db.run(
-      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderId,
         input.storeId,
@@ -932,6 +983,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         taxFields.sellerTaxLegalName,
         priced.groupPriceApplied ? priced.priceGroupName : null,
         shipping,
+        deliveryUnset ? 1 : 0,
         discount,
         codFee,
         total,
@@ -987,6 +1039,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         ]
       );
     }
+    recordAllocations(db, input.storeId, orderId, allocations, now, itemIds);
     recordDiscountSplit(db, {
       storeId: input.storeId,
       orderId,

@@ -4,6 +4,9 @@ import { createContext, useContext, useState, useEffect, useLayoutEffect, ReactN
 import { BRAND } from '@ebda/shared';
 
 import { resolveDefaultLanguage } from '@ebda/shared';
+import { LANG_COOKIE, LEGACY_LANG_COOKIE } from '../lib/cookie-names';
+import { hasEmailedToken, replaceAddressInPlace } from '../lib/emailed-token';
+import { LocalePathProvider, useLocalePath } from './LocalePathContext';
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type Language = 'en' | 'ar';
@@ -29,7 +32,8 @@ const LanguageContext = createContext<LanguageContextType | undefined>(undefined
 function getInitialLanguage(storeDefault?: Language): Language {
   if (typeof window === 'undefined') return storeDefault || resolveDefaultLanguage(undefined);
   if (storeDefault === 'en' || storeDefault === 'ar') return storeDefault;
-  const savedLang = localStorage.getItem('force-language') as Language;
+  const savedLang = (localStorage.getItem(LANG_COOKIE) ??
+    localStorage.getItem(LEGACY_LANG_COOKIE)) as Language;
   if (savedLang && ['en', 'ar'].includes(savedLang)) {
     return savedLang;
   }
@@ -66,6 +70,11 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     getInitialLanguage(defaultLanguage)
   );
   const direction: Direction = language === 'ar' ? 'rtl' : 'ltr';
+  // The page's `/ar|/en` prefix is set once by the root layout. After an IN-PLACE switch (below) the address bar carries the
+  // new prefix, so the links built from it must follow, or "Go to Login" would still point at the old language.
+  const layoutLocale = useLocalePath();
+  const [switchedLocale, setSwitchedLocale] = useState<Language | null>(null);
+  const linkLocale = layoutLocale === null ? null : (switchedLocale ?? layoutLocale);
 
   // Use useLayoutEffect to avoid flash - sync document attributes (falls back to useEffect on server)
   useIsomorphicLayoutEffect(() => {
@@ -78,8 +87,8 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
       : language === 'ar'
         ? 'var(--font-arabic), var(--font-sans), sans-serif'
         : 'var(--font-sans), sans-serif';
-    localStorage.setItem('force-language', language);
-    writeCookie('force-language', language);
+    localStorage.setItem(LANG_COOKIE, language);
+    writeCookie(LANG_COOKIE, language);
   }, [language, direction]);
 
   const setLanguage = (lang: Language) => {
@@ -89,10 +98,22 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     // Without this the user keeps the AR/EN-rendered HTML they already
     // have until they navigate away.
     if (typeof window !== 'undefined') {
-      writeCookie('force-language', lang);
+      writeCookie(LANG_COOKIE, lang);
       // Language in the URL (LOCALE-PATHS-1): on a `/ar|/en` page the other language is another URL, so go there
       // instead of reloading the same one (the middleware would keep the URL's language and ignore the cookie).
       const target = swapLocalePrefix(window.location.pathname, lang);
+      // A live emailed one-time link (verify email, reset password) holds its token in memory only: it left the address bar
+      // when the page read it and may not go into the URL, storage or a cookie. A navigation or reload would lose it and turn a
+      // valid link into "invalid", so the language changes IN PLACE: the page already renders from this state, and only the
+      // address bar's language prefix is swapped (no token, no navigation). Register row 3518.
+      if (hasEmailedToken()) {
+        if (target) {
+          // not the page's own history.state: handing it back would make Next's router skip its URL sync (lib/emailed-token)
+          replaceAddressInPlace(target + window.location.search);
+          setSwitchedLocale(lang);
+        }
+        return;
+      }
       // Defer the navigation so the cookie write commits first
       // (some browsers flush cookies on next event loop tick).
       setTimeout(
@@ -114,7 +135,7 @@ export function LanguageProvider({ children, defaultLanguage }: LanguageProvider
     <LanguageContext.Provider
       value={{ language, direction, isRtl: language === 'ar', setLanguage, t }}
     >
-      {children}
+      <LocalePathProvider locale={linkLocale}>{children}</LocalePathProvider>
     </LanguageContext.Provider>
   );
 }
@@ -168,7 +189,7 @@ export const translations = {
   Shipping: 'الشحن',
   Free: 'مجاني',
   Total: 'الإجمالي',
-  'Proceed to Checkout': 'المتابعة للدفع',
+  'Proceed to Checkout': 'كمّل للدفع',
   'Order Summary': 'ملخص الطلب',
   'Promo Code': 'كود الخصم',
   Apply: 'تطبيق',

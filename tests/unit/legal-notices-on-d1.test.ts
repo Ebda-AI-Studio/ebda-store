@@ -289,9 +289,72 @@ describe('pending legal notices on the platform D1', () => {
     expect(dup.status).toBe(200);
     expect(dup.body.data).toEqual({ acknowledged: 1 });
     const staff = mkUser('st', 'staff' as Role);
+    // Staff may acknowledge only the baseline documents shown to them, never an owner's fee notice.
     const r = await ack(staff, [{ docKey: 'terms', version: V }]);
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(422);
     expect(acceptances(staff)).toBe(0);
+  });
+
+  describe('owner consent (Ruling CONSENT-ADMIN-1)', () => {
+    const accept = (userId: string, body: unknown = { accepted: true }, imp?: string) =>
+      request(app)
+        .post('/api/v1/me/legal-notices/accept')
+        .set(as(userId, imp))
+        .set('User-Agent', 'consent-test/1.0')
+        .send(body as object);
+
+    it('an owner with no record is told consent is required and is shown Terms and Privacy; accepting records both once', async () => {
+      const fresh = mkUser('cg', 'store_admin');
+      const read = await get(fresh);
+      expect(read.body.data.consent.required).toBe(true);
+      expect(
+        read.body.data.consent.documents.map((d: { docKey: string }) => d.docKey).sort()
+      ).toEqual(['privacy', 'terms']);
+      // never from a bare or negative call
+      expect((await accept(fresh, {})).status).toBe(400);
+      expect((await accept(fresh, { accepted: false })).status).toBe(400);
+      expect(acceptances(fresh)).toBe(0);
+      const ok = await accept(fresh);
+      expect(ok.status).toBe(200);
+      expect(ok.body.data).toEqual({ recorded: 2 });
+      const got = rows(
+        d1,
+        `SELECT doc_key, source, user_agent FROM legal_acceptances WHERE user_id = ? ORDER BY doc_key`,
+        fresh
+      ) as Array<{ doc_key: string; source: string; user_agent: string }>;
+      expect(got.map(r => r.doc_key)).toEqual(['privacy', 'terms']);
+      expect(got.every(r => r.source === 'notice_ack' && r.user_agent === 'consent-test/1.0')).toBe(
+        true
+      );
+      expect((await get(fresh)).body.data.consent.required).toBe(false);
+      expect((await accept(fresh)).body.data).toEqual({ recorded: 0 }); // idempotent
+      d1.exec(`DELETE FROM legal_acceptances WHERE source = 'notice_ack'`);
+    });
+
+    it('an owner who signed up is not asked; super admin is not a party; an impersonating session cannot accept', async () => {
+      expect((await get(signedUp)).body.data.consent.required).toBe(false);
+      expect((await get(operator)).body.data.consent).toEqual({ required: false, documents: [] });
+      expect((await accept(operator)).status).toBe(403);
+      const fresh = mkUser('cg3', 'store_admin');
+      expect((await accept(fresh, { accepted: true }, operator)).status).toBe(403);
+      expect(acceptances(fresh)).toBe(0);
+    });
+
+    it('invited staff are shown privacy and acceptable-use, can acknowledge them, and are never asked for consent', async () => {
+      const staff = mkUser('stf', 'staff');
+      const res = await get(staff);
+      expect(res.body.data.consent).toEqual({ required: false, documents: [] });
+      expect(res.body.data.notices.map((n: { docKey: string }) => n.docKey).sort()).toEqual([
+        'acceptableUse',
+        'privacy',
+      ]);
+      const items = res.body.data.notices.map((n: { docKey: string; version: string }) => ({
+        docKey: n.docKey,
+        version: n.version,
+      }));
+      expect((await ack(staff, items)).body.data).toEqual({ acknowledged: 2 });
+      expect((await get(staff)).body.data.notices).toEqual([]);
+    });
   });
 
   it("I6: GET /me/legal-acceptances lists only the caller's own records, newest first, never cached", async () => {

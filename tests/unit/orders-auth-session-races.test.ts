@@ -279,10 +279,9 @@ describe('AuthProvider wiring (admin + orders)', async () => {
     '%s: a login bumps the generation and lifts a pending logout',
     app => {
       const s = src(app);
-      const storeSession = s.slice(
-        s.indexOf('function storeSession('),
-        s.indexOf('async function login(')
-      );
+      const end = s.indexOf('function signInAccepted(');
+      expect(end).toBeGreaterThan(-1);
+      const storeSession = s.slice(s.indexOf('function storeSession('), end);
       expect(storeSession).toContain('bumpSessionGeneration();');
       expect(storeSession).toContain('clearPendingLogout();');
     }

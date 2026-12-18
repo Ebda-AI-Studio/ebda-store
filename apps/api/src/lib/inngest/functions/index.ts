@@ -10,6 +10,7 @@ import { bulkImportOrphanCleanup } from './bulk-import-orphan-cleanup';
 import { invoiceEmail } from './invoice-email';
 import { heartbeat } from './heartbeat';
 import { storefrontPurgeRetry, storefrontBundleBoundary } from './storefront-purge';
+import { affiliateLinkRetry } from './affiliate-link-retry';
 import { auditLogArchive } from './audit-log-archive';
 import { storefrontOrderPurge } from './storefront-order-purge';
 import { bulkAiTranslate } from './bulk-ai-translate';
@@ -43,6 +44,7 @@ import { accountingPostExpenseJournal } from './accounting-post-expense-journal'
 import { stockReorderScanCron, stockReorderScanOnDemand } from './stock-reorder-scan';
 import { stockDeadstockScanCron, stockDeadstockScanOnDemand } from './stock-deadstock-scan';
 import { wholesalePendingNudgeCron } from './wholesale-pending-nudge';
+import { weeklySummaryCron } from './weekly-summary';
 import { lifecycleEmails, lifecycleFirstOrder } from './lifecycle-emails';
 import { stockLowStockAlertCron, stockLowStockAlertOnDemand } from './stock-low-stock-alert';
 import { goldRateFeedFetchCron } from './gold-rate-feed-fetch';
@@ -50,6 +52,8 @@ import { goldRateStalenessWatchCron } from './gold-rate-staleness-watch';
 import { accountingProfitAnomalyCron } from './accounting-profit-anomaly';
 import { accountingExpenseOcrProcess } from './accounting-expense-ocr-process';
 import { instapayReceiptExtract } from './instapay-receipt-extract';
+import { instapayAutoConfirm } from './instapay-auto-confirm';
+import { instapayAutoDigest } from './instapay-auto-digest';
 import { analyticsDailyRollupCron, analyticsRollupOnDemand } from './analytics-daily-rollup';
 import { analyticsFunnelBackfill } from './analytics-funnel-backfill';
 import { analyticsRefundCorrection } from './analytics-refund-correction';
@@ -58,6 +62,7 @@ import { aiAutofillCleanup } from './ai-autofill-cleanup';
 import { aiAutofillSweep } from './ai-autofill-sweep';
 import { searchProductIndex, searchIndexBackstop } from './search-product-index';
 import { orderCapiConversion } from './order-capi-conversion';
+import { ownerNewOrderMail } from './owner-new-order-mail';
 import { ebdaAdsConversion } from './ebda-ads-conversion';
 import { etaReceiptEnqueue, etaReceiptRedrive, etaReceiptSubmit } from './eta-receipt';
 import { orderAutoCancelUnpaid } from './order-auto-cancel-unpaid';
@@ -67,6 +72,9 @@ import { storeUsageSnapshot } from './store-usage-snapshot';
 import { addonOverlapReconcile } from './addon-overlap-reconcile';
 import { billingRenewalDaily } from './billing-renewal';
 import { domainClaimSweep } from './domain-claim-sweep';
+import { providerActivationLedgerReconcile } from './provider-activation-ledger-reconcile';
+import { closedStorePurge } from './closed-store-purge';
+import { legalEvidenceRetention } from './legal-evidence-retention';
 import { r2OrphanSweep } from './r2-orphan-sweep';
 import { paymentAbandonmentSweep } from './payment-abandonment-sweep';
 import { paymentWebhookProcess } from './payment-webhook-process';
@@ -83,6 +91,7 @@ import { bulkAiImageAlt } from './bulk-ai-image-alt';
 import { bulkAiExcerpt } from './bulk-ai-excerpt';
 import { bulkAiTags } from './bulk-ai-tags';
 import { accountErasedPropagation } from './account-erased-propagation';
+import { storeDeletionExecute } from './store-deletion-execute';
 import {
   warehouseReconcileSweepCron,
   warehouseReconcileOnDemand,
@@ -122,6 +131,7 @@ const allInngestFunctions: JobDef[] = [
   heartbeat,
   storefrontPurgeRetry,
   storefrontBundleBoundary,
+  affiliateLinkRetry,
   auditLogArchive,
   storefrontOrderPurge,
   bulkAiTranslate,
@@ -159,12 +169,15 @@ const allInngestFunctions: JobDef[] = [
   stockDeadstockScanOnDemand,
   stockLowStockAlertCron,
   wholesalePendingNudgeCron,
+  weeklySummaryCron,
   lifecycleEmails,
   lifecycleFirstOrder,
   stockLowStockAlertOnDemand,
   accountingProfitAnomalyCron,
   accountingExpenseOcrProcess,
   instapayReceiptExtract,
+  instapayAutoConfirm,
+  instapayAutoDigest,
   analyticsDailyRollupCron,
   analyticsRefundCorrection,
   analyticsFunnelBackfill,
@@ -180,6 +193,8 @@ const allInngestFunctions: JobDef[] = [
   searchIndexBackstop,
   // Server-side conversion API: Meta CAPI + TikTok Events API on purchase
   orderCapiConversion,
+  // "Email me every new order": one durable run per order, to the shop owner
+  ownerNewOrderMail,
   // Ebda's OWN acquisition funnel: Meta CAPI for registration / store created / first paid sub.
   ebdaAdsConversion,
   // Egypt ETA e-receipts (Ruling ETA-1): enqueue on order created/refunded, submit + verdict poll, durable timer.
@@ -195,6 +210,9 @@ const allInngestFunctions: JobDef[] = [
   addonOverlapReconcile,
   billingRenewalDaily,
   domainClaimSweep,
+  providerActivationLedgerReconcile,
+  closedStorePurge,
+  legalEvidenceRetention,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports
   // orphans via logger + Telegram. Deletion gated on R2_ORPHAN_SWEEP_APPLY=true.
   r2OrphanSweep,
@@ -236,6 +254,8 @@ const allInngestFunctions: JobDef[] = [
   // Right-to-erasure third-party propagation: OneSignal player deletion +
   // PostHog person deletion, fired after AuthService.eraseAccount commits.
   accountErasedPropagation,
+  // A11: owner-requested store deletion after the 14-day cooling-off.
+  storeDeletionExecute,
   // Item 5 data-integrity Task 4: daily completeness sweep that reconciles
   // WarehouseStock to the authoritative Product/ProductVariant.inventory
   // aggregate for every store with a warehouse, regardless of which writer

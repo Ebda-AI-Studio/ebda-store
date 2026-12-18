@@ -390,8 +390,8 @@ async function main() {
       reducedMotion: 'reduce',
     });
     await ctx.addCookies([
-      { name: 'force-language', value: vp.lang, domain: host, path: '/' },
-      { name: 'force-cookie-consent', value: consent, domain: host, path: '/' },
+      { name: 'ebda-language', value: vp.lang, domain: host, path: '/' },
+      { name: 'ebda-cookie-consent', value: consent, domain: host, path: '/' },
     ]);
     const page = await ctx.newPage();
     for (const s of screens) {
@@ -442,8 +442,8 @@ async function main() {
         reducedMotion: 'reduce',
       });
       await ctx.addCookies([
-        { name: 'force-language', value: vp.lang, domain: gHost, path: '/' },
-        { name: 'force-cookie-consent', value: consent, domain: gHost, path: '/' },
+        { name: 'ebda-language', value: vp.lang, domain: gHost, path: '/' },
+        { name: 'ebda-cookie-consent', value: consent, domain: gHost, path: '/' },
       ]);
       const page = await ctx.newPage();
       for (const s of extraScreens) {

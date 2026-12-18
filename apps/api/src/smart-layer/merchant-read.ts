@@ -9,7 +9,6 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import { storeDb } from '../lib/repo-factory';
 import { hasPermission, type Permission, type Role } from '../middleware/rbac';
-import { buildMerchantMcpServer } from '../mcp/merchant-mcp-server';
 import { MERCHANT_SCOPES } from '../mcp/merchant-auth';
 import type { McpStore } from '../mcp/resolve-store';
 import { formatMoneyFields } from './money';
@@ -49,6 +48,23 @@ async function mcpStore(storeId: string): Promise<McpStore> {
   return row as McpStore;
 }
 
+/**
+ * How many products the store has in each status: the same rows the admin list counts (not deleted). The list is one page of 10 and the assistant
+ * counted its rows: "9 active" of 11 (live 2026-12-07).
+ */
+// pq-allow(unused-export): asserted by tests/unit/assistant-answers-round-3.test.ts
+export async function productCounts(storeId: string): Promise<Record<string, number>> {
+  const db = await storeDb(storeId);
+  const count = (status: 'active' | 'draft' | 'archived') =>
+    db.product.count({ where: { storeId, deletedAt: null, status } });
+  const [active, draft, archived] = await Promise.all([
+    count('active'),
+    count('draft'),
+    count('archived'),
+  ]);
+  return { active, draft, archived };
+}
+
 export async function callMerchantRead(
   ctx: { storeId: string; userId: string; role: string },
   tool: ReadToolName,
@@ -70,6 +86,8 @@ export async function callMerchantRead(
     role: ctx.role,
     storeId: ctx.storeId,
   };
+  // loaded on the first assistant read, not at Worker startup (the MCP server module and its tool schemas cost startup CPU, Cloudflare startup limit)
+  const { buildMerchantMcpServer } = await import('../mcp/merchant-mcp-server.js');
   const server = buildMerchantMcpServer(store, { amountsAsText: true });
   // A one-request transport: the SDK's Client (ajv + schema validators, ~200 KB of bundle) is not needed to ask a server for one tool call.
   let reply!: (m: JSONRPCMessage) => void;
@@ -92,7 +110,11 @@ export async function callMerchantRead(
     if (m.error || !m.result || m.result.isError) throw new Error('tool refused');
     const text = m.result.content?.find(c => c.type === 'text')?.text ?? '';
     // Amounts are stored in piastres: the model gets them written out in the store's currency and never converts (see money.ts).
-    return formatMoneyFields(JSON.parse(text) as unknown, store.currency);
+    const out = formatMoneyFields(JSON.parse(text) as unknown, store.currency);
+    // only the unfiltered list: a search has its own total, and the store's counts beside it would be read as the search's
+    if (tool === 'admin_list_products' && !args.search && !args.status)
+      return { ...(out as object), countsByStatus: await productCounts(store.id) };
+    return out;
   } finally {
     await server.close().catch(() => undefined);
   }

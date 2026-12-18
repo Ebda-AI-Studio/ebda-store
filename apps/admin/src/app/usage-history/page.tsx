@@ -17,6 +17,7 @@
  * Route guard: super_admin only (RequireSuperAdmin + the API's requireRole).
  */
 
+import { intlLocaleForUi } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocale } from 'next-intl';
@@ -76,6 +77,7 @@ function formatMonth(periodStart: string, locale: string): string {
 function UsageHistoryInner() {
   const t = useT('usageHistory');
   const tCommon = useT('common');
+  const tAi = useT('aiUsage.platform');
   const [periods, setPeriods] = useState<UsagePeriod[] | null>(null);
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -144,8 +146,8 @@ function UsageHistoryInner() {
       alignEnd: true,
       cell: r => (
         <span className="tabular-nums">
-          {r.productsActive.toLocaleString(undefined, withNumerals())} /{' '}
-          {r.products.toLocaleString(undefined, withNumerals())}
+          {r.productsActive.toLocaleString(intlLocaleForUi(), withNumerals())} /{' '}
+          {r.products.toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -153,7 +155,9 @@ function UsageHistoryInner() {
       header: t('table.orders'),
       alignEnd: true,
       cell: r => (
-        <span className="tabular-nums">{r.orders.toLocaleString(undefined, withNumerals())}</span>
+        <span className="tabular-nums">
+          {r.orders.toLocaleString(intlLocaleForUi(), withNumerals())}
+        </span>
       ),
     },
     {
@@ -167,7 +171,7 @@ function UsageHistoryInner() {
       hideOnMobile: true,
       cell: r => (
         <span className="tabular-nums">
-          {r.customers.toLocaleString(undefined, withNumerals())}
+          {r.customers.toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -177,7 +181,7 @@ function UsageHistoryInner() {
       hideOnMobile: true,
       cell: r => (
         <span className="tabular-nums">
-          {Number(r.productViews).toLocaleString(undefined, withNumerals())}
+          {Number(r.productViews).toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -187,7 +191,7 @@ function UsageHistoryInner() {
       hideOnMobile: true,
       cell: r => (
         <span className="tabular-nums">
-          {r.cartsWithItems.toLocaleString(undefined, withNumerals())}
+          {r.cartsWithItems.toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -196,12 +200,12 @@ function UsageHistoryInner() {
       alignEnd: true,
       cell: r => (
         <div className="tabular-nums">
-          <div>{r.aiCalls.toLocaleString(undefined, withNumerals())}</div>
+          <div>{r.aiCalls.toLocaleString(intlLocaleForUi(), withNumerals())}</div>
           <div className="text-xs text-muted-foreground">{formatSpend(Number(r.aiCostMicros))}</div>
           {r.aiUnpricedCalls > 0 && (
             <div className="text-xs text-warning-ink">
               {t('table.aiUnpriced', {
-                count: r.aiUnpricedCalls.toLocaleString(undefined, withNumerals()),
+                count: r.aiUnpricedCalls.toLocaleString(intlLocaleForUi(), withNumerals()),
               })}
             </div>
           )}
@@ -212,6 +216,7 @@ function UsageHistoryInner() {
 
   return (
     <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{tAi('spendCurrencyNote')}</p>
       <label className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground">{t('month')}</span>
         <select

@@ -2,6 +2,7 @@ import { isPaidForReceipt, storeOperational } from '../../store-operational';
 import type { JobDef } from '../../jobs/types';
 import { storeDb } from '../../repo-factory';
 import { runInStoreCtx } from '../../jobs/store-db';
+import { resolveOrderMailLanguage } from '../../order-mail-language';
 import { InvoiceService } from '../../../services/invoice.service';
 import { EmailService } from '../../../services/email.service';
 import { sendUnlessSuppressed } from '../../../services/mail-transport';
@@ -31,19 +32,13 @@ export const invoiceEmail: JobDef = inngest.createFunction(
       return;
     }
 
-    // InvoiceService.generateInvoiceEmail reads the order through the store's backend (its Durable Object, or Postgres).
-    // runInStoreCtx opens the tenant scope a Postgres store needs for FORCE RLS (Inngest has no HTTP middleware context).
-    const html = await step.run('render-invoice', () =>
-      runInStoreCtx(storeId, () => InvoiceService.generateInvoiceEmail(storeId, orderId))
-    );
-
     const order = await step.run('load-order-number', () =>
       runInStoreCtx(storeId, async () => {
         const row = await (
           await storeDb(storeId)
         ).order.findUnique({
           where: { id: orderId, storeId },
-          select: { orderNumber: true, locale: true, paymentStatus: true },
+          select: { orderNumber: true, locale: true, paymentStatus: true, customerId: true },
         });
         if (!row) throw new Error(`Order ${orderId} not found`);
         return row;
@@ -64,7 +59,16 @@ export const invoiceEmail: JobDef = inngest.createFunction(
       return;
     }
 
-    const orderLocale = (order.locale ?? undefined) as 'en' | 'ar' | undefined;
+    // One language for the subject, the body and the frame around it.
+    const language = await step.run('mail-language', () =>
+      runInStoreCtx(storeId, () => resolveOrderMailLanguage(storeId, order))
+    );
+
+    // InvoiceService.generateInvoiceEmail reads the order through the store's backend (its Durable Object, or Postgres).
+    // runInStoreCtx opens the tenant scope a Postgres store needs for FORCE RLS (Inngest has no HTTP middleware context).
+    const html = await step.run('render-invoice', () =>
+      runInStoreCtx(storeId, () => InvoiceService.generateInvoiceEmail(storeId, orderId, language))
+    );
 
     await step.run('send-email', async () => {
       try {
@@ -73,7 +77,7 @@ export const invoiceEmail: JobDef = inngest.createFunction(
             EmailService.sendInvoice(
               storeId,
               { to, orderNumber: order.orderNumber, html },
-              orderLocale
+              language
             ),
           { job: 'invoice-email', storeId, orderId }
         );

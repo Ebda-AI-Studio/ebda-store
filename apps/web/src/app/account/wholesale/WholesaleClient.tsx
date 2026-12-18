@@ -10,6 +10,8 @@ import { Button } from '@ebda/ui';
 import { api } from '@/lib/api';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
+import { checkoutPhoneError } from '../../checkout/_lib/phoneField';
+import { TapCheckbox } from '../../../components/TapCheckbox';
 
 type Status = Awaited<ReturnType<typeof api.getWholesaleStatus>>;
 type CatalogProduct = NonNullable<
@@ -29,6 +31,7 @@ export default function WholesaleClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ businessName: '', commercialRegNo: '', phone: '', notes: '' });
+  const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
   const load = async () => {
     const res = await api.getWholesaleStatus();
@@ -81,6 +84,10 @@ export default function WholesaleClient() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // The same shopper sentence as checkout, under the field, before anything is sent (register 732).
+    const phoneProblem = checkoutPhoneError(form.phone, t);
+    setPhoneError(phoneProblem);
+    if (phoneProblem) return;
     setBusy(true);
     setError(null);
     const res = await api.applyForWholesale({
@@ -181,13 +188,21 @@ export default function WholesaleClient() {
               type="tel"
               inputMode="tel"
               autoComplete="tel"
-              minLength={6}
               maxLength={40}
               dir="ltr"
               className={INPUT}
               value={form.phone}
-              onChange={e => setForm({ ...form, phone: e.target.value })}
+              aria-invalid={phoneError ? true : undefined}
+              onChange={e => {
+                setPhoneError(undefined);
+                setForm({ ...form, phone: e.target.value });
+              }}
             />
+            {phoneError ? (
+              <span role="alert" className="mt-1 block text-sm text-destructive-ink">
+                {phoneError}
+              </span>
+            ) : null}
           </label>
           <label className="block text-sm">
             {t('Notes (optional, no ID numbers please)', 'ملاحظات (اختياري، دون أرقام هوية)')}
@@ -200,12 +215,11 @@ export default function WholesaleClient() {
             />
           </label>
           <label className="flex items-start gap-3 text-sm" data-testid="wholesale-consent">
-            <input
-              type="checkbox"
+            <TapCheckbox
               required
               checked={consent}
               onChange={e => setConsent(e.target.checked)}
-              className="mt-1 h-5 w-5 shrink-0"
+              className="-ms-2.5 -mt-2"
             />
             <span>
               {t(
@@ -245,7 +259,7 @@ export default function WholesaleClient() {
                 </Link>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {formatPrice(p.price)}
-                  {p.moq ? ` - ${t(`minimum order ${p.moq}`, `الحد الأدنى للطلب ${p.moq}`)}` : ''}
+                  {p.moq ? ` · ${t(`minimum order ${p.moq}`, `الحد الأدنى للطلب ${p.moq}`)}` : ''}
                 </p>
               </li>
             ))}

@@ -15,13 +15,13 @@ concurrency:
 jobs:
   deploy-label:
     name: Deploy workflow changes need the deploy-change label
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Require the deploy-change label when deploy files change
@@ -29,3 +29,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: node scripts/ci/deploy-change-label.mjs --base "$BASE_SHA" --labels "$LABELS"
+      # Register row 964: taking away or switching off a check, the rollback, the order or a smoke step of a deploy needs the same label.
+      # Copied unchanged from ebda-foundation v0.4.13 ci/deploy-change/ (tests/unit/weaken-guard.test.ts holds its hash).
+      - name: A deploy workflow may not lose a safety step without the label
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node scripts/ci/weaken-guard.mjs --base "$BASE_SHA" --labels "$LABELS"

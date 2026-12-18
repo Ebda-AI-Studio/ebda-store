@@ -13,6 +13,8 @@ export interface ConfirmOptions {
   confirmLabel: string;
   /** `danger` (default for deletes) paints the confirm button destructive. */
   tone?: 'danger' | 'default';
+  /** Names the safe way out when the default «Cancel» would read like the confirm button («Keep the order»). */
+  cancelLabel?: string;
 }
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -64,7 +66,7 @@ export function ConfirmHost() {
       title={pending?.object ?? ''}
       description={pending?.consequence ?? ''}
       confirmLabel={pending?.confirmLabel ?? ''}
-      cancelLabel={t('cancel')}
+      cancelLabel={pending?.cancelLabel ?? t('cancel')}
       variant={(pending?.tone ?? 'danger') === 'danger' ? 'destructive' : 'default'}
       onConfirm={() => settle(true)}
       onClose={() => settle(false)}

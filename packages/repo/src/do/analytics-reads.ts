@@ -219,7 +219,8 @@ export function analyticsBuyerIdentitiesOp(
     }));
 }
 
-/** getLowStockProducts: active, inventory-tracked products whose on-hand (variant-aware, active variants only) is <= threshold. */
+/** getLowStockProducts: active, inventory-tracked products whose on-hand (variant-aware, active variants only) is <= threshold.
+ *  The 20 lowest; `totalMatches` on each row is how many there are in all. */
 export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<string, unknown>) {
   const threshold = intArg(a.threshold, 'threshold', -1_000_000, 1_000_000);
   const onHand = `CASE
@@ -228,7 +229,7 @@ export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<stri
       ELSE p.inventory END`;
   return db
     .all(
-      `SELECT p.id AS id, p.name AS name, p.slug AS slug, p.sku AS sku, ${onHand} AS inventory,
+      `SELECT p.id AS id, p.name AS name, p.name_ar AS nameAr, p.slug AS slug, p.sku AS sku, ${onHand} AS inventory, COUNT(*) OVER () AS totalMatches,
               (SELECT pi.url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS imageUrl
          FROM products p
         WHERE p.store_id = ?1 AND p.status = 'active' AND p.track_inventory = 1
@@ -239,10 +240,12 @@ export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<stri
     .map(r => ({
       id: String(r.id),
       name: String(r.name),
+      nameAr: (r.nameAr as string | null) ?? null,
       slug: String(r.slug),
       sku: (r.sku as string | null) ?? null,
       inventory: num(r.inventory),
       imageUrl: (r.imageUrl as string | null) ?? null,
+      totalMatches: num(r.totalMatches),
     }));
 }
 
@@ -319,7 +322,7 @@ export function taxReportLinesOp(db: SyncSql, storeId: string, a: Record<string,
               COALESCE(SUM(CASE WHEN a.code = '2100' THEN l.credit - l.debit ELSE 0 END), 0) AS tax_delta,
               COALESCE(SUM(CASE WHEN a.code = '4000' THEN l.credit - l.debit ELSE 0 END), 0) AS base_delta,
               o.total AS order_total,
-              (e.source_id = o.id) AS is_sale
+              (e.source_id = o.id OR e.source_id = o.id || ':correction') AS is_sale
          FROM journal_entries e
          JOIN journal_lines l ON l.entry_id = e.id
          JOIN accounts a ON a.id = l.account_id AND a.code IN ('2100', '4000') AND a.store_id = ?1

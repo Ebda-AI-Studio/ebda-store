@@ -74,7 +74,7 @@ html[lang='en'] .vt-copy h1 {
   border-top: 1px solid var(--line);
 }
 .vt-facts > div {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
@@ -95,6 +95,11 @@ html[lang='en'] .vt-copy h1 {
   font-size: 1.25rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* the line that says "example": near its picture, clear of the next button */
+.vt-note {
+  margin-block: 12px 24px;
 }
 .vt-facts small {
   font-size: 0.8125rem;

@@ -140,7 +140,7 @@ function Row({
         <button
           data-ui="handle"
           type="button"
-          className="inline-flex min-h-6 w-6 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="inline-flex min-h-11 min-w-11 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={t('drag', { name })}
           {...attributes}
           {...listeners}
@@ -150,7 +150,7 @@ function Row({
         <button
           data-ui="row"
           type="button"
-          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md text-start font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${node.hidden ? 'text-muted-foreground' : ''}`}
+          className={`flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md text-start font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${node.hidden ? 'text-muted-foreground' : ''}`}
           title={name}
           onClick={() => onSelect({ sectionId: node.id })}
           onKeyDown={e => {
@@ -226,7 +226,7 @@ function Row({
                     onFocusCanvas({ sectionId: node.id, blockId: b.id });
                   }}
                   title={bName}
-                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-start text-xs ${
+                  className={`flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-start text-xs ${
                     bSelected ? 'bg-primary/15 text-primary-ink' : 'hover:bg-muted'
                   } ${b.hidden ? 'text-muted-foreground' : ''}`}
                 >

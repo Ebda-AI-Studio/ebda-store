@@ -1137,7 +1137,9 @@ export class InstapayService {
         // failure here leaves the money recorded; the merchant's retry with the same reference is a `duplicate` that runs
         // this step again until the order converges.
         if (r.full && r.orderStatus !== 'refunded')
-          await OrderService.updateStatus(storeId, orderId, 'refunded');
+          await OrderService.updateStatus(storeId, orderId, 'refunded', {
+            moneyJustRecorded: true,
+          });
         // #629: a PARTIAL refund gets the same booking as a gateway partial outside a return: the GL revenue refund and the
         // fiscal credit note, keyed on the bank reference (idempotent, so a replay re-sends it until it lands). The DO wrote
         // the order marker in the same section as the payment.
@@ -1264,6 +1266,13 @@ export class InstapayService {
   }
 
   static async notifyMerchantAwaiting(storeId: string, orderId: string): Promise<void> {
+    // The owner's new-order mail (functions/owner-new-order-mail.ts): `order/created` only exists once the transfer is confirmed, and the
+    // owner is the one who confirms it. Not awaited, like the cash order's event: the shopper never waits for a mail.
+    void inngest
+      .send({ name: 'order/placed', data: { orderId, storeId } })
+      .catch((err: unknown) =>
+        logger.error({ err, orderId }, '[INSTAPAY] failed to enqueue order/placed')
+      );
     await this.notifyMerchant(storeId, orderId, 'awaiting');
   }
 

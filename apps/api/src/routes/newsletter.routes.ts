@@ -6,6 +6,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { writeLimiter, exportLimiter } from '../middleware/security';
+import { exportFilename, isTruncated, markExportTruncated } from '../lib/exports/truncation';
 import { streamXlsxResponse } from '../lib/exports/xlsx';
 import {
   BROADCAST_MAX_RECIPIENTS,
@@ -95,12 +96,12 @@ router.get(
     try {
       const { storeId } = req.params;
 
-      const rows = await (
+      const fetched = await (
         await storeDb(storeId)
       ).newsletterSubscriber.findMany({
         where: { storeId },
         orderBy: { subscribedAt: 'desc' },
-        take: EXPORT_MAX_ROWS,
+        take: EXPORT_MAX_ROWS + 1,
         select: {
           email: true,
           language: true,
@@ -110,6 +111,10 @@ router.get(
         },
       });
 
+      // COST-LIMITS-1216: a partial list says so (file name + headers); see lib/exports/truncation.ts
+      const truncated = isTruncated(fetched.length, EXPORT_MAX_ROWS);
+      const rows = fetched.slice(0, EXPORT_MAX_ROWS);
+      if (truncated) markExportTruncated(res, EXPORT_MAX_ROWS);
       const header = 'email,language,source,active,subscribed_at\n';
       const body = rows
         .map(r =>
@@ -126,7 +131,7 @@ router.get(
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="newsletter-${storeId}-${new Date().toISOString().slice(0, 10)}.csv"`
+        `attachment; filename="${exportFilename(`newsletter-${storeId}-${new Date().toISOString().slice(0, 10)}.csv`, truncated, EXPORT_MAX_ROWS)}"`
       );
       res.send(header + body + (body ? '\n' : ''));
     } catch (error) {
@@ -149,12 +154,12 @@ router.get(
     try {
       const { storeId } = req.params;
 
-      const rows = await (
+      const fetched = await (
         await storeDb(storeId)
       ).newsletterSubscriber.findMany({
         where: { storeId },
         orderBy: { subscribedAt: 'desc' },
-        take: EXPORT_MAX_ROWS,
+        take: EXPORT_MAX_ROWS + 1,
         select: {
           email: true,
           language: true,
@@ -164,9 +169,12 @@ router.get(
         },
       });
 
+      const truncated = isTruncated(fetched.length, EXPORT_MAX_ROWS);
+      const rows = fetched.slice(0, EXPORT_MAX_ROWS);
+      if (truncated) markExportTruncated(res, EXPORT_MAX_ROWS);
       const date = new Date().toISOString().slice(0, 10);
       await streamXlsxResponse(res, {
-        filename: `newsletter-${storeId}-${date}.xlsx`,
+        filename: exportFilename(`newsletter-${storeId}-${date}.xlsx`, truncated, EXPORT_MAX_ROWS),
         sheetName: 'Subscribers',
         columns: [
           { header: 'Email', key: 'email', width: 36 },

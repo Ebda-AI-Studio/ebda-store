@@ -10,10 +10,10 @@
  * Everything a shopper sees or pays at checkout escalates to a confirmation card (touchesCheckout / changesPrice), whatever the registry's policy.
  */
 import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
-import { deliveryDaysSchema, deliveryOffDaysSchema } from '@ebda/shared';
+import { deliveryDaysSchema, deliveryOffDaysSchema, freeOverAmount } from '@ebda/shared';
 import { AppError } from '../../middleware/error-handler';
 import { refuseUnconfirmedEnable } from '../../lib/provider-confirm-gate';
-import { ShippingService } from '../../services/shipping.service';
+import { areaNeedsPrice, ShippingService } from '../../services/shipping.service';
 import { StoreService } from '../../services/store.service';
 import { shippingCarrierService } from '../../services/shipping-carrier.service';
 import { assertMayConfigureCarrier } from '../../services/carriers/carrier-connection.service';
@@ -61,8 +61,9 @@ const rateBase = shape<RateArgs>(
           ),
           freeShippingOverEgp: f.nullable(
             f.pounds(
-              'Order total in EGP from which shipping to the area is free. null removes it.',
+              'Order total in EGP from which shipping to the area is free, above 0. null removes it.',
               {
+                min: 0.01,
                 max: 10_000_000,
               }
             )
@@ -123,7 +124,7 @@ const shippingRateSet = change<RateArgs>({
         area: r.area,
         areaAr: r.areaAr,
         deliveryFee: r.deliveryFee,
-        freeShippingThreshold: r.freeShippingThreshold ?? null,
+        freeShippingThreshold: freeOverAmount(r.freeShippingThreshold),
         isActive: r.isActive,
         updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : '',
       }))
@@ -163,7 +164,11 @@ const shippingRateSet = change<RateArgs>({
         );
       }
       if (e.isActive !== undefined) {
+        if (e.isActive && !cur.isActive && cur.deliveryFee === 0 && e.deliveryFeeEgp === undefined)
+          throw areaNeedsPrice();
         undo.isActive = cur.isActive;
+        // a free area that is switched off comes back free: the undo says the 0 again
+        if (cur.isActive && cur.deliveryFee === 0) undo.deliveryFeeEgp = 0;
         rows.push(row(...label('isActive', cur.id), cur.isActive, e.isActive));
       }
       restore.push(undo);

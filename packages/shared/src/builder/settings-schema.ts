@@ -319,7 +319,7 @@ export interface ThemeSettingDefinition extends Omit<SettingDefinition, 'id' | '
   trait?: boolean;
 }
 export interface ThemeSettingsGroup {
-  id: 'header' | 'colors' | 'typography' | 'buttons' | 'cards' | 'spacing';
+  id: 'header' | 'colors' | 'typography' | 'buttons' | 'cards' | 'spacing' | 'effects';
   labelEn: string;
   labelAr: string;
   settings: ThemeSettingDefinition[];
@@ -351,6 +351,20 @@ export const THEME_SETTINGS_SCHEMA: readonly ThemeSettingsGroup[] = [
         options: [opt('start', 'Start', 'في البداية'), opt('centre', 'Centre', 'في المنتصف')],
         // the headers built on the shared minimal header read it
         shownFor: { templates: ['qamar', 'souq', 'jasmine', 'lamma'] },
+      },
+      {
+        // Same setting as Settings > Logo and colors > Theme & Colors (`theme.logoSize`): one source of truth.
+        id: 'logoSize',
+        type: 'select',
+        labelEn: 'Logo size',
+        labelAr: 'حجم الشعار',
+        default: 'auto',
+        options: [
+          opt('auto', 'Automatic', 'تلقائي'),
+          opt('sm', 'Small', 'صغير'),
+          opt('md', 'Medium', 'متوسط'),
+          opt('lg', 'Large', 'كبير'),
+        ],
       },
       {
         id: 'headerSearch',
@@ -651,6 +665,44 @@ export const THEME_SETTINGS_SCHEMA: readonly ThemeSettingsGroup[] = [
       },
       themeColor('bgPage', 'Page background', 'خلفية الصفحة'),
       themeColor('bgSectionAlt', 'Alternate section background', 'خلفية الأقسام البديلة'),
+    ],
+  },
+  {
+    // Seasonal effects (SNOW-EFFECT-1216). Not look-owned and on every template: the storefront root layout mounts it
+    // (`SnowMount`), so none of these is narrowed with `shownFor`.
+    id: 'effects',
+    labelEn: 'Effects',
+    labelAr: 'تأثيرات',
+    settings: [
+      {
+        id: 'snowEnabled',
+        type: 'checkbox',
+        labelEn: 'Snow effect',
+        labelAr: 'تأثير التلج',
+        hintEn:
+          'Light snow falls over your store. It never covers a tap, never shows on cart, checkout or account pages, and stays off for visitors who asked for less motion. Off by default.',
+        hintAr:
+          'تلج خفيف بينزل على متجرك. مبيمنعش أي لمسة، ومبيظهرش في السلة والدفع والحساب، وبيقف لو الزائر مختار حركة أقل. مقفول في الأول.',
+      },
+      {
+        id: 'snowDensity',
+        type: 'select',
+        labelEn: 'Snow amount',
+        labelAr: 'كمية التلج',
+        hintEn: 'Light is the calm default; medium has about twice as many flakes.',
+        hintAr: 'خفيف هو الهادي، ومتوسط فيه حوالي ضعف عدد الندف.',
+        options: [opt('low', 'Light', 'خفيف'), opt('medium', 'Medium', 'متوسط')],
+        default: 'low',
+      },
+      {
+        id: 'snowOnPhones',
+        type: 'checkbox',
+        labelEn: 'Show snow on phones',
+        labelAr: 'إظهار التلج على الموبايل',
+        hintEn: 'On unless you turn it off. Phones are most of your visitors.',
+        hintAr: 'شغّال إلا لو قفلته. الموبايل هو أغلب زوّارك.',
+        default: true,
+      },
     ],
   },
 ];

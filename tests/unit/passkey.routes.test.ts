@@ -207,9 +207,11 @@ describe('passkey routes', () => {
     expect(fin.status).toBe(200);
     expect(fin.body.data).toMatchObject({
       user: { id: 'user-1' },
-      refreshToken: 'refresh',
       csrfToken: 'csrf-token',
     });
+    // The request carries a browser Origin: the session is the cookies, the pair is not in the body (storefront-session-answers-mfa-passkey.test.ts).
+    expect(fin.body.data).not.toHaveProperty('refreshToken');
+    expect(fin.body.data).not.toHaveProperty('accessToken');
     expect(h.audit.map(a => a.action)).toEqual([
       'passkey.stepup',
       'passkey.added',
@@ -357,6 +359,24 @@ describe('passkey routes', () => {
     expect((await post('/register/begin').send({})).status).toBe(200);
     h.caller.jti = 'sess-unrelated';
     expect((await post('/register/begin').send({})).body.error.code).toBe('STEP_UP_REQUIRED');
+  });
+
+  it.each([
+    ['the page language is handed to the sign-in', 'ar', 'ar'],
+    ['an invalid language is ignored, the sign-in still works', 'fr', undefined],
+    ['no language is none', undefined, undefined],
+  ])('%s', async (_n, sent, expected) => {
+    const { PasskeyService } = await import('@api/services/passkey.service');
+    const spy = vi.spyOn(PasskeyService, 'finishAuthentication');
+    const { credential } = await enrolOverHttp();
+    const begin = await post('/authenticate/begin').send({});
+    const fin = await post('/authenticate/finish').send({
+      response: assert(credential, begin.body.data, ADMIN),
+      ...(sent ? { language: sent } : {}),
+    });
+    expect(fin.status).toBe(200);
+    expect(spy.mock.calls[0]![3]).toMatchObject({ language: expected });
+    spy.mockRestore();
   });
 
   describe('origin binding on the authenticated endpoints (review M4)', () => {

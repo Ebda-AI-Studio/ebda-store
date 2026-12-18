@@ -186,6 +186,7 @@ export function shapeCustomers(result: unknown, searched: boolean): Rec {
   const rows = arr(r.customers).map(c => {
     const x = rec(c);
     return {
+      customerRef: x.customerRef, // what get_customer takes; holds no email or phone (lib/customer-key.ts)
       name: x.name,
       isGuest: x.isGuest,
       orders: x.orderCount,
@@ -292,6 +293,8 @@ export function shapeProducts(result: unknown): Rec {
   return {
     productCount: total ?? rows.length,
     countIsExact: total !== null,
+    // the whole store's products per status, counted in its database (merchant-read.ts); the rows are only one page
+    ...(r.countsByStatus ? { countsByStatus: r.countsByStatus } : {}),
     shown: rows.length,
     products: rows,
   };

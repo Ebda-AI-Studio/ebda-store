@@ -13,7 +13,9 @@ vi.mock('@ebda/database', () => ({
   currentStoreId: () => 'store-1',
 }));
 vi.mock('@api/config', () => ({ config: { googleAiKey: 'k' } }));
-vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn() }));
+vi.mock('@api/lib/ai-quota', () => ({
+  assertAiQuota: vi.fn(async () => ({ release: async () => undefined })),
+}));
 vi.mock('@api/lib/logger', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { prisma } from '@ebda/database';

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useLocale } from 'next-intl';
-import { BRAND, legalPolicyUrl } from '@ebda/shared';
+import { legalPolicyUrl } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import AdminLanguageSwitcher from '@/components/AdminLanguageSwitcher';
 import { DocumentTitle } from '@/components/DocumentTitle';
@@ -11,6 +11,14 @@ import { usePinnedLightTheme } from '@/lib/use-pinned-light-theme';
 import { NileSidePanel } from '../../app/login/_components/NileSidePanel';
 
 const STEP_KEYS = ['store', 'product', 'payment'] as const;
+
+/**
+ * "Need help?" opens the help article on sign-in problems (forgotten password, expired link, no email, lockout),
+ * which ends with our email address as text. A mailto link opened a mail program, or nothing, for someone locked out.
+ */
+function signInHelpUrl(locale: 'ar' | 'en'): string {
+  return `https://help.ebda.app/${locale === 'en' ? 'en/' : ''}account-security/`;
+}
 
 /**
  * One shell for sign-in, sign-up, forgot and reset (UIUX F3 / brief B1.1; spec in ebda-foundation design/components.md).
@@ -63,7 +71,7 @@ export function AuthShell({
         data-testid="auth-form-column"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-6 lg:px-8 lg:py-8"
       >
-        <div className="mx-auto flex w-full max-w-[400px] flex-1 flex-col">
+        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
           <header className="flex h-10 items-center justify-between gap-4">
             <SignInBrand product={product} />
             <AdminLanguageSwitcher />
@@ -105,7 +113,9 @@ export function AuthShell({
               <span aria-hidden="true">·</span>
               <a
                 className="inline-flex min-h-11 items-center hover:text-foreground"
-                href={`mailto:${BRAND.supportEmail}`}
+                href={signInHelpUrl(locale)}
+                target="_blank"
+                rel="noopener noreferrer"
               >
                 {tf('support')}
               </a>

@@ -9,10 +9,8 @@
  *   - There is insufficient data (< min required rows)
  *   - Gemini errors out (graceful — callers show raw numbers instead)
  *
- * Narration is intentionally computed on-demand (per page load) rather than
- * cached in a DB table. The rollup runs once a day so the underlying data
- * is stable; HTTP-level caching (5 min max-age on the dashboard endpoint)
- * keeps Gemini call counts low.
+ * Computed on demand, never stored. It takes seconds, so it has its own route (GET /insights/narration/<scope>): no page
+ * waits for it to show its numbers.
  */
 
 import { currentStoreId, prisma, runInStoreScope, withStore } from '@ebda/database';
@@ -30,6 +28,48 @@ export type NarrationScope = 'cohort' | 'funnel' | 'segment';
 export interface Narration {
   en: string;
   ar: string;
+}
+
+/** The segment names the merchant reads on the segments page (insights.segments.segment in the admin texts). */
+const SEGMENT_NAMES: Record<string, { en: string; ar: string }> = {
+  vip: { en: 'VIP', ar: 'VIP' },
+  loyal: { en: 'Loyal', ar: 'مخلص' },
+  potential: { en: 'Active Buyer', ar: 'مشتري نشط' },
+  new_customer: { en: 'New', ar: 'جديد' },
+  at_risk: { en: 'At Risk', ar: 'في خطر' },
+  hibernating: { en: 'Hibernating', ar: 'خامل' },
+  lost: { en: 'Lost', ar: 'مفقود' },
+};
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The Arabic sentence as an Arabic reader should get it: a segment name the model left in English is put in Arabic, and a sentence
+ * that still holds an English phrase (two Latin words in a row, the shop's own name aside) is dropped. No sentence is better
+ * than half a one.
+ */
+function arabicOnly(text: unknown, storeName: string): string {
+  if (typeof text !== 'string') return '';
+  // The shop's own name is set aside FIRST ("New Look" is not the segment "New"): the odd parts are the name as it was written.
+  const name = escapeRe(storeName.trim());
+  const parts = name
+    ? text.split(new RegExp(`(?<![A-Za-z0-9])(${name})(?![A-Za-z0-9])`, 'gi'))
+    : [text];
+  const said = parts.map((part, i) => (i % 2 ? part : segmentsInArabic(part)));
+  const rest = said.filter((_, i) => i % 2 === 0).join(' · ');
+  return /[A-Za-z]{2,}[\s_-]+[A-Za-z]{2,}/.test(rest) ? '' : said.join('').trim();
+}
+
+function segmentsInArabic(text: string): string {
+  let out = text.replace(/(\d)\s*EGP\b/g, '$1 جنيه');
+  for (const [key, name] of Object.entries(SEGMENT_NAMES)) {
+    const spoken = key.replace(/_/g, '[ _-]');
+    out = out.replace(
+      new RegExp(`\\b(?:${spoken}|${escapeRe(name.en)})(?:\\s+customers?)?\\b`, 'gi'),
+      name.ar
+    );
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -76,9 +116,13 @@ async function narrate(storeId: string, scope: NarrationScope): Promise<Narratio
   if (!store?.aiNarrationEnabled) return null;
 
   try {
-    if (scope === 'cohort') return await narrateCohort(storeId, store.name);
-    if (scope === 'funnel') return await narrateFunnel(storeId, store.name);
-    return await narrateSegment(storeId, store.name, store.currency);
+    const said =
+      scope === 'cohort'
+        ? await narrateCohort(storeId, store.name)
+        : scope === 'funnel'
+          ? await narrateFunnel(storeId, store.name)
+          : await narrateSegment(storeId, store.name, store.currency);
+    return said && { en: said.en, ar: arabicOnly(said.ar, store.name) };
   } catch (err) {
     // Graceful fallback — UI shows raw numbers without narration
     logger.warn({ err, storeId, scope }, 'insights-narration: gemini call failed, returning null');
@@ -165,12 +209,20 @@ async function narrateSegment(
 
   const prompt = `Summarize in 1-2 sentences (English + Arabic) the customer segment health for "${storeName}". Segments: ${promptData(
     segments.map(s => ({
-      segment: s.segment,
+      segment: SEGMENT_NAMES[s.segment]?.en ?? s.segment,
+      segmentAr: SEGMENT_NAMES[s.segment]?.ar ?? s.segment,
       count: s._count.id,
       revenue: Number(s._sum.monetaryFils ?? 0),
     })),
     currency
-  )}. Quote a revenue exactly as written, with its currency. Notable segment movements (up to 5): ${promptData(moves.slice(0, 5))}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
+  )}. Quote a revenue exactly as written, with its currency. The Arabic text uses segmentAr and has no English words. Notable segment movements (up to 5): ${promptData(
+    moves.slice(0, 5).map(m => ({
+      from: SEGMENT_NAMES[m.previousSegment ?? '']?.en ?? m.previousSegment,
+      fromAr: SEGMENT_NAMES[m.previousSegment ?? '']?.ar ?? m.previousSegment,
+      to: SEGMENT_NAMES[m.segment]?.en ?? m.segment,
+      toAr: SEGMENT_NAMES[m.segment]?.ar ?? m.segment,
+    }))
+  )}\n\nReturn STRICT JSON: { "en": "...", "ar": "..." }`;
 
   return callGemini<Narration>({ prompt, feature: 'insights-narration-segment', storeId });
 }

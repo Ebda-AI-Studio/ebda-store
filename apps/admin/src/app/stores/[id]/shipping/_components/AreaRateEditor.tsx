@@ -9,16 +9,28 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { useToast } from '@ebda/ui';
-import { EGYPT_GOVERNORATES, minorToDecimalString, REGION } from '@ebda/shared';
+import { useToast, SignedNumber } from '@ebda/ui';
+import { EGYPT_GOVERNORATES, inheritingGovernorates, isAddedArea, REGION } from '@ebda/shared';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
+import { parseDeliveryDaysInput } from '../../../../../lib/checkout-delivery-payload';
 import { RowActions } from '../../../../../components/RowActions';
-import { majorToMinor, getIncompleteNewRows } from './areaRateValidation';
+import {
+  feeFieldOf,
+  freeOverFieldOf,
+  getIncompleteNewRows,
+  hasBadAmount,
+  hasIgnoredFreeOver,
+  hasPrice,
+  isActiveWithoutFee,
+  isFreeFee,
+  isUntouchedNewArea,
+  majorToMinor,
+} from './areaRateValidation';
 
 import { Button } from '@/components/ui/Button';
-import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { FIELD_CLASSES, narrowField } from '@/components/ui/tokens';
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 interface AreaRate {
@@ -37,6 +49,8 @@ interface AreaRate {
 
 // Per-row local state (EGP strings for inputs)
 interface AreaRowState {
+  /** The store holds a rate for this area. */
+  stored?: boolean;
   isActive: boolean;
   feeMajor: string; // "15.00"
   thresholdMajor: string; // "100.00" or ""
@@ -74,10 +88,6 @@ export interface AreaRateEditorHandle {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function minorToMajor(piastres: number): string {
-  return minorToDecimalString(piastres);
-}
 
 function rowKey(governorate: string, area: string) {
   return `${governorate}||${area}`;
@@ -139,6 +149,10 @@ interface FeeInputsProps {
   feeLabel: string;
   freeOverLabel: string;
   currencyLabel: string;
+  /** Shown in the empty field: an empty price is not 0. */
+  noPriceLabel: string;
+  /** Shown beside a written 0. */
+  freeLabel: string;
   optionalLabel: string;
   freeOverHint: string;
 }
@@ -150,6 +164,8 @@ function FeeInputs({
   feeLabel,
   freeOverLabel,
   currencyLabel,
+  noPriceLabel,
+  freeLabel,
   optionalLabel,
   freeOverHint,
 }: FeeInputsProps) {
@@ -160,13 +176,15 @@ function FeeInputs({
           type="number"
           min="0"
           step="0.01"
-          placeholder="0.00"
+          placeholder={noPriceLabel}
           value={feeMajor}
           onChange={e => onFeeChange(e.target.value)}
           aria-label={feeLabel}
-          className={`${FIELD_CLASSES} w-24 text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
         />
-        <span className="text-xs text-muted-foreground">{currencyLabel}</span>
+        <span className="whitespace-nowrap text-xs text-muted-foreground">
+          {isFreeFee(feeMajor) ? `${currencyLabel} · ${freeLabel}` : currencyLabel}
+        </span>
       </div>
       <div className="flex items-center gap-1">
         <span className="text-xs text-muted-foreground whitespace-nowrap hidden sm:inline">
@@ -180,7 +198,7 @@ function FeeInputs({
           value={thresholdMajor}
           onChange={e => onThresholdChange(e.target.value)}
           aria-label={freeOverLabel}
-          className={`${FIELD_CLASSES} w-24 text-end`}
+          className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
         />
         <span className="text-xs text-muted-foreground">{currencyLabel}</span>
       </div>
@@ -209,6 +227,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   // First-run card ("one price for all of Egypt"): fee + free-over, saved in one click.
   const [oneFee, setOneFee] = useState('');
   const [oneThreshold, setOneThreshold] = useState('');
+  const [oneDaysMin, setOneDaysMin] = useState('');
+  const [oneDaysMax, setOneDaysMax] = useState('');
+  const [oneDaysInvalid, setOneDaysInvalid] = useState(false);
+  // The estimate the store held when this page loaded (null = none): only a difference from it is written.
+  const loadedDays = useRef<{ min: number; max: number } | null>(null);
 
   // Custom (non-static) rows — country/province/area added by the merchant
   const [customRows, setCustomRows] = useState<CustomRow[]>([]);
@@ -253,6 +276,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Areas the store still holds with "free over 0": customers pay their price now (Ruling FREE-OVER-ZERO-1).
+  const [chargedNow, setChargedNow] = useState<AreaRate[]>([]);
+  // The saved rates exactly as the server holds them: the inheritance notice follows what checkout will use, not unsaved edits.
+  const [serverRates, setServerRates] = useState<AreaRate[]>([]);
+  const inheriting = useMemo(() => inheritingGovernorates(serverRates), [serverRates]);
 
   // ── Fetch existing rates ──────────────────────────────────────────────────
 
@@ -280,10 +308,10 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
             // Overlay onto the static Egypt map
             const k = rowKey(rate.governorate, rate.area);
             map[k] = {
+              stored: true,
               isActive: rate.isActive,
-              feeMajor: rate.deliveryFee > 0 ? minorToMajor(rate.deliveryFee) : '',
-              thresholdMajor:
-                rate.freeShippingThreshold != null ? minorToMajor(rate.freeShippingThreshold) : '',
+              feeMajor: feeFieldOf(rate),
+              thresholdMajor: freeOverFieldOf(rate),
             };
           } else {
             // Non-static: add to custom rows
@@ -296,16 +324,17 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               area: rate.area,
               areaAr: rate.areaAr,
               isActive: rate.isActive,
-              feeMajor: rate.deliveryFee > 0 ? minorToMajor(rate.deliveryFee) : '',
-              thresholdMajor:
-                rate.freeShippingThreshold != null ? minorToMajor(rate.freeShippingThreshold) : '',
+              feeMajor: feeFieldOf(rate),
+              thresholdMajor: freeOverFieldOf(rate),
             });
           }
         }
       }
 
+      setServerRates(data?.rates ?? []);
       setAreaState(map);
       setCustomRows(custom);
+      setChargedNow((data?.rates ?? []).filter(hasIgnoredFreeOver));
       setBaseline(JSON.stringify({ areaState: map, customRows: custom }));
     } catch {
       toastError(t('errorTitle'), t('fetchFailed'));
@@ -317,6 +346,24 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   useEffect(() => {
     fetchRates();
   }, [fetchRates]);
+
+  // The delivery estimate the store already holds is shown in the first-run boxes, so it is never replaced unseen.
+  // Whatever the merchant has typed meanwhile wins.
+  useEffect(() => {
+    let live = true;
+    void apiGet<{
+      store?: { settings?: { deliveryDays?: { min?: unknown; max?: unknown } | null } };
+    }>(`/api/v1/stores/${storeId}`).then(({ data }) => {
+      const dd = data?.store?.settings?.deliveryDays;
+      if (!live || typeof dd?.min !== 'number' || typeof dd?.max !== 'number') return;
+      loadedDays.current = { min: dd.min, max: dd.max };
+      setOneDaysMin(prev => (prev === '' ? String(dd.min) : prev));
+      setOneDaysMax(prev => (prev === '' ? String(dd.max) : prev));
+    });
+    return () => {
+      live = false;
+    };
+  }, [storeId]);
 
   // ── Static Egypt row updates ─────────────────────────────────────────────
 
@@ -443,8 +490,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       area: form.area.trim(),
       areaAr: form.areaAr.trim(),
       // A zone the merchant explicitly adds is meant to be USED — default it
-      // active so it saves + applies at checkout, even with a 0 / blank fee
-      // (a legitimate FREE-delivery zone). Defaulting to `feeMajor !== ''` made
+      // active so it saves + applies at checkout, also with a written 0
+      // (a legitimate FREE-delivery zone; a blank fee is asked for on save). Defaulting to `feeMajor !== ''` made
       // free zones inactive → silently dropped / blocked on save.
       isActive: true,
       feeMajor: form.feeMajor,
@@ -499,14 +546,33 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   }): Promise<boolean> {
     const stateNow = override?.areaState ?? areaState;
     const rowsNow = override?.customRows ?? customRows;
-    // Guard against silently dropping brand-new zones/areas the merchant just
-    // added but left inactive with no fee. These rows would otherwise be
-    // filtered out of the bulk payload below while `handleSave` still shows a
-    // success toast — telling the merchant it saved when it didn't.
+    // Brand-new zones the merchant just added but left inactive with no fee.
     const incompleteNewRows = getIncompleteNewRows(rowsNow);
     if (incompleteNewRows.length > 0) {
       const names = incompleteNewRows.map(r => r.area).join(', ');
       toastError(t('errorTitle'), t('incompleteRowsError', { areas: names }));
+      return false;
+    }
+    const namesWhere = (wrong: (row: AreaRowState) => boolean) => [
+      ...EGYPT_GOVERNORATES.flatMap(gov =>
+        gov.areas
+          .filter(area => {
+            const row = stateNow[rowKey(gov.en, area.en)];
+            return row && wrong(row);
+          })
+          .map(area => (isAr ? area.ar : area.en))
+      ),
+      ...rowsNow.filter(wrong).map(r => (isAr && r.areaAr) || r.area),
+    ];
+    // An empty price is not 0: without this an area switched on with an empty field was stored as free delivery.
+    for (const [message, wrong] of [
+      ['activeWithoutFee', isActiveWithoutFee],
+      ['badAmount', hasBadAmount],
+    ] as const) {
+      const names = namesWhere(wrong);
+      if (names.length === 0) continue;
+      const areas = names.slice(0, 3).join(isAr ? '، ' : ', ');
+      toastError(t('errorTitle'), t(message, { count: names.length, areas }));
       return false;
     }
 
@@ -532,9 +598,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         for (const area of gov.areas) {
           const k = rowKey(gov.en, area.en);
           const row = stateNow[k];
-          if (!row) continue;
+          if (!row || isUntouchedNewArea(row)) continue;
           const fee = majorToMinor(row.feeMajor);
-          if (!row.isActive && fee === 0) continue;
           const entry: (typeof rates)[number] = {
             country: REGION.countryName.en,
             countryAr: REGION.countryName.ar,
@@ -556,7 +621,6 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       // 2. Custom rows (includes custom Egypt areas AND other countries)
       for (const row of rowsNow) {
         const fee = majorToMinor(row.feeMajor);
-        if (!row.isActive && fee === 0) continue;
         const entry: (typeof rates)[number] = {
           country: row.country,
           countryAr: row.countryAr,
@@ -598,6 +662,13 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     const feeMajor = oneFee.trim();
     if (feeMajor === '') return;
     const thresholdMajor = oneThreshold.trim();
+    // Delivery time (business days) is optional; both or neither. Checked BEFORE anything is saved.
+    const days = parseDeliveryDaysInput(oneDaysMin, oneDaysMax);
+    if (!days.ok) {
+      setOneDaysInvalid(true);
+      return;
+    }
+    setOneDaysInvalid(false);
     const next: AreaStateMap = { ...areaState };
     for (const gov of EGYPT_GOVERNORATES) {
       for (const area of gov.areas) {
@@ -610,8 +681,27 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         };
       }
     }
-    setAreaState(next);
-    await handleSave({ areaState: next, customRows });
+    // What the store held WHEN THE MERCHANT CLICKED. Read before the save: a slow read of the store landing while the
+    // save runs would otherwise make untouched empty boxes look like a deliberate clear (and write null).
+    const was = loadedDays.current;
+    // Saved: the grid is loaded again from the store. Refused: the card stays, with what was typed.
+    const saved = await handleSave({ areaState: next, customRows });
+    // The store-wide estimate rides its own settings key only (the server merges settings shallowly). Empty = untouched.
+    // Only a difference from what was loaded is written (another tab may have changed it since). Both boxes emptied
+    // on purpose, with an estimate stored, removes it, and says so.
+    const changed = days.value
+      ? !was || was.min !== days.value.min || was.max !== days.value.max
+      : was !== null;
+    if (saved && changed) {
+      const { error } = await apiPut(`/api/v1/stores/${storeId}`, {
+        settings: { deliveryDays: days.value },
+      });
+      if (error) toastError(t('errorTitle'), t('firstRunDaysFailed'));
+      else {
+        loadedDays.current = days.value;
+        if (!days.value) toastSuccess(t('savedTitle'), t('firstRunDaysCleared'));
+      }
+    }
   }
 
   const currentSnapshot = useMemo(
@@ -726,10 +816,51 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   function feeCount(govEn: string): number {
     const gov = EGYPT_GOVERNORATES.find(g => g.en === govEn);
     if (!gov) return 0;
-    return gov.areas.filter(area => {
-      const row = areaState[rowKey(govEn, area.en)];
-      return row && (row.isActive || majorToMinor(row.feeMajor) > 0);
+    // The areas delivered to: an area that only has a price typed is not one.
+    return gov.areas.filter(area => areaState[rowKey(govEn, area.en)]?.isActive).length;
+  }
+
+  /** Areas of a governorate that are off and have no price: the switch never turns these on. */
+  function unpricedOffCount(govEn: string): number {
+    const gov = EGYPT_GOVERNORATES.find(g => g.en === govEn);
+    if (!gov) return 0;
+    const own = gov.areas.filter(a => {
+      const row = areaState[rowKey(govEn, a.en)];
+      return !row?.isActive && (row?.feeMajor ?? '').trim() === '';
     }).length;
+    const custom = customAreasForEgyptGov(govEn).filter(
+      ({ row }) => !row.isActive && row.feeMajor.trim() === ''
+    ).length;
+    return own + custom;
+  }
+
+  /**
+   * One switch per governorate: off = every area off (typed prices stay); on = the areas that have
+   * a price (a written 0 is a price: free delivery) go on, an area without one stays off.
+   */
+  function setGovernorateAll(govEn: string, on: boolean) {
+    const gov = EGYPT_GOVERNORATES.find(g => g.en === govEn);
+    if (!gov) return;
+    setAreaState(prev => {
+      const next = { ...prev };
+      for (const area of gov.areas) {
+        const k = rowKey(gov.en, area.en);
+        const row = next[k] ?? { isActive: false, feeMajor: '', thresholdMajor: '' };
+        next[k] = { ...row, isActive: on ? hasPrice(row.feeMajor) : false };
+      }
+      return next;
+    });
+    setCustomRows(prev =>
+      prev.map(r =>
+        r.country === REGION.countryName.en && r.governorate === govEn
+          ? { ...r, isActive: on ? hasPrice(r.feeMajor) : false }
+          : r
+      )
+    );
+  }
+
+  function governorateHasOnArea(govEn: string): boolean {
+    return feeCount(govEn) > 0 || customAreasForEgyptGov(govEn).some(({ row }) => row.isActive);
   }
 
   // ── Custom geography grouping helpers ─────────────────────────────────────
@@ -840,6 +971,21 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         />
       </div>
 
+      {chargedNow.length > 0 && (
+        <p
+          role="status"
+          className="rounded-md border border-primary/30 bg-card p-4 text-sm text-foreground"
+        >
+          {t('freeOverZero', {
+            count: chargedNow.length,
+            areas: chargedNow
+              .slice(0, 3)
+              .map(r => `${(isAr && r.areaAr) || r.area} ${feeFieldOf(r)} ${t('currency')}`)
+              .join(isAr ? '، ' : ', '),
+          })}
+        </p>
+      )}
+
       {/* First run: the common case is ONE price for all of Egypt, so offer it before 27 governorates. */}
       {!hasAnyRate && (
         <section
@@ -862,7 +1008,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFeePlaceholder')}
                   value={oneFee}
                   onChange={e => setOneFee(e.target.value)}
-                  className={`${FIELD_CLASSES} w-28`}
+                  className={narrowField(FIELD_CLASSES, 'w-28')}
                 />
                 <span>{t('currency')}</span>
               </span>
@@ -878,11 +1024,47 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   placeholder={t('firstRunFreeOverPlaceholder')}
                   value={oneThreshold}
                   onChange={e => setOneThreshold(e.target.value)}
-                  className={`${FIELD_CLASSES} w-28`}
+                  className={narrowField(FIELD_CLASSES, 'w-28')}
                 />
                 <span>{t('currency')}</span>
               </span>
             </label>
+            {/* Delivery time next to the price: without it a new shop opens with no dates on its products. */}
+            <div
+              role="group"
+              aria-label={t('firstRunDays')}
+              className="flex flex-col gap-1 text-sm text-muted-foreground"
+            >
+              <span className="mb-1">{t('firstRunDays')}</span>
+              <span className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                  inputMode="numeric"
+                  value={oneDaysMin}
+                  onChange={e => setOneDaysMin(e.target.value)}
+                  aria-label={t('firstRunDaysMin')}
+                  placeholder={t('firstRunDaysMin')}
+                  className={narrowField(FIELD_CLASSES, 'w-20')}
+                />
+                <span>{t('firstRunDaysTo')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                  inputMode="numeric"
+                  value={oneDaysMax}
+                  onChange={e => setOneDaysMax(e.target.value)}
+                  aria-label={t('firstRunDaysMax')}
+                  placeholder={t('firstRunDaysMax')}
+                  className={narrowField(FIELD_CLASSES, 'w-20')}
+                />
+                <span>{t('firstRunDaysUnit')}</span>
+              </span>
+            </div>
             <Button
               type="button"
               onClick={saveOnePrice}
@@ -892,6 +1074,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {saving ? t('saving') : t('firstRunSave')}
             </Button>
           </div>
+          {oneDaysInvalid && (
+            <p role="alert" className="text-sm text-destructive-ink">
+              {t('firstRunDaysInvalid')}
+            </p>
+          )}
         </section>
       )}
 
@@ -918,7 +1105,10 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   {preview.errors.map((err, i) => (
                     <li key={i}>
                       {t('rowLabel')} {err.row}: <span className="text-foreground">{err.area}</span>{' '}
-                      — {err.reason}
+                      —{' '}
+                      {err.reason === 'invalid free-shipping threshold'
+                        ? t('importFreeOver')
+                        : err.reason}
                     </li>
                   ))}
                 </ul>
@@ -964,7 +1154,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkFeeMajor}
                   onChange={e => setGlobalBulkFeeMajor(e.target.value)}
                   aria-label={t('applyAllGlobalFee')}
-                  className={`${FIELD_CLASSES} w-24 text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -985,7 +1175,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   value={globalBulkThresholdMajor}
                   onChange={e => setGlobalBulkThresholdMajor(e.target.value)}
                   aria-label={t('applyAllGlobalThreshold')}
-                  className={`${FIELD_CLASSES} w-24 text-end`}
+                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                 />
                 <span className="text-xs text-muted-foreground">{t('currency')}</span>
               </div>
@@ -1043,7 +1233,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   )}
                   {customAreas.length > 0 && (
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary-ink">
-                      +{customAreas.length}
+                      <SignedNumber value={customAreas.length} plus />
                     </span>
                   )}
                 </div>
@@ -1053,6 +1243,66 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
               {/* Accordion body */}
               {isOpen && (
                 <div className="bg-background">
+                  {(() => {
+                    // EGYPT-CITIES-PRICE-1: a new area of our list follows this governorate's price ONLY when the saved rates
+                    // cover the WHOLE governorate at one price (the rule checkout uses, `inheritingGovernorates`); otherwise it
+                    // stays unpriced and the owner is told here. Nothing to say for a governorate with no saved rate at all.
+                    const fresh = gov.areas.filter(
+                      a => isAddedArea(gov.en, a.en) && !areaState[`${gov.en}||${a.en}`]?.stored
+                    );
+                    if (fresh.length === 0) return null;
+                    if (inheriting.has(gov.code))
+                      return (
+                        <p
+                          data-testid="new-areas-follow"
+                          className="px-4 py-2 text-sm text-muted-foreground border-b border-border"
+                        >
+                          {t('newAreasFollow', { count: fresh.length })}
+                        </p>
+                      );
+                    const touched = gov.areas.some(a => areaState[`${gov.en}||${a.en}`]?.stored);
+                    if (!touched) return null;
+                    return (
+                      <p
+                        data-testid="new-areas-to-price"
+                        className="px-4 py-2 text-sm text-warning-ink bg-warning/10 border-b border-border"
+                      >
+                        {t('newAreasToPrice', { count: fresh.length })}
+                      </p>
+                    );
+                  })()}
+                  {/* One switch for the whole governorate: all areas off, or the priced ones on */}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-1 border-b border-border">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={t('allAreas')}
+                      aria-checked={governorateHasOnArea(gov.en)}
+                      onClick={() => setGovernorateAll(gov.en, !governorateHasOnArea(gov.en))}
+                      className="flex min-h-11 items-center gap-3 text-sm font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full transition-colors ${
+                          governorateHasOnArea(gov.en) ? 'bg-primary' : 'bg-muted'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                            governorateHasOnArea(gov.en)
+                              ? 'translate-x-5 rtl:-translate-x-5'
+                              : 'translate-x-1 rtl:-translate-x-1'
+                          }`}
+                        />
+                      </span>
+                      <span>{t('allAreas')}</span>
+                    </button>
+                    {unpricedOffCount(gov.en) > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {t('allAreasUnpriced', { count: unpricedOffCount(gov.en) })}
+                      </span>
+                    )}
+                  </div>
                   {/* Bulk-apply row (fee + free-over, decoupled) */}
                   <div className="flex flex-wrap items-center gap-2 px-4 py-3 bg-muted/20 border-b border-border">
                     <span className="text-xs text-muted-foreground whitespace-nowrap">
@@ -1068,7 +1318,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkFeeMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('applyAll')}
-                      className={`${FIELD_CLASSES} w-24`}
+                      className={narrowField(FIELD_CLASSES, 'w-28')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1093,7 +1343,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                         setBulkThresholdMajor(prev => ({ ...prev, [gov.en]: e.target.value }))
                       }
                       aria-label={t('freeOver')}
-                      className={`${FIELD_CLASSES} w-24`}
+                      className={narrowField(FIELD_CLASSES, 'w-28')}
                     />
                     <span className="text-xs text-muted-foreground">{t('currency')}</span>
                     <Button
@@ -1145,6 +1395,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                             feeLabel={`${t('feeLabel')} – ${isAr ? area.ar : area.en}`}
                             freeOverLabel={`${t('freeOverLabel')} – ${isAr ? area.ar : area.en}`}
                             currencyLabel={t('currency')}
+                            noPriceLabel={t('noPrice')}
+                            freeLabel={t('freeDelivery')}
                             optionalLabel={t('optional')}
                             freeOverHint={t('freeOver')}
                           />
@@ -1190,6 +1442,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                               feeLabel={`${t('feeLabel')} – ${row.area}`}
                               freeOverLabel={`${t('freeOverLabel')} – ${row.area}`}
                               currencyLabel={t('currency')}
+                              noPriceLabel={t('noPrice')}
+                              freeLabel={t('freeDelivery')}
                               optionalLabel={t('optional')}
                               freeOverHint={t('freeOver')}
                             />
@@ -1249,7 +1503,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 [addKey]: { ...addForm, area: e.target.value },
                               }))
                             }
-                            className={`${FIELD_CLASSES} w-32`}
+                            className={narrowField(FIELD_CLASSES, 'w-32')}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1265,7 +1519,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 [addKey]: { ...addForm, areaAr: e.target.value },
                               }))
                             }
-                            className={`${FIELD_CLASSES} w-32`}
+                            className={narrowField(FIELD_CLASSES, 'w-32')}
                           />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -1283,7 +1537,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                   [addKey]: { ...addForm, feeMajor: e.target.value },
                                 }))
                               }
-                              className={`${FIELD_CLASSES} w-24 text-end`}
+                              className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                             />
                             <span className="text-xs text-muted-foreground">{t('currency')}</span>
                           </div>
@@ -1409,6 +1663,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                 feeLabel={`${t('feeLabel')} – ${row.area}`}
                                 freeOverLabel={`${t('freeOverLabel')} – ${row.area}`}
                                 currencyLabel={t('currency')}
+                                noPriceLabel={t('noPrice')}
+                                freeLabel={t('freeDelivery')}
                                 optionalLabel={t('optional')}
                                 freeOverHint={t('freeOver')}
                               />
@@ -1467,7 +1723,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                     [govAddKey]: { ...govAddForm, area: e.target.value },
                                   }))
                                 }
-                                className={`${FIELD_CLASSES} w-32`}
+                                className={narrowField(FIELD_CLASSES, 'w-32')}
                               />
                             </div>
                             <div className="flex flex-col gap-1">
@@ -1483,7 +1739,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                     [govAddKey]: { ...govAddForm, areaAr: e.target.value },
                                   }))
                                 }
-                                className={`${FIELD_CLASSES} w-32`}
+                                className={narrowField(FIELD_CLASSES, 'w-32')}
                               />
                             </div>
                             <div className="flex flex-col gap-1">
@@ -1503,7 +1759,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                                       [govAddKey]: { ...govAddForm, feeMajor: e.target.value },
                                     }))
                                   }
-                                  className={`${FIELD_CLASSES} w-24 text-end`}
+                                  className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                                 />
                                 <span className="text-xs text-muted-foreground">
                                   {t('currency')}
@@ -1657,7 +1913,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                     placeholder="0.00"
                     value={addLocForm.feeMajor}
                     onChange={e => setAddLocForm(prev => ({ ...prev, feeMajor: e.target.value }))}
-                    className={`${FIELD_CLASSES} w-28 text-end`}
+                    className={`${narrowField(FIELD_CLASSES, 'w-28')} text-end`}
                   />
                   <span className="text-xs text-muted-foreground">{t('currency')}</span>
                 </div>

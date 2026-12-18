@@ -5,8 +5,12 @@ import { AppError } from './error-handler';
 import { redis } from '../services/redis.service';
 import { getUserState } from '../lib/definer';
 import { getAccountState } from '../lib/identity-client';
-import { withIdentityTimeout, identityFailureFields } from '../lib/identity-timeout';
-import { accountStateCached } from '../lib/identity-live-cache';
+import {
+  withIdentityTimeout,
+  identityFailureCause,
+  identityFailureFields,
+} from '../lib/identity-timeout';
+import { accountChangesSeen, accountStateCached } from '../lib/identity-live-cache';
 import { needsLiveIdentity } from '../lib/auth-sensitivity';
 import logger from '../lib/logger';
 import { runWithImpersonation } from '../lib/impersonation-context';
@@ -18,12 +22,14 @@ import {
 import { customerAuthRoute } from '../lib/customer-auth';
 import { isPlatformOrigin } from '../lib/cors-cache';
 import {
+  AccountsKeysUnavailableError,
   isAccountsToken,
   sessionRevoked,
   verifyAccountsToken,
   type AccountsClaims,
 } from '../lib/accounts-token';
 
+import { consentGiven, isGatedRequest, ownerConsentGateEnabled } from '../lib/owner-consent';
 import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
 export interface AuthPayload {
   userId: string;
@@ -177,6 +183,8 @@ export function accountsUser(c: AccountsClaims, profileRole?: string): AuthPaylo
 
 export interface LiveIdentityMemo {
   key?: string;
+  /** {@link accountChangesSeen} when the answers were stored; an account change since then makes them unusable. */
+  changes?: number;
   value?: { revoked: boolean; account: Awaited<ReturnType<typeof getAccountState>> };
 }
 const LIVE_MEMO = Symbol('ebda.liveIdentityMemo');
@@ -209,7 +217,18 @@ export async function authenticateAccounts(
   let claims: AccountsClaims;
   try {
     claims = await verifyAccountsToken(token);
-  } catch {
+  } catch (err) {
+    // The keys could not be fetched: the token was never judged. An outage (503), not a bad credential (401 signs people out).
+    if (err instanceof AccountsKeysUnavailableError) {
+      logger.error({ errName: err.name }, '[auth] identity key fetch failed');
+      throw new AppError(
+        503,
+        'IDENTITY_UNAVAILABLE',
+        'Sign-in service unavailable, try again',
+        undefined,
+        { cause: identityFailureCause('key fetch', err.cause) }
+      );
+    }
     throw new AppError(401, 'TOKEN_INVALID', 'Invalid or expired token');
   }
   // A platform admin's power needs a FRESH login (Ruling ID-15): at most 12 h since the interactive login that created the
@@ -235,28 +254,37 @@ export async function authenticateAccounts(
   const memoKey = `${claims.sid}|${claims.sub}`;
   const identityStart = performance.now();
   try {
-    if (opts.memo?.key === memoKey && opts.memo.value) {
+    if (
+      opts.memo?.key === memoKey &&
+      opts.memo.value &&
+      opts.memo.changes === accountChangesSeen()
+    ) {
       // The pre-check made moments ago in THIS request (tenantContext, before its transaction opened): same answers, no
       // second round trip while a pooled client is leased.
       ({ revoked, account } = opts.memo.value);
     } else {
       // 3 s budget per RPC. Revocation is asked every time; the account state is shared by concurrent requests and kept 30 s
       // when positive (lib/identity-live-cache.ts documents the NEVER-stale class and the cross-isolate residual).
-      const [r, a] = await Promise.all([
-        withIdentityTimeout(sessionRevoked(claims.sid), 'isRevoked'),
-        // A platform admin skips the shared 30 s account-state cache: a demotion made on another isolate must not be hidden by it.
-        platformAdmin
-          ? withIdentityTimeout(getAccountState(claims.sub), 'getAccountState')
-          : accountStateCached(
-              claims.sub,
-              () => withIdentityTimeout(getAccountState(claims.sub), 'getAccountState'),
-              v => v?.status === 'active'
-            ),
-      ]);
-      revoked = r;
-      account = a;
+      const ask = () =>
+        Promise.all([
+          withIdentityTimeout(sessionRevoked(claims.sid), 'isRevoked'),
+          // A platform admin skips the shared 30 s account-state cache: a demotion made on another isolate must not be hidden by it.
+          platformAdmin
+            ? withIdentityTimeout(getAccountState(claims.sub), 'getAccountState')
+            : accountStateCached(
+                claims.sub,
+                () => withIdentityTimeout(getAccountState(claims.sub), 'getAccountState'),
+                v => v?.status === 'active'
+              ),
+        ]);
+      const before = accountChangesSeen();
+      [revoked, account] = await ask();
+      // An account changed on this isolate while the answers were on their way (suspended, deleted, signed out everywhere): they
+      // may be from before the change, so ask both again. The change dropped that account's shared read, so this one is new.
+      if (accountChangesSeen() !== before) [revoked, account] = await ask();
       if (opts.memo) {
         opts.memo.key = memoKey;
+        opts.memo.changes = accountChangesSeen();
         opts.memo.value = { revoked, account };
       }
     }
@@ -275,7 +303,13 @@ export async function authenticateAccounts(
       },
       '[auth] identity live check failed'
     );
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('live check', err) }
+    );
   }
   if (revoked) throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');
   // Unknown (or erased) user = BLOCKED, never a default (Ruling NZ-D2).
@@ -307,10 +341,44 @@ export async function assertImpersonatorLive(p: {
     ]);
   } catch (err) {
     logger.error({ err: (err as Error).message }, '[auth] impersonator live check failed');
-    throw new AppError(503, 'IDENTITY_UNAVAILABLE', 'Sign-in service unavailable, try again');
+    throw new AppError(
+      503,
+      'IDENTITY_UNAVAILABLE',
+      'Sign-in service unavailable, try again',
+      undefined,
+      { cause: identityFailureCause('impersonator check', err) }
+    );
   }
   if (revoked || !account || account.status !== 'active' || account.role !== 'super_admin')
     throw new AppError(401, 'TOKEN_REVOKED', 'Session has been revoked');
+}
+
+/**
+ * Ruling CONSENT-ADMIN-1: a store owner who never accepted the Terms and Privacy policy may read but not
+ * write. Server-side so the UI modal is not the only guard. Support impersonation is exempt (not the owner's
+ * own consent to give, and not theirs to block).
+ */
+// pq-allow(unused-export): imported by tests/unit/owner-consent-gate.test.ts
+export async function enforceOwnerConsent(
+  req: Request,
+  user: { userId: string; role: string; impersonatedBy?: string }
+): Promise<void> {
+  if (user.role !== 'store_admin' || user.impersonatedBy) return;
+  if (!ownerConsentGateEnabled() || !isGatedRequest(req.method, req.originalUrl)) return;
+  let given: boolean;
+  try {
+    given = await consentGiven(user.userId);
+  } catch (err) {
+    // The consent read failing is not a bad token: fail closed on the write, but never as a 401 that logs the owner out.
+    logger.error({ err: (err as Error).message }, '[auth] owner consent check failed');
+    throw new AppError(503, 'CONSENT_UNAVAILABLE', 'Could not check your agreement, try again');
+  }
+  if (given) return;
+  throw new AppError(
+    403,
+    'CONSENT_REQUIRED',
+    'Accept the Terms and Privacy policy to continue making changes'
+  );
 }
 
 export async function authenticate(
@@ -345,6 +413,7 @@ export async function authenticate(
       (req as any).accountsSid = claims.sid;
       (req as Request & { accountsAuthTime?: number }).accountsAuthTime = claims.authTime;
       (req as any).accountsStores = claims.stores;
+      await enforceOwnerConsent(req, user);
       return next();
     } catch (err) {
       return next(
@@ -384,8 +453,9 @@ export async function authenticate(
     const decoded = jwt.decode(token) as { jti?: string } | null;
     // --- Revocation check 2: per-user token-version (bulk revocation) ---
     // Read tv from Redis cache; fall back to DB + repopulate cache on miss.
-    // PERF-LATENCY: the two checks are independent reads on different AuthState shards, so they run in PARALLEL (one round
-    // trip, not two). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
+    // PERF-LATENCY: the two checks are independent reads, so they run in PARALLEL (one wave, not two). For a jti of the form
+    // `<userId>.<uuid>` both keys live on the same AuthState shard and CfRedis folds them into ONE call; a plain-uuid jti hashes on
+    // its own shard, so those two reads are two calls in one wave (COST-LIMITS-1216, cf/auth-state-client.ts shardKey). Both still decide: a denied jti, an old tv or a blocked user refuses; either read failing refuses (catch).
     const [jtiDenied, { tokenVersion: currentTv, blocked }] = await Promise.all([
       decoded?.jti ? redis.isJtiDenied(decoded.jti) : Promise.resolve(false),
       resolveTokenVersionAndStatus(
@@ -424,6 +494,7 @@ export async function authenticate(
     await assertImpersonatorLive(payload);
 
     req.user = payload;
+    await enforceOwnerConsent(req, payload);
     // Expose the jti on the request so downstream middleware (e.g. logout)
     // can denylist this specific token without re-decoding.
     (req as any).tokenJti = decoded?.jti;
@@ -568,7 +639,7 @@ export async function optionalAuthenticate(
 }
 
 export function authorize(...roles: string[]) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+  const guard = (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');
     }
@@ -579,6 +650,8 @@ export function authorize(...roles: string[]) {
 
     next();
   };
+  // The allowed list rides on the guard so a test can read the real router (routes/__tests__/order-workflow-roles.test.ts).
+  return Object.assign(guard, { allowedRoles: [...roles] });
 }
 
 /**

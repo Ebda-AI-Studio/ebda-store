@@ -1,3 +1,4 @@
+import { TRUE_FACTS_RULE } from './true-facts';
 import { randomUUID } from 'node:crypto';
 import { GeminiFailoverClient } from './gemini-keys';
 import { currentStoreId } from '@ebda/database';
@@ -108,26 +109,30 @@ export async function translateReview(reviewId: string): Promise<void> {
 Review:
 ${review.body}`;
 
-  await assertAiQuota({ storeId: review.storeId });
-  await throttle();
-
-  let result;
+  const aiSlot = await assertAiQuota({ storeId: review.storeId });
   try {
-    result = await getModel().generateContent(prompt);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI review translation failed');
+    await throttle();
+
+    let result;
+    try {
+      result = await getModel().generateContent(prompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI review translation failed');
+    }
+    await recordReviewUsage(review.storeId, result);
+    const parsed = JSON.parse(stripFences(result.response.text())) as { translated: string };
+
+    await (
+      await storeWriter(review.storeId)
+    ).review.update({
+      where: { id: reviewId, storeId: review.storeId },
+      data: { bodyTranslated: parsed.translated, bodyTranslatedAt: new Date() },
+    });
+
+    logger.info({ reviewId, target }, '[REVIEW-TOOLS] translateReview: done');
+  } finally {
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
   }
-  await recordReviewUsage(review.storeId, result);
-  const parsed = JSON.parse(stripFences(result.response.text())) as { translated: string };
-
-  await (
-    await storeWriter(review.storeId)
-  ).review.update({
-    where: { id: reviewId, storeId: review.storeId },
-    data: { bodyTranslated: parsed.translated, bodyTranslatedAt: new Date() },
-  });
-
-  logger.info({ reviewId, target }, '[REVIEW-TOOLS] translateReview: done');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -157,33 +162,37 @@ export async function detectSpamReview(reviewId: string): Promise<SpamCheckResul
   const boundary = `REVIEW_${randomUUID().replace(/-/g, '')}`;
   const prompt = buildSpamPrompt(review, boundary);
 
-  await assertAiQuota({ storeId: review.storeId });
-  await throttle();
-
-  let result;
+  const aiSlot2 = await assertAiQuota({ storeId: review.storeId });
   try {
-    result = await getModel().generateContent(prompt);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI review spam detection failed');
-  }
-  await recordReviewUsage(review.storeId, result);
-  // Fail closed (SEC-2): an unparseable or non-numeric reply is `pending`, never `published`.
-  let parsed: { spamScore?: unknown; reasons?: unknown } = {};
-  try {
-    parsed = JSON.parse(stripFences(result.response.text())) as typeof parsed;
-  } catch {
-    logger.warn({ reviewId }, '[REVIEW-TOOLS] detectSpamReview: unparseable reply -> pending');
-  }
+    await throttle();
 
-  const { score, status } = scoreToStatus(parsed?.spamScore);
-  const recommendedStatus = applyPrefilter(status, pre);
-  const reasons = [...sanitizeReasons(parsed?.reasons), ...pre.reasons];
+    let result;
+    try {
+      result = await getModel().generateContent(prompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI review spam detection failed');
+    }
+    await recordReviewUsage(review.storeId, result);
+    // Fail closed (SEC-2): an unparseable or non-numeric reply is `pending`, never `published`.
+    let parsed: { spamScore?: unknown; reasons?: unknown } = {};
+    try {
+      parsed = JSON.parse(stripFences(result.response.text())) as typeof parsed;
+    } catch {
+      logger.warn({ reviewId }, '[REVIEW-TOOLS] detectSpamReview: unparseable reply -> pending');
+    }
 
-  logger.info(
-    { reviewId, score, recommendedStatus, prefiltered: pre.holdForHuman },
-    '[REVIEW-TOOLS] detectSpamReview: done'
-  );
-  return { spamScore: score, reasons, recommendedStatus };
+    const { score, status } = scoreToStatus(parsed?.spamScore);
+    const recommendedStatus = applyPrefilter(status, pre);
+    const reasons = [...sanitizeReasons(parsed?.reasons), ...pre.reasons];
+
+    logger.info(
+      { reviewId, score, recommendedStatus, prefiltered: pre.holdForHuman },
+      '[REVIEW-TOOLS] detectSpamReview: done'
+    );
+    return { spamScore: score, reasons, recommendedStatus };
+  } finally {
+    await aiSlot2.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -234,26 +243,30 @@ Each theme should be a short phrase (3-7 words) summarizing what multiple review
 Reviews:
 ${reviewsText}`;
 
-  await assertAiQuota({ storeId: reviews[0].storeId });
-  await throttle();
-
-  let result;
+  const aiSlot3 = await assertAiQuota({ storeId: reviews[0].storeId });
   try {
-    result = await getModel().generateContent(prompt);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI review summarization failed');
-  }
-  await recordReviewUsage(reviews[0].storeId, result);
-  const parsed = JSON.parse(stripFences(result.response.text())) as Omit<
-    ReviewSummary,
-    'reviewCount'
-  >;
+    await throttle();
 
-  logger.info(
-    { productId, reviewCount: reviews.length, sentiment: parsed.overallSentiment },
-    '[REVIEW-TOOLS] summarizeProductReviews: done'
-  );
-  return { ...parsed, reviewCount: reviews.length };
+    let result;
+    try {
+      result = await getModel().generateContent(prompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI review summarization failed');
+    }
+    await recordReviewUsage(reviews[0].storeId, result);
+    const parsed = JSON.parse(stripFences(result.response.text())) as Omit<
+      ReviewSummary,
+      'reviewCount'
+    >;
+
+    logger.info(
+      { productId, reviewCount: reviews.length, sentiment: parsed.overallSentiment },
+      '[REVIEW-TOOLS] summarizeProductReviews: done'
+    );
+    return { ...parsed, reviewCount: reviews.length };
+  } finally {
+    await aiSlot3.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -290,7 +303,7 @@ export async function draftOwnerResponse(
   ).store.findUnique({ where: { id: storeId }, select: { name: true, nameAr: true } });
   if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
 
-  const prompt = `You are helping an Egypt merchant draft a professional, warm response to a customer's product review. Match the tone (positive review → thank them genuinely; negative → empathize + offer to make it right). Keep responses concise (1-3 sentences).
+  const prompt = `You are helping an Egypt merchant draft a professional, warm response to a customer's product review. Match the tone (positive review → thank them genuinely; negative → empathize and invite them to contact the store; promise no refund, replacement, discount, return or delivery). Keep responses concise (1-3 sentences). ${TRUE_FACTS_RULE}
 
 Write BOTH versions in JSON: { "en": "...", "ar": "..." }
 - en: English
@@ -305,18 +318,22 @@ Review:
 - title: ${review.title ?? '(none)'}
 - body: ${review.body}`;
 
-  await assertAiQuota({ storeId: review.storeId });
-  await throttle();
-
-  let result;
+  const aiSlot4 = await assertAiQuota({ storeId: review.storeId });
   try {
-    result = await getModel().generateContent(prompt);
-  } catch (err) {
-    rethrowAsAppError(err, 'AI owner response draft failed');
-  }
-  await recordReviewUsage(review.storeId, result);
-  const parsed = JSON.parse(stripFences(result.response.text())) as OwnerResponseDraft;
+    await throttle();
 
-  logger.info({ reviewId }, '[REVIEW-TOOLS] draftOwnerResponse: done');
-  return parsed;
+    let result;
+    try {
+      result = await getModel().generateContent(prompt);
+    } catch (err) {
+      rethrowAsAppError(err, 'AI owner response draft failed');
+    }
+    await recordReviewUsage(review.storeId, result);
+    const parsed = JSON.parse(stripFences(result.response.text())) as OwnerResponseDraft;
+
+    logger.info({ reviewId }, '[REVIEW-TOOLS] draftOwnerResponse: done');
+    return parsed;
+  } finally {
+    await aiSlot4.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+  }
 }

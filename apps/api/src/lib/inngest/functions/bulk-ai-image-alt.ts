@@ -2,7 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { writeBulkRowFields } from '../../../services/ai-autofill.service';
 import { replaceTextWithBackup } from '../../../services/catalogue-replace-backup.service';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
-import { prisma, runInStoreScope } from '@ebda/database';
+import { runInStoreScope } from '@ebda/database';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
 import logger from '../../logger';
@@ -10,6 +10,7 @@ import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
 import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { generateProductAltText } from '../../ai/product-alt-text-generator';
+import { AiTextWithheld } from '../../ai/true-facts';
 import { AppError } from '../../../middleware/error-handler';
 import { BULK_AI_BATCH_SIZE, chunk } from '../batch-utils';
 import { invalidateStoreProductCaches } from '../../public-cache';
@@ -206,45 +207,48 @@ const bulkAiImageAltFn = inngest.createFunction(
 
             for (const image of missingAlt) {
               try {
-                await assertAiQuota({ storeId, bulk: true });
+                const aiSlot = await assertAiQuota({ storeId, bulk: true });
+                try {
+                  const alt = await callWithRetry(
+                    () =>
+                      generateProductAltText(
+                        {
+                          storeId,
+                          imageUrl: image.url,
+                          product: { name: product.name, nameAr: product.nameAr },
+                        },
+                        apiKey,
+                        MODEL
+                      ),
+                    `image-alt:${image.id}`
+                  );
 
-                const alt = await callWithRetry(
-                  () =>
-                    generateProductAltText(
+                  if (image.alt?.trim()) {
+                    // replace run: the previous alt is backed up in the same atomic write
+                    const out = await replaceTextWithBackup(
                       {
                         storeId,
-                        imageUrl: image.url,
-                        product: { name: product.name, nameAr: product.nameAr },
+                        userId: currentJob?.userId ?? null,
+                        jobId,
+                        tool: 'image_alt',
                       },
-                      apiKey,
-                      MODEL
-                    ),
-                  `image-alt:${image.id}`
-                );
-
-                if (image.alt?.trim()) {
-                  // replace run: the previous alt is backed up in the same atomic write
-                  const out = await replaceTextWithBackup(
-                    {
-                      storeId,
-                      userId: currentJob?.userId ?? null,
-                      jobId,
-                      tool: 'image_alt',
-                    },
-                    {
-                      entityKind: 'product_image',
-                      entityId: image.id,
-                      productId: product.id,
-                      field: 'alt',
-                      previous: image.alt,
-                      next: alt,
-                    }
-                  );
-                  if (out === 'replaced') productFilled++;
-                } else {
-                  // fill-only: guarded write, a merchant edit made during the AI wait wins (NEVER-OVERWRITE-1)
-                  await writeBulkRowFields(storeId, 'productImage', image.id, image, { alt });
-                  productFilled++;
+                      {
+                        entityKind: 'product_image',
+                        entityId: image.id,
+                        productId: product.id,
+                        field: 'alt',
+                        previous: image.alt,
+                        next: alt,
+                      }
+                    );
+                    if (out === 'replaced') productFilled++;
+                  } else {
+                    // fill-only: guarded write, a merchant edit made during the AI wait wins (NEVER-OVERWRITE-1)
+                    await writeBulkRowFields(storeId, 'productImage', image.id, image, { alt });
+                    productFilled++;
+                  }
+                } finally {
+                  await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
                 }
               } catch (err) {
                 if (isAiQuotaCapError(err)) {
@@ -260,6 +264,8 @@ const bulkAiImageAltFn = inngest.createFunction(
                   else if (productFailed > 0) bFailed++;
                   break outer;
                 }
+                // The guard withheld a text that stated a claim outside the facts: this image is skipped, no failure.
+                if (err instanceof AiTextWithheld) continue;
                 if (bErrors.length < ERROR_CAP) {
                   bErrors.push({
                     entityKind: 'product',

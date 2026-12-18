@@ -15,6 +15,7 @@ import { generateProductSearchTerms } from '../lib/ai/product-search-terms-gener
 import { requestStoreReindex, touchesEmbedDoc } from '../lib/search/reindex';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
 import { isStoreAiEnabled } from '../lib/store-ai-switch';
+import { claimsRefillMode, claimsRefillStore } from './ai-claims-refill.service';
 
 /**
  * Diff incoming admin-form values against the stored values and update the
@@ -1078,6 +1079,8 @@ export interface SweepStoreResult {
   rateLimitStopped: boolean;
   /** active products WITHOUT search words when the run started: the gap this run tries to close (visible in the sweep log) */
   searchTermGaps: number;
+  /** TRUE-FACTS-1: counts of the claims clean-up (only when AI_CLAIMS_REFILL is dry or on) */
+  claims?: import('./ai-claims-refill.service').ClaimsRefillResult;
 }
 
 interface SweepDeps {
@@ -1118,6 +1121,16 @@ export async function sweepStore(storeId: string, deps: SweepDeps = {}): Promise
     searchTermGaps: 0,
   };
   if (!(await isAutopilotEnabled(storeId))) return out;
+
+  // TRUE-FACTS-1: clear AI texts that state a claim outside the facts and refill them (off unless AI_CLAIMS_REFILL is set).
+  const claimsMode = claimsRefillMode();
+  if (claimsMode !== 'off') {
+    try {
+      out.claims = await claimsRefillStore(storeId, { mode: claimsMode, fill });
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ai-claims-refill] store failed, sweep goes on');
+    }
+  }
 
   const products = await (
     await storeDb(storeId)

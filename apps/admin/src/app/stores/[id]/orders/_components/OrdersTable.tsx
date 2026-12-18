@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { orderActionKey } from './order-action';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { EmptyOrdersState } from './EmptyOrdersState';
@@ -34,6 +35,7 @@ function isInteractive(target: EventTarget | null): boolean {
 import { formatDate, formatPrice } from '@/lib/format';
 
 import { Button } from '@/components/ui/Button';
+import { RowCheckbox } from '@/components/ui/RowCheckbox';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 /**
  * Build a compact, single-line item summary for the orders list row, e.g.
@@ -85,6 +87,8 @@ export function OrdersTable({
   onToggleSelected,
 }: OrdersTableProps) {
   const t = useT('orders.list');
+  const tAction = useT('orders.action');
+  const tStatus = useT('orders.status');
   const locale = useLocale();
   const params = useParams();
   const router = useRouter();
@@ -122,7 +126,7 @@ export function OrdersTable({
         return (
           <Link
             href={`/stores/${storeId}/orders/${order.id}`}
-            className="font-mono text-xs font-medium text-primary hover:underline break-all"
+            className="-my-2.5 inline-flex min-h-11 min-w-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
             title={full}
           >
@@ -201,7 +205,7 @@ export function OrdersTable({
             {agentBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}
-              className={FIELD_CLASSES}
+              className={`${FIELD_CLASSES} min-w-[8.5rem]`}
               disabled={isUpdating}
               defaultValue=""
               onChange={e => {
@@ -217,7 +221,7 @@ export function OrdersTable({
               </option>
               {transitions.map(s => (
                 <option key={s} value={s}>
-                  {t(`status.${s}`)}
+                  {orderActionKey(s) ? tAction(s) : tStatus(s)}
                 </option>
               ))}
             </select>
@@ -249,14 +253,12 @@ export function OrdersTable({
           <div className="flex items-center gap-2 md:justify-end md:flex-wrap">
             {isCodUnpaid && (
               <div className="flex items-center gap-2" data-row-stop>
-                <input
-                  type="checkbox"
-                  aria-label={t('actions.selectOrderLabel', {
+                <RowCheckbox
+                  ariaLabel={t('actions.selectOrderLabel', {
                     order: order.orderNumber || order.id,
                   })}
                   checked={selectedOrders.has(order.id)}
-                  onChange={e => onToggleSelected(order.id, e.target.checked)}
-                  className="h-5 w-5 rounded-md border-border text-primary focus:ring-primary"
+                  onChange={next => onToggleSelected(order.id, next)}
                 />
                 <Button
                   type="button"

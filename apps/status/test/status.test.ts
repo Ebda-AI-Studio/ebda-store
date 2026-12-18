@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import worker, { alertOnOutcome, runProbes, thresholdsFrom } from '../src/index';
-import { SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
+import { BRAND, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
 import {
   COMPONENTS,
   DEFAULT_TIMEOUT_MS,
@@ -584,8 +584,8 @@ describe('master brand, products and discovery files (BRAND-ARCH-1, 6c)', () => 
     const ar = await (await get('/')).text();
     expect(ar).toContain('حالة خدمات ابدأ ستوديو');
     expect(ar).toContain('ابدأ ستور</h3>');
-    // the status board itself announces nothing as coming; only the shared header's CRM/ERP rows say so (COMING-SOON-CRM-ERP-ONLY-1)
-    expect(ar.replace(/<nav class="top-nav".*?<\/nav>/s, '')).not.toMatch(/قريب|coming soon/i);
+    // nothing on the page is announced as coming, the shared header included (SITES-NO-CRM-ERP-1)
+    expect(ar).not.toMatch(/قريب|coming soon/i);
   });
 
   it('every component belongs to a listed product', async () => {
@@ -679,6 +679,30 @@ describe('human alerting (OPS-5)', () => {
   it('probes the orders and accounts Workers too (M-070)', () => {
     const ids = COMPONENTS.map(c => c.id);
     expect(ids).toEqual(expect.arrayContaining(['orders', 'accounts']));
+  });
+});
+
+describe('probes of the shop address, the company site and the Chat host people open (finding 10)', () => {
+  it.each([
+    ['storefront-zone', `https://storedemo-souq.${BRAND.hosts.storeZone}/ar`, 'store'],
+    ['company', 'https://ebdaaistudio.com/', 'studio'],
+    ['chat-site', 'https://chat.ebda.app/', 'chat'],
+  ])(
+    '%s is probed at %s and reports a failure when the page is wrong',
+    async (id, url, product) => {
+      const c = COMPONENTS.find(x => x.id === id)!;
+      expect(c.url).toBe(url);
+      expect(c.product).toBe(product);
+      const good = c.expectBody === 'data-zone=' ? '<div data-zone="x">' : 'ebda';
+      expect((await probe(c, async () => new Response(good))).ok).toBe(true);
+      expect((await probe(c, async () => new Response('nothing here'))).ok).toBe(false);
+      expect((await probe(c, async () => new Response(good, { status: 503 }))).ok).toBe(false);
+    }
+  );
+  it('words a slow streak in Arabic as slow, not unknown', () => {
+    expect(probeErrorAr('slow 2 probes in a row (12347ms)')).toBe(
+      'فحصين ورا بعض كانوا بطيئين (حوالي 12 ثانية)'
+    );
   });
 });
 

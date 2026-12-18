@@ -104,7 +104,7 @@ const ROWS: readonly RowDef[] = [
     label: { ar: 'القوالب والتصميم', en: 'Templates and design' },
     ebda: {
       ar: '5 قوالب، وكل قالب بـ3 أشكال، ومحرر صفحات.',
-      en: 'Five templates with three looks each, and a page builder.',
+      en: 'Five templates and 16 looks, and a page builder.',
     },
   },
   {
@@ -112,8 +112,8 @@ const ROWS: readonly RowDef[] = [
     group: 'strength',
     label: { ar: 'سلات متروكة ونقاط ولاء', en: 'Cart recovery and loyalty' },
     ebda: {
-      ar: 'استرجاع السلات المتروكة بإشعار من باقة النمو (والـSMS في باقة الأعمال بحساب SMS خاص بيك)، ونقاط الولاء.',
-      en: 'Abandoned-cart recovery by notification from the Growth plan (SMS is on the Business plan, with your own SMS account), and loyalty points.',
+      ar: 'استرجاع السلات المتروكة بإشعار من باقة النمو، ونقاط الولاء.',
+      en: 'Abandoned-cart recovery by notification from the Growth plan, and loyalty points.',
     },
     plus: {
       needs: 'cart',
@@ -156,7 +156,7 @@ const ROWS: readonly RowDef[] = [
     id: 'b2b',
     group: 'gap',
     needs: 'b2b',
-    label: { ar: 'أسعار الجملة (B2B)', en: 'Wholesale (B2B) pricing' },
+    label: { ar: 'أسعار الجملة', en: 'Wholesale pricing' },
     ebda: {
       ar: 'أسعار بتقل مع الكمية، ومجموعات عملاء، وحد أدنى للطلب، وموافقة على تجار الجملة، في باقة الأعمال.',
       en: 'Quantity price breaks, customer groups, minimum orders and wholesale-buyer approval, on the Business plan.',

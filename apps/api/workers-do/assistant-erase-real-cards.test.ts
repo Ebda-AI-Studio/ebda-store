@@ -44,6 +44,26 @@ beforeAll(async () => {
     // the account and its CRM row share one id here, so each tool finds the person by the id it takes
     customers: { user_id: (i: number) => idOf('customers', i), group_id: null },
   } as never);
+  // a shop created on its Durable Object keeps its shoppers' accounts there: the same two people, under the same ids and names
+  for (const i of [1, 2]) {
+    const res = await stub().authOp(
+      STORE,
+      'register',
+      encodeRpc({
+        id: idOf('customers', i),
+        email: `c${i}@example.test`,
+        passwordHash: 'x'.repeat(60),
+        firstName: person(i),
+        lastName: wordOf('customers', 'last_name', i),
+        verification: {
+          tokenHash: String(i).repeat(64),
+          expiresAt: Date.now() + 3_600_000,
+          rowId: `v-${i}`,
+        },
+      })
+    );
+    expect(res).toMatchObject({ ok: true });
+  }
 }, 60_000);
 
 it('only the erased customer leaves the cards of the real tools', async () => {

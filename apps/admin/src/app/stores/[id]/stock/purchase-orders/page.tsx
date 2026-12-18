@@ -1,5 +1,6 @@
 'use client';
 
+import { intlLocaleForUi } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
@@ -22,8 +23,9 @@ interface PurchaseOrder {
   poNumber: string;
   status: 'draft' | 'sent' | 'partial' | 'received' | 'cancelled';
   expectedDate: string | null;
-  receivedDate: string | null;
-  totalCost: number;
+  receivedAt: string | null;
+  /** piastres: the API's field is `total` (the old `totalCost` never existed, 'NaN.NaN') */
+  total: number;
   createdAt: string;
   supplier: {
     id: string;
@@ -112,7 +114,9 @@ export default function PurchaseOrdersPage() {
 
           {meta && (
             <p className="text-sm text-muted-foreground" data-testid="po-total">
-              {t('totalCount', { total: meta.total.toLocaleString(undefined, withNumerals()) })}
+              {t('totalCount', {
+                total: meta.total.toLocaleString(intlLocaleForUi(), withNumerals()),
+              })}
             </p>
           )}
 
@@ -127,9 +131,7 @@ export default function PurchaseOrdersPage() {
               },
               {
                 header: t('supplier'),
-                cell: po => (
-                  <span className="truncate max-w-[10rem] block">{po.supplier.name}</span>
-                ),
+                cell: po => <span className="truncate max-w-40 block">{po.supplier.name}</span>,
               },
               {
                 header: t('status'),
@@ -151,9 +153,7 @@ export default function PurchaseOrdersPage() {
                 alignEnd: true,
                 className: 'w-28',
                 cell: po => (
-                  <span className="font-mono text-xs font-semibold">
-                    {minorToMajor(po.totalCost)}
-                  </span>
+                  <span className="font-mono text-xs font-semibold">{minorToMajor(po.total)}</span>
                 ),
               },
               {

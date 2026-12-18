@@ -24,6 +24,7 @@ import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
 import { featureService } from '../services/feature.service';
+import { markCashOnDelivery } from '../services/order-cash-on-delivery';
 import {
   OrderService,
   assertValidTransition,
@@ -40,29 +41,47 @@ import {
   storefrontOrigin,
   phoneOrBlankSchema,
 } from '@ebda/shared';
-import { COUPON_OVERRIDE_AUDIT_ACTION } from '../lib/coupon-override';
 
 const ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION = 'order.shipping_override';
-/** Audit actions that exist for the merchant only; the customer timeline skips them (BE:S-26). */
-const CUSTOMER_HIDDEN_AUDIT_ACTIONS = new Set<string>([
-  COUPON_OVERRIDE_AUDIT_ACTION,
-  'order.moq_override',
-  ORDER_SHIPPING_OVERRIDE_AUDIT_ACTION,
+/**
+ * The audit actions a CUSTOMER's order timeline may show (BE:S-26, widened to an explicit list because store-less rows of an order,
+ * many of them the merchant's own bookkeeping, now reach this read). Anything not named here is the merchant's: the coupon / MOQ /
+ * stock / shipping-fee overrides, payment refresh and invoice-queue records, a typed-in order's mark. The customer gets no notes or
+ * descriptions from these rows and no staff names.
+ */
+const CUSTOMER_VISIBLE_AUDIT_ACTIONS = new Set<string>([
+  'order.created',
+  'order.shipped',
+  'order.delivered',
+  'order.cancelled',
+  'order.status.updated',
+  'order.partial_refund',
+  'order.refund_via_provider',
 ]);
 import { InvoiceService } from '../services/invoice.service';
 import { hasPermission, requirePermission, type Role } from '../middleware/rbac';
+import { ORDER_WORKFLOW_ROLES } from '../middleware/order-workflow-roles';
 import { hasCapturedPayment } from '../services/order-refund-gating';
-import { auditLog, writeLimiter, exportLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter, exportLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { prisma } from '@ebda/database';
 import { inngest } from '../lib/inngest/client';
 import { invoiceRecipient, queueInvoiceEmail } from '../services/order-invoice-email.service';
+import { orderContact } from '../lib/order-contact';
+import { orderStatusUrl } from '../lib/order-status-url';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
+import {
+  COD_RECEIPT_REPAIR_MAX_AGE_DAYS,
+  codReceiptRepairWindowStart,
+  receiptPendingList,
+} from '../lib/order-receipt-state';
 import { listAuditWithActors } from '../lib/audit-actors';
+import { STATUS_AUDIT_ACTION, buildStatusTimeline } from '../lib/order-timeline';
+import { shopperShipmentHistory } from '../lib/customer-shipment';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
@@ -674,7 +693,10 @@ router.get(
       // invoice, the chat and the shopper email): a non-UUID resolves by number, scoped to this store.
       const withReceiptState = { withReceiptState: isStoreViewer };
       const order = z.string().uuid().safeParse(id).success
-        ? await OrderService.getById(storeId, id, withReceiptState)
+        ? await OrderService.getById(storeId, id, {
+            ...withReceiptState,
+            withWarehouseAllocations: isStoreViewer,
+          })
         : await OrderService.getByOrderNumber(storeId, id, withReceiptState);
 
       // Another customer's order answers exactly like a missing one: no existence oracle.
@@ -682,10 +704,28 @@ router.get(
         throw new AppError(404, 'NOT_FOUND', 'Order not found');
       }
 
+      // Only the merchant's side gets the shopper's status link: it goes into the WhatsApp message the owner sends by hand.
+      let statusUrl: string | undefined;
+      if (isStoreViewer) {
+        // Fail-safe: the link is a bonus on the read, so a failed store lookup leaves it out and never fails the order read.
+        try {
+          const store = await (
+            await storeDb(storeId)
+          ).store.findUnique({ where: { id: storeId }, select: { slug: true, domain: true } });
+          if (store) statusUrl = orderStatusUrl(store, storeId, order);
+        } catch (err) {
+          logger.warn({ err, storeId }, '[order.get] status link unavailable');
+        }
+      }
+
       res.json({
         success: true,
         // A customer sees the order without the merchant's cost and the gold margin (Ruling B5-13).
-        data: { order: isStoreViewer ? order : redactOrderForCustomer(order) },
+        data: {
+          order: isStoreViewer
+            ? { ...order, ...(statusUrl ? { statusUrl } : {}) }
+            : redactOrderForCustomer(order),
+        },
       });
     } catch (error) {
       next(error);
@@ -753,7 +793,7 @@ router.put(
   authenticate,
   // A store's order workflow (confirm/ship/cancel/refund) is the merchant's to run:
   // Ebda's super-admin approves subscriptions, never a store's own orders (ruling ORDER-MONEY-SUPERADMIN).
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -944,7 +984,7 @@ router.post(
   '/:orderId/mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -977,6 +1017,48 @@ router.post(
 );
 
 // ==========================================
+// Cash on delivery: the merchant says the courier collects the cash (a phone order)
+// ==========================================
+
+/**
+ * POST /stores/:storeId/orders/:orderId/cash-on-delivery
+ * Makes the one cash row of an unpaid order that has none; the amount is worked out here (total minus the wallet part),
+ * never sent. Who may: as "Mark paid". Pressing twice answers the same row.
+ */
+router.post(
+  '/:orderId/cash-on-delivery',
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const user = getAuthUser(req);
+      const { orderNumber, amount, replayed } = await markCashOnDelivery(
+        storeId,
+        orderId,
+        user.userId
+      );
+      if (!replayed)
+        await auditLog({
+          action: 'order.cash_on_delivery_set',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { orderNumber, amount },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      res.json({ success: true, data: { orderNumber, amount, changed: !replayed } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// ==========================================
 // InstaPay: the merchant confirms the transfer arrived (SP6a)
 // ==========================================
 
@@ -996,7 +1078,7 @@ router.post(
 router.post(
   '/:orderId/confirm-instapay',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   writeLimiter,
@@ -1028,7 +1110,7 @@ router.post(
 // InstaPay receipts on a store order: the merchant reviews (never Ebda's super-admin).
 const orderPaymentReviewer = [
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
 ] as const;
 
@@ -1178,7 +1260,7 @@ router.post(
   '/bulk-mark-paid',
   authenticate,
   // A store's order money is the merchant's to settle: Ebda's super-admin never marks it paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('orders:manage'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -1314,6 +1396,81 @@ router.post(
 );
 
 /**
+ * GET /stores/:storeId/orders/receipts/pending
+ * The paid orders that have no receipt yet, and which of them a retry can still reach. When the state cannot be read the
+ * answer carries no number and no list (unknown is never 0).
+ */
+router.get(
+  '/receipts/pending',
+  ...adminMiddleware,
+  requirePermission('orders:read'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const list = await receiptPendingList(req.params.storeId);
+      res.json({
+        success: true,
+        data: { retryWindowDays: COD_RECEIPT_REPAIR_MAX_AGE_DAYS, ...(list ?? {}) },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * POST /stores/:storeId/orders/receipts/retry
+ * The merchant runs the hourly receipt repair now, with the job's own window. No body: the store's Durable Object selects the
+ * orders. Idempotent per order (an order that holds a receipt is never selected), so a second press issues nothing.
+ */
+router.post(
+  '/receipts/retry',
+  authenticate,
+  // As bulk-mark-paid: a store's order documents are the merchant's, never Ebda's super-admin's.
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('orders:manage'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const money = await storeMoney(storeId);
+      if (!money)
+        throw new AppError(
+          409,
+          'RECEIPT_RETRY_UNAVAILABLE',
+          'Receipts cannot be retried for this store right now'
+        );
+      const { repaired, failed } = await money.codReceiptRepair({
+        paidAfterMs: codReceiptRepairWindowStart(Date.now()),
+      });
+      if (failed.length > 0)
+        logger.warn(
+          { storeId, failed: failed.length },
+          '[order] merchant receipt retry: some receipts are still pending'
+        );
+      await auditLog({
+        action: 'order.receipts_retried',
+        userId: getAuthUser(req).userId,
+        storeId,
+        resourceType: 'order',
+        details: {
+          issued: repaired.length,
+          failed: failed.length,
+          orderNumbers: repaired.map(r => r.orderNumber).join(', '),
+        },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      // The reason of a failure is the operator's (the hourly job alerts on it); the merchant gets the counts.
+      res.json({ success: true, data: { issued: repaired.length, failed: failed.length } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
  * POST /stores/:storeId/orders/:orderId/refresh-payment-status
  *
  * Manual sync — admin clicks "refresh" on the order detail page to
@@ -1375,7 +1532,7 @@ router.post(
       // guest verify-on-return endpoint uses, so manual refresh + webhook +
       // verify-on-return all transition state identically and only fan out
       // once. (single source of truth — `payment-confirm.service.ts`)
-      const { statusChanged } = await confirmPaymentFromProviderStatus({
+      const confirmed = await confirmPaymentFromProviderStatus({
         payment: {
           id: payment.id,
           status: payment.status,
@@ -1395,6 +1552,8 @@ router.post(
         source: 'admin_refresh',
         triggeredByUserId: user.userId,
       });
+
+      const { statusChanged } = confirmed;
 
       await auditLog({
         action: 'order.payment_refreshed',
@@ -1425,7 +1584,7 @@ router.post(
         success: true,
         data: {
           providerStatus: status.status,
-          paymentStatus: status.status === 'completed' ? 'paid' : status.status,
+          paymentStatus: confirmed.paymentStatus,
           statusChanged,
         },
       });
@@ -1905,7 +2064,7 @@ const refundViaProviderSchema = z.object({
 router.post(
   '/:orderId/refund-via-provider',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   // Triggers a real provider refund + flips Payment.status — staff lacks
   // 'orders:refund' (see rolePermissions in middleware/rbac.ts), so only the
@@ -2034,7 +2193,7 @@ const partialRefundSchema = z
 router.get(
   '/:orderId/refund-quote',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   requirePermission('returns:read'),
   async (req: Request, res: Response, next: NextFunction) => {
@@ -2085,7 +2244,7 @@ router.get(
 router.post(
   '/:orderId/partial-refund',
   authenticate,
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   rejectImpersonated, // sends money back: an impersonated session is read-only here (Ruling FP-3)
   requireStoreAccess,
   // money goes back to the customer: `orders:refund` like every refund route (staff lack it and open returns from /returns instead)
@@ -2184,8 +2343,22 @@ const adminOrderSchema = z
      */
     overrideMoq: z.boolean().optional(),
     moqOverrideReason: z.string().trim().min(3).max(500).optional(),
+    /**
+     * Phone orders reserve stock and are refused 422 INSUFFICIENT_STOCK when short (owner decision 2026-11-11, Ruling
+     * STOCK-SYMMETRY-1 superseded). store_admin / super_admin may place it anyway with a reason (takes what is on hand;
+     * order event + audit log). Rejected for staff in the service.
+     */
+    overrideStock: z.boolean().optional(),
+    stockOverrideReason: z.string().trim().min(3).max(500).optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.overrideStock === true && !v.stockOverrideReason) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['stockOverrideReason'],
+        message: 'A reason is required to place an order over a stock shortage',
+      });
+    }
     if (v.overrideMoq === true && !v.moqOverrideReason) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -2214,7 +2387,7 @@ router.post(
   '/admin',
   authenticate,
   // BE:S-33: Ebda's super-admin never places or edits a store's orders (ruling ORDER-MONEY-SUPERADMIN), like status / mark-paid.
-  authorize('store_admin', 'staff'),
+  authorize(...ORDER_WORKFLOW_ROLES),
   requireStoreAccess,
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -2361,12 +2534,11 @@ router.post(
       const storefrontBaseUrl = orderStore ? storefrontOrigin(orderStore) : config.webUrl;
 
       const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-      const customerName =
-        `${orderCustomer?.firstName ?? shipping.firstName ?? ''} ${
-          orderCustomer?.lastName ?? shipping.lastName ?? ''
-        }`.trim() || 'Customer';
-      const customerEmail = orderCustomer?.email || shipping.email || '';
-      const customerPhone = orderCustomer?.phone || shipping.phone || undefined;
+      // the contact typed at checkout wins over the account (orderContact)
+      const contact = orderContact({ customer: orderCustomer, shippingAddress: shipping });
+      const customerName = contact.name;
+      const customerEmail = contact.email;
+      const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
       const result = await PaymentService.createPayment(
         {
@@ -2445,6 +2617,18 @@ interface TimelineRow {
   location?: string;
 }
 
+/** The order's status changes; the timeline sorts the merged rows itself. */
+async function readStatusEvents(storeId: string, orderId: string) {
+  return (await (
+    await storeDb(storeId)
+  ).orderEvent.findMany({
+    where: { storeId, orderId },
+    orderBy: { createdAt: 'asc' },
+    take: 200,
+    select: { fromStatus: true, toStatus: true, createdAt: true },
+  })) as Array<{ fromStatus: string | null; toStatus: string; createdAt: Date }>;
+}
+
 interface ShipmentHistoryEntry {
   status: string;
   timestamp: string;
@@ -2492,10 +2676,6 @@ router.get(
           shippedAt: true,
           deliveredAt: true,
           createdAt: true,
-          // Order has a single optional Shipment relation (not an array).
-          shipment: {
-            select: { statusHistory: true },
-          },
         },
       });
 
@@ -2518,24 +2698,42 @@ router.get(
       const audits = await listAuditWithActors(
         storeId,
         { resourceType: 'order', resourceId: orderId },
-        200
+        200,
+        order.createdAt
       );
 
+      // 1b. Every status change (confirm / ship / cancel ...), whoever made it: see lib/order-timeline.ts.
+      // Best-effort like the shipment history below: a failed read never empties the whole timeline.
+      let statusEvents: Awaited<ReturnType<typeof readStatusEvents>> = [];
+      try {
+        statusEvents = await readStatusEvents(storeId, orderId);
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] status events unreadable');
+      }
+
       const auditKinds = new Set<string>();
-      for (const a of audits) {
-        // A coupon-rule override (#1370) is the merchant's internal record —
-        // who waived which rule and why — never shown to the customer.
-        // BE:S-26: the merchant's internal override records (coupon waiver, MOQ waiver, custom shipping fee) are never shown to the customer.
-        if (!isStoreViewer && CUSTOMER_HIDDEN_AUDIT_ACTIONS.has(a.action)) continue;
+      // ONE pairing of audit rows with status events: it names the actors AND says which audit rows the events already show.
+      const named = audits.map(a => ({
+        ...a,
+        actorName: a.user ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim() : undefined,
+      }));
+      const statusTimeline = buildStatusTimeline(statusEvents, named, isStoreViewer);
+      // An `order.<status>` audit row is the same change as its OrderEvent: one row per event, never both.
+      for (const a of named.filter(x => !statusTimeline.covered.has(x))) {
+        // The status route's audit row is shown through its OrderEvent (same change, with from/to).
+        if (a.action === STATUS_AUDIT_ACTION && statusEvents.length > 0) continue;
+        // A customer sees only the named events (CUSTOMER_VISIBLE_AUDIT_ACTIONS): the merchant's override records (#1370, BE:S-26)
+        // and every other bookkeeping row stay hidden, whatever store they were filed under.
+        if (!isStoreViewer && !CUSTOMER_VISIBLE_AUDIT_ACTIONS.has(a.action)) continue;
         auditKinds.add(a.action);
         const d = a.details as Record<string, any>;
         rows.push({
           at: a.createdAt.toISOString(),
           source: 'audit',
           kind: a.action,
-          fromStatus: d?.fromStatus ?? d?.from,
-          toStatus: d?.toStatus ?? d?.to,
-          details: d?.notes ?? d?.description,
+          fromStatus: d?.fromStatus ?? d?.from ?? d?.previousStatus,
+          toStatus: d?.toStatus ?? d?.to ?? d?.newStatus,
+          details: isStoreViewer ? (d?.notes ?? d?.description) : undefined,
           actorName:
             isStoreViewer && a.user
               ? `${a.user.firstName ?? ''} ${a.user.lastName ?? ''}`.trim()
@@ -2543,27 +2741,45 @@ router.get(
         });
       }
 
-      // 2. Shipment status history entries
-      const shipment = order.shipment;
+      rows.push(...statusTimeline.rows);
+      const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
+
+      // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
+      // `db` reads on a Durable Object store are thenables, not Promises (no `.catch`): try/await, never a chained `.catch`.
+      let shipment: { statusHistory: unknown } | null = null;
+      try {
+        shipment = await db.shipment.findFirst({
+          where: { orderId, storeId },
+          select: { statusHistory: true },
+        });
+      } catch (err) {
+        logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] shipment history unreadable');
+      }
       if (shipment) {
         const history = (shipment.statusHistory as unknown as ShipmentHistoryEntry[]) ?? [];
-        for (const entry of history) {
+        // A shopper gets the status and the time only: the description and location are the carrier's / merchant's free text.
+        const shown = isStoreViewer ? history : shopperShipmentHistory(history);
+        for (const entry of shown) {
+          const full = entry as ShipmentHistoryEntry;
           rows.push({
             at: entry.timestamp,
             source: 'shipment',
             kind: `shipment.${entry.status}`,
-            details: entry.description,
-            location: entry.location,
+            ...(isStoreViewer ? { details: full.description, location: full.location } : {}),
           });
         }
       }
 
       // 3. Synthetic order-level events for shippedAt/deliveredAt when no
       //    matching audit log entry exists (avoids duplication)
-      if (order.shippedAt && !auditKinds.has('order.shipped')) {
+      if (order.shippedAt && !auditKinds.has('order.shipped') && !eventStatuses.has('shipped')) {
         rows.push({ at: order.shippedAt.toISOString(), source: 'order', kind: 'order.shipped' });
       }
-      if (order.deliveredAt && !auditKinds.has('order.delivered')) {
+      if (
+        order.deliveredAt &&
+        !auditKinds.has('order.delivered') &&
+        !eventStatuses.has('delivered')
+      ) {
         rows.push({
           at: order.deliveredAt.toISOString(),
           source: 'order',

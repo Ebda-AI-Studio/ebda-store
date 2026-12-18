@@ -5,7 +5,9 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
+import { partPicker } from '../tap-targets/part';
 // @ts-expect-error plain .mjs script, no types
 import { TAP_TARGETS_PATHS, tapTargetsNeeded } from '../../scripts/ci-affected.mjs';
 
@@ -28,6 +30,66 @@ describe('tap-targets job', () => {
     const all = steps.map(s => s.run ?? '').join('\n');
     expect(all).toContain('playwright test -c playwright.taptargets.config.ts');
     expect(all).toContain('kill "$(cat "$RUNNER_TEMP/$f.pid")"');
+  });
+
+  // TAP-PARTS-1: the case titles come from the REAL suite (`playwright test --list`), the parts from the REAL matrix in ci.yml.
+  const listCases = (part?: string): string[] => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env.TAP_PART;
+    if (part) env.TAP_PART = part;
+    const out = execFileSync(
+      process.execPath,
+      [
+        path.join(ROOT, 'node_modules/@playwright/test/cli.js'),
+        ...['test', '-c', 'playwright.taptargets.config.ts', '--list'],
+      ],
+      { cwd: ROOT, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    // the line number is left out: only the title identifies a case
+    return [...out.matchAll(/\.e2e\.ts:\d+:\d+ › (.+)$/gm)].map(m => m[1]).sort();
+  };
+  const matrices = [...String(job.strategy.matrix.part).matchAll(/'(\[[^']*\])'/g)].map(
+    m => JSON.parse(m[1]) as string[]
+  );
+
+  it('splits only on hosted runners; the Mac keeps one part (one heavy lock)', () => {
+    expect(job.strategy.matrix.part).toContain("contains(vars.EBDA_RUNS_ON, 'ubuntu') && '[");
+    expect(matrices.map(m => m.length)).toEqual([4, 1]);
+    expect(job.strategy['fail-fast']).toBe(false);
+    const run = job.steps.find((s: { run?: string }) => /playwright test/.test(s.run ?? ''));
+    expect(run.env.TAP_PART).toBe('${{ matrix.part }}');
+  });
+
+  it('every case of the suite is in exactly one part, on hosted runners and on the Mac', () => {
+    const all = listCases();
+    expect(all.length).toBeGreaterThanOrEqual(42);
+    expect(new Set(all).size).toBe(all.length);
+    for (const parts of matrices) expect(parts.flatMap(p => listCases(p)).sort()).toEqual(all);
+  }, 120_000);
+
+  it.each(['0/4', '5/4', '1', 'x', '1/0'])('TAP_PART=%s throws, it never selects nothing', bad => {
+    expect(() => partPicker(bad)).toThrow(/TAP_PART/);
+  });
+
+  const gate = ci.jobs['tap-targets-gate'];
+  it('one final job keeps the check name and is skipped only when the parts are not needed', () => {
+    expect(gate.name).toBe('Storefront tap targets (44 px)');
+    expect(gate.needs).toEqual(['tested-tree', 'changes', 'tap-targets']);
+    expect(gate.if).toBe(job.if);
+    expect(gate.steps[0].env.PARTS).toBe('${{ needs.tap-targets.result }}');
+  });
+
+  it.each([
+    ['success', 0],
+    ['failure', 1],
+    ['cancelled', 1],
+    ['skipped', 1],
+    ['', 1],
+  ])('the final job with parts=%s exits %i', (result, code) => {
+    const r = spawnSync('bash', ['-e', '-c', gate.steps[0].run], {
+      env: { ...process.env, PARTS: result },
+    });
+    expect(r.status).toBe(code);
   });
 
   it.each([

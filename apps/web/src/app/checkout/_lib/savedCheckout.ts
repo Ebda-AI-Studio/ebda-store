@@ -22,6 +22,8 @@ export interface SavedCheckout {
   apartment: string;
   landmark: string;
   notes: string;
+  /** The account that was signed in when the copy was saved; a guest's copy has none. Only that account sees it again. */
+  ownerId?: string;
 }
 
 function storageKey(storeId: string): string {

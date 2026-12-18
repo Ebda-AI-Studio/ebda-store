@@ -1,12 +1,13 @@
 'use client';
 
-import { invalidateSuspension } from '@/lib/suspension-read';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Modal, useToast } from '@ebda/ui';
+import { isOverrideExpired } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { useLocale } from 'next-intl';
-import { apiGet, apiPut, apiDelete, apiPatch } from '@/lib/api';
+import { apiGet, apiPut, apiDelete } from '@/lib/api';
 import {
   getSuperAdminFeatures,
   publicPlanForStorePlan,
@@ -18,6 +19,7 @@ import {
 import { ToggleSwitch } from './_components/ToggleSwitch';
 import { useT } from '@/i18n/useT';
 import { useFeatures } from '@/hooks/useFeatures';
+import { StoreStatusControl } from '@/components/store-status/StoreStatusControl';
 import { SubscriptionPlanRow, useStorePlan } from '@/components/billing/SubscriptionPlanRow';
 import { featureTriState, type TriState } from '@/lib/feature-state';
 
@@ -28,8 +30,14 @@ interface OverrideMetadata {
   enabled: boolean;
   enabledAt: string | null;
   enabledBy: string | null;
+  /** Ruling SF-EXPIRY-1: ISO date after which the override is ignored; null = never. */
+  expiresAt: string | null;
+  reason: string | null;
   updatedAt: string;
 }
+
+/** An override past its expiry no longer decides anything: the plan default applies. */
+const isExpired = (row: OverrideMetadata | undefined) => isOverrideExpired(row?.expiresAt);
 
 interface FeaturesResponse {
   features: Record<string, boolean>;
@@ -101,6 +109,7 @@ interface FeatureRowProps {
   overrideRow: OverrideMetadata | undefined;
   inFlight: boolean;
   onAction: (key: FeatureKey, state: TriState) => void;
+  onEditExpiry: (row: OverrideMetadata) => void;
 }
 
 function FeatureRowItem({
@@ -111,10 +120,18 @@ function FeatureRowItem({
   overrideRow,
   inFlight,
   onAction,
+  onEditExpiry,
 }: FeatureRowProps) {
   const tFeatures = useT('features');
+  const tExpiry = useT('features.matrix.expiry');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
-  const state = featureTriState(tier, def.key, overrideRow, effective);
+  // an override past its expiry no longer decides anything (SF-EXPIRY-1): the plan default / the server's resolved value applies
+  const state = featureTriState(
+    tier,
+    def.key,
+    isExpired(overrideRow) ? undefined : overrideRow,
+    effective
+  );
   const isEffectivelyOn = state === 'baseline_on' || state === 'override_on';
 
   return (
@@ -138,6 +155,26 @@ function FeatureRowItem({
               <span className="font-medium text-foreground">{overrideRow.enabledBy}</span>
               {overrideRow.enabledAt ? ` · ${formatDate(overrideRow.enabledAt)}` : ''}
             </span>
+          )}
+          {overrideRow?.expiresAt && (
+            <span className="text-xs text-muted-foreground">
+              {isExpired(overrideRow)
+                ? tExpiry('expired', { date: overrideRow.expiresAt.slice(0, 10) })
+                : tExpiry('expiresOn', { date: overrideRow.expiresAt.slice(0, 10) })}
+            </span>
+          )}
+          {overrideRow?.reason && (
+            <span className="text-xs text-muted-foreground">· {overrideRow.reason}</span>
+          )}
+          {overrideRow && (
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() => onEditExpiry(overrideRow)}
+              disabled={inFlight}
+            >
+              {tExpiry('edit')}
+            </Button>
           )}
         </div>
       </div>
@@ -164,6 +201,7 @@ interface CategorySectionProps {
   overrideMap: Map<string, OverrideMetadata>;
   inFlightKeys: Set<string>;
   onAction: (key: FeatureKey, state: TriState) => void;
+  onEditExpiry: (row: OverrideMetadata) => void;
 }
 
 function CategorySection({
@@ -175,6 +213,7 @@ function CategorySection({
   overrideMap,
   inFlightKeys,
   onAction,
+  onEditExpiry,
 }: CategorySectionProps) {
   const t = useT('features.matrix');
   const tFeatures = useT('features');
@@ -202,6 +241,7 @@ function CategorySection({
             overrideRow={overrideMap.get(def.key)}
             inFlight={inFlightKeys.has(def.key)}
             onAction={onAction}
+            onEditExpiry={onEditExpiry}
           />
         ))}
       </div>
@@ -238,13 +278,21 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
   // Per-key in-flight set
   const [inFlightKeys, setInFlightKeys] = useState<Set<string>>(new Set());
 
-  // Suspend modal
-  const [suspendModalOpen, setSuspendModalOpen] = useState(false);
-  const [statusChanging, setStatusChanging] = useState(false);
-
   // Reset modal
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+
+  // Override expiry modal (Ruling SF-EXPIRY-1)
+  const tExpiry = useT('features.matrix.expiry');
+  const [expiryTarget, setExpiryTarget] = useState<OverrideMetadata | null>(null);
+  const [expiryDate, setExpiryDate] = useState('');
+  const [expiryReason, setExpiryReason] = useState('');
+  const [expirySaving, setExpirySaving] = useState(false);
+  const openExpiry = useCallback((row: OverrideMetadata) => {
+    setExpiryTarget(row);
+    setExpiryDate(row.expiresAt ? row.expiresAt.slice(0, 10) : '');
+    setExpiryReason(row.reason ?? '');
+  }, []);
 
   // ── Fetch store info ───────────────────────────────────────────────────────
   const fetchStore = useCallback(async () => {
@@ -305,32 +353,39 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
     [inFlightKeys, storeId, fetchFeatures, refreshFeatureContext, toastError, t]
   );
 
-  // ── Suspend / reactivate ───────────────────────────────────────────────────
-  const handleStatusChange = useCallback(async () => {
-    if (!storeInfo) return;
-    setStatusChanging(true);
-    const newStatus = storeInfo.status === 'suspended' ? 'active' : 'suspended';
-    const { error: apiErr } = await apiPatch(`/api/v1/stores/${storeId}/status`, {
-      status: newStatus,
-    });
-    if (apiErr) {
-      toastError(t('toasts.statusChangeFailed'), apiErr.message);
-    } else {
-      invalidateSuspension(storeId);
-      toastSuccess(
-        newStatus === 'suspended' ? t('toasts.storeSuspended') : t('toasts.storeReactivated'),
-        t('toasts.storeStatusDescription', {
-          name: storeInfo.name,
-          status:
-            newStatus === 'suspended' ? t('toasts.statusSuspended') : t('toasts.statusActive'),
-        })
-      );
-      await fetchStore();
+  // ── Override expiry ────────────────────────────────────────────────────────
+  const saveExpiry = useCallback(async () => {
+    if (!expiryTarget) return;
+    // End of the chosen day (UTC), so "until 16 Dec" includes the 16th; an empty date = never expires.
+    const expiresAt = expiryDate ? `${expiryDate}T23:59:59.000Z` : null;
+    if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) {
+      toastError(tExpiry('saveFailed'), tExpiry('pastDate'));
+      return;
     }
-    setStatusChanging(false);
-    setSuspendModalOpen(false);
-  }, [storeInfo, storeId, fetchStore, toastSuccess, toastError, t]);
-
+    setExpirySaving(true);
+    const { error: apiErr } = await apiPut(
+      `/api/v1/admin/stores/${storeId}/features/${expiryTarget.featureKey}`,
+      { enabled: expiryTarget.enabled, expiresAt, reason: expiryReason.trim() || null }
+    );
+    if (apiErr) {
+      toastError(tExpiry('saveFailed'), apiErr.message);
+    } else {
+      toastSuccess(tExpiry('saved'));
+      setExpiryTarget(null);
+      await Promise.all([fetchFeatures(), refreshFeatureContext()]);
+    }
+    setExpirySaving(false);
+  }, [
+    expiryTarget,
+    expiryDate,
+    expiryReason,
+    storeId,
+    fetchFeatures,
+    refreshFeatureContext,
+    toastSuccess,
+    toastError,
+    tExpiry,
+  ]);
   // ── Reset overrides ────────────────────────────────────────────────────────
   const handleReset = useCallback(async () => {
     setResetting(true);
@@ -390,7 +445,6 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
         const sold = publicPlanForStorePlan(storeInfo.plan);
         return sold ? sold[l] : storeInfo.plan;
       })(locale === 'ar' ? 'ar' : 'en');
-  const isSuspended = storeInfo.status === 'suspended';
 
   return (
     <div className="space-y-8">
@@ -416,6 +470,7 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
               overrideMap={overrideMap}
               inFlightKeys={inFlightKeys}
               onAction={handleAction}
+              onEditExpiry={openExpiry}
             />
           );
         })}
@@ -425,28 +480,13 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
       <div className="mt-8">
         <h2 className="mb-4 font-semibold text-destructive-ink">{t('dangerZone.heading')}</h2>
         <div className="rounded-md border-2 border-destructive/40 bg-destructive/5 p-6 space-y-4">
-          {/* Suspend / Reactivate */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {isSuspended ? t('dangerZone.reactivateTitle') : t('dangerZone.suspendTitle')}
-              </p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {isSuspended
-                  ? t('dangerZone.reactivateDescription')
-                  : t('dangerZone.suspendDescription')}
-              </p>
-            </div>
-            <div className="shrink-0">
-              <Button
-                variant={isSuspended ? 'default' : 'destructive'}
-                onClick={() => setSuspendModalOpen(true)}
-                disabled={statusChanging}
-              >
-                {isSuspended ? t('dangerZone.reactivateTitle') : t('dangerZone.suspendTitle')}
-              </Button>
-            </div>
-          </div>
+          {/* Suspend / Reinstate: the shared super-admin control (reason + in-page confirm) */}
+          <StoreStatusControl
+            storeId={storeId}
+            storeName={storeInfo.name}
+            status={storeInfo.status}
+            onChanged={fetchStore}
+          />
 
           <div className="border-t border-destructive/20" />
 
@@ -480,33 +520,45 @@ export function FeatureMatrix({ storeId }: FeatureMatrixProps) {
 
       {/* ── Modals ───────────────────────────────────────────────────────────── */}
 
-      {/* Suspend / reactivate confirm */}
+      {/* Override expiry */}
       <Modal
-        isOpen={suspendModalOpen}
-        onClose={() => setSuspendModalOpen(false)}
-        title={isSuspended ? t('dangerZone.reactivateTitle') : t('dangerZone.suspendTitle')}
+        isOpen={expiryTarget !== null}
+        onClose={() => setExpiryTarget(null)}
+        title={tExpiry('title')}
         size="sm"
       >
-        <p className="text-sm text-muted-foreground">
-          {isSuspended
-            ? t('modals.reactivateBody', { name: storeInfo.name })
-            : t('modals.suspendBody', { name: storeInfo.name })}
-        </p>
+        <p className="text-sm text-muted-foreground">{tExpiry('hint')}</p>
+        <label className="mt-4 block text-sm font-medium text-foreground">
+          {tExpiry('dateLabel')}
+          <input
+            type="date"
+            value={expiryDate}
+            onChange={e => setExpiryDate(e.target.value)}
+            className={`mt-1 block ${FIELD_CLASSES}`}
+          />
+        </label>
+        <label className="mt-3 block text-sm font-medium text-foreground">
+          {tExpiry('reasonLabel')}
+          <input
+            type="text"
+            maxLength={200}
+            value={expiryReason}
+            onChange={e => setExpiryReason(e.target.value)}
+            placeholder={tExpiry('reasonPlaceholder')}
+            className={`mt-1 block ${FIELD_CLASSES}`}
+          />
+        </label>
         <div className="mt-6 flex justify-end gap-3">
-          <Button
-            variant="outline"
-            onClick={() => setSuspendModalOpen(false)}
-            disabled={statusChanging}
-          >
+          <Button variant="outline" onClick={() => setExpiryTarget(null)} disabled={expirySaving}>
             {tCommon('cancel')}
           </Button>
           <Button
-            variant={isSuspended ? 'default' : 'destructive'}
-            onClick={handleStatusChange}
-            disabled={statusChanging}
-            isLoading={statusChanging}
+            variant="default"
+            onClick={saveExpiry}
+            disabled={expirySaving}
+            isLoading={expirySaving}
           >
-            {isSuspended ? t('modals.confirmReactivate') : t('modals.confirmSuspend')}
+            {tExpiry('save')}
           </Button>
         </div>
       </Modal>

@@ -39,6 +39,7 @@ import {
 } from './payments';
 import { cancelSaleDocument, issueRefundDocument } from './fiscal';
 import { changeOrderStatus } from './order-status';
+import { correctRefundExcess } from './refund-correction';
 import {
   countStaleMissingSaleJournals,
   postOrderSaleJournal,
@@ -46,6 +47,7 @@ import {
   countRefundJournalExcess,
   countRefundJournalMissing,
   countRefundLoyaltyMissing,
+  countStoreCreditJournalMissing,
   repairMissingSaleJournals,
 } from './ledger';
 import { applyWalletEntry, type WalletEntryType } from './refund';
@@ -86,6 +88,7 @@ import {
   returnMoney,
   releaseReturn,
   setReturnStatus,
+  cancelReturn,
   setReturnTracking,
 } from './returns';
 import {
@@ -108,6 +111,7 @@ import {
   type ImportVariantRow,
 } from './catalog-import';
 import { ensureBarcode, generateMissingBarcodes } from './barcode';
+import { runDoMetric } from './do-metrics';
 import {
   analyticsCashflowOp,
   analyticsCustomersOp,
@@ -143,6 +147,7 @@ import {
   codMarkPaidOp,
   codReceiptRepairOp,
   codReceiptPendingOp,
+  codReceiptPendingListOp,
   codReceiptStaleCountOp,
   r2ReferencesOp,
   usageCountsOp,
@@ -240,6 +245,7 @@ export type MoneyOpName =
   | 'journalSale'
   | 'journalRefund'
   | 'journalRepairSales'
+  | 'journalCorrectExcess'
   | 'journalStaleCount'
   | 'goldApplyRates'
   | 'goldDecidePending'
@@ -254,6 +260,7 @@ export type MoneyOpName =
   | 'codMarkPaid'
   | 'codReceiptRepair'
   | 'codReceiptPending'
+  | 'codReceiptPendingList'
   | 'codReceiptStaleCount'
   | 'trialBalance'
   | 'refundOverchargeSweep'
@@ -296,6 +303,7 @@ export type MoneyOpName =
   | 'recoveryCoupon'
   | 'returnCreate'
   | 'returnStatus'
+  | 'returnCancel'
   | 'returnTracking'
   | 'returnClaim'
   | 'returnFinish'
@@ -340,6 +348,7 @@ export type MoneyOpName =
   | 'analyticsPeriod'
   | 'analyticsNetRevenue'
   | 'analyticsRefundQuote'
+  | 'booksRefundNotBooked'
   | 'analyticsReturnFigures'
   | 'analyticsReturnMoney'
   | 'analyticsNetRevenueDays'
@@ -350,6 +359,7 @@ export type MoneyOpName =
   | 'analyticsCustomers'
   | 'analyticsBuyerIdentities'
   | 'analyticsLowStock'
+  | 'doMetric'
   | 'analyticsStock'
   | 'analyticsCashflow'
   | 'taxReportLines'
@@ -397,6 +407,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'journalSale',
   'journalRefund',
   'journalRepairSales',
+  'journalCorrectExcess',
   'journalStaleCount',
   'goldApplyRates',
   'goldDecidePending',
@@ -411,6 +422,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'codMarkPaid',
   'codReceiptRepair',
   'codReceiptPending',
+  'codReceiptPendingList',
   'codReceiptStaleCount',
   'trialBalance',
   'refundOverchargeSweep',
@@ -453,6 +465,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'recoveryCoupon',
   'returnCreate',
   'returnStatus',
+  'returnCancel',
   'returnTracking',
   'returnClaim',
   'returnFinish',
@@ -497,6 +510,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsPeriod',
   'analyticsNetRevenue',
   'analyticsRefundQuote',
+  'booksRefundNotBooked',
   'analyticsReturnFigures',
   'analyticsReturnMoney',
   'analyticsNetRevenueDays',
@@ -507,6 +521,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'analyticsCustomers',
   'analyticsBuyerIdentities',
   'analyticsLowStock',
+  'doMetric',
   'analyticsStock',
   'analyticsCashflow',
   'taxReportLines',
@@ -537,7 +552,7 @@ const id = (v: unknown, what: string): string =>
 
 type Args = Record<string, unknown>;
 const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknown> = {
-  /** LoyaltyService.earnPointsFromPurchase: `featureEnabled` is the platform `loyalty` flag, resolved by the caller. */
+  /** LoyaltyService.earnPointsFromPurchase: `featureEnabled` is the platform `loyalty` flag, resolved by the caller; the merchant's switch is read in the store. */
   loyaltyEarn: (db, storeId, a) =>
     earnPointsFromPurchase(db, {
       storeId,
@@ -693,6 +708,19 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       ])[0];
       if (cur && (cur.payment_status === 'paid' || cur.payment_status === 'refunded'))
         throw new MoneyError('ORDER_ALREADY_PAID', 'the order was paid; not cancelled', 409);
+    }
+    // Found-money 3393: the nightly sweep read its list a while ago; an order the merchant or shopper switched to cash since
+    // then (a cash payment row now exists) is not abandoned, the shopper pays the courier. Decided in THIS section.
+    if (a.unlessCod === true) {
+      const cod = db.all("SELECT 1 FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [
+        orderId,
+      ]);
+      if (cod.length > 0)
+        throw new MoneyError(
+          'ORDER_SWITCHED_TO_CASH',
+          'the order was switched to cash on delivery; not cancelled',
+          409
+        );
     }
     // The shopper's own cancel (Ruling T01-CANCEL-1): only an order whose EVERY payment row is cash on delivery and none captured.
     // Decided in THIS section, not only in the service read before it: a gateway payment created for the order between that
@@ -898,6 +926,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       walletCredit: typeof a.walletCredit === 'number' ? a.walletCredit : undefined,
       external: a.external === true,
       keepPaymentStatus: a.keepPaymentStatus === true,
+      refuseIfNothingLeft: a.refuseIfNothingLeft === true,
     }),
   /** WalletService.applyEntry for a DO store (WALLET-GL-1): the ledger row, the balance and its GL half in one section. */
   walletEntry: (db, storeId, a) => {
@@ -1010,6 +1039,18 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       orderId: id(a.orderId, 'orderId'),
       deferCodApply: a.deferCodApply === true,
     }),
+  /** Super-admin repair: re-book what a whole-sale reversal took beyond the refunds (`<orderId>:correction`); dry run only reports. */
+  journalCorrectExcess: (db, storeId, a) => ({
+    corrections: correctRefundExcess(db, {
+      storeId,
+      orderId: typeof a.orderId === 'string' ? id(a.orderId, 'orderId') : undefined,
+      dryRun: a.dryRun !== false,
+      ...(typeof a.graceMs === 'number' && a.graceMs >= 0 ? { graceMs: a.graceMs } : {}),
+      ...(a.expect && typeof a.expect === 'object'
+        ? { expect: a.expect as Record<string, string> }
+        : {}),
+    }),
+  }),
   /** Lost post-payment fan-out reconcile (Ruling JOURNAL-RECONCILE-1): post the missing sale entries of paid orders. */
   journalRepairSales: (db, storeId, a) =>
     repairMissingSaleJournals(db, {
@@ -1049,6 +1090,9 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         ) ?? 0,
       refundExcess: guarded('refundExcess', () => countRefundJournalExcess(db, storeId)),
       refundMissing: guarded('refundMissing', () => countRefundJournalMissing(db, storeId)),
+      storeCreditMissing: guarded('storeCreditMissing', () =>
+        countStoreCreditJournalMissing(db, storeId)
+      ),
       refundLoyaltyMissing: guarded('refundLoyaltyMissing', () =>
         countRefundLoyaltyMissing(db, storeId)
       ),
@@ -1109,6 +1153,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   codMarkPaid: (db, storeId, a) => codMarkPaidOp(db, storeId, a),
   codReceiptRepair: (db, storeId, a) => codReceiptRepairOp(db, storeId, a),
   codReceiptPending: (db, storeId, a) => codReceiptPendingOp(db, storeId, a),
+  codReceiptPendingList: (db, storeId, a) => codReceiptPendingListOp(db, storeId, a),
   codReceiptStaleCount: (db, storeId, a) => codReceiptStaleCountOp(db, storeId, a),
   usageCounts: (db, storeId, a) => usageCountsOp(db, storeId, a),
   /** Per-store analytics on the DO (Ruling NZ-AN-1): see `analytics-ops.ts`. */
@@ -1133,6 +1178,11 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
         ? (a.items as { orderItemId: string; quantity: number }[])
         : undefined,
     }),
+  /**
+   * BOOKS 759: refunds the merchant gave that have no journal entry yet (the same count as the daily reconcile's `refundMissing`,
+   * but asked now, so the merchant's needs-attention list can say so instead of waiting up to a day). Reads only.
+   */
+  booksRefundNotBooked: (db, storeId) => countRefundJournalMissing(db, storeId),
   /** What completing a return pays back per way of paying back (the Returns screen). A read. */
   analyticsReturnFigures: (db, storeId, a) =>
     returnFigures(db, {
@@ -1140,6 +1190,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       returnId: id(a.returnId, 'returnId'),
       refundOverrides: a.refundOverrides,
       walletFeature: a.walletFeature === true,
+      deliveryFee: a.deliveryFee,
     }),
   /** What returns gave or will give back, outside the customer wallet and to it (list, drawer, messages). A read. */
   analyticsReturnMoney: (db, storeId, a) =>
@@ -1156,6 +1207,8 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   analyticsCustomers: (db, storeId, a) => analyticsCustomersOp(db, storeId, a),
   analyticsBuyerIdentities: (db, storeId, a) => analyticsBuyerIdentitiesOp(db, storeId, a),
   analyticsLowStock: (db, storeId, a) => analyticsLowStockOp(db, storeId, a),
+  /** Operator metric (do-metrics.ts, Ruling DO-METRICS-1): read-only, count-only, allow-listed by NAME. */
+  doMetric: (db, _storeId, a) => runDoMetric(db, a),
   analyticsStock: (db, storeId) => analyticsStockOp(db, storeId),
   analyticsCashflow: (db, storeId, a) => analyticsCashflowOp(db, storeId, a),
   taxReportLines: (db, storeId, a) => taxReportLinesOp(db, storeId, a),
@@ -1210,6 +1263,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       storeId,
       orderId: id(a.orderId, 'orderId'),
       status: typeof a.status === 'string' ? a.status : '',
+      silentFanout: a.silentFanout === true,
     }),
   /** GoldRateService.setProductPricing (Ruling CF-LAST-1): spec, variant overrides and the re-price are ONE section. */
   goldSetProductPricing: (db, storeId, a) =>
@@ -1291,7 +1345,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       userCap: typeof a.userCap === 'number' && a.userCap > 0 ? a.userCap : undefined,
       guestCap: typeof a.guestCap === 'number' && a.guestCap > 0 ? a.guestCap : undefined,
     }),
-  /** A merchant's manual order (Ruling CF-R4-2): priced from the DO's rows, no stock reserved, overrides recorded in the section. */
+  /** A merchant's manual order (Ruling CF-R4-2): priced from the DO's rows, stock reserved (422 INSUFFICIENT_STOCK unless overridden, STOCK-SYMMETRY-1), overrides recorded in the section. */
   createAdminOrder: (db, storeId, a) => {
     const { storeId: _s, now: _n, ...rest } = a as Partial<AdminOrderInput>;
     return placeAdminOrder(db, { ...(rest as AdminOrderInput), storeId });
@@ -1359,6 +1413,14 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       status: typeof a.status === 'string' ? a.status : '',
       userId: typeof a.userId === 'string' ? a.userId : '',
       notes: typeof a.notes === 'string' ? a.notes : undefined,
+    }),
+  /** RETURN-CANCEL-1216: cancel an approved return until its refund starts; no money, no stock. */
+  returnCancel: (db, storeId, a) =>
+    cancelReturn(db, {
+      storeId,
+      returnId: id(a.returnId, 'returnId'),
+      userId: typeof a.userId === 'string' ? a.userId : '',
+      reason: typeof a.reason === 'string' ? a.reason : '',
     }),
   returnTracking: (db, storeId, a) =>
     setReturnTracking(db, {

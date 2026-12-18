@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { apiGet, apiPut } from '../../../../../lib/api';
-import { DEFAULT_THEME, type StoreBranding, type StoreTheme } from '../_components/types';
+import {
+  DEFAULT_THEME,
+  type BrandingSetter,
+  type StoreBranding,
+  type StoreTheme,
+} from '../_components/types';
 import { themePatch } from './theme-patch';
 import { brandingPatch, CONTACT_KEYS, keyPatch, settingsContactPatch } from './branding-patch';
 
@@ -205,6 +210,12 @@ export function useBranding(storeId: string, messages: ToastMessages) {
     }
   }, [branding, baseline, loadedTheme, storeId, toast, messages]);
 
+  // The tabs write through this: an update function sees the form as it is NOW, so a picture
+  // upload that finishes late never writes an older copy back over a newer one.
+  const updateBranding = useCallback<BrandingSetter>(next => {
+    setBranding(prev => (prev ? (typeof next === 'function' ? next(prev) : next) : prev));
+  }, []);
+
   const resetBranding = useCallback(() => {
     if (baseline) setBranding(JSON.parse(baseline) as StoreBranding);
   }, [baseline]);
@@ -212,6 +223,7 @@ export function useBranding(storeId: string, messages: ToastMessages) {
   return {
     branding,
     setBranding,
+    updateBranding,
     isLoading,
     isSaving,
     saveBranding,

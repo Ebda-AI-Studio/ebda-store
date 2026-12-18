@@ -230,6 +230,8 @@ async function billingState(storeId: string, planCode?: string) {
     planName: { ar: e.planNameAr, en: e.planNameEn },
     status: e.status,
     cancelAtPeriodEnd: e.cancelAtPeriodEnd,
+    /** A receipt waits for our answer: a cancellation waits for it too (RECEIPT-THEN-CANCEL-1). */
+    receiptWaits: !!b.receiptReview?.keepsOpen,
     currentPeriodEnd: e.currentPeriodEnd ? new Date(e.currentPeriodEnd).toISOString() : null,
     interval: (b.billingInterval === 'yearly' ? 'yearly' : 'monthly') as Interval,
     pendingPlanCode: b.pendingPlanCode,
@@ -380,14 +382,30 @@ const subscriptionCancel = change<Record<string, never>>({
   describe: (_ctx, _a, state) => {
     const st = state as BState;
     const overdue = st.status === 'past_due' || !st.currentPeriodEnd;
+    if (st.receiptWaits)
+      return {
+        summary: pair(
+          `إلغاء اشتراكك في ${st.planName.ar}: الإلغاء هيستنى لحد ما نراجع الإيصال اللي بعته. لو أكدنا الدفع، باقتك هتكمل الفترة اللي دفعتها وبعدها تخلص. لو مقدرناش نقبله، باقتك هتخلص على طول، أو في ميعاد الدفع لو لسه مجاش.`,
+          `Cancel ${st.planName.en}: the cancellation waits until we have checked your receipt. If we confirm the payment, your plan runs to the end of the period you paid for, then ends. If we cannot accept it, your plan ends at once, or on its due date if that is later.`
+        ),
+        rows: [
+          row(
+            'الإلغاء',
+            'Cancellation',
+            st.cancelAtPeriodEnd,
+            pair('بعد ما نراجع الإيصال', 'after we check the receipt')
+          ),
+        ],
+        affectedCount: 1,
+      };
     return {
       summary: pair(
         overdue
-          ? `إلغاء اشتراكك في ${st.planName.ar}: هيتحول متجرك للباقة المجانية فورًا.`
-          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd} وبعدها يتحول للباقة المجانية.`,
+          ? `إلغاء اشتراكك في ${st.planName.ar}: المتجر مش هيستقبل طلبات جديدة فورًا، ومنتجاتك وطلباتك هتفضل محفوظة.`
+          : `إلغاء اشتراكك في ${st.planName.ar}: هيفضل شغال لحد ${st.currentPeriodEnd}، وبعدها المتجر مش هيستقبل طلبات جديدة، ومنتجاتك وطلباتك هتفضل محفوظة.`,
         overdue
-          ? `Cancel ${st.planName.en}: the store drops to the free plan right away.`
-          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then drops to the free plan.`
+          ? `Cancel ${st.planName.en}: the store takes no new orders right away. Your products and orders are kept.`
+          : `Cancel ${st.planName.en}: it stays active until ${st.currentPeriodEnd}, then the store takes no new orders. Your products and orders are kept.`
       ),
       rows: [
         row('الباقة', 'Plan', st.planCode, 'free'),
@@ -419,6 +437,15 @@ const subscriptionResume = change<Record<string, never>>({
   state: ctx => billingState(ctx.storeId),
   describe: (_ctx, _a, state) => {
     const st = state as BState;
+    if (st.receiptWaits)
+      return {
+        summary: pair(
+          `استكمال اشتراكك في ${st.planName.ar}: الإلغاء هيتشال، ولسه بنراجع الإيصال اللي بعته.`,
+          `Keep ${st.planName.en}: the cancellation is removed, and we are still checking your receipt.`
+        ),
+        rows: [row('هيتلغي؟', 'Cancelled?', st.cancelAtPeriodEnd, false)],
+        affectedCount: 1,
+      };
     return {
       summary: pair(
         `استكمال اشتراكك في ${st.planName.ar}: هيتجدد في معاده العادي.`,
@@ -483,7 +510,7 @@ const storeGoLive = change<Record<string, never>>({
   name: 'store_go_live',
   capabilityId: 'onboarding.payment-methods-and-go-live',
   description:
-    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial and at least one payment method on. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
+    'Publish my store so shoppers can see it and order (inactive -> active). It needs a verified e-mail, a valid plan or trial, at least one payment method on, and a delivery price or free delivery. Say: "go live", "publish my store", "افتح المتجر للعملاء", "انشر المتجر".',
   schema: shape<Record<string, never>>({}),
   policy: 'confirm',
   undo: 'irreversible', // no merchant-side "unpublish" tool; the registry note: reversible only by a super-admin status change

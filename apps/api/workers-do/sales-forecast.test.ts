@@ -4,6 +4,7 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
 import { regionDayStartOffset, zonedIsoDay } from '@ebda/shared';
+import { createDoClient } from '@ebda-src/repo';
 import {
   productDemandDays,
   revenueForecast,
@@ -134,6 +135,33 @@ describe('sales forecast on a real StoreDO', () => {
     expect(r.rows.find(x => x.productId === 'a-thin')).toBeUndefined();
     expect(r.notEnoughSales).toBe(1);
     expect(r.fineForNow).toBe(1); // a-slow: 500 in stock, 1 a day
+  });
+
+  it('a size or colour comes with its Arabic name, so an Arabic screen can show it', async () => {
+    const E = '0e0e0e0e-0e0e-4e0e-8e0e-0e0e0e0e0e0e';
+    await seedStore(E, 'shop-e', [['e-shirt', 0]]);
+    const db = createDoClient(
+      q => stub(E).query(E, q as never),
+      m => stub(E).mutate(E, m as never)
+    ) as any;
+    await db.productVariant.create({
+      data: {
+        id: 'e-red',
+        productId: 'e-shirt',
+        title: 'Large / Red',
+        titleAr: 'كبير / أحمر',
+        price: 5000,
+      },
+    });
+    await sql(E, `UPDATE product_variants SET inventory = 20`);
+    for (let d = 1; d <= 70; d++) await order(E, 'e-shirt', d, 2);
+    await sql(E, `UPDATE order_items SET variant_id = 'e-red'`);
+    const r = await run(() => stockoutForecast(E, NOW));
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0]).toMatchObject({
+      variantName: 'Large / Red',
+      variantNameAr: 'كبير / أحمر',
+    });
   });
 
   it('revenue: 30/60/90 day totals follow the store history, money in integer piastres', async () => {

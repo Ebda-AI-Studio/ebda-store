@@ -17,6 +17,8 @@ export const LIFECYCLE_EMAIL_KINDS = [
   'share_link',
   'trial_recap',
   'first_order',
+  // The referral ask: after the first order was DELIVERED, when the shop has seen the product work (register row 3244).
+  'first_delivered',
 ] as const;
 export type LifecycleEmailKind = (typeof LIFECYCLE_EMAIL_KINDS)[number];
 
@@ -29,7 +31,7 @@ export function isLifecycleKind(v: unknown): v is LifecycleEmailKind {
   return typeof v === 'string' && (LIFECYCLE_EMAIL_KINDS as readonly string[]).includes(v);
 }
 
-/** Days after the store was created at which each time-based nudge is due. */
+/** Days after the owner opened the store at which each time-based nudge is due. */
 export const LIFECYCLE_DELAY_DAYS = {
   add_products: 1,
   payment_shipping: 3,
@@ -39,6 +41,12 @@ export const LIFECYCLE_DELAY_DAYS = {
 
 /** The trial recap goes out this many days before the trial ends (the daily reminders start at 3). */
 export const TRIAL_RECAP_DAYS_BEFORE_END = 4;
+
+/** `system_settings` key of the platform switch that stops these mails for every shop (super admin, platform settings). */
+export const OWNER_MAILS_SETTING_KEY = 'lifecycle.owner_mails';
+export interface OwnerMailsSwitch {
+  enabled: boolean;
+}
 
 /** UTM values of the two referral surfaces, so the marketing site's first-touch capture can tell them apart. */
 export const REFERRAL_UTM = {

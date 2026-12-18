@@ -178,7 +178,7 @@ function mkOrder(s: Actor) {
       storeId: s.id,
       orderNumber: `CCR-${seq}-${id.slice(0, 4)}`,
       status: 'confirmed',
-      paymentStatus: 'unpaid',
+      paymentStatus: 'paid', // really paid: the booking never guesses a 0 for an unpaid order
       subtotal: 20_000,
       total: 20_000,
       shippingAddress: {
@@ -668,7 +668,10 @@ describe('connect a carrier on the DO: credentials, Test connection, enable gate
       const s = await mkStore('book');
       const o = mkOrder(s);
       const ship = () =>
-        post(s, `/api/v1/stores/${s.id}/orders/${o.id}/ship`, { carrier: 'bosta' });
+        post(s, `/api/v1/stores/${s.id}/orders/${o.id}/ship`, {
+          carrier: 'bosta',
+          expectedCod: 0,
+        });
       const calls = bosta.requests.length;
 
       // never connected

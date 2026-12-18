@@ -77,4 +77,15 @@ describe('AiUsageSummaryCard spend (issues 2204/2226)', () => {
     expect(await screen.findByText('12.3456')).toBeTruthy();
     expect(screen.queryByText(/spendUnpriced/)).toBeNull();
   });
+
+  it('shows no monthly bar when the store has no monthly limit (0), and one when it has', async () => {
+    apiGet.mockResolvedValue({ data: { ...base, monthlyCap: 0 }, error: null });
+    const first = render(<AiUsageSummaryCard storeId="s1" />);
+    await screen.findByText(/quotaBarDaily/);
+    expect(screen.queryByText(/quotaBarMonthly/)).toBeNull();
+    first.unmount();
+    apiGet.mockResolvedValue({ data: { ...base, monthlyCap: 2000 }, error: null });
+    render(<AiUsageSummaryCard storeId="s1" />);
+    expect(await screen.findByText(/quotaBarMonthly/)).toBeTruthy();
+  });
 });

@@ -1,6 +1,5 @@
 import type { JobDef } from '../../jobs/types';
 import { writeBulkProductFields } from '../../../services/ai-autofill.service';
-import { storeWriter } from '../../../lib/repo-factory';
 import { lazyStoreDb, lazyStoreWriter } from '../../jobs/store-db';
 import { runInStoreScope } from '@ebda/database';
 import type { AiFieldSources } from '@ebda/shared';
@@ -11,6 +10,7 @@ import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
 import { aiRunTotal, productScope } from '../../ai-run-estimate';
 import { generateProductExcerpt } from '../../ai/product-excerpt-generator';
+import { withoutEmpty } from '../../ai/true-facts';
 import { AppError } from '../../../middleware/error-handler';
 import { BULK_AI_BATCH_SIZE, chunk } from '../batch-utils';
 import { invalidateStoreProductCaches } from '../../public-cache';
@@ -205,38 +205,41 @@ const bulkAiExcerptFn = inngest.createFunction(
             }
 
             try {
-              await assertAiQuota({ storeId, bulk: true });
-
-              const result = await callWithRetry(
-                () =>
-                  generateProductExcerpt(
-                    {
-                      storeId,
-                      storeName,
-                      product: {
-                        name: product.name,
-                        nameAr: product.nameAr,
-                        description: product.description,
-                        descriptionAr: product.descriptionAr,
+              const aiSlot = await assertAiQuota({ storeId, bulk: true });
+              try {
+                const result = await callWithRetry(
+                  () =>
+                    generateProductExcerpt(
+                      {
+                        storeId,
+                        storeName,
+                        product: {
+                          name: product.name,
+                          nameAr: product.nameAr,
+                          description: product.description,
+                          descriptionAr: product.descriptionAr,
+                        },
                       },
-                    },
-                    apiKey,
-                    MODEL
-                  ),
-                `excerpt:${product.id}`
-              );
-
-              if (!result.excerpt.trim() && !result.excerptAr.trim()) {
-                bSkipped++;
-              } else {
-                await writeBulkProductFields(
-                  storeId,
-                  product.id,
-                  product,
-                  { excerpt: result.excerpt, excerptAr: result.excerptAr },
-                  { overwrite: force && hasExcerpt }
+                      apiKey,
+                      MODEL
+                    ),
+                  `excerpt:${product.id}`
                 );
-                bFilled++;
+
+                if (!result.excerpt.trim() && !result.excerptAr.trim()) {
+                  bSkipped++;
+                } else {
+                  await writeBulkProductFields(
+                    storeId,
+                    product.id,
+                    product,
+                    withoutEmpty({ excerpt: result.excerpt, excerptAr: result.excerptAr }),
+                    { overwrite: force && hasExcerpt }
+                  );
+                  bFilled++;
+                }
+              } finally {
+                await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
               }
             } catch (err) {
               if (isAiQuotaCapError(err)) {

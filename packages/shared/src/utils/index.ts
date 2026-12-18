@@ -258,17 +258,23 @@ export function truncate(str: string, maxLength: number, suffix = '...'): string
   return str.slice(0, maxLength - suffix.length) + suffix;
 }
 export { isHostInjectedScriptEvent } from './sentry-host-injected-filter';
+export { tagExternalScriptEvent } from './sentry-external-script-tag';
 export {
   redactSensitiveQuery,
   redactPathSecrets,
   redactUrlSecrets,
   urlCarriesSensitiveQuery,
+  pageBlockedForThirdParties,
+  pageCarriesSigninCredential,
+  scrubHistoryEntryQuery,
   scrubSentryEvent,
   scrubSentryBreadcrumb,
   scrubPostHogCapture,
   SENSITIVE_QUERY_PARAMS,
   REDACTED_QUERY_VALUE,
 } from './sentry-url-scrub';
+export * from './page-not-ready';
+export { replaceAddressBar } from './router-address';
 export { newCspNonce, isValidCspNonce, nonceScriptSrc } from './csp-nonce';
 
 export { isEbdaMediaUrl, EBDA_MEDIA_HOSTS } from './media-url';

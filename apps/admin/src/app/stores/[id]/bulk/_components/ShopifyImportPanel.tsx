@@ -137,9 +137,19 @@ export function ShopifyImportPanel({ storeId }: { storeId: string }) {
               className={fieldControlClasses('h-12')}
             />
           </Field>
-          <Button type="submit" size="lg" disabled={!url.trim() || checking}>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={!url.trim() || checking}
+            aria-describedby={url.trim() ? undefined : 'check-needs-address'}
+          >
             {checking ? t('checking') : t('check')}
           </Button>
+          {!url.trim() && (
+            <p id="check-needs-address" className="text-sm text-muted-foreground">
+              {t('checkNeedsAddress')}
+            </p>
+          )}
         </form>
 
         {error && (
@@ -216,9 +226,19 @@ export function ShopifyImportPanel({ storeId }: { storeId: string }) {
           </div>
 
           <p className="text-sm text-muted-foreground">{t('draftNotice')}</p>
-          <Button size="lg" onClick={() => void onStart()} disabled={!owns || starting}>
+          <Button
+            size="lg"
+            onClick={() => void onStart()}
+            disabled={!owns || starting}
+            aria-describedby={owns ? undefined : 'start-needs-ownership'}
+          >
             {starting ? t('starting') : t('start')}
           </Button>
+          {!owns && (
+            <p id="start-needs-ownership" className="text-sm text-muted-foreground">
+              {t('startNeedsOwnership')}
+            </p>
+          )}
         </section>
       )}
 

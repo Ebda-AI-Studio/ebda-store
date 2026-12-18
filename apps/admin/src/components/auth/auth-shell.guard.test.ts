@@ -128,7 +128,8 @@ describe('B1.4: one vocabulary (G8, the glossary Never column)', () => {
     });
     expect(ar.onboarding.signup).toMatchObject({
       title: 'افتح متجرك',
-      subtitle: '14 يوم ببلاش، ومش هنخصم منك حاجة النهارده.',
+      subtitle: 'هتختار طريقة دفع اشتراكك قبل ما تنشر، ومش هتدفع حاجة النهارده.',
+      phoneHelp: 'رقم موبايل مصري عشان نقدر نوصلك بخصوص حسابك.',
       submit: 'افتح المتجر',
       submitting: 'بنفتح متجرك…',
       noAccount: 'جديد على ابدأ ستور؟',
@@ -175,5 +176,67 @@ describe('F5: no cookie bar on auth and onboarding routes', () => {
     for (const r of ['login', 'signup', 'forgot-password', 'reset-password', 'onboarding']) {
       expect(existsSync(join(webApp, r))).toBe(false);
     }
+  });
+});
+
+describe('"Need help?" does not open a mail program', () => {
+  it('links the help article on sign-in problems, in a new tab, and that article exists', () => {
+    const shell = read('components/auth/AuthShell.tsx');
+    expect(shell).not.toContain('mailto:');
+    expect(shell).toContain('href={signInHelpUrl(locale)}');
+    expect(shell).toContain('help.ebda.app/${locale');
+    expect(shell).toContain('account-security/');
+    expect(existsSync(join(SRC, '../../help/content/en/account-security.mdx'))).toBe(true);
+    expect(existsSync(join(SRC, '../../help/content/ar/account-security.mdx'))).toBe(true);
+  });
+});
+
+/**
+ * Tap targets at 390 px on the sign-in family (rule 28): every link or button of these pages and their two shells that is a control
+ * on its own line carries a 44 px floor (`min-h-11`/`min-h-12`/`h-11`/`h-12`), or is a `<Button>` (the scale starts at 44 px), or is a
+ * link inside a sentence, marked `data-inline-link`. A bare `<a className="hover:underline">` is 20 px tall on a phone.
+ */
+const TARGET_FILES = [
+  'app/login/page.tsx',
+  'app/signup/page.tsx',
+  'app/forgot-password/page.tsx',
+  'app/reset-password/page.tsx',
+  'app/verify-email/page.tsx',
+  'components/auth/AuthShell.tsx',
+  'components/onboarding/PublicShell.tsx',
+];
+export function shortTargets(file: string, src: string): string[] {
+  const out: string[] = [];
+  for (const m of src.matchAll(/<(a|Link|button)(?=[\s>])/g)) {
+    let depth = 0;
+    let end = m.index!;
+    for (; end < src.length; end++) {
+      const c = src[end];
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && depth === 0 && src[end - 1] !== '=') break;
+    }
+    const tag = src.slice(m.index!, end + 1);
+    if (/\bdata-inline-link\b|\bmin-h-1[12]\b|\bh-1[12]\b/.test(tag)) continue;
+    out.push(`${file}:${src.slice(0, m.index!).split('\n').length}`);
+  }
+  return out;
+}
+
+describe('the sign-in family has 44 px targets', () => {
+  it('self-test: a bare link is short, a min-h-11 link and an inline link are not', () => {
+    expect(shortTargets('a.tsx', '<a className="hover:underline" href="/x">x</a>')).toEqual([
+      'a.tsx:1',
+    ]);
+    expect(
+      shortTargets(
+        'a.tsx',
+        '<Link className="inline-flex min-h-11 items-center" href="/x">x</Link>'
+      )
+    ).toEqual([]);
+    expect(shortTargets('a.tsx', '<a data-inline-link href="/x">x</a>')).toEqual([]);
+  });
+  it('no link or button of the sign-in pages or their shells is under 44 px', () => {
+    expect(TARGET_FILES.flatMap(f => shortTargets(f, read(f)))).toEqual([]);
   });
 });

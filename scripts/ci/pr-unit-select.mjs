@@ -12,19 +12,37 @@
  *
  * SCOPE: only tests the FULL unit job runs may be listed (scripts/ci/unit-scope.mjs derives the roots from ci.yml and the excludes from
  * vitest.config.ts); the run itself uses scripts/ci/vitest.pr-related.config.ts, so tests/integration can never reach the unit job.
- * DOCS: a code+docs diff feeds the doc paths into the reference search too (doc-pin tests read docs/*.md by path); docs-only runs nothing.
+ * DOCS: a code+docs diff feeds the doc paths into the reference search too (doc-pin tests read docs/*.md by path); docs-only starts no unit job.
+ * REPO-WIDE (register row 800): a test that walks the whole tree is neither imported nor named by the file that breaks it. Every test that reads the whole
+ * repo (WHOLE_REPO below, no hand-kept list) is added to each PR; on a docs-only PR the `Repo guards` job runs the ones that can notice docs.
  *
- * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_related=<NEWLINE-separated list, heredoc form>. The workflow derives the
- * shard count from unit_mode and `all`. Node builtins only (runs in the `changes` job before any npm ci).
- * CLI: node scripts/ci/pr-unit-select.mjs --base <sha>
+ * Output (key=value; also appended to $GITHUB_OUTPUT): unit_mode=related|full, unit_shards=1|2|3 (UNIT-SHARDS-1: `full` is always 3; related
+ * counts the referencing tests plus the repo-wide guards), unit_selected, unit_related=<NEWLINE-separated list, heredoc form>. Node builtins only (runs in the `changes` job before any npm ci).
+ * CLI: node scripts/ci/pr-unit-select.mjs --base <sha> [--docs-list <file>]
  */
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { narrowScanners, scannerTests } from './pre-push-plan.mjs';
 import { loadScope, inUnitScope } from './unit-scope.mjs';
 
 /** More referenced test files than this and the whole suite runs (a list that long is "everything" anyway). */
 export const MAX_TESTS = 400;
+
+/**
+ * UNIT-SHARDS-1: how many runners the PR unit job uses, from the number of selected test files (SHARD_TWO_AT / SHARD_THREE_AT, set from the
+ * timings of recent runs: see the PR body). One runner paid its set-up once but ran 30 to 44 minutes when the selection was suite-sized
+ * (job limit 45); three shards of the full suite took 12 to 17 minutes. At least 1, never more than 3: zero selected is ONE shard (an empty
+ * matrix would skip the job, and a skipped job must never read as a pass).
+ */
+export const SHARD_TWO_AT = 600;
+export const SHARD_THREE_AT = 800;
+/** A `full` run is the whole affected suite whatever the count (401 or 939 referencing tests run the same paths): always 3 shards. */
+export const shardsFor = r => (r.mode === 'full' ? 3 : shardCount(r.selected ?? 0));
+export function shardCount(selected) {
+  if (!Number.isFinite(selected) || selected < SHARD_TWO_AT) return 1;
+  return selected < SHARD_THREE_AT ? 2 : 3;
+}
 const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.editorconfig$)/;
 const LEAN_ROOTS = /^(apps|packages|tests|scripts|\.github)\//;
 const CONFIG_BASENAME =
@@ -78,13 +96,65 @@ export function needles(code) {
   return [...out].filter(n => n.length >= 6);
 }
 
-export function select(files, grepTests, scope = loadScope()) {
+/**
+ * The guards that read the WHOLE repo: they list or search it with git, or run a guard of scripts/foundation. By content, no hand-kept list. The other
+ * scanners walk one directory: they are listed by hand in tests/repo-wide-guards.txt (REPO-WIDE-GUARDS-2: every one runs on a code PR, a docs-only PR
+ * runs the core entries only). Cost: 273 scanners took 276 s on a hosted machine once (run 48103921402); the unit step of this PR with all of them took 287 s.
+ */
+export const WHOLE_REPO =
+  /git[ '",]+(ls-files|grep)\b|['"`]ls-files['"`]|['"`]grep['"`]|scripts\/foundation\/[\w-]+\.mjs/;
+/** The repo-wide guards that could notice this diff (all of them unless it is only docs, workflows, texts or tests). */
+export const repoWideTests = (files, docsOnly = false) => [
+  ...new Set([
+    ...narrowScanners(
+      scannerTests().filter(f =>
+        WHOLE_REPO.test(readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8'))
+      ),
+      files.map(f => f.trim())
+    ),
+    ...listedRepoWideGuards(undefined, docsOnly),
+  ]),
+];
+
+/**
+ * FLOW-OPT-1: the hand-kept list of tree-walking guards that every PR runs, whatever it changed (tests/repo-wide-guards.txt). A guard that walks a
+ * directory is not found by WHOLE_REPO's content rule (#1488 was ejected from the merge queue by two of them). preflight.sh runs the same list.
+ */
+export const REPO_WIDE_GUARDS_FILE = 'tests/repo-wide-guards.txt';
+/** The line in tests/repo-wide-guards.txt that ends the CORE entries (what a docs-only PR runs); every scanner after it runs on code PRs only. */
+export const CORE_GUARDS_END = '# == every other scanner';
+export function listedRepoWideGuards(
+  read = () => readFileSync(new URL(`../../${REPO_WIDE_GUARDS_FILE}`, import.meta.url), 'utf8'),
+  coreOnly = false
+) {
+  let lines = read().split('\n');
+  const end = lines.findIndex(l => l.startsWith(CORE_GUARDS_END));
+  if (coreOnly && end >= 0) lines = lines.slice(0, end);
+  return lines.map(l => l.replace(/#.*/, '').trim()).filter(Boolean);
+}
+
+export function select(files, grepTests, scope = loadScope(), repoWide = () => []) {
   const pre = precheck(files);
   if (pre.mode === 'full') return { mode: 'full', files: [], reason: pre.reason };
-  if (pre.code.length === 0) return { mode: 'related', files: [], reason: 'docs-only' };
+  // a docs-only PR gets the small set main ran before the full scanner list (the core entries + the narrow scanners), not every scanner
+  const docsOnly = pre.code.length === 0;
+  const wide = repoWide(files, docsOnly).filter(f => inUnitScope(f, scope));
+  if (docsOnly)
+    return {
+      mode: 'related',
+      files: wide,
+      reason: 'docs-only',
+      docsOnly: true,
+      selected: wide.length,
+    };
   const refs = grepTests(needles([...pre.code, ...pre.docs])).filter(f => inUnitScope(f, scope));
   if (refs.length > MAX_TESTS)
-    return { mode: 'full', files: [], reason: `${refs.length} referencing tests` };
+    return {
+      mode: 'full',
+      files: [],
+      reason: `${refs.length} referencing tests`,
+      selected: refs.length,
+    };
   return {
     mode: 'related',
     // a changed test file outside the unit scope (e.g. tests/integration) is not a unit test either
@@ -93,9 +163,12 @@ export function select(files, grepTests, scope = loadScope()) {
         ...pre.code.filter(f => !isTestFile(f) || inUnitScope(f, scope)),
         ...refs,
         ...ALWAYS_WITH.filter(a => pre.code.some(f => a.when.test(f))).map(a => a.test),
+        ...wide,
       ]),
     ],
-    reason: `${refs.length} referencing tests`,
+    reason: `${refs.length} referencing tests, ${wide.length} repo-wide`,
+    // what the run starts from: the referencing tests plus the repo-wide guards (`vitest related` also follows the import graph, so the run can be larger)
+    selected: refs.length + wide.length,
   };
 }
 
@@ -126,13 +199,18 @@ function main(argv) {
         encoding: 'utf8',
       }
     ).split('\n');
-    r = select(files, gitGrepTests);
+    r = select(files, gitGrepTests, loadScope(), repoWideTests);
   } catch (e) {
     r = { mode: 'full', files: [], reason: `unreadable (${e.message})` };
   }
+  // `--docs-list <file>`: the `Repo guards` job gets its list on a docs-only PR, an empty file otherwise (the unit job runs them there)
+  const d = argv.indexOf('--docs-list');
+  if (d >= 0) writeFileSync(argv[d + 1], r.docsOnly ? r.files.map(f => `${f}\n`).join('') : '');
   // newline-separated so a path with spaces or brackets survives intact (GITHUB_OUTPUT multi-line form)
   const lines = [
     `unit_mode=${r.mode}`,
+    `unit_selected=${r.selected ?? 0}`,
+    `unit_shards=${shardsFor(r)}`,
     'unit_related<<UNIT_RELATED_EOF',
     ...r.files,
     'UNIT_RELATED_EOF',

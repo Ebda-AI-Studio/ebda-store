@@ -15,6 +15,13 @@ export interface OrderQuote {
   tax: number;
   total: number;
   taxIncludedInPrice: boolean;
+  /** The points the shopper asked to spend: the discount they gave, or why none was given. Absent when none were asked. */
+  loyalty?: {
+    requested: number;
+    applied: number;
+    discount: number;
+    reason?: 'program_off' | 'no_points' | 'no_eligible_goods' | 'below_minimum';
+  };
   lines: Array<{
     itemId: string;
     productId: string;

@@ -10,6 +10,7 @@ import {
 const m = vi.hoisted(() => ({
   order: {} as Record<string, unknown>,
   products: [] as Array<Record<string, unknown>>,
+  shipment: null as Record<string, unknown> | null,
   featureEnabled: vi.fn(),
   insertAuditLog: vi.fn(),
   svc: {
@@ -39,6 +40,7 @@ vi.mock('@api/smart-layer/product-lookup', () => ({
 vi.mock('@api/lib/repo-factory', () => ({
   storeDb: async () => ({
     product: { findMany: async () => m.products },
+    shipment: { findFirst: async () => m.shipment },
   }),
 }));
 vi.mock('@api/services/order.service', async () => ({
@@ -80,6 +82,7 @@ const cases = [
 beforeEach(() => {
   vi.clearAllMocks();
   m.order = baseOrder();
+  m.shipment = null;
   m.svc.getById.mockImplementation(async () => m.order);
   m.svc.updateStatus.mockResolvedValue({ id: 'O1', orderNumber: 'ORD-1', status: 'x' });
   m.svc.markCodPaid.mockResolvedValue({ orderNumber: 'ORD-1', amount: 25050 });
@@ -130,6 +133,16 @@ describe('order confirm tools', () => {
           tool: c.name,
         });
       });
+
+      if (c.name !== 'order_mark_paid')
+        it('the audit row names the status it moves the order to (the timeline pairs it with the status event)', async () => {
+          const t = tool(c.name);
+          const args = parse(c.name, c.args);
+          await t.apply!(ctx(), args, await t.preview!(ctx(), args));
+          const expected = c.name === 'order_cancel' ? 'cancelled' : 'confirmed';
+          for (const call of m.insertAuditLog.mock.calls)
+            expect(call[0].details).toMatchObject({ toStatus: expected, via: 'assistant' });
+        });
 
       it('a role the route does not allow never gets a card (refused at PREVIEW)', async () => {
         for (const role of ['customer', 'super_admin'])
@@ -209,6 +222,23 @@ describe('order confirm tools', () => {
     expect(d.rows.some(r => r.label.en === 'Customer notice')).toBe(true);
     await t.apply!(ctx(), args, d);
     expect(m.svc.updateStatus).toHaveBeenCalledWith('S1', 'O1', 'cancelled');
+  });
+
+  it('cancel says in plain words when a parcel is still with the courier, and nothing when there is none', async () => {
+    const t = tool('order_cancel');
+    const args = parse('order_cancel', { orderId: 'O1' });
+    const none = await t.preview!(ctx(), args);
+    expect(none.summary.en).not.toMatch(/parcel/i);
+    for (const status of ['created', 'picked_up', 'in_transit']) {
+      m.shipment = { carrier: 'bosta', status };
+      const d = await t.preview!(ctx(), args);
+      expect(d.summary.en).toMatch(/parcel is still with bosta/i);
+      expect(d.summary.ar).toContain('لسه مع bosta');
+    }
+    for (const status of ['cancelled', 'creation_failed', 'returned', 'delivered']) {
+      m.shipment = { carrier: 'bosta', status };
+      expect((await t.preview!(ctx(), args)).summary.en).not.toMatch(/parcel/i);
+    }
   });
 
   it('cancel is BLOCKED at preview for a paid or disputed order (it would claim a refund that never happens)', async () => {

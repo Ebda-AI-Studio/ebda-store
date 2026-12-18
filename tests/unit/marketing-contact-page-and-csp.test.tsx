@@ -7,9 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BRAND_API_URL } from '../../packages/shared/src/brand';
+import { BRAND, BRAND_API_URL } from '../../packages/shared/src/brand';
 import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 
 const MK = path.resolve(__dirname, '../../apps/marketing');
 
@@ -27,9 +26,13 @@ describe('/contact renders the form in both locales', () => {
     expect(renderToStaticMarkup(<ContactPage locale="ar" />)).toContain('هنرد عليك خلال يوم عمل');
     expect(renderToStaticMarkup(<ContactPage locale="en" />)).toContain('within one working day');
   });
-  it('About CTA goes to the contact page', () => {
-    expect(renderToStaticMarkup(<AboutPage locale="ar" />)).toContain('href="/contact"');
-    expect(renderToStaticMarkup(<AboutPage locale="en" />)).toContain('href="/en/contact"');
+  it('the form sends studio-service enquiries to the company site, with one line', () => {
+    expect(renderToStaticMarkup(<ContactPage locale="ar" />)).toContain(
+      `href="https://${BRAND.hosts.company}/contact/"`
+    );
+    expect(renderToStaticMarkup(<ContactPage locale="en" />)).toContain(
+      `href="https://${BRAND.hosts.company}/en/contact/"`
+    );
   });
 });
 

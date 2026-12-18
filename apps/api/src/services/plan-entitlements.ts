@@ -41,6 +41,7 @@ import {
 } from '@ebda/shared';
 import logger from '../lib/logger';
 import { readStorePlan } from '../lib/store-plan';
+import { withTrialLimits } from '../lib/trial-limits';
 
 type Tx = Prisma.TransactionClient;
 
@@ -190,7 +191,9 @@ export async function getEntitlements(
       planCode: plan?.code ?? seed.code,
       subscribedPlanCode,
       status,
-      limits: plan ? parseLimits(plan.limits, effectiveCode) : seed.limits,
+      // A store on the 14-day signup trial is on Growth, whose storage is unlimited: the trial gets its own ceiling
+      // (lib/trial-limits.ts) until it is paid. Every other status keeps the plan's own limits untouched.
+      limits: withTrialLimits(plan ? parseLimits(plan.limits, effectiveCode) : seed.limits, status),
       featureTier: (plan?.featureTier ?? seed.featureTier) as StorePlan,
       planNameEn: plan?.nameEn ?? seed.nameEn,
       planNameAr: plan?.nameAr ?? seed.nameAr,

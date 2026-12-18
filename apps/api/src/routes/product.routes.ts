@@ -93,6 +93,8 @@ const createProductSchema = z.object({
   /** BARCODE-1: EAN-13 / UPC-A (check digit verified) or Code 128 text; '' / null clears. */
   barcode: z.string().max(100).optional().nullable(),
   inventory: z.number().int().min(0).optional(),
+  // The stock the merchant saw: with `inventory`, the stock is written only while it still is this number (else 409 STOCK_CHANGED).
+  expectedInventory: z.number().int().optional(),
   // Per-product threshold for the LOW STOCK badge / merchant alerts.
   // Default lives on the schema (5). Without this in Zod, the createProductSchema
   // strips it and merchant edits silently no-op.
@@ -146,6 +148,10 @@ const createProductSchema = z.object({
   // BE:F-6: a single photo URL is accepted too (the category API's shape); the route folds it into `images`.
   image: z.string().url().optional(),
 });
+
+/** Every field the product form can send (used by tests/unit/agent-change-guard.test.ts to keep the assistant's price rules complete). */
+// pq-allow(unused-export): a test seam
+export const productFieldKeys: string[] = Object.keys(createProductSchema.shape);
 
 /** Fold the single-photo `image` into `images` (an explicit `images` wins); the service only knows `images`. */
 function foldImage<T extends { image?: string; images?: Array<{ url: string; alt?: string }> }>(
@@ -804,6 +810,9 @@ const bulkUpdateSchema = z.object({
           mode: z.enum(['set', 'adjust']),
           // Clamp to int4 range; negative set values are clamped to 0 by the service.
           value: z.number().int().min(-2_147_483_647).max(2_147_483_647),
+          // mode 'set' only: the stock the merchant saw, per product id. A product with an entry is written only while its stock
+          // still is that number; the others come back in `stockChanged` with the live number. Without it: today's behaviour.
+          seen: z.record(z.string().uuid(), z.number().int()).optional(),
         })
         .optional(),
     })

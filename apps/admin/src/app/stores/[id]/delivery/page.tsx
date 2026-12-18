@@ -57,6 +57,10 @@ export default function CheckoutDeliveryPage() {
   // Per-store, opt-in owner order-invoice email. Every order in this store
   // auto-emails the rendered invoice to this address. Empty = disabled.
   const [orderInvoiceEmail, setOrderInvoiceEmail] = useState('');
+  // "Email me every new order": on = true. `emailMeSaved` is the stored value; only a change is sent, so a shop
+  // that never had the key is not written to by an unrelated save.
+  const [emailMeNewOrders, setEmailMeNewOrders] = useState(false);
+  const [emailMeSaved, setEmailMeSaved] = useState(false);
   // Store-wide delivery estimate in business days, as the raw strings typed.
   // Both empty = none; saving sends an explicit null to clear a stored value.
   const [deliveryDaysMin, setDeliveryDaysMin] = useState('');
@@ -96,6 +100,8 @@ export default function CheckoutDeliveryPage() {
       setOrderInvoiceEmail(
         typeof settings.orderInvoiceEmail === 'string' ? settings.orderInvoiceEmail : ''
       );
+      setEmailMeNewOrders(settings.emailMeNewOrders === true);
+      setEmailMeSaved(settings.emailMeNewOrders === true);
       const dd = settings.deliveryDays as { min?: unknown; max?: unknown } | null | undefined;
       setDeliveryDaysMin(typeof dd?.min === 'number' ? String(dd.min) : '');
       setDeliveryDaysMax(typeof dd?.max === 'number' ? String(dd.max) : '');
@@ -122,6 +128,7 @@ export default function CheckoutDeliveryPage() {
         config,
         minimumOrderMajor,
         orderInvoiceEmail,
+        emailMeNewOrders,
         deliveryDaysMin,
         deliveryDaysMax,
         deliveryOffDays,
@@ -130,6 +137,7 @@ export default function CheckoutDeliveryPage() {
       config,
       minimumOrderMajor,
       orderInvoiceEmail,
+      emailMeNewOrders,
       deliveryDaysMin,
       deliveryDaysMax,
       deliveryOffDays,
@@ -158,11 +166,14 @@ export default function CheckoutDeliveryPage() {
           config,
           minimumOrderMajor,
           orderInvoiceEmail,
+          // clear-gate-allow: an on/off switch has no empty state; off is sent as false, omitted = the switch was not touched
+          emailMeNewOrders: emailMeNewOrders !== emailMeSaved ? emailMeNewOrders : undefined,
           deliveryDays: days.value,
           deliveryOffDays: off.value,
         }),
       });
       if (!error) {
+        setEmailMeSaved(emailMeNewOrders);
         if (off.value !== undefined) {
           setOffDaysSaved(off.value !== null);
           setOffDaysInvalid(false);
@@ -183,6 +194,8 @@ export default function CheckoutDeliveryPage() {
     config,
     minimumOrderMajor,
     orderInvoiceEmail,
+    emailMeNewOrders,
+    emailMeSaved,
     deliveryDaysMin,
     deliveryDaysMax,
     deliveryOffDays,
@@ -246,7 +259,7 @@ export default function CheckoutDeliveryPage() {
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">{t('noteSectionHint')}</p>
             </div>
-            <label className="flex shrink-0 items-center gap-2 cursor-pointer">
+            <label className="flex min-h-11 shrink-0 items-center gap-2 cursor-pointer">
               <span className="text-xs font-medium text-muted-foreground">{t('noteEnable')}</span>
               <input
                 type="checkbox"
@@ -291,7 +304,7 @@ export default function CheckoutDeliveryPage() {
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">{t('windowsSectionHint')}</p>
             </div>
-            <label className="flex shrink-0 items-center gap-2 cursor-pointer">
+            <label className="flex min-h-11 shrink-0 items-center gap-2 cursor-pointer">
               <span className="text-xs font-medium text-muted-foreground">
                 {t('windowsEnable')}
               </span>
@@ -431,7 +444,7 @@ export default function CheckoutDeliveryPage() {
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('minOrderSectionHint')}</p>
           </div>
-          <label className="flex max-w-[200px] flex-col gap-1">
+          <label className="flex max-w-48 flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground">{t('minOrderLabel')}</span>
             <input
               type="number"
@@ -527,7 +540,7 @@ export default function CheckoutDeliveryPage() {
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('invoiceEmailSectionHint')}</p>
           </div>
-          <label className="flex max-w-[320px] flex-col gap-1">
+          <label className="flex max-w-80 flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground">
               {t('invoiceEmailLabel')}
             </span>
@@ -539,6 +552,19 @@ export default function CheckoutDeliveryPage() {
               className={FIELD_CLASSES}
             />
           </label>
+          <label
+            data-setting-id="delivery.new-order-email"
+            className="flex min-h-11 items-center gap-3 text-sm text-foreground"
+          >
+            <input
+              type="checkbox"
+              checked={emailMeNewOrders}
+              onChange={e => setEmailMeNewOrders(e.target.checked)}
+              className="h-5 w-5 cursor-pointer accent-primary"
+            />
+            <span>{t('emailMeNewOrdersLabel')}</span>
+          </label>
+          <p className="text-sm text-muted-foreground">{t('emailMeNewOrdersHint')}</p>
         </section>
 
         {!isLoading && (

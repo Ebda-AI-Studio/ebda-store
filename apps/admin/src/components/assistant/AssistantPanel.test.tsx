@@ -402,6 +402,32 @@ describe('AssistantPanel: my recent changes survive a reload and a new chat', ()
 });
 
 describe('AssistantDock', () => {
+  it('the button is only ever in the top bar: none before the bar, in it once it mounts, in the new one when it is replaced', async () => {
+    api.apiGet.mockResolvedValue({ data: { enabled: true } });
+    const page = (bar: string | null) => (
+      <>
+        <AssistantDock storeId="s1" />
+        {bar && (
+          <header key={bar} data-testid={bar}>
+            <div id="assistant-launcher-slot" />
+          </header>
+        )}
+      </>
+    );
+    const button = () => document.querySelectorAll('#assistant-launcher');
+    const { rerender } = render(page(null));
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    await act(async () => {});
+    expect(button()).toHaveLength(0);
+    for (const bar of ['first-bar', 'second-bar']) {
+      rerender(page(bar));
+      await waitFor(() => expect(button()).toHaveLength(1));
+      expect(screen.getByTestId(bar).contains(button()[0])).toBe(true);
+    }
+    rerender(page(null));
+    await waitFor(() => expect(button()).toHaveLength(0));
+  });
+
   it('renders nothing when the server says the assistant is off (or the status fails); shows the launcher when on; Ctrl/Cmd+J toggles', async () => {
     api.apiGet.mockResolvedValueOnce({ data: { enabled: false } });
     const off = render(<AssistantDock storeId="s1" />);
@@ -418,14 +444,59 @@ describe('AssistantDock', () => {
     api.apiGet.mockImplementation(async (url: string) =>
       url.endsWith('/status') ? { data: { enabled: true } } : { data: { items: [] } }
     );
-    render(<AssistantDock storeId="s1" />);
+    render(
+      <>
+        <div id="assistant-launcher-slot" />
+        <AssistantDock storeId="s1" />
+      </>
+    );
     const launcher = await screen.findByRole('button', { name: 'title' });
     expect(screen.queryByTestId('assistant-panel')).toBeNull();
     fireEvent.click(launcher);
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
     await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
     expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+  });
+
+  it('closing gives focus back to the field that had it when Ctrl+J opened the panel (register 3352), else to the launcher', async () => {
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/status') ? { data: { enabled: true } } : { data: { items: [] } }
+    );
+    render(
+      <>
+        <div id="assistant-launcher-slot" />
+        <input data-testid="page-field" />
+        <AssistantDock storeId="s1" />
+      </>
+    );
+    const launcher = await screen.findByRole('button', { name: 'title' });
+    const field = screen.getByTestId('page-field') as HTMLInputElement;
+    field.focus();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+    // Esc closes it, the same as Ctrl+J
+    fireEvent.keyDown(screen.getByTestId('assistant-panel'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(field);
+
+    // nothing focused when it opened: the launcher is the way back
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
+
+    // the field cannot take focus by the time it closes (disabled meanwhile): also the launcher
+    field.focus();
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+    field.disabled = true;
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('assistant-panel')).toBeNull());
+    expect(document.activeElement).toBe(launcher);
   });
 });

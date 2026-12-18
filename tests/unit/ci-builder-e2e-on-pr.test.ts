@@ -145,6 +145,16 @@ describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
       expect(builderE2eNeeded([f]), f).toBe(false);
   });
 
+  it('a red run keeps the trace and screenshot for a few days, and the job holds no secret they could show', () => {
+    const upload = job.steps.find((s: { uses?: string }) =>
+      s.uses?.startsWith('actions/upload-artifact@')
+    );
+    expect(upload?.if).toBe('failure()');
+    expect(upload.with.path).toBe('test-results/');
+    expect(upload.with['retention-days']).toBeLessThanOrEqual(7);
+    expect(JSON.stringify(job)).not.toMatch(/secrets\./);
+  });
+
   it('the job output is wired from ci-affected into the `changes` job', () => {
     expect(ci.jobs.changes.outputs.builder_e2e).toContain('steps.affected.outputs.builder_e2e');
   });

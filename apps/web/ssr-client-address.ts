@@ -13,6 +13,71 @@
  * No address or no secret: no address header (the old behaviour).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { timeApiFetch } from './request-timing';
+import { markReadFailed, markReadOk, watchingReads } from './render-completeness';
+
+/**
+ * Ruling RENDER-COMPLETE-1: an API read that throws or answers 429/5xx may be turned into a fallback by the page that asked, so the
+ * render it belongs to is marked incomplete (the edge caches then keep nothing of it). A 4xx such as 404 is a real answer.
+ */
+async function watchApiRead(
+  isApi: boolean,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  call: () => Promise<Response>
+): Promise<Response> {
+  // Only a GET/HEAD read made by a PAGE render is watched and buffered. Every other call (the relay's shopper writes: cart, orders,
+  // payments, sign-in; relayed reads; anything outside a render) passes through exactly as it was: a write whose answer breaks
+  // after its headers must reach the browser as the API sent it, never as a failure of the call (the add may have landed).
+  const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  if (!isApi || (method !== 'GET' && method !== 'HEAD') || !watchingReads()) return call();
+  // The read is identified by method + address, so a retry of the same read that then succeeds clears its own failure.
+  const key = `${method} ${
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  }`;
+  try {
+    const res = await call();
+    if (res.status >= 500 || res.status === 429) {
+      markReadFailed(key);
+      return res;
+    }
+    return await readJsonBody(key, res);
+  } catch (error) {
+    markReadFailed(key);
+    throw error;
+  }
+}
+
+/**
+ * A JSON answer is read to its end here, once, for every caller (the callers `catch` a body that broke or does not parse and fall
+ * back, which the status alone cannot show). A body that breaks or is not JSON marks the render; a good one is handed on as a
+ * fresh response with the same status and headers. Other content types, and bodiless answers, pass through untouched.
+ */
+async function readJsonBody(key: string, res: Response): Promise<Response> {
+  const type = res.headers.get('content-type') ?? '';
+  if (!/\bjson\b/i.test(type) || res.body === null || res.status === 204 || res.status === 304) {
+    markReadOk(key);
+    return res;
+  }
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (error) {
+    markReadFailed(key); // the body broke after the headers
+    throw error;
+  }
+  try {
+    if (text !== '') JSON.parse(text);
+    markReadOk(key);
+  } catch {
+    markReadFailed(key); // a 200 that is not JSON
+  }
+  return new Response(text, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
 
 export const CLIENT_IP_HEADER = 'x-ebda-client-ip';
 /** The signed value a render with no shopper behind it forwards (Ruling RL-SSR-IP-6). */
@@ -36,8 +101,12 @@ export const SSR_V2_INFO = 'ebda-ssr-forward.v2';
 const SSR_V2_PREFIX = 'ebda-ssr-forward.v2\n';
 
 const derived = new Map<string, Promise<CryptoKey>>();
-function deriveSsrKey(secret: string, usage: 'sign' | 'verify'): Promise<CryptoKey> {
-  const k = `${usage}:${secret}`;
+function deriveSsrKey(
+  secret: string,
+  usage: 'sign' | 'verify',
+  info: string = SSR_V2_INFO
+): Promise<CryptoKey> {
+  const k = `${usage}:${info}:${secret}`;
   let p = derived.get(k);
   if (!p) {
     p = crypto.subtle
@@ -48,7 +117,7 @@ function deriveSsrKey(secret: string, usage: 'sign' | 'verify'): Promise<CryptoK
             name: 'HKDF',
             hash: 'SHA-256',
             salt: new Uint8Array(0),
-            info: new TextEncoder().encode(SSR_V2_INFO),
+            info: new TextEncoder().encode(info),
           },
           base,
           { name: 'HMAC', hash: 'SHA-256', length: 256 },
@@ -88,6 +157,27 @@ async function signSsrV2(
   return `${now}.${Array.from(mac, b => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/**
+ * Row 765: the relay (`/api/v1`) names the host it answers the browser from and the wrapper signs it, under its own HKDF key (info
+ * below), over method + path + query + relay host + shopper address + time. The API reads it only on POST /auth/refresh.
+ * Sent only when the relay set `x-ebda-relay-host` on the request (the browser cannot: auth-proxy.ts strips it) and a shopper address exists.
+ */
+export const RELAY_HOST_HEADER = 'x-ebda-relay-host';
+export const RELAY_SIG_HEADER = 'x-ebda-relay-sig';
+export const RELAY_INFO = 'ebda-relay-hop.v1';
+
+// pq-allow(unused-export): test seam, imported by tests/unit/relay-migration.test.ts (signs with a chosen clock)
+export async function signRelay(
+  secret: string,
+  parts: { method: string; pathAndQuery: string; host: string; ip: string },
+  now = Date.now()
+): Promise<string> {
+  const key = await deriveSsrKey(secret, 'sign', RELAY_INFO);
+  const msg = `${RELAY_INFO}\n${parts.method.toUpperCase()}\n${parts.pathAndQuery}\n${parts.host.toLowerCase()}\n${parts.ip}\n${now}`;
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg)));
+  return `${now}.${Array.from(mac, b => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
 const store = new AsyncLocalStorage<Forward | null>();
 
 function originOf(input: RequestInfo | URL): string | null {
@@ -123,7 +213,10 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
   const inner = globalThis.fetch;
   const wrapped = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const fwd = store.getStore();
-    if (!fwd || originOf(input) !== apiOrigin) return inner(input, init);
+    if (!fwd || originOf(input) !== apiOrigin)
+      return watchApiRead(originOf(input) === apiOrigin, input, init, () =>
+        timeApiFetch(input, apiOrigin, () => inner(input, init))
+      );
     const base = init?.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(base);
     // A shopper render forwards the address (address + v2 signature). A render with no shopper forwards ONLY a v2 signature over the address
@@ -145,12 +238,28 @@ export function installApiFetchForwarding(apiOrigin: string): boolean {
           ip: fwd.ip ?? NO_SHOPPER_ADDRESS,
         })
       );
+      const relayHost = headers.get(RELAY_HOST_HEADER);
+      if (relayHost && fwd.ip !== null) {
+        headers.set(
+          RELAY_SIG_HEADER,
+          await signRelay(fwd.secret, {
+            method: init?.method ?? (input instanceof Request ? input.method : 'GET'),
+            pathAndQuery: url.pathname + url.search,
+            host: relayHost,
+            ip: fwd.ip,
+          })
+        );
+      }
     } catch {
       // no v2 = the API forwards the address only and runs every limiter
     }
     // Keep every other init field (Next's `next: { revalidate, tags }` included). A redirect is NOT followed unless the
     // caller asked for it: the signed address must never be carried to whatever host a 3xx names.
-    return inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' });
+    return watchApiRead(true, input, init, () =>
+      timeApiFetch(input, apiOrigin, () =>
+        inner(input, { ...init, headers, redirect: init?.redirect ?? 'manual' })
+      )
+    );
   };
   globalThis.fetch = wrapped as typeof fetch;
   return true;

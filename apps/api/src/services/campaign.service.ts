@@ -20,6 +20,7 @@ import type { z } from 'zod/v3';
 import { AppError } from '../middleware/error-handler';
 import { inngest } from '../lib/inngest/client';
 import logger from '../lib/logger';
+import { broadcastSentToday } from '../lib/broadcast-counter';
 import { sanitizeNewsletterHtml } from '../lib/email-html-sanitizer';
 import { renderBrandedShell } from './email.service';
 import { storeBrandTheme } from '../lib/store-brand-theme';
@@ -119,6 +120,35 @@ export async function sentInLast24h(storeId: string, now: Date = new Date()): Pr
     db.abandonedCart.count({ where: { storeId, emailSentAt: { gte: since } } }),
   ]);
   return campaign + cart;
+}
+
+/**
+ * Recipients still `queued` in campaigns that are `sending`: mail already promised against the daily budget but not yet sent (a campaign drains at
+ * about one a second). A newsletter broadcast reserves these too, so it cannot stack on top of a campaign that is still draining.
+ */
+export async function queuedForSendingCampaigns(storeId: string): Promise<number> {
+  const db = await storeDb(storeId);
+  const sending = await db.campaign.findMany({
+    where: { storeId, status: 'sending' },
+    select: { id: true },
+  });
+  if (sending.length === 0) return 0;
+  return db.campaignRecipient.count({
+    where: { storeId, status: 'queued', campaignId: { in: sending.map(c => c.id) } },
+  });
+}
+
+/**
+ * COST-LIMITS-1216: what the ONE daily marketing-mail budget has already spent: campaign + cart-recovery rows of the rolling 24 hours PLUS today's
+ * newsletter broadcasts (counter, lib/broadcast-counter.ts). Campaigns check this, and a broadcast checks the rows (`sentInLast24h`) plus its own
+ * counter, so the two sides count each other. Residual: the broadcast share is per UTC day, and two sends reserving at the same moment can overshoot once.
+ */
+export async function sentTowardDailyCap(storeId: string, now: Date = new Date()): Promise<number> {
+  const [rows, broadcasts] = await Promise.all([
+    sentInLast24h(storeId, now),
+    broadcastSentToday(storeId, now),
+  ]);
+  return rows + broadcasts;
 }
 
 // ─── Audience (consent) ──────────────────────────────────────────────────────
@@ -415,6 +445,93 @@ export async function createCampaignDraft(
   });
 }
 
+/**
+ * Written to a recipient's `error` right BEFORE the mail goes out and replaced by the outcome right after. The mail
+ * provider has no idempotency key, so a run that dies in between leaves a row nobody can judge: it may have been mailed.
+ * Such a row is closed as `SEND_OUTCOME_UNKNOWN` and never mailed again (one missed mail is better than two).
+ */
+export const SEND_STARTED = 'SEND_STARTED';
+
+/**
+ * Who a Send of this campaign would still mail: the people of TODAY's audience, less everyone this campaign is done with. The
+ * send job mails only a row that is `queued` and not marked SEND_STARTED, so a sent, failed or unsubscribed row is done.
+ * The one rule for the job's limit check, the API's, the assistant's card and the number in the Send dialog.
+ */
+export function campaignPeopleLeft(
+  audience: AudienceMember[],
+  rows: { email: string | null; status: string; error: string | null }[]
+): number {
+  const done = new Set(
+    rows
+      .filter(r => r.status !== 'queued' || r.error === SEND_STARTED)
+      .map(r => normalizeEmail(r.email ?? ''))
+  );
+  return audience.filter(a => !done.has(a.email)).length;
+}
+
+export interface CampaignReach {
+  audience: number;
+  /** Equals `audience` for a campaign that never started. */
+  left: number;
+  sentLast24h: number;
+  dailyCap: number;
+  remaining: number;
+}
+
+/** What a Send of this campaign (or of a new one, without an id) would do right now. */
+export async function campaignReach(storeId: string, campaignId?: string): Promise<CampaignReach> {
+  // #1953: count-only, the rows are read only for a campaign that has already started.
+  const [audience, sentLast24h, dailyCap, rows] = await Promise.all([
+    audienceCount(storeId),
+    sentTowardDailyCap(storeId),
+    storeCampaignDailyCap(storeId),
+    campaignId
+      ? storeDb(storeId).then(db =>
+          db.campaignRecipient.findMany({
+            where: { campaignId, storeId },
+            select: { email: true, status: true, error: true },
+          })
+        )
+      : [],
+  ]);
+  const left = rows.length
+    ? campaignPeopleLeft(await buildCampaignAudience(storeId), rows)
+    : audience;
+  return {
+    audience,
+    left,
+    sentLast24h,
+    dailyCap,
+    remaining: Math.max(0, dailyCap - sentLast24h),
+  };
+}
+
+/** A campaign that stopped after its last person: there is a list, but this campaign is done with everyone on it. */
+export const CAMPAIGN_NOBODY_LEFT = {
+  en: 'This campaign has already gone through everyone on your list, so there is nobody left to send it to',
+  ar: 'الحملة دي عدّت على كل الناس اللي في القايمة، فمفيش حد فاضل نبعتها له',
+} as const;
+
+/** Refuses a Send that reaches nobody or does not fit in the daily limit. The API and the assistant's card both ask this. */
+export function assertCampaignReachable(r: CampaignReach, scheduled: boolean): void {
+  if (r.audience === 0) {
+    throw new AppError(
+      422,
+      'EMPTY_AUDIENCE',
+      'No subscribers have opted in yet, so there is nobody to send to'
+    );
+  }
+  if (r.left === 0) throw new AppError(422, 'CAMPAIGN_NOBODY_LEFT', CAMPAIGN_NOBODY_LEFT.en);
+  // Checked here for immediate feedback on a send-now; the job re-checks at send time, which governs a scheduled campaign.
+  if (!scheduled && r.left > r.remaining) {
+    throw new AppError(
+      422,
+      'DAILY_CAP_EXCEEDED',
+      `This campaign would reach ${r.left} people but only ${r.remaining} more can be sent in the next 24 hours`
+    );
+  }
+}
+
 /** The queue refused the send request; nothing was sent and the campaign is back to a draft. */
 export class CampaignQueueUnreachable extends Error {}
 
@@ -457,31 +574,15 @@ export async function requestCampaignSend(
     }
   }
 
-  // #1953: count-only — this pre-check never used the actual rows either (the real materialization happens in the
-  // Inngest job, which still calls buildCampaignAudience for the full rows it needs to send to).
-  const [audienceSize, sent24h, dailyCap] = await Promise.all([
-    audienceCount(storeId),
-    sentInLast24h(storeId),
-    storeCampaignDailyCap(storeId),
-  ]);
-  if (audienceSize === 0) {
-    throw new AppError(422, 'EMPTY_AUDIENCE', 'No subscribers have opted in yet');
-  }
-  const remaining = Math.max(0, dailyCap - sent24h);
-  // Checked here for immediate feedback on a send-now; the job re-checks at send time, which governs a scheduled campaign.
-  if (!scheduledAtIso && audienceSize > remaining) {
-    throw new AppError(
-      422,
-      'DAILY_CAP_EXCEEDED',
-      `This campaign would reach ${audienceSize} people but only ${remaining} more can be sent in the next 24 hours`
-    );
-  }
+  const reach = await campaignReach(storeId, campaignId);
+  assertCampaignReachable(reach, Boolean(scheduledAtIso));
+  const audienceSize = reach.audience;
 
   const flipped = await (
     await storeWriter(storeId)
   ).campaign.updateMany({
     where: { id: campaignId, storeId, status: 'draft' },
-    data: { status: 'scheduled', scheduledAt, recipientCount: audienceSize },
+    data: { status: 'scheduled', scheduledAt, recipientCount: audienceSize, lastError: null },
   });
   if (flipped.count === 0) {
     throw new AppError(409, 'CAMPAIGN_NOT_DRAFT', 'This campaign has already been sent');
@@ -504,7 +605,14 @@ export async function requestCampaignSend(
         await storeWriter(storeId)
       ).campaign.updateMany({
         where: { id: campaignId, storeId, status: 'scheduled', scheduledAt },
-        data: { status: 'draft', scheduledAt: null, recipientCount: campaign.recipientCount },
+        // The request cleared lastError with the flip; put back what the merchant had seen (the "stopped" sentence) and what
+        // the stuck-campaign sweep selects stopped drafts by.
+        data: {
+          status: 'draft',
+          scheduledAt: null,
+          recipientCount: campaign.recipientCount,
+          lastError: campaign.lastError,
+        },
       });
     throw new CampaignQueueUnreachable();
   }

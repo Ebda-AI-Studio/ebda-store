@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { useNeedsAction, type NeedCount } from '../_hooks/useNeedsAction';
+import { LOW_STOCK_LIMIT, useNeedsAction, type NeedCount } from '../_hooks/useNeedsAction';
 import { useAttention } from '../../../../hooks/useAttention';
 import { useLocale } from 'next-intl';
 
@@ -35,7 +35,12 @@ export function NeedsAction({ storeId }: { storeId: string }) {
       href: `${base}/orders?status=pending`,
       count: counts.newOrders,
     },
-    { key: 'stock', label: t('lowStock'), href: `${base}/stock/inventory`, count: counts.lowStock },
+    {
+      key: 'stock',
+      label: t('lowStockUpTo', { limit: LOW_STOCK_LIMIT }),
+      href: `${base}/stock/inventory`,
+      count: counts.lowStock,
+    },
     { key: 'returns', label: t('returns'), href: `${base}/returns`, count: counts.pendingReturns },
     { key: 'reviews', label: t('reviews'), href: `${base}/reviews`, count: counts.pendingReviews },
     { key: 'seo', label: t('seoMissing'), href: `${base}/seo`, count: counts.seoMissing },
@@ -85,9 +90,7 @@ export function NeedsAction({ storeId }: { storeId: string }) {
               href={tile.href}
               className="flex min-h-20 flex-col justify-center rounded-md border border-primary/30 bg-card p-4 shadow-sm transition hover:border-primary hover:shadow-md"
             >
-              <span className="text-3xl font-bold tracking-tight text-foreground">
-                {tile.count as number}
-              </span>
+              <span className="text-3xl font-bold text-foreground">{tile.count as number}</span>
               <span className="mt-1 text-sm text-muted-foreground">{tile.label}</span>
             </Link>
           ))}

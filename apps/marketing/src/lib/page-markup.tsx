@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AboutPage } from '../components/AboutPage';
 import { ComparePage } from '../components/ComparePage';
 import { CompareHub } from '../components/CompareHub';
 import { ContactPage } from '../components/ContactPage';
@@ -34,7 +33,6 @@ export const DATED_PAGES: readonly PageSlug[] = [
   'compare',
   ...COMPARE_PAGES,
   ...FOR_PAGES,
-  'about',
   'contact',
   'credits',
   'support',
@@ -45,7 +43,6 @@ const render = (page: PageSlug, locale: Locale): ReactElement => {
   if (page === 'features') return <FeaturesPage locale={locale} />;
   if (page === 'whatsapp') return <WhatsAppPage locale={locale} />;
   if (page === 'compare') return <CompareHub locale={locale} />;
-  if (page === 'about') return <AboutPage locale={locale} />;
   if (page === 'contact') return <ContactPage locale={locale} />;
   if (page === 'credits') return <CreditsPage locale={locale} />;
   if (page === 'support') return <SupportPage locale={locale} />;

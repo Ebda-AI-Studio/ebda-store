@@ -52,6 +52,7 @@ import { MediaPicker } from './MediaPicker';
 import { VideoField } from './VideoField';
 import type { Selection } from './SectionTree';
 import { fieldDefId } from '../_lib/deeplink';
+import { PlusGlyph } from '@ebda/ui';
 
 type Mode = 'content' | 'design';
 
@@ -80,6 +81,8 @@ interface Props {
     chrome: DraftChrome | undefined;
     liveVersion: number | null;
     onChange: (patch: DraftChrome) => void;
+    /** One footer contact switch (a theme flag) into the draft. */
+    onTheme?: (patch: Record<string, boolean>) => void;
   };
 }
 
@@ -291,6 +294,8 @@ export function SettingsPanel({
               chrome={chromeEdit.chrome}
               liveVersion={chromeEdit.liveVersion}
               onChange={chromeEdit.onChange}
+              theme={theme as Record<string, unknown> | undefined}
+              onTheme={chromeEdit.onTheme}
             />
           )}
         {!block &&
@@ -861,7 +866,7 @@ function ProductListPicker({
                 onClick={() => onChange([...value, p.id])}
                 className="w-full truncate justify-start"
               >
-                + {locale === 'ar' && p.nameAr ? p.nameAr : p.name}
+                <PlusGlyph /> {locale === 'ar' && p.nameAr ? p.nameAr : p.name}
               </Button>
             </li>
           ))}

@@ -10,6 +10,8 @@
   "api": [
     "GET /stores/:storeId/answer-engine/summary",
     "GET /stores/:storeId/answer-engine/gsc",
+    "POST /stores/:storeId/answer-engine/scan/run-now",
+    "POST /stores/:storeId/answer-engine/gsc/run-now",
     "POST /stores/:storeId/ai/bulk/aeo-sweep-all"
   ],
   "mcpTool": null,

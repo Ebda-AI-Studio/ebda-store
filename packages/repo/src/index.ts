@@ -54,6 +54,13 @@ export {
 export { runStockOp, ensureStockOpsSchema, STOCK_OP_NAMES, type StockOpName } from './do/stock-ops';
 export { answerStockOp, type StockAnswer } from './rpc/stock';
 export { runMoneyOp, ensureMoneyOpsSchema, MONEY_OP_NAMES, type MoneyOpName } from './do/money-ops';
+export {
+  DO_METRICS,
+  DO_METRIC_NAMES,
+  runDoMetric,
+  type DoMetricName,
+  type DoMetricDef,
+} from './do/do-metrics';
 export { answerMoneyOp, type MoneyAnswer } from './rpc/money';
 export { answerAuthOp, AUTH_OP_NAMES, type AuthAnswer } from './rpc/customer-auth';
 export {
@@ -76,6 +83,12 @@ export {
   ABANDON_ATTEMPTS,
 } from './platform/entity-index';
 export type { DeadLetterReport, DeadLetterRow } from './platform/entity-index';
+export {
+  updatePendingClaim,
+  takeSettingsLease,
+  releaseSettingsLease,
+  revertAutoConfirmation,
+} from './platform/billing-cas';
 export { scrubReceiptsForOrders } from './do/instapay-receipts';
 export { purgeErasureLedger } from './do/erase-shopper';
 export {
@@ -86,7 +99,12 @@ export {
   SMART_LAYER_TABLES,
   RETENTION_MS as SMART_LAYER_RETENTION_MS,
 } from './do/smart-layer';
-export type { SmartLayerAnswer, SmartLayerOp } from './do/smart-layer';
+export type {
+  AssistantPriceAnswer,
+  AssistantPriceCall,
+  SmartLayerAnswer,
+  SmartLayerOp,
+} from './do/smart-layer';
 export { scrubUserFromStoreDo } from './platform-erasure';
 export type { ReceiptRow as InstapayReceiptRow } from './do/instapay-receipts';
 export type { VectorWork, VectorizeLike, EmbeddingProviderLike } from './do/search-vectors';

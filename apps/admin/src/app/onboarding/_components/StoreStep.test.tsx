@@ -161,4 +161,29 @@ describe('StoreStep link group', () => {
     expect(await screen.findByText('onboarding.flow.store.nameRequired')).toBeTruthy();
     expect(apiPost).not.toHaveBeenCalled();
   });
+
+  it('while the shop is being made, one short line says so (announced), and a second press does nothing', async () => {
+    suggest.mockReturnValue(['my-shop']);
+    checkReturns({ available: true, slug: 'my-shop', host: 'my-shop.ebda.app' });
+    let finish: (v: unknown) => void = () => undefined;
+    apiPost.mockReturnValue(new Promise(r => (finish = r)));
+    render(<StoreStep onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('onboarding.flow.store.name'), {
+      target: { value: 'My Shop' },
+    });
+    const next = screen.getByRole('button', { name: 'onboarding.flow.next' }) as HTMLButtonElement;
+    await waitFor(() => expect(next.disabled).toBe(false), { timeout: 2000 });
+    // the live region exists BEFORE the press (a region added together with its text is not announced) and is empty
+    const live = screen.getByTestId('store-creating');
+    expect(live.getAttribute('role')).toBe('status');
+    expect(live.textContent).toBe('');
+    fireEvent.click(next);
+    await waitFor(() => expect(live.textContent).toBe('onboarding.flow.store.creating'));
+    expect(next.disabled).toBe(true);
+    fireEvent.submit(document.getElementById('store-form')!);
+    fireEvent.submit(document.getElementById('store-form')!);
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    finish({ data: null, error: { code: 'X', message: 'x', status: 500 } });
+    await waitFor(() => expect(live.textContent).toBe(''));
+  });
 });

@@ -145,6 +145,46 @@ describe('ActionFooter — money-safety button visibility (renders the real DOM 
     expect(screen.queryByTestId('refund-button')).toBeNull();
   });
 
+  it.each([true, false])(
+    'a delivered order, nothing left to refund = %s: "Mark as refunded" only while something is left',
+    nothingLeftToRefund => {
+      renderFooter(
+        baseOrder({
+          status: 'delivered',
+          paymentStatus: 'paid',
+          payments: [payment({ status: 'completed' })],
+          nothingLeftToRefund,
+        })
+      );
+      expect(screen.queryAllByText('refunded').length).toBe(nothingLeftToRefund ? 0 : 1);
+    }
+  );
+
+  it.each(['cancelled', 'refunded'] as const)(
+    'a %s unpaid order shows neither "Mark Paid" nor the payment link',
+    status => {
+      const order = baseOrder({
+        status,
+        paymentStatus: 'unpaid',
+        payments: [payment({ provider: 'cod', status: 'pending' })],
+      });
+      renderFooter(order);
+      expect(screen.queryByText('markPaid')).toBeNull();
+      expect(screen.queryByTestId('payment-link-button')).toBeNull();
+    }
+  );
+
+  it('an open unpaid order shows "Mark Paid" and the payment link', () => {
+    const order = baseOrder({
+      status: 'pending',
+      paymentStatus: 'unpaid',
+      payments: [payment({ provider: 'cod', status: 'pending' })],
+    });
+    renderFooter(order);
+    expect(screen.getByText('markPaid')).toBeTruthy();
+    expect(screen.getByTestId('payment-link-button')).toBeTruthy();
+  });
+
   it('shows the Refund control for a paid order with a completed online payment, and hides manual Mark-as-Paid', () => {
     const order = baseOrder({
       status: 'confirmed',
@@ -301,6 +341,23 @@ describe('ActionFooter — partial refund (STORE-QA-76)', () => {
     expect(screen.getByTestId('partial-refund-button')).toBeTruthy();
   });
 
+  it('is gone once everything was handed back, although the order still reads delivered and paid', () => {
+    const order = { status: 'delivered', paymentStatus: 'paid', total: 5000 } as const;
+    renderFooter(baseOrder({ ...order, refundedTotal: 5000 }));
+    expect(screen.queryByTestId('partial-refund-button')).toBeNull();
+    cleanup();
+    renderFooter(baseOrder({ ...order, refundedTotal: 4999 }));
+    expect(screen.getByTestId('partial-refund-button')).toBeTruthy();
+  });
+
+  it('a cancelled unpaid order says what Refresh payment is for, an open one does not', () => {
+    renderFooter(baseOrder({ status: 'cancelled', paymentStatus: 'unpaid' }));
+    expect(screen.getByText('refreshPaidLate')).toBeTruthy();
+    cleanup();
+    renderFooter(baseOrder({ status: 'pending', paymentStatus: 'unpaid' }));
+    expect(screen.queryByText('refreshPaidLate')).toBeNull();
+  });
+
   it('never offers it to staff (no orders:refund), on an unpaid order, or before delivery', () => {
     renderFooter(baseOrder({ status: 'delivered', paymentStatus: 'paid' }), () => {}, false);
     expect(screen.queryByTestId('partial-refund-button')).toBeNull();
@@ -418,5 +475,16 @@ describe('ActionFooter - cancel placement (UX:O-3)', () => {
     const items = screen.getAllByRole('menuitem');
     expect(items[items.length - 1].textContent).toBe('cancel');
     expect(screen.getByRole('separator')).toBeTruthy();
+  });
+
+  it('hides the workflow buttons (next status, cancel) from a super admin: the API refuses them', () => {
+    const order = baseOrder({ status: 'confirmed', paymentStatus: 'unpaid' });
+    const onStatus = vi.fn();
+    renderFooter(order, onStatus, true, 'super_admin');
+    expect(screen.queryByText('cancel')).toBeNull();
+    expect(screen.queryByText('processing')).toBeNull();
+    cleanup();
+    renderFooter(order, onStatus, true, 'store_admin');
+    expect(screen.getByText('cancel')).toBeTruthy();
   });
 });

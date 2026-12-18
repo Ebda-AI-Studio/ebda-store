@@ -2,9 +2,10 @@
 
 import { purgePostHogStorage } from '../lib/posthog-purge';
 import { useEffect, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import posthog from 'posthog-js';
 import * as Sentry from '@sentry/nextjs';
-import { scrubPostHogCapture } from '@ebda/shared';
+import { pageCarriesSigninCredential, scrubPostHogCapture } from '@ebda/shared';
 import { useConsent } from '../contexts/ConsentContext';
 
 /**
@@ -33,8 +34,15 @@ interface Props {
   children: ReactNode;
 }
 
+/** The live page is an emailed sign-in page or carries a credential in its #fragment: no third-party analytics. A query is scrubbed, not blocked. */
+function pageBlocked(): boolean {
+  return pageCarriesSigninCredential(window.location);
+}
+
 export function PostHogProvider({ children }: Props) {
   const { consent } = useConsent();
+  // A blocked sign-in page is left by navigating in the app (no reload): the effect below runs again on every route change.
+  const pathname = usePathname();
   const marketingConsentGranted = consent?.marketing === true;
   const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const apiHost = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://eu.i.posthog.com';
@@ -52,6 +60,8 @@ export function PostHogProvider({ children }: Props) {
     // a console warning on hot reload.
     if (typeof window === 'undefined') return;
     if (posthog.__loaded) return;
+    // Analytics reads the page address: stay off the emailed sign-in pages and any page whose address carries a credential.
+    if (pageBlocked()) return;
 
     posthog.init(apiKey, {
       api_host: apiHost,
@@ -80,7 +90,8 @@ export function PostHogProvider({ children }: Props) {
       persistence: 'localStorage+cookie',
       // Free-text query values (?q=, ?search=, ?email=, ?phone=) never leave in a capture:
       // an old storefront search link was /search?q=<term>; the term now lives in history state (@ebda/shared sentry-url-scrub, Ruling SEARCH-URL-1).
-      before_send: scrubPostHogCapture,
+      // A capture made while the address is an emailed sign-in page (a later in-app route) is dropped, not just scrubbed.
+      before_send: capture => (pageBlocked() ? null : scrubPostHogCapture(capture)),
     });
     // Session-replay is deliberately off (see above), so link PostHog ↔ Sentry
     // by distinct_id: a Sentry error then carries the id to look up that
@@ -97,7 +108,7 @@ export function PostHogProvider({ children }: Props) {
     } catch {
       // Sentry not initialised (DSN unset) — ignore.
     }
-  }, [apiKey, apiHost, marketingConsentGranted]);
+  }, [apiKey, apiHost, marketingConsentGranted, pathname]);
 
   return <>{children}</>;
 }

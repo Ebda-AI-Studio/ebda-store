@@ -11,8 +11,9 @@ vi.mock('next/font/google', () => {
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font };
 });
 
-import { readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import path from 'node:path';
+import { publicPageFiles } from './helpers/marketing-public-pages';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import robots, { AI_CRAWLERS } from '../../apps/marketing/src/app/robots';
 import { jsonLd } from '../../apps/marketing/src/lib/seo';
@@ -20,11 +21,6 @@ import { PLANS } from '../../apps/marketing/src/lib/plans';
 import { SITE_PAGES, pagePath, productOfPage } from '../../apps/marketing/src/lib/site';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
-const walk = (d: string): string[] =>
-  readdirSync(d).flatMap(f => {
-    const p = path.join(d, f);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
 
 describe('sitemap', () => {
   const entries = sitemap();
@@ -80,7 +76,7 @@ describe('JSON-LD', () => {
       const byId = Object.fromEntries(g.map((n: { '@id'?: string }) => [n['@id'], n]));
       // the studio is the ONE organization / publisher; "Ebda Store" is its product Brand (MKT-1130-SCHEMA-1);
       // the site and the app are the product
-      byType.Organization = byId['https://ebda.app/#organization'];
+      byType.Organization = byId['https://ebdaaistudio.com/#organization'];
       expect(byType.Organization.sameAs).toEqual(SOCIAL_SAME_AS); // the official profiles, from the foundation's EBDA.social
       expect(byType.Organization.name).toBe('Ebda AI Studio');
       const brand = byId['https://ebda.app/#store'];
@@ -120,7 +116,7 @@ describe('JSON-LD', () => {
 });
 
 describe('every page exports metadata with a canonical', () => {
-  const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
+  const pages = publicPageFiles();
   const ROUTES = [...SITE_PAGES];
   it('finds every page, once per locale', () => expect(pages).toHaveLength(ROUTES.length * 2));
   for (const file of pages) {

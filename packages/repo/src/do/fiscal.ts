@@ -9,6 +9,8 @@
 // section that throws (an unbalanced invoice, a refused order) rolls the bump back with the document: no gaps, no duplicates.
 import { MoneyError, type SyncSql } from './sync-sql';
 import { mulDivRound } from './tax';
+import { allocateLineVat } from './fiscal-lines';
+import { deliveryFeeOfOrder } from './delivery-fee';
 
 export type SaleDocType = 'tax_invoice' | 'receipt';
 export type RefundDocType = 'credit_note' | 'refund_receipt';
@@ -43,6 +45,12 @@ interface FiscalLine {
   priceLabel?: string | null;
   priceLabelAr?: string | null;
   listPrice?: number | null;
+  /** v2: per-line VAT rate / share and ETA item identity (see `allocateLineVat`). */
+  vatRateBps?: number | null;
+  vatAmount?: number | null;
+  internalCode?: string | null;
+  etaItemType?: 'EGS' | null;
+  etaItemCode?: string | null;
 }
 interface FiscalDiscount {
   kind: 'coupon' | 'promotion' | 'loyalty' | 'other';
@@ -459,7 +467,41 @@ export function issueSaleDocument(
 
   const isTaxInvoice = !!order.sellerTaxRegistrationNumber;
   const docType: SaleDocType = isTaxInvoice ? 'tax_invoice' : 'receipt';
-  const { lines, discounts } = buildSaleLines(order);
+  // v2 (twin of the Postgres issuer): the ETA seller fields when the store has a connection, and per-line VAT + item codes. A failed read never aborts the issue.
+  const eta = ((): {
+    branch_code: string | null;
+    activity_code: string | null;
+    pos_serial: string | null;
+    default_item_code: string | null;
+    address: unknown;
+  } | null => {
+    try {
+      const r = db.all(
+        'SELECT branch_code, activity_code, pos_serial, default_item_code, address FROM eta_connections WHERE store_id = ? LIMIT 1',
+        [storeId]
+      )[0];
+      return r ? (r as never) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const { lines: baseLines, discounts } = buildSaleLines(order);
+  const shares = allocateLineVat(
+    baseLines,
+    order.discount,
+    order.tax,
+    order.taxRateBps,
+    order.taxIncludedInPrice
+  ).shares;
+  const etaItemCode = eta?.default_item_code ?? null;
+  const lines: FiscalLine[] = baseLines.map((l, i) => ({
+    ...l,
+    ...(shares ? { vatRateBps: shares[i]!.vatRateBps, vatAmount: shares[i]!.vatAmount } : {}),
+    internalCode: l.sku ?? null,
+    etaItemType:
+      etaItemCode && (l.kind === 'item' || l.kind === 'bundle') ? ('EGS' as const) : null,
+    etaItemCode: etaItemCode && (l.kind === 'item' || l.kind === 'bundle') ? etaItemCode : null,
+  }));
   const off = documentBalance({
     lines,
     discounts,
@@ -502,7 +544,7 @@ export function issueSaleDocument(
     );
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
-    version: 1,
+    version: 2,
     orderNumber: order.orderNumber,
     orderDate: new Date(order.createdAt).toISOString(),
     currency: order.currency,
@@ -514,6 +556,14 @@ export function issueSaleDocument(
       address: (store.address as string | null) ?? null,
       phone: (store.phone as string | null) ?? null,
       email: (store.email as string | null) ?? null,
+      ...(eta
+        ? {
+            branchCode: eta.branch_code,
+            activityCode: eta.activity_code,
+            posSerial: eta.pos_serial,
+            branchAddress: json(eta.address),
+          }
+        : {}),
     },
     // PDPL minimisation (ruling MONEYB-4): only a tax invoice names the buyer and address.
     buyer: isTaxInvoice
@@ -538,6 +588,7 @@ export function issueSaleDocument(
       total: order.total,
     },
     paymentMethod: order.paymentProvider,
+    paymentStatus: order.paymentStatus,
   };
   const id = crypto.randomUUID();
   const number = fiscalNumber(docType, serial);
@@ -624,10 +675,20 @@ export function issueCodReceiptTolerant(
   storeId: string,
   orderId: string,
   orderNumber: string,
-  now: number
+  now: number,
+  /**
+   * A LATE receipt (the repair, a re-run of mark-paid): returns completed while it was missing got no document of their own
+   * (there was no receipt to credit), so theirs are issued with it, in the same savepoint: both or neither. An order whose
+   * return documents fail stays pending and is tried again, never left with a receipt for money that went back.
+   */
+  late = false
 ): CodReceiptResult {
   try {
-    const doc = db.transactionSync(() => issueSaleDocument(db, { storeId, orderId, now }));
+    const doc = db.transactionSync(() => {
+      const sale = issueSaleDocument(db, { storeId, orderId, now });
+      if (sale && late) issueReturnDocuments(db, { storeId, orderId, now });
+      return sale;
+    });
     if (!doc) return { orderId, orderNumber, status: 'pending', error: 'receipt not yet due' };
     return { orderId, orderNumber, status: 'issued', number: doc.number };
   } catch (err) {
@@ -660,6 +721,11 @@ export function issueRefundDocument(
     amount: number | 'remaining' | 'refunded';
     reason?: string | null;
     now: number;
+    /**
+     * The delivery fee choice the refund plan of one RETURN recorded (`returnId` is that return's refund ref): only then does that
+     * return's document state the delivery fee as its own line. Absent = no delivery line.
+     */
+    deliveryFeeOf?: { returnId: string; choice: 'returned' | 'kept' };
     /** called when a COD order's pending sale document could not be issued at refund time */
     onRefundWithoutDocument?: (x: { orderId: string; error: string }) => void;
   }
@@ -720,11 +786,29 @@ export function issueRefundDocument(
     orderNumber: string;
     seller: unknown;
     buyer?: { name?: string };
+    paymentMethod?: string | null;
   };
   const docType: RefundDocType = sale.doc_type === 'tax_invoice' ? 'credit_note' : 'refund_receipt';
+  // The delivery fee as its own line (REFUND-DELIVERY-FEE-1216): how much of THIS credit is the delivery fee (shipping and the VAT on
+  // it, the same calculation the refund plan uses), and, once every good is credited, how much of it the shop kept. Said only when
+  // there is something to say: a partial return of goods, or an order with no delivery fee, adds no line.
+  const orderRow = db.all(
+    `SELECT subtotal, discount, tax, tax_included_in_price, taxable_amount, shipping FROM orders WHERE id = ? AND store_id = ?`,
+    [orderId, storeId]
+  )[0];
+  const fee = orderRow ? deliveryFeeOfOrder(orderRow) : 0;
+  // Said ONLY when the refund plan of THIS document recorded an explicit choice (the merchant's 'returned' or 'kept', sent with the
+  // completion of this return). A whole-order event, an amount-only refund (goodwill, provider dashboard, InstaPay) or any document
+  // without a recorded choice prints no delivery line at all: it is never worked out from amounts, which an earlier credit can skew.
+  const choice =
+    a.deliveryFeeOf && a.deliveryFeeOf.returnId === refundRef ? a.deliveryFeeOf.choice : undefined;
+  const deliveryFee =
+    fee > 0 && choice
+      ? { total: fee, refunded: choice === 'returned' ? fee : 0, kept: choice === 'kept' ? fee : 0 }
+      : null;
   const serial = allocateSerial(db, storeId, docType, now);
   const payload = {
-    version: 1,
+    version: 2,
     orderNumber: salePayload.orderNumber,
     currency: sale.currency,
     isTaxInvoice: sale.doc_type === 'tax_invoice',
@@ -739,6 +823,8 @@ export function issueRefundDocument(
     reason: a.reason ?? null,
     scope: total === sale.total_amount ? 'full' : 'partial',
     totals: { net: total - vat, vat, total, vatRateBps: sale.vat_rate_bps },
+    paymentMethod: salePayload.paymentMethod ?? null,
+    ...(deliveryFee ? { deliveryFee } : {}),
   };
   const number = fiscalNumber(docType, serial);
   db.run(
@@ -779,7 +865,7 @@ export function issueRefundDocument(
  */
 function issueReturnDocuments(
   db: SyncSql,
-  a: Parameters<typeof issueRefundDocument>[1]
+  a: Omit<Parameters<typeof issueRefundDocument>[1], 'refundRef' | 'amount'>
 ): { number: string; docType: RefundDocType } | null {
   const { storeId, orderId } = a;
   const walletBack = num(
@@ -815,7 +901,13 @@ function issueReturnDocuments(
  */
 export function settleFiscalOnReversal(
   db: SyncSql,
-  a: { storeId: string; orderId: string; now: number }
+  a: {
+    storeId: string;
+    orderId: string;
+    now: number;
+    /** the delivery fee choice of the return being completed (see `issueRefundDocument`) */
+    deliveryFeeOf?: { returnId: string; choice: 'returned' | 'kept' };
+  }
 ): void {
   const o = db.all('SELECT payment_status FROM orders WHERE id = ? AND store_id = ?', [
     a.orderId,

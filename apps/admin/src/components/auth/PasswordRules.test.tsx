@@ -10,16 +10,39 @@ vi.mock('@/i18n/useT', () => ({
   useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
 }));
 
-import { PasswordField, PasswordRules, passwordRuleStates } from './PasswordRules';
+import { passwordRuleResults } from '@ebda/shared';
+import { PasswordField, PasswordRules } from './PasswordRules';
 import { isStrongPassword } from '../../lib/onboarding-validation';
 
+const SHARED_RULE_COUNT = passwordRuleResults('').length;
 const states = () =>
   Array.from(document.querySelectorAll('[data-rule]')).map(li => li.getAttribute('data-state'));
 
 afterEach(cleanup);
 
-describe('passwordRuleStates', () => {
-  it('agrees with isStrongPassword: all four met <=> strong', () => {
+describe('the admin checklist IS the shared policy list', () => {
+  it('renders exactly the shared rules (5), by id, in policy order, however the page is built', () => {
+    render(<PasswordRules id="r" password="" submitted={false} />);
+    const ids = Array.from(document.querySelectorAll('[data-rule]')).map(li =>
+      li.getAttribute('data-rule')
+    );
+    expect(ids).toEqual(passwordRuleResults('').map(r => r.rule.id));
+    expect(ids).toHaveLength(SHARED_RULE_COUNT);
+    expect(SHARED_RULE_COUNT).toBe(5);
+  });
+
+  it('uses the shared labels, English and Egyptian Arabic (no admin-only copy of them)', () => {
+    render(<PasswordRules id="r" password="" submitted={false} />);
+    const labels = passwordRuleResults('').map(r => r.rule.en);
+    for (const label of labels) expect(screen.getByText(label)).toBeTruthy();
+    cleanup();
+    locale.value = 'ar';
+    render(<PasswordRules id="r" password="" submitted={false} />);
+    for (const { rule } of passwordRuleResults('')) expect(screen.getByText(rule.ar)).toBeTruthy();
+    locale.value = 'en';
+  });
+
+  it('agrees with isStrongPassword: every row met <=> strong', () => {
     for (const pw of [
       'Aa1!aaaa',
       'weak',
@@ -29,22 +52,25 @@ describe('passwordRuleStates', () => {
       'Aaa!aaaa',
       'Aa1aaaaa',
     ]) {
-      const all = Object.values(passwordRuleStates(pw)).every(Boolean);
+      cleanup();
+      render(<PasswordRules id="r" password={pw} submitted={false} />);
+      const all = states().every(s => s === 'met');
       expect(all).toBe(isStrongPassword(pw));
     }
   });
 });
 
 describe('PasswordRules', () => {
-  it('shows four muted pending rows for an empty field, never red while typing', () => {
+  it('shows five muted pending rows for an empty field, never red while typing', () => {
     render(<PasswordRules id="r" password="" submitted={false} />);
-    expect(states()).toEqual(['pending', 'pending', 'pending', 'pending']);
+    expect(states()).toEqual(['pending', 'pending', 'pending', 'pending', 'pending']);
     expect(document.querySelector('.text-destructive-ink')).toBeNull();
-    const ul = document.getElementById('r')!;
-    expect(ul.getAttribute('aria-live')).toBe('polite');
+    // the live region is the polite status line; the list is described by the input via the wrapper id
+    expect(document.getElementById('r')).toBeTruthy();
+    expect(document.querySelector('[aria-live="polite"]')).toBeTruthy();
   });
 
-  it('typing Aa1!aaaa turns all four rows to met without a submit', () => {
+  it('typing Aa1!aaaa turns all five rows to met without a submit', () => {
     function Harness() {
       const [v, setV] = useState('');
       return (
@@ -62,15 +88,15 @@ describe('PasswordRules', () => {
     }
     render(<Harness />);
     fireEvent.change(screen.getByLabelText('pw'), { target: { value: 'Aa' } });
-    expect(states()).toEqual(['pending', 'met', 'pending', 'pending']);
+    expect(states()).toEqual(['pending', 'met', 'met', 'pending', 'pending']);
     fireEvent.change(screen.getByLabelText('pw'), { target: { value: 'Aa1!aaaa' } });
-    expect(states()).toEqual(['met', 'met', 'met', 'met']);
+    expect(states()).toEqual(['met', 'met', 'met', 'met', 'met']);
     expect(screen.getByLabelText('pw').getAttribute('aria-describedby')).toBe('r');
   });
 
   it('after a failed submit the unmet rows turn failed (red + X) and the met ones stay met', () => {
     render(<PasswordRules id="r" password="abcdefgh" submitted />);
-    expect(states()).toEqual(['met', 'failed', 'failed', 'failed']);
+    expect(states()).toEqual(['met', 'failed', 'met', 'failed', 'failed']);
     expect(document.querySelectorAll('.text-destructive-ink')).toHaveLength(3);
   });
 

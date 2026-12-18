@@ -23,10 +23,16 @@ vi.mock('next/link', () => ({
   ),
 }));
 vi.mock('@/i18n/useT', () => ({
-  useT: (ns?: string) => (key: string) => `${ns ? `${ns}.` : ''}${key}`,
+  useT: (ns?: string) => (key: string, params?: object) =>
+    `${ns ? `${ns}.` : ''}${key}${params ? JSON.stringify(params) : ''}`,
+}));
+
+vi.mock('@/components/EnableOrderAlertsButton', () => ({
+  EnableOrderAlertsButton: () => <button type="button">order-alerts-button</button>,
 }));
 
 import { LiveStep } from './LiveStep';
+import type { DeliveryChoice } from './types';
 
 afterEach(() => {
   cleanup();
@@ -47,10 +53,20 @@ const store = {
   planCode: 'growth',
 };
 
-function setup(over: { productCount?: number; paymentDone?: boolean; storeName?: string } = {}) {
+function setup(
+  over: {
+    productCount?: number;
+    paymentDone?: boolean;
+    storeName?: string;
+    delivery?: DeliveryChoice;
+  } = {}
+) {
   const onEdit = vi.fn();
+  const onDeliveryMissing = vi.fn();
   render(
     <LiveStep
+      delivery={over.delivery ?? { mode: 'free' }}
+      onDeliveryMissing={onDeliveryMissing}
       store={{ ...store, name: over.storeName ?? store.name }}
       productCount={over.productCount ?? 2}
       paymentDone={over.paymentDone ?? true}
@@ -59,7 +75,7 @@ function setup(over: { productCount?: number; paymentDone?: boolean; storeName?:
       onGoToBilling={vi.fn()}
     />
   );
-  return { onEdit };
+  return { onEdit, onDeliveryMissing };
 }
 const published = () =>
   apiPost.mockResolvedValue({
@@ -68,17 +84,17 @@ const published = () =>
   });
 
 describe('LiveStep checklist', () => {
-  it('has four rows: name, look, products, payment, each with an edit link that jumps to its step', () => {
+  it('has five rows: name, look, products, payment, delivery, each with an edit link that jumps to its step', () => {
     const { onEdit } = setup();
     const rows = screen.getAllByRole('listitem');
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows.every(r => r.getAttribute('data-done') === 'true')).toBe(true);
-    const targets = ['store', 'template', 'product', 'payment'];
+    const targets = ['store', 'template', 'product', 'payment', 'delivery'];
     rows.forEach((row, i) => {
       fireEvent.click(within(row).getByRole('button', { name: /onboarding\.flow\.live\.edit/ }));
       expect(onEdit).toHaveBeenLastCalledWith(targets[i]);
     });
-    expect(onEdit).toHaveBeenCalledTimes(4);
+    expect(onEdit).toHaveBeenCalledTimes(5);
     expect(rows[0]!.className).toContain('min-h-12');
   });
 
@@ -97,9 +113,91 @@ describe('LiveStep checklist', () => {
     expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/go-live');
   });
 
+  it('after publishing it offers the order-alerts button, and the iPhone step only on an iPhone (row 3245)', async () => {
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get');
+    try {
+      ua.mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X) Chrome/120');
+      setup();
+      // nothing about alerts while the shop is still a checklist
+      expect(screen.queryByTestId('live-order-alerts')).toBeNull();
+      published();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+      await screen.findByText('onboarding.flow.live.doneTitle');
+      expect(
+        within(screen.getByTestId('live-order-alerts')).getByText('order-alerts-button')
+      ).toBeTruthy();
+      expect(screen.queryByTestId('live-iphone-step')).toBeNull();
+      cleanup();
+
+      ua.mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1');
+      setup();
+      published();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+      await screen.findByText('onboarding.flow.live.doneTitle');
+      const step = await screen.findByTestId('live-iphone-step');
+      expect(step.textContent).toContain('onboarding.flow.live.iphoneStep');
+      // the host comes from the brand file, never typed into the message
+      expect(step.textContent).toContain('"host":"orders.ebda.app"');
+    } finally {
+      ua.mockRestore();
+    }
+  });
+
+  it('an iPad (a Mac with a touch screen) sees the step; an app already opened from the Home Screen does not', async () => {
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get');
+    // jsdom has no maxTouchPoints: define it for the test
+    Object.defineProperty(window.navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    try {
+      ua.mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15');
+      setup();
+      published();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+      await screen.findByText('onboarding.flow.live.doneTitle');
+      expect(await screen.findByTestId('live-iphone-step')).toBeTruthy();
+      cleanup();
+
+      Object.defineProperty(window.navigator, 'standalone', { value: true, configurable: true });
+      setup();
+      published();
+      fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+      await screen.findByText('onboarding.flow.live.doneTitle');
+      expect(screen.queryByTestId('live-iphone-step')).toBeNull();
+    } finally {
+      delete (window.navigator as unknown as { standalone?: boolean }).standalone;
+      delete (window.navigator as unknown as { maxTouchPoints?: number }).maxTouchPoints;
+      ua.mockRestore();
+    }
+  });
+
   it('an unset payment row is not done', () => {
     setup({ paymentDone: false });
     expect(screen.getAllByRole('listitem')[3]!.getAttribute('data-done')).toBe('false');
+  });
+
+  it('without a delivery price the row says so and its button leads to the question', () => {
+    const { onEdit } = setup({ delivery: { mode: 'none' } });
+    const row = screen.getAllByRole('listitem')[4]!;
+    expect(row.getAttribute('data-done')).toBe('false');
+    expect(row.textContent).toContain('onboarding.flow.live.deliveryMissing');
+    fireEvent.click(within(row).getByRole('button', { name: 'onboarding.flow.live.setDelivery' }));
+    expect(onEdit).toHaveBeenCalledWith('delivery');
+  });
+
+  it('a refusal for the missing price shows the server sentence and leads to the question, never the general error', async () => {
+    const { onEdit, onDeliveryMissing } = setup({ delivery: { mode: 'custom' } });
+    apiPost.mockResolvedValue({
+      data: null,
+      error: { status: 400, code: 'DELIVERY_PRICE_REQUIRED', message: 'حدد سعر التوصيل' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('حدد سعر التوصيل');
+    expect(alert.textContent).not.toContain('publishFailed');
+    expect(onDeliveryMissing).toHaveBeenCalled();
+    fireEvent.click(
+      within(alert).getByRole('button', { name: 'onboarding.flow.live.setDelivery' })
+    );
+    expect(onEdit).toHaveBeenCalledWith('delivery');
   });
 });
 

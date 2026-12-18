@@ -23,6 +23,7 @@ import {
   type GoldRateNoticeKind,
 } from './email-templates/gold-rate-notices';
 import { passwordResetTemplate } from './email-templates/password-reset';
+import { invoiceEmailSubject } from '../lib/invoice-email-subject';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { resendVerificationTemplate } from './email-templates/resend-verification';
@@ -70,6 +71,8 @@ import {
 } from './email-templates/plan-limit-reached';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
+import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
+import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
@@ -141,10 +144,12 @@ export interface EmailStoreContext {
    * for the account emails read like an internal summary. Friendly copy only, never the recipient's address.
    */
   preheader?: string;
+  /** Mail to the store's own owner: leave out the "Questions? Email us at <the owner's own address>" line. */
+  omitContact?: boolean;
 }
 
 /** The en / ar variant by an explicit branch, never a computed member call on a caller-supplied key. */
-function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
+export function byLang<T>(m: { en: T; ar: T }, lang: 'en' | 'ar'): T {
   return lang === 'ar' ? m.ar : m.en;
 }
 
@@ -200,12 +205,14 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   const font = isArabic ? EMAIL_FONT_AR : EMAIL_FONT;
   const displayName = isArabic && store.nameAr ? store.nameAr : store.name;
   const storeName = escapeHtml(displayName);
-  const platformMark = store.logo === BRAND_EMAIL_LOGO_URL;
+  // A relative / non-https logo cannot load in a mail client (it paints as an empty square): fall back to the wordmark.
+  const logoSrc = store.logo && /^https:\/\//i.test(store.logo.trim()) ? store.logo.trim() : null;
+  const platformMark = logoSrc === BRAND_EMAIL_LOGO_URL;
   // Merchant logos retain their own identity. The platform mark is abbreviated,
   // so it also displays the full localized product name.
-  const header = store.logo
+  const header = logoSrc
     ? emailImage({
-        src: store.logo,
+        src: logoSrc,
         alt: displayName,
         // The platform mark is portrait (135x256 PNG): width 34 = 64 * 135/256, so Outlook (which reads only the
         // width attribute) renders it at the same 34x64 every other client scales it to.
@@ -231,13 +238,14 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   }
   // Contact line — replaces the per-template "please reply to this email"
   // sentence so every branded email has a canonical reachable contact.
-  const contactBlock = store.email
-    ? `<p class="contact-cta" style="margin:0 auto 14px;padding:12px 16px;max-width:460px;background-color:${c.bg};border:1px solid ${c.lineSoft};border-radius:10px;color:${c.inkSoft};font-size:13px;line-height:1.5;">${
-        isArabic ? 'عندك سؤال؟ ابعتلنا على' : 'Questions? Email us at'
-      } <a href="mailto:${escapeHtml(store.email)}" style="color:${brand};text-decoration:none;font-weight:600;">${escapeHtml(
-        store.email
-      )}</a></p>`
-    : '';
+  const contactBlock =
+    store.email && !store.omitContact
+      ? `<p class="contact-cta" style="margin:0 auto 14px;padding:12px 16px;max-width:460px;background-color:${c.bg};border:1px solid ${c.lineSoft};border-radius:10px;color:${c.inkSoft};font-size:13px;line-height:1.5;">${
+          isArabic ? 'عندك سؤال؟ ابعتلنا على' : 'Questions? Email us at'
+        } <a href="mailto:${escapeHtml(store.email)}" style="color:${brand};text-decoration:none;font-weight:600;">${escapeHtml(
+          store.email
+        )}</a></p>`
+      : '';
   const footerP = `margin:4px 0;font-size:12px;color:${c.inkMute};`;
 
   return `<!DOCTYPE html>
@@ -370,6 +378,13 @@ export interface OrderRefundEmailData {
   walletAmount?: number;
   /** true: the part outside the wallet was paid by the shop itself (cash, bank transfer, credit), not through the provider. */
   paidByShop?: boolean;
+  /**
+   * How the money was (or will be) given back, from the refund's OWN method, never from what the order was paid with: `provider` = through
+   * the payment provider (5–10 business days), `cash` = the store or courier hands the cash back, `bank` = bank transfer / InstaPay by the
+   * store, `store_credit` = wallet, `unknown` = a cash-on-delivery order whose refund method is not known (the shop will say). Unset = the
+   * provider wording of before.
+   */
+  refundHow?: 'provider' | 'cash' | 'bank' | 'store_credit' | 'unknown';
   /** Optional admin-supplied reason shown to the customer. */
   reason?: string;
   /** The order's currency; money renders in it (issue 1705). Default EGP. */
@@ -401,6 +416,8 @@ export class EmailService {
       replyTo?: string;
       /** Inbox preview line (see EmailStoreContext.preheader). */
       preheader?: string;
+      /** Mail to the store's own owner (see EmailStoreContext.omitContact). */
+      ownerMail?: boolean;
     },
     // `queue: true` routes the rendered email through the durable Redis retry
     // queue (email-queue.service) instead of calling Resend inline — used by the
@@ -447,6 +464,7 @@ export class EmailService {
       defaultLanguage: language,
       hidePoweredBy: await storeHidesPoweredBy(storeId),
       preheader: args.preheader,
+      ...(args.ownerMail ? { omitContact: true } : {}),
     });
     if (opts?.queue) {
       await emailQueue.enqueue(storeId, {
@@ -871,7 +889,7 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      /** Storefront path + query (`/auth/reset-password?token=...`); the origin and language prefix are added here. */
+      /** Storefront path with the token in the #fragment (`emailedTokenPath`); the origin and language prefix are added here. */
       resetPath: string;
       expiresInMinutes: number;
     },
@@ -891,8 +909,8 @@ export class EmailService {
       );
     const { resetPath, ...rest } = data;
     const mail = { ...rest, resetUrl: storefrontAuthLink(store, lang, resetPath) };
-    const subject = passwordResetTemplate.subject[lang](mail, store.name);
-    const content = passwordResetTemplate[lang](mail, store.name);
+    const subject = byLang(passwordResetTemplate.subject, lang)(mail, store.name);
+    const content = byLang(passwordResetTemplate, lang)(mail, store.name);
     const preheader = byLang(passwordResetTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
@@ -960,7 +978,7 @@ export class EmailService {
     data: {
       email: string;
       name: string;
-      /** Storefront path + query (`/auth/verify-email?token=...`); the origin and language prefix are added here. */
+      /** Storefront path with the token in the #fragment (`emailedTokenPath`); the origin and language prefix are added here. */
       verificationPath: string;
       expiresInHours: number;
     },
@@ -980,8 +998,8 @@ export class EmailService {
       );
     const { verificationPath, ...rest } = data;
     const mail = { ...rest, verificationUrl: storefrontAuthLink(store, lang, verificationPath) };
-    const subject = emailVerificationTemplate.subject[lang](mail, store.name);
-    const content = emailVerificationTemplate[lang](mail, store.name);
+    const subject = byLang(emailVerificationTemplate.subject, lang)(mail, store.name);
+    const content = byLang(emailVerificationTemplate, lang)(mail, store.name);
     const preheader = byLang(emailVerificationTemplate.preheader, lang)(store.name);
     await this.sendForStore(storeId, {
       to: data.email,
@@ -1181,11 +1199,11 @@ export class EmailService {
   static async sendInvoice(
     storeId: string,
     data: { to: string | string[]; orderNumber: string; html: string },
-    language?: 'en' | 'ar'
+    language: 'en' | 'ar'
   ): Promise<void> {
     await this.sendForStore(storeId, {
       to: data.to,
-      subject: `Invoice ${data.orderNumber}`,
+      subject: invoiceEmailSubject(data.orderNumber, language),
       content: data.html,
       language,
     });
@@ -1234,7 +1252,13 @@ export class EmailService {
     };
     const subject = lowStockAlertTemplate.subject[lang](alertData);
     const content = lowStockAlertTemplate[lang](alertData);
-    await this.sendMerchantNotice(storeId, { to: data.to, subject, content, language: lang });
+    await this.sendMerchantNotice(storeId, {
+      to: data.to,
+      subject,
+      content,
+      language: lang,
+      ownerMail: true,
+    });
   }
 
   /**
@@ -1362,6 +1386,44 @@ export class EmailService {
         language,
         replyTo: BRAND.supportEmail,
         headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
+      },
+      { queue: true }
+    );
+  }
+
+  /**
+   * The weekly summary to the store owner (platform sender, durable queue). Like the lifecycle mails it refuses to send without the
+   * one-click unsubscribe link, and carries the RFC 8058 headers.
+   */
+  static async sendWeeklySummary(
+    data: WeeklySummaryData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    if (!data.unsubscribeUrl) throw new Error('WEEKLY_SUMMARY_NEEDS_UNSUBSCRIBE_URL');
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: weeklySummaryTemplate.subject(data, language),
+        content: weeklySummaryTemplate.content(data, language),
+        language,
+        replyTo: BRAND.supportEmail,
+        headers: oneClickUnsubscribeHeaders(data.unsubscribeUrl),
+      },
+      { queue: true }
+    );
+  }
+
+  /** "New order" notice to the shop OWNER (platform sender, durable queue). No shopper data in it. */
+  static async sendOwnerNewOrder(
+    data: OwnerNewOrderData & { to: string },
+    language: 'en' | 'ar' = 'ar'
+  ): Promise<void> {
+    await this.sendPlatform(
+      {
+        to: data.to,
+        subject: ownerNewOrderTemplate.subject(data, language),
+        content: ownerNewOrderTemplate.content(data, language),
+        language,
       },
       { queue: true }
     );

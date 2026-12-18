@@ -361,6 +361,7 @@ export default function StoreProductsPage() {
         onClose={() => setIsMassEditOpen(false)}
         storeId={storeId}
         selectedProducts={Array.from(selectedMap.values())}
+        onRefresh={() => setRefreshKey(k => k + 1)}
         onSuccess={() => {
           clearSelection();
           setRefreshKey(k => k + 1);

@@ -181,9 +181,31 @@ describe('InstapayCard receipt flow', () => {
     await screen.findByTestId('instapay-receipt-form');
     fireEvent.click(screen.getByText('Send receipt'));
     await waitFor(() =>
-      expect(screen.getByTestId('instapay-error').textContent).toMatch(/already used/)
+      expect(document.getElementById('ip-reference-error')?.textContent).toMatch(/already used/)
     );
+    expect(document.activeElement?.id).toBe('ip-reference');
     expect(screen.queryByTestId('instapay-review-notice')).toBeNull();
+  });
+
+  it('a reference with letters: the message stands at the field, the field has the focus, nothing is sent', async () => {
+    api.get.mockResolvedValue(orderView());
+    api.postForm.mockResolvedValue({ success: true, data: { receipt: receipt() } });
+    render(<InstapayCard orderId="o1" />);
+    await screen.findByTestId('instapay-card');
+    pickFile(png());
+    await screen.findByTestId('instapay-receipt-form');
+    const ref = document.getElementById('ip-reference') as HTMLInputElement;
+    fireEvent.change(ref, { target: { value: 'MADE-UP-REF' } });
+    fireEvent.click(screen.getByText('Send receipt'));
+    expect(document.activeElement).toBe(ref);
+    expect(ref.getAttribute('aria-invalid')).toBe('true');
+    const message = document.getElementById(ref.getAttribute('aria-describedby') ?? '');
+    expect(message?.textContent).toMatch(/8 to 20 digits/);
+    expect(ref.parentElement?.contains(message)).toBe(true);
+    expect(document.getElementById('ip-amount-error')).toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(ref, { target: { value: '123456789012' } });
+    expect(document.getElementById('ip-reference-error')).toBeNull();
   });
 
   it('rejects a wrong file type or oversize file client-side without uploading', async () => {

@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
+// @runtime: workers
 /**
  * NEON-ZERO MONEY PATH (Postgres is gone from the Worker since 2026-11-05). The built Worker, Postgres absent (every Prisma
  * call throws POSTGRES_REMOVED), every cutover marker set, a store created on D1 + its StoreDO: drive the money routes the
@@ -53,7 +54,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 // The store's TEST credentials (sandbox mode), the secrets the signatures below are computed with.
 const PAYMOB_HMAC = 'paymob-test-hmac-secret';

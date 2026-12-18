@@ -4,6 +4,7 @@ import { merchantMcpServerName } from './server-name';
 import { registerAdminReadTools } from './tools/admin-read.tools';
 import { registerAdminCustomerMarketingReadTools } from './tools/admin-read-customers-marketing.tools';
 import { registerAdminWriteTools } from './tools/admin-write.tools';
+import { registerChangeRequestTools } from './tools/admin-change-requests.tools';
 import { applyToolPolicy } from './tool-policy';
 
 /**
@@ -21,7 +22,7 @@ import { applyToolPolicy } from './tool-policy';
  * adds the first WRITE tools, gated by their own scope (`merchant:write` /
  * `merchant:destructive`) AND a per-store write switch under `merchant_mcp`
  * itself (`merchant_mcp_write` — see merchant-write.ts); destructive tools
- * additionally require a `confirmToken` round trip. The scope a tool needs
+ * additionally always wait for the merchant's approval in the dashboard. The scope a tool needs
  * stays visible at its registration site, which is why each concern keeps
  * its own registrar rather than one growing file.
  *
@@ -37,5 +38,6 @@ export function buildMerchantMcpServer(
   registerAdminReadTools(server, store);
   registerAdminCustomerMarketingReadTools(server, store);
   registerAdminWriteTools(server, store);
+  registerChangeRequestTools(server, store);
   return server;
 }

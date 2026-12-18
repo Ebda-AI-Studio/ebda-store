@@ -1,6 +1,4 @@
-/* Loaded on every page. The Services dropdown's rows (.np-soon, .np-badge) live in
-   the generated nav-products block in globals.css (a copy here was dead weight, Ruling MKT-LEGAL-HTML-BUDGET-2). The line
-   pages' styles live in services.css and load only on those routes. */
+/* Loaded on every page. */
 /* the office block (BRAND.office): address, map link, how we meet. Used on About, Contact and the legal notice. */
 .office address {
   font-style: normal;

@@ -21,7 +21,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 const FLOOR_MS = 2000; // FORGOT_PASSWORD_MIN_MS default (lib/min-response-time.ts)
 const SLACK_MS = 50; // the clock is read on both sides of a service-binding hop

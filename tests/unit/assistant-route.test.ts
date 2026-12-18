@@ -108,11 +108,28 @@ vi.mock('@api/services/setup-guide.service', () => ({
   SetupGuideService: { get: async () => ({}) },
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => undefined) }));
-vi.mock('@api/services/ai.service', () => ({ recordUsage: vi.fn(async () => undefined) }));
+const order = vi.hoisted(() => ({ events: [] as string[] }));
+vi.mock('@api/services/ai.service', () => ({
+  recordUsage: vi.fn(async () => {
+    order.events.push('usage');
+  }),
+}));
+vi.mock('@api/smart-layer/turn-reservation', async importOriginal => ({
+  ...(await importOriginal<typeof import('@api/smart-layer/turn-reservation')>()),
+  reserveTurn: async () => ({
+    othersTokens: 0,
+    release: async () => {
+      order.events.push('release');
+    },
+  }),
+}));
 vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn(async () => undefined) }));
 vi.mock('@api/lib/store-ai-switch', () => ({ isStoreAiEnabled: vi.fn(async () => true) }));
 vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () => null }));
-vi.mock('@api/cf/bindings', () => ({ cfBindings: () => undefined }));
+vi.mock('@api/cf/bindings', () => ({
+  cfBindings: () => undefined,
+  cfWaitUntil: (p: Promise<unknown>) => void p.catch(() => undefined),
+}));
 
 import {
   assistantAdminRoutes,
@@ -358,6 +375,83 @@ describe('assistant route: turns', () => {
     expect(vi.mocked(recordUsage).mock.calls[0]?.[0]).toBe(A);
   });
 
+  // the ledger gets every token the model billed this turn: what the engine records plus the route's own "uncounted-call" row, never both for the same tokens
+  const billedWrap = () => {
+    const s = scriptedAi([{ text: 'اكتب دومينك في صفحة الدومين. [[cap:store.domain]]' }]);
+    let billed = 0;
+    const ai = {
+      run: async (m: string, i: Record<string, unknown>) => {
+        const r = (await s.ai.run(m, i)) as { usage?: { completion_tokens?: number } };
+        billed += r.usage?.completion_tokens ?? 0;
+        return r;
+      },
+    };
+    return { ai, billed: () => billed };
+  };
+  const ledgerOutput = async () => {
+    const { recordUsage } = await import('@api/services/ai.service');
+    return vi.mocked(recordUsage).mock.calls.reduce((n, c) => n + (c[3] as number), 0);
+  };
+
+  it('an ordinary turn: the ledger holds exactly the billed tokens (no double count of the classifier)', async () => {
+    const { recordUsage } = await import('@api/services/ai.service');
+    vi.mocked(recordUsage).mockClear();
+    const w = billedWrap();
+    configureAssistant({ ai: w.ai, help, controls: mode() } as never);
+    expect((await turn(A)).status).toBe(200);
+    expect(w.billed()).toBeGreaterThan(0);
+    expect(await ledgerOutput()).toBe(w.billed());
+  });
+
+  it('a turn that throws after the model calls still puts every billed token in the ledger', async () => {
+    const { recordUsage } = await import('@api/services/ai.service');
+    vi.mocked(recordUsage).mockClear();
+    const w = billedWrap();
+    configureAssistant({ ai: w.ai, help, controls: mode() } as never);
+    const real = h.journal!.call;
+    // the engine writes the turn's rows at the very end: failing there is a turn that throws after its model calls
+    h.journal = {
+      ...h.journal!,
+      call: async (op: string, args: unknown[]) => {
+        if (op.toLowerCase().includes('append')) throw new Error('journal down');
+        return real(op, args);
+      },
+    } as never;
+    const res = await turn(A);
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(w.billed()).toBeGreaterThan(0);
+    expect(await ledgerOutput()).toBe(w.billed());
+    expect(
+      vi
+        .mocked(recordUsage)
+        .mock.calls.some(c => (c[5] as { model?: string })?.model === 'uncounted-call')
+    ).toBe(true);
+  });
+
+  it('the turn gives its reservation back once, AFTER its usage rows are written, whether it answers or throws', async () => {
+    const w = billedWrap();
+    configureAssistant({ ai: w.ai, help, controls: mode() } as never);
+    order.events.length = 0;
+    expect((await turn(A)).status).toBe(200);
+    await new Promise(r => setTimeout(r, 20));
+    expect(order.events.filter(e => e === 'release')).toHaveLength(1);
+    expect(order.events.lastIndexOf('usage')).toBeLessThan(order.events.indexOf('release'));
+    // a turn that throws
+    const real = h.journal!.call;
+    h.journal = {
+      ...h.journal!,
+      call: async (op: string, args: unknown[]) => {
+        if (op.toLowerCase().includes('append')) throw new Error('journal down');
+        return real(op, args);
+      },
+    } as never;
+    order.events.length = 0;
+    expect((await turn(A)).status).toBeGreaterThanOrEqual(500);
+    await new Promise(r => setTimeout(r, 20));
+    expect(order.events.filter(e => e === 'release')).toHaveLength(1);
+    expect(order.events.lastIndexOf('usage')).toBeLessThan(order.events.indexOf('release'));
+  });
+
   it('refuses a malformed body and an over-long message with 400', async () => {
     expect((await turn(A, { text: '' })).status).toBe(400);
     expect((await turn(A, { text: 'x'.repeat(2001) })).status).toBe(400);
@@ -516,12 +610,12 @@ describe('assistant rollout switches (super admin only)', () => {
     expect(h.flagsWritten).toEqual([]);
   });
 
-  it('a super admin reads a store mode (absent = off) and the last assistant.mode audit row', async () => {
+  it('a super admin reads a store mode (absent = act, flagged as the default) and the last assistant.mode audit row', async () => {
     h.user = { userId: 'u-root', role: 'super_admin', storeId: '' };
     const url = `/admin/assistant/stores/${A}/mode`;
     h.audit = [];
     let r = await request(app).get(url);
-    expect(r.body.data).toMatchObject({ mode: 'off', lastChange: null });
+    expect(r.body.data).toMatchObject({ mode: 'act', isDefault: true, lastChange: null });
     h.settings = { assistantMode: 'suggest' };
     h.audit = [
       { action: 'assistant.login', createdAt: '2026-11-15T00:00:00.000Z', user: null },
@@ -534,10 +628,17 @@ describe('assistant rollout switches (super admin only)', () => {
     r = await request(app).get(url);
     expect(r.body.data).toMatchObject({
       mode: 'suggest',
+      isDefault: false,
       lastChange: { by: 'Ada Root', at: '2026-11-14T10:00:00.000Z' },
     });
+    // a saved off is an explicit choice, not the default
+    h.settings = { assistantMode: 'off' };
+    expect((await request(app).get(url)).body.data).toMatchObject({
+      mode: 'off',
+      isDefault: false,
+    });
     h.settings = { assistantMode: 'bogus' };
-    expect((await request(app).get(url)).body.data.mode).toBe('off');
+    expect((await request(app).get(url)).body.data).toMatchObject({ mode: 'act', isDefault: true });
     h.settings = {};
     h.audit = [];
   });
@@ -610,8 +711,9 @@ describe('the failure sentence follows the question, not the admin UI language (
     failing();
     const res = await turn(A, { text: 'ازاي أضيف منتج جديد؟', locale: 'en' });
     expect(res.status).toBe(200);
-    // an empty model reply is a plain Arabic sentence (with the guide link when one was found), never the old empty-answer text and never English
-    expect(said(res)).toContain('مقدرتش');
+    // an empty model reply to a how-to is the guide's own steps in Arabic, never the old empty-answer text and never English
+    expect(said(res)).toContain('دي الخطوات');
+    expect(said(res)).toMatch(/^1\. /m);
     expect(said(res)).not.toMatch(/[A-Za-z]{4,}/);
   });
 

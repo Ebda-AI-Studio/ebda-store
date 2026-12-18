@@ -1,4 +1,4 @@
-import { BRAND } from '@ebda/shared';
+import { BRAND, localizedReviewNote, trialEndText, type TrialEndMethod } from '@ebda/shared';
 import { escapeHtml, emailMoney } from './_util';
 import { barcodeImgHtml, type EmailBarcode } from './_barcode';
 
@@ -11,7 +11,8 @@ export type SubscriptionBillingNoticeKind =
   | 'grace_ending'
   | 'payment_confirmed'
   | 'payment_rejected'
-  | 'store_restored';
+  | 'store_restored'
+  | 'instapay_not_received';
 
 export interface SubscriptionBillingNoticeData {
   kind: SubscriptionBillingNoticeKind;
@@ -20,8 +21,12 @@ export interface SubscriptionBillingNoticeData {
   amountMinor: number;
   /** payment_confirmed: the date the paid period ends (ISO date text). */
   paidUntil?: string;
+  /** payment_confirmed: what became of the merchant's cancellation (a sentence with its leading space). */
+  afterPaid?: string;
   /** payment_rejected: the reviewer's reason. */
   reason?: string;
+  /** instapay_not_received: the end of the 48 h grace (ISO date text). */
+  graceUntil?: string;
   /** payment_failed: when the next automatic retry happens (ISO date text). */
   retryOn?: string;
   billingUrl: string;
@@ -31,6 +36,13 @@ export interface SubscriptionBillingNoticeData {
   /** payment_due: the due date (ISO date text) and whole days left (0 = today). */
   dueOn?: string;
   daysLeft?: number;
+  /** payment_due during a trial: when it ends and the way to pay that was chosen, `none` included. The mail then says that. */
+  trial?: {
+    method: TrialEndMethod;
+    trialEndsAt: Date;
+    /** The receipt review of this shop: decides whether the "stays open while we check" sentence is printed. */
+    receipt?: { waiting: boolean; keepsOpen: boolean };
+  };
   /** grace_started / grace_ending: the date the store is paused if still unpaid (ISO date text). */
   suspendOn?: string;
   /** payment_due / store_suspended: how this subscription is paid. */
@@ -74,10 +86,10 @@ function instapayBlock(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): str
   if (d.method !== 'instapay' || !d.instapayHandle) return '';
   const dir = lang === 'ar' ? ' dir="rtl"' : '';
   return lang === 'ar'
-    ? `<p${dir}>حوّل المبلغ عبر إنستاباي إلى <strong dir="ltr">${escapeHtml(d.instapayHandle)}</strong>
-    واكتب المرجع <strong dir="ltr">${escapeHtml(d.paymentReference ?? '')}</strong> في الملاحظات، ثم أرسل مرجع العملية من صفحة الفواتير.</p>`
+    ? `<p${dir}>حوّل المبلغ بإنستاباي على <strong dir="ltr">${escapeHtml(d.instapayHandle)}</strong>
+    واكتب المرجع <strong dir="ltr">${escapeHtml(d.paymentReference ?? '')}</strong> في الملاحظات، وبعدها ارفع الإيصال من صفحة الاشتراك.</p>`
     : `<p>Send the amount by InstaPay to <strong>${escapeHtml(d.instapayHandle)}</strong>
-    with the reference <strong>${escapeHtml(d.paymentReference ?? '')}</strong> in the note, then submit the transfer reference on your billing page.</p>`;
+    with the reference <strong>${escapeHtml(d.paymentReference ?? '')}</strong> in the note, then upload the receipt on your billing page.</p>`;
 }
 
 /**
@@ -97,6 +109,50 @@ function whatsappLine(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
     : `<p>Questions? Email us at <a href="mailto:${mail}">${mail}</a></p>`;
 }
 
+/** "your trial ends in 3 days" for the subject of a reminder during the trial. */
+function trialEndsIn(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
+  const n = d.daysLeft ?? 0;
+  if (lang === 'en')
+    return `your trial ends ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}`;
+  return `التجربة بتخلص ${n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n === 2 ? 'بعد يومين' : `بعد ${n} أيام`}`;
+}
+
+/**
+ * A payment reminder during the trial: what happens at its end (the text the setup and the billing page print), then the amount.
+ * Without a chosen way to pay nothing will be charged, so there is no amount, no VAT line and no word about a card.
+ */
+function trialReminder(
+  d: SubscriptionBillingNoticeData,
+  trial: NonNullable<SubscriptionBillingNoticeData['trial']>,
+  lang: 'en' | 'ar'
+): string {
+  const ar = lang === 'ar';
+  const dir = ar ? ' dir="rtl"' : '';
+  const none = trial.method === 'none';
+  const plan = `<strong>${escapeHtml(d.planName)}</strong>`;
+  const amount = escapeHtml(emailMoney(d.amountMinor, 'EGP', lang));
+  const last4 = d.cardLast4 ? `<span dir="ltr">${escapeHtml(d.cardLast4)}</span>` : '';
+  const card = !last4 ? '' : ar ? ` (الكارت اللي آخره ${last4})` : ` (card ending ${last4})`;
+  const price = ar
+    ? `<p${dir}>المبلغ: ${amount} لباقة ${plan}${card}.</p>`
+    : `<p>Amount: ${amount} for the ${plan} plan${card}.</p>`;
+  const cta = ar
+    ? none
+      ? 'اختار طريقة الدفع'
+      : 'افتح صفحة الاشتراك'
+    : none
+      ? 'Choose how to pay'
+      : 'Open billing';
+  return `
+    <h2${dir}>${ar ? 'التجربة قربت تخلص' : 'Your trial is ending'}</h2>
+    <p${dir}>${escapeHtml(trialEndText(trial, lang))}</p>
+    ${none ? '' : `${price}${vatLine(d, lang)}${instapayBlock(d, lang)}`}
+    <p style="text-align: center; margin: 24px 0;">
+      <a href="${escapeHtml(d.billingUrl)}" class="button">${cta}</a>
+    </p>
+    ${whatsappLine(d, lang)}`;
+}
+
 function dueText(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
   const amount = escapeHtml(emailMoney(d.amountMinor, 'EGP', lang));
   const plan = escapeHtml(d.planName);
@@ -111,6 +167,14 @@ function dueText(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
     : `${amount} for the <strong>${plan}</strong> plan is due on ${on}.`;
 }
 
+/** The one plain sentence of the "not received" revert (INSTAPAY-AUTO-1), shared by the email and the in-app banner copy. */
+export function notReceivedText(graceUntil: string | undefined, lang: 'en' | 'ar'): string {
+  const date = graceUntil ?? '';
+  return lang === 'ar'
+    ? `الدفع ما وصلش. ارفع إيصال صح أو ادفع بالكارت قبل ${date} عشان الخدمات المدفوعة ما تقفش.`
+    : `The payment did not arrive. Upload a correct receipt or pay by card before ${date} so paid features do not pause.`;
+}
+
 /** Money batch A notices: the review outcome of an InstaPay payment, and the store coming back. */
 function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string | null {
   const store = escapeHtml(d.storeName);
@@ -119,14 +183,20 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
     if (d.kind === 'payment_confirmed')
       return `
     <h2 dir="rtl">تم تأكيد دفعتك</h2>
-    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع تحويل إنستاباي الخاص بمتجر <strong>${store}</strong> وأكّده. باقة <strong>${escapeHtml(d.planName)}</strong> مدفوعة حتى ${escapeHtml(d.paidUntil ?? '')}.</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'ar', 'billing')}
+    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع تحويل إنستاباي الخاص بمتجر <strong>${store}</strong> وأكّده. باقة <strong>${escapeHtml(d.planName)}</strong> مدفوعة حتى ${escapeHtml(d.paidUntil ?? '')}.${escapeHtml(d.afterPaid ?? '')}</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'ar', 'billing')}
     <p dir="rtl"><a href="${link}">افتح صفحة الاشتراك</a></p>`;
     if (d.kind === 'payment_rejected')
       return `
     <h2 dir="rtl">لم نقبل إيصال التحويل</h2>
-    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع الإيصال الخاص بمتجر <strong>${store}</strong> ولم يقبله. السبب: ${escapeHtml(d.reason ?? '')}</p>
+    <p dir="rtl">فريق ${BRAND.company.shortNameAr} راجع الإيصال الخاص بمتجر <strong>${store}</strong> ولم يقبله. السبب: ${escapeHtml(localizedReviewNote(d.reason ?? '', 'ar'))}</p>
     <p dir="rtl">افتح صفحة الاشتراك وارفع إيصال التحويل الصحيح، أو كلّمنا.</p>
     <p dir="rtl"><a href="${link}">افتح صفحة الاشتراك</a></p>
+    ${whatsappLine(d, 'ar')}`;
+    if (d.kind === 'instapay_not_received')
+      return `
+    <h2 dir="rtl">الدفع ما وصلش</h2>
+    <p dir="rtl">${escapeHtml(notReceivedText(d.graceUntil, 'ar'))}</p>
+    <p dir="rtl"><a href="${link}">ارفع إيصال</a> · <a href="${link}">ادفع بالكارت</a></p>
     ${whatsappLine(d, 'ar')}`;
     if (d.kind === 'store_restored')
       return `
@@ -138,14 +208,20 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
   if (d.kind === 'payment_confirmed')
     return `
     <h2>Your payment is confirmed</h2>
-    <p>The ${BRAND.company.shortNameEn} team checked the InstaPay transfer for <strong>${store}</strong> and confirmed it. The <strong>${escapeHtml(d.planName)}</strong> plan is paid until ${escapeHtml(d.paidUntil ?? '')}.</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'en', 'billing')}
+    <p>The ${BRAND.company.shortNameEn} team checked the InstaPay transfer for <strong>${store}</strong> and confirmed it. The <strong>${escapeHtml(d.planName)}</strong> plan is paid until ${escapeHtml(d.paidUntil ?? '')}.${escapeHtml(d.afterPaid ?? '')}</p>${barcodeImgHtml(d.barcode, d.paymentNumber ?? '', 'en', 'billing')}
     <p><a href="${link}">Open billing</a></p>`;
   if (d.kind === 'payment_rejected')
     return `
     <h2>We could not accept your transfer receipt</h2>
-    <p>The ${BRAND.company.shortNameEn} team checked the receipt for <strong>${store}</strong> and could not accept it. Reason: ${escapeHtml(d.reason ?? '')}</p>
+    <p>The ${BRAND.company.shortNameEn} team checked the receipt for <strong>${store}</strong> and could not accept it. Reason: ${escapeHtml(localizedReviewNote(d.reason ?? '', 'en'))}</p>
     <p>Open billing and upload the right transfer receipt, or contact us.</p>
     <p><a href="${link}">Open billing</a></p>
+    ${whatsappLine(d, 'en')}`;
+  if (d.kind === 'instapay_not_received')
+    return `
+    <h2>Your payment did not arrive</h2>
+    <p>${escapeHtml(notReceivedText(d.graceUntil, 'en'))}</p>
+    <p><a href="${link}">Upload a receipt</a> · <a href="${link}">Pay by card</a></p>
     ${whatsappLine(d, 'en')}`;
   if (d.kind === 'store_restored')
     return `
@@ -164,11 +240,15 @@ const reviewSubject = (d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): str
       ? lang === 'ar'
         ? `${d.storeName}: لم نقبل إيصال التحويل`
         : `${d.storeName}: we could not accept your transfer receipt`
-      : d.kind === 'store_restored'
+      : d.kind === 'instapay_not_received'
         ? lang === 'ar'
-          ? `${d.storeName}: متجرك رجع يشتغل`
-          : `${d.storeName}: your store is back`
-        : null;
+          ? `${d.storeName}: الدفع ما وصلش`
+          : `${d.storeName}: your payment did not arrive`
+        : d.kind === 'store_restored'
+          ? lang === 'ar'
+            ? `${d.storeName}: متجرك رجع يشتغل`
+            : `${d.storeName}: your store is back`
+          : null;
 
 /**
  * Merchant notices from the subscription dunning cycle (SP5 task 3): a failed
@@ -180,7 +260,9 @@ export const subscriptionBillingTemplate = {
     en: (d: SubscriptionBillingNoticeData) =>
       reviewSubject(d, 'en') ??
       (d.kind === 'payment_due'
-        ? `${d.storeName}: your ${d.planName} payment is due ${d.daysLeft === 0 ? 'today' : `in ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`}`
+        ? d.trial
+          ? `${d.storeName}: ${trialEndsIn(d, 'en')}`
+          : `${d.storeName}: your ${d.planName} payment is due ${d.daysLeft === 0 ? 'today' : `in ${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'}`}`
         : d.kind === 'grace_started'
           ? `${d.storeName}: your payment is overdue, the store pauses on ${d.suspendOn}`
           : d.kind === 'grace_ending'
@@ -193,7 +275,9 @@ export const subscriptionBillingTemplate = {
     ar: (d: SubscriptionBillingNoticeData) =>
       reviewSubject(d, 'ar') ??
       (d.kind === 'payment_due'
-        ? `${d.storeName}: ${d.daysLeft === 0 ? 'دفعة باقة ' + d.planName + ' مستحقة اليوم' : 'دفعة باقة ' + d.planName + ' مستحقة خلال ' + d.daysLeft + ' يوم'}`
+        ? d.trial
+          ? `${d.storeName}: ${trialEndsIn(d, 'ar')}`
+          : `${d.storeName}: ${d.daysLeft === 0 ? 'دفعة باقة ' + d.planName + ' مستحقة اليوم' : 'دفعة باقة ' + d.planName + ' مستحقة خلال ' + d.daysLeft + ' يوم'}`
         : d.kind === 'grace_started'
           ? `${d.storeName}: دفعتك متأخرة، والمتجر هيتوقف في ${d.suspendOn}`
           : d.kind === 'grace_ending'
@@ -206,6 +290,7 @@ export const subscriptionBillingTemplate = {
   },
   en: (d: SubscriptionBillingNoticeData) =>
     reviewNotice(d, 'en') ??
+    (d.kind === 'payment_due' && d.trial ? trialReminder(d, d.trial, 'en') : null) ??
     (d.kind === 'payment_due'
       ? `
     <h2>Payment reminder</h2>
@@ -244,6 +329,7 @@ export const subscriptionBillingTemplate = {
     <p><a href="${escapeHtml(d.billingUrl)}">Choose a plan and pay to bring it back</a></p>`),
   ar: (d: SubscriptionBillingNoticeData) =>
     reviewNotice(d, 'ar') ??
+    (d.kind === 'payment_due' && d.trial ? trialReminder(d, d.trial, 'ar') : null) ??
     (d.kind === 'payment_due'
       ? `
     <h2 dir="rtl">تذكير بالدفع</h2>

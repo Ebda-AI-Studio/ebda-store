@@ -22,18 +22,19 @@ import { sha256Hex } from '@ebda/shared/smart-layer';
 import { featureService } from '../../services/feature.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
 import { storeDb } from '../../lib/repo-factory';
-import { CAMPAIGN_MAX_SCHEDULE_DAYS } from '@ebda/shared';
+import { CAMPAIGN_MAX_SCHEDULE_DAYS, isCampaignSendable, pushBroadcastTooLong } from '@ebda/shared';
 import { maskEmail, maskPhone } from '../../lib/pii-mask';
 import {
   CAMPAIGN_LIST_SELECT,
+  CAMPAIGN_NOBODY_LEFT,
   CampaignQueueUnreachable,
-  audienceCount,
+  assertCampaignReachable,
+  campaignReach,
   cancelCampaign,
   createCampaignDraft,
   findCampaignOr404,
   requestCampaignSend,
-  sentInLast24h,
-  storeCampaignDailyCap,
+  type CampaignReach,
 } from '../../services/campaign.service';
 import {
   BROADCAST_MAX_RECIPIENTS,
@@ -97,25 +98,7 @@ async function customerLabels(storeId: string, ids: string[]): Promise<Map<strin
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
 // ---- campaigns ------------------------------------------------------------------------------------------------------------------------------
-type Reach = { audience: number; sentLast24h: number; dailyCap: number };
-const reachOf = async (storeId: string): Promise<Reach> => {
-  const [audience, sentLast24h, dailyCap] = await Promise.all([
-    audienceCount(storeId),
-    sentInLast24h(storeId),
-    storeCampaignDailyCap(storeId),
-  ]);
-  return { audience, sentLast24h, dailyCap };
-};
-/** The refusals the route raises, raised at PREVIEW so the merchant never gets a card that cannot apply. */
-function assertReachable(r: Reach, scheduledAt: string | null): void {
-  if (r.audience === 0)
-    throw new Error('No subscribers have opted in yet, so there is nobody to send to.');
-  const remaining = Math.max(0, r.dailyCap - r.sentLast24h);
-  if (!scheduledAt && r.audience > remaining)
-    throw new Error(
-      `This would reach ${r.audience} people but only ${remaining} more can be sent in the next 24 hours.`
-    );
-}
+// assertCampaignReachable: the API's own refusals, raised at PREVIEW so the merchant never gets a card that cannot apply.
 const queueFailed = (): Error =>
   new Error('Could not queue the campaign right now. Nothing was sent. Try again.');
 
@@ -146,7 +129,7 @@ const campaignSend = change<CampaignSendArgs>({
   // routes/campaign.routes.ts: authorize(store_admin, super_admin) + requireFeature('email_campaigns')
   gate: { ...OWNER, feature: 'email_campaigns' },
   audit: { action: 'campaign.send_requested', resourceType: 'campaign' },
-  state: async ctx => reachOf(ctx.storeId),
+  state: async ctx => campaignReach(ctx.storeId),
   describe: (_ctx, a, st): Described => {
     const en = Boolean(a.subject?.trim() && a.bodyText?.trim());
     const ar = Boolean(a.subjectAr?.trim() && a.bodyTextAr?.trim());
@@ -156,8 +139,8 @@ const campaignSend = change<CampaignSendArgs>({
     if (Boolean(a.subjectAr?.trim()) !== Boolean(a.bodyTextAr?.trim()))
       throw new Error('subjectAr and bodyTextAr go together.');
     const when = parseSchedule(a.scheduledAt);
-    const r = st as Reach;
-    assertReachable(r, when);
+    const r = st as CampaignReach;
+    assertCampaignReachable(r, when !== null);
     return {
       summary: pair(
         `هبعت الإيميل ده فعلاً لـ ${r.audience} مشترك ${when ? 'في ' + when : 'دلوقتي'}. الرسالة اللي بتروح بالنص ده بالظبط، ومينفعش أرجّعها بعد ما تتبعت.`,
@@ -196,7 +179,7 @@ const campaignSend = change<CampaignSendArgs>({
   },
 });
 
-type DraftState = Reach & {
+type DraftState = CampaignReach & {
   campaign: {
     id: string;
     status: string;
@@ -242,33 +225,32 @@ const campaignSendDraft = change<CampaignIdArgs>({
         bodyHtmlAr: c.bodyHtmlAr,
         updatedAt: c.updatedAt,
       },
-      ...(await reachOf(ctx.storeId)),
+      ...(await campaignReach(ctx.storeId, c.id)),
     };
   },
   describe: (_ctx, a, st): Described => {
     const s = st as DraftState;
     if (s.campaign.status !== 'draft') throw new Error('This campaign has already been sent.');
-    if (
-      !(s.campaign.subject.trim() && s.campaign.bodyHtml.trim()) &&
-      !(s.campaign.subjectAr?.trim() && s.campaign.bodyHtmlAr?.trim())
-    )
+    if (!isCampaignSendable(s.campaign))
       throw new Error('Add a subject and a body in at least one language first.');
     const when = parseSchedule(a.scheduledAt);
-    assertReachable(s, when);
+    assertCampaignReachable(s, when !== null);
+    // A campaign that stopped half-way goes on with the rest: the card names them, not the whole list.
+    const resumed = s.left < s.audience;
     return {
       summary: pair(
-        `هبعت الحملة المحفوظة لـ ${s.audience} مشترك ${when ? 'في ' + when : 'دلوقتي'}، بالنص ده بالظبط. مينفعش أرجّعها بعد الإرسال.`,
-        `I will send the saved campaign to ${s.audience} subscriber(s) ${when ? 'at ' + when : 'right now'}, with exactly this text. It cannot be recalled.`
+        `هبعت الحملة المحفوظة لـ ${s.left} مشترك ${when ? 'في ' + when : 'دلوقتي'}، بالنص ده بالظبط. ${resumed ? 'باقي القايمة خلصت في الإرسال اللي فات ومش هيتبعتلها تاني. ' : ''}مينفعش أرجّعها بعد الإرسال.`,
+        `I will send the saved campaign to ${s.left} subscriber(s) ${when ? 'at ' + when : 'right now'}, with exactly this text. ${resumed ? 'The others were handled in the earlier send and are not mailed again. ' : ''}It cannot be recalled.`
       ),
       rows: [
-        row('عدد المشتركين اللي هيوصلهم', 'Audience size', null, s.audience),
+        row('عدد المشتركين اللي هيوصلهم', 'Audience size', null, s.left),
         row('العنوان', 'Subject', null, s.campaign.subject),
         row('نص الرسالة', 'Message text', null, s.campaign.bodyHtml),
         row('العنوان بالعربي', 'Arabic subject', null, s.campaign.subjectAr),
         row('النص بالعربي', 'Arabic message text', null, s.campaign.bodyHtmlAr),
         row('موعد الإرسال', 'Send time', null, when ?? 'now'),
       ],
-      affectedCount: s.audience,
+      affectedCount: s.left,
       restore: null,
     };
   },
@@ -404,6 +386,10 @@ const pushBroadcast = change<PushArgs>({
     if (!(st as { configured: boolean }).configured)
       throw new Error('Push notifications are not available yet.');
     if (a.url && !/^https:\/\//i.test(a.url)) throw new Error('The link must start with https://');
+    if (pushBroadcastTooLong(a))
+      throw new Error(
+        'This notification is too long for phones and browsers to accept. Shorten the text (Arabic letters count double, and the Arabic text is sent twice).'
+      );
     return {
       summary: pair(
         'هبعت الإشعار ده لكل عميل وافق على الإشعارات في متجرك، بالنص ده بالظبط. مينفعش أرجّعه بعد ما يتبعت.',
@@ -1001,19 +987,31 @@ const campaignsOverview = readTool({
   roles: ['store_admin'],
   feature: 'email_campaigns',
   trust: 'untrusted', // `lastError` is the sending provider's own error text (third party)
-  read: async ctx => ({
-    reach: await reachOf(ctx.storeId),
-    campaigns: (
-      await (
-        await storeDb(ctx.storeId)
-      ).campaign.findMany({
-        where: { storeId: ctx.storeId },
-        select: CAMPAIGN_LIST_SELECT,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: MAX_ITEMS,
-      })
-    ).map(c => ({ ...c, lastError: c.lastError ? String(c.lastError).slice(0, 160) : null })),
-  }),
+  read: async ctx => {
+    const rows = await (
+      await storeDb(ctx.storeId)
+    ).campaign.findMany({
+      where: { storeId: ctx.storeId },
+      select: CAMPAIGN_LIST_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: MAX_ITEMS,
+    });
+    return {
+      reach: await campaignReach(ctx.storeId),
+      campaigns: await Promise.all(
+        rows.map(async c => {
+          // Why a Send of this one is refused, given up front: a refused preview reaches the model only as "tool_failed".
+          const stopped = c.status === 'draft' && c.recipientCount > 0;
+          const r = stopped ? await campaignReach(ctx.storeId, c.id) : null;
+          return {
+            ...c,
+            lastError: c.lastError ? String(c.lastError).slice(0, 160) : null,
+            ...(r && r.audience > 0 && r.left === 0 ? { cannotSend: CAMPAIGN_NOBODY_LEFT } : {}),
+          };
+        })
+      ),
+    };
+  },
 });
 const newsletterSummary = readTool({
   name: 'newsletter_subscribers_summary',

@@ -66,6 +66,51 @@ describe('fetchPageDocument', () => {
     expect(never).not.toHaveBeenCalled();
   });
 
+  it.each(['cart', 'product'] as const)(
+    'a %s document that never answers is undefined after the 8 s read deadline (default section order), never an error',
+    async kind => {
+      vi.useFakeTimers();
+      try {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(() => new Promise(() => {}))
+        );
+        const settled = fetchPageDocument('s1', kind).then(
+          v => ({ v }),
+          e => ({ e })
+        );
+        // 8 s, not 3: the section order shapes the page, so it waits the full read deadline before the default order
+        await vi.advanceTimersByTimeAsync(7_999);
+        let early = false;
+        void settled.then(() => (early = true));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(early).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await settled).toEqual({ v: undefined });
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it("an editor draft that never answers gives no document (today's order), not an error", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = vi.fn((url: string) =>
+        String(url).includes('builder-preview')
+          ? new Promise(() => {})
+          : Promise.resolve(ok(defaultPageDocument('product')))
+      );
+      vi.stubGlobal('fetch', f);
+      const p = fetchPageDocument('s1', 'product', TOKEN);
+      await vi.advanceTimersByTimeAsync(8_000);
+      // the draft read hit its deadline: the catch answers "no document", the page keeps today's order
+      expect(await p).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('the builder token only counts inside the admin preview iframe', () => {
     expect(builderTokenFrom({ _builder: TOKEN, _preview: '' })).toBe(TOKEN);
     expect(builderTokenFrom({ _builder: TOKEN })).toBeUndefined();

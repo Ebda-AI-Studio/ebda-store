@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Input, Modal, useToast } from '@ebda/ui';
+import { Input, useToast } from '@ebda/ui';
+import { PortalModal } from './PortalModal';
 import { Button } from '@/components/ui/Button';
 import {
   INSTAPAY_RECEIPT_MIME_TYPES,
@@ -120,7 +121,7 @@ export function InstapayRefundButton({
       >
         {t('button')}
       </Button>
-      <Modal
+      <PortalModal
         isOpen={open}
         onClose={() => !saving && setOpen(false)}
         title={`${t('title')} · ${orderNumber}`}
@@ -203,7 +204,7 @@ export function InstapayRefundButton({
             </Button>
           </div>
         </form>
-      </Modal>
+      </PortalModal>
     </>
   );
 }

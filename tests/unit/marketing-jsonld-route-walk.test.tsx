@@ -4,7 +4,6 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 // RootShell loads its fonts through next/font, which only exists inside the Next compiler.
@@ -13,21 +12,16 @@ vi.mock('next/font/google', () => {
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font, IBM_Plex_Mono: font };
 });
 import { pageJsonLd } from '../../apps/marketing/src/lib/seo';
-import { SITE_URL } from '../../apps/marketing/src/lib/site';
+import { publicPageFiles } from './helpers/marketing-public-pages';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
-const walk = (d: string): string[] =>
-  readdirSync(d).flatMap(f => {
-    const p = path.join(d, f);
-    return statSync(p).isDirectory() ? walk(p) : [p];
-  });
 
 const SCRIPT = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g;
 const nodesOf = (doc: Record<string, unknown>) =>
   (Array.isArray(doc['@graph']) ? doc['@graph'] : [doc]) as Record<string, unknown>[];
 
 describe('every marketing page renders JSON-LD', () => {
-  const pages = walk(APP).filter(f => /[\\/]page\.tsx$/.test(f) && !f.includes('_not-found'));
+  const pages = publicPageFiles();
   it('finds the route files', () => expect(pages.length).toBeGreaterThanOrEqual(56));
   for (const file of pages) {
     const rel = path.relative(APP, file);
@@ -50,7 +44,7 @@ describe('every marketing page renders JSON-LD', () => {
       expect(new Set(ids).size, `${rel} repeats a JSON-LD @id`).toBe(ids.length);
       // every page is tied to the studio Organization, under the one id the whole site shares (defined, or pointed at as provider/publisher)
       expect(blocks.join(''), `${rel} does not name the studio Organization`).toContain(
-        `${SITE_URL}/#organization`
+        'https://ebdaaistudio.com/#organization'
       );
     });
   }
@@ -69,7 +63,7 @@ describe('pageJsonLd', () => {
       description: 'How to reach the studio.',
       inLanguage: 'en',
       isPartOf: { '@id': 'https://ebda.app/#website' },
-      publisher: { '@id': 'https://ebda.app/#organization' },
+      publisher: { '@id': 'https://ebdaaistudio.com/#organization' },
     });
   });
 

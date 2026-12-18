@@ -43,9 +43,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       triggeredAffiliateEvents: 'AffiliateEvent',
       triggeredOrderEvents: 'OrderEvent',
       staffMemberships: 'StoreStaff',
-      legalAcceptances: 'LegalAcceptance',
       passkeyCredentials: 'PasskeyCredential',
-      legalNoticeDeliveries: 'LegalNoticeDelivery',
       wholesaleApplications: 'WholesaleApplication',
     },
   },
@@ -190,6 +188,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       subscription: 'StoreSubscription',
       billingEvents: 'BillingEvent',
       manualPaymentClaims: 'ManualPaymentClaim',
+      instapayAutoConfirmations: 'InstapayAutoConfirmation',
       instapayReceipts: 'InstapayReceipt',
       billingReminders: 'BillingReminder',
       lifecycleEmails: 'StoreLifecycleEmail',
@@ -688,9 +687,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     name: 'LegalAcceptance',
     table: 'legal_acceptances',
     storeId: false,
-    relations: {
-      user: 'User',
-    },
+    relations: {},
   },
   {
     name: 'PasskeyCredential',
@@ -710,9 +707,7 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     name: 'LegalNoticeDelivery',
     table: 'legal_notice_deliveries',
     storeId: false,
-    relations: {
-      user: 'User',
-    },
+    relations: {},
   },
   {
     name: 'StoreFeature',
@@ -1490,6 +1485,14 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
   {
     name: 'ManualPaymentClaim',
     table: 'manual_payment_claims',
+    storeId: true,
+    relations: {
+      store: 'Store',
+    },
+  },
+  {
+    name: 'InstapayAutoConfirmation',
+    table: 'instapay_auto_confirmations',
     storeId: true,
     relations: {
       store: 'Store',

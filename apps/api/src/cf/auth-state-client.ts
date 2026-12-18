@@ -32,8 +32,16 @@ export function shardKey(key: string): string {
   // instances (lib public-limit-prefetch). A tenant key (`t:<storeId>`) is its own subject, on its own shard.
   const rl = PUBLIC_RL_KEY.exec(key);
   if (rl) return `rl-client:${rl[1]}`;
+  // COST-LIMITS-1216: a jti of the form `<userId>.<uuid>` has its denylist key on the shard of that user's token version
+  // (`user:tv:<userId>`), so the two revocation reads of one request are ONE batched call. A plain-uuid jti keeps hashing on its
+  // own key, exactly as before. TWO RELEASES: this rule ships (release 1) BEFORE anything mints the `<userId>.<uuid>` format
+  // (release 2, services/session-tokens.ts + routes/admin.routes.ts). A release must only mint a format whose shard the previous
+  // release computes the same way, or a rollback loses denials (tests/unit/auth-shard-cross-version.test.ts, frozen main rule).
+  const jti = JTI_DENY_KEY.exec(key);
+  if (jti) return `user:tv:${jti[1]}`;
   return key.replace(/:(attempts|locked|row)$/, '');
 }
+const JTI_DENY_KEY = /^jti:deny:([^.:/\s]{1,64})\.[0-9a-f-]{36}$/;
 const PUBLIC_RL_KEY = /^rl:(?:public|public-tenant|store-miss|public-search):(.+)$/;
 
 /**
@@ -113,6 +121,7 @@ export function cachegenStoreShards(): number[] {
 
 interface AuthStateStub extends DurableObjectStubLike {
   apply(ops: Op[]): Promise<unknown[]>;
+  colo(): Promise<string | null>;
 }
 
 /**
@@ -242,4 +251,31 @@ export async function applyOnAll(ops: Op[]): Promise<unknown[][]> {
 
 export function authStateAvailable(): boolean {
   return cfBindings()?.AUTH_STATE !== undefined;
+}
+
+/**
+ * Placement probe (Ruling PERF-AUTHSTATE-1, measurement only; used by the flag-gated echo route): which Cloudflare location each
+ * AuthState instance runs in and how long one empty round trip to it takes from this Worker. Sampled shards only.
+ */
+export async function authStateColos(
+  shards: number[]
+): Promise<Array<{ shard: number; name: string; colo: string | null; rttMs: number }>> {
+  return Promise.all(
+    shards.map(async shard => {
+      const t0 = performance.now();
+      let colo: string | null = null;
+      try {
+        colo = await withAuthStateDeadline(`colo:${shard}`, stub(shard).colo(), 5_000);
+      } catch {
+        /* reported as null */
+      }
+      const name =
+        shard === CACHEGEN_SHARD
+          ? cachegenPlacement().name
+          : shard < CACHEGEN_SHARD
+            ? `${cachegenPlacement().name}-s${CACHEGEN_SHARD - 1 - shard}`
+            : `shard-${shard}`;
+      return { shard, name, colo, rttMs: Math.round(performance.now() - t0) };
+    })
+  );
 }

@@ -7,6 +7,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+// The trial-end text lives in packages/shared: read its source so this test never depends on a built dist/.
+vi.mock('@ebda/shared', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  ...(await import('../../../../../../../packages/shared/src/trial-end')),
+}));
+
 const { apiGet, apiPost, role, askConfirm } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPost: vi.fn(),
@@ -33,6 +39,9 @@ vi.mock('../../../../i18n/useT', () => {
 });
 vi.mock('@ebda/ui', () => ({
   Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  SignedNumber: ({ value, format }: { value: number; format?: (abs: number) => string }) => (
+    <span>{`${value < 0 ? '-' : ''}${format ? format(Math.abs(value)) : Math.abs(value)}`}</span>
+  ),
   Button: (p: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...p} />,
   Select: ({ label }: { label: string }) => <select aria-label={label} />,
   Input: ({
@@ -393,7 +402,9 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
         'trial.instapayDueLine:{"amount":"EGP 31,410.00","interval":"intervalYearly","plan":"Growth","date":"20 November 2026"}'
       )
     ).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain(
+      'not confirmed by 23 November 2026, your store is paused'
+    );
     expect(screen.queryByText('trial.nextCharge')).toBeNull();
     expect(screen.getAllByText('status.trialing').length).toBeGreaterThan(0);
   });
@@ -414,9 +425,24 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     render(<StoreBillingPage />);
     expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
     expect(screen.getByText(/^trial\.instapayDueLine:/)).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain('takes no new orders');
     expect(screen.queryByText('trial.nextCharge')).toBeNull();
     expect(screen.queryByText(/^trial\.nextChargeLine/)).toBeNull();
+  });
+
+  it('cancelled during the trial: the plan ends with it, no payment due and no pause date', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, cancelAtPeriodEnd: true },
+        availablePlans: plans,
+        billing: { ...instapayChosen, nextCharge: null },
+      })
+    );
+    render(<StoreBillingPage />);
+    const text = (await screen.findByTestId('end-of-term')).textContent;
+    expect(text).toContain('You cancelled your plan, so it ends with the trial');
+    expect(text).not.toMatch(/payment is due|paused/);
+    expect(screen.queryByText('trial.instapayDue')).toBeNull();
   });
 
   it('B2: a term renewing a year from now says "renews on", never "payment due" or "returns to free"', async () => {
@@ -443,14 +469,14 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(await screen.findByText('trial.renewsOn')).toBeTruthy();
     expect(screen.getByText(/^trial\.renewsOnLine:/)).toBeTruthy();
     expect(screen.queryByText('trial.instapayDue')).toBeNull();
-    expect(screen.queryByText('trial.returnsToFree')).toBeNull();
+    expect(screen.queryByTestId('end-of-term')).toBeNull();
     expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.assigned');
     // The badge agrees with the banner: outside the window nothing is due, so it is not 'payment due'.
     expect(screen.queryByText('status.awaiting_payment')).toBeNull();
     expect(screen.getAllByText('status.active').length).toBeGreaterThan(0);
   });
 
-  it('B2: inside the 7-day window the same store says payment due and warns about free', async () => {
+  it('B2: inside the 7-day window the same store says payment due and when the store pauses', async () => {
     mockApi(
       billing({
         availablePlans: plans,
@@ -466,7 +492,9 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     );
     render(<StoreBillingPage />);
     expect(await screen.findByText('trial.instapayDue')).toBeTruthy();
-    expect(screen.getByText('trial.returnsToFree')).toBeTruthy();
+    expect(screen.getByTestId('end-of-term').textContent).toContain(
+      'not confirmed by 23 November 2026, your store is paused'
+    );
     expect(screen.getByTestId('term-basis').textContent).toContain('trial.basis.paid');
     expect(screen.getAllByText('status.awaiting_payment').length).toBeGreaterThan(0);
   });
@@ -563,6 +591,17 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(screen.queryByLabelText('pay.payerRef')).toBeNull();
   });
 
+  it('a rejected claim whose stored note is "rejected by owner" shows the team decision, as the notice does', async () => {
+    mockApi(
+      billing({ subscription: trialing, billing: instapayChosen }),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'rejected by owner' }]
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('The Ebda Store team rejected it after review')).toBeTruthy();
+    expect(screen.queryByText('rejected by owner')).toBeNull();
+  });
+
   it('a rejected claim shows its reason and an "upload the right receipt" action', async () => {
     mockApi(
       billing({ subscription: trialing, billing: instapayChosen }),
@@ -573,6 +612,96 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     expect(await screen.findByText('Wrong amount')).toBeTruthy();
     const link = screen.getByText('claims.uploadRight');
     expect(link.getAttribute('href')).toBe('#instapay-upload');
+  });
+
+  // Row 364. The rejection is read from the newest PLAN claim the page loads, never from receiptReview (which the server leaves null
+  // for a store with no period end, and which on a due date turns the whole trial section into a notice).
+  it('the chosen plan keeps its name and says its receipt was rejected when the newest plan claim is a rejected one for that exact plan and interval', async () => {
+    mockApi(
+      billing({
+        subscription: trialing,
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        billing: { ...instapayChosen, pendingPlanCode: 'growth', billingInterval: 'yearly' },
+      }),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }] // growth + yearly
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByTestId('chosen-plan-rejected')).toBeTruthy();
+    expect(screen.getByTestId('chosen-plan-rejected').textContent).toBe('trial.chosenPlanRejected');
+    // the plan name is still next to it (the notice does not replace it)
+    expect(screen.getByText('trial.chosenPlan').parentElement?.textContent).toContain('Growth');
+  });
+
+  it('an ACTIVE store on Basic monthly that picked Growth yearly: the rejected yearly receipt shows the label and no "Switching to" line; a rejected monthly one does not', async () => {
+    const active = {
+      subscription: { ...trialing, status: 'active' },
+      availablePlans: [{ ...plans[0], code: 'growth' }],
+      plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+      billing: {
+        ...instapayChosen,
+        billingInterval: 'monthly' as const, // the RUNNING interval
+        pendingPlanCode: 'growth',
+        pendingBillingInterval: 'yearly' as const, // what the merchant chose
+      },
+    };
+    mockApi(
+      billing(active),
+      [],
+      [{ ...instapayClaim, status: 'rejected', reviewNote: 'Wrong amount' }] // growth + yearly
+    );
+    render(<StoreBillingPage />);
+    expect(await screen.findByTestId('chosen-plan-rejected')).toBeTruthy();
+    expect(screen.queryByText(/pendingPlan/)).toBeNull();
+    cleanup();
+    mockApi(
+      billing(active),
+      [],
+      [{ ...instapayClaim, billingInterval: 'monthly', status: 'rejected' }] // growth + monthly, then yearly was picked
+    );
+    render(<StoreBillingPage />);
+    await screen.findByText('trial.chosenPlan');
+    expect(screen.queryByTestId('chosen-plan-rejected')).toBeNull();
+  });
+
+  it('a rejection of ANOTHER plan, of another interval, or of an older claim says nothing about the plan just chosen', async () => {
+    const rejected = { ...instapayClaim, status: 'rejected' as const, reviewNote: 'Wrong amount' };
+    for (const [pending, interval, claims] of [
+      ['basic', 'yearly', [rejected]], // chose Basic after a rejected Growth receipt
+      ['growth', 'monthly', [rejected]], // same plan, other interval
+      ['growth', 'yearly', [{ ...instapayClaim, id: 'newer' }, rejected]], // a newer claim is pending
+    ] as const) {
+      cleanup();
+      mockApi(
+        billing({
+          subscription: trialing,
+          availablePlans: [
+            { ...plans[0], code: 'growth' },
+            { ...plans[0], code: 'basic' },
+          ],
+          billing: { ...instapayChosen, pendingPlanCode: pending, billingInterval: interval },
+        }),
+        [],
+        [...claims]
+      );
+      render(<StoreBillingPage />);
+      await screen.findByText('trial.chosenPlan');
+      expect(screen.queryByTestId('chosen-plan-rejected'), `${pending} ${interval}`).toBeNull();
+    }
+  });
+
+  it('a pending plan switch with NO date is not announced (a blank date is never shown)', async () => {
+    mockApi(
+      billing({
+        subscription: { ...trialing, status: 'active', currentPeriodEnd: null as never },
+        availablePlans: [{ ...plans[0], code: 'growth' }],
+        plan: { code: 'basic', nameEn: 'Basic', nameAr: 'أساسي', subscribedPlanCode: 'basic' },
+        billing: { ...instapayChosen, pendingPlanCode: 'growth' },
+      })
+    );
+    render(<StoreBillingPage />);
+    await screen.findByText('trial.chosenPlan');
+    expect(screen.queryByText(/pendingPlan/)).toBeNull();
   });
 
   it('card billing off with a saved card: no "Switch to" button (the API would refuse it); on, it is offered', async () => {
@@ -871,6 +1000,20 @@ describe('signup funnel: plan, payment method, notices, go live', () => {
     render(<StoreBillingPage />);
     await screen.findByText('trial.title');
     expect(screen.queryByRole('button', { name: 'goLive.cta' })).toBeNull();
+  });
+
+  it('a publish refused for a missing delivery price says so and leads to the prices', async () => {
+    mockApi(billing({ storeStatus: 'inactive', billing: billingFixture() }));
+    apiPost.mockResolvedValue({
+      data: null,
+      error: { code: 'DELIVERY_PRICE_REQUIRED', message: 'Set a delivery price', status: 400 },
+    });
+    render(<StoreBillingPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'goLive.cta' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Set a delivery price');
+    expect(screen.getByRole('link', { name: 'goLive.openDelivery' }).getAttribute('href')).toBe(
+      '/stores/store-1/shipping'
+    );
   });
 
   it('charges list labels card_setup ("nothing charged") and manual_payment', async () => {

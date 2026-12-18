@@ -163,8 +163,9 @@ describe('assistant (storeAdapter + runTurn): Arabic questions are answered, an 
       { classify }
     );
     expect(plain(r)).not.toBe(MSG.emptyModel.ar);
-    expect(plain(r).trim()).not.toBe('');
-    expect(plain(r)).toContain('مقدرتش');
+    // the guide's own steps, from step 1 (round 3; before: "could not answer")
+    expect(plain(r)).toContain('دي الخطوات');
+    expect(plain(r)).toMatch(/^1\. /m);
     expect(sent).toHaveLength(2);
     expect(JSON.stringify(sent[1]!.messages)).toContain('ANSWER NOW'); // the retry changed more than the cap
     expect(sent[1]!.max_tokens as number).toBeGreaterThan(sent[0]!.max_tokens as number);
@@ -329,7 +330,8 @@ describe('assistant reply language + delivery grounding (storeAdapter + runTurn)
       { classify }
     );
     expect(plain(r)).not.toBe(MSG.emptyModel.ar);
-    expect(plain(r)).toContain('مقدرتش');
+    expect(plain(r)).toContain('دي الخطوات');
+    expect(plain(r)).toMatch(/^1\. /m);
     expect(plain(r)).not.toContain('Products page');
     expect(sent).toHaveLength(2);
   });

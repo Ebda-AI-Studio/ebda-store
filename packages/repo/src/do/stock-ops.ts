@@ -158,7 +158,7 @@ const variantCount = (db: SyncSql, productId: string): number =>
     .n as number;
 
 /** Warehouse upsert: the base-product row (variant NULL) and a variant row conflict on different unique indexes. */
-function upsertWarehouseStock(
+export function upsertWarehouseStock(
   db: SyncSql,
   a: {
     storeId: string;
@@ -216,19 +216,25 @@ function syncAggregate(
     );
 }
 
-/** The store's default warehouse, in the order `WarehouseService.resolveDefaultWarehouse` uses. */
+/** ONE definition of "a warehouse that may hold stock": active only, best first (priority desc, code asc). Routing and the reconcile default both read it, so an inactive warehouse never receives units. */
+interface ActiveWarehouse {
+  id: string;
+  code: string;
+  isDefault: boolean;
+}
+export function activeWarehouses(db: SyncSql, storeId: string): ActiveWarehouse[] {
+  return db
+    .all(
+      'SELECT id, code, is_default FROM warehouses WHERE store_id = ? AND is_active = 1 ORDER BY priority DESC, code ASC',
+      [storeId]
+    )
+    .map(w => ({ id: w.id as string, code: w.code as string, isDefault: w.is_default === 1 }));
+}
+
+/** The store's default warehouse: the flagged default when it is ACTIVE, else the best active one; null when none is active. */
 function defaultWarehouse(db: SyncSql, storeId: string): string | null {
-  const rows = db.all(
-    'SELECT id, is_default, priority, is_active FROM warehouses WHERE store_id = ? ORDER BY created_at ASC, rowid ASC',
-    [storeId]
-  );
-  if (rows.length === 0) return null;
-  const explicit = rows.find(w => w.is_default === 1);
-  if (explicit) return explicit.id as string;
-  const active = rows
-    .filter(w => w.is_active === 1)
-    .sort((a, b) => (b.priority as number) - (a.priority as number))[0];
-  return (active ?? rows[0]).id as string;
+  const active = activeWarehouses(db, storeId);
+  return (active.find(w => w.isDefault) ?? active[0])?.id ?? null;
 }
 
 /** Shift the default warehouse's row so the shadow sums to the aggregate that was just written. */
@@ -257,7 +263,9 @@ export function reconcileToAggregate(
       : 'SELECT COALESCE(SUM(quantity), 0) AS s FROM warehouse_stock WHERE store_id = ? AND product_id = ? AND variant_id IS NULL',
     variantId ? [storeId, productId, variantId] : [storeId, productId]
   )[0].s as number;
-  const diff = (authoritative as number) - sum;
+  // A negative aggregate is BACKORDER state (a product without variants sold past zero), not a shortfall: the shadow floors at 0
+  // and nothing is alerted (the deficit is a real order debt that no warehouse row can cover). Ruling WAREHOUSE-ROUTE-2.
+  const diff = Math.max(0, authoritative as number) - sum;
   if (diff === 0) return false;
   if (diff > 0) {
     upsertWarehouseStock(db, {
@@ -462,7 +470,12 @@ function setVariantInventory(db: SyncSql, storeId: string, a: Record<string, unk
   const productId = str(a.productId, 'productId');
   if (!Array.isArray(a.updates) || a.updates.length > 500) return fail('BAD_ARGS', 'updates');
   if (!product(db, storeId, productId)) return fail('NOT_FOUND', 'Product not found', 404);
-  const results: Array<{ variantId: string; success: boolean }> = [];
+  const results: Array<{
+    variantId: string;
+    success: boolean;
+    reason?: 'STOCK_CHANGED';
+    current?: number;
+  }> = [];
   // INV-AUDIT-3: every stock change is a movement. The ledger row is keyed on the product and carries the VARIANT's before/after
   // (inventory-model.md); the actor and reason come from the caller (opening stock passes type 'initial').
   const type = a.type === undefined ? 'adjustment' : hType(a.type);
@@ -470,16 +483,37 @@ function setVariantInventory(db: SyncSql, storeId: string, a: Record<string, unk
   const createdBy = optStr(a.userId, 'userId', 128);
   for (const u of a.updates as Array<Record<string, unknown>>) {
     const variantId = str(u.variantId, 'variantId');
-    const inventory = int(u.inventory, 'inventory', 0);
+    const target = int(u.inventory, 'inventory', 0);
+    // `expected` = the stock the caller saw: a COMPARE, not a delta. The typed number is written only if the stock is still the
+    // seen one. If the stock already IS the typed number the same save arrived twice: success, nothing written, no second history
+    // row. Anything else is a change in between (a sale): the row fails alone with STOCK_CHANGED and the LIVE stock, nothing written.
+    const expected = u.expected === undefined ? null : int(u.expected, 'expected');
     const before = db.all(
       'SELECT inventory FROM product_variants WHERE id = ? AND product_id = ?',
       [variantId, productId]
     )[0];
-    const r = db.run('UPDATE product_variants SET inventory = ? WHERE id = ? AND product_id = ?', [
-      inventory,
-      variantId,
-      productId,
-    ]);
+    if (expected !== null && before && (before.inventory as number) !== expected) {
+      if ((before.inventory as number) === target) {
+        results.push({ variantId, success: true });
+      } else {
+        results.push({
+          variantId,
+          success: false,
+          reason: 'STOCK_CHANGED',
+          current: before.inventory as number,
+        });
+      }
+      continue;
+    }
+    const inventory = target;
+    const r = db.run(
+      expected === null
+        ? 'UPDATE product_variants SET inventory = ? WHERE id = ? AND product_id = ?'
+        : 'UPDATE product_variants SET inventory = ? WHERE id = ? AND product_id = ? AND inventory = ?',
+      expected === null
+        ? [inventory, variantId, productId]
+        : [inventory, variantId, productId, expected]
+    );
     if (r.changes > 0 && before && (before.inventory as number) !== inventory)
       history(db, {
         storeId,

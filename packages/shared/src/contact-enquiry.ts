@@ -10,7 +10,7 @@ import { toAsciiDigits } from './ascii-digits';
  * The studio's on-the-ground service lines, enquired about on the company site (ebdaaistudio.com) only. They left ebda.app
  * (Ruling MKT-1130-SERVICES-1) but the shared enquiry API still accepts them for the company form; the ebda.app form never lists them.
  */
-export const CONTACT_LINE_TOPICS = [
+const CONTACT_LINE_TOPICS = [
   { id: 'marketing', ar: 'التسويق', en: 'Marketing' },
   { id: 'design', ar: 'التصميم', en: 'Design' },
   { id: 'events', ar: 'الفعاليات', en: 'Events' },

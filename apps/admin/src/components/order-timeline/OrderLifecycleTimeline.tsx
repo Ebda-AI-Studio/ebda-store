@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiGet } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
+import { orderEventLabel, orderStatusWord, shipmentRemarkLabel } from '@ebda/shared';
 
 interface TimelineRow {
   at: string;
@@ -21,18 +22,9 @@ interface OrderLifecycleTimelineProps {
   orderId: string;
 }
 
-// Bilingual EN/AR labels for known event kinds
+// Bilingual EN/AR labels for the shipment kinds; the `order.*` kinds are worded once in @ebda/shared (orderEventLabel), shared with
+// the orders app and guarded by tests/unit/order-event-labels.test.ts.
 const KIND_LABELS: Record<string, { en: string; ar: string }> = {
-  'order.created': { en: 'Order placed', ar: 'تم إنشاء الطلب' },
-  'order.status_changed': { en: 'Status updated', ar: 'تحديث الحالة' },
-  'order.shipped': { en: 'Order shipped', ar: 'تم شحن الطلب' },
-  'order.delivered': { en: 'Order delivered', ar: 'تم تسليم الطلب' },
-  'order.cancelled': { en: 'Order cancelled', ar: 'إلغاء الطلب' },
-  'order.refunded': { en: 'Order refunded', ar: 'تم استرداد المبلغ' },
-  'order.mark_paid': { en: 'Marked as paid', ar: 'تم التأشير بالدفع' },
-  'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
-  'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
-  'order.coupon_override': { en: 'Coupon rules overridden', ar: 'تم تجاوز شروط الكوبون' },
   'shipment.created': { en: 'Shipment created', ar: 'إنشاء الشحنة' },
   'shipment.picked_up': { en: 'Package picked up', ar: 'استلام الطرد' },
   'shipment.in_transit': { en: 'In transit', ar: 'في الطريق' },
@@ -43,7 +35,12 @@ const KIND_LABELS: Record<string, { en: string; ar: string }> = {
 };
 
 function kindLabel(kind: string): string {
-  return KIND_LABELS[kind]?.en ?? kind.replace(/[._]/g, ' ');
+  const locale = intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
+  const label = KIND_LABELS[kind];
+  if (label) return label[locale];
+  // an unknown kind is a neutral update in the page's language, never its raw name
+  if (kind.startsWith('shipment.')) return locale === 'ar' ? 'تحديث على الشحنة' : 'Shipment update';
+  return orderEventLabel(kind, locale);
 }
 
 type IconType = 'success' | 'cancel' | 'ship' | 'location' | 'admin' | 'default';
@@ -84,7 +81,7 @@ function TimelineIcon({ type }: { type: IconType }) {
     );
   if (type === 'ship')
     return (
-      <span className={`${base} bg-info/10 text-info-ink`}>
+      <span className={`${base} bg-info/10 text-info-ink ring-1 ring-inset ring-info/70`}>
         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden>
           <path
             strokeLinecap="round"
@@ -141,10 +138,10 @@ function TimelineIcon({ type }: { type: IconType }) {
   );
 }
 
-function StatusChip({ status }: { status: string }) {
+function StatusChip({ word }: { word: string }) {
   return (
     <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
-      {status}
+      {word}
     </span>
   );
 }
@@ -155,20 +152,28 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
   const [rows, setRows] = useState<TimelineRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetched, setFetched] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchTimeline = useCallback(async () => {
     if (fetched) return;
     setLoading(true);
     try {
-      const { data } = await apiGet<{ timeline: TimelineRow[] }>(
+      const result = await apiGet<{ timeline: TimelineRow[] }>(
         `/api/v1/stores/${storeId}/orders/${orderId}/timeline`
       );
-      if (data?.timeline) setRows(data.timeline);
+      const { data, error } = result;
+      if (error || !data?.timeline) {
+        // said so, and NOT marked fetched: closing and opening the panel asks again
+        setFailed(true);
+      } else {
+        setRows(data.timeline);
+        setFailed(false);
+        setFetched(true);
+      }
     } catch {
-      // non-blocking — timeline is supplementary info
+      setFailed(true);
     } finally {
       setLoading(false);
-      setFetched(true);
     }
   }, [storeId, orderId, fetched]);
 
@@ -208,7 +213,13 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
             </div>
           )}
 
-          {!loading && rows.length === 0 && (
+          {!loading && failed && (
+            <p role="alert" className="py-4 text-center text-sm text-destructive-ink">
+              {t('loadFailed')}
+            </p>
+          )}
+
+          {!loading && !failed && rows.length === 0 && (
             <p className="py-4 text-center text-sm text-muted-foreground">{t('empty')}</p>
           )}
 
@@ -229,13 +240,20 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
                       <span className="text-sm font-medium text-foreground">
                         {kindLabel(row.kind)}
                       </span>
-                      {row.fromStatus && row.toStatus && (
-                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <StatusChip status={row.fromStatus} />
-                          <span>→</span>
-                          <StatusChip status={row.toStatus} />
-                        </span>
-                      )}
+                      {/* the merchant's status words, never the stored codes; an unknown status reads as a neutral word */}
+                      {(() => {
+                        const loc = intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
+                        if (!row.fromStatus || !row.toStatus) return null;
+                        return (
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <StatusChip word={orderStatusWord(row.fromStatus, loc)} />
+                            <span aria-hidden className="rtl:rotate-180">
+                              →
+                            </span>
+                            <StatusChip word={orderStatusWord(row.toStatus, loc)} />
+                          </span>
+                        );
+                      })()}
                     </div>
                     {row.actorName && (
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -246,7 +264,14 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
                       <p className="mt-0.5 text-xs text-muted-foreground">{row.location}</p>
                     )}
                     {row.details && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{row.details}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {row.source === 'shipment'
+                          ? shipmentRemarkLabel(
+                              row.details,
+                              intlLocaleForUi().startsWith('ar') ? 'ar' : 'en'
+                            )
+                          : row.details}
+                      </p>
                     )}
                     <time dateTime={row.at} className="mt-1 block text-xs text-muted-foreground">
                       {new Date(row.at).toLocaleString(intlLocaleForUi(), {

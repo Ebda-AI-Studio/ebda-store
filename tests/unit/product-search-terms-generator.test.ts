@@ -14,7 +14,7 @@ vi.mock('../../apps/api/src/lib/ai/gemini-keys', () => ({
 }));
 const recordUsage = vi.fn(async () => undefined);
 vi.mock('../../apps/api/src/services/ai.service', () => ({ recordUsage }));
-const assertAiQuota = vi.fn(async () => undefined);
+const assertAiQuota = vi.fn(async () => ({ release: async () => undefined }));
 vi.mock('../../apps/api/src/lib/ai-quota', () => ({
   assertAiQuota,
   isAiQuotaCapError: () => false,

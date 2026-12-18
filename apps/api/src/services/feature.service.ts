@@ -1,6 +1,12 @@
 import { invalidateStoreProductCaches } from '../lib/public-cache';
 import { Prisma, withStore } from '@ebda/database';
-import { FeatureKey, FEATURE_KEYS_ARRAY, PLAN_BASELINE, type StorePlan } from '@ebda/shared';
+import {
+  FeatureKey,
+  FEATURE_KEYS_ARRAY,
+  PLAN_BASELINE,
+  isOverrideExpired,
+  type StorePlan,
+} from '@ebda/shared';
 import { redis } from './redis.service';
 import { bustStoreCaches } from './store.service';
 import logger from '../lib/logger';
@@ -152,7 +158,7 @@ class FeatureService {
    */
   private rowsToMap(
     plan: StorePlan,
-    rows: Array<{ featureKey: string; enabled: boolean }>,
+    rows: Array<{ featureKey: string; enabled: boolean; expiresAt?: Date | null }>,
     flags?: {
       abandonedCartAutomation: boolean;
       whatsappAutomation: boolean;
@@ -205,8 +211,13 @@ class FeatureService {
     // a grant busts this cache (`addon_granted`) and the cache entry is written with a TTL cut at the soonest
     // running term end (`ttlFor`), so an expiry never rides on the 5-minute TTL (NEVER-stale, Ruling ADDON-SS-3).
     for (const key of addonKeys) map[key as FeatureKey] = true;
-    // Layer 2: per-store overrides on top (a super-admin "off" still beats a purchase: goodwill/abuse override).
+    // Layer 2: per-store overrides on top (a super-admin "off" still beats a purchase: goodwill/abuse override). An
+    // override past its `expiresAt` is ignored: the feature falls back to the plan baseline (Ruling SF-EXPIRY-1;
+    // resolved at read time, no sweep). The map is cached CACHE_TTL (5 min) and the public store payload 120 s on top,
+    // so an expiry takes effect within that BOUNDED-stale window (nothing happens at the expiry instant to invalidate on).
+    const nowMs = Date.now();
     for (const row of rows) {
+      if (isOverrideExpired(row.expiresAt, nowMs)) continue;
       if (FEATURE_KEYS_ARRAY.includes(row.featureKey as FeatureKey)) {
         map[row.featureKey as FeatureKey] = row.enabled;
       }
@@ -241,7 +252,7 @@ class FeatureService {
         readStorePlan(tx, storeId),
         tx.storeFeature.findMany({
           where: { storeId },
-          select: { featureKey: true, enabled: true },
+          select: { featureKey: true, enabled: true, expiresAt: true },
         }),
         activeAddons(tx, storeId, new Date()),
       ]);
@@ -313,7 +324,7 @@ class FeatureService {
    * `bustStoreCaches`'s own error handling: a Redis outage here must not
    * fail the admin write that already committed.
    */
-  private async bustPublicStoreCache(storeId: string): Promise<void> {
+  async bustPublicStoreCache(storeId: string): Promise<void> {
     try {
       // `stores` is under RLS (R-EBDA-005): read in the store's own scope.
       const store = await withStore(storeId, tx =>
@@ -418,7 +429,7 @@ class FeatureService {
         const [featureRows, subs] = await Promise.all([
           platform.storeFeature.findMany({
             where: { storeId: { in: known } },
-            select: { storeId: true, featureKey: true, enabled: true },
+            select: { storeId: true, featureKey: true, enabled: true, expiresAt: true },
           }),
           platform.storeSubscription.findMany({
             where: { storeId: { in: known } },
@@ -453,11 +464,15 @@ class FeatureService {
           where: { code: { in: codes } },
         })) as Array<{ code: string; limits: unknown; featureTier?: string }>;
         const planRows = new Map(planList.map(p => [p.code, p]));
-        const featBy = new Map<string, Array<{ featureKey: string; enabled: boolean }>>();
+        const featBy = new Map<
+          string,
+          Array<{ featureKey: string; enabled: boolean; expiresAt: Date | null }>
+        >();
         for (const r of featureRows as Array<{
           storeId: string;
           featureKey: string;
           enabled: boolean;
+          expiresAt: Date | null;
         }>) {
           const list = featBy.get(r.storeId) ?? [];
           list.push(r);
@@ -557,7 +572,12 @@ class FeatureService {
   async updateStoreFeatures(
     storeId: string,
     updates: Partial<Record<FeatureKey, boolean>>,
-    userId: string
+    userId: string,
+    /**
+     * Expiry + reason for the overrides written by this call (Ruling SF-EXPIRY-1). PATCH semantics per field: a key that is present is SET
+     * (`null` clears it), a key that is absent leaves an existing row's value alone; a new row gets none.
+     */
+    meta?: { expiresAt?: Date | null; reason?: string | null }
   ): Promise<Record<FeatureKey, boolean>> {
     const now = new Date();
 
@@ -575,6 +595,14 @@ class FeatureService {
     try {
       fresh = await withStore(storeId, async (tx: Prisma.TransactionClient) => {
         for (const [featureKey, enabled] of Object.entries(updates)) {
+          // A caller that did not send `expiresAt` must not inherit a PAST one: the row would stay ignored by
+          // rowsToMap (200 + toast, nothing changes). Clear it, so the toggle makes a fresh non-expiring override.
+          if (meta?.expiresAt === undefined) {
+            await tx.storeFeature.updateMany({
+              where: { storeId, featureKey, expiresAt: { lte: now } },
+              data: { expiresAt: null },
+            });
+          }
           await tx.storeFeature.upsert({
             where: { storeId_featureKey: { storeId, featureKey } },
             create: {
@@ -583,11 +611,15 @@ class FeatureService {
               enabled: enabled as boolean,
               enabledAt: enabled ? now : null,
               enabledBy: userId,
+              expiresAt: meta?.expiresAt ?? null,
+              reason: meta?.reason ?? null,
             },
             update: {
               enabled: enabled as boolean,
               enabledAt: enabled ? now : null,
               enabledBy: userId,
+              ...(meta?.expiresAt !== undefined ? { expiresAt: meta.expiresAt } : {}),
+              ...(meta?.reason !== undefined ? { reason: meta.reason } : {}),
             },
           });
         }
@@ -596,7 +628,7 @@ class FeatureService {
         const store = await readStorePlan(tx, storeId);
         const rows = await tx.storeFeature.findMany({
           where: { storeId },
-          select: { featureKey: true, enabled: true },
+          select: { featureKey: true, enabled: true, expiresAt: true },
         });
         const flags = await getAutomationFlags(storeId, tx, { legacyPlan: store?.plan ?? 'free' });
         // the store's running add-ons count as entitlements; the soonest term end bounds the cache TTL (never-stale class)
@@ -638,9 +670,10 @@ class FeatureService {
     storeId: string,
     featureKey: FeatureKey,
     enabled: boolean,
-    userId: string
+    userId: string,
+    meta?: { expiresAt?: Date | null; reason?: string | null }
   ): Promise<Record<FeatureKey, boolean>> {
-    return this.updateStoreFeatures(storeId, { [featureKey]: enabled }, userId);
+    return this.updateStoreFeatures(storeId, { [featureKey]: enabled }, userId, meta);
   }
 
   /**

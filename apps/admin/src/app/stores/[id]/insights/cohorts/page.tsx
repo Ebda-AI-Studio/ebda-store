@@ -8,6 +8,7 @@ import { AdminLayout } from '@/components/AdminLayout';
 import { PageState } from '@/components/PageState';
 import { useT } from '@/i18n/useT';
 import { pickNarration } from '@/i18n/narration';
+import { useNarration } from '@/hooks/useNarration';
 import { apiGet } from '@/lib/api';
 import { minorToMajor } from '@/lib/format';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -25,7 +26,6 @@ interface CohortCell {
 
 interface CohortData {
   cohorts: CohortCell[];
-  narration?: { en: string; ar: string } | null;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -46,6 +46,7 @@ export default function InsightsCohortsPage() {
   const storeId = params?.id as string;
   const t = useT('insights.cohorts');
   const locale = useLocale();
+  const aiText = useNarration(storeId, 'cohort');
 
   const [data, setData] = useState<CohortData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export default function InsightsCohortsPage() {
   }
 
   // Locale-aware AI narration body (#1933) — see segments/page.tsx.
-  const narration = pickNarration(data.narration, locale);
+  const narration = pickNarration(aiText, locale);
 
   const ltvColumns: DataTableColumn<string>[] = [
     {

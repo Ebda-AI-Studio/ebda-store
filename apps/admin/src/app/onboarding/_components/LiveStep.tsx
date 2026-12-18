@@ -4,11 +4,19 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, Circle } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/Button';
-import { buildStoreShareMessage, getLook, TEMPLATE_FAMILIES, waMeShareLink } from '@ebda/shared';
+import {
+  BRAND,
+  buildStoreShareMessage,
+  formatMoney,
+  getLook,
+  TEMPLATE_FAMILIES,
+  waMeShareLink,
+} from '@ebda/shared';
 import { apiPost } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { EnableOrderAlertsButton } from '@/components/EnableOrderAlertsButton';
 import { StepFrame } from './StepFrame';
-import type { OnboardingStore, StepKey } from './types';
+import type { DeliveryChoice, OnboardingStore, StepKey } from './types';
 import { useLocale } from 'next-intl';
 
 /**
@@ -37,28 +45,36 @@ interface LiveResult {
 
 interface ChecklistRow {
   key: string;
-  step: Extract<StepKey, 'store' | 'template' | 'product' | 'payment'>;
+  /** `delivery` is the question inside the payment step. */
+  step: Extract<StepKey, 'store' | 'template' | 'product' | 'payment'> | 'delivery';
   title: string;
   value: string;
   done: boolean;
+  /** The button's words when "Edit" does not fit (nothing is set yet). */
+  action?: string;
 }
 
 export function LiveStep({
   store,
   productCount,
   paymentDone,
+  delivery,
   onBack,
   onEdit,
   onGoToBilling,
+  onDeliveryMissing,
 }: {
   store: OnboardingStore;
   productCount: number;
   /** At least one customer payment method is on (the payment step saved, or the store's seeded cash on delivery). */
   paymentDone: boolean;
+  delivery: DeliveryChoice;
   onBack: () => void;
   /** Jump to the step a checklist row belongs to. */
   onEdit: (step: ChecklistRow['step']) => void;
   onGoToBilling: () => void;
+  /** The server refused for a missing delivery price: what this page knew about delivery is out of date. */
+  onDeliveryMissing: () => void;
 }) {
   const t = useT('onboarding.flow.live');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
@@ -68,6 +84,20 @@ export function LiveStep({
   const [live, setLive] = useState<LiveResult | null>(null);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Read after mount (never during render) so the server and the first client paint agree.
+  const [onIphone, setOnIphone] = useState(false);
+  useEffect(() => {
+    const nav = window.navigator;
+    // iPadOS reports itself as a Mac with a touch screen; an app already opened from the Home Screen needs no step
+    const apple =
+      /iPhone|iPad/.test(nav.userAgent) ||
+      (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+    const standalone =
+      (nav as Navigator & { standalone?: boolean }).standalone === true ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches);
+    setOnIphone(apple && !standalone);
+  }, []);
   useEffect(
     () => () => {
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
@@ -84,11 +114,11 @@ export function LiveStep({
     );
     setPublishing(false);
     if (apiError || !data) {
-      // 402s carry a localized message (payment method required, trial over, ...).
-      setError(
-        apiError?.status === 402 && apiError.message ? apiError.message : t('publishFailed')
-      );
+      // 402s (payment method required, trial over, ...) and the missing delivery price carry a localized message.
+      const says = apiError?.status === 402 || apiError?.code === 'DELIVERY_PRICE_REQUIRED';
+      setError(says && apiError.message ? apiError.message : t('publishFailed'));
       setErrorCode(apiError?.code ?? '');
+      if (apiError?.code === 'DELIVERY_PRICE_REQUIRED') onDeliveryMissing();
       return;
     }
     setLive(data.store);
@@ -172,6 +202,19 @@ export function LiveStep({
             {t('whatsapp')}
           </a>
         </div>
+        {/* Register row 3245: the first order should not be missed, so the alert is offered right here, once the shop is open */}
+        <div className="space-y-3" data-testid="live-order-alerts">
+          <EnableOrderAlertsButton />
+          {onIphone && (
+            <div
+              data-testid="live-iphone-step"
+              className="rounded-lg border border-border bg-card p-4 text-sm leading-relaxed text-muted-foreground"
+            >
+              <p className="font-semibold text-foreground">{t('iphoneStepTitle')}</p>
+              <p className="mt-1">{t('iphoneStep', { host: BRAND.domains.orders })}</p>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -205,6 +248,23 @@ export function LiveStep({
       value: paymentDone ? t('paymentOn') : t('paymentOff'),
       done: paymentDone,
     },
+    {
+      key: 'delivery',
+      step: 'delivery',
+      title: t('checklistDelivery'),
+      value:
+        delivery.mode === 'one_price'
+          ? t('deliveryOnePrice', { price: formatMoney(delivery.feeMinor, locale) })
+          : t(
+              delivery.mode === 'free'
+                ? 'deliveryFree'
+                : delivery.mode === 'custom'
+                  ? 'deliveryCustom'
+                  : 'deliveryMissing'
+            ),
+      done: delivery.mode !== 'none',
+      action: delivery.mode === 'none' ? t('setDelivery') : undefined,
+    },
   ];
 
   return (
@@ -226,6 +286,16 @@ export function LiveStep({
               {t('addPayment')}
             </Button>
           )}
+          {errorCode === 'DELIVERY_PRICE_REQUIRED' && (
+            <Button
+              type="button"
+              variant="link"
+              className="mt-2 underline"
+              onClick={() => onEdit('delivery')}
+            >
+              {t('setDelivery')}
+            </Button>
+          )}
         </div>
       )}
       <ul className="divide-y divide-border rounded-lg border border-border">
@@ -235,7 +305,7 @@ export function LiveStep({
             <li
               key={row.key}
               data-done={row.done}
-              className="flex min-h-12 items-center gap-3 px-4 py-1"
+              className="flex min-h-12 items-center gap-3 px-4 py-1 data-[done=false]:py-3"
             >
               <Icon
                 className={`h-5 w-5 shrink-0 ${row.done ? 'text-success-ink' : 'text-muted-foreground'}`}
@@ -249,10 +319,10 @@ export function LiveStep({
               <Button
                 type="button"
                 variant="link"
-                aria-label={`${t('edit')} ${row.title || row.value}`}
+                aria-label={row.action ?? `${t('edit')} ${row.title || row.value}`}
                 onClick={() => onEdit(row.step)}
               >
-                {t('edit')}
+                {row.action ?? t('edit')}
               </Button>
             </li>
           );

@@ -46,7 +46,8 @@
     "edit": {
       "viewInStore": "View in store",
       "moreMenu": "More product options",
-      "createdBanner": "Product added. Next step: add sizes or colours if it has any.",
+      "createdBanner": "Product added. Next step: add another product, or add sizes or colours if it has any.",
+      "addAnother": "Add another product",
       "addVariants": "Add variants",
       "toast": {
         "saved": "Product saved"

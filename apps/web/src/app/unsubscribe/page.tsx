@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { localizedMetadata } from '@/lib/seo/localized-metadata';
 import { API_URL } from '../../lib/api';
+import { fetchWithDeadline } from '../../lib/fetch-deadline';
 import UnsubscribeClient, { type UnsubscribeInfo } from './UnsubscribeClient';
 
 // Token-specific and never cacheable — same Track-B rationale as /review.
@@ -34,7 +35,8 @@ export default async function UnsubscribePage({ searchParams }: PageProps) {
   } else {
     try {
       // API_URL already includes the /api/v1 prefix (see lib/api.ts).
-      const res = await fetch(
+      // GET only validates the link (the POST withdraws): safe to cut off. A miss is the page's NETWORK state.
+      const res = await fetchWithDeadline(
         `${API_URL}/public/campaigns/unsubscribe?token=${encodeURIComponent(token)}`,
         { cache: 'no-store' }
       );

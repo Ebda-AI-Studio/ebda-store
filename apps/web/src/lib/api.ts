@@ -28,11 +28,12 @@ import {
   readOrderStatusLink,
 } from './order-view-token';
 import {
-  isIosWebkit,
-  moveSearchToHeader,
-  searchQueryHeaders,
-  type PublicGoldPricing,
-} from '@ebda/shared';
+  legacyRefreshToken,
+  legacyAccessToken,
+  dropLegacyTokens,
+  keepLegacyRotation,
+} from './legacy-session-tokens';
+import { moveSearchToHeader, searchQueryHeaders, type PublicGoldPricing } from '@ebda/shared';
 import type { buildQuoteRequest, OrderQuote } from './checkout-quote';
 import type { ResolvedPrice } from './b2b-tiers';
 import type {
@@ -51,6 +52,15 @@ const UPSTREAM_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:40
  * in the storefront: tests/unit/storefront-first-party-api.test.ts fails on it.
  */
 const API_URL = typeof window === 'undefined' ? UPSTREAM_API_URL : '/api/v1';
+
+/**
+ * The language of the page the shopper is on (`<html lang>`, kept by LanguageProvider): the account requests send it, so the mail
+ * and its link come in that language. Undefined outside a page: the API then uses the stored language or the shop's default.
+ */
+function pageLanguage(): 'ar' | 'en' | undefined {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  return lang === 'ar' || lang === 'en' ? lang : undefined;
+}
 
 // Common types
 interface User {
@@ -355,6 +365,8 @@ interface Order {
   taxIncludedInPrice?: boolean;
   /** The delivery pick (the first notes line without its prefix); `notes` itself is never sent to a shopper. */
   deliveryLine?: string | null;
+  /** Recorded when the order was placed: `shipping` is 0 because no delivery price was set. null = an order from before the record. */
+  deliveryUnset?: boolean | null;
   /** Payment rows (`ORDER_PAYMENT_SELECT`); the receipt names the method. */
   payments?: Array<{ provider: string; method?: string | null }>;
   items: Array<{
@@ -407,6 +419,11 @@ interface PaginationMeta {
   totalPages: number;
   /** The list is in hybrid relevance order (search with semantic search on, Task 12). */
   ranked?: boolean;
+  /**
+   * The meaning (vector) half of a search was wanted but did not answer in time: the list is the keyword half only. Never cached
+   * server-side; an EMPTY degraded list is not a verdict ("no results"), so the search page asks once more.
+   */
+  degraded?: boolean;
   /** The store's highest price in minor units, variant-aware (PL1): sizes the price filter's slider. */
   priceMax?: number;
 }
@@ -556,21 +573,6 @@ function markSessionEstablished(): void {
 }
 
 /**
- * The iOS body-lane access token (PR 2301 audit P1): written only from a
- * refresh response that carried the pair, read only on iOS/iPadOS WebKit by
- * `buildHeaders`. Anywhere else a stored copy is residue and is removed.
- * Same key the order-detail page's direct download already reads.
- */
-const ACCESS_TOKEN_KEY = 'accessToken';
-
-function readStoredAccessToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  if (isIosWebkit()) return localStorage.getItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  return null;
-}
-
-/**
  * Drop every JS-visible trace of the session. Called when the session ends
  * (logout, or a refresh the server rejected) so a now-anonymous browser stops
  * counting as evidence. `csrfToken` goes too: with no auth cookie left,
@@ -583,8 +585,7 @@ function clearSessionEvidence(): void {
   if (typeof window === 'undefined') return;
   localStorage.removeItem(SESSION_MARKER_KEY);
   localStorage.removeItem('csrfToken');
-  localStorage.removeItem('refreshToken');
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
+  dropLegacyTokens();
 }
 
 /**
@@ -709,18 +710,6 @@ export function endpointMayRefresh(endpoint: string): boolean {
  * stored refresh token. Surfacing the distinction lets a caller wait instead
  * of tearing down.
  */
-/**
- * The refresh token lives in localStorage ONLY on iOS/iPadOS WebKit (every
- * write is iOS-gated). Elsewhere it rides the httpOnly cookie, so any
- * localStorage copy is legacy residue: it is removed, never sent.
- */
-function readStoredRefreshToken(ios: boolean): string | null {
-  if (typeof window === 'undefined') return null;
-  if (ios) return localStorage.getItem('refreshToken');
-  localStorage.removeItem('refreshToken');
-  return null;
-}
-
 export class RefreshThrottledError extends Error {
   constructor() {
     super('Refresh was rate-limited');
@@ -741,7 +730,8 @@ class ApiClient {
     this.storeId = storeId;
   }
 
-  private getSessionId(): string {
+  /** The random visitor id sent with the cart, the checkout and the affiliate click. */
+  getSessionId(): string {
     if (typeof window === 'undefined') return 'server';
     let sessionId = localStorage.getItem('sessionId');
     if (!sessionId) {
@@ -780,8 +770,7 @@ class ApiClient {
       // iOS-gated) would otherwise take the body-token branch forever, ship a
       // 365-day token in a JS-visible body, and never refresh from its cookie.
       // That residue is cleared here so it is not carried forward.
-      const ios = isIosWebkit();
-      const storedRefreshToken = readStoredRefreshToken(ios);
+      const storedRefreshToken = legacyRefreshToken();
 
       try {
         const res = await fetch(`${this.baseUrl}/auth/refresh`, {
@@ -817,37 +806,13 @@ class ApiClient {
         if (json.success && json.data) {
           // A server that rotated this session is proof one exists here.
           markSessionEstablished();
-          // Only persist the rotated REFRESH token on iOS. On other browsers
-          // the server already rotated the httpOnly cookies in this response —
-          // no JS-visible token storage needed.
-          if (ios && typeof window !== 'undefined' && json.data.refreshToken) {
-            localStorage.setItem('refreshToken', json.data.refreshToken);
-          }
-          // The iOS body lane (PR 2301 audit P1). On a merchant custom domain
-          // the API rotates a body-presented token WITHOUT Set-Cookie unless
-          // that token is this browser's own cookie (issue 2217 — a
-          // cross-site page must never install a session of its choosing), so
-          // the `token` cookie can stay expired. Persist the rotated access
-          // token and send it as a Bearer (`buildHeaders`), exactly as the
-          // admin and orders clients do — otherwise the shopper loops
-          // 401 → refresh → 401 and is signed out on every account page. A
-          // response with no access token (the cookie lane, or the stale-token
-          // fallback) means the cookies are the fresh credential now, so any
-          // stored Bearer — which outranks the cookie — is dropped.
-          if (ios && typeof window !== 'undefined') {
-            if (json.data.accessToken) {
-              localStorage.setItem(ACCESS_TOKEN_KEY, json.data.accessToken);
-            } else {
-              localStorage.removeItem(ACCESS_TOKEN_KEY);
-            }
-          }
-          // The server rotated the COOKIE session because our stored token was
-          // dead (issue 2170). Re-presenting that stored token would trip
-          // reuse detection and revoke every session of the user — drop it and
-          // continue on the cookie.
-          if (typeof window !== 'undefined' && json.data.staleRefreshToken) {
-            localStorage.removeItem('refreshToken');
-            localStorage.removeItem(ACCESS_TOKEN_KEY);
+          // Row 765: a session never starts a localStorage token. A person who still HOLDS a legacy token (legacy-session-tokens.ts)
+          // either got migrated here (`migrated: true`: cookies installed through the relay, drop both keys) or was answered in the
+          // body (an API/relay that did not migrate): the server revoked the token we sent, so keep the rotation or the next load
+          // trips reuse detection. A cookie-lane answer with `staleRefreshToken` means the stored copy is dead: drop it (issue 2170).
+          if (typeof window !== 'undefined') {
+            if (json.data.migrated || json.data.staleRefreshToken) dropLegacyTokens();
+            else if (storedRefreshToken) keepLegacyRotation(json.data);
           }
           // The CSRF token is stored on EVERY platform, not just iOS. It is a
           // double-submit token: it is *meant* to be JS-readable, and the
@@ -899,9 +864,9 @@ class ApiClient {
       delete headers['Content-Type'];
     }
 
-    // iOS body lane only — see ACCESS_TOKEN_KEY. The cookie still rides along
+    // A session that still holds a legacy token (legacy-session-tokens.ts). The cookie still rides along
     // (credentials: 'include'); the API prefers the Bearer when both exist.
-    const accessToken = readStoredAccessToken();
+    const accessToken = legacyAccessToken();
     if (accessToken && !headers.Authorization) {
       headers.Authorization = `Bearer ${accessToken}`;
     }
@@ -919,7 +884,8 @@ class ApiClient {
   }
 
   private async request<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
-    const headers = this.buildHeaders(options);
+    // Kept apart so the retry after a session refresh sends them too.
+    const orderHeaders: Record<string, string> = {};
     // SEC-15: a guest order's calls (`/public/orders/:id`, `/payments/instapay/:id/...`) carry the
     // signed view token this tab got when the order was created. Without it the API answers with
     // the masked view.
@@ -927,12 +893,13 @@ class ApiClient {
       endpoint
     )?.[1];
     const viewToken = orderId ? readOrderViewToken(orderId) : null;
-    if (viewToken) headers['X-Order-View-Token'] = viewToken;
+    if (viewToken) orderHeaders['X-Order-View-Token'] = viewToken;
     // G54: opened from the signed order-status link (WhatsApp button) with no view token: the link opens this order's
     // InstaPay flow only (the API checks order + store).
     const statusLink = orderId && !viewToken ? readOrderStatusLink(orderId) : null;
     if (statusLink && /\/payments\/instapay\//.test(endpoint))
-      headers['X-Order-Status-Link'] = statusLink;
+      orderHeaders['X-Order-Status-Link'] = statusLink;
+    const headers = { ...this.buildHeaders(options), ...orderHeaders };
 
     // 45s request timeout — long enough for cold-start + complex order
     // creation, short enough to surface a real error before the user
@@ -1025,7 +992,7 @@ class ApiClient {
         const refreshed = newToken !== null && newToken !== SESSION_ENDED;
         if (refreshed || (csrfRejected && newToken === SESSION_ENDED)) {
           // Rebuild headers to pick up any new CSRF token set during refresh
-          const retryHeaders = this.buildHeaders(options);
+          const retryHeaders = { ...this.buildHeaders(options), ...orderHeaders };
           const retryResponse = await fetch(`${this.baseUrl}${endpoint}`, {
             ...options,
             credentials: 'include',
@@ -1108,6 +1075,8 @@ class ApiClient {
      * API treats the request as an admin-side registration.
      */
     storeId?: string;
+    /** The shopper's current storefront language: the verification email is sent in it. */
+    language?: 'en' | 'ar';
   }) {
     // T1-4: register issues NO session — no user, tokens, cookies or
     // csrfToken — and answers identically for new and existing emails. The
@@ -1115,7 +1084,7 @@ class ApiClient {
     // verifies their address (#1256: the type used to promise a token pair).
     return this.request<{ emailVerificationSent: true }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, language: pageLanguage() }),
     });
   }
 
@@ -1125,7 +1094,10 @@ class ApiClient {
       accessToken: string;
       refreshToken: string;
       csrfToken?: string;
-    }>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password, storeId }) });
+    }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, storeId, language: pageLanguage() }),
+    });
 
     return this.persistLoginSession(result);
   }
@@ -1140,18 +1112,9 @@ class ApiClient {
       // This browser now holds a session, so a later 401 on /auth/me is worth
       // a refresh (see SESSION_MARKER_KEY).
       markSessionEstablished();
-      // The access token is always set as an HTTP-only cookie by the API
-      // response. Persist the refresh token to localStorage ONLY on
-      // iOS/iPadOS WebKit, where the cross-origin httpOnly cookie is
-      // unreliable for installed PWAs (ITP purges it). On every other browser
-      // auth rides the httpOnly cookies and writing the refresh token to
-      // localStorage would needlessly expose it to XSS.
-      if (typeof window !== 'undefined' && isIosWebkit()) {
-        localStorage.setItem('refreshToken', result.data.refreshToken);
-      }
-      // A fresh login sets fresh cookies; a Bearer left from an earlier
-      // session would outrank them (see ACCESS_TOKEN_KEY).
-      if (typeof window !== 'undefined') localStorage.removeItem(ACCESS_TOKEN_KEY);
+      // Row 765: the session is the HttpOnly cookies the relay just installed (first-party, host-only). No token is written to
+      // localStorage on any platform; a legacy one left from before the move is dropped, a fresh login replaces it.
+      dropLegacyTokens();
       // The CSRF token is stored on EVERY platform, not just iOS. It is a
       // double-submit token — it is MEANT to be JS-readable, and the header
       // carrying it is what proves the caller is our own page. Storing it only
@@ -1184,7 +1147,7 @@ class ApiClient {
       csrfToken?: string;
     }>('/auth/passkeys/authenticate/finish', {
       method: 'POST',
-      body: JSON.stringify({ response }),
+      body: JSON.stringify({ response, language: pageLanguage() }),
     });
     return this.persistLoginSession(result);
   }
@@ -1194,14 +1157,12 @@ class ApiClient {
     // server revokes the refresh_token COOKIE when the body carries none — a
     // leftover localStorage value would make it revoke that stale token and
     // leave the live cookie session standing.
-    const refreshToken = readStoredRefreshToken(isIosWebkit());
+    const refreshToken = legacyRefreshToken();
     await this.request('/auth/logout', {
       method: 'POST',
       body: JSON.stringify({ refreshToken }),
     });
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('refreshToken');
-    }
+    dropLegacyTokens();
     clearSessionEvidence();
   }
 
@@ -1278,7 +1239,15 @@ class ApiClient {
   async forgotPassword(email: string, storeId?: string) {
     return this.request<{ message: string }>('/auth/forgot-password', {
       method: 'POST',
-      body: JSON.stringify({ email, storeId }),
+      body: JSON.stringify({ email, storeId, language: pageLanguage() }),
+    });
+  }
+
+  /** The confirmation link again; one answer for every address. */
+  async resendVerification(email: string, storeId?: string) {
+    return this.request<{ message: string }>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email, storeId, language: pageLanguage() }),
     });
   }
 
@@ -1409,9 +1378,18 @@ class ApiClient {
     });
   }
 
-  async addToCart(productId: string, quantity = 1, variantId?: string, note?: string) {
+  /** `keepalive`: the browser finishes the add also when the shopper leaves the page (or closes the tab) in the middle. */
+  async addToCart(
+    productId: string,
+    quantity = 1,
+    variantId?: string,
+    note?: string,
+    signal?: AbortSignal
+  ) {
     return this.request<{ cart: Cart }>('/public/cart/items', {
       method: 'POST',
+      keepalive: true,
+      signal,
       body: JSON.stringify({ productId, quantity, variantId, ...(note ? { note } : {}) }),
     });
   }
@@ -1493,9 +1471,11 @@ class ApiClient {
   }
 
   /** POST /public/cart/bundles — add a bundle to the cart as its own row. */
-  async addBundleToCart(bundleId: string, quantity = 1) {
+  async addBundleToCart(bundleId: string, quantity = 1, signal?: AbortSignal) {
     return this.request<{ cart: Cart }>('/public/cart/bundles', {
       method: 'POST',
+      keepalive: true, // as addToCart
+      signal,
       body: JSON.stringify({ bundleId, quantity }),
     });
   }
@@ -1597,8 +1577,11 @@ class ApiClient {
     }>('/public/wholesale/status');
   }
 
-  async getOrders() {
-    return this.request<{ orders: Order[] }>('/public/orders');
+  /** The signed-in shopper's own orders, newest first: 20 to a page unless asked otherwise, 50 at most. */
+  async getOrders(at?: { page: number; limit: number }) {
+    return this.request<{ orders: Order[]; meta?: { total?: number; totalPages: number } }>(
+      at ? `/public/orders?page=${at.page}&limit=${at.limit}` : '/public/orders'
+    );
   }
 
   /** "Order again" (Ruling B4-8): the signed-in customer's last distinct product ids. Per customer, never cached. */
@@ -1766,8 +1749,7 @@ class ApiClient {
    * Posts to POST /api/v1/public/:storeId/views so the nightly analytics
    * rollup can count views in FunnelSnapshot.productViews.
    *
-   * Uses `navigator.sendBeacon` when available (non-blocking, survives page
-   * unload) and falls back to a keepalive fetch. Both approaches are
+   * Uses a cookie-less keepalive fetch (non-blocking, survives page unload),
    * fire-and-forget — any error is silently ignored. Guard against SSR.
    *
    * Call once per PDP mount, after verifying we are in a browser context.
@@ -1780,18 +1762,9 @@ class ApiClient {
     const body = JSON.stringify(sessionId ? { productId, sessionId } : { productId });
     const type = 'application/json';
 
-    try {
-      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-        const blob = new Blob([body], { type });
-        const sent = navigator.sendBeacon(url, blob);
-        if (sent) return; // sendBeacon succeeded — we're done
-      }
-    } catch {
-      // sendBeacon threw — fall through to fetch keepalive
-    }
-
-    // Keepalive fetch fallback (Chrome/FF when sendBeacon returns false for
-    // large payloads, or in environments without sendBeacon).
+    // A keepalive fetch, not navigator.sendBeacon: a beacon always carries the shopper's sign-in
+    // cookie, and a signed-in shopper's raw write is refused on a shop's own domain. A keepalive
+    // fetch also survives page unload, and can be sent without cookies.
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': type },

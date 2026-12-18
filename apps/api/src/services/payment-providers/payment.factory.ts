@@ -3,6 +3,7 @@ import { customersById, runInStoreCtx, withStoreDb } from '../../lib/jobs/store-
 import { currentStoreId, prisma, Prisma, runInTenantContext, withStore } from '@ebda/database';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../../lib/logger';
+import { SharedFlight } from '../../lib/shared-flight';
 import { OrderService, assertValidTransition } from '../order.service';
 import {
   claimOrderFailed,
@@ -22,7 +23,9 @@ import { alertUnbookedRefund } from './unbooked-refund-alert';
 import { alertOrphanedProviderInvoice } from './orphaned-invoice-alert';
 import { recordPaymentEvent } from '../payment-event.service';
 import { invalidateCustomersCache } from '../../lib/public-cache';
+import { revalidateStorefront } from '../../lib/revalidate-storefront';
 import { buildPaymentLineItems } from '../../lib/payment-line-items';
+import { paymentRefusal } from '../../lib/order-payable';
 import { storefrontReturnUrls } from '../../lib/storefront-auth-link';
 import { resolveDefaultLanguage } from '@ebda/shared';
 import {
@@ -75,6 +78,7 @@ import {
 
 import { REGION } from '@ebda/shared';
 import { paymentWebhookUrl } from './webhook-url';
+import { orderContact } from '../../lib/order-contact';
 import {
   storeDb,
   storeMoney,
@@ -124,11 +128,24 @@ interface CachedProviders {
   timestamp: number;
 }
 
+const flightKey = (storeId: string | null): string => storeId ?? '__platform__';
+
 class PaymentFactory {
   // Cache providers by storeId (null = global)
   private cache: Map<string | null, CachedProviders> = new Map();
   private cacheTimeout = 5 * 60 * 1000; // 5 minutes
-  private initializationPromises: Map<string | null, Promise<void>> = new Map();
+  // One provider read per store at a time across the isolate. SharedFlight keeps the leader's read alive with waitUntil and
+  // lets a follower read again past its limit, so a later request never waits on a promise whose request has ended
+  // (CANCELLED-LEADER-1; Sentry EBDA-API-2H was the plain Map<key, Promise> this replaces).
+  private readonly flight = new SharedFlight<CachedProviders>();
+  // Bumped by clearCache for that store (or for every store). A read that started before a clear still answers its own
+  // callers, but it must not write its result to the cache: a fresher read may already have cached the new config, and the
+  // stale one would win for 5 minutes. Per store, so saving one store's settings does not stop other stores' reads caching.
+  private epoch = 0;
+  private readonly generations = new Map<string | null, number>();
+  private generation(storeId: string | null): string {
+    return `${this.epoch}:${this.generations.get(storeId) ?? 0}`;
+  }
 
   /**
    * Get or initialize providers for a store (or global if storeId is null)
@@ -142,29 +159,16 @@ class PaymentFactory {
       return cached;
     }
 
-    // Check if already initializing to prevent concurrent initialization
-    const existingPromise = this.initializationPromises.get(cacheKey);
-    if (existingPromise) {
-      await existingPromise;
-      return this.cache.get(cacheKey)!;
-    }
-
-    // Initialize providers
-    const initPromise = this.initializeProviders(cacheKey);
-    this.initializationPromises.set(cacheKey, initPromise);
-
-    try {
-      await initPromise;
-      return this.cache.get(cacheKey)!;
-    } finally {
-      this.initializationPromises.delete(cacheKey);
-    }
+    // The value the read built is returned, not a re-read of the cache: a clearCache between the read's cache.set and a
+    // re-read would otherwise hand back undefined.
+    return this.flight.run(flightKey(cacheKey), () => this.initializeProviders(cacheKey));
   }
 
   /**
    * Initialize providers from database configuration
    */
-  private async initializeProviders(storeId: string | null): Promise<void> {
+  private async initializeProviders(storeId: string | null): Promise<CachedProviders> {
+    const startedAt = this.generation(storeId);
     const providers = new Map<PaymentProvider, IPaymentProvider>();
     const configs = new Map<PaymentProvider, ProviderConfig>();
     let defaultProvider: PaymentProvider | null = null;
@@ -295,22 +299,26 @@ class PaymentFactory {
         '[PAYMENT] Initialized providers'
       );
 
-      this.cache.set(storeId, {
+      const loaded: CachedProviders = {
         providers,
         configs,
         defaultProvider,
         timestamp: Date.now(),
-      });
+      };
+      if (this.generation(storeId) === startedAt) this.cache.set(storeId, loaded);
+      return loaded;
     } catch (error) {
       // A failed read is cached for 5 s only (not the full window): a transient error must
       // not hide every provider for five minutes, and there is no env fallback to cover it.
       logger.error({ err: error }, '[PAYMENT] Failed to initialize providers');
-      this.cache.set(storeId, {
+      const failed: CachedProviders = {
         providers: new Map(),
         configs: new Map(),
         defaultProvider: null,
         timestamp: Date.now() - this.cacheTimeout + 5_000,
-      });
+      };
+      if (this.generation(storeId) === startedAt) this.cache.set(storeId, failed);
+      return failed;
     }
   }
 
@@ -402,10 +410,17 @@ class PaymentFactory {
    * Clear cache for a store (call when config changes)
    */
   clearCache(storeId?: string | null): void {
+    // a read already in flight began before the change: a later caller must start a new one, not join it, and the old
+    // read must not cache what it built
     if (storeId === undefined) {
+      this.epoch++;
+      this.generations.clear();
       this.cache.clear();
+      this.flight.clear();
     } else {
+      this.generations.set(storeId, (this.generations.get(storeId) ?? 0) + 1);
       this.cache.delete(storeId);
+      this.flight.delete(flightKey(storeId));
     }
   }
 
@@ -794,6 +809,7 @@ export class PaymentService {
     provider?: PaymentProvider,
     storeId?: string
   ): Promise<PaymentResponse> {
+    if (storeId) await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     const { providerName, response } = await PaymentService.requestProviderPayment(
       request,
       provider,
@@ -804,10 +820,26 @@ export class PaymentService {
       await runInStoreCtx(storeId, () =>
         PaymentService.recordProviderPayment(providerName, request, response, storeId)
       );
+      // The gateway can take seconds: an order closed or paid meanwhile gets no link. The opened payment is on record first, so money
+      // that still arrives on it is recognised.
+      await PaymentService.assertOrderPayableNow(storeId, request.orderId);
     } else {
       await PaymentService.recordProviderPayment(providerName, request, response, storeId);
     }
     return response;
+  }
+
+  /** Refuse (409) when the order is closed or already paid NOW: reads it again, never trusts a row the caller read earlier in the request. */
+  private static async assertOrderPayableNow(storeId: string, orderId: string): Promise<void> {
+    const order = await (
+      await storeDb(storeId)
+    ).order.findFirst({
+      where: { id: orderId, storeId, deletedAt: null },
+      select: { status: true, paymentStatus: true },
+    });
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    const refusal = paymentRefusal(order);
+    if (refusal) throw new AppError(409, refusal.code, refusal.message);
   }
 
   /**
@@ -2506,12 +2538,8 @@ export class PaymentService {
     // Idempotency lives upstream in the webhook route (checkIdempotency), so a
     // duplicate webhook never reaches this code path twice.
     const order = payment.order;
-    const shipping = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-    const customerName =
-      `${order.customer?.firstName ?? shipping.firstName ?? ''} ${order.customer?.lastName ?? shipping.lastName ?? ''}`.trim() ||
-      order.customer?.email ||
-      shipping.email ||
-      'Customer';
+    // the order's own contact (typed at checkout), not the signed-in profile
+    const customerName = orderContact(order).name;
 
     if (webhookData.status === 'completed' && orderClaim === 'claimed') {
       // PROVIDERS-3: a settled live payment is evidence for the provider (same call as the pull-side confirm).
@@ -2780,17 +2808,31 @@ export class PaymentService {
     if (!money)
       throw new AppError(500, 'NOT_A_DO_STORE', 'store is not served by its Durable Object');
     const captured = status === 'completed';
+    // #625: the gateway's answer stated no amount (or no currency), so `amount` is ours: the payment is marked unverified
+    // until a signed webhook states it (a short one then raises the P1 amount_mismatch)
+    const amountUnverified =
+      captured &&
+      (typeof providerStatus.paidAmount !== 'number' ||
+        !(providerStatus.paidCurrency ?? providerStatus.currency));
+    // The event id says WHAT WAS STATED: identical answers stay ONE event (a replay), a new statement is examined. (An id
+    // without the amount made every later answer a replay once one answer had been filed, so a full payment stated after a
+    // no-amount answer could never release a hold.) Ids stored before this form (`status-poll:<ref>:completed`) are never
+    // produced again; the engine ignores a poll that tells an already captured payment nothing new.
+    const stated = !captured
+      ? status
+      : amountUnverified
+        ? `${status}:unstated`
+        : `${status}:${providerStatus.paidAmount}:${providerStatus.paidCurrency ?? providerStatus.currency}`;
     const result = await money.paymentWebhook({
       input: {
         provider: payment.provider,
-        eventId: `status-poll:${payment.transactionId}:${status}`,
+        eventId: `status-poll:${payment.transactionId}:${stated}`,
         providerRef: payment.transactionId,
         kind: 'payment',
         status,
         amount: captured ? (providerStatus.paidAmount ?? payment.amount) : null,
-        // #625: the gateway's answer stated no amount, so `amount` is ours: the payment is marked unverified until a signed
-        // webhook states it (a short one then raises the P1 amount_mismatch)
-        amountUnverified: captured && typeof providerStatus.paidAmount !== 'number',
+        // (no stated currency is the same: our own currency below is a fallback, not the gateway's word)
+        amountUnverified,
         currency: captured
           ? (providerStatus.paidCurrency ?? providerStatus.currency ?? payment.currency ?? null)
           : null,
@@ -3291,9 +3333,17 @@ export class PaymentService {
 
   /**
    * Clear provider cache (call when config changes)
+   *
+   * Also purges the store's storefront pages: the product page says whether cash on delivery is offered, so a payment
+   * setting is part of what a cached page shows. Every payment-settings write ends here (Ruling RESOLVE-SWR-2).
    */
   static clearCache(storeId?: string): void {
     factory.clearCache(storeId);
+    // after the commit, so a page rendered in between cannot read the old row again
+    if (storeId)
+      void deferAfterTenantCommit('payment.storefront-purge', async () =>
+        revalidateStorefront({ tags: [`layout:${storeId}`] })
+      );
   }
 }
 

@@ -23,6 +23,8 @@ interface PaymentStepProps {
   paymentProviders: PaymentProvider[];
   /** Gold cart, prepaid-only store, and every offered method was a deferred one: say it has to be paid online. */
   goldNeedsOnlinePayment?: boolean;
+  /** Gold cart on a prepaid-only store (SHARIA-GOLD-1): cash on delivery / installments were hidden, so say why. */
+  goldHidesDeferred?: boolean;
   /** True when the payment-config request FAILED (vs. genuinely returned none). */
   paymentConfigError?: boolean;
   /** Re-run the checkout data load. */
@@ -77,6 +79,7 @@ export default function PaymentStep({
   onEditShipping,
   paymentProviders,
   goldNeedsOnlinePayment = false,
+  goldHidesDeferred = false,
   paymentConfigError = false,
   onRetryPaymentConfig,
   selectedProvider,
@@ -185,6 +188,17 @@ export default function PaymentStep({
                   </div>
                 ))
               )}
+              {goldHidesDeferred && paymentProviders.length > 0 && (
+                <p
+                  data-testid="gold-prepaid-note"
+                  className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-foreground"
+                >
+                  {t(
+                    'Orders with gold are paid in full online, so cash on delivery and installments are not offered for this order.',
+                    'طلبات الدهب بتتدفع كاملة أونلاين، عشان كده الدفع عند الاستلام والتقسيط مش متاحين للطلب ده.'
+                  )}
+                </p>
+              )}
               {/* Render payment providers dynamically. We never fall back to
               DEFAULT_PAYMENT_PROVIDERS here — that list was a visual mock
               and showed payment options the backend would 400 on. */}
@@ -285,8 +299,9 @@ export default function PaymentStep({
           >
             {isProcessing
               ? t('Processing...', 'بنكمّل الدفع...')
-              : selectedProvider === 'cod'
+              : selectedProvider === 'cod' || selectedProvider === 'instapay'
                 ? // IA-13 (W4): the confirm button carries the total, like the sticky cart bar.
+                  // InstaPay too: this step only places the order, the transfer comes on the next page.
                   `${t('Place order', 'تأكيد الطلب')} · ${formatPrice(total)}`
                 : `${t('Pay', 'ادفع')} ${formatPrice(total)}`}
           </Button>

@@ -76,6 +76,21 @@ export interface BillingInfo {
   overdue: boolean;
   /** InstaPay: the store pauses at this time if unpaid. */
   suspendAt: string | null;
+  /** A plan receipt waits for our review, and whether it keeps the store open. Absent = none (older API). */
+  receiptReview?: {
+    waiting: boolean;
+    keepsOpen: boolean;
+    /** The plan ended and the store takes no orders: our approval opens it again. */
+    opensAgain?: boolean;
+    /** The merchant cancelled: the plan ends then, or with our answer while a receipt keeps it open. */
+    cancelAt?: string | null;
+    /** They sent the receipt after they cancelled: our approval removes the cancellation. */
+    goesOn?: boolean;
+    /** `dueMinor` = what we asked for; the receipt can show less. */
+    receipt?: { amountMinor: number; dueMinor?: number; sentAt: string } | null;
+    /** Our last answer for this due date was a rejection; `last` = a further receipt no longer delays the pause. */
+    rejected?: { note: string | null; last: boolean } | null;
+  };
   /** wa.me link, or null when support WhatsApp is not configured. */
   supportWhatsappUrl: string | null;
   /** Ebda support email: shown whenever there is no WhatsApp link. */
@@ -97,6 +112,14 @@ export interface PaymentClaim {
   createdAt: string;
   reviewedAt: string | null;
   receipt?: InstapayReceiptView | null;
+  /** INSTAPAY-AUTO-1: what the automatic check did with this claim (null = not looked at, e.g. the switch is off). */
+  autoConfirm?: {
+    state: 'pending_decision' | 'auto_confirmed' | 'needs_human' | 'reverted' | 'failed';
+    /** reverted: the end of the 48 h grace (ISO). */
+    graceUntil: string | null;
+    /** INSTAPAY-HOLD-REASON-1216: waiting because the receipt's amount is not the plan price (piastres; receiptMinor null = unreadable). */
+    heldAmount?: { receiptMinor: number | null; expectedMinor: number } | null;
+  } | null;
 }
 
 /** Minimal plan row needed to show a price card. */

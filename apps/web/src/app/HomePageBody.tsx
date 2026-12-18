@@ -25,6 +25,14 @@ import { buildThemeStyleTag } from '../lib/theme-css';
 import { canBuyNow, inStockNow } from '../lib/can-buy-now';
 import { demoHomeDefinition } from '../lib/demo-home';
 import { documentSectionRefs, unhideForFetch } from './builder-fetch-doc';
+import { catalogueCache, withOwnerPreview } from '../lib/owner-preview-fetch';
+import {
+  fetchWithDeadline,
+  nullUnlessDeadline,
+  OPTIONAL_READ_DEADLINE_MS,
+  READ_DEADLINE_MS,
+  rethrowDeadline,
+} from '../lib/fetch-deadline';
 
 /**
  * Homepage body — extracted 2026-07-12 (tenant-cacheable routing, Phase 1)
@@ -66,26 +74,28 @@ interface CategoriesApiResult {
  *  first (Lens M streaming fallback — see the HomePageBody() call site). */
 function fetchFeaturedProducts(
   storeHeaders: Record<string, string>,
-  storeId: string
+  storeId: string,
+  builderToken?: string
 ): Promise<ProductsApiResult | null> {
-  return fetch(`${API_URL}/public/products?featured=true&limit=8`, {
-    next: { revalidate: 60, tags: [`products:${storeId}`] },
+  return fetchWithDeadline(`${API_URL}/public/products?featured=true&limit=8`, {
+    ...catalogueCache(60, [`products:${storeId}`], builderToken),
     headers: storeHeaders,
   })
     .then(r => (r.ok ? r.json() : null))
-    .catch(() => null);
+    .catch(nullUnlessDeadline);
 }
 
 function fetchHomeCategories(
   storeHeaders: Record<string, string>,
-  storeId: string
+  storeId: string,
+  builderToken?: string
 ): Promise<CategoriesApiResult | null> {
-  return fetch(`${API_URL}/public/categories`, {
-    next: { revalidate: 60, tags: [`categories:${storeId}`] },
+  return fetchWithDeadline(`${API_URL}/public/categories`, {
+    ...catalogueCache(60, [`categories:${storeId}`], builderToken),
     headers: storeHeaders,
   })
     .then(r => (r.ok ? r.json() : null))
-    .catch(() => null);
+    .catch(nullUnlessDeadline);
 }
 
 async function fetchHomepageData(
@@ -113,7 +123,9 @@ async function fetchHomepageData(
     newest: 0,
     bestSellers: 0,
     onSale: false,
-  }
+  },
+  /** Editor canvas token: a closed shop's catalogue for its owner, never data-cached (owner-preview-fetch.ts). */
+  builderToken?: string
 ): Promise<{
   featuredProducts: Product[];
   newArrivals: Product[];
@@ -133,11 +145,14 @@ async function fetchHomepageData(
   /** The skin-type / concern chips, fetched only when the category row is tag-sourced. */
   tags?: PublicTag[];
 }> {
-  const storeHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Store-ID': store.id,
-    ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-  };
+  const storeHeaders: Record<string, string> = withOwnerPreview(
+    {
+      'Content-Type': 'application/json',
+      'X-Store-ID': store.id,
+      ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+    },
+    builderToken
+  );
 
   if (!store.id || store.id === 'demo') {
     return {
@@ -213,36 +228,46 @@ async function fetchHomepageData(
     onSaleResult,
     tagsResult,
   ] = await Promise.all([
-    prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id),
-    prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id),
+    prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id, builderToken),
+    prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id, builderToken),
     newArrivalsLimit > 0
-      ? fetch(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+      ? // A row that shapes the page: it waits the full read deadline, then the row is hidden and the render is marked
+        // incomplete (never stored for other visitors, Ruling RENDER-COMPLETE-1). Only the main content fails the page.
+        fetchWithDeadline(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
       : Promise.resolve(null),
     bestSellersLimit > 0
-      ? fetch(`${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+      ? fetchWithDeadline(`${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}`, {
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
       : Promise.resolve(null),
     testimonialsQuery
-      ? fetch(`${API_URL}/public/stores/${store.id}/testimonials${testimonialsQuery}`, {
+      ? // An extra: a slow testimonials row hides the row, it does not hold or fail the page.
+        fetchWithDeadline(`${API_URL}/public/stores/${store.id}/testimonials${testimonialsQuery}`, {
           next: { revalidate: 300 },
+          deadlineMs: OPTIONAL_READ_DEADLINE_MS,
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
       : Promise.resolve(null),
     Promise.all(
       categoryFetches.map(([slug, fetchLimit]) =>
-        fetch(
+        fetchWithDeadline(
           `${API_URL}/public/products?category=${encodeURIComponent(slug)}&limit=${fetchLimit}`,
-          { next: { revalidate: 60, tags: [`products:${store.id}`] }, headers: storeHeaders }
+          {
+            ...catalogueCache(60, [`products:${store.id}`], builderToken),
+            headers: storeHeaders,
+            deadlineMs: READ_DEADLINE_MS, // a row that shapes the page: hidden when slow, render not stored
+          }
         )
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -252,21 +277,22 @@ async function fetchHomepageData(
     // pieces, plus carousel/spotlight picks); the public route caps one page at 50.
     Promise.all(
       idChunks(manualIds).map(chunk =>
-        fetch(
+        fetchWithDeadline(
           `${API_URL}/public/products?ids=${encodeURIComponent(chunk.join(','))}&limit=${MANUAL_IDS_PER_FETCH}`,
           {
-            next: { revalidate: 60, tags: [`products:${store.id}`] },
+            ...catalogueCache(60, [`products:${store.id}`], builderToken),
             headers: storeHeaders,
           }
         )
           .then(r => (r.ok ? r.json() : null))
-          .catch(() => null)
+          .catch(nullUnlessDeadline)
       )
     ),
     wantsOnSale
-      ? fetch(`${API_URL}/public/products?sort=on_sale&limit=12`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+      ? fetchWithDeadline(`${API_URL}/public/products?sort=on_sale&limit=12`, {
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: READ_DEADLINE_MS, // a row that shapes the page: hidden when slow, render not stored
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -274,9 +300,10 @@ async function fetchHomepageData(
     // The chips row (Phase B3, Ruling B3-5): one capped request, only when the category row lists
     // tags. CACHE CLASS: BOUNDED-stale, the same `products:<storeId>` storefront tag as every list.
     layout.categories.enabled && layout.categories.source === 'tags'
-      ? fetch(`${API_URL}/public/tags`, {
-          next: { revalidate: 60, tags: [`products:${store.id}`] },
+      ? fetchWithDeadline(`${API_URL}/public/tags`, {
+          ...catalogueCache(60, [`products:${store.id}`], builderToken),
           headers: storeHeaders,
+          deadlineMs: OPTIONAL_READ_DEADLINE_MS, // an extra: the chips row hides when it is slow
         })
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
@@ -288,12 +315,12 @@ async function fetchHomepageData(
   // Fallback: latest 8 active products if there are no featured ones. This
   // genuinely depends on the featured-fetch outcome, so it stays sequential.
   if (featuredProducts.length === 0) {
-    const fallbackResult = await fetch(`${API_URL}/public/products?limit=8`, {
-      next: { revalidate: 60, tags: [`products:${store.id}`] },
+    const fallbackResult = await fetchWithDeadline(`${API_URL}/public/products?limit=8`, {
+      ...catalogueCache(60, [`products:${store.id}`], builderToken),
       headers: storeHeaders,
     })
       .then(r => (r.ok ? r.json() : null))
-      .catch(() => null);
+      .catch(nullUnlessDeadline);
     featuredProducts = fallbackResult?.data?.products ?? [];
   }
 
@@ -352,9 +379,9 @@ async function fetchBuilderPreview(
   token: string
 ): Promise<PageDefinition | undefined> {
   try {
-    const res = await fetch(
+    const res = await fetchWithDeadline(
       `${API_URL}/public/stores/${storeId}/builder-preview?token=${encodeURIComponent(token)}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', deadlineMs: READ_DEADLINE_MS } // the editor canvas only: it shapes the page, so it waits like the other page reads
     );
     if (!res.ok) return undefined;
     const json = await res.json();
@@ -373,7 +400,7 @@ async function fetchLayoutSettings(storeId: string, draftToken?: string): Promis
       ? `${API_URL}/public/stores/${storeId}/layout?_layoutDraft=${encodeURIComponent(draftToken)}`
       : `${API_URL}/public/stores/${storeId}/layout`;
     // Drafts bypass cache (per-iteration unique). Committed layouts cache 60s.
-    const res = await fetch(
+    const res = await fetchWithDeadline(
       url,
       draftToken
         ? { cache: 'no-store' }
@@ -390,7 +417,9 @@ async function fetchLayoutSettings(storeId: string, draftToken?: string): Promis
       theme: json?.data?.theme,
       definition: draftToken ? undefined : parseDefinition(json?.data?.definition),
     };
-  } catch {
+  } catch (error) {
+    // The layout decides which sections the home has: a missed deadline is an error page, not the default look.
+    rethrowDeadline(error);
     return { layout: resolveLayoutSettings({}) };
   }
 }
@@ -433,13 +462,20 @@ export async function HomePageBody({
   // HomePageContent client component, whose section dividers/ordering
   // read sibling sections' bgColor — too invasive for this pass; this is
   // the safer parallelization-only fallback).
-  const storeHeaders: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Store-ID': store.id,
-    ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-  };
-  const featuredPromise = fetchFeaturedProducts(storeHeaders, store.id);
-  const categoriesPromise = fetchHomeCategories(storeHeaders, store.id);
+  const storeHeaders: Record<string, string> = withOwnerPreview(
+    {
+      'Content-Type': 'application/json',
+      'X-Store-ID': store.id,
+      ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+    },
+    builderToken
+  );
+  const featuredPromise = fetchFeaturedProducts(storeHeaders, store.id, builderToken);
+  const categoriesPromise = fetchHomeCategories(storeHeaders, store.id, builderToken);
+  // Started before the layout is known: if the layout read throws (a missed deadline) these must not become
+  // unhandled rejections while nobody is awaiting them. A later `await` still sees the real outcome.
+  featuredPromise.catch(() => {});
+  categoriesPromise.catch(() => {});
 
   const [draftBundle, builderDefinition] = await Promise.all([
     fetchLayoutSettings(store.id, draftToken),
@@ -487,7 +523,8 @@ export async function HomePageBody({
       featured: featuredPromise,
       categories: categoriesPromise,
     },
-    documentSectionRefs(fetchDefinition ?? homeDefinition)
+    documentSectionRefs(fetchDefinition ?? homeDefinition),
+    builderToken
   );
 
   const siteUrl = storeAbsoluteUrl(store, '');

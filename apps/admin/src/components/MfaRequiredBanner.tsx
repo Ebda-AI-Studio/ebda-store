@@ -16,6 +16,7 @@ import { useT } from '@/i18n/useT';
 import { useAuth } from '@/lib/auth';
 import { apiGetQuiet } from '@/lib/api';
 import { accountsFetch, accountsToken } from '@/lib/accounts';
+import { tokenForThisPage } from '@ebda/ui/session-watch';
 
 const MFA_BANNER_DISMISS_KEY = 'ebda.mfaRequiredBanner.dismissed';
 const SECURITY_PATH = '/account/security';
@@ -34,7 +35,7 @@ async function hasSecondFactor(): Promise<boolean | null> {
   if (me.error || !me.data) return null;
   if (me.data.user?.mfaEnabled) return true;
   try {
-    const grant = await accountsToken();
+    const grant = await tokenForThisPage(accountsToken);
     const res = await accountsFetch<{ passkeys: unknown[] }>('/passkeys', {
       bearer: grant.access_token,
     });
@@ -76,11 +77,36 @@ export function MfaRequiredBanner() {
     setHidden(true);
   };
 
+  // An owner alone is not blocked by anything: one quiet line, not a card that fills the top of every page.
+  // Staff ARE blocked, so they keep the full notice.
+  if (role !== 'staff') {
+    return (
+      <div className="px-4 pt-2 lg:px-6" data-testid="mfa-required-banner" data-compact="true">
+        <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-border bg-muted/40 px-3 py-1 text-sm">
+          <span className="min-w-0 basis-full py-1 sm:flex-1 sm:basis-0">{t('bodyOwner')}</span>
+          <Link
+            href={SECURITY_PATH}
+            className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-2 hover:underline"
+          >
+            {t('cta')}
+          </Link>
+          <button
+            type="button"
+            onClick={dismiss}
+            className={buttonVariants({ variant: 'ghost', size: 'lg' })}
+          >
+            {t('dismiss')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="px-4 pt-4 lg:px-6" data-testid="mfa-required-banner">
       <Alert variant="warning">
         <p className="text-sm font-semibold">{t('title')}</p>
-        <p className="mt-1 text-sm">{role === 'staff' ? t('bodyStaff') : t('bodyOwner')}</p>
+        <p className="mt-1 text-sm">{t('bodyStaff')}</p>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <Link href={SECURITY_PATH} className={buttonVariants({ variant: 'default', size: 'lg' })}>
             {t('cta')}

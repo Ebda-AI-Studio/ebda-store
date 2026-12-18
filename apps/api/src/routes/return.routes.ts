@@ -19,8 +19,21 @@ const router = Router({ mergeParams: true });
 // BE:S-28: the free text of the admin actions lands in the audit log and in the customer's email, so it is bounded.
 const approveBodySchema = z.object({ notes: z.string().trim().max(1000).optional() });
 const rejectBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
+const cancelBodySchema = z.object({ reason: z.string().trim().min(1).max(300) });
 const trackingBodySchema = z.object({ trackingNumber: z.string().trim().min(1).max(100) });
 const completeBodySchema = z.object({ refundMethod: z.string().trim().min(1).max(50) });
+/** D8: the merchant's choice for the delivery fee of a refund of every line; absent = each method's default. */
+const deliveryFeeSchema = z.enum(['returned', 'kept']).optional();
+/** A bad word is a 400 VALIDATION_ERROR, whatever the error handler does with a ZodError. */
+function parseDeliveryFee(raw: unknown, res: Response): 'returned' | 'kept' | undefined | false {
+  const parsed = deliveryFeeSchema.safeParse(raw || undefined);
+  if (parsed.success) return parsed.data;
+  res.status(400).json({
+    success: false,
+    error: { code: 'VALIDATION_ERROR', message: "deliveryFee must be 'returned' or 'kept'" },
+  });
+  return false;
+}
 
 /** Task 8b: per RETURN ITEM id, the refund the merchant chose instead of the computed one. Strict; the service checks the range. */
 const overridesSchema = z.record(
@@ -156,6 +169,7 @@ router.post(
       await auditLog({
         action: 'return.created',
         userId: customerId,
+        storeId,
         resourceType: 'return',
         resourceId: returnRequest.id,
         details: { returnNumber: returnRequest.returnNumber, type: data.type },
@@ -324,6 +338,7 @@ router.post(
       await auditLog({
         action: 'return.created_by_merchant',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: returnRequest.id,
         details: {
@@ -361,6 +376,7 @@ router.post(
       await auditLog({
         action: 'return.approved',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber },
@@ -407,6 +423,7 @@ router.post(
       await auditLog({
         action: 'return.rejected',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber, reason },
@@ -418,6 +435,37 @@ router.post(
         success: true,
         data: { return: returnRequest },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /stores/:storeId/returns/admin/:id/cancel - Cancel an approved return before its refund starts (RETURN-CANCEL-1216)
+router.post(
+  '/admin/:id/cancel',
+  authenticate,
+  rejectImpersonated,
+  requirePermission('returns:write'),
+  requireStoreAccess,
+  writeLimiter,
+  requireFeature('returns'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, id } = req.params;
+      const { reason } = cancelBodySchema.parse(req.body ?? {});
+      const returnRequest = await ReturnService.cancel(storeId, id, req.user!.userId, reason);
+      await auditLog({
+        action: 'return.cancelled',
+        userId: req.user!.userId,
+        storeId,
+        resourceType: 'return',
+        resourceId: id,
+        details: { returnNumber: returnRequest.returnNumber, reason },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: { return: returnRequest } });
     } catch (error) {
       next(error);
     }
@@ -442,6 +490,7 @@ router.post(
       await auditLog({
         action: 'return.received',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: { returnNumber: returnRequest.returnNumber },
@@ -471,10 +520,13 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
+      const wanted = parseDeliveryFee(req.query.deliveryFee, res);
+      if (wanted === false) return;
       const preview = await ReturnService.refundPreview(
         storeId,
         id,
-        parseOverrides(req.query.overrides)
+        parseOverrides(req.query.overrides),
+        wanted
       );
       // Issue 2024: a caller who may complete returns but may not send money
       // back through a gateway (staff — no `orders:refund`) is shown the
@@ -485,6 +537,14 @@ router.get(
           available: false,
           unavailableReason: 'REFUND_PERMISSION_REQUIRED',
         };
+      }
+      // D8: choosing the delivery fee needs `orders:refund` (the complete route refuses it otherwise), so a caller without it is
+      // not asked: the dialog completes with each method's own default, as it did before the choice existed.
+      if (
+        !hasPermission(req.user!.role as Role, 'orders:refund') &&
+        preview.deliveryFee?.applicable
+      ) {
+        preview.deliveryFee = { ...preview.deliveryFee, applicable: false };
       }
       res.json({ success: true, data: { preview } });
     } catch (error) {
@@ -574,22 +634,41 @@ router.post(
         return;
       }
 
+      // D8: choosing whether the delivery fee goes back changes the amount paid out, so it needs the same permission as a refund.
+      const deliveryFee = parseDeliveryFee(req.body?.deliveryFee, res);
+      if (deliveryFee === false) return;
+      if (deliveryFee && !hasPermission(req.user!.role as Role, 'orders:refund')) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'REFUND_PERMISSION_REQUIRED',
+            message:
+              'Choosing whether the delivery fee is refunded requires the orders:refund permission.',
+          },
+        });
+        return;
+      }
+
       const returnRequest = await ReturnService.complete(
         storeId,
         id,
         req.user!.userId,
         refundMethod,
-        refundOverrides
+        refundOverrides,
+        ...(deliveryFee ? [deliveryFee] : [])
       );
 
       // Audit log
       await auditLog({
         action: 'return.completed',
         userId: req.user!.userId,
+        storeId,
         resourceType: 'return',
         resourceId: id,
         details: {
           refundMethod,
+          // the delivery fee choice is a money decision: who chose it is in the audit log (D8)
+          ...(deliveryFee ? { deliveryFee } : {}),
           // Who overrode which item's refund, and why (Task 8b): the override is a money decision, so it is audit-logged.
           ...(Object.keys(refundOverrides).length > 0
             ? { refundOverrides, overriddenBy: req.user!.userId }
@@ -687,7 +766,8 @@ router.get(
       const auditRows = await listAuditWithActors(
         storeId,
         { resourceType: 'return', resourceId: returnId },
-        200
+        200,
+        returnRecord.createdAt
       );
 
       const timeline = auditRows.map(row => {

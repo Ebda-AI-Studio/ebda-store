@@ -132,7 +132,7 @@ function EventIcon({ variant }: { variant: IconVariant }) {
   // 🔄 webhook — refresh arrows
   if (variant === 'webhook') {
     return (
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-info/10 text-info-ink">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-info/10 text-info-ink ring-1 ring-inset ring-info/70">
         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden>
           <path
             strokeLinecap="round"
@@ -455,7 +455,7 @@ export function PaymentEventsTimeline({ paymentId, userRole }: PaymentEventsTime
         data-ui="row"
         type="button"
         onClick={handleToggle}
-        className="flex w-full items-center gap-2 text-sm font-medium text-primary hover:opacity-80 transition-opacity cursor-pointer"
+        className="flex min-h-11 w-full items-center gap-2 text-sm font-medium text-primary hover:opacity-80 transition-opacity cursor-pointer"
         aria-expanded={expanded}
       >
         <svg

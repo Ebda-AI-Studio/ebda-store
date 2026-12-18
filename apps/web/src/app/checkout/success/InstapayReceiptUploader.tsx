@@ -40,6 +40,8 @@ interface FormState {
   note: string;
 }
 
+type FieldErrors = Partial<Record<keyof FormState, string>>;
+
 const EMPTY: FormState = {
   amount: '',
   reference: '',
@@ -100,6 +102,7 @@ export function InstapayReceiptUploader({
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const polls = useRef(0);
   const [pollTick, setPollTick] = useState(0);
   const prefilledFor = useRef<string | null>(null);
@@ -221,32 +224,45 @@ export function InstapayReceiptUploader({
     }
   }
 
-  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm(f => ({ ...f, [k]: e.target.value }));
+    setFieldErrors(prev => ({ ...prev, [k]: undefined }));
+  };
+
+  /** Each message stands at its field and the first one gets the focus, so pressing Send never looks dead. */
+  function showFieldErrors(errors: FieldErrors) {
+    setFieldErrors(errors);
+    const first = (Object.keys(EMPTY) as (keyof FormState)[]).find(k => errors[k]);
+    if (first) document.getElementById(`ip-${first}`)?.focus();
+  }
 
   async function submit() {
     if (!receipt) return;
     setError(null);
     const amountMinor = tryToMinor(toAsciiDigits(form.amount).replace(/[\s,]/g, ''));
     const reference = normalizeInstapayReference(form.reference);
-    if (!amountMinor || amountMinor <= 0 || !reference) {
-      setError(
-        t(
-          'Check the amount and the transfer reference (8 to 20 digits).',
-          'راجع المبلغ ومرجع التحويل (من 8 لـ 20 رقم).'
-        )
+    const errors: FieldErrors = {};
+    if (!amountMinor || amountMinor <= 0)
+      errors.amount = t('Write the amount you transferred.', 'اكتب المبلغ اللي حوّلته.');
+    if (!reference)
+      errors.reference = t(
+        'The transfer reference is 8 to 20 digits, with no letters.',
+        'مرجع التحويل من 8 لـ 20 رقم، من غير حروف.'
       );
+    if (!form.transferDate)
+      errors.transferDate = t('Choose the transfer date.', 'اختار تاريخ التحويل.');
+    if (!form.transferTime)
+      errors.transferTime = t('Choose the transfer time.', 'اختار وقت التحويل.');
+    if (!form.payerName.trim())
+      errors.payerName = t(
+        'Write the sender name as shown on the receipt.',
+        'اكتب اسم المُحوِّل زي ما هو مكتوب في الإيصال.'
+      );
+    if (!amountMinor || !reference || Object.keys(errors).length > 0) {
+      showFieldErrors(errors);
       return;
     }
-    if (!form.transferDate || !form.transferTime || !form.payerName.trim()) {
-      setError(
-        t(
-          'Fill in the date, time and the sender name as shown on the receipt.',
-          'املا التاريخ والوقت واسم المُحوِّل زي ما هو مكتوب في الإيصال.'
-        )
-      );
-      return;
-    }
+    setFieldErrors({});
     const opt = (v: string) => (v.trim() ? v.trim() : null);
     setSubmitting(true);
     try {
@@ -268,6 +284,8 @@ export function InstapayReceiptUploader({
         setSent(true);
         setReceipt(null);
         onSubmitted();
+      } else if (res.error?.code === 'DUPLICATE_REFERENCE') {
+        showFieldErrors({ reference: errorCopy('DUPLICATE_REFERENCE') });
       } else {
         setError(errorCopy(res.error?.code));
       }
@@ -309,8 +327,15 @@ export function InstapayReceiptUploader({
         value={form[key]}
         onChange={set(key)}
         dir={opts?.dir}
-        className="mt-1 min-h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm"
+        aria-invalid={fieldErrors[key] ? true : undefined}
+        aria-describedby={fieldErrors[key] ? `ip-${key}-error` : undefined}
+        className="mt-1 min-h-11 w-full scroll-mt-24 rounded-md border border-input bg-background px-3 text-base aria-[invalid=true]:border-destructive sm:text-sm"
       />
+      {fieldErrors[key] && (
+        <p id={`ip-${key}-error`} className="mt-1 text-sm text-destructive-ink">
+          {fieldErrors[key]}
+        </p>
+      )}
     </div>
   );
 

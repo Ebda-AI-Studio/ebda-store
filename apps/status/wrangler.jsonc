@@ -13,12 +13,18 @@
     "bindings": [{ "name": "STATUS_STORE", "class_name": "StatusStore" }],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StatusStore"] }],
+  // Backup watch (Ruling BACKUP-WATCH-1, src/backup-watch.ts): reads the encrypted nightly sets once an hour to see how old the newest
+  // complete one is. A binding, not a key; the code and its type allow list + get only.
+  "r2_buckets": [{ "binding": "DB_BACKUPS", "bucket_name": "ebda-db-backups" }],
   "vars": {
     // Probes run every 5 min (was 1 min; frugal-monitoring 2026-11-14): 2 failed rounds open an incident (detected in 5-10 min, was 3-4) and 1 good round resolves.
     // Consecutive failed probes before an incident opens / consecutive successes before it resolves.
     "FAIL_THRESHOLD": "2",
     "RECOVER_THRESHOLD": "1",
   },
+  // Self-hosted Plex files for the status page (DS-FONT-1, register 688): ./public/fonts/*.woff2 (the same bytes as packages/site-kit/fonts, pinned by a test).
+  // A file that matches is served first; every other path reaches the Worker as before.
+  "assets": { "directory": "./public" },
   // STATUS_SECRET (shared secret for POST /api/incidents*) is set with `wrangler secret put`.
   // The route is what beats the storefront wildcard (*.ebda.app/*), which runs BEFORE custom domains (cf-routes.cjs).
   "routes": [

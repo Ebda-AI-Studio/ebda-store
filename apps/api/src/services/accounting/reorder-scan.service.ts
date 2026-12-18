@@ -257,6 +257,7 @@ function buildGeminiPrompt(candidates: ReorderCandidate[]): string {
   return `You are an inventory ops assistant for an Egypt retailer. For each product below,
 in <=2 sentences each, explain WHY this reorder suggestion makes sense given the velocity
 + on-hand + lead time + open backlog. Output bilingual (English + Arabic).
+Write reasoningEn in English only and reasoningAr in Arabic only (product names may stay as written).
 Arabic rules: write whole, grammatical sentences; write every unit word in full (never abbreviate or cut a
 word such as "وحدة"); use digits for numbers and make the noun agree with the count (يوم واحد، يومين، 3 أيام،
 14 يوم); never put a lone "بـ"/"لـ" prefix before a number. ${EGYPTIAN_ARABIC_REGISTER}
@@ -273,6 +274,10 @@ Products: ${promptData(products)}`;
 const GEMINI_CHUNK_SIZE = 20;
 const GEMINI_THROTTLE_MS = 2500;
 const EXPIRE_AFTER_DAYS = 30;
+const NO_REASONING = {
+  reasoningEn: 'AI reasoning unavailable — manual review suggested',
+  reasoningAr: null,
+};
 
 export async function runReorderScan(storeId: string): Promise<ReorderScanResult> {
   const scanStartedAt = new Date();
@@ -620,6 +625,8 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
   // --- Phase 2: Gemini reasoning OUTSIDE any transaction ----------------------
   // Pure network + in-memory. The 2.5s per-chunk throttle sleeps live here, so
   // they no longer hold a DB transaction open.
+  // A unit missing from the map got no reason in THIS run (AI off, over its limit, or it skipped the product): an open suggestion
+  // then keeps the reasons it already has, and only a new one gets the "unavailable" text.
   const reasoningMap = new Map<string, { reasoningEn: string; reasoningAr: string | null }>();
 
   const chunks: ReorderCandidate[][] = [];
@@ -639,9 +646,9 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
         storeId,
       });
       for (const item of response.items ?? []) {
-        if (!item?.key) continue;
+        if (!item?.key || !item.reasoningEn) continue;
         reasoningMap.set(item.key, {
-          reasoningEn: item.reasoningEn ?? 'AI reasoning unavailable — manual review suggested',
+          reasoningEn: item.reasoningEn,
           // RO2: a malformed Arabic sentence is dropped here (the card then shows the English one)
           reasoningAr: cleanArabicReasoning(item.reasoningAr),
         });
@@ -651,15 +658,6 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
         { err, storeId, chunkIndex: ci },
         'reorder-scan: Gemini call failed for chunk — proceeding without AI reasoning'
       );
-      // Set fallback reasoning for all products in this chunk
-      for (const c of chunk) {
-        if (!reasoningMap.has(c.key)) {
-          reasoningMap.set(c.key, {
-            reasoningEn: 'AI reasoning unavailable — manual review suggested',
-            reasoningAr: null,
-          });
-        }
-      }
     }
   }
 
@@ -685,10 +683,7 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
         const r = await money.reorderUpsert({
           scannedAtMs: scanStartedAt.getTime(),
           items: slice.map(candidate => {
-            const reasoning = reasoningMap.get(candidate.key) ?? {
-              reasoningEn: 'AI reasoning unavailable — manual review suggested',
-              reasoningAr: null,
-            };
+            const reasoning = reasoningMap.get(candidate.key) ?? NO_REASONING;
             return {
               productId: candidate.productId,
               variantId: candidate.variantId,
@@ -702,6 +697,7 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
               supplierId: candidate.supplierId,
               reasoningEn: reasoning.reasoningEn,
               reasoningAr: reasoning.reasoningAr,
+              keepReasons: reasoning === NO_REASONING,
             };
           }),
         });
@@ -709,10 +705,7 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
       }
 
       for (const candidate of slice) {
-        const reasoning = reasoningMap.get(candidate.key) ?? {
-          reasoningEn: 'AI reasoning unavailable — manual review suggested',
-          reasoningAr: null,
-        };
+        const reasoning = reasoningMap.get(candidate.key) ?? NO_REASONING;
 
         try {
           // One OPEN suggestion per unit — (store, product, variant): refresh
@@ -740,15 +733,21 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
               openBacklog: candidate.openBacklog,
               urgencyDays: candidate.urgencyDays,
               supplierId: candidate.supplierId,
+              status: 'open' as const,
+            };
+            const reasons = {
               reasoningEn: reasoning.reasoningEn,
               reasoningAr: reasoning.reasoningAr ?? undefined,
-              status: 'open' as const,
             };
 
             if (existing) {
               await tx.reorderSuggestion.update({
                 where: { id: existing.id, storeId },
-                data: { ...payload, scannedAt: scanStartedAt },
+                data: {
+                  ...payload,
+                  ...(reasoning === NO_REASONING ? {} : reasons),
+                  scannedAt: scanStartedAt,
+                },
               });
             } else {
               await tx.reorderSuggestion.create({
@@ -758,6 +757,7 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
                   variantId: candidate.variantId,
                   scannedAt: scanStartedAt,
                   ...payload,
+                  ...reasons,
                 },
               });
             }

@@ -28,6 +28,7 @@ import { featureService } from './feature.service';
 import { WalletService } from './wallet.service';
 import { evaluateReturnWindow } from '../lib/return-window';
 import { opKey } from '../lib/money-idempotency';
+import { orderContact, orderMailLanguage } from '../lib/order-contact';
 import { storeDb, storeMoney, type MoneyClient } from '../lib/repo-factory';
 
 import {
@@ -312,7 +313,7 @@ function contactOfOrder(order: { shippingAddress?: unknown }): { email: string; 
 
 type UpdatedReturn = Prisma.ReturnGetPayload<{
   include: {
-    customer: { select: { email: true; firstName: true; lastName: true } };
+    customer: { select: { email: true; firstName: true; lastName: true; language: true } };
     order: { select: { orderNumber: true; locale: true } };
     store: { select: { name: true } };
   };
@@ -328,7 +329,8 @@ export class ReturnService {
     userId: string,
     notes?: string
   ): Promise<UpdatedReturn> {
-    await money.returnStatus({ returnId, status, userId, notes });
+    if (status === 'cancelled') await money.returnCancel({ returnId, userId, reason: notes ?? '' });
+    else await money.returnStatus({ returnId, status, userId, notes });
     const found = await (
       await storeDb(storeId)
     ).return.findFirst({
@@ -340,6 +342,7 @@ export class ReturnService {
       email: true,
       firstName: true,
       lastName: true,
+      language: true,
     });
     // the Store row is authoritative in D1/Postgres, not on the DO
     const store = await withStore(storeId, tx =>
@@ -373,7 +376,7 @@ export class ReturnService {
     if (!returnRequest) throw new AppError(404, 'NOT_FOUND', 'Return request not found');
     const orderRow = await db.order.findFirst({
       where: { id: data.orderId, storeId },
-      select: { orderNumber: true, locale: true },
+      select: { orderNumber: true, locale: true, shippingAddress: true },
     });
     const doCustomer = data.customerId ? await customerRow(storeId, data.customerId) : null;
     // a deleted / erased / suspended customer is not mailed (N-9); a guest has no customer row at all
@@ -386,20 +389,24 @@ export class ReturnService {
             : null
           : await prisma.user.findFirst({
               where: { id: data.customerId, storeId },
-              select: { email: true, firstName: true, lastName: true },
+              select: { email: true, firstName: true, lastName: true, language: true },
             });
     const order = orderRow ? { ...orderRow, customer } : null;
     const store = await withStore(storeId, tx =>
       tx.store.findFirst({ where: { id: storeId }, select: { name: true } })
     );
-    const orderLocale = (order?.locale ?? undefined) as 'en' | 'ar' | undefined;
-    const customerName =
-      `${order?.customer?.firstName || ''} ${order?.customer?.lastName || ''}`.trim() || 'Customer';
+    const orderLocale = orderMailLanguage(order, order?.customer);
+    // the contact typed at checkout wins over the account (orderContact), the account only fills a blank
+    const contact = orderContact({
+      customer: order?.customer,
+      shippingAddress: order?.shippingAddress,
+    });
+    const customerName = contact.name;
     void deferAfterTenantCommit('email.returnConfirmation', () =>
       EmailService.sendReturnConfirmation(
         storeId,
         {
-          email: order?.customer?.email || '',
+          email: contact.email,
           customerName,
           storeName: store?.name ?? '',
           returnNumber: returnRequest.returnNumber,
@@ -854,14 +861,14 @@ export class ReturnService {
       include: {
         items: true,
         customer: {
-          select: { email: true, firstName: true, lastName: true },
+          select: { email: true, firstName: true, lastName: true, language: true },
         },
         store: {
           select: { name: true, returnWindowDays: true },
         },
       },
     });
-    const orderLocale = (order?.locale ?? undefined) as 'en' | 'ar' | undefined;
+    const orderLocale = orderMailLanguage(order, order?.customer);
 
     if (!order) {
       throw new AppError(400, 'INVALID_ORDER', 'Order not found or not eligible for return');
@@ -1107,10 +1114,9 @@ export class ReturnService {
       EmailService.sendReturnConfirmation(
         storeId,
         {
-          email: order.customer?.email || '',
-          customerName:
-            `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
-            'Customer',
+          // the contact typed at checkout wins over the account (orderContact)
+          email: orderContact(order).email,
+          customerName: orderContact(order).name,
           storeName: order.store.name,
           returnNumber,
           orderNumber: order.orderNumber,
@@ -1185,7 +1191,7 @@ export class ReturnService {
           data: updateData,
           include: {
             customer: {
-              select: { email: true, firstName: true, lastName: true },
+              select: { email: true, firstName: true, lastName: true, language: true },
             },
             order: {
               select: { orderNumber: true, locale: true },
@@ -1196,7 +1202,7 @@ export class ReturnService {
           },
         });
 
-    const returnOrderLocale = (updatedReturn.order?.locale ?? undefined) as 'en' | 'ar' | undefined;
+    const returnOrderLocale = orderMailLanguage(updatedReturn.order, updatedReturn.customer);
     // A guest return (GUEST-RET-1) has no customer row: its status mail goes to the contact on the order.
     // Gated explicitly on the `guest:<orderId>` marker (GUEST-RETURN-MARKER-1), never on whether a customer happened to resolve.
     const isGuest = isGuestReturnCustomer(updatedReturn.customerId);
@@ -1265,6 +1271,13 @@ export class ReturnService {
   }
 
   /**
+   * RETURN-CANCEL-1216: cancel an approved return until its refund starts (no money, no stock; the customer is told).
+   */
+  static async cancel(storeId: string, returnId: string, userId: string, reason: string) {
+    return this.updateStatus(storeId, returnId, 'cancelled', userId, reason);
+  }
+
+  /**
    * Mark return as received
    */
   static async markReceived(storeId: string, returnId: string, userId: string) {
@@ -1304,7 +1317,9 @@ export class ReturnService {
     _userId: string,
     refundMethod: string,
     /** B2B Task 8b: per return item id, the refund the merchant chose instead of the computed one (with a reason). */
-    refundOverrides: RefundOverrides = {}
+    refundOverrides: RefundOverrides = {},
+    /** D8: whether the delivery fee goes back on a refund of every line paid outside the provider; absent = the method's default. */
+    deliveryFee?: 'returned' | 'kept'
   ) {
     const returnRequest = await this.getById(storeId, returnId);
 
@@ -1316,7 +1331,8 @@ export class ReturnService {
         returnId,
         _userId,
         refundMethod,
-        refundOverrides
+        refundOverrides,
+        deliveryFee
       );
 
     if (returnRequest.status !== 'received' && returnRequest.status !== 'inspecting') {
@@ -1773,12 +1789,19 @@ export class ReturnService {
     returnId: string,
     userId: string,
     refundMethod: string,
-    refundOverrides: RefundOverrides
+    refundOverrides: RefundOverrides,
+    deliveryFee?: 'returned' | 'kept'
   ) {
     const walletFeature =
       refundMethod === 'store_credit' &&
       (await featureService.isFeatureEnabled(storeId, 'customer_wallet'));
-    const claimArgs = { returnId, refundMethod, refundOverrides, walletFeature };
+    const claimArgs = {
+      returnId,
+      refundMethod,
+      refundOverrides,
+      walletFeature,
+      ...(deliveryFee ? { deliveryFee } : {}),
+    };
     const plan = await money.returnClaim(claimArgs);
     let providerRefundExecuted = false;
     try {
@@ -1888,7 +1911,9 @@ export class ReturnService {
     storeId: string,
     returnId: string,
     /** Optional: preview a merchant override before confirming it. */
-    refundOverrides: RefundOverrides = {}
+    refundOverrides: RefundOverrides = {},
+    /** D8: preview the figures for this choice of the delivery fee (absent = each method's default). */
+    deliveryFee?: 'returned' | 'kept'
   ) {
     const returnRequest = await this.getById(storeId, returnId);
     const isInventoryRestoring = returnRequest.type === 'return' || returnRequest.type === 'refund';
@@ -1972,8 +1997,30 @@ export class ReturnService {
           returnId,
           refundOverrides,
           walletFeature: storeCreditToWallet !== null,
+          ...(deliveryFee ? { deliveryFee } : {}),
         })
       : null;
+    // D8: is there a delivery fee to give back or keep? Only a refund of every line has one, and its size is read from the same
+    // plan the completion runs (returned minus kept), never added up here.
+    let deliveryFeeChoice: { applicable: boolean; amountMinor: number } = {
+      applicable: false,
+      amountMinor: 0,
+    };
+    if (money && isFullReturn && isInventoryRestoring) {
+      const [back, keep] = await Promise.all(
+        (['returned', 'kept'] as const).map(choice =>
+          money.analyticsReturnFigures({
+            returnId,
+            refundOverrides,
+            walletFeature: storeCreditToWallet !== null,
+            deliveryFee: choice,
+          })
+        )
+      );
+      const total = (f: typeof back) => (f.outside?.outside ?? 0) + (f.outside?.wallet ?? 0);
+      const diff = total(back) - total(keep);
+      if (diff > 0) deliveryFeeChoice = { applicable: true, amountMinor: diff };
+    }
     if (partial && figures?.original)
       partial = {
         ...partial,
@@ -2075,6 +2122,8 @@ export class ReturnService {
       /** Per item: standard refund, the tier adjustment with its reason, the adjusted refund (empty unless a line is tier-priced). */
       lines: tierAdj.lines,
       tierAdjustmentTotal: tierAdj.total,
+      /** D8: `applicable` = a refund of every line with a delivery fee to give back or keep; `amountMinor` is that fee (VAT on it included). */
+      deliveryFee: deliveryFeeChoice,
     };
   }
 

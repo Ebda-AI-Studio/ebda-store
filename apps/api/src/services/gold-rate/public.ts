@@ -128,17 +128,27 @@ const PUBLIC_SNAPSHOT_KEYS = [
  */
 export function redactOrderForCustomer<T extends { items?: unknown }>(input: T): T {
   // Customer Intelligence columns (CI-1) are the platform's, not the shopper's: never in a customer-facing order.
-  if (!('buyerKey' in input) && !('areaKey' in input) && !Array.isArray(input.items)) return input;
+  if (
+    !('buyerKey' in input) &&
+    !('areaKey' in input) &&
+    !('warehouseAllocations' in input) &&
+    !Array.isArray(input.items)
+  )
+    return input;
   const {
     buyerKey: _buyerKey,
     areaKey: _areaKey,
+    warehouseAllocations: _warehouseAllocations,
     ...order
   } = input as T & {
     buyerKey?: unknown;
     areaKey?: unknown;
+    warehouseAllocations?: unknown;
   };
   void _buyerKey;
   void _areaKey;
+  // Warehouse ids, codes and per-warehouse quantities are merchant-only (defence in depth: getById also loads them for store viewers only).
+  void _warehouseAllocations;
   const items = (order.items ?? null) as Array<Record<string, unknown>> | null;
   if (!Array.isArray(items)) return order as T;
   return {
@@ -188,6 +198,7 @@ const GUEST_ORDER_FIELDS = [
   'total',
   'subtotal',
   'shipping',
+  'deliveryUnset',
   'discount',
   'codFee',
   'tax',

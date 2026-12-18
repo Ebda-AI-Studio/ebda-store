@@ -23,6 +23,8 @@ const EXEMPT: Record<string, string> = {
     'primitive: returns previous/new, the caller records the sale row',
   'stock.ts#restock':
     'primitive: returns previous/new, the caller (refund, backorder cancel) records the row',
+  'stock.ts#takeUpTo':
+    'primitive: returns previous/new, the phone-order override caller books the ledger row and the stock_not_taken marker',
   'stock-ops.ts#syncAggregate':
     'helper: copies the warehouse SUM into the aggregate; every caller that moves stock records its row',
 };

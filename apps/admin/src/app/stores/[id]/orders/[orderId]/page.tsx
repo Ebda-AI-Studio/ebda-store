@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { isOrderId } from '@/lib/order-id';
+import { notFound, useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../../components/AdminLayout';
@@ -15,6 +16,7 @@ import { DeliveryCard } from './_components/DeliveryCard';
 import { PaymentCard } from './_components/PaymentCard';
 import { SummaryCard } from './_components/SummaryCard';
 import { ItemsCard } from './_components/ItemsCard';
+import { WarehouseCard } from './_components/WarehouseCard';
 import { PlatformCard } from './_components/PlatformCard';
 import { CustomerCard } from './_components/CustomerCard';
 import { NotesCard } from './_components/NotesCard';
@@ -34,6 +36,9 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { ArrowStart } from '@/components/ArrowStart';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
+
+/** A shipment in one of these is over: nothing is left with the courier to cancel. */
+const PARCEL_FINISHED = ['cancelled', 'creation_failed', 'delivered', 'returned'];
 export default function OrderDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -42,6 +47,8 @@ export default function OrderDetailPage() {
   routerRef.current = router;
   const storeId = params?.id as string;
   const orderId = params?.orderId as string;
+  // STORE-QA-33: a guessed sub-path is not an order id.
+  if (!isOrderId(orderId)) notFound();
   const { isEnabled, isLoading: featuresLoading } = useFeatures();
   const t = useT('orders.detail');
   const tList = useT('orders.list');
@@ -112,10 +119,25 @@ export default function OrderDetailPage() {
     } else if (newStatus === 'cancelled') {
       // Cancel sat one tap from the primary with no question asked (UX:O-3): name the order, then act.
       void (async () => {
+        // A parcel that is booked and not finished is still with the courier: say so before the merchant confirms.
+        const { data: ship, error: shipError } = await apiGet<{
+          shipment: { status: string; carrier: string; carrierName: string | null } | null;
+        }>(`/api/v1/stores/${storeId}/orders/${orderId}/shipment`);
+        const live =
+          ship?.shipment && !PARCEL_FINISHED.includes(ship.shipment.status) ? ship.shipment : null;
+        // not being able to look is never read as "no parcel"
+        const unchecked = !ship || !!shipError;
         const ok = await askConfirm({
           object: t('cancelDialog.object', { number: order?.orderNumber ?? '' }),
-          consequence: t('cancelDialog.consequence'),
+          consequence: live
+            ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelStillOut', {
+                carrier: live.carrierName || live.carrier,
+              })}`
+            : unchecked
+              ? `${t('cancelDialog.consequence')} ${t('cancelDialog.parcelUnchecked')}`
+              : t('cancelDialog.consequence'),
           confirmLabel: t('cancelDialog.confirmLabel'),
+          cancelLabel: t('cancelDialog.keepLabel'),
         });
         if (ok) await handleStatusChange(newStatus);
       })();
@@ -298,19 +320,20 @@ export default function OrderDetailPage() {
               </span>
             </div>
 
-            <ReceiptPendingNotice order={order} />
+            <ReceiptPendingNotice storeId={storeId} order={order} />
 
             {/* Reading order (UX:O-3): status + next action (above and in the footer), items + totals, who and
                 where to, then payment, shipment, notes, documents. Two columns on desktop keep that order
                 when stacked on a phone. */}
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="space-y-4">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+              <div className="min-w-0 space-y-4">
                 <ItemsCard order={order} previewLimit={5} />
+                <WarehouseCard order={order} />
                 <SummaryCard order={order} />
                 <CustomerCard order={order} />
                 <DeliveryCard order={order} locale={locale} />
               </div>
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4">
                 <PaymentCard order={order} userRole={user?.role} />
                 <OrderInstapayPanel
                   order={order}

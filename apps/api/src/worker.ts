@@ -358,31 +358,23 @@ async function handle(incoming: Request, env: CfBindings, ctx: Ctx): Promise<Res
       operator?: boolean;
     };
     const res = await withWorkerContext(env, ctx, async () => {
-      const { StoreService } = await import('./services/store.service.js');
+      const { StoreService, bustStoreCachesById } = await import('./services/store.service.js');
       const store = await StoreService.create(
         body.ownerId,
         { name: body.name, slug: body.slug },
         { platformOperator: body.operator === true }
       );
-      return Response.json({ id: (store as { id: string }).id });
-    });
-    return res;
-  }
-  // Dev/test only (DEV_STATS=1, never set in wrangler.jsonc): create a store through StoreService.create (N-18's pg-unreachable test).
-  if (path === '/__dev/create-store' && request.method === 'POST' && env.DEV_STATS === '1') {
-    const body = (await request.json()) as {
-      ownerId: string;
-      name: string;
-      slug?: string;
-      operator?: boolean;
-    };
-    const res = await withWorkerContext(env, ctx, async () => {
-      const { StoreService } = await import('./services/store.service.js');
-      const store = await StoreService.create(
-        body.ownerId,
-        { name: body.name, slug: body.slug },
-        { platformOperator: body.operator === true }
-      );
+      // `operator`: a store that is ALREADY open and has no delivery price, as the stores opened before
+      // DELIVERY-PRICE-BEFORE-OPEN-1. No product path makes one any more; the workerd tests sell from it.
+      if (body.operator === true) {
+        const { storeUpdate } = await import('./lib/repo-factory.js');
+        const { prisma } = await import('@ebda/database');
+        await storeUpdate(prisma, {
+          where: { id: (store as { id: string }).id },
+          data: { status: 'active' },
+        });
+        await bustStoreCachesById((store as { id: string }).id); // like every status write (RESOLVE-SWR-2)
+      }
       return Response.json({ id: (store as { id: string }).id });
     });
     return res;

@@ -48,6 +48,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
     alarm: true,
   },
   'account-erased-propagation': { group: '2-housekeeping', kind: 'workflow', trigger: 'event' },
+  'store-deletion-execute': { group: '2-housekeeping', kind: 'workflow', trigger: 'event' },
   'audit-log-archive-weekly': {
     group: '2-housekeeping',
     kind: 'queue',
@@ -62,6 +63,13 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   },
   'catalog-import-uploads-sweep': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'domain-claim-sweep': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
+  'provider-activation-ledger-reconcile': {
+    group: '2-housekeeping',
+    kind: 'queue',
+    trigger: 'cron',
+  },
+  'closed-store-purge': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
+  'legal-evidence-retention': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'instapay-receipt-retention-daily': {
     group: '2-housekeeping',
     kind: 'queue',
@@ -225,8 +233,11 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   'invoice-email': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'legal-notice-send': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'lifecycle-emails': { group: '6-comms', kind: 'workflow', trigger: 'event' },
-  'lifecycle-first-order': { group: '6-comms', kind: 'queue', trigger: 'event' },
+  'lifecycle-first-order': { group: '6-comms', kind: 'workflow', trigger: 'event' },
+  'weekly-summary-cron': { group: '6-comms', kind: 'workflow', trigger: 'cron' },
   'order-created-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
+  'affiliate-link-retry': { group: '7-money', kind: 'queue', trigger: 'event' },
+  'owner-new-order-mail': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'order-status-changed-fanout': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'review-moderation': { group: '6-comms', kind: 'workflow', trigger: 'event' },
   'review-request': { group: '6-comms', kind: 'workflow', trigger: 'event' },
@@ -239,6 +250,8 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
     alarm: true,
   },
   'instapay-receipt-extract': { group: '7-money', kind: 'queue', trigger: 'event' },
+  'instapay-auto-confirm': { group: '7-money', kind: 'queue', trigger: 'event' },
+  'instapay-auto-digest': { group: '7-money', kind: 'workflow', trigger: 'cron' },
   'order-auto-cancel-unpaid': {
     group: '7-money',
     kind: 'workflow',

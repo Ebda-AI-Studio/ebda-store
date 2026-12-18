@@ -45,6 +45,12 @@ import {
   realGscVerificationDeps,
   type GscVerificationDeps,
 } from '../../../services/answer-engine/gsc-domain-verification.service';
+import {
+  realGscSitemapDeps,
+  sitemapHost,
+  submitStoreSitemap,
+  type GscSitemapDeps,
+} from '../../../services/answer-engine/gsc-sitemap-submit.service';
 
 // ---------------------------------------------------------------------------
 // Per-store ingest body — isolated so ONE store can never abort the cron
@@ -107,9 +113,35 @@ async function ensureDomainPropertySoft(
   }
 }
 
+/** Tells Google about the store's sitemap once a week (see gsc-sitemap-submit.service.ts). Never throws. */
+async function submitSitemapSoft(storeId: string, deps?: GscSitemapDeps): Promise<void> {
+  try {
+    await submitStoreSitemap(
+      storeId,
+      deps ?? {
+        ...realGscSitemapDeps,
+        readHost: id =>
+          withStoreDb(id, async db =>
+            sitemapHost(
+              await db.store.findUnique({ where: { id }, select: { domain: true, slug: true } })
+            )
+          ),
+      }
+    );
+  } catch (err) {
+    logger.warn(
+      { storeId, err: err instanceof Error ? err.message : String(err) },
+      'gsc-ingest: sitemap submit failed, continuing'
+    );
+  }
+}
+
 export async function ingestStoreGsc(
   storeId: string,
-  opts: RunGscIngestOptions & { verifyDeps?: GscVerificationDeps } = {}
+  opts: RunGscIngestOptions & {
+    verifyDeps?: GscVerificationDeps;
+    sitemapDeps?: GscSitemapDeps;
+  } = {}
 ): Promise<GscIngestStoreResult> {
   try {
     const enabled = await featureService.isFeatureEnabled(storeId, 'answer_engine_insights');
@@ -121,9 +153,10 @@ export async function ingestStoreGsc(
     // runGscIngest uses bare prisma internally. Wrap in runInTenantContext
     // so FORCE RLS policies see the correct store GUC for the
     // GscDailyMetric read/upsert.
-    const { verifyDeps, ...ingestOpts } = opts;
+    const { verifyDeps, sitemapDeps, ...ingestOpts } = opts;
     const result = await runInStoreCtx(storeId, async () => {
       await ensureDomainPropertySoft(storeId, verifyDeps);
+      await submitSitemapSoft(storeId, sitemapDeps);
       return runGscIngest(storeId, ingestOpts);
     });
     if (result.skipped) {
@@ -273,8 +306,13 @@ export const gscIngestOnDemand: JobDef = inngest.createFunction(
 
     // On-demand also runs without HTTP tenant context — wrap so FORCE RLS
     // sees the correct GUC.
+    // Property + sitemap first (the owner's "Check now" must also tell Google the site exists).
     const result = await step.run(`gsc-${storeId}`, () =>
-      runInStoreCtx(storeId, () => runGscIngest(storeId))
+      runInStoreCtx(storeId, async () => {
+        await ensureDomainPropertySoft(storeId);
+        await submitSitemapSoft(storeId);
+        return runGscIngest(storeId);
+      })
     );
 
     logger.info({ storeId, ...result }, 'gsc-ingest-on-demand completed');

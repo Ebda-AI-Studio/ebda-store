@@ -109,7 +109,10 @@ vi.mock('@api/services/ai.service', () => ({ recordUsage: vi.fn(async () => unde
 vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn(async () => undefined) }));
 vi.mock('@api/lib/store-ai-switch', () => ({ isStoreAiEnabled: vi.fn(async () => true) }));
 vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () => null }));
-vi.mock('@api/cf/bindings', () => ({ cfBindings: () => undefined }));
+vi.mock('@api/cf/bindings', () => ({
+  cfBindings: () => undefined,
+  cfWaitUntil: (p: Promise<unknown>) => void p.catch(() => undefined),
+}));
 
 vi.mock('@api/lib/definer', () => ({
   insertAuditLog: async (r: Record<string, unknown>) => void h.audit.push(r),

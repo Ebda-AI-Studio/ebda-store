@@ -15,6 +15,7 @@ import { isPlatformFromHeader } from '../lib/platform-host';
 import { API_URL } from '../lib/api';
 import { getSiteUrl, organizationJsonLd } from '../lib/structured-data';
 import { buildStorefrontMetadata } from '../lib/storefront-metadata';
+import { withLocaleOgUrl } from '../lib/seo/locale-alternates';
 import { MarketingPixelsProvider } from '../components/MarketingPixels';
 import { PostHogProvider } from '../components/PostHogProvider';
 import { ServiceWorkerRegistration } from '../components/ServiceWorkerRegistration';
@@ -22,6 +23,7 @@ import { SkipLink } from '../components/SkipLink';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { PushNotificationPrompt } from '../components/PushNotificationPrompt';
 import { TypographyProbe } from '../components/TypographyProbe';
+import { SnowMount } from '../components/SnowMount';
 import { AffiliateTracker } from '../components/AffiliateTracker';
 import { StoreMaintenance } from '../components/StoreMaintenance';
 import { resolveStorefrontLocale } from '../lib/seo/resolve-locale';
@@ -42,10 +44,23 @@ import { CookiePreferencesLink } from '../components/CookiePreferencesLink';
 import { type MarketingPixels, BRAND, lookTraitAttrs, resolveDefaultLanguage } from '@ebda/shared';
 import { buildThemeStyleTag } from '../lib/theme-css';
 import { lookHead } from '../lib/look-head';
+import { IMAGE_FALLBACK_SCRIPT } from '../lib/image-loader';
 import { DemoLookBar } from '../components/demo/DemoLookBar';
 import { jsonLdScriptContent } from '../lib/json-ld-script';
+import { isStorefrontPwaActive } from '../lib/pwa/pwa-active';
 import '../styles/globals.css';
+import {
+  CONSENT_COOKIE,
+  DRAFT_COOKIE,
+  LANG_COOKIE,
+  LEGACY_CONSENT_COOKIE,
+  LEGACY_DRAFT_COOKIE,
+  LEGACY_LANG_COOKIE,
+  asLang,
+  readEitherCookie,
+} from '../lib/cookie-names';
 import { RenderClockProvider } from '../contexts/RenderClockContext';
+import { fetchWithDeadline, OPTIONAL_READ_DEADLINE_MS } from '../lib/fetch-deadline';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -95,7 +110,9 @@ export async function generateMetadata(): Promise<Metadata> {
   // without cookies, so a `/en` page that linked the shared URL got the store-default (Arabic) manifest. Every
   // return below names it, because there is no `app/manifest.ts` any more to add the link by itself.
   const urlLocale = requestHeaders.get(LOCALE_PATH_HEADER);
-  const manifest = manifestHref(urlLocale === 'ar' || urlLocale === 'en' ? urlLocale : null);
+  const manifestUrl = manifestHref(urlLocale === 'ar' || urlLocale === 'en' ? urlLocale : null);
+  // PW1: a store with the phone-app switch off links no manifest (nothing to install from).
+  const manifest = isStorefrontPwaActive(store) ? manifestUrl : undefined;
 
   // A store WAS named but the API could not be reached (429/5xx/network), so
   // the resolver handed back the flagged fallback. The page below this layout
@@ -110,7 +127,7 @@ export async function generateMetadata(): Promise<Metadata> {
       title: 'Temporarily unavailable — please try again',
       description: 'This store is busy right now. Please try again in a moment.',
       robots: { index: false, follow: false },
-      manifest,
+      manifest: manifestUrl,
     };
   }
 
@@ -126,7 +143,7 @@ export async function generateMetadata(): Promise<Metadata> {
       title: `Page not found — ${BRAND.product.nameEn}`,
       description: `This page does not exist. ${BRAND.product.nameEn} builds online stores for merchants.`,
       robots: { index: false, follow: false },
-      manifest,
+      manifest: manifestUrl,
     };
   }
 
@@ -135,12 +152,15 @@ export async function generateMetadata(): Promise<Metadata> {
     (store.settings as Record<string, unknown> | undefined)?.defaultLanguage as string | undefined
   );
 
-  return { ...buildStorefrontMetadata(store, isOnCustomDomain, locale), manifest };
+  return {
+    ...(await withLocaleOgUrl(buildStorefrontMetadata(store, isOnCustomDomain, locale), store)),
+    manifest,
+  };
 }
 
 /**
  * Preview-draft fetcher 2026-05-21 — when the middleware has set the
- * force-preview-draft cookie (because the iframe loaded with ?_layoutDraft=
+ * ebda-preview-draft cookie (because the iframe loaded with ?_layoutDraft=
  * at any point in the past hour), fetch the draft bundle from the API and
  * return its typography + theme. Used to override the committed-store
  * values for the typography CSS emitter so EVERY page in the iframe
@@ -157,9 +177,10 @@ async function fetchDraftBundleForCurrentRequest(
 ): Promise<{ typography: unknown; theme: unknown } | null> {
   if (!storeId || !draftToken) return null;
   try {
-    const res = await fetch(
+    // The admin's unsaved-changes preview only: a slow read shows the saved look, never holds the shell.
+    const res = await fetchWithDeadline(
       `${apiUrl}/public/stores/${storeId}/layout?_layoutDraft=${encodeURIComponent(draftToken)}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', deadlineMs: OPTIONAL_READ_DEADLINE_MS }
     );
     if (!res.ok) return null;
     const json = await res.json();
@@ -183,7 +204,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // saw mixed content. The cookie is set client-side in LanguageContext on
   // every setLanguage() call.
   const cookieStore = await cookies();
-  const cookieLang = cookieStore.get('force-language')?.value as 'en' | 'ar' | undefined;
+  const cookieLang = asLang(
+    readEitherCookie(n => cookieStore.get(n), LANG_COOKIE, LEGACY_LANG_COOKIE)
+  );
   const urlLang = (await headers()).get(LOCALE_PATH_HEADER);
   // Preview-draft propagation (set by middleware). Header wins for FIRST
   // load with ?_layoutDraft= in the URL (cookies set in the response
@@ -216,7 +239,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     redirect(target.location);
   }
   const draftToken =
-    headersList.get('x-preview-draft') ?? cookieStore.get('force-preview-draft')?.value;
+    headersList.get('x-preview-draft') ??
+    readEitherCookie(n => cookieStore.get(n), DRAFT_COOKIE, LEGACY_DRAFT_COOKIE);
   // Middleware already resolved platform-vs-custom-domain for this request
   // (`x-is-platform`) — hand it to StoreProvider so the FIRST render already
   // knows, instead of guessing `false` until a client `useEffect` corrects
@@ -247,7 +271,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // (see docs/privacy/data-map.md) require prior consent
   // BEFORE non-essential tracking scripts execute. Client-side gating
   // alone leaks the script on first paint; SSR gating prevents that.
-  const consentCookieRaw = cookieStore.get('force-cookie-consent')?.value;
+  const consentCookieRaw = readEitherCookie(
+    n => cookieStore.get(n),
+    CONSENT_COOKIE,
+    LEGACY_CONSENT_COOKIE
+  );
   let resolvedConsent: ConsentState | null = null;
   if (consentCookieRaw) {
     try {
@@ -579,6 +607,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <link key={url} rel="stylesheet" href={url} />
         ))}
         {combinedStyleTag && <style dangerouslySetInnerHTML={{ __html: combinedStyleTag }} />}
+        {process.env.NEXT_PUBLIC_IMAGE_VARIANTS === '1' && (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: IMAGE_FALLBACK_SCRIPT }} />
+        )}
         {/* Detect system dark mode preference and apply .dark class before paint */}
         <script
           nonce={nonce}
@@ -671,6 +702,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                               {store.isDemo && <DemoLookBar activeLook={store.look} />}
                               <div id="main-content">{children}</div>
                               <PushNotificationPrompt />
+                              {/* Seasonal snow (SNOW-EFFECT-1216): renders nothing unless the merchant turned it on and
+                              every gate holds; the layer is a separate chunk loaded after idle. */}
+                              <SnowMount />
                               {/* Activates ONLY when ?probe=typography is on
                           the URL and the page is in a trusted-admin
                           iframe. Measures real getComputedStyle()
@@ -682,7 +716,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                           </ToastProvider>
                         </AuthProvider>
                         {/* Marketing pixels render ONLY when the visitor has
-                    consented (read from the `force-cookie-consent` cookie
+                    consented (read from the `ebda-cookie-consent` cookie
                     server-side). No consent → scripts never reach the
                     browser. GDPR/ePrivacy/applicable GCC data-protection
                     law compliance (see docs/privacy/data-map.md). */}
@@ -697,10 +731,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                         {/* PWA is active only when BOTH the store toggle AND the
                     platform feature flag are on. Without this gate, flipping
                     the per-store feature off had no observable effect. */}
-                        {store.pwaEnabled === true &&
-                          (store.enabledFeatures?.includes('pwa') ?? true) && (
-                            <ServiceWorkerRegistration />
-                          )}
+                        {isStorefrontPwaActive(store) && <ServiceWorkerRegistration />}
                         <Suspense fallback={null}>
                           <AffiliateTracker />
                         </Suspense>

@@ -17,10 +17,10 @@
  * Route guard: super_admin only (RequireSuperAdmin + the API's requireRole).
  */
 
-import { formatDate } from '@/lib/format';
+import { formatDate, intlLocaleForUi } from '@/lib/format';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { Badge } from '@ebda/ui';
+import { Badge, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { formatMoney, withNumerals } from '@ebda/shared';
 import { AdminLayout } from '../../components/AdminLayout';
@@ -31,6 +31,7 @@ import { useT } from '../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { ClaimsPanel } from './_components/ClaimsPanel';
+import { AutoConfirmPanel } from './_components/AutoConfirmPanel';
 import { ManualPaymentForm, type ManualPaymentPrefill } from './_components/ManualPaymentForm';
 import { ManualRefundForm, type ManualRefundTarget } from './_components/ManualRefundForm';
 import { GrantsPanel } from './_components/GrantsPanel';
@@ -78,7 +79,7 @@ const TYPE_FILTERS = [
   'card_setup',
   'manual_payment',
 ] as const;
-const TABS = ['ledger', 'subscriptions', 'claims', 'held', 'grants'] as const;
+const TABS = ['ledger', 'subscriptions', 'claims', 'held', 'auto', 'grants'] as const;
 
 function statusVariant(s: string): 'success' | 'warning' | 'destructive' | 'default' {
   if (s === 'succeeded') return 'success';
@@ -176,7 +177,7 @@ function LedgerPanel({
       header: t('columns.date'),
       cell: r => (
         <span className="text-muted-foreground">
-          {new Date(r.createdAt).toLocaleString(undefined, withNumerals())}
+          {new Date(r.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -208,8 +209,10 @@ function LedgerPanel({
       header: t('columns.amount'),
       cell: r => (
         <span className="tabular-nums">
-          {r.type === 'refund' ? '−' : ''}
-          {formatMoney(r.amountMinor, locale, { fixedDecimals: true })}
+          <SignedNumber
+            value={r.type === 'refund' ? -r.amountMinor : r.amountMinor}
+            format={abs => formatMoney(abs, locale, { fixedDecimals: true })}
+          />
           {r.vat && (r.vatMinor ?? 0) > 0 && (
             <span className="block text-xs text-muted-foreground">
               {t('vatLine', {
@@ -239,7 +242,7 @@ function LedgerPanel({
         // Empty while Ebda VAT is off: nothing is submitted, so nothing to show.
         if (!r.tax || (r.tax.etaStatus === 'not_submitted' && (r.vatMinor ?? 0) === 0)) return '';
         return (
-          <span className="block max-w-[200px] text-xs">
+          <span className="block max-w-48 text-xs">
             <Badge
               variant={
                 r.tax.etaStatus === 'accepted'
@@ -283,10 +286,7 @@ function LedgerPanel({
       header: t('columns.reference'),
       hideOnMobile: true,
       cell: r => (
-        <span
-          className="block max-w-[200px] truncate text-muted-foreground"
-          title={r.idempotencyKey}
-        >
+        <span className="block max-w-48 truncate text-muted-foreground" title={r.idempotencyKey}>
           {r.provider} · {r.providerRef ?? '—'}
         </span>
       ),
@@ -296,7 +296,7 @@ function LedgerPanel({
       hideOnMobile: true,
       cell: r => (
         <span
-          className="block max-w-[220px] truncate text-destructive-ink"
+          className="block max-w-56 truncate text-destructive-ink"
           title={r.failureReason ?? ''}
         >
           {r.failureReason ?? '—'}
@@ -465,6 +465,15 @@ function BillingEventsInner() {
         {tab === 'grants' && <GrantsPanel refreshKey={refreshKey} />}
         {tab === 'held' && (
           <HeldPaymentsPanel
+            refreshKey={refreshKey}
+            onChanged={m => {
+              setMessage(m);
+              setRefreshKey(k => k + 1);
+            }}
+          />
+        )}
+        {tab === 'auto' && (
+          <AutoConfirmPanel
             refreshKey={refreshKey}
             onChanged={m => {
               setMessage(m);

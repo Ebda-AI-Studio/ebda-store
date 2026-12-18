@@ -18,6 +18,7 @@ import { cfBindings } from '../cf/bindings';
 import { withStoreRead } from '../lib/store-read';
 import { storeDb, storeRepo, storeWriter } from '../lib/repo-factory';
 import { inDoStoreScope, readInStoreContext } from '../lib/store-scoped-read';
+import { withUnwrittenAbout, hasContentBlocks } from '../lib/unwritten-about';
 import { resolveSlugRedirectCached } from '../services/slug-redirect.service';
 import { recordQrScan, resolveQrScan } from '../services/qr.service';
 import { AppError } from '../middleware/error-handler';
@@ -39,6 +40,7 @@ import {
   whenSearching,
   cartLimiter,
   writeLimiter,
+  checkoutWriteLimiter,
   couponAttemptLimiter,
   newsletterLimiter,
   whatsappConsentStoreLimiter,
@@ -63,6 +65,7 @@ import { getStoreIdFromRequest } from '../utils/store-helpers';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
+import { LoyaltyService } from '../services/loyalty.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -1451,7 +1454,7 @@ router.post(
   // Design review I5 / I-4: an impersonation session (support, platform super_admin) must not place a real order as the
   // impersonated customer, least of all at that account's wholesale price.
   rejectImpersonated,
-  writeLimiter,
+  checkoutWriteLimiter,
   couponAttemptLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1702,8 +1705,9 @@ router.get(
       if (order.customerId === null && !isCustomer && requestHoldsOrderViewToken(req, order.id)) {
         try {
           statusToken = signOrderStatusLinkToken(storeId, order.id);
-        } catch {
-          statusToken = undefined; // ORDER_STATUS_LINK_SECRET unset: no link, the page falls back
+        } catch (err) {
+          // ORDER_STATUS_LINK_SECRET unset: no link, the page falls back; said in the log, or a guest without a link is unexplained
+          logger.error({ err, orderId: order.id }, '[public.orders] no guest order status link');
         }
       }
 
@@ -2278,6 +2282,21 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
 });
 
 /**
+ * The features a shopper may be told about. The plan can include loyalty while the merchant's own switch is off (the default): an
+ * order then earns nothing, so the shop must not promise points. `loyalty.switched_off` takes its place: the account pages then ask
+ * whether this shopper still has points, and keep the link to them.
+ */
+const shopperFeatureKeys = (keys: string[], loyaltyOn: boolean): string[] =>
+  loyaltyOn ? keys : keys.map(k => (k === 'loyalty' ? 'loyalty.switched_off' : k));
+
+/** The merchant's own switch. An unreadable one counts as off. */
+const loyaltySwitchedOn = (storeId: string): Promise<boolean> =>
+  LoyaltyService.getSettings(storeId).then(
+    s => s.loyaltyEnabled,
+    () => false
+  );
+
+/**
  * The store's active FAQs + how-tos for the public store payloads below.
  *
  * `store_faqs` / `store_howtos` carry STRICT RLS policies — `store_id =
@@ -2304,7 +2323,7 @@ async function fetchStoreExtras(storeId: string) {
   const repo = await storeRepo(storeId);
   if (repo.backend === 'do') {
     const db = repo.db;
-    const [faqs, howtos, disabled] = await Promise.all([
+    const [faqs, howtos, disabled, aboutRow] = await Promise.all([
       db.storeFaq.findMany({
         where: { storeId, isActive: true },
         orderBy: { orderIndex: 'asc' },
@@ -2327,12 +2346,24 @@ async function fetchStoreExtras(storeId: string) {
         where: { storeId, isPublished: false },
         select: { slug: true },
       }),
+      db.storePage.findFirst({
+        where: { storeId, slug: 'about' },
+        select: { isPublished: true, contentBlocks: true, contentBlocksAr: true },
+      }),
     ]);
-    return { faqs, howtos, disabledCmsSlugs: disabled.map(p => p.slug) };
+    return {
+      faqs,
+      howtos,
+      disabledCmsSlugs: disabled.map(p => p.slug),
+      about: {
+        published: aboutRow?.isPublished === true,
+        hasBlocks: hasContentBlocks(aboutRow?.contentBlocks, aboutRow?.contentBlocksAr),
+      },
+    };
   }
   return readInStoreContext(storeId, async () => {
     const rows = await prisma.$queryRaw<
-      Array<{ faqs: unknown; howtos: unknown; disabled: unknown }>
+      Array<{ faqs: unknown; howtos: unknown; disabled: unknown; about: unknown }>
     >`
       SELECT
         COALESCE((
@@ -2354,7 +2385,18 @@ async function fetchStoreExtras(storeId: string) {
           SELECT json_agg(json_build_object('slug', p.slug))
           FROM public.store_pages p
           WHERE p.store_id = ${storeId} AND p.is_published = false
-        ), '[]'::json) AS disabled
+        ), '[]'::json) AS disabled,
+        (
+          SELECT json_build_object(
+                   'published', p.is_published,
+                   'hasBlocks',
+                   (CASE WHEN jsonb_typeof(p.content_blocks) = 'array'
+                         THEN jsonb_array_length(p.content_blocks) > 0 ELSE false END)
+                   OR (CASE WHEN jsonb_typeof(p.content_blocks_ar) = 'array'
+                            THEN jsonb_array_length(p.content_blocks_ar) > 0 ELSE false END))
+          FROM public.store_pages p
+          WHERE p.store_id = ${storeId} AND p.slug = 'about'
+        ) AS about
     `;
     const row = rows[0];
     return {
@@ -2375,6 +2417,10 @@ async function fetchStoreExtras(storeId: string) {
         stepsAr: unknown;
       }>,
       disabledCmsSlugs: ((row?.disabled ?? []) as Array<{ slug: string }>).map(p => p.slug),
+      about: (row?.about ?? { published: false, hasBlocks: false }) as {
+        published: boolean;
+        hasBlocks: boolean;
+      },
     };
   });
 }
@@ -2390,6 +2436,8 @@ async function storePayloadParts(store: {
   id: string;
   locationsEnabled: boolean | null;
   theme: unknown;
+  description?: string | null;
+  descriptionAr?: string | null;
 }) {
   const [
     tax,
@@ -2397,7 +2445,8 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    planFeatures,
+    loyaltyOn,
     locations,
   ] = await Promise.all([
     resolveActiveTaxRate(store.id),
@@ -2406,15 +2455,22 @@ async function storePayloadParts(store: {
     cartEmailOptInAvailable(store.id),
     whatsappOptInAvailable(store.id),
     featureService.getEnabledFeatureKeys(store.id),
+    loyaltySwitchedOn(store.id),
     fetchFooterLocations(store),
   ]);
   return {
     tax,
-    extras,
+    // The About page row is read with the other extras (one batch) and only decides `disabledCmsSlugs`; it never
+    // reaches the payload, which keeps its shape (store-resolve-parity goldens).
+    extras: {
+      faqs: extras.faqs,
+      howtos: extras.howtos,
+      disabledCmsSlugs: withUnwrittenAbout(extras.disabledCmsSlugs, extras.about, store),
+    },
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures,
+    enabledFeatures: shopperFeatureKeys(planFeatures, loyaltyOn),
     locations,
   };
 }

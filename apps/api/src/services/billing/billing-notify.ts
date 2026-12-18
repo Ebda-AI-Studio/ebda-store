@@ -18,9 +18,15 @@ import { reconcileStoreAccess } from './account.service';
 import { instapayDetails } from './account.service';
 import { supportContact } from './manual-config';
 import { emitEbdaConversion } from '../ebda-ads-emit';
-import { purchaseEventId, billingPaymentNumber, EBDA_BILLING_BARCODE_SHAPE } from '@ebda/shared';
+import {
+  purchaseEventId,
+  billingPaymentNumber,
+  EBDA_BILLING_BARCODE_SHAPE,
+  localizedReviewNote,
+} from '@ebda/shared';
 import { ensureEmailBarcode } from '../barcode-image.service';
 import type { EmailBarcode } from '../email-templates/_barcode';
+import { notReceivedText } from '../email-templates/subscription-billing';
 
 export type BillingEffect =
   | { kind: 'plan_changed'; storeId: string }
@@ -74,9 +80,23 @@ export type BillingEffect =
       periodEnd: Date;
       /** The ledger row of this payment: its hashed id is the receipt's scannable number. */
       billingEventId?: string;
+      /** They had cancelled: the plan still ends with the paid period, or this payment removed the cancellation. */
+      cancellation?: 'stays' | 'removed';
     }
-  /** The super-admin rejected an InstaPay payment, with the reason. */
-  | { kind: 'payment_rejected'; storeId: string; note: string }
+  /**
+   * The super-admin rejected an InstaPay payment, with the reason; `openUntil` = the store stays open until then, `last` = a
+   * further receipt no longer delays the pause; `planEnds` = the merchant had cancelled, and the plan ended now or ends then.
+   */
+  | {
+      kind: 'payment_rejected';
+      storeId: string;
+      note: string;
+      openUntil?: Date | null;
+      last?: boolean;
+      planEnds?: 'now' | Date;
+    }
+  /** INSTAPAY-AUTO-1: an automatically confirmed payment was marked "not received"; the store has a 48 h grace. */
+  | { kind: 'instapay_not_received'; storeId: string; graceUntil: Date; billingEventId?: string }
   /** A billing suspension was lifted: the store is back. */
   | { kind: 'store_restored'; storeId: string; reason: 'unpaid' | 'over_store_limit' }
   | {
@@ -294,6 +314,35 @@ async function runOne(effect: BillingEffect): Promise<void> {
   );
   const planName = planRow ? (lang === 'ar' ? planRow.nameAr : planRow.nameEn) : '';
 
+  if (effect.kind === 'instapay_not_received') {
+    const graceOn = effect.graceUntil.toISOString().slice(0, 16).replace('T', ' ');
+    socketService.notifyStore(effect.storeId, {
+      type: 'billing_instapay_not_received',
+      title: lang === 'ar' ? 'الدفع ما وصلش' : 'Your payment did not arrive',
+      message: notReceivedText(graceOn, lang),
+      data: { storeId: effect.storeId, url, graceUntil: effect.graceUntil.toISOString() },
+      createdAt: new Date(),
+    });
+    if (store.owner?.email) {
+      await EmailService.sendSubscriptionBillingNotice(
+        effect.storeId,
+        {
+          kind: 'instapay_not_received',
+          to: store.owner.email,
+          storeName: store.name,
+          planName,
+          amountMinor: 0,
+          billingUrl: `${config.adminUrl ?? ''}${url}`,
+          graceUntil: graceOn,
+          whatsappUrl: supportContact(store.name).whatsappUrl,
+          supportEmail: supportContact(store.name).email,
+        },
+        lang
+      );
+    }
+    return;
+  }
+
   if (
     effect.kind === 'payment_confirmed' ||
     effect.kind === 'payment_rejected' ||
@@ -301,6 +350,36 @@ async function runOne(effect: BillingEffect): Promise<void> {
   ) {
     const until =
       effect.kind === 'payment_confirmed' ? effect.periodEnd.toISOString().slice(0, 10) : '';
+    const openDay =
+      effect.kind === 'payment_rejected' ? effect.openUntil?.toISOString().slice(0, 10) : undefined;
+    const lastTime = effect.kind === 'payment_rejected' && effect.last;
+    const planEnds = effect.kind === 'payment_rejected' ? effect.planEnds : undefined;
+    const endDay = planEnds instanceof Date ? planEnds.toISOString().slice(0, 10) : '';
+    const ending =
+      lang === 'ar'
+        ? endDay
+          ? ` إنت لغيت اشتراكك، فباقتك هتخلص يوم ${endDay}.`
+          : ' إنت كنت لغيت اشتراكك، فباقتك خلصت دلوقتي ومتجرك مش بيستقبل طلبات جديدة.'
+        : endDay
+          ? ` You cancelled your subscription, so your plan ends on ${endDay}.`
+          : ' You had cancelled your subscription, so your plan has ended now and your store is not taking new orders.';
+    const openUntil = planEnds
+      ? ending
+      : !openDay
+        ? ''
+        : lang === 'ar'
+          ? ` متجرك هيفضل مفتوح لحد يوم ${openDay}.${lastTime ? ' ده تاني إيصال منقدرش نقبله، فلو بعت إيصال تاني مش هيأجل وقف المتجر.' : ''}`
+          : ` Your store stays open until ${openDay}.${lastTime ? ' This was the second receipt we could not accept, so another one does not delay the pause.' : ''}`;
+    const cancellation = effect.kind === 'payment_confirmed' ? effect.cancellation : undefined;
+    const afterPaid = !cancellation
+      ? ''
+      : cancellation === 'stays'
+        ? lang === 'ar'
+          ? ' إنت لغيت اشتراكك، فباقتك هتخلص في اليوم ده.'
+          : ' You cancelled your subscription, so your plan ends on that day.'
+        : lang === 'ar'
+          ? ' الإلغاء اتشال، وباقتك مكملة.'
+          : ' Your cancellation is removed and your plan goes on.';
     const copy =
       effect.kind === 'payment_confirmed'
         ? {
@@ -308,8 +387,8 @@ async function runOne(effect: BillingEffect): Promise<void> {
             title: lang === 'ar' ? 'تم تأكيد دفعتك' : 'Your payment is confirmed',
             message:
               lang === 'ar'
-                ? `باقة ${planName} مدفوعة حتى ${until}. شكرًا لك.`
-                : `${planName} is paid until ${until}. Thank you.`,
+                ? `باقة ${planName} مدفوعة حتى ${until}.${afterPaid} شكرًا لك.`
+                : `${planName} is paid until ${until}.${afterPaid} Thank you.`,
           }
         : effect.kind === 'payment_rejected'
           ? {
@@ -320,8 +399,8 @@ async function runOne(effect: BillingEffect): Promise<void> {
                   : 'We could not accept your transfer receipt',
               message:
                 lang === 'ar'
-                  ? `السبب: ${effect.note}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.`
-                  : `Reason: ${effect.note}. Open billing and upload the right receipt.`,
+                  ? `السبب: ${localizedReviewNote(effect.note, lang)}. افتح صفحة الاشتراك وارفع الإيصال الصحيح.${openUntil}`
+                  : `Reason: ${localizedReviewNote(effect.note, lang)}. Open billing and upload the right receipt.${openUntil}`,
             }
           : {
               type: 'billing_store_restored',
@@ -361,7 +440,11 @@ async function runOne(effect: BillingEffect): Promise<void> {
           amountMinor: 0,
           billingUrl: `${config.adminUrl ?? ''}${url}`,
           paidUntil: until || undefined,
-          reason: effect.kind === 'payment_rejected' ? effect.note : undefined,
+          afterPaid: afterPaid || undefined,
+          reason:
+            effect.kind === 'payment_rejected'
+              ? `${localizedReviewNote(effect.note, lang)}${openUntil && `.${openUntil}`}`
+              : undefined,
           barcode,
           paymentNumber,
           whatsappUrl: supportContact(store.name).whatsappUrl,

@@ -54,7 +54,7 @@ function Probe() {
 
 describe('CartProvider — bundle pre-paint', () => {
   it('paints cached bundles before the server cart answers', async () => {
-    mem.set(bundlesStorageKeyFor('force-store-cart:store-1'), JSON.stringify([BOX]));
+    mem.set(bundlesStorageKeyFor('ebda-store-cart:store-1'), JSON.stringify([BOX]));
     const view = render(
       <CartProvider>
         <Probe />
@@ -77,7 +77,7 @@ describe('CartProvider — bundle pre-paint', () => {
         data: { cart: { items: [], bundles: [{ ...BOX, image: null }] } },
       });
     });
-    const saved = JSON.parse(mem.get(bundlesStorageKeyFor('force-store-cart:store-1')) ?? '[]');
+    const saved = JSON.parse(mem.get(bundlesStorageKeyFor('ebda-store-cart:store-1')) ?? '[]');
     expect(saved).toHaveLength(1);
     expect(saved[0].bundleId).toBe('b1');
   });

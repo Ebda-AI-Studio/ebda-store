@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -277,7 +278,7 @@ interface StoreProviderProps {
   initialStore?: StoreData;
   /**
    * Page-builder preview-draft token (resolved server-side in layout.tsx from
-   * the `?_layoutDraft=` param / `force-preview-draft` httpOnly cookie). When
+   * the `?_layoutDraft=` param / `ebda-preview-draft` httpOnly cookie). When
    * present, the lazy layout fetch requests the DRAFT layout so "preview unsaved
    * changes" reflects per-page settings (cart / checkout / categories bg +
    * typography) — not just the homepage. Absent for normal visitors.
@@ -498,11 +499,24 @@ export function PreviewThemeOverride({
         : ctx.draftSettings,
     };
   }, [ctx, theme, chrome]);
+  // The CSS variables this override has put on <html>. When the patch shrinks or goes away (Undo of a one-click choice
+  // after a publish leaves no pending theme at all) the committed theme is painted again and every variable only the
+  // patch had set is cleared (colours, fonts, corners, density). Empty for a live visitor: nothing is ever touched.
+  const painted = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (value === ctx || value.store === ctx.store) return;
+    const active = value !== ctx && value.store !== ctx.store;
+    if (!active && painted.current.size === 0) return;
+    const target = active ? value.store : ctx.store;
     // StoreProvider's own effect (a parent, so it runs AFTER this child's) stamps
     // the committed theme on <html>; a microtask lands after that whole flush.
-    queueMicrotask(() => applyTheme(value.store.theme, value.store.look));
+    queueMicrotask(() => {
+      if (typeof document === 'undefined') return;
+      const vars = themeToCssVars(target.theme || DEFAULT_THEME, target.look);
+      const root = document.documentElement;
+      for (const name of painted.current) if (!(name in vars)) root.style.removeProperty(name);
+      painted.current = active ? new Set(Object.keys(vars)) : new Set();
+      applyTheme(target.theme, target.look);
+    });
   }, [value, ctx]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

@@ -319,6 +319,28 @@ describe('GET /insights/dashboard — derived rates', () => {
   });
 });
 
+describe('the AI sentence has its own route', () => {
+  it('a model that never answers does not hold back the numbers of any insights page', async () => {
+    const { generateInsightNarration } =
+      await import('@api/services/accounting/insights-narration.service');
+    const ai = vi.mocked(generateInsightNarration);
+    ai.mockImplementation(() => new Promise(() => {}));
+    mockPrisma.customerRfmSnapshot.groupBy.mockResolvedValue([]);
+    mockPrisma.orderItem.groupBy.mockResolvedValue([]);
+    grouped.orders = [];
+    for (const page of ['dashboard', 'segments']) {
+      const res = await request(app).get(`/stores/${STORE}/insights/${page}`).timeout(3000);
+      expect(res.status, page).toBe(200);
+    }
+    expect(ai).not.toHaveBeenCalled();
+
+    ai.mockImplementation(async () => ({ en: 'a', ar: 'ب' }));
+    const res = await request(app).get(`/stores/${STORE}/insights/narration/segment`);
+    expect(res.body.data).toEqual({ narration: { en: 'a', ar: 'ب' } });
+    expect(ai).toHaveBeenCalledWith(STORE, 'segment');
+  });
+});
+
 describe('GET /insights/funnel — guest checkout flag', () => {
   it('reports guestCheckout from a guest-order probe over the same window', async () => {
     mockPrisma.funnelSnapshot.findMany.mockResolvedValue([]);

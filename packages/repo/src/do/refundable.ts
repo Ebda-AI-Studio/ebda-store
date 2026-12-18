@@ -51,6 +51,84 @@ export function offWalletStoreCredit(db: SyncSql, storeId: string, orderId: stri
   );
 }
 
+/** `return_items.condition` of a line the merchant chose not to put back on the shelf. */
+export const NO_RESTOCK_CONDITION = 'no_restock';
+
+/**
+ * REFUND-AFTER-DISCARD-1217: units per order item that came back and were NOT put back on the shelf. Stock (`refund.ts`) and
+ * books (`ledger.ts`) both read this one list, so a later refund of the whole order can neither restock a thrown-away unit nor
+ * take its cost back into inventory value. A return whose refund is claimed (`refunded_at` set, not completed yet) counts too:
+ * the card refund of the LAST return closes the order before that return is finished. `exceptReturnId`: the one being finished.
+ */
+export function discardedByItem(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  exceptReturnId?: string
+): Map<string, number> {
+  return new Map(
+    db
+      .all(
+        `SELECT ri.order_item_id AS id, SUM(ri.quantity) AS q FROM return_items ri JOIN returns r ON r.id = ri.return_id
+          WHERE r.store_id = ?1 AND r.order_id = ?2 AND r.type IN ('return', 'refund') AND ri.condition = ?3
+            AND (r.status = 'completed' OR (r.status IN ('received', 'inspecting') AND r.refunded_at IS NOT NULL))
+            AND r.id <> ?4
+          GROUP BY ri.order_item_id`,
+        [storeId, orderId, NO_RESTOCK_CONDITION, exceptReturnId ?? '']
+      )
+      .map(r => [r.id as string, n(r.q)])
+  );
+}
+
+/**
+ * Units per order item refunded by a line refund that is not a return (`refundBook` with `lines`): the order event is their only
+ * record, so the claimed-quantity rule of a new return has to read them here. An event of a return is counted from the return.
+ */
+export function lineRefundedByItem(
+  db: SyncSql,
+  storeId: string,
+  orderId: string
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const e of db.all(
+    `SELECT metadata FROM order_events e WHERE e.store_id = ?1 AND e.order_id = ?2 AND e.to_status = 'partial_return_restored'
+        AND json_extract(e.metadata, '$.refundKey') IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM returns r WHERE r.store_id = e.store_id AND r.id = json_extract(e.metadata, '$.refundKey'))`,
+    [storeId, orderId]
+  )) {
+    const meta = JSON.parse(String(e.metadata)) as { items?: unknown; refundedItems?: unknown };
+    const list = Array.isArray(meta.refundedItems) ? meta.refundedItems : meta.items;
+    if (!Array.isArray(list)) continue;
+    for (const it of list as Array<{ orderItemId?: unknown; quantity?: unknown }>)
+      if (typeof it?.orderItemId === 'string' && n(it.quantity) > 0)
+        out.set(it.orderItemId, (out.get(it.orderItemId) ?? 0) + n(it.quantity));
+  }
+  return out;
+}
+
+/**
+ * Money of this order handed back outside the provider, by the account it left: cash (1020) and bank transfer (1030). From the
+ * completed returns paid that way and from the merchant's own record on the order ("I paid the rest back in cash").
+ */
+export function paidBackOutside(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  method: 'cash' | 'bank_transfer'
+): number {
+  return n(
+    db.all(
+      `SELECT (SELECT COALESCE(SUM(refund_amount), 0) FROM returns
+                WHERE store_id = ?1 AND order_id = ?2 AND status = 'completed' AND type <> 'exchange' AND refund_method = ?3)
+            + (SELECT COALESCE(SUM(json_extract(details, '$.amountMinor')), 0) FROM payment_events
+                WHERE store_id = ?1 AND order_id = ?2 AND event_type = 'status_change'
+                  AND json_extract(details, '$.reason') = 'manual_refund_recorded'
+                  AND json_extract(details, '$.method') = ?3) AS s`,
+      [storeId, orderId, method]
+    )[0]?.s
+  );
+}
+
 export function refundableBalance(
   db: SyncSql,
   storeId: string,
@@ -72,8 +150,11 @@ export function refundableBalance(
   const paid = captured ? n(o.total) : Math.max(n(o.wallet_amount), walletSpent);
   const provider = n(
     db.all(
+      // a link closed by the switch to cash (COD-SWITCH-1216) is not part of this order's money: it keeps refunded_amount 0 and its
+      // late capture and refund live in its metadata only; the exclusion is belt and braces so no future writer can count it
       `SELECT COALESCE(SUM(p.refunded_amount), 0) AS s FROM payments p JOIN orders o ON o.id = p.order_id
-        WHERE o.store_id = ?1 AND p.order_id = ?2`,
+        WHERE o.store_id = ?1 AND p.order_id = ?2
+          AND COALESCE(json_extract(p.metadata, '$.cancelReason'), '') <> 'switched_to_cash'`,
       [storeId, orderId]
     )[0]?.s
   );

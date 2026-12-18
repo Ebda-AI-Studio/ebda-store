@@ -7,15 +7,20 @@
 .ab-hero > * {
   max-width: 48rem;
 }
-.ab-eyebrow {
-  margin: 0 0 12px;
-  font-size: 1.1875rem;
-  font-weight: 600;
-  color: var(--accent-text);
+/* the ways to reach us: side by side while they fit, one per line on a phone, each a 44px target */
+.ab-reach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 32px;
 }
-html[lang='en'] .ab-eyebrow {
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.ab-reach a,
+.ab-sec .office a,
+.ab-sec .legal-doc a,
+.support-page .legal-doc a,
+.ab-legal a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .ab-hero h1 {
   font-size: clamp(2.2rem, 6vw, 3.6rem);
@@ -101,6 +106,36 @@ html[dir='rtl'] .ab-h2::after {
 }
 .ab-story p {
   line-height: 1.9;
+}
+/* the founder: his photo at a fixed 4:5 size beside his words, above them on a phone */
+.ab-founder {
+  display: grid;
+  gap: 28px 56px;
+  justify-items: start;
+}
+/* a person's name, not a section label: no capitals, no letter spacing */
+html .ab-founder .ab-h2 {
+  color: var(--fg);
+  font-size: 1.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ab-founder img {
+  display: block;
+  width: 240px;
+  height: 300px;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+@media (min-width: 760px) {
+  .ab-founder {
+    grid-template-columns: 280px minmax(0, 1fr);
+    align-items: center;
+  }
+  .ab-founder img {
+    width: 280px;
+    height: 350px;
+  }
 }
 .ab-close {
   font-size: 1.5rem;

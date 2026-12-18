@@ -59,7 +59,7 @@ test('storedemo: bar, look switch, persistence, no-store, closed checkout, noind
   const building = page.getByLabel(/Building no\.|رقم المبنى/);
   if (await building.count()) await building.first().fill('12');
   await page
-    .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+    .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
     .first()
     .click();
   await expect(page.locator('[data-demo-checkout-notice]').first()).toBeVisible();

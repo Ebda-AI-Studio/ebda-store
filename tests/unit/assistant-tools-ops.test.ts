@@ -12,6 +12,7 @@ import {
 const m = vi.hoisted(() => ({
   featureEnabled: vi.fn(),
   insertAuditLog: vi.fn(),
+  auditLog: vi.fn(),
   lookup: vi.fn(),
   refund: vi.fn(),
   order: {} as Record<string, unknown>,
@@ -58,7 +59,7 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', () => ({ auditLog: m.auditLog }));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled, setFeature: m.setFeature },
 }));
@@ -123,7 +124,6 @@ vi.mock('@api/services/eta-receipt.service', () => ({
 vi.mock('@api/services/order-invoice-email.service', () => ({
   invoiceRecipient: m.invoice.recipient,
   queueInvoiceEmail: m.invoice.queue,
-  invoiceEmailSubject: (n: string) => `Invoice ${n}`,
 }));
 vi.mock('@api/services/warehouse.service', () => ({ WarehouseService: m.wh }));
 vi.mock('@api/services/gold-rate/gold-rate.service', () => ({ GoldRateService: m.gold }));
@@ -192,6 +192,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.featureEnabled.mockResolvedValue(true);
   m.insertAuditLog.mockResolvedValue(undefined);
+  m.auditLog.mockResolvedValue(undefined);
   m.lookup.mockResolvedValue(refundOk());
   m.refund.mockResolvedValue({ refundId: 'rf1', amount: 7500, status: 'completed' });
   m.order = {
@@ -302,7 +303,11 @@ beforeEach(() => {
     },
   ]);
   m.eta.retry.mockResolvedValue(true);
-  m.invoice.recipient.mockResolvedValue({ to: 'mona@example.com', orderNumber: 'ORD-1' });
+  m.invoice.recipient.mockResolvedValue({
+    to: 'mona@example.com',
+    orderNumber: 'ORD-1',
+    subject: 'Invoice ORD-1',
+  });
   m.invoice.queue.mockResolvedValue(undefined);
 });
 
@@ -760,6 +765,64 @@ describe('gold, shipping, purchase orders, wholesale specifics', () => {
       /cannot be shipped/
     );
     expect(m.ship.create).not.toHaveBeenCalled();
+  });
+  it('shipping_book names "shipped" on its completed audit row only when THIS call made the booking', async () => {
+    const t = tool('shipping_book');
+    const args = parse('shipping_book', { orderId: 'O1', carrier: 'bosta' });
+    const completed = () =>
+      m.auditLog.mock.calls.map(c => c[0]).filter(e => e.details.phase === 'completed');
+    // the service says it booked
+    m.ship.create.mockImplementation(async (_s, _o, _c, opts) => {
+      opts.outcome.booked = true;
+      return { id: 'SH1', status: 'created' };
+    });
+    await t.apply!(ctx(), args, await t.preview!(ctx(), args));
+    expect(completed()).toHaveLength(1);
+    expect(completed()[0].details).toMatchObject({ toStatus: 'shipped', via: 'assistant' });
+    // the service returns a row another call booked: no status is named, so nobody is credited with "Order shipped"
+    m.auditLog.mockClear();
+    m.ship.create.mockImplementation(async () => ({ id: 'SH0', status: 'created' }));
+    await t.apply!(ctx(), args, await t.preview!(ctx(), args));
+    expect(completed()).toHaveLength(1);
+    expect(completed()[0].details).not.toHaveProperty('toStatus');
+    // the intent row never names a status either way
+    for (const c of m.insertAuditLog.mock.calls)
+      expect(c[0].details).not.toHaveProperty('toStatus');
+  });
+  it('shipping_book names the cash, says when nothing is collected, says why it refuses, and carries the amount it showed', async () => {
+    const t = tool('shipping_book');
+    const args = parse('shipping_book', { orderId: 'O1', carrier: 'bosta' });
+    const owed = await t.preview!(ctx(), args);
+    expect(owed.summary.en).toMatch(/courier collects 40 EGP/);
+    expect(owed.summary.ar).toContain('الكوريير هيحصّل');
+    await t.apply!(ctx(), args, owed);
+    expect(m.ship.create.mock.calls[0][3]).toMatchObject({ expectedCod: 4000 });
+
+    m.ship.get.mockResolvedValue({
+      shipment: null,
+      orderStatus: 'confirmed',
+      canBook: true,
+      codAmount: 0,
+      carriers: [{ code: 'bosta' }],
+      cash: { ok: true, amount: 0, why: 'paid' },
+    });
+    const paid = await t.preview!(ctx(), args);
+    expect(paid.summary.en).toMatch(/collects nothing because the order is paid/);
+
+    m.ship.get.mockResolvedValue({
+      shipment: null,
+      orderStatus: 'confirmed',
+      canBook: true,
+      codAmount: 0,
+      carriers: [{ code: 'bosta' }],
+      cash: {
+        ok: false,
+        code: 'CASH_UNCLEAR',
+        reason: 'no_cod_row',
+        message: 'Not paid, no cash amount.',
+      },
+    });
+    await expect(t.preview!(ctx(), args)).rejects.toThrow(/Not paid, no cash amount/);
   });
   it('shipping_book is compensating with shipment_cancel as its inverse', async () => {
     const t = tool('shipping_book');

@@ -401,20 +401,23 @@ describe('AuthService.eraseAccount — the CRM scrub refuses an ambiguous identi
   /**
    * THE reachable collision. `@@unique([storeId, email])` is a plain
    * case-SENSITIVE Postgres index and nothing lowercases email on write, so
-   * `Ahmad@gmail.com` and `ahmad@gmail.com` are two legal rows in one store —
+   * `Jane@gmail.com` and `jane@gmail.com` are two legal rows in one store —
    * and this read uses `mode: 'insensitive'`, so it returns BOTH. (The phone
    * branch cannot collide: `@@unique([storeId, phone])` forecloses it.)
    */
   it('scrubs NOTHING when two case-variant email rows match', async () => {
-    withIdentity({ email: 'Ahmad@example.com', phone: null });
+    // emailVerified: an unverified address never reaches the length guard (it is only "unproven"),
+    // so without it this test passes with the ambiguity guard deleted.
+    withIdentity({ email: 'Ahmad@example.com', phone: null, emailVerified: true });
     mockPrisma.customer.findMany.mockImplementation(
       contacts([{ id: 'crm-upper' }, { id: 'crm-lower' }])
     );
 
-    await AuthService.eraseAccount(CUSTOMER.id);
+    const o = await AuthService.eraseAccount(CUSTOMER.id);
 
     expect(mockPrisma.customerAddress.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.customer.update).not.toHaveBeenCalled();
+    expect(o).toMatchObject({ crmRowsScrubbed: 0, crmAmbiguous: true });
   });
 
   it('scrubs a row matched by a proven contact when it is the only one', async () => {

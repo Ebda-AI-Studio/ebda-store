@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { API_URL } from './api';
+import { fetchWithDeadline, rethrowDeadline } from './fetch-deadline';
 import { storefrontOrigin } from '@ebda/shared';
 
 /**
@@ -49,13 +50,14 @@ function withFeatures(json: unknown): AgentStore | null {
 
 export async function fetchStoreBySlug(slug: string): Promise<AgentStore | null> {
   try {
-    const res = await fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/stores/${encodeURIComponent(slug)}`, {
       next: { revalidate: 600 },
       headers: { 'Content-Type': 'application/json' },
     });
     if (!res.ok) return null;
     return withFeatures(await res.json());
-  } catch {
+  } catch (error) {
+    rethrowDeadline(error); // "no such store" is an answer; a read that never came back is not
     return null;
   }
 }
@@ -63,13 +65,14 @@ export async function fetchStoreBySlug(slug: string): Promise<AgentStore | null>
 export async function fetchStoreByHost(host: string): Promise<AgentStore | null> {
   if (!host) return null;
   try {
-    const res = await fetch(`${API_URL}/public/store/resolve`, {
+    const res = await fetchWithDeadline(`${API_URL}/public/store/resolve`, {
       next: { revalidate: 600 },
       headers: { 'Content-Type': 'application/json', 'x-store-domain': host },
     });
     if (!res.ok) return null;
     return withFeatures(await res.json());
-  } catch {
+  } catch (error) {
+    rethrowDeadline(error);
     return null;
   }
 }

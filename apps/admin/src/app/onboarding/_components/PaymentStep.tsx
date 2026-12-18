@@ -3,8 +3,20 @@
 import { useId, useState } from 'react';
 import { apiPut } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { StepFrame } from './StepFrame';
+import { DeliveryQuestion } from './DeliveryQuestion';
+import {
+  forgetDeliveryDraft,
+  keepDeliveryDraft,
+  loadDeliveryDraft,
+  readDeliveryDraft,
+  savedAs,
+  type DeliveryBody,
+  type DeliveryDraft,
+} from './delivery-answer';
+import type { DeliveryChoice } from './types';
 
 /**
  * A 56 px row with a switch at the end (B2.4). The switch is labelled by the row title and described by its line, so a
@@ -66,15 +78,24 @@ function SwitchRow({
 export function PaymentStep({
   storeId,
   initialCod,
+  delivery,
+  focusDelivery = false,
+  onDeliverySaved,
   onBack,
   onDone,
 }: {
   storeId: string;
   initialCod: boolean;
+  /** What the server holds about delivery; `none` = not answered yet. */
+  delivery: DeliveryChoice;
+  focusDelivery?: boolean;
+  onDeliverySaved: (saved: DeliveryChoice) => void;
   onBack: () => void;
   onDone: () => void;
 }) {
   const t = useT('onboarding.flow.payment');
+  const [draft, setDraft] = useState(() => loadDeliveryDraft(storeId, delivery));
+  const [deliveryError, setDeliveryError] = useState('');
   // COD is on by default; the store is seeded with it enabled.
   const [cod, setCod] = useState(initialCod);
   // InstaPay is a manual method: the customer transfers to this handle/phone and the
@@ -83,13 +104,57 @@ export function PaymentStep({
   const [handle, setHandle] = useState('');
   const [phone, setPhone] = useState('');
   const [accountName, setAccountName] = useState('');
+  // What the merchant typed is protected on Back, a link click and closing the tab; it is gone once Continue saves.
+  useInlineFormGuard(true, { cod, instapay, handle, phone, accountName });
   const instapayIncomplete = instapay && !handle.trim() && !phone.trim();
   const noMethod = !cod && !instapay;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  function changeDraft(next: DeliveryDraft) {
+    setDraft(next);
+    setDeliveryError('');
+    keepDeliveryDraft(storeId, next, delivery);
+  }
+
+  /** Returns false when the answer was not saved; what was typed stays, unless the store holds a newer price. */
+  async function saveDelivery(body: DeliveryBody): Promise<boolean> {
+    const { data, error: apiError } = await apiPut<DeliveryChoice>(
+      `/api/v1/onboarding/stores/${storeId}/delivery`,
+      { ...body, loaded: delivery }
+    );
+    if (apiError?.code === 'DELIVERY_SET_IN_SETTINGS') {
+      // prices were set in settings meanwhile (another tab): they stand, and the question shows that
+      forgetDeliveryDraft(storeId);
+      onDeliverySaved({ mode: 'custom' });
+      return false;
+    }
+    const current = apiError?.details?.current as DeliveryChoice | undefined;
+    if (apiError?.code === 'DELIVERY_PRICE_CHANGED' && current) {
+      // another price was saved meanwhile: show that one; only a new Continue changes it
+      forgetDeliveryDraft(storeId);
+      onDeliverySaved(current);
+      setDraft(savedAs(current));
+      setDeliveryError(t('delivery.changed'));
+      return false;
+    }
+    if (apiError || !data) {
+      setDeliveryError(t('delivery.saveFailed'));
+      return false;
+    }
+    forgetDeliveryDraft(storeId);
+    onDeliverySaved(data);
+    return true;
+  }
+
   async function handleNext() {
     setError('');
+    setDeliveryError('');
+    const answer = delivery.mode === 'custom' ? null : readDeliveryDraft(draft);
+    if (answer && 'problem' in answer) {
+      setDeliveryError(t(`delivery.${answer.problem}`));
+      return;
+    }
     setSaving(true);
     const { error: apiError } = await apiPut(
       `/api/v1/onboarding/stores/${storeId}/payment-methods`,
@@ -105,8 +170,8 @@ export function PaymentStep({
           }
         : { cod }
     );
-    setSaving(false);
     if (apiError) {
+      setSaving(false);
       setError(
         apiError.code === 'NO_PAYMENT_METHOD'
           ? t('needOne')
@@ -116,7 +181,9 @@ export function PaymentStep({
       );
       return;
     }
-    onDone();
+    const saved = answer ? await saveDelivery(answer.body) : true;
+    setSaving(false);
+    if (saved) onDone();
   }
 
   return (
@@ -175,7 +242,7 @@ export function PaymentStep({
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
                     placeholder={t('phonePlaceholder')}
-                    autoComplete="off"
+                    autoComplete="tel"
                     className={`${FIELD_CLASSES} mt-1`}
                   />
                 </label>
@@ -204,6 +271,15 @@ export function PaymentStep({
         </p>
       )}
       <p className="text-sm text-muted-foreground">{t('moreLater')}</p>
+      <DeliveryQuestion
+        storeId={storeId}
+        setInSettings={delivery.mode === 'custom'}
+        draft={draft}
+        onChange={changeDraft}
+        error={deliveryError}
+        disabled={saving}
+        focusOnOpen={focusDelivery}
+      />
     </StepFrame>
   );
 }

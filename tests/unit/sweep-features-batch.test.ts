@@ -15,6 +15,13 @@ const calls = vi.hoisted(() => ({
   gone: new Set<string>(),
   pgRemoved: true,
   liveAbandoned: true,
+  /** override rows the platform D1 returns (SF-EXPIRY-1 rows carry expiresAt) */
+  overrides: [] as Array<{
+    storeId: string;
+    featureKey: string;
+    enabled: boolean;
+    expiresAt: Date | null;
+  }>,
 }));
 vi.mock('@api/lib/postgres-present', () => ({
   postgresRemovedOnThisWorker: () => calls.pgRemoved,
@@ -42,9 +49,13 @@ vi.mock('@api/lib/platform-db', () => ({
     // D1 `stores.plan` is the authoritative plan of a DO store (NZ-D20): readStorePlan reads it here
     store: { findUnique: async () => ({ plan: 'free' }) },
     storeFeature: {
-      findMany: async () => {
+      // honours `select`, like the real client: a column the query does not ask for does not come back
+      findMany: async (a?: { select?: Record<string, boolean> }) => {
         calls.n.feature++;
-        return [];
+        const select = a?.select;
+        return calls.overrides.map(r =>
+          select ? Object.fromEntries(Object.entries(r).filter(([k]) => select[k])) : r
+        );
       },
     },
     storeSubscription: {
@@ -95,6 +106,7 @@ describe('feature maps for N stores in a sweep scope', () => {
     calls.gone.clear();
     calls.pgRemoved = true;
     calls.liveAbandoned = true;
+    calls.overrides = [];
   });
 
   for (const n of [10, 120]) {
@@ -140,6 +152,7 @@ describe('feature maps for N stores in a sweep scope', () => {
 
   it('a downgrade mid-run: selection used the prefetch, the live check before the paid action sees it', async () => {
     calls.liveAbandoned = true;
+    calls.overrides = [];
     await withSweepScope(async () => {
       // prefetch seeds (D1 override rows are empty, so selection comes from the plan baseline)
       await featureService.prefetchStoreFeatures(['d1']);
@@ -169,6 +182,32 @@ describe('feature maps for N stores in a sweep scope', () => {
     expect(selected).toEqual(['a1']); // the store with the paid term; the other free store has none
     expect(calls.n.addon).toBe(1);
     expect(calls.n.perStore).toBe(0); // answered from the batch, no per-store fallback
+  });
+
+  it('SF-EXPIRY-1: an override past its expiry stops deciding on the batched path too; one in the future still does', async () => {
+    const day = 86_400_000;
+    calls.overrides = [
+      {
+        storeId: 'a1',
+        featureKey: 'loyalty',
+        enabled: true,
+        expiresAt: new Date(Date.now() - day),
+      },
+      {
+        storeId: 'a2',
+        featureKey: 'loyalty',
+        enabled: true,
+        expiresAt: new Date(Date.now() + day),
+      },
+      { storeId: 'a3', featureKey: 'loyalty', enabled: true, expiresAt: null },
+    ];
+    let selected: string[] = [];
+    await withSweepScope(async () => {
+      await featureService.prefetchStoreFeatures(['a1', 'a2', 'a3']);
+      selected = await featureService.selectEnabled(['a1', 'a2', 'a3'], 'loyalty');
+    });
+    expect(selected).toEqual(['a2', 'a3']); // the expired grant falls back to the (free) plan: off
+    expect(calls.n.perStore).toBe(0);
   });
 
   it('an add-on term that has ended, or one not started yet (chained), unlocks nothing', async () => {

@@ -354,6 +354,25 @@ export function noticeableVersions(
 }
 
 /**
+ * Documents a party has NO acceptance record for at any version, at their current version. A merchant
+ * invited by staff (never through the signup click-wrap) has none, so nothing ever asked them to agree:
+ * the notice banner only covers material changes after a baseline they never gave. Material or not,
+ * sent or not, a missing baseline is pending (Ruling LEGAL-BASELINE-1).
+ */
+export function baselineMissing(
+  policies: LegalPolicies,
+  accepted: readonly LegalDocRef[],
+  docs: readonly LegalDocKey[] = LEGAL_DOC_KEYS
+): Array<{ docKey: LegalDocKey; version: string }> {
+  return docs
+    .filter(k => !accepted.some(r => r.docKey === k))
+    .map(docKey => ({
+      docKey,
+      version: currentLegalVersion(policies, docKey).version,
+    }));
+}
+
+/**
  * The notices a merchant still has to see. A merchant owes a confirmation for a document when ANY
  * sent material version is newer than the newest version they accepted (sign-up or "Got it").
  * One notice per document: it carries the newest owed version, every owed summary (a later minor
@@ -362,7 +381,8 @@ export function noticeableVersions(
 export function computePendingNotices(
   policies: LegalPolicies,
   sent: readonly LegalDocRef[],
-  accepted: readonly LegalDocRef[]
+  accepted: readonly LegalDocRef[],
+  opts: { baselineDocs?: readonly LegalDocKey[] } = {}
 ): PendingLegalNotice[] {
   const out: PendingLegalNotice[] = [];
   for (const key of LEGAL_DOC_KEYS) {
@@ -386,6 +406,21 @@ export function computePendingNotices(
       title: LEGAL_DOC_TITLE[key],
       url: { ar: legalPolicyUrl(key, 'ar'), en: legalPolicyUrl(key, 'en') },
     });
+  }
+  // A document with no acceptance record at all is pending at its current version, material or not (Ruling LEGAL-BASELINE-1).
+  if (opts.baselineDocs) {
+    for (const { docKey: key, version } of baselineMissing(policies, accepted, opts.baselineDocs)) {
+      if (out.some(n => n.docKey === key)) continue;
+      const cur = currentLegalVersion(policies, key);
+      out.push({
+        docKey: key,
+        version,
+        effectiveAt: cur.effectiveAt,
+        summary: cur.summary,
+        title: LEGAL_DOC_TITLE[key],
+        url: { ar: legalPolicyUrl(key, 'ar'), en: legalPolicyUrl(key, 'en') },
+      });
+    }
   }
   return out;
 }

@@ -12,7 +12,11 @@ const { apiPost, apiGet, replace } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   replace: vi.fn(),
 }));
-vi.mock('../../lib/api', () => ({ apiPost, apiGet }));
+vi.mock('../../lib/api', async importActual => ({
+  ...(await importActual<typeof import('../../lib/api')>()),
+  apiPost,
+  apiGet,
+}));
 vi.mock('../../lib/auth', () => ({
   useAuth: () => ({ isAuthenticated: false, isLoading: false }),
 }));
@@ -33,7 +37,11 @@ vi.mock('@/i18n/useT', () => {
   return { useT };
 });
 
+import { EMAIL_CONFIRM_LINK_TIME } from '@ebda/shared';
 import SignupPage from './page';
+
+// What the page promises is computed from the constant, never typed here.
+const PROMISED = JSON.stringify(EMAIL_CONFIRM_LINK_TIME).slice(1, -1);
 import ar from '../../i18n/messages/ar.json';
 
 beforeEach(() => {
@@ -160,7 +168,7 @@ describe('signup page', () => {
     });
     submit();
     expect(
-      await screen.findByText('onboarding.signup.sent.body:{"email":"mona@x.com"}')
+      await screen.findByText(`onboarding.signup.sent.body:{"email":"mona@x.com",${PROMISED}}`)
     ).toBeTruthy();
     // Required phone is sent, name is trimmed.
     expect(apiPost).toHaveBeenCalledWith('/api/v1/auth/merchant/signup', {
@@ -218,6 +226,23 @@ describe('signup page', () => {
     expect(await screen.findByText('onboarding.signup.errors.emailDisposable')).toBeTruthy();
   });
 
+  it('maps an API VALIDATION_ERROR field to that field, not the generic line', async () => {
+    apiPost.mockResolvedValue({
+      data: null,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'x',
+        status: 400,
+        details: { phone: ['Invalid phone'] },
+      },
+    });
+    render(<SignupPage />);
+    fill({ name: 'Mona', email: 'mona@x.com', phone: '01012345678', password: 'Str0ng!Passw0rd' });
+    submit();
+    expect(await screen.findByText('onboarding.signup.errors.phoneInvalid')).toBeTruthy();
+    expect(screen.queryByText('onboarding.signup.errors.generic')).toBeNull();
+  });
+
   it('refetches the form token after a too-fast / expired refusal', async () => {
     apiPost.mockResolvedValue({
       data: null,
@@ -257,6 +282,17 @@ it('reports a failed resend without a success message', async () => {
     'onboarding.signup.errors.generic'
   );
   expect(screen.queryByText('onboarding.signup.sent.resent')).toBeNull();
+});
+
+it('the "check your email" step names the password and the spam folder, and confirms a resend', async () => {
+  apiPost.mockResolvedValue({ data: { emailVerificationSent: true }, error: null });
+  render(<SignupPage />);
+  fill({ name: 'Mona', email: 'mona@x.com', phone: '01012345678', password: 'Str0ng!Passw0rd' });
+  submit();
+  expect(await screen.findByText('onboarding.signup.sent.password')).toBeTruthy();
+  expect(screen.getByText('onboarding.signup.sent.spam')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'onboarding.signup.sent.resend' }));
+  expect(await screen.findByText(`onboarding.signup.sent.resent:{${PROMISED}}`)).toBeTruthy();
 });
 
 describe('signup plan hand-off from the marketing site', () => {

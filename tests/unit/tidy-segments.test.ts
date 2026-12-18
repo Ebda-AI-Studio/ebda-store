@@ -26,22 +26,33 @@ describe('tidyDanglingLeadIn: a reply never ends on a lead-in with nothing after
   });
 });
 
-describe('dropStrayPointer: an unrelated plans / terms sentence is replaced by a plain "could not confirm one figure" (live: an order total, a password refusal)', () => {
+describe('tidyDanglingLeadIn: a lead-in that ends on a dash placeholder (live: "Full guide: —")', () => {
+  it('drops the empty "Full guide: —" line and keeps the answer', () => {
+    expect(tidyDanglingLeadIn([t('1. Open Invoices.\n2. Press Issue.\n\nFull guide: —')])).toEqual([
+      t('1. Open Invoices.\n2. Press Issue.'),
+    ]);
+    expect(tidyDanglingLeadIn([t('افتح الفواتير.\nالدليل الكامل: —')])).toEqual([
+      t('افتح الفواتير.'),
+    ]);
+  });
+});
+
+describe('dropStrayPointer: an unrelated plans / terms sentence goes, and nothing about our checks is said (live: an order total, a password refusal)', () => {
   const PLANS = 'See the Plans page for the details.';
   const TERMS = 'شوف التفاصيل في صفحة الشروط والسياسات.';
-  const NOTE_EN = 'I could not confirm one figure, so I left it out.';
-  const NOTE_AR = 'مقدرتش أتأكد من رقم واحد، فشيلته من الرد.';
-  it('names the removed figure instead of deleting the pointer (the answer must not look complete)', () => {
+  it('drops the pointer and keeps the rest; an answer that is only the pointer stays', () => {
+    const only = [{ kind: 'text', text: PLANS }];
+    expect(dropStrayPointer(only, 'status of order ORD-1')).toEqual(only);
     const out = dropStrayPointer(
       [{ kind: 'text', text: `${PLANS} Order ORD-1 is Confirmed.` }],
       'status and total of order ORD-1'
     );
-    expect(out).toEqual([{ kind: 'text', text: `${NOTE_EN} Order ORD-1 is Confirmed.` }]);
+    expect(out).toEqual([{ kind: 'text', text: 'Order ORD-1 is Confirmed.' }]);
     const ar = dropStrayPointer(
       [{ kind: 'text', text: `${TERMS} دي معلومة شخصية للعميل.` }],
       'كلمة سر عميل'
     );
-    expect(ar).toEqual([{ kind: 'text', text: `${NOTE_AR} دي معلومة شخصية للعميل.` }]);
+    expect(ar).toEqual([{ kind: 'text', text: 'دي معلومة شخصية للعميل.' }]);
   });
   it('keeps the pointer when the merchant asked about plans, prices or terms', () => {
     const asked = [{ kind: 'text', text: `${PLANS} More.` }];
@@ -54,7 +65,7 @@ describe('dropStrayPointer: an unrelated plans / terms sentence is replaced by a
       { kind: 'cap', label: 'Coupons' },
     ];
     expect(dropStrayPointer(segs, 'coupon')).toEqual([
-      { kind: 'text', text: `${NOTE_EN} Steps:` },
+      { kind: 'text', text: 'Steps:' },
       { kind: 'cap', label: 'Coupons' },
     ]);
   });

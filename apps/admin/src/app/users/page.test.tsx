@@ -17,7 +17,14 @@ const { apiGet, apiPost, calls, posts } = vi.hoisted(() => ({
   posts: [] as Array<{ url: string; resolve: (v: unknown) => void }>,
 }));
 
-vi.mock('@/lib/api', () => ({ apiGet, apiPost }));
+vi.mock('@/lib/api', () => ({
+  apiGet,
+  apiPost,
+  fieldErrorsFrom: (d?: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(d ?? {}).flatMap(([k, v]) => (Array.isArray(v) ? [[k, String(v[0])]] : []))
+    ),
+}));
 vi.mock('@/lib/auth', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@/hooks/useDebouncedValue', () => ({ useDebouncedValue: (v: string) => v }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
@@ -37,7 +44,11 @@ vi.mock('@ebda/ui', () => ({
   ModalFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
   Label: ({ children }: { children: React.ReactNode }) => <label>{children}</label>,
+  // the shared checklist the admin wrapper renders under the password field
+  PasswordRules: ({ id }: { id?: string }) => <div id={id} data-testid="shared-password-rules" />,
 }));
+// the admin checklist wrapper reads the locale from next-intl
+vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
 // Stable `t` identity: it is a fetchUsers dependency, as with the real hook.
 vi.mock('@/i18n/useT', () => {
   const t = (key: string) => key;
@@ -126,6 +137,10 @@ async function loadFirstPage() {
 
 function submitInvite(container: HTMLElement) {
   fireEvent.click(screen.getAllByText('inviteUser')[0]);
+  // The form now checks the shared password policy before it posts: the admin types a password that meets all five rules.
+  fireEvent.change(container.querySelector('#invite-password')!, {
+    target: { value: 'Str0ng!Passw0rd' },
+  });
   const form = container.querySelector('#invite-email')!.closest('form') as HTMLFormElement;
   fireEvent.submit(form); // POST in flight, started on page 1 / role all
 }
@@ -177,5 +192,55 @@ describe('users list — post-invite refetch reads CURRENT page/role filter (iss
 
     expect(screen.getByText('USR-all-3')).toBeTruthy();
     expect(screen.queryByText('USR-all-2')).toBeNull();
+  });
+});
+
+describe('invite form role', () => {
+  it('no longer offers super_admin and explains where platform admins come from', async () => {
+    const { container } = await loadFirstPage();
+    fireEvent.click(screen.getAllByText('inviteUser')[0]);
+    const options = Array.from(container.querySelectorAll('#invite-role option')).map(
+      o => (o as HTMLOptionElement).value
+    );
+    expect(options).toEqual(['store_admin']);
+    expect(screen.getByText('inviteRoleHelp')).toBeTruthy();
+  });
+
+  it('renders the field-level error from the API under the field', async () => {
+    const { container } = await loadFirstPage();
+    submitInvite(container);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await act(async () =>
+      posts[0].resolve({
+        data: null,
+        error: { message: 'bad', details: { email: ['Invalid email'] } },
+      })
+    );
+    expect(await screen.findByText('Invalid email')).toBeTruthy();
+  });
+});
+
+describe('invite form password refusals', () => {
+  it('a 129-character password that meets every row gets the LENGTH sentence, and nothing is posted', async () => {
+    const { container } = await loadFirstPage();
+    fireEvent.click(screen.getAllByText('inviteUser')[0]);
+    fireEvent.change(container.querySelector('#invite-password')!, {
+      target: { value: 'Aa1!' + 'x'.repeat(125) }, // 129 characters, all five rules met
+    });
+    const form = container.querySelector('#invite-email')!.closest('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    expect(await screen.findByText('passwordTooLong')).toBeTruthy();
+    expect(screen.queryByText('passwordWeak')).toBeNull();
+    expect(posts).toHaveLength(0);
+  });
+
+  it('a password that misses a row still gets the requirements sentence', async () => {
+    const { container } = await loadFirstPage();
+    fireEvent.click(screen.getAllByText('inviteUser')[0]);
+    fireEvent.change(container.querySelector('#invite-password')!, { target: { value: 'short' } });
+    const form = container.querySelector('#invite-email')!.closest('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    expect(await screen.findByText('passwordWeak')).toBeTruthy();
+    expect(posts).toHaveLength(0);
   });
 });

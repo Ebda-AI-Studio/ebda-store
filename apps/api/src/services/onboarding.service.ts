@@ -42,6 +42,8 @@ import { claimOwnerTrial, ownerHasUsedTrial, releaseOwnerTrial } from './billing
 import { MAX_SELF_SERVE_STORES_PER_OWNER, ownerStoreLimit } from './owner-store-limit';
 import { assertStoreCreationBudget, withStoreCreationLock } from './store-creation-limit';
 import { assertStoreMayGoLive } from './billing/go-live-gate';
+import { announceOpening, assertDeliveryBeforeOpening } from './store-opening';
+import { ShippingService, type DeliveryChoice } from './shipping.service';
 import {
   getSubscriptionBillingState,
   loadPayablePlan,
@@ -165,6 +167,7 @@ export class OnboardingService {
     let productCount = 0;
     let codEnabled = false;
     let subscriptionPlan: string | null = null;
+    let delivery: DeliveryChoice = { mode: 'none' };
     if (store) {
       // products, payment_configs and store_subscriptions are all store-scoped.
       const counts = await readInStoreContext(store.id, async () => ({
@@ -188,7 +191,9 @@ export class OnboardingService {
               select: { planCode: true },
             })
           )?.planCode ?? null,
+        delivery: await ShippingService.deliveryChoice(store.id),
       }));
+      delivery = counts.delivery;
       productCount = counts.products;
       codEnabled = counts.cod > 0;
       subscriptionPlan = counts.planCode;
@@ -199,6 +204,8 @@ export class OnboardingService {
         email: user.email,
         name: user.firstName,
         emailVerified: user.emailVerified,
+        // The sign-up mobile (private). Setup pre-fills the shop contact field with it; the merchant may change or clear it there.
+        phone: user.phone ?? null,
       },
       store: store
         ? {
@@ -215,6 +222,7 @@ export class OnboardingService {
         : null,
       productCount,
       codEnabled,
+      delivery,
       billing: store ? await getSubscriptionBillingState(store.id) : null,
     };
   }
@@ -229,6 +237,8 @@ export class OnboardingService {
       /** A look from the registry: sets look + skin and shapes the home page (wins over `template`). */
       lookId?: string;
       language?: 'ar' | 'en';
+      /** The shop contact number from setup (SHOP-PHONE-AT-SETUP-1216); saved as the store's public contact phone. */
+      contactPhone?: string;
       /** Plan chosen at signup (billed at trial end); defaults to Growth monthly. */
       plan?: TrialChoice;
       /** Referrer's store slug (FOUNDING-1): recorded only for the owner's first store. */
@@ -362,7 +372,10 @@ export class OnboardingService {
         await sendOnboardingStepToCi(result.store.id, 'store_created');
         // Only a failed look application is reported (the default look is applied like a chosen one).
         const lookApplied = await this.applyChosenLook(result.store.id, look.id, owner.userId);
-        return { store: result.store, lookApplied };
+        const contactSaved = input.contactPhone
+          ? await this.saveContactPhone(result.store.id, input.contactPhone)
+          : undefined;
+        return { store: result.store, lookApplied, contactSaved };
       } catch (err) {
         // the store was never created: give back the trial marker THIS request claimed
         if (claimedMarker && !provisioned) await releaseOwnerTrial(user.email);
@@ -374,6 +387,21 @@ export class OnboardingService {
       }
     };
     return owner.isSuperAdmin ? create() : withStoreCreationLock(owner.userId, create);
+  }
+
+  /**
+   * Save the contact number asked at setup as the store's public contact phone (the one the storefront contact page shows), through
+   * the same writer as the Store details page. Best effort like the look: the store exists and is usable, and the merchant can set the
+   * number in Store details, so a failure is logged and reported as `contactSaved: false`, never a failed creation.
+   */
+  private static async saveContactPhone(storeId: string, phone: string): Promise<boolean> {
+    try {
+      await runInStoreScope(storeId, () => StoreService.updateContactInfo(storeId, { phone }));
+      return true;
+    } catch (err) {
+      logger.error({ err, storeId }, '[ONBOARDING] saving the shop contact phone failed');
+      return false;
+    }
   }
 
   /**
@@ -452,6 +480,9 @@ export class OnboardingService {
         },
       });
     }
+    // loaded here: creating a store must not pull in every payment provider
+    const { PaymentService } = await import('./payment.service.js');
+    PaymentService.clearCache(storeId);
     await SetupGuideService.setManual(storeId, 'payment', true);
     await sendOnboardingStepToCi(storeId, 'payment_methods');
     return { cod: methods.cod };
@@ -479,12 +510,14 @@ export class OnboardingService {
       if (methods === 0) {
         throw new AppError(400, 'NO_PAYMENT_METHOD', 'Enable a payment method before going live');
       }
+      await assertDeliveryBeforeOpening(storeId);
       const statusArgs = { where: { id: storeId }, data: { status: 'active' as const } };
       // A DO store's status lives in D1/DO: no Postgres transaction is opened for it.
       if (await storeWritesToDo(storeId)) await storeUpdate(prisma, statusArgs);
       else await withStore(storeId, tx => storeUpdate(tx, statusArgs));
       await bustStoreCaches(store.id, store.slug, store.domain);
       await sendOnboardingStepToCi(store.id, 'went_live');
+      await announceOpening(store.id);
     }
     return {
       id: store.id,

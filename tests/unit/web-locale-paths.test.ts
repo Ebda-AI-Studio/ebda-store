@@ -397,7 +397,7 @@ describe('middleware: language in the URL', () => {
     expect(fwd(r, 'x-locale-rest')).toBe('/products/gold-ring');
     expect(fwd(r, 'x-locale-pending')).toBeNull();
     // the URL decides: the cookie follows it
-    expect(r.cookies.get('force-language')?.value).toBe('en');
+    expect(r.cookies.get('ebda-language')?.value).toBe('en');
   });
 
   it('serves the manifest of a /ar|/en page in that language: one route, the language on the request, no cookie (Ruling PWA-MANIFEST-2)', () => {
@@ -413,7 +413,7 @@ describe('middleware: language in the URL', () => {
       expect(fwd(r, 'x-store-domain')).toBe('demo-boutique.ebda.app');
       expect(fwd(r, 'x-locale-pending')).toBeNull();
       // A browser fetches a manifest without cookies and ignores a cookie on the answer; the page sets it.
-      expect(r.cookies.get('force-language')).toBeUndefined();
+      expect(r.cookies.get('ebda-language')).toBeUndefined();
     }
     // The shared URL is not rewritten and carries no URL language: the store default decides.
     const plain = middleware(sub('/manifest.webmanifest'));
@@ -431,7 +431,14 @@ describe('middleware: language in the URL', () => {
 
   it('does not touch the cookie when it already matches', () => {
     on();
+    const r = middleware(sub('/ar/about', { cookie: 'ebda-language=ar' }));
+    expect(r.cookies.get('ebda-language')).toBeUndefined();
+  });
+
+  it('a visitor with only the OLD language cookie is given the new one, and the old name is never written', () => {
+    on();
     const r = middleware(sub('/ar/about', { cookie: 'force-language=ar' }));
+    expect(r.cookies.get('ebda-language')?.value).toBe('ar');
     expect(r.cookies.get('force-language')).toBeUndefined();
   });
 
@@ -494,7 +501,7 @@ describe('middleware: language in the URL', () => {
     process.env.STOREFRONT_TENANT_ROUTING = 'true';
     process.env.STOREFRONT_TENANT_ROUTING_ROUTES = 'all';
     process.env.STOREFRONT_TENANT_ROUTING_STORES = 'demo-boutique:ar';
-    const r = middleware(sub('/en/about', { cookie: 'force-language=ar' }));
+    const r = middleware(sub('/en/about', { cookie: 'ebda-language=ar' }));
     expect(r.headers.get('x-middleware-rewrite')).toBe(
       'https://demo-boutique.ebda.app/tenant-store/demo-boutique.ebda.app/en/about'
     );

@@ -174,6 +174,27 @@ export interface PlanSeed {
   limits: PlanLimits;
 }
 
+/**
+ * PLAN-CAPS-1216 (Ahmad, money/cost): product and storage ceilings on every PAID plan, for all stores, existing and new. A store already
+ * over a cap keeps all its data and cannot add more (`assertWithinLimit` refuses `used + delta > limit`); nothing is deleted or hidden.
+ * ONE list: the seeds below, the Postgres and D1 data migrations, the pricing copy and the over-cap report all read these numbers
+ * (tests/unit/plan-caps.test.ts pins every copy). Hidden compatibility rows (free / pro / comped / founding_free) keep their own limits.
+ */
+export const PLAN_CAPS = {
+  // COST-LIMITS-1216: `maxWebhookEndpoints` rides this same table. It is a code-level ceiling (no plans.limits key, no migration): outgoing
+  // webhooks are a Growth + Business feature (`planIncludesWebhooks`), so `basic` is only the answer for a store that cannot use them anyway.
+  basic: { maxProducts: 500, maxStorageMb: 2048, maxWebhookEndpoints: 5 },
+  growth: { maxProducts: 5000, maxStorageMb: 20480, maxWebhookEndpoints: 5 },
+  business: { maxProducts: 50000, maxStorageMb: 102400, maxWebhookEndpoints: 10 },
+} as const;
+
+/** Webhook endpoints a store may hold by plan code; any plan outside the table gets the lower plans' 5. A store above it keeps what it has. */
+export function webhookEndpointCap(planCode: string | null | undefined): number {
+  return planCode && Object.prototype.hasOwnProperty.call(PLAN_CAPS, planCode)
+    ? PLAN_CAPS[planCode as keyof typeof PLAN_CAPS].maxWebhookEndpoints
+    : PLAN_CAPS.growth.maxWebhookEndpoints;
+}
+
 export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
   {
     code: 'free',
@@ -214,10 +235,10 @@ export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
     priceMonthlyMinor: 149000,
     priceYearlyMinor: 1341000,
     limits: {
-      maxProducts: null,
+      maxProducts: PLAN_CAPS.basic.maxProducts,
       maxStaff: 2,
       maxOrdersPerMonth: 300,
-      maxStorageMb: null,
+      maxStorageMb: PLAN_CAPS.basic.maxStorageMb,
       maxStores: 1,
       customDomain: true,
       platformFeeBps: 0,
@@ -242,10 +263,10 @@ export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
     priceMonthlyMinor: 349000,
     priceYearlyMinor: 3141000,
     limits: {
-      maxProducts: null,
+      maxProducts: PLAN_CAPS.growth.maxProducts,
       maxStaff: 5,
       maxOrdersPerMonth: 3000,
-      maxStorageMb: null,
+      maxStorageMb: PLAN_CAPS.growth.maxStorageMb,
       maxStores: 1,
       customDomain: true,
       platformFeeBps: 0,
@@ -270,10 +291,10 @@ export const DEFAULT_PLAN_SEEDS: readonly PlanSeed[] = [
     priceMonthlyMinor: 999000,
     priceYearlyMinor: 8991000,
     limits: {
-      maxProducts: null,
+      maxProducts: PLAN_CAPS.business.maxProducts,
       maxStaff: 15,
       maxOrdersPerMonth: null,
-      maxStorageMb: null,
+      maxStorageMb: PLAN_CAPS.business.maxStorageMb,
       maxStores: 3,
       customDomain: true,
       platformFeeBps: 0,

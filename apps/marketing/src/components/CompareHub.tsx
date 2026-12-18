@@ -8,6 +8,7 @@ import { COMPARE_SLUGS, SIGNUP_URL, pagePath, type Locale } from '../lib/site';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
+import { SetupHelp } from './SetupHelp';
 
 /** /compare: the one place the comparisons are listed (Ruling COMPARE-OFF-MAIN-1). Reached from the quiet link at the bottom of /features. */
 export function CompareHub({ locale }: { locale: Locale }) {
@@ -43,8 +44,9 @@ export function CompareHub({ locale }: { locale: Locale }) {
             {k.allFeatures}
           </PageLink>
         </p>
+        <SetupHelp locale={locale} place="compare" />
       </main>
-      <Footer locale={locale} />
+      <Footer locale={locale} page="compare" />
     </>
   );
 }

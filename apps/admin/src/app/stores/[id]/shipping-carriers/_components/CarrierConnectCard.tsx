@@ -19,6 +19,7 @@ import { selfActivateProvider } from '../../../../../lib/provider-self-activatio
 import { useConfirm } from '@/hooks/useConfirm';
 import { UnverifiedProviderNotice } from '../../../../../components/UnverifiedProviderNotice';
 import { PickupAddressForm, type PickupAddress } from './PickupAddressForm';
+import { initialConnectMode } from './connect-mode';
 import {
   pickupFromSettings,
   pickupToSettings,
@@ -77,7 +78,7 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
 
   const activeMode: CredentialMode =
     config?.mode ?? (config?.testMode === false ? 'live' : 'sandbox');
-  const [mode, setMode] = useState<CredentialMode>(activeMode);
+  const [mode, setMode] = useState<CredentialMode>(() => initialConnectMode(config));
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -327,7 +328,7 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
 
       {unverified && (
         <div className="border-t px-4 py-3">
-          <UnverifiedProviderNotice />
+          <UnverifiedProviderNotice proven={config?.liveProven === true} />
         </div>
       )}
 
@@ -603,6 +604,8 @@ function CarrierSettingsForm({
   const [size, setSize] = useState(saved.packageSize != null ? String(saved.packageSize) : '');
   const [productType, setProductType] = useState(String(saved.productType ?? ''));
   const [codEgp, setCodEgp] = useState(saved.codEgpConfirmed === true);
+  // AUTO-BOOK-DEFAULT-1: on unless the merchant switched it off (absent = on).
+  const [autoBook, setAutoBook] = useState(saved.autoBook !== false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -612,6 +615,7 @@ function CarrierSettingsForm({
     setSize(saved.packageSize != null ? String(saved.packageSize) : '');
     setProductType(String(saved.productType ?? ''));
     setCodEgp(saved.codEgpConfirmed === true);
+    setAutoBook(saved.autoBook !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey, entry.code]);
 
@@ -639,6 +643,7 @@ function CarrierSettingsForm({
       else next.productType = pt;
       next.codEgpConfirmed = codEgp;
     }
+    if (config?.isDefault) next.autoBook = autoBook;
     setSaving(true);
     setNotice(null);
     const { error } = await apiPut(configUrl, { settings: next });
@@ -736,6 +741,26 @@ function CarrierSettingsForm({
             {t('settings.codEgpConfirmed')}
           </label>
           <p className="mt-1 text-xs text-muted-foreground">{t('settings.codNotice')}</p>
+        </div>
+      )}
+      {config?.isDefault && (
+        <div>
+          <label
+            htmlFor={`${entry.code}-auto-book`}
+            className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-foreground"
+          >
+            <input
+              id={`${entry.code}-auto-book`}
+              type="checkbox"
+              role="switch"
+              checked={autoBook}
+              onChange={e => setAutoBook(e.target.checked)}
+              className="h-6 w-6 shrink-0 cursor-pointer"
+              data-testid="auto-book-switch"
+            />
+            {t('settings.autoBook')}
+          </label>
+          <p className="text-sm text-muted-foreground">{t('settings.autoBookHelp')}</p>
         </div>
       )}
       <button type="button" onClick={save} disabled={busy || saving} className={btnOutline}>

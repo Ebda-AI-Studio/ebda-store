@@ -74,6 +74,7 @@ vi.mock('@api/middleware/security', () => {
     whenSearching: () => pass,
     cartLimiter: pass,
     couponAttemptLimiter: pass,
+    checkoutWriteLimiter: pass,
     guestReturnIpLimiter: pass,
     guestReturnOrderLimiter: pass,
     writeLimiter: pass,
@@ -179,6 +180,30 @@ async function call(order: unknown, opts: { token?: string; user?: object } = {}
 
 beforeAll(() => {
   process.env.ORDER_VIEW_SECRET = 'test-order-view-secret';
+});
+
+const ALLOCATIONS = [{ warehouseId: 'wh-secret-id', code: 'CAI-SECRET', quantity: 2 }];
+
+describe('GET /orders/:id never shows the warehouse allocations to a shopper', () => {
+  it('a signed-in customer does not get them', async () => {
+    const { body } = await call(
+      guestOrder({ customerId: 'cust-1', warehouseAllocations: ALLOCATIONS }),
+      {
+        user: { userId: 'cust-1', role: 'customer' },
+      }
+    );
+    expect(JSON.stringify(body)).toContain('EB-1');
+    expect(JSON.stringify(body)).not.toMatch(/warehouseAllocations|wh-secret-id|CAI-SECRET/);
+    expect(getById.mock.calls.at(-1)?.[2]?.withWarehouseAllocations).toBeFalsy();
+  });
+  it('a guest holding the order token does not get them', async () => {
+    const { signOrderViewToken } = await import('@api/lib/order-view-token');
+    const { body } = await call(guestOrder({ warehouseAllocations: ALLOCATIONS }), {
+      token: signOrderViewToken(A),
+    });
+    expect(JSON.stringify(body)).toContain('12 Tahrir St');
+    expect(JSON.stringify(body)).not.toMatch(/warehouseAllocations|wh-secret-id|CAI-SECRET/);
+  });
 });
 
 describe('GET /orders/:id masks unless a customer or a valid token', () => {

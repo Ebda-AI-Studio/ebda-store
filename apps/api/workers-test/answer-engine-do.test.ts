@@ -32,7 +32,6 @@ const MARKER_KEYS = [
   'platform_cutover.payments',
   'platform_cutover.ops',
   'platform_cutover.audit',
-  'customer_auth_cutover.__all',
 ];
 
 describe.skipIf(e.E2E_DB === '1')('answer-engine citation scan on a DO store, no Postgres', () => {

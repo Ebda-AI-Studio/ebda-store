@@ -1,6 +1,6 @@
 /**
  * QA-71: /ar/terms, /ar/privacy, /ar/legal (and every other /ar/<page>) are ONE redirect hop to the slashed page.
- * The `/ar/*` splat targets a slash-less path that the edge slashes again (2 hops), so each page has its own rule.
+ * A slash-less target would be slashed again by the edge (2 hops), so each page has its own rule.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';

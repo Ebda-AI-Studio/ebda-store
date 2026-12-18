@@ -65,17 +65,17 @@ export function returnPolicyCopy(
     return lang === 'ar'
       ? {
           title: 'الإرجاع غير متاح',
-          body: 'هذا المتجر لا يقبل طلبات الإرجاع. إذا وصلك منتج تالف أو غير مطابق، تواصل مع المتجر وسنساعدك.',
+          body: 'هذا المتجر لا يقبل طلبات الإرجاع. إذا وصلك منتج تالف أو معيب أو غير مطابق للوصف، يرجى التواصل مع المتجر.',
         }
       : {
           title: 'Returns Not Accepted',
-          body: 'This store does not accept returns. If your item arrived damaged or not as described, please contact the store and we will help.',
+          body: 'This store does not accept returns. If an item arrives damaged, faulty or not as described, contact the store.',
         };
   }
   return lang === 'ar'
     ? {
         title: 'سياسة الإرجاع',
-        body: 'تواصل مع المتجر لمعرفة مدة الإرجاع المتاحة لطلبك قبل تقديم الطلب.',
+        body: 'يرجى التواصل مع المتجر لمعرفة مدة الإرجاع المتاحة لطلبك قبل تقديم طلب الإرجاع.',
       }
     : {
         title: 'Return Policy',

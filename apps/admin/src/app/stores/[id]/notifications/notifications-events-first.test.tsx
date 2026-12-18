@@ -59,6 +59,13 @@ afterEach(() => {
 });
 
 describe('notifications page order', () => {
+  it('says where the new-order email is switched, with a link to that exact setting', async () => {
+    apiGet.mockResolvedValue({ data: null, error: null });
+    render(<NotificationsPage />);
+    const link = await screen.findByText('newOrderEmailLink');
+    expect(link.getAttribute('href')).toBe('/stores/s1/delivery?setting=delivery.new-order-email');
+  });
+
   it('puts the event table before the channel credentials and the broadcast composer', async () => {
     apiGet.mockResolvedValue({ data: null, error: null });
     render(<NotificationsPage />);
@@ -73,5 +80,23 @@ describe('notifications page order', () => {
     expect(sms.closest('details')).not.toBeNull();
     expect(broadcast.closest('details')).not.toBeNull();
     expect(events.closest('details')).toBeNull();
+  });
+
+  it('names alerts for the owner and messages to the shopper apart, in that order (row 3254)', async () => {
+    apiGet.mockResolvedValue({ data: null, error: null });
+    render(<NotificationsPage />);
+    const events = await screen.findByTestId('events');
+    const yours = screen.getByTestId('alerts-for-you');
+    const customers = screen.getByTestId('messages-to-customers');
+    expect(yours.textContent).toContain('yoursTitle');
+    expect(yours.textContent).toContain('newOrderEmailLink');
+    expect(customers.textContent).toContain('customersTitle');
+    expect(customers.textContent).toContain('customersHint');
+    // the owner's own alerts never sit inside the customer part, and the event table follows its heading
+    expect(yours.contains(customers)).toBe(false);
+    const follows = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(yours, customers)).toBe(true);
+    expect(follows(customers, events)).toBe(true);
   });
 });

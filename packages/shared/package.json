@@ -90,6 +90,19 @@
       "require": "./dist/qr/links.js",
       "default": "./src/qr/links.ts"
     },
+    "./change": {
+      "types": "./src/foundation/change.ts",
+      "import": "./dist/foundation/change.js",
+      "require": "./dist/foundation/change.js",
+      "default": "./src/foundation/change.ts"
+    },
+    "./snowfall": {
+      "types": "./src/foundation/snowfall.ts",
+      "import": "./dist/foundation/snowfall.js",
+      "require": "./dist/foundation/snowfall.js",
+      "default": "./src/foundation/snowfall.ts"
+    },
+    "./snow.css": "./src/foundation/snow.css",
     "./request-guard": {
       "types": "./src/foundation/request-guard.ts",
       "import": "./dist/foundation/request-guard.js",
@@ -131,7 +144,7 @@
   "devDependencies": {
     "eslint": "^9.0.0",
     "typescript": "^5.3.0",
-    "typescript-eslint": "^8.59.1",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^4.0.0"
   }
 }

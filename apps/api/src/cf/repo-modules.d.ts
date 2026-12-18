@@ -4,7 +4,8 @@
 // them under names TypeScript cannot resolve, declared here, and the real files are wired in by name:
 //   '@ebda-src/repo'        -> packages/repo/src/index.ts
 //   '@ebda-src/cf-schema'   -> packages/cf-schema/src/store/migrations.generated.ts
-//   '@ebda-src/prisma-meta' -> packages/cf-schema/generated/prisma-meta.json
+//   '@ebda-src/prisma-meta' -> packages/cf-schema/generated/prisma-meta.json (tests only: the Worker loads it as its own
+//                              module through ./prisma-meta.ts, so it is not part of worker.js)
 // in apps/api/wrangler.jsonc "alias" (esbuild), vitest.shared.ts workspaceAliases and the two apps/api vitest
 // configs (vite). tests/unit/cf-repo-modules-shim.test.ts fails when a name declared here is missing from the real module.
 // Same idea as ./cloudflare-modules.d.ts for `cloudflare:*`.
@@ -86,6 +87,7 @@ declare module '@ebda-src/repo' {
       trackInventory: boolean;
       bundleGroupId: string | null;
     }>;
+    shipping: number;
     estimate: number | null;
     figures: RefundFigures | null;
     coversWholeOrder: boolean;
@@ -177,6 +179,38 @@ declare module '@ebda-src/repo' {
   export type SmartLayerAnswer =
     | { ok: true; json: string }
     | { ok: false; code: string; status: number; message: string };
+  /** `applyAssistantPrice`: one atomic price step (judge + product price + journal row) in the DO (do/smart-layer.ts). */
+  export interface AssistantPriceCall {
+    storeId: string;
+    productId: string;
+    changes: { price?: number; compareAtPrice?: number | null };
+    priceDropPercent: number;
+    windowMs: number;
+    row: {
+      id: string;
+      storeId: string;
+      previewId: string;
+      userId: string;
+      tool: string;
+      agent: Record<string, unknown>;
+    };
+  }
+  export type AssistantPriceAnswer =
+    | { status: 'not_found' }
+    | { status: 'invalid'; code: string }
+    | {
+        status: 'needs_approval';
+        reasons: string[];
+        fields: Record<string, { before: number | null; after: number | null }>;
+      }
+    | {
+        status: 'applied';
+        id: string;
+        appliedAt: number;
+        fields: Record<string, { before: number | null; after: number | null }>;
+        name: string;
+        productStatus: string;
+      };
   export function answerSmartLayerOp(db: SyncSql, op: string, argsJson: string): SmartLayerAnswer;
   export function runSmartLayerOp(db: SyncSql, op: string, args: unknown): unknown;
   export function ensureSmartLayerSchema(db: SyncSql): void;
@@ -194,6 +228,31 @@ declare module '@ebda-src/repo' {
     ref: string
   ): Promise<{ storeId: string } | { retry: true; reason: 'unresolved_reference' }>;
   export function resolveStoreId(d1: unknown, kind: string, id: string): Promise<string | null>;
+  /** platform/billing-cas.ts: guarded one-statement billing writes on the platform D1; each returns the rows it changed. */
+  export function updatePendingClaim(
+    d1: unknown,
+    a: { storeId: string; claimId: string; takenBy: string | null },
+    sets: ReadonlyArray<readonly [string, unknown]>
+  ): Promise<number>;
+  export function takeSettingsLease(
+    d1: unknown,
+    a: { id: string; token: string; now: number; ttlMs: number }
+  ): Promise<boolean>;
+  export function releaseSettingsLease(
+    d1: unknown,
+    a: { id: string; token: string }
+  ): Promise<void>;
+  export function revertAutoConfirmation(
+    d1: unknown,
+    a: {
+      storeId: string;
+      id: string;
+      actor: string;
+      reason: string;
+      now: number;
+      graceUntil: number;
+    }
+  ): Promise<number>;
   export function drainEntityIndexOutbox(
     db: SyncSql,
     d1: unknown,
@@ -341,6 +400,7 @@ declare module '@ebda-src/repo' {
   export type JsonKeyPatch = {
     set?: Record<string, unknown>;
     remove?: string[];
+    expect?: Record<string, Record<string, unknown>>;
     merge?: Record<string, Record<string, unknown>>;
   };
   export function patchStoreSettings(

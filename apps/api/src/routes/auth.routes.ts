@@ -48,6 +48,15 @@ import {
   exportLimiter,
 } from '../middleware/security';
 import { isPlatformOrigin } from '../lib/cors-cache';
+import { relayVerifiedHosts } from '../cf/ssr-client-ip';
+import {
+  legacyRefreshOutcome,
+  isStoredSentinel,
+  presentedBodyToken,
+  refreshAnswerData,
+  relayMayInstallCookies,
+  sessionAnswerData,
+} from '../lib/relay-migration';
 import { redis } from '../services/redis.service';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { customerAuthRoute } from '../lib/customer-auth';
@@ -69,6 +78,8 @@ import {
 import {
   JWT_AUDIENCES_ACCEPTED,
   JWT_ISSUERS_ACCEPTED,
+  addPasswordPolicyIssues,
+  failedPasswordRules,
   phoneBlankClearsSchema,
   toE164,
 } from '@ebda/shared';
@@ -159,22 +170,26 @@ function clearSessionCookies(res: Response): void {
 }
 
 // Validation schemas
+/** The language of the page the request was made on: it picks the language of the mail, never a target. */
+const pageLanguageSchema = z.enum(['ar', 'en']);
+/** For the two lookup routes and the passkey sign-in: any other value is ignored, never a 400 (their answer must not vary). */
+export const pageLanguage = (value: unknown): 'ar' | 'en' | undefined => {
+  const parsed = pageLanguageSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+};
+
 const registerSchema = z
   .object({
     email: z.string().email('Invalid email address'),
-    password: z
-      .string()
-      .min(8, 'Password must be at least 8 characters')
-      .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-      .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-      .regex(/[0-9]/, 'Password must contain at least one number')
-      .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
+    password: z.string().max(200).superRefine(addPasswordPolicyIssues),
     name: z.string().min(1).optional(),
     firstName: z.string().min(1).optional(),
     lastName: z.string().optional(),
     // Storefront sends the current tenant's storeId so registrations
     // are isolated per store. Admin app omits it.
     storeId: z.string().uuid().optional(),
+    /** The shopper's storefront language at sign-up; picks the verification email's language. */
+    language: pageLanguageSchema.optional(),
   })
   .refine(data => data.name || data.firstName, {
     message: 'Name or firstName is required',
@@ -187,6 +202,7 @@ const loginSchema = z.object({
   // Same as registerSchema — storefront passes storeId so login finds
   // the right tenant's account.
   storeId: z.string().uuid().optional(),
+  language: pageLanguageSchema.optional(),
 });
 
 /**
@@ -347,7 +363,13 @@ router.post('/login', authLimiters, async (req: Request, res: Response, next: Ne
     // The storefront names its store by header / host as well as in the body; a login with neither is the admin namespace, which
     // signs in at the identity service (no Postgres lookup to find out).
     const loginStore = data.storeId ?? (await resolvePublicStoreId(req)) ?? null;
-    const result = await AuthService.login(data.email, data.password, req.ip, loginStore);
+    const result = await AuthService.login(
+      data.email,
+      data.password,
+      req.ip,
+      loginStore,
+      data.language
+    );
 
     // MFA challenge: return the challenge token without issuing a real session.
     // The client must POST /auth/mfa/verify with the challengeToken + TOTP code.
@@ -383,17 +405,11 @@ router.post('/login', authLimiters, async (req: Request, res: Response, next: Ne
     // access token expires, without ever surfacing a re-login.
     setSessionCookies(res, result.accessToken, result.refreshToken);
 
-    // ALSO return the access token in the body so Bearer-token clients
-    // (the iOS admin PWA — Safari/WebKit purges third-party cookies) can
-    // store it in localStorage and send it via the Authorization header
-    // on every request. The cookie path is preserved for browsers that
-    // can rely on it; the API's auth middleware accepts either.
+    // The pair stays in the body only for a request with NO Origin (a non-browser client): a browser page, the storefront relay
+    // included, always has one, and script must not read a token (sessionAnswerData, lib/relay-migration.ts).
     res.json({
       success: true,
-      data: {
-        ...result,
-        csrfToken,
-      },
+      data: sessionAnswerData(result, { origin: req.headers.origin, csrfToken }),
     });
   } catch (error) {
     // Log failed login attempt
@@ -541,7 +557,9 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
   // (pure-browser path). Body wins when both are present so an explicit
   // localStorage token isn't shadowed by a stale cookie. Read outside the
   // `try` because the failure path needs to know which one was used.
-  const bodyRefreshToken = req.body?.refreshToken as string | undefined;
+  const bodyRefreshToken = presentedBodyToken(req.body?.refreshToken);
+  // An old bundle's stored "undefined": answered on the cookie lane with `staleRefreshToken` so the client drops it (relay-migration.ts).
+  const bodySentinel = isStoredSentinel(req.body?.refreshToken);
   const cookieRefreshToken =
     typeof req.cookies?.refresh_token === 'string' ? req.cookies.refresh_token : undefined;
 
@@ -582,9 +600,23 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
     // the victim into the attacker's account. A body-lane caller that is not
     // replacing its own cookie gets the pair in the body, which is all a
     // Bearer/localStorage client needs.
+    // Row 765: the one extra lane is the storefront relay's legacy-token migration (lib/relay-migration.ts): signed relay host
+    // equals the browser's Origin. It installs cookies and the pair is NOT echoed in the body, so the client can drop its copy.
+    // A legacy token that EQUALS the browser's own refresh cookie is the same cohort (cookie already holds it): through the relay it answers
+    // `migrated` too, so the client drops its copy instead of rewriting it on every refresh.
+    const { viaRelay, outcome: legacyOutcome } = legacyRefreshOutcome({
+      presentedInBody,
+      cookieRefreshToken,
+      relayOk: relayMayInstallCookies({
+        verifiedHost: relayVerifiedHosts.get(req),
+        origin: req.headers.origin as string | undefined,
+        production: config.nodeEnv === 'production',
+      }),
+    });
     if (
       !presentedInBody ||
       presentedInBody === cookieRefreshToken ||
+      viaRelay ||
       isPlatformOrigin(req.headers.origin as string | undefined, {
         webUrl: config.webUrl,
         adminUrl: config.adminUrl,
@@ -592,6 +624,15 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
       })
     ) {
       setSessionCookies(res, tokens.accessToken, tokens.refreshToken);
+    }
+    // Telemetry for removing the migration lane (no token, no user id): one line per legacy body-token refresh.
+    // `migrated` = cookies installed through the relay; `already_cookie` = the same, the cookie already held this token;
+    // `body_only` = the token stayed a body token (the client keeps its copy). Remove the lane when none of the three appears.
+    if (legacyOutcome) {
+      logger.info(
+        { event: 'legacy_body_token_refresh', outcome: legacyOutcome },
+        'legacy body-token refresh'
+      );
     }
 
     // Re-issue the CSRF token alongside the rotated pair.
@@ -651,13 +692,13 @@ router.post('/refresh', refreshGuards, async (req: Request, res: Response, next:
     // caller authenticated by the ambient cookie.)
     res.json({
       success: true,
-      data: presentedInBody
-        ? { ...tokens, csrfToken, refreshed: true }
-        : {
-            csrfToken,
-            refreshed: true,
-            ...(opts.staleBodyToken ? { staleRefreshToken: true } : {}),
-          },
+      data: refreshAnswerData({
+        viaRelay,
+        presentedInBody: !!presentedInBody,
+        tokens,
+        csrfToken,
+        staleBodyToken: !!opts.staleBodyToken || bodySentinel,
+      }),
     });
   };
 
@@ -850,7 +891,7 @@ router.post('/logout', async (req: Request, res: Response, next: NextFunction) =
     }
 
     const refreshToken =
-      (req.body?.refreshToken as string | undefined) ||
+      presentedBodyToken(req.body?.refreshToken) ||
       (req.cookies?.refresh_token as string | undefined);
 
     if (refreshToken) {
@@ -1296,18 +1337,13 @@ router.post(
     try {
       const changePasswordSchema = z.object({
         currentPassword: z.string().min(1, 'Current password is required'),
-        newPassword: z
-          .string()
-          .min(8, 'Password must be at least 8 characters')
-          .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-          .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-          .regex(/[0-9]/, 'Password must contain at least one number')
-          .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
+        newPassword: z.string().max(200).superRefine(addPasswordPolicyIssues),
       });
 
       const data = changePasswordSchema.parse(req.body);
       await AuthService.changePassword(req.user!.userId, data.currentPassword, data.newPassword, {
         storeId: req.user!.storeId,
+        email: req.user!.email,
       });
 
       res.json({
@@ -1398,7 +1434,12 @@ router.post(
             userAgent: req.headers['user-agent'],
           });
         // DO store: the service answers null at once and runs the audit itself (`auditIssued`) after the response.
-        const found = await AuthService.requestPasswordReset(parsed.data.email, scope, auditIssued);
+        const found = await AuthService.requestPasswordReset(
+          parsed.data.email,
+          scope,
+          auditIssued,
+          pageLanguage(req.body?.language)
+        );
         // Audit only when a link was actually issued: the row is internal (the
         // response below is identical either way), and logging every probe for
         // an unknown address would turn the audit trail into a spray log. The
@@ -1459,6 +1500,13 @@ router.post(
             code: 'VALIDATION_ERROR',
             message:
               'Password must be at least 8 characters with uppercase, lowercase, number, and special character',
+            // Same `details` shape the zod error handler emits, so the reset form names each unmet rule too.
+            details: {
+              password:
+                typeof password === 'string'
+                  ? failedPasswordRules(password).map(r => r.apiMessage)
+                  : [],
+            },
           },
         });
         return;
@@ -1587,7 +1635,8 @@ router.post(
       const result = parsed.success
         ? await AuthService.resendVerificationEmail(
             parsed.data.email,
-            typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null)
+            typeof storeId === 'string' ? storeId : ((await resolvePublicStoreId(req)) ?? null),
+            pageLanguage(req.body?.language)
           )
         : { ...GENERIC_RESEND_VERIFICATION_RESULT };
 

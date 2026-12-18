@@ -6,12 +6,15 @@ import { registrationRefusalText, validateRegistration } from './validate-regist
 import { useRouter } from 'next/navigation';
 import Link from '../../../components/StoreLink';
 import { Button, Input } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { api } from '@/lib/api';
 import { MinimalChrome } from '../../../components';
 import { useStoreUrl, useStore } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { authRefusalText } from '../../../lib/auth-refusal';
 import { readTypedBeforeHydration } from '../../../lib/adopt-typed-before-hydration';
+import { PasswordChecklist } from '../../../components/PasswordChecklist';
+import { isPasswordPolicyMet } from '@ebda/shared';
 import { PENDING_VERIFICATION_EMAIL_KEY } from '../../../components/ResendVerification';
 
 export default function RegisterClient() {
@@ -19,7 +22,7 @@ export default function RegisterClient() {
   const router = useRouter();
   const storeUrl = useStoreUrl();
   const { store } = useStore();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -70,6 +73,7 @@ export default function RegisterClient() {
           firstName: formData.firstName,
           lastName: formData.lastName,
           storeId: store?.id,
+          language,
         });
 
         if (!result.success) {
@@ -129,7 +133,7 @@ export default function RegisterClient() {
               </div>
             )}
 
-            <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+            <ReadyForm ref={formRef} onSubmit={handleSubmit} className="space-y-5">
               <div className="grid grid-cols-2 gap-4">
                 <Input
                   label={t('First name', 'الاسم الأول')}
@@ -167,7 +171,9 @@ export default function RegisterClient() {
                 value={formData.password}
                 onChange={setField('password')}
                 required
+                aria-describedby="register-password-rules"
               />
+              <PasswordChecklist id="register-password-rules" value={formData.password} />
 
               <Input
                 label={t('Confirm password', 'تأكيد كلمة المرور')}
@@ -212,11 +218,11 @@ export default function RegisterClient() {
                 className="w-full"
                 size="lg"
                 isLoading={isLoading}
-                disabled={!hydrated}
+                disabled={!hydrated || !isPasswordPolicyMet(formData.password)}
               >
                 {t('Create account', 'إنشاء حساب')}
               </Button>
-            </form>
+            </ReadyForm>
           </div>
         </div>
       </div>

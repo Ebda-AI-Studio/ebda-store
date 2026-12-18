@@ -25,7 +25,12 @@ interface AttentionFacts {
   products: number;
   deliveryZones: number;
   deliveryAreaRates: number;
-  subscription: { status: string | null; overLimitThisMonth: boolean } | null;
+  subscription: {
+    status: string | null;
+    overLimitThisMonth: boolean;
+    /** RECEIPT-KEEPS-SHOP-OPEN-1: a receipt we are still checking keeps the store open. */
+    receiptKeepsOpen?: boolean;
+  } | null;
   pendingBillingClaims: number;
   tax: { enabled: boolean; profileStatus: string | null };
   chatLinked: boolean;
@@ -34,6 +39,10 @@ interface AttentionFacts {
   awaitingInstapayOrders: number;
   /** Orders from the last 14 days whose online payment failed and that are still open. */
   failedPaymentOrders: number;
+  /** Changes the merchant's assistant is waiting to make, until the merchant approves them in the admin. */
+  pendingAgentRequests?: number;
+  /** Refunds the merchant gave that are not in the books yet (accounting on, older than the 1 h grace). 0 when unknown or off. */
+  refundsNotBooked: number;
 }
 
 export function computeAttention(f: AttentionFacts): AttentionItem[] {
@@ -123,7 +132,8 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
     });
   }
 
-  if (f.subscription?.status === 'past_due') {
+  // Never "pay now" while the receipt they sent keeps the store open; `billing_claim_pending` below tells them.
+  if (f.subscription?.status === 'past_due' && !f.subscription.receiptKeepsOpen) {
     items.push({
       id: 'billing_past_due',
       severity: 'action',
@@ -240,6 +250,37 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
         ar: 'عملاء حاولوا يدفعوا أونلاين والدفع فشل. كلّمهم أو سيبهم يحاولوا تاني.',
       },
       count: f.failedPaymentOrders,
+    });
+  }
+
+  if ((f.pendingAgentRequests ?? 0) > 0) {
+    items.push({
+      id: 'agent_requests_waiting',
+      severity: 'action',
+      section: 'agent-activity',
+      title: { en: 'Your assistant is waiting for your approval', ar: 'مساعدك مستنّي موافقتك' },
+      message: {
+        en: 'Your connected assistant asked to make a change that needs your approval. Review it and approve or reject it. Nothing changes until you do.',
+        ar: 'المساعد المتوصّل طلب تغيير محتاج موافقتك. راجعه ووافق عليه أو ارفضه. مفيش حاجة بتتغيّر قبل ما توافق.',
+      },
+      count: f.pendingAgentRequests,
+    });
+  }
+
+  // BOOKS 759: a refund was given and paid, but writing it into the books failed in the background. The money is safe and the
+  // refund stands; there is no automatic retry: the team is alerted and repairs the books by hand. Until then the merchant is not shown
+  // a clean success.
+  if (f.refundsNotBooked > 0) {
+    items.push({
+      id: 'refunds_not_booked',
+      severity: 'action',
+      section: 'orders',
+      title: { en: 'Refunds not in your books yet', ar: 'مرتجعات لسه ما اتسجلتش في دفاترك' },
+      message: {
+        en: 'A refund was paid but could not be written into your accounting yet. The refund itself stands. Our team has been alerted and will fix your books; no action needed from you.',
+        ar: 'المرتجع اتدفع بس لسه ما اتسجلش في المحاسبة. المرتجع نفسه سليم. الفريق اتنبّه وهيظبّط دفاترك، مش مطلوب منك حاجة.',
+      },
+      count: f.refundsNotBooked,
     });
   }
 

@@ -75,7 +75,7 @@ export function FooterLegalRow({
     <div
       data-footer-legal=""
       className={[
-        'flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between',
+        'flex flex-col gap-x-6 gap-y-2 text-sm sm:flex-row sm:items-center sm:justify-between',
         hairline && 'border-t py-4',
         className,
       ]

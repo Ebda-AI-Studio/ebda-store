@@ -19,7 +19,7 @@
  *  - PER-VISITOR STATE (finding 1): ANY Cookie header (consent, language, draft, analytics, auth),
  *    Authorization, or a non-HTML/RSC/action/prefetch request is ineligible, so the cached body is
  *    the one a cookieless visitor gets, by construction: the storefront server's only per-visitor
- *    inputs are the cookies (`force-language`, `force-cookie-consent`, `force-preview-draft`; the
+ *    inputs are the cookies (`ebda-language`, `ebda-cookie-consent`, `ebda-preview-draft`, and their old `force-*` names; the
  *    headers it reads are host-derived), and none can be present. A visitor who has set the
  *    consent cookie is rendered live, never from this cache. On a `/ar|/en` path the URL decides the
  *    language, so the language cookie is not part of the key there and the one Set-Cookie the render
@@ -36,9 +36,12 @@
 import { getLook } from '@ebda/shared';
 import { retryableUnavailable } from './resolve-unavailable-edge';
 import { suspendedStore503 } from './suspended-store-edge';
+import { langOnlyCookieHeader } from './src/lib/cookie-names';
 import { DEMO_HOSTS } from './src/lib/demo-hosts';
 import { noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
+import { carryCompleteness, renderWasComplete } from './render-completeness';
+import { withEdgeDeadline } from './edge-deadline';
 import { buildScopedKey } from './edge-build-id';
 import {
   acceptsHtmlDocument,
@@ -93,15 +96,15 @@ export function demoEdgeKey(request: Request): string | null {
     if (h.has(name)) return null;
   if (!acceptsHtmlDocument(h.get('accept'))) return null;
   // The ONLY cookie a cacheable request may carry is the storefront's own language cookie, exactly
-  // `force-language=ar|en` and nothing else in the header: the app writes it on every first load, so
+  // `ebda-language=ar|en` (or the old `force-language`) and nothing else in the header: the app writes it on every first load, so
   // refusing it would exclude every visitor after their first page. It selects one of two HTML
   // variants and is part of the key; consent, draft, auth, analytics or any second cookie bypass.
   let lang = '';
   const cookie = h.get('cookie');
   if (cookie !== null) {
-    const m = /^force-language=(ar|en)$/.exec(cookie.trim());
-    if (!m) return null;
-    lang = m[1];
+    const only = langOnlyCookieHeader(cookie);
+    if (only === null) return null;
+    lang = only;
   }
   const path = url.pathname;
   if (
@@ -144,9 +147,14 @@ export async function isDemoStoreHost(
   if (known && known.until > now) return known.demo;
   let demo = false;
   try {
-    const res = await fetcher(`${apiUrl}/public/store/resolve`, {
-      headers: { 'x-store-domain': host },
-    });
+    // A lookup that never answers is "could not ask" (the catch below): the demo page is never held by it.
+    const res = await withEdgeDeadline(
+      Promise.resolve(
+        fetcher(`${apiUrl}/public/store/resolve`, {
+          headers: { 'x-store-domain': host },
+        })
+      )
+    );
     // Ruling RESOLVE-BULLETPROOF-1: a 429/5xx is "could not ask", not "not a demo": keep the last verdict.
     if (known && !res.ok && res.status !== 404 && now - known.at < DEMO_VERDICT_STALE_MAX_MS) {
       demoVerdict.set(host, { demo: known.demo, until: now + 60_000, at: known.at });
@@ -159,7 +167,9 @@ export async function isDemoStoreHost(
     if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90 (never for 429/5xx)
     if (res.ok) {
       const store = (
-        (await res.json()) as { data?: { store?: { isDemo?: unknown; status?: unknown } } }
+        (await withEdgeDeadline(res.json())) as {
+          data?: { store?: { isDemo?: unknown; status?: unknown } };
+        }
       )?.data?.store;
       demo = store?.isDemo === true && store?.status === 'active';
     }
@@ -227,17 +237,25 @@ export async function serveDemoEdge(
   cache: Pick<Cache, 'match' | 'put'> = (caches as unknown as { default: Cache }).default
 ): Promise<Response> {
   // Ruling RESOLVE-BULLETPROOF-1: a store-unresolvable render leaves as 503 + Retry-After, never 500 (and never stored).
-  const origin = (r: Request) =>
-    render(r)
-      .then(res => retryableUnavailable(res, new URL(r.url).pathname))
-      .then(suspendedStore503);
+  // Ruling RENDER-COMPLETE-1: each layer below hands the render's completeness on to the copy it returns.
+  const origin = async (r: Request): Promise<Response> => {
+    const raw = await render(r);
+    const out = await suspendedStore503(await retryableUnavailable(raw, new URL(r.url).pathname));
+    return carryCompleteness(raw, out);
+  };
   const requestKey = build ? demoEdgeKey(request) : null;
   if (!requestKey || !build) return origin(request);
   const key = buildScopedKey(requestKey, build);
   const path = new URL(request.url).pathname;
 
-  const store = async (res: Response) => {
-    const copy = new Response(res.body, res);
+  const store = async (res: Response, rendered: Response) => {
+    // The body is read to its end first: only then is it known whether the render took a fallback (Ruling RENDER-COMPLETE-1).
+    const body = await res.arrayBuffer();
+    if (!renderWasComplete(rendered)) {
+      console.warn('demo edge: page not stored (incomplete render)'); // masked: no host, no path
+      return;
+    }
+    const copy = new Response(body, res);
     copy.headers.delete('set-cookie');
     copy.headers.set('Cache-Control', `public, max-age=${DEMO_EDGE_STALE_S}`);
     copy.headers.set('x-edge-cached-at', String(Date.now()));
@@ -253,7 +271,7 @@ export async function serveDemoEdge(
       if (age < DEMO_EDGE_STALE_S) {
         ctx.waitUntil(
           origin(new Request(request))
-            .then(r => (isStorable(r, path) ? store(r) : undefined))
+            .then(r => (isStorable(r, path) ? store(r, r) : undefined))
             .catch(() => {})
         );
         return withEdgeHeaders(hit, 'STALE', request);
@@ -268,6 +286,6 @@ export async function serveDemoEdge(
   const verdict = isDemoHost(new URL(key).hostname).catch(() => false);
   const res = await origin(request);
   if (!isStorable(res, path) || !(await verdict)) return res;
-  ctx.waitUntil(store(res.clone()).catch(() => {}));
-  return withEdgeHeaders(res, 'MISS', request);
+  ctx.waitUntil(store(res.clone(), res).catch(() => {}));
+  return carryCompleteness(res, withEdgeHeaders(res, 'MISS', request));
 }

@@ -99,7 +99,17 @@ export const BRAND = {
   /** The company behind Ebda (single source for every operator mention; ruling OPERATOR-1). */
   company: {
     legalNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات',
-    legalNameEn: 'Ebda Studio',
+    /** LEGALNAME-ARABIC-1: the legal name is the Arabic one ONLY until the papers give an official English form; English text prints it as is, followed by "trading as {shortNameEn}". */
+    legalNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات',
+    /** The legal form exactly as the founding contract spells it (LEGAL-MATCH-CONTRACT-1): a one-person limited liability company. */
+    legalFormAr: 'شركة شخص واحد محدودة المسئولية',
+    legalFormEn: 'One-Person Limited Liability Company',
+    /** The name where a legal identity is stated: name + form. */
+    legalFullNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات شركة شخص واحد محدودة المسئولية',
+    legalFullNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company',
+    /** The seat (COMPANY-LEGAL-1215). The commercial register and the tax card are NOT issued yet: no registration number is stated anywhere. */
+    seatCityAr: 'القاهرة',
+    seatCityEn: 'Cairo',
     shortNameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
     shortNameEn: 'Ebda AI Studio',
     /** Founding date (Ahmad, 2026-11-03): ISO, rendered with formatLegalDate, and `foundingDate` in the Organization JSON-LD. */
@@ -178,7 +188,8 @@ export const BRAND = {
   ],
   /**
    * The software products still COMING SOON (only CRM and ERP, by Ahmad's public-copy rule 2026-11-11: nothing else is announced as coming). They are NOT live products
-   * (siteNavProducts lists only live ones); the marketing site shows them as "coming soon".
+   * and no public navigation, footer or site map names them (Ahmad 2026-12-08, SITES-NO-CRM-ERP-1). This data only feeds their own
+   * crm.ebda.app / erp.ebda.app pages (studio-pages).
    */
   comingProducts: [
     // CRM + ERP (Ahmad 2026-11-10, Ruling COMING-SOON-CRM-ERP-1): the names of the live crm.ebda.app / erp.ebda.app coming-soon pages
@@ -265,6 +276,8 @@ export const BRAND = {
     unclaimableCustomDomains: ['ebda.store'],
     /** The company home (Ebda AI Studio: who we are, services, links to the products). Its own zone; never serves a store. ONE definition. */
     company: 'ebdaaistudio.com',
+    /** CHAT-HOST-1: the Ebda Chat host people open and every public link points at. `domains.whatsappApp` (wa) is the machine/legacy host. Parity-tested against FACTS.hosts.chat. */
+    chat: 'chat.ebda.app',
   },
   /**
    * The ONE public contact address (footer, contact page). hello@, ahlan@, privacy@ and security@ all receive mail
@@ -294,6 +307,17 @@ export function brandName(locale?: string | null): string {
   return locale && locale.toLowerCase().startsWith('ar') ? BRAND.nameAr : BRAND.name;
 }
 
+/**
+ * The company's legal name as a surface prints it (LEGALNAME-ARABIC-1): Arabic text prints the Arabic legal name alone; English text prints
+ * the same Arabic legal name followed by "trading as Ebda AI Studio", because no official English legal name exists yet. Never a register or
+ * tax number (none is issued).
+ */
+export function legalNameLine(locale?: string | null): string {
+  return locale && locale.toLowerCase().startsWith('ar')
+    ? BRAND.company.legalNameAr
+    : `${BRAND.company.legalNameEn}, trading as ${BRAND.company.shortNameEn}`;
+}
+
 /** Tagline for a locale (`ar*` gets the Arabic line), so an Arabic page never carries the English meta description. */
 export function brandTagline(locale?: string | null): string {
   return locale && locale.toLowerCase().startsWith('ar') ? BRAND.taglineAr : BRAND.tagline;
@@ -316,6 +340,7 @@ export function officeInfo(locale?: string | null) {
 }
 
 /** A service for a locale (name and one-line benefit). */
+// pq-allow(unused-export): test seam, imported by tests/unit/studio-nav-footer.test.tsx
 export function serviceInfo(locale?: string | null) {
   const ar = !!locale && locale.toLowerCase().startsWith('ar');
   return BRAND.services.map(s => ({
@@ -372,6 +397,49 @@ export function whatsappUrl(text?: string): string {
   const url = `https://wa.me/${BRAND.contact.whatsapp.replace(/\D/g, '')}`;
   return text ? `${url}?text=${encodeURIComponent(text)}` : url;
 }
+
+/**
+ * Our WhatsApp with a ready question that names the site and page by its address, for a number or icon that stands on every page.
+ * No link of ours to WhatsApp goes out without a text (tests/unit/whatsapp-links-carry-a-message.test.tsx).
+ */
+export function whatsappFromPage(lang: 'ar' | 'en', pageUrl: string): string {
+  const page = pageUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return whatsappUrl(
+    lang === 'ar' ? `أهلًا، عندي سؤال. (من صفحة ${page})` : `Hi, I have a question. (from ${page})`
+  );
+}
+
+/** The ONE Organization node every site's JSON-LD points at: the company site. Parity-tested against FACTS.company.organizationId. */
+export const ORGANIZATION_ID = `https://${BRAND.hosts.company}/#organization`;
+
+/**
+ * The studio's founder as structured data: identity only, under the Person @id his own site publishes, so the graphs join
+ * (Ahmad, 2026-11-11). Never on the legal pages (operator without a personal name).
+ */
+export const FOUNDER = {
+  '@type': 'Person',
+  '@id': 'https://mypovonai.com/#person',
+  name: 'Ahmad Sharaf',
+  sameAs: ['https://mypovonai.com'],
+} as const;
+
+/** The founder in his own words, for the two about pages (Ahmad, 2026-12-08). Only facts on record. */
+export const FOUNDER_TEXT = {
+  ar: {
+    name: 'أحمد شرف',
+    role: `مؤسس ${BRAND.company.shortNameAr}`,
+    text: `أسست الاستوديو وبديره من مصر، وببني ${BRAND.product.nameAr} و${BRAND.productWhatsapp.nameAr} بنفسي. لو عندك سؤال قبل ما تبدأ، ابعتلنا على واتساب.`,
+    link: 'ابعت سؤالك على واتساب',
+    alt: 'أحمد شرف مبتسم، لابس جاكيت كحلي وقميص أزرق فاتح',
+  },
+  en: {
+    name: 'Ahmad Sharaf',
+    role: `Founder of ${BRAND.company.shortNameEn}`,
+    text: `I founded the studio and run it from Egypt, and I build ${BRAND.product.nameEn} and ${BRAND.productWhatsapp.nameEn} myself. If you have a question before you start, message us on WhatsApp.`,
+    link: 'Ask your question on WhatsApp',
+    alt: 'Ahmad Sharaf smiling, in a navy jacket and a light blue shirt',
+  },
+} as const;
 
 /** The WhatsApp number for display, e.g. `+20 151 419 1411` (render left-to-right, selectable). */
 export function whatsappDisplay(): string {
@@ -663,6 +731,69 @@ export function whatsappPackageName(
     return `Chat ${n.toLocaleString('en-US')} AI replies${yearly ? ' (yearly)' : ''}`;
   return `شات ${n >= 10_000 ? n.toLocaleString('en-US') : String(n)} رد ذكي${yearly ? ' سنوي' : ''}`;
 }
+
+/**
+ * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = the button opens our WhatsApp with the
+ * chosen package in the message, because a new merchant cannot connect a number alone yet. Set it to true when they can: the buttons,
+ * their labels and the closing line switch back to the Chat app together. Log-in links never depend on it.
+ */
+export const CHAT_SELF_START: boolean = false;
+
+/** Where a "start with Ebda Chat" button leads, and what it says. `pkg` is the package of a price card. */
+export function chatStart(
+  lang: 'ar' | 'en',
+  pkg?: Exclude<WhatsAppPackageId, 'store-included'>,
+  selfStart: boolean = CHAT_SELF_START
+): { href: string; label: string } {
+  const ar = lang === 'ar';
+  const name = pkg ? whatsappPackageName(pkg, lang) : '';
+  if (selfStart) {
+    const start = ar ? 'ابدأ دلوقتي' : 'Start now';
+    const withPlan = ar ? `ابدأ بباقة ${name}` : `Start with ${name}`;
+    return { href: `https://${BRAND.hosts.chat}`, label: pkg ? withPlan : start };
+  }
+  if (pkg)
+    return {
+      href: whatsappUrl(
+        ar
+          ? `أهلًا، مهتم بباقة ${name}. (من صفحة ابدأ شات)`
+          : `Hi, I'm interested in the ${name} plan. (from the Ebda Chat page)`
+      ),
+      label: ar ? 'اختار الباقة وكلّمنا' : 'Choose this plan and message us',
+    };
+  return {
+    href: whatsappUrl(
+      ar
+        ? 'أهلًا، مهتم بابدأ شات. (من صفحة ابدأ شات)'
+        : "Hi, I'm interested in Ebda Chat. (from the Ebda Chat page)"
+    ),
+    label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
+  };
+}
+/**
+ * The line on top of every Ebda Chat guide while a new merchant cannot connect a number alone (same setting as `chatStart`).
+ * `guide` is the page's title, so the message says where the question comes from. null = the guide stands without the line.
+ */
+// pq-allow(unused-export): imported by .mjs builders (packages/site-kit/src/build/shell.mjs, apps/api/scripts/build-help-corpus.mjs)
+export function chatGuideStart(
+  lang: 'ar' | 'en',
+  guide: string,
+  selfStart: boolean = CHAT_SELF_START
+): { text: string; href: string; label: string } | null {
+  if (selfStart) return null;
+  const { label } = chatStart(lang, undefined, false);
+  return lang === 'ar'
+    ? {
+        text: 'عايز تبدأ مع ابدأ شات؟ ابعتلنا على واتساب، وهنوصّل رقمك معاك.',
+        href: whatsappUrl(`أهلًا، مهتم بابدأ شات. (من دليل «${guide}»)`),
+        label,
+      }
+    : {
+        text: 'Want to start with Ebda Chat? Message us on WhatsApp, and we will connect your number with you.',
+        href: whatsappUrl(`Hi, I'm interested in Ebda Chat. (from the guide "${guide}")`),
+        label,
+      };
+}
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
 /** A package by id (throws on an unknown id: ids are a closed set). */
@@ -744,7 +875,7 @@ const studioName = (lang: NavLang) =>
   lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn;
 
 /** The studio security mailbox (security.txt, the footer, the contact page). */
-export const BRAND_SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
+const BRAND_SECURITY_EMAIL = `security@${BRAND.domains.marketing}`;
 
 /** The studio home of a language (the wordmark target everywhere). */
 export function studioHomeLink(lang: NavLang): NavLink {
@@ -760,7 +891,7 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
     {
       ...mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       id: 'store',
-      blurb: L(lang, 'متجرك أونلاين في دقايق', 'Your online store in minutes'),
+      blurb: L(lang, 'متجرك أونلاين من غير مبرمج', 'Your online store, no developer needed'),
     },
     {
       ...mlink(
@@ -772,20 +903,11 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
       id: 'whatsapp',
       blurb: L(
         lang,
-        'كلّم عملاءك على واتساب من مكان واحد',
-        'Talk to your customers on WhatsApp, from one inbox'
+        'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
+        'Sell and support your customers on WhatsApp from one place'
       ),
     },
   ];
-}
-
-/** The coming-soon software rows of the Products menu (names and one-line blurbs from BRAND.comingProducts). */
-export function siteNavComingSoon(lang: NavLang): { id: string; label: string; blurb: string }[] {
-  return BRAND.comingProducts.map(p => ({
-    id: p.id,
-    label: L(lang, p.nameAr, p.nameEn),
-    blurb: L(lang, p.shortAr, p.shortEn),
-  }));
 }
 
 /** The Resources menu: Help centre, Docs, Service status, each in the page's language (docs: English at the root; help and status: Arabic at the root). */
@@ -812,7 +934,7 @@ export function siteNavResources(lang: NavLang): (NavLink & { id: NavSite })[] {
 
 /**
  * The bar's flat link row (Ruling MKT-1130-NAV-2, design brief v2.1 C2): Ebda Store, Ebda Chat, Pricing, Help. No mega-menu; the other
- * destinations (Resources, About, Contact, coming-soon products) live in the Menu, the footer and the pages themselves.
+ * destinations (Resources, About, Contact) live in the Menu, the footer and the pages themselves.
  */
 export function siteNavBar(lang: NavLang): NavLink[] {
   const [store, chat] = siteNavProducts(lang) as [SiteNavProduct, SiteNavProduct];
@@ -828,7 +950,12 @@ export function siteNavBar(lang: NavLang): NavLink[] {
 /** The studio's own pages: About, Contact. */
 export function siteNavStudio(lang: NavLang): NavLink[] {
   return [
-    mlink(lang, 'about', L(lang, 'عن الستوديو', 'About the studio'), '/about/'),
+    // the About page lives on the company site only (DOMAIN-SPLIT-CLEAN-1): an absolute link, no path on ebda.app
+    {
+      id: 'about',
+      label: L(lang, 'عن الستوديو', 'About the studio'),
+      href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en'}/about/`,
+    },
     mlink(lang, 'contact', L(lang, 'تواصل معنا', 'Contact'), '/contact/'),
   ];
 }
@@ -857,7 +984,7 @@ export function siteNavLogin(
     {
       id: 'whatsapp',
       label: L(lang, 'دخول ابدأ شات', 'Log in to Ebda Chat'),
-      href: brandUrl(BRAND.domains.whatsappApp),
+      href: brandUrl(BRAND.hosts.chat),
     },
   ];
   // a product page logs in to its own product only (MKT-WA-CHROME-1: a Chat page never sends a visitor to the Store app)
@@ -885,7 +1012,6 @@ export const siteNavLabels = (lang: NavLang) => ({
   products: L(lang, 'المنتجات', 'Products'),
   resources: L(lang, 'المصادر', 'Resources'),
   studio: L(lang, 'الستوديو', 'Studio'),
-  comingSoon: L(lang, 'قريبًا', 'Coming soon'),
   menu: L(lang, 'القائمة', 'Menu'),
 });
 
@@ -926,11 +1052,7 @@ export function productBar(
       mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/whatsapp/#pricing'),
       mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/whatsapp/#faq'),
     ],
-    cta: {
-      id: 'cta',
-      label: L(lang, 'ابدأ مع ابدأ شات', 'Start with Ebda Chat'),
-      href: brandUrl(BRAND.domains.whatsappApp),
-    },
+    cta: { id: 'cta', ...chatStart(lang) },
   };
 }
 
@@ -951,7 +1073,10 @@ export interface SiteFooterColumn {
  * 2026-10-23, kept by Ruling DESIGN-LEAD-2 on 2026-11-30: it is on every page of five sites); the comparison and vertical pages are
  * linked from the end of /store (ExploreLinks). The legal entity's full name is not here: it lives on the legal pages only (AR-STUDIO-NAME-1).
  */
-export function siteFooter(lang: NavLang): {
+export function siteFooter(
+  lang: NavLang,
+  pageUrl: string = lang === 'ar' ? BRAND_MARKETING_URL : `${BRAND_MARKETING_URL}/en`
+): {
   label: string;
   brand: {
     name: string;
@@ -990,7 +1115,7 @@ export function siteFooter(lang: NavLang): {
           id: 'whatsapp',
           label: L(lang, 'واتساب', 'WhatsApp'),
           value: whatsappDisplay(),
-          href: whatsappUrl(),
+          href: whatsappFromPage(lang, pageUrl),
         },
       ],
       social: SOCIAL_PROFILES.map(a => ({
@@ -1155,16 +1280,10 @@ export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
   const a = (i: NavLink, cls = '') =>
     `<a href="${esc(i.href)}"${cls ? ` class="${cls}"` : ''}${i.id === active ? ' aria-current="page"' : ''}>${esc(i.label)}</a>`;
   const li = (i: NavLink) => `<li>${a(i)}</li>`;
-  const soon = siteNavComingSoon(lang);
   const menu = (title: string, items: string) =>
     `<li class="nav-products"><details><summary>${esc(title)}</summary><ul>${items}</ul></details></li>`;
-  const group = (title: string, links: NavLink[], more: { label: string }[] = []) =>
-    `<li class="menu-group"><p>${esc(title)}</p><ul>${links.map(li).join('')}${more
-      .map(
-        p =>
-          `<li class="np-soon"><span>${esc(p.label)} <em class="np-badge">${esc(t.comingSoon)}</em></span></li>`
-      )
-      .join('')}</ul></li>`;
+  const group = (title: string, links: NavLink[]) =>
+    `<li class="menu-group"><p>${esc(title)}</p><ul>${links.map(li).join('')}</ul></li>`;
   return (
     `<nav class="top-nav" aria-label="${esc(t.nav)}">` +
     `<ul class="nav-links">` +
@@ -1173,8 +1292,8 @@ export function siteNavHtml(lang: NavLang, active: NavSite | null): string {
     menu(login.label, login.items.map(li).join('')) +
     `<li>${a(cta, 'nav-cta')}</li>` +
     `</ul>` +
-    `<details class="nav-menu"><summary><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><span>${esc(t.menu)}</span></summary>` +
-    `<ul>${group(t.products, products, soon)}${group(t.resources, resources)}${group(t.studio, studio)}${group(login.label, login.items)}<li class="menu-cta">${a(cta, 'nav-cta')}</li></ul></details>` +
+    `<details class="nav-menu"><summary><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="nm-bars" d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path class="nm-x" d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><span>${esc(t.menu)}</span></summary>` +
+    `<ul>${group(t.products, products)}${group(t.resources, resources)}${group(t.studio, studio)}${group(login.label, login.items)}<li class="menu-cta">${a(cta, 'nav-cta')}</li></ul></details>` +
     `</nav>`
   );
 }
@@ -1196,8 +1315,13 @@ const colHtml = (c: SiteFooterColumn) =>
     .join('')}</ul></nav>`;
 
 /** The footer for the support sites: the same data as the marketing React `Footer`. `markHtml` is the caller's icon. */
-export function siteFooterHtml(lang: NavLang, markHtml: string, year: number): string {
-  const f = siteFooter(lang);
+export function siteFooterHtml(
+  lang: NavLang,
+  markHtml: string,
+  year: number,
+  pageUrl?: string
+): string {
+  const f = siteFooter(lang, pageUrl);
   const contacts = f.brand.contacts
     .map(
       c =>
@@ -1213,9 +1337,9 @@ export function siteFooterHtml(lang: NavLang, markHtml: string, year: number): s
 }
 
 /**
- * The Products panel (desktop) and the mobile menu's Products group, as CSS: one card per product, anchored to its
- * trigger with logical properties (so it mirrors in Arabic RTL). It reads only --fg, --muted, --line and --panel, which
- * every Ebda site defines, plus the brand night and gold for the icon tile. The marketing site's globals.css carries
+ * The header's two disclosures, as CSS: the Log in panel (desktop), and the Menu under 1200px (Ruling SITES-MENU-1), one sheet as wide as
+ * the screen that hangs from the 64px header row: it fills a phone, and on a tablet its groups stand side by side over a dimmed page that
+ * does not scroll. Logical properties throughout (it mirrors in Arabic). It reads only tokens every Ebda site defines. The marketing site's globals.css carries
  * the same block between `nav-products:start` and `nav-products:end` (tests/unit/site-nav-shared.test.ts keeps them equal).
  */
 export const SITE_NAV_PANEL_CSS = `
@@ -1228,10 +1352,35 @@ export const SITE_NAV_PANEL_CSS = `
 .np-txt b{font-weight:600;line-height:1.35}
 .np-txt span{color:var(--muted);font-size:.875rem;line-height:1.5}
 .menu-group>p{margin:0;padding:6px var(--np-inset,10px);color:var(--muted);font-size:.8125rem;font-weight:600}
-.np-soon{display:flex;align-items:center;padding:10px;min-height:44px;color:var(--muted)}
-.np-soon b,.np-soon>span{font-weight:600;color:var(--muted)}
-.np-badge{font-style:normal;margin-inline-start:6px;padding:1px 8px;border:1px solid var(--line-strong,var(--line));border-radius:999px;font-size:.75rem;font-weight:600;color:var(--accent-text,var(--fg))}
-.menu-group .np-soon{padding:8px 0}
+.nav-menu{position:static}
+.nav-menu>summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;margin-inline-end:-12px;padding:0 12px;color:var(--fg);white-space:nowrap}
+.nav-menu .nm-x,.nav-menu[open] .nm-bars{display:none}
+.nav-menu[open] .nm-x{display:inline}
+.nav-menu>ul{position:absolute;inset-inline:0;top:100%;z-index:60;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;box-sizing:border-box;height:calc(100dvh - 64px - var(--ebda-consent-h,0px));margin:0;padding:0 16px 16px;overflow-y:auto;overscroll-behavior:contain;list-style:none;background:var(--canvas);border-top:1px solid var(--line)}
+.nav-menu:not([open])>ul{display:none}
+.nav-menu>ul>li{grid-column:1/-1;margin:0;padding:12px 0;border-bottom:1px solid var(--line)}
+.nav-menu>ul>li:last-child{border-bottom:0}
+.nav-menu>ul>.menu-group+.menu-group{grid-column:auto}
+.nav-menu>ul>.menu-group+.menu-group+.menu-group+.menu-group{grid-column:1/-1}
+.nav-menu .menu-group>p{padding:4px 0}
+.nav-menu .menu-group>ul{list-style:none;margin:0;padding:0}
+.nav-menu .menu-group a{display:flex;align-items:center;min-height:44px;padding:0;color:var(--fg);text-decoration:none}
+.nav-menu .menu-group a:hover,.nav-menu .menu-group a[aria-current]{color:var(--accent-text)}
+.nav-menu .menu-group:not(.menu-group~.menu-group) a{min-height:48px;font-size:1.25rem;font-weight:600}
+.nav-menu>ul :focus-visible{outline-offset:-3px}
+@media (min-width:640px){
+.nav-menu>ul{display:flex;flex-wrap:wrap;column-gap:32px;height:auto;max-height:calc(100dvh - 64px - var(--ebda-consent-h,0px));padding-block:12px;border-bottom:1px solid var(--line)}
+.nav-menu>ul>li{flex:1 0 100%}
+.nav-menu>ul>.menu-group{flex:1 0 auto;border-bottom:0}
+}
+@media (max-width:1199px){
+html:has(.nav-menu[open]){overflow:hidden;scrollbar-gutter:stable}
+.site-header:has(.nav-menu[open])::after{content:'';position:absolute;inset-inline:0;top:64px;z-index:55;height:100vh;background:rgb(10 11 12/.64)}
+}
+@media (prefers-reduced-motion:no-preference){
+.nav-menu[open]>ul{animation:nav-menu-in .2s cubic-bezier(.2,0,0,1)}
+@keyframes nav-menu-in{from{opacity:0;transform:translateY(-8px)}}
+}
 `.replace(/\n/g, '');
 
 /**
@@ -1317,7 +1466,7 @@ export const SITE_NAV_CSS =
 .header-row{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;padding-block:8px}
 .wordmark{display:inline-flex;align-items:center;gap:8px;min-height:44px;flex:none;text-decoration:none;color:var(--fg);font-weight:600;font-size:1.1rem;white-space:nowrap}
 .wordmark:hover{color:var(--fg)}
-.top-nav{min-width:0;position:relative}
+.top-nav{min-width:0}
 .top-nav ul{list-style:none;margin:0;padding:0}
 .top-nav a{color:var(--fg);text-decoration:none;padding:6px 2px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
 .top-nav a:hover,.top-nav a[aria-current=page]{color:var(--accent-text,var(--lift))}
@@ -1342,21 +1491,17 @@ export const SITE_NAV_CSS =
 .ta-list mark{background:transparent;color:var(--accent-text);font-weight:600}
 .ta-sec{color:var(--muted);font-size:.8125rem}
 .ta-list .ta-all{color:var(--muted);font-size:.9rem}
-.nav-menu{display:none}
-.nav-menu>ul{position:absolute;inset-inline-end:0;top:100%;z-index:60;width:min(340px,calc(100vw - 32px));max-height:calc(100dvh - 80px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin-block-start:6px}
-.nav-menu>ul a{display:flex;padding:10px}
-.nav-menu .menu-group+.menu-group{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
-.nav-menu .menu-cta{padding:8px 0 4px}
-.nav-menu .menu-group .np-soon{padding:8px 10px}
+@media (max-width:639px){.nav-menu .menu-cta a{display:flex}}
 .site-bar{border-bottom:1px solid var(--line)}
 .site-bar-row{display:flex;align-items:center;min-height:48px}
 .site-bar a{display:inline-flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none;white-space:nowrap}
 .site-bar a:hover{color:var(--accent-text)}
 .site-bar .site-chip{font-weight:600;padding-inline-end:18px;border-inline-end:1px solid var(--line)}
 .site-bar ul{display:flex;gap:20px;list-style:none;margin:0;padding:0;padding-inline-start:18px}
-@media (min-width:1200px){.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
-@media (max-width:1199px){.top-nav .nav-links{display:none}.nav-menu{display:block}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
+@media (min-width:1200px){.nav-menu{display:none}.header-row{reading-flow:flex-visual}.top-nav,.top-nav .nav-links{display:contents}.nav-links>li{order:1;margin-inline-start:6px}.nav-links>.nav-end{order:2;flex:1 1 0;margin:0}.header-row>.search{order:3}.header-row>.lang-switch{order:4}.nav-links>.nav-end~li{order:5}.nav-links>.nav-end~.nav-products~li{order:6}.site-header .search:focus-within button{display:block;position:absolute;inset-inline-end:4px;top:4px;min-height:36px;padding:4px 12px}.site-header .search:focus-within input{padding-inline-end:76px}}
+@media (max-width:1199px){.header-row{reading-flow:flex-visual}.top-nav .nav-links{display:none}.top-nav{order:3}.header-row>.search{margin-inline-start:auto}.header-row>.wordmark+.top-nav{margin-inline-start:0}.header-row:not(:has(>.search))>.wordmark{margin-inline-end:auto}.site-header .search:focus-within button{display:block}}
 @media (max-width:640px){.header-row{gap:4px}.wordmark{font-size:.9375rem}.nav-menu summary{justify-content:center}.nav-menu summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.site-header .search:not(:focus-within) input{width:44px;padding:0;border-color:transparent;background:transparent;color:transparent;cursor:pointer}.site-header .search:not(:focus-within) input::placeholder{color:transparent}.site-header .search:focus-within{position:absolute;inset-inline:16px;top:0;bottom:0;z-index:5;background:var(--canvas)}.site-header .search:focus-within .search-ico{top:22px}.site-header .search:focus-within input{flex:1 1 0;width:0}.ta-list,.ta-note{inset-inline:0;inline-size:auto}.site-bar ul{gap:16px;padding-inline-start:14px}.site-bar .site-chip{padding-inline-end:14px}}
+@media (max-width:389px){.header-row>.top-nav,.header-row>.search{flex:none}.header-row>.wordmark{flex:0 1 auto;min-width:0;white-space:normal;line-height:1.25}.header-row>.wordmark svg{flex:none}}
 @media (max-width:359px){.wordmark span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 `.replace(/\n/g, '') + SITE_NAV_PANEL_CSS;
 
@@ -1388,7 +1533,7 @@ export const SITE_FOOTER_CSS = `
 .sf-social span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .sf-col h2{font-size:.8125rem;font-weight:600;color:${BRAND.colors.lift};margin:0 0 6px}
 .sf-col ul{list-style:none;margin:0;padding:0;display:grid}
-.sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
+.sf-col a,.sf-col button{display:inline-flex;align-items:center;padding:6px 0;min-height:44px;min-width:44px;color:#f3f5f4;background:none;border:0;font:inherit;text-align:start;cursor:pointer}
 .sf-col button:hover{color:${BRAND.colors.lift};text-decoration:underline;text-underline-offset:3px}
 .sf-bottom{border-top:1px solid #2f3435;margin-top:32px;padding-top:16px}
 .sf-bottom p{margin:0;color:#a9b1af}

@@ -19,6 +19,7 @@ import {
   withMoneyTx,
 } from '@ebda/database';
 import { storeDb, storeMoney, storeRepo, storeWriter } from '../lib/repo-factory';
+import { storeDo } from '../lib/store-backend';
 import { isP2002 } from '../lib/prisma-errors';
 import { platformDb } from '../lib/platform-directory';
 import { listDirectoryStores } from './platform/directory-d1';
@@ -37,6 +38,9 @@ import { auditLog } from '../middleware/security';
 import logger from '../lib/logger';
 
 import { CARRIER_REGISTRY } from './carriers/registry';
+import { readDestination } from './carriers/destination';
+import { cashForBooking, egp, type CashDecision } from './carriers/booking-cash';
+import { BACKORDER_CANCEL_MARKER } from './accounting/posting/prior-reversed-qty';
 import { withAramexEmails } from './carriers/aramex.carrier';
 import {
   activeCredentials,
@@ -54,13 +58,19 @@ import {
   type CarrierCredentialUpdate,
 } from './carriers/carrier-connection.service';
 import { isProviderUsableForStore } from './payment-providers/provider-gate';
-import { recordProviderOperation, reportConnectionCheck } from './provider-verification.service';
+import {
+  provenLiveProviders,
+  recordProviderOperation,
+  reportConnectionCheck,
+} from './provider-verification.service';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { describeConnectionCheck, type CredentialMode } from '@ebda/shared';
 import {
   ShippingCarrierProvider,
   CarrierCode,
   ShipmentAddress,
+  CarrierPlaceChoice,
+  CarrierPlaces,
   CarrierError,
   CarrierCallContext,
   CarrierLabel,
@@ -81,21 +91,6 @@ export function getCarrierProvider(code: string): ShippingCarrierProvider | unde
 /** A shipment still `creating` after this long lost its worker; it can be claimed again. */
 const CLAIM_STALE_MS = 5 * 60_000;
 
-/**
- * The COD the carrier must collect for an order, in piastres: the unpaid `cod` payment's
- * amount (which already carries any COD fee and net of any wallet credit), else 0.
- */
-export function codAmountForOrder(order: {
-  payments?: Array<{ provider: string; status: string; amount: number; createdAt?: Date }>;
-}): number {
-  const open = (order.payments ?? [])
-    .filter(
-      p => p.provider === 'cod' && ['pending', 'cod_pending', 'processing'].includes(p.status)
-    )
-    .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
-  return open[0]?.amount ?? 0;
-}
-
 /** The public callback URL a carrier is given for a store, secret path token included. */
 export function carrierCallbackUrl(carrier: string, storeId: string, secret: string): string {
   return `${appConfig.apiUrl.replace(/\/+$/, '')}/api/v1/webhooks/shipping/${carrier}/${storeId}/${secret}`;
@@ -107,7 +102,10 @@ const CARRIER_CONFIG_CACHE_TTL = 300;
 // of an older shape (v1: decrypted credentials; v2: before the catalog blob + test_mode) fed to
 // the readers below would read as "no credentials". Bump it on ANY change to the cached value's
 // shape.
-const CARRIER_CONFIG_CACHE_PREFIX = 'shipping:carrier-configs:v3:';
+const CARRIER_CONFIG_CACHE_PREFIX = 'shipping:carrier-configs:v4:';
+
+/** The StoreDO migration that records the store-level auto-book opt-out; booking by itself waits for the DO to report it. */
+const AUTO_BOOK_MIGRATION_ID = 'cf-0014_auto_book_existing_off';
 
 // Redis lock for tracking cron
 const TRACKING_CRON_LOCK = 'shipping:tracking-cron';
@@ -132,6 +130,22 @@ type CarrierConfigInput = {
   isDefault?: boolean;
   settings?: Record<string, unknown>;
 };
+
+/** The other carrier rows of a store, read next to a save (the merge base for the store-wide auto-book choice). */
+type CarrierPeer = { isDefault: boolean; settings: unknown };
+
+/** The store's auto-book choice as seen on its other couriers: the previous default's own boolean, else `false` if any says so. */
+function inheritedAutoBook(peers: CarrierPeer[]): boolean | undefined {
+  const flag = (p: CarrierPeer) => (p.settings as { autoBook?: unknown } | null)?.autoBook;
+  const prev = peers.find(p => p.isDefault && typeof flag(p) === 'boolean');
+  if (prev) return flag(prev) as boolean;
+  return peers.some(p => flag(p) === false) ? false : undefined;
+}
+
+/** What a courier with no choice of its own gets: its siblings' choice, else the store-level opt-out, else nothing (ON). */
+function autoBookFor(peers: CarrierPeer[], storeOff: boolean): boolean | undefined {
+  return inheritedAutoBook(peers) ?? (storeOff ? false : undefined);
+}
 
 class ShippingCarrierService {
   private trackingCronTimer: ReturnType<typeof setInterval> | null = null;
@@ -180,7 +194,12 @@ class ShippingCarrierService {
   /** Config rows for the ADMIN: write-only credentials (hints), no ciphertext, no secret. */
   async getPublicCarrierConfigs(storeId: string) {
     const rows = await this.getConfigRows(storeId);
-    return rows.map(cfg => publicCarrierConfig(cfg));
+    const proven = await provenLiveProviders(storeId);
+    return rows.map(cfg => {
+      const pub = publicCarrierConfig(cfg);
+      pub.liveProven = proven.has(String(cfg.carrier));
+      return pub;
+    });
   }
 
   async getCarrierConfig(storeId: string, carrier: CarrierCode) {
@@ -244,6 +263,83 @@ class ShippingCarrierService {
   }
 
   /**
+   * The store-level opt-out (AUTO-BOOK-EXISTING-1215): the migration records `autoBookDefault: false` in the store's settings for
+   * every store that existed when auto-book became the default. A courier row without its own `autoBook` follows it, so a new,
+   * re-created or newly-default courier of such a store stays OFF. Read fresh. `undefined` = it could not be read: the booking
+   * decision then refuses (fail closed) and no save writes anything on its account.
+   */
+  private async storeAutoBookOff(storeId: string): Promise<boolean | undefined> {
+    try {
+      const st = (await (
+        await storeDb(storeId)
+      ).store.findUnique({ where: { id: storeId }, select: { settings: true } })) as {
+        settings?: Record<string, unknown> | null;
+      } | null;
+      if (!st) return undefined;
+      return st.settings?.autoBookDefault === false;
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ShippingCarrierService] store auto-book default unreadable');
+      return undefined;
+    }
+  }
+
+  /** What a courier with no choice of its own inherits: the other couriers' rows and the store-level opt-out, as actually read. */
+  private async autoBookContext(
+    storeId: string,
+    carrier: CarrierCode
+  ): Promise<{ peers: CarrierPeer[]; storeOff: boolean }> {
+    let peers: CarrierPeer[] = [];
+    try {
+      const rows = await (
+        await storeDb(storeId)
+      ).shippingCarrierConfig.findMany({
+        where: { storeId, NOT: { carrier } },
+        select: { isDefault: true, settings: true },
+      });
+      peers = rows as CarrierPeer[];
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ShippingCarrierService] sibling couriers unreadable');
+    }
+    // an unreadable store-level value is NOT written as an opt-out: only what was actually read is persisted
+    return { peers, storeOff: (await this.storeAutoBookOff(storeId)) === true };
+  }
+
+  /** The StoreDO has applied the migration that records the opt-out (fail closed until it reports it; Postgres stores have no DO). */
+  private async autoBookMigrationApplied(storeId: string): Promise<boolean> {
+    try {
+      if ((await storeRepo(storeId)).backend !== 'do') return true;
+      return (await storeDo(storeId).schemaVersion()).applied.includes(AUTO_BOOK_MIGRATION_ID);
+    } catch (err) {
+      logger.warn({ err, storeId }, '[ShippingCarrierService] store schema version unreadable');
+      return false;
+    }
+  }
+
+  /**
+   * The courier the booking job may book with by itself, or null (AUTO-BOOK-DEFAULT-1): the DEFAULT, ENABLED courier, unless its
+   * settings say `autoBook: false` (absent = ON), read from the store's own rows right now (never the cached rows). The manual
+   * carrier never books by itself; there is no "first enabled courier" fallback here.
+   */
+  async autoBookCarrier(storeId: string): Promise<CarrierCode | null> {
+    const rows = await (
+      await storeDb(storeId)
+    ).shippingCarrierConfig.findMany({
+      where: { storeId, isDefault: true, enabled: true },
+      select: { carrier: true, settings: true },
+    });
+    const row = rows[0];
+    if (!row) return null;
+    const s = (row.settings as Record<string, unknown> | null) ?? {};
+    if (row.carrier === 'manual' || s.autoBook === false) return null;
+    if (s.autoBook === undefined) {
+      // no choice of its own: the store-level record decides, and the DO must have applied the migration that writes it
+      if (!(await this.autoBookMigrationApplied(storeId))) return null;
+      if ((await this.storeAutoBookOff(storeId)) !== false) return null; // opted out, or unreadable: do not book
+    }
+    return row.carrier as CarrierCode;
+  }
+
+  /**
    * Switch a carrier off (and out of the default slot) with one unconditional write: no merge, no gate, no compare-and-swap, so
    * it cannot answer 409 or be reverted by a concurrent save. The compensation of a refused enable and the admin deactivate use it.
    */
@@ -265,6 +361,8 @@ class ShippingCarrierService {
     const entry = carrierEntry(carrier);
     type Existing = Awaited<ReturnType<typeof prisma.shippingCarrierConfig.findUnique>>;
     // The merge of this save over the stored row (a secret: the base is always read fresh, never the cache).
+    // What a courier without a choice of its own inherits: read once, here, from the store's own rows and settings.
+    const ctx = await this.autoBookContext(storeId, carrier);
     const plan = (existing: Existing) => {
       let cipher = existing?.credentials ?? '';
       let hints: unknown = existing?.credentialHints ?? {};
@@ -315,7 +413,27 @@ class ShippingCarrierService {
       }
       const settings: Record<string, unknown> = { ...(input.settings ?? {}) };
       delete settings.sandbox; // the mode is the row's testMode, never a stored setting
-      const nextSettings = input.settings ? settings : ((existing?.settings as object) ?? {});
+      // AUTO-BOOK-DEFAULT-1: `autoBook` is the merchant's switch. A boolean sent in the save is stored as given; when the save does
+      // not carry one, the stored value is kept (a settings save never flips it). Anything that is not a boolean is dropped.
+      const sentAutoBook = settings.autoBook;
+      delete settings.autoBook;
+      if (typeof sentAutoBook === 'boolean') {
+        settings.autoBook = sentAutoBook;
+      } else {
+        const stored = existing?.settings as Record<string, unknown> | null | undefined;
+        if (typeof stored?.autoBook === 'boolean') settings.autoBook = stored.autoBook;
+        else {
+          // A courier without its own choice takes the store's: a merchant who switched auto-booking off (or was migrated
+          // off) must not get it back by connecting or defaulting another courier. `setDefaultCarrier` uses the same rule.
+          const inherited = autoBookFor(nextDefault ? ctx.peers : [], ctx.storeOff);
+          if (inherited !== undefined) settings.autoBook = inherited;
+        }
+      }
+      let nextSettings: object = input.settings ? settings : ((existing?.settings as object) ?? {});
+      if (!input.settings && settings.autoBook !== undefined) {
+        // no settings in this save: the inherited choice is the only thing written into the stored ones
+        nextSettings = { ...nextSettings, autoBook: settings.autoBook };
+      }
 
       if (nextEnabled) {
         assertCarrierEnableAllowed({
@@ -497,10 +615,32 @@ class ShippingCarrierService {
     const w = await storeWriter(storeId);
     const row = await w.shippingCarrierConfig.findUnique({
       where: { storeId_carrier: { storeId, carrier } },
-      select: { enabled: true },
+      select: { enabled: true, settings: true, updatedAt: true },
     });
     if (!row?.enabled) {
       throw new AppError(409, 'NOT_ENABLED', 'Enable the carrier before making it the default');
+    }
+    // The new default takes the store's auto-book choice unless it has its own (same rule as a save that makes it the default).
+    const own: { autoBook?: unknown } = (row.settings as { autoBook?: unknown } | null) ?? {};
+    if (typeof own.autoBook !== 'boolean') {
+      const ctx = await this.autoBookContext(storeId, carrier);
+      const inherited = autoBookFor(ctx.peers, ctx.storeOff);
+      if (inherited !== undefined) {
+        // compare-and-swap on updatedAt, as the save path does: a settings save that landed in between wins (409), nothing is lost
+        const stamped = await w.shippingCarrierConfig.updateMany({
+          where: { storeId, carrier, updatedAt: row.updatedAt },
+          data: {
+            settings: { ...(row.settings as object), autoBook: inherited },
+            updatedAt: new Date(),
+          } as never,
+        });
+        if (stamped.count !== 1)
+          throw new AppError(
+            409,
+            'CARRIER_CONFIG_CHANGED',
+            'This carrier was saved from another tab a moment ago. Reload it and try again.'
+          );
+      }
     }
     await w.$transaction([
       w.shippingCarrierConfig.updateMany({
@@ -611,7 +751,18 @@ class ShippingCarrierService {
     storeId: string,
     orderId: string,
     carrierCode?: CarrierCode,
-    opts: { manual?: { carrierName: string; trackingNumber: string } } = {}
+    opts: {
+      manual?: { carrierName: string; trackingNumber: string };
+      place?: CarrierPlaceChoice;
+      /** The cash (piastres) the merchant SAW on the card; the booking refuses (409) when it is no longer that. */
+      expectedCod?: number;
+      /**
+       * Filled in by THIS call: `booked` becomes true only when this call itself claimed the row and recorded the booking.
+       * A repeat press, a booking another call is still making (`creating`) and the returned existing row leave it false, so
+       * a caller that logs "who booked" writes one row for the one call that did.
+       */
+      outcome?: { booked: boolean };
+    } = {}
   ) {
     logger.info(
       { storeId, orderId, carrierCode },
@@ -696,24 +847,13 @@ class ShippingCarrierService {
 
     const settings = (carrierConfig?.settings as Record<string, any>) ?? {};
     let pickupAddress = this.buildPickupAddress(storeId, settings);
-    const shippingAddr = order.shippingAddress as Record<string, any>;
-    let deliveryAddress: ShipmentAddress = {
-      name: `${shippingAddr.firstName ?? ''} ${shippingAddr.lastName ?? ''}`.trim() || 'Customer',
-      phone: shippingAddr.phone ?? '',
-      email: order.customer?.email,
-      line1: shippingAddr.address1 ?? shippingAddr.line1 ?? '',
-      line2: shippingAddr.address2 ?? shippingAddr.line2,
-      city: shippingAddr.city ?? '',
-      state: shippingAddr.state,
-      country: shippingAddr.country ?? 'EG',
-      postalCode: shippingAddr.postalCode,
-      area: shippingAddr.area,
-      block: shippingAddr.block,
-      street: shippingAddr.street,
-      building: shippingAddr.building,
-      floor: shippingAddr.floor,
-      apartment: shippingAddr.apartment,
-    };
+    const shippingAddr = order.shippingAddress as Record<string, unknown>;
+    let deliveryAddress = this.buildDeliveryAddress(shippingAddr, order.customer?.email);
+    // The merchant's choice lives on the shipment (the order's address stays as written), so a
+    // retry with the same courier keeps it.
+    const place =
+      opts.place ?? (existing?.deliveryAddress as unknown as ShipmentAddress | undefined)?.place;
+    if (place?.carrier === resolvedCarrierCode) deliveryAddress.place = place;
     if (resolvedCarrierCode === 'aramex') {
       // Aramex needs both emails: fall back to the owner / order email, else refuse (AR + EN).
       const store = await withStore(storeId, tx =>
@@ -733,11 +873,44 @@ class ShippingCarrierService {
       sku: item.sku ?? undefined,
       value: item.price,
     }));
-    const codAmount = codAmountForOrder(order);
+    // ONE rule for the cash, on every booking path (press, job, assistant): 0 only on proof, the open cash row only when it
+    // equals what is still owed, anything else is refused. Manual delivery books nothing with a courier, so it never refuses.
+    const cash = cashForBooking({
+      ...order,
+      backorderCancelled: await this.hasCancelledBackorder(storeId, orderId),
+    });
+    if (!cash.ok && resolvedCarrierCode !== 'manual') {
+      throw new AppError(409, cash.code, cash.message);
+    }
+    const codAmount = cash.ok ? cash.amount : 0;
+    if (
+      opts.expectedCod !== undefined &&
+      resolvedCarrierCode !== 'manual' &&
+      opts.expectedCod !== codAmount
+    ) {
+      throw new AppError(
+        409,
+        'COD_CHANGED',
+        `The cash to collect changed to ${egp(codAmount)} EGP (you saw ${egp(opts.expectedCod)} EGP). Check the order and press again.`,
+        { expected: opts.expectedCod, actual: codAmount }
+      );
+    }
     if (codAmount > 0 && carrierImpl.capabilities.cod === false) {
       throw new CarrierError(
         'COD_NOT_SUPPORTED',
         `${carrierImpl.name} cannot collect cash on delivery; use another carrier for this order`
+      );
+    }
+
+    // Booking a parcel is the merchant's decision to fulfil: a never-confirmed order is confirmed IN THE SAME STEP (first live
+    // Bosta order, 2026-12-14: pending went straight to shipped and the timeline showed no confirmation). The confirm comes FIRST,
+    // after every refusal above and before the claim row and the courier call, so a failed confirm books NOTHING, and a failed
+    // booking leaves a Confirmed order (never a booked parcel on a Pending one). It is a real transition (audit row, timeline), but
+    // `silentFanout`: its own fan-out would book the parcel a second time (auto-ship) and send the shopper "confirmed" seconds before
+    // "shipped"; the shopper gets the one shipped message.
+    if (order.status === 'pending') {
+      await runInStoreCtx(storeId, () =>
+        setOrderStatusGuarded(prisma, storeId, orderId, 'confirmed', { silentFanout: true })
       );
     }
 
@@ -748,6 +921,19 @@ class ShippingCarrierService {
       : [];
     const cancelCount = history0.filter(h => h?.status === 'cancelled').length;
     const merchantReference = cancelCount > 0 ? `${order.id}-r${cancelCount}` : order.id;
+
+    // An earlier attempt whose answer was lost or failed may have left a parcel at its courier: look it up BEFORE any new booking.
+    if (existing && existing.status !== 'cancelled' && resolvedCarrierCode !== 'manual') {
+      await this.assertNoEarlierParcel(storeId, existing, merchantReference, {
+        carrier: resolvedCarrierCode,
+        codAmount,
+      });
+    }
+
+    // ...and every earlier reference of this order at this courier (also when Manual came between)
+    if (cancelCount > 0 && resolvedCarrierCode !== 'manual') {
+      await this.assertNoEarlierReferenceParcel(storeId, order.id, cancelCount);
+    }
 
     // ---- claim the row (committed on its own, before the carrier is called)
     const claimedId = await this.claimShipmentRow({
@@ -776,6 +962,7 @@ class ShippingCarrierService {
           orderId: order.id,
           orderNumber: order.orderNumber,
           merchantReference,
+          firstAttempt: !existing,
           pickupAddress,
           deliveryAddress,
           items,
@@ -845,6 +1032,9 @@ class ShippingCarrierService {
       })
     );
 
+    // The courier has the parcel and the row says so: this call made the booking (the caller's "who booked" row).
+    if (opts.outcome) opts.outcome.booked = true;
+
     // CI-1: the booking is an outcome (`shipment.created`). Never blocks or fails the booking.
     await sendEventAfterCommit(
       'ci-shipment-booked',
@@ -888,6 +1078,112 @@ class ShippingCarrierService {
       '[ShippingCarrierService] Shipment created'
     );
     return shipment;
+  }
+
+  /** A backordered unit of this order was cancelled (its sale was reversed, the order's total and cash row were not changed). */
+  private async hasCancelledBackorder(storeId: string, orderId: string): Promise<boolean> {
+    const ev = await (
+      await storeDb(storeId)
+    ).orderEvent.findFirst({
+      where: { storeId, orderId, toStatus: BACKORDER_CANCEL_MARKER },
+      select: { id: true },
+    });
+    return !!ev;
+  }
+
+  /** The references an order has used so far, oldest first: `<id>`, `<id>-r1`, ... (the booking numbers them by cancels). */
+  private referencesBefore(orderId: string, cancelCount: number): string[] {
+    return Array.from({ length: cancelCount }, (_, i) => (i === 0 ? orderId : `${orderId}-r${i}`));
+  }
+
+  /**
+   * Before a booking with a later reference (`-rN`): ask EVERY courier of this shop that can look a reference up (not only the
+   * new one: the lost attempt may have been at another courier, with Manual in between) for EVERY earlier reference of this
+   * order. A parcel that is still alive there is refused (never a second parcel); one the courier terminated is gone and does
+   * not count. A lookup that cannot be answered refuses too. Same shop only: the configs are read for this store.
+   */
+  private async assertNoEarlierReferenceParcel(
+    storeId: string,
+    orderId: string,
+    cancelCount: number
+  ) {
+    for (const code of Object.keys(CARRIER_REGISTRY) as CarrierCode[]) {
+      const impl = CARRIER_REGISTRY[code];
+      if (code === 'manual' || !impl?.lookupByReference) continue;
+      if (!(await this.getCarrierConfig(storeId, code))) continue; // not connected in this shop
+      for (const reference of this.referencesBefore(orderId, cancelCount)) {
+        const look = await this.findEarlierParcel(storeId, code, reference);
+        if (look.canLook && look.found) throw this.parcelMayExist(impl.name, look.found);
+      }
+    }
+  }
+
+  /**
+   * A booking that follows an attempt whose answer was lost or failed (the row is `creation_failed`, or stuck `creating`): ask the
+   * OLD courier whether it holds a parcel for the old reference before anything new is booked. None = go on; one with the same
+   * courier and the same cash = it is taken, not booked again; any other parcel, a lookup that cannot be done (401/403, outage,
+   * unreadable cash) or a courier without a lookup whose courier or cash changes = refuse, and the merchant looks in the courier's
+   * dashboard (Manual is the way out). Never a guess, never a second parcel.
+   */
+  private async assertNoEarlierParcel(
+    storeId: string,
+    attempt: { carrier: string; codAmount?: number | null },
+    reference: string,
+    next: { carrier: string; codAmount: number }
+  ) {
+    const oldCode = attempt.carrier as CarrierCode;
+    if (oldCode === 'manual' || !CARRIER_REGISTRY[oldCode]) return;
+    const name = CARRIER_REGISTRY[oldCode].name;
+    const look = await this.findEarlierParcel(storeId, oldCode, reference);
+    if (!look.canLook) {
+      // this courier dedupes on its own reference; only another courier or other cash could make a second parcel
+      if (oldCode !== next.carrier || (attempt.codAmount ?? 0) !== next.codAmount) {
+        throw this.parcelMayExist(name);
+      }
+      return;
+    }
+    if (!look.found) return;
+    if (oldCode === next.carrier && look.found.cod === next.codAmount) return; // the same parcel: the booking takes it
+    throw this.parcelMayExist(name, look.found);
+  }
+
+  private parcelMayExist(name: string, found?: { trackingNumber: string; cod: number | null }) {
+    return new AppError(
+      409,
+      'PARCEL_MAY_EXIST',
+      found
+        ? `${name} already holds a parcel for this order (tracking ${found.trackingNumber}) ${
+            found.cod === null ? 'with cash we could not read' : `with ${egp(found.cod)} EGP cash`
+          }, and this booking would be different. Open ${name}'s dashboard and deal with that parcel, then use Manual delivery.`
+        : `An earlier booking for this order with ${name} may have left a parcel there. Look in ${name}'s dashboard, then use Manual delivery.`
+    );
+  }
+
+  /** Ask the courier of an earlier attempt for its parcel of this reference. Throws PARCEL_LOOKUP_FAILED when it cannot be answered. */
+  private async findEarlierParcel(storeId: string, oldCode: CarrierCode, reference: string) {
+    const impl = CARRIER_REGISTRY[oldCode];
+    if (!impl.lookupByReference) return { canLook: false as const };
+    const name = impl.name;
+    const lookupFailed = () =>
+      new AppError(
+        409,
+        'PARCEL_LOOKUP_FAILED',
+        `We could not check with ${name} whether a parcel for this order already exists. Look in ${name}'s dashboard first. If there is none, try again later; otherwise use Manual delivery.`
+      );
+    const cfg = await this.getCarrierConfig(storeId, oldCode);
+    if (!cfg) throw lookupFailed();
+    try {
+      const found = await impl.lookupByReference(
+        cfg.credentials,
+        reference,
+        this.callContext({ ...cfg, storeId })
+      );
+      return { canLook: true as const, found };
+    } catch (err) {
+      // an outage is the job's to retry (nothing is booked); any other failure (401/403, unreadable) is a refusal
+      if (err instanceof CarrierError && err.retryable) throw err;
+      throw lookupFailed();
+    }
   }
 
   /** Insert or re-claim the shipment row as `creating`; null when someone else holds it. */
@@ -936,7 +1232,8 @@ class ShippingCarrierService {
           },
           data: { ...fields, createAttempts: { increment: 1 } },
         });
-        return r.count === 1 ? input.existingId : null;
+        // The win test of a single-row claim is `> 0`, never `=== 1` (D1-CHANGES-1: trigger rows can be counted); the where is the primary key.
+        return r.count > 0 ? input.existingId : null;
       });
     } catch (err) {
       if ((err as { code?: string })?.code === 'P2002') return null; // lost the insert race
@@ -993,7 +1290,38 @@ class ShippingCarrierService {
 
     let carrierNote = 'Cancelled with carrier';
     let carrierCancelled = false;
-    if (shipment.carrierShipmentId && shipment.status !== CREATION_FAILED) {
+    // A row whose booking may have left a parcel (failed, or stuck in `creating`): ask the courier first (never "nothing was booked" on a guess).
+    let cancelId = shipment.carrierShipmentId;
+    let foundParcel = false;
+    let unsure = shipment.status === CREATION_FAILED;
+    if (shipment.status === 'creating' && carrierCode !== 'manual') {
+      // a live claim: the booking is happening right now; cancelling would race it into a second parcel
+      if (Date.now() - shipment.updatedAt.getTime() <= CLAIM_STALE_MS) {
+        throw new AppError(
+          409,
+          'SHIPMENT_IN_PROGRESS',
+          'This shipment is being booked right now. Wait a few minutes, then try again.'
+        );
+      }
+      unsure = true;
+    }
+    if (unsure && carrierCode !== 'manual') {
+      const history = Array.isArray(shipment.statusHistory)
+        ? (shipment.statusHistory as Array<{ status?: string }>)
+        : [];
+      const n = history.filter(h => h?.status === 'cancelled').length;
+      const reference = n > 0 ? `${shipment.orderId}-r${n}` : shipment.orderId;
+      const look = await this.findEarlierParcel(shipment.storeId, carrierCode, reference);
+      if (!look.canLook) throw this.parcelMayExist(impl.name);
+      if (look.found) {
+        // found with the cash we booked: it is the same parcel, cancel it at the courier; other cash: refuse
+        if (look.found.cod !== (shipment.codAmount ?? 0))
+          throw this.parcelMayExist(impl.name, look.found);
+        cancelId = look.found.trackingNumber;
+        foundParcel = true;
+      }
+    }
+    if (cancelId && (!unsure || foundParcel)) {
       const carrierConfig =
         carrierCode === 'manual'
           ? null
@@ -1010,7 +1338,7 @@ class ShippingCarrierService {
         result = normalizeCancel(
           await impl.cancelShipment(
             carrierConfig?.credentials ?? {},
-            shipment.carrierShipmentId,
+            cancelId,
             this.callContext(
               carrierConfig ? { ...carrierConfig, storeId: shipment.storeId } : undefined
             )
@@ -1129,6 +1457,9 @@ class ShippingCarrierService {
           where: { id: orderId, storeId },
           select: {
             status: true,
+            total: true,
+            walletAmount: true,
+            paymentStatus: true,
             payments: { select: { provider: true, status: true, amount: true, createdAt: true } },
           },
         })
@@ -1142,10 +1473,35 @@ class ShippingCarrierService {
       }
     );
     const orderStatus = order?.status ?? null;
+    // the SAME function the booking uses: what the card shows is what the press would send, or the reason it would refuse
+    const cash: CashDecision | null = order
+      ? cashForBooking({
+          ...order,
+          backorderCancelled: await this.hasCancelledBackorder(storeId, orderId),
+        })
+      : null;
+    // paid (or part-paid) after the booking while the parcel is still moving: the courier would still ask for the old amount
+    const bookedCod = shipment?.codAmount ?? 0;
+    const stillMoving =
+      !!shipment &&
+      shipment.carrier !== 'manual' &&
+      !(TERMINAL_SHIPMENT_STATUSES as readonly string[]).includes(shipment.status) &&
+      shipment.status !== CREATION_FAILED &&
+      shipment.status !== 'cancelled';
+    const cashWarning =
+      stillMoving && cash?.ok && bookedCod > 0 && cash.amount !== bookedCod
+        ? { booked: bookedCod, now: cash.amount }
+        : null;
     return {
       shipment,
       carriers,
-      codAmount: order ? codAmountForOrder(order) : 0,
+      cash,
+      cashWarning,
+      // a booking claim older than the server's claim lifetime is dead: the card then offers the way on
+      claimStale:
+        shipment?.status === 'creating' &&
+        Date.now() - shipment.updatedAt.getTime() > CLAIM_STALE_MS,
+      codAmount: cash?.ok ? cash.amount : 0,
       // the same gate the booking applies, so the page does not offer what would be refused
       canBook:
         !!order &&
@@ -1468,7 +1824,17 @@ class ShippingCarrierService {
       }
 
       const result = impl.processWebhook(body, headers);
-      if (!result) return 'ignored' as const;
+      if (!result) {
+        // A state we do not know (or a body we cannot read) changes nothing; the state and type are logged, never the body.
+        const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+        const plain = (v: unknown) =>
+          typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 40) : undefined;
+        logger.warn(
+          { carrier, storeId, state: plain(b.state), type: plain(b.type) },
+          '[ShippingCarrierService] webhook with an unknown state ignored'
+        );
+        return 'ignored' as const;
+      }
       return this.applyWebhookResult(carrier, result, createdBefore);
     });
   }
@@ -1702,6 +2068,55 @@ class ShippingCarrierService {
     return firstEnabled ? (firstEnabled.carrier as CarrierCode) : null;
   }
 
+  private buildDeliveryAddress(a: Record<string, unknown>, email?: string | null): ShipmentAddress {
+    const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+    return {
+      name: `${str(a.firstName) ?? ''} ${str(a.lastName) ?? ''}`.trim() || 'Customer',
+      phone: str(a.phone) ?? '',
+      email: email ?? undefined,
+      line1: str(a.address1) ?? str(a.line1) ?? '',
+      line2: str(a.address2) ?? str(a.line2),
+      country: str(a.country) ?? 'EG',
+      postalCode: str(a.postalCode),
+      block: str(a.block),
+      street: str(a.street),
+      building: str(a.building),
+      floor: str(a.floor),
+      apartment: str(a.apartment),
+      ...readDestination(a),
+    };
+  }
+
+  /**
+   * Where this courier would take the order, and its own list for the merchant to choose from.
+   * null: this courier has no list here (manual, or it is mapped in its settings).
+   */
+  async getPlacesForOrder(
+    storeId: string,
+    orderId: string,
+    carrier: CarrierCode,
+    regionId?: string
+  ): Promise<CarrierPlaces | null> {
+    const impl = getCarrierProvider(carrier);
+    if (!impl?.places) return null;
+    const cfg = await this.getCarrierConfig(storeId, carrier);
+    if (!cfg?.enabled) {
+      throw new AppError(409, 'CARRIER_NOT_ENABLED', `Carrier ${carrier} is not enabled`);
+    }
+    const db = await storeDb(storeId);
+    const [order, shipment] = await Promise.all([
+      db.order.findFirst({ where: { id: orderId, storeId }, select: { shippingAddress: true } }),
+      db.shipment.findFirst({ where: { orderId, storeId }, select: { deliveryAddress: true } }),
+    ]);
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
+    const address = this.buildDeliveryAddress(
+      (order.shippingAddress ?? {}) as Record<string, unknown>
+    );
+    const kept = (shipment?.deliveryAddress as unknown as ShipmentAddress | undefined)?.place;
+    if (kept?.carrier === carrier) address.place = kept;
+    return impl.places(cfg.credentials, address, this.callContext({ ...cfg, storeId }), regionId);
+  }
+
   buildPickupAddress(storeId: string, settings: Record<string, any>): ShipmentAddress {
     return {
       name: settings.pickupName ?? 'Store',
@@ -1788,7 +2203,7 @@ async function setOrderStatusGuarded(
   storeId: string,
   orderId: string,
   to: OrderStatus,
-  opts: { restoreInventory?: boolean } = {}
+  opts: { restoreInventory?: boolean; silentFanout?: boolean } = {}
 ): Promise<void> {
   // the order lives in the store's backend (a Durable Object for a DO store); `client` stays for the Postgres callers' signature
   const current = await (

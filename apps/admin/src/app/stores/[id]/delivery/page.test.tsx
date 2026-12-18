@@ -134,3 +134,20 @@ describe('delivery page: days with no delivery', () => {
     expect(savedSettings().deliveryOffDays).toEqual([]);
   });
 });
+
+// Tap area: a checkbox is drawn at 20 px, so the LABEL around it is the tap target and must be 44 px tall (the label shrank to
+// the 20 px box when its text was a line of text-xs).
+describe('delivery page: checkbox labels are 44 px tap targets', () => {
+  it('every checkbox sits in a label of at least min-h-11', async () => {
+    load({});
+    render(<CheckoutDeliveryPage />);
+    await screen.findByText('deliveryOffDay5');
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    for (const box of boxes) {
+      const label = box.closest('label');
+      expect(label, 'a checkbox with no label around it').not.toBeNull();
+      expect(label!.className, label!.textContent ?? '').toMatch(/\bmin-h-11\b/);
+    }
+  });
+});

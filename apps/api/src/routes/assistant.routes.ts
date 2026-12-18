@@ -43,17 +43,26 @@ import { gateOf, needsStepUp } from '../smart-layer/tools/kit';
 import { hasRecentLogin, stepUpAppError, type SessionTurnCtx } from '../smart-layer/step-up';
 import { getAuthUser } from '../utils/store-helpers';
 import { StoreService } from '../services/store.service';
-import { questionLocale } from '../smart-layer/ai-guard';
+import { turnText, withMerchantWords } from '../smart-layer/follow-up';
 import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segments';
+import { cfWaitUntil } from '../cf/bindings';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
 import { loadStoreRegistry } from '../smart-layer/registry';
+import {
+  capSegments,
+  openTurnMeter,
+  unrecordedOutput,
+  type TurnMeter,
+} from '../smart-layer/token-budget';
+import { recordUsage } from '../services/ai.service';
 import {
   FLAG,
   assistantState,
   readPlatformFlags,
   setPlatformFlag,
   storeControls,
+  storeModeOf,
 } from '../smart-layer/controls';
 
 const turnBody = z
@@ -101,7 +110,8 @@ async function assertOn(storeId: string): Promise<void> {
     throw new AppError(403, 'ASSISTANT_OFF', 'The assistant is not turned on for this store');
 }
 let contractChecked = false;
-let release: Promise<string> | undefined;
+// the settled id, never the promise: a promise made by one request cannot be awaited by a later one (EBDA-API-2H)
+let releaseId: string | undefined;
 
 /** `adapter` knows only the changes that are on; `forUndo` knows every change tool and is used for undo alone (smart-layer/proven-changes.ts). */
 type Engine = { adapter: SmartLayerAdapter; forUndo: SmartLayerAdapter; ctx: SessionTurnCtx };
@@ -111,7 +121,8 @@ async function engineFor(
   req: Request,
   locale: 'ar' | 'en',
   conversationId: string,
-  onFallback?: () => void
+  onFallback?: () => void,
+  meter?: TurnMeter
 ): Promise<Engine> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
@@ -119,7 +130,7 @@ async function engineFor(
   await storeSmartLayer(storeId);
   // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
   await loadStoreRegistry();
-  const deps = { storeId, locale, onFallback, ...override };
+  const deps = { storeId, locale, onFallback, meter, ...override };
   const adapter = storeAdapter(deps);
   const forUndo = storeAdapter({ ...deps, undoing: true });
   if (!contractChecked) {
@@ -127,7 +138,7 @@ async function engineFor(
     if (problems.length) throw new Error(`assistant adapter contract: ${problems.join('; ')}`);
     contractChecked = true;
   }
-  release ??= computeReleaseId({
+  releaseId ??= await computeReleaseId({
     systemPrompt: buildSystemPrompt('ar'),
     tools: adapter.tools(),
     models: adapter.models,
@@ -144,7 +155,7 @@ async function engineFor(
       locale,
       now: Date.now(),
       conversationId,
-      releaseId: await release,
+      releaseId,
       authTime: (req as Request & { accountsAuthTime?: number }).accountsAuthTime,
     },
   };
@@ -233,27 +244,68 @@ assistantRoutes.post(
   '/turn',
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
+    let releaseReservation: () => void = () => undefined;
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
+      const conversation = ownConversation(getAuthUser(req).userId, body.conversationId);
+      // "and yesterday?" goes to the engine with the question it continues; the language follows the question, not the admin UI (ASSISTANT-LANG-1).
+      const turn = await turnText(body.text, body.locale, async () => {
+        await assertOn(req.params.storeId!);
+        const call = await storeSmartLayer(req.params.storeId!);
+        return (await call('loadTurns', [req.params.storeId, conversation, 12])) as never;
+      });
+      // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
+      // COST-LIMITS-1216: the day's output-token budget, read once; every model call of the turn asks the meter first (ai-guard.ts runInTime).
+      const meter = await openTurnMeter(req.params.storeId!);
+      // The turn's share of the shared reservation is given back when the TURN is over and its usage rows are written (not when the client leaves:
+      // the turn keeps making model calls after a disconnect), on every path out of this handler. A client that goes away stops further model calls.
+      // If the Worker dies first the slice expires with its time bucket (turn-reservation.ts).
+      let released = false;
+      releaseReservation = () => {
+        if (released) return;
+        released = true;
+        cfWaitUntil(meter.release());
+      };
+      res.once('close', () => {
+        if (!res.writableEnded) meter.abort();
+      });
       const { adapter, forUndo, ctx } = await engineFor(
         req,
-        // The failure sentence follows the question, not the admin UI language (ASSISTANT-LANG-1).
-        questionLocale(body.text, body.locale),
-        ownConversation(getAuthUser(req).userId, body.conversationId),
+        turn.locale,
+        conversation,
         () => {
           failed = true;
-        }
+        },
+        meter
       );
+      if (meter.exhausted) {
+        releaseReservation(); // no model call will be made: nothing to keep reserved
+        // Already at the cap: no model call at all, a friendly message. The storefront and the other AI features are unaffected.
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.json({
+          success: true,
+          data: {
+            status: 'limited',
+            segments: capSegments(ctx.locale, 'tokens'),
+            previews: [],
+            turnId: crypto.randomUUID(),
+            approvals: [],
+            strict: false,
+          },
+        });
+        return;
+      }
       const approvals: ApprovalToken[] = [];
       // Where the time goes: the milliseconds each engine stage took (stage names and numbers only, never a message), one log line per turn.
       const stages: Array<[string, number]> = [];
       let mark = Date.now();
       let current = 'start';
-      const turn = await runTurn(
-        adapter,
+      let engineUsage: { outputTokens: number; modelCalls: number } | undefined;
+      const result = await runTurn(
+        turn.text === body.text ? adapter : withMerchantWords(adapter, body.text),
         ctx,
-        { text: body.text },
+        { text: turn.text },
         {
           onApprovalToken: t => approvals.push(t),
           stageHook: name => {
@@ -263,17 +315,52 @@ assistantRoutes.post(
             current = name;
           },
         }
-      );
+      )
+        .then(r => {
+          engineUsage = r.usage;
+          return r;
+        })
+        .finally(async () => {
+          // Calls that threw or timed out were charged a flat amount by the meter and are recorded here (the engine records only answers it got),
+          // so a failing turn still counts toward the day's budget.
+          if (meter.failedTokens > 0)
+            await recordUsage(req.params.storeId!, 'assistant', 0, meter.failedTokens, false, {
+              model: 'failed-call',
+            }).catch(() => undefined);
+          // The scope classifier's tokens (and any billed call the engine did not count) are recorded here too.
+          const missing = unrecordedOutput(meter, engineUsage);
+          if (missing > 0)
+            await recordUsage(req.params.storeId!, 'assistant', 0, missing, false, {
+              model: 'uncounted-call',
+            }).catch(() => undefined);
+          // the usage is in the ledger now: only then does the turn give its reserved slice back
+          releaseReservation();
+        });
       stages.push([current, Date.now() - mark]);
       const on = new Set(adapter.tools().map(t => t.name));
-      const r = withOffChangeNote(
-        turn,
+      const noted = withOffChangeNote(
+        result,
         body.text,
         ctx.locale,
         forUndo.tools(),
         n => on.has(n),
         adapter.registry()
       );
+      // A call was refused mid-turn (the budget ran out, or the turn used its call cap): the merchant sees the friendly sentence for THAT limit (the day, or
+      // the turn's steps), not the engine's generic failure. A finished answer is never replaced; a turn that holds a change card keeps it and gets the sentence after it.
+      const cap =
+        meter.capHit && !meter.hasAnswer
+          ? capSegments(ctx.locale, meter.capKind ?? 'tokens')
+          : null;
+      const r =
+        cap && noted.previews.length
+          ? {
+              ...noted,
+              segments: [...noted.segments, { kind: 'text' as const, text: '\n\n' }, ...cap],
+            }
+          : cap
+            ? { ...noted, status: 'limited' as const, segments: cap }
+            : noted;
       logger.info(
         {
           event: 'assistant_turn_timing',
@@ -290,7 +377,7 @@ assistantRoutes.post(
         data: {
           // an answer that is only the "could not answer" sentence is a failed turn, not an answered one
           status: failed && r.status === 'answered' ? 'limited' : r.status,
-          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, body.text)),
+          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, turn.text)),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
@@ -299,6 +386,7 @@ assistantRoutes.post(
         },
       });
     } catch (err) {
+      releaseReservation(); // a failure before or after the engine ran (a no-op once already given back)
       next(err);
     }
   }
@@ -732,7 +820,9 @@ assistantAdminRoutes.get(
       const store = await StoreService.getById(storeId);
       if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
       const raw = ((store.settings ?? {}) as Record<string, unknown>).assistantMode;
-      const mode = modeBody.shape.mode.safeParse(raw).success ? (raw as string) : 'off';
+      // AI-ON-BY-DEFAULT-1: the same reading the runtime uses (controls.ts storeModeOf): never saved or not a mode = act, flagged as the default.
+      const mode = storeModeOf(raw);
+      const isDefault = !modeBody.shape.mode.safeParse(raw).success;
       const last = (await readAuditByResource(storeId, 'store', storeId, 50)).find(
         r => r.action === 'assistant.mode'
       );
@@ -746,6 +836,7 @@ assistantAdminRoutes.get(
         success: true,
         data: {
           mode,
+          isDefault,
           effective: { mode: st.controls.mode, reason: st.reason },
           lastChange: last ? { by: by || null, at: last.createdAt } : null,
         },

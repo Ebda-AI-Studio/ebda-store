@@ -47,10 +47,41 @@ describe('marketing _redirects stays within the Cloudflare dynamic-rule limit', 
     expect(firstDynamic).toBeGreaterThan(-1);
     expect(rules.slice(firstDynamic).filter(l => !isDynamic(l))).toEqual([]);
   });
-  it('at most 100 rules from the first dynamic rule onward, and the /ar/* catch-all is last', () => {
+  it('at most 100 rules from the first dynamic rule onward', () => {
     const firstDynamic = rules.findIndex(isDynamic);
     expect(rules.length - firstDynamic).toBeLessThanOrEqual(100);
-    expect(rules[rules.length - 1]?.split(/\s+/)[0]).toBe('/ar/*');
+  });
+  it('no two splat rules match the same address: the live edge does not keep the order of this file (register 730)', () => {
+    const splats = rules.filter(isDynamic).map(l => l.split(/\s+/)[0] as string);
+    // prefix test below is only valid for trailing splats, so any other dynamic form fails here first
+    for (const s of splats) expect(s).toMatch(/^[^*:]+\/\*$/);
+    const prefixes = splats.map(s => s.slice(0, -1));
+    const overlaps = prefixes.flatMap(a =>
+      prefixes.filter(b => a !== b && b.startsWith(a)).map(b => `${a}* covers ${b}*`)
+    );
+    expect(overlaps).toEqual([]);
+  });
+});
+
+describe('the old /ar prefix goes to the end in ONE hop (register 730)', () => {
+  const rules = read('marketing/public/_redirects')
+    .split('\n')
+    .filter(l => l.trim() && !l.startsWith('#'))
+    .map(l => l.trim().split(/\s+/) as [string, string, string]);
+  const target = new Map(rules.map(r => [r[0], r[1]]));
+  const roots = rules.filter(([from]) => !/^\/(en|ar)(\/|$)/.test(from) && !from.includes('*'));
+  it('every Arabic address with a rule has an /ar line with the same end', () => {
+    expect(roots.length).toBeGreaterThan(50);
+    for (const [from, to] of roots) expect([from, target.get(`/ar${from}`)]).toEqual([from, to]);
+  });
+  it('no /ar line ends on an address that redirects again', () => {
+    const ar = rules.filter(([from]) => from.startsWith('/ar'));
+    for (const [from, to] of ar) expect([from, target.has(to)]).toEqual([from, false]);
+  });
+  it('an unknown /ar/services/ address goes to the services page of the company site', () => {
+    expect(rules.filter(([from]) => from === '/ar/services/*')).toEqual([
+      ['/ar/services/*', target.get('/services/*'), '301'],
+    ]);
   });
 });
 

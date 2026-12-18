@@ -68,7 +68,7 @@ const b = await chromium.launch({
 const ctx = await b.newContext();
 await ctx.addCookies([
   {
-    name: 'force-cookie-consent',
+    name: 'ebda-cookie-consent',
     value: encodeURIComponent(JSON.stringify({ v: 1, marketing: true, analytics: true })),
     url: `http://${STORE}.ebda.app`,
   },

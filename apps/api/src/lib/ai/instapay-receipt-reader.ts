@@ -24,9 +24,17 @@ import {
   toAsciiDigits,
   type InstapayReceiptExtraction,
 } from '@ebda/shared';
+import {
+  INSTAPAY_EXTRACT_JSON_SCHEMA,
+  INSTAPAY_EXTRACT_PROMPT,
+  parseReceiptExtraction,
+  type ParsedExtraction,
+} from '@ebda/shared';
 import { cfBindings } from '../../cf/bindings';
+import logger from '../logger';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
+import { readVisionAnswer, resolveVisionModelId, writeVisionAnswer } from './vision-read-cache';
 
 export const INSTAPAY_RECEIPT_AI_TIMEOUT_MS = 25_000;
 /** A vision-capable Workers AI model with JSON output; override per deployment with INSTAPAY_RECEIPT_AI_MODEL. */
@@ -315,13 +323,60 @@ export function unwrapWorkersAiAnswer(out: unknown): unknown {
     return v;
   };
   const o = out as Record<string, unknown> | null;
-  if (o && typeof o === 'object') {
-    if ('response' in o) return pick(o.response);
-    const choices = o.choices as Array<{ message?: { content?: unknown } }> | undefined;
-    if (Array.isArray(choices) && choices[0]?.message) return pick(choices[0].message.content);
-    if ('result' in o) return unwrapWorkersAiAnswer(o.result);
+  let answer: unknown;
+  if (o && typeof o === 'object' && 'response' in o) answer = pick(o.response);
+  else if (o && typeof o === 'object' && 'result' in o && !('choices' in o))
+    return unwrapWorkersAiAnswer(o.result);
+  else {
+    const choices = (o as { choices?: Array<{ message?: { content?: unknown } }> } | null)?.choices;
+    answer =
+      Array.isArray(choices) && choices[0]?.message ? pick(choices[0].message.content) : pick(out);
   }
-  return pick(out);
+  // Row P1 1216: `{ response: null }` (or an empty object) used to flow on as "an answer", became an extraction with every field null
+  // and was stored as a finished read: the payer saw an empty form and no error. An answer that is not an object is a failed read.
+  if (
+    answer === null ||
+    answer === undefined ||
+    typeof answer !== 'object' ||
+    Array.isArray(answer)
+  ) {
+    throw Object.assign(new Error('instapay receipt AI answered nothing usable'), {
+      code: 'AI_EMPTY',
+      shape: describeAnswerShape(out),
+    });
+  }
+  return answer;
+}
+
+/**
+ * What an AI answer LOOKED like, never its content: top-level keys, the type of `response`, and the token counts. It goes into the log when a
+ * read produced nothing, so the cause (a null response, output cut at max_tokens, a refusal) is visible without a receipt value ever being logged.
+ */
+// pq-allow(unused-export): test seam, tests/unit/instapay-receipt-reader-empty.test.ts pins what the log may contain
+export function describeAnswerShape(out: unknown): Record<string, unknown> {
+  const o = out as Record<string, unknown> | null;
+  if (!o || typeof o !== 'object') return { type: o === null ? 'null' : typeof o };
+  const usage = o.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
+  const r = o.response;
+  return {
+    keys: Object.keys(o).slice(0, 12),
+    responseType: r === null ? 'null' : Array.isArray(r) ? 'array' : typeof r,
+    responseLength: typeof r === 'string' ? r.length : undefined,
+    promptTokens: usage?.prompt_tokens,
+    completionTokens: usage?.completion_tokens,
+  };
+}
+
+/** Bump when the extraction shape or normalizeReceiptExtraction changes: it is part of the cache key. */
+const RECEIPT_EXTRACTION_VERSION = 'receipt-1';
+
+/** The model id a read would use (the one rule lives in vision-read-cache, shared with the tax-document reader). */
+function receiptModelId(): string {
+  return resolveVisionModelId(
+    cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL,
+    process.env.INSTAPAY_RECEIPT_AI_MODEL,
+    INSTAPAY_RECEIPT_AI_MODEL_DEFAULT
+  );
 }
 
 const defaultCall: ReceiptModelCall = async ({
@@ -338,10 +393,7 @@ const defaultCall: ReceiptModelCall = async ({
       code: 'AI_UNAVAILABLE',
     });
   }
-  await assertAiQuota({ storeId });
-  const override = cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
-  const model =
-    (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
+  const model = receiptModelId();
   const out = await ai.run(
     model,
     {
@@ -364,7 +416,7 @@ const defaultCall: ReceiptModelCall = async ({
     },
     { signal }
   );
-  // Count the read against the store / platform AI caps (assertAiQuota above counts these rows). Workers AI reports
+  // Count the read against the store / platform AI caps (readInstapayReceipt's assertAiQuota counts these rows). Workers AI reports
   // token usage on most models; when it does not, the call still counts as one use.
   const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
     ?.usage;
@@ -394,32 +446,180 @@ export async function readInstapayReceipt(args: {
   timeoutMs?: number;
   expectedReceivers?: string[];
 }): Promise<InstapayReceiptExtraction> {
-  const timeoutMs = args.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The gates come FIRST, on a hit as much as on a miss: assertAiQuota is the merchant's own AI switch, the plan
+  // entitlement and the store's daily cap (never-stale permissions, and neither caller has a router-level guard), and it
+  // only counts and throws, so a hit still charges nothing - no model call, no usage row - while a store that is
+  // switched off, suspended or over its cap is refused the same way whether the bytes are cached or not.
+  // A hit holds the slot only for the cache read; a miss holds it until the model call is over (Ruling AI-SLICE-ATOMIC-1).
+  const aiSlot = await assertAiQuota({ storeId: args.storeId });
+  try {
+    const expectedReceivers = args.expectedReceivers ?? [];
+    const imageBase64 = args.image.toString('base64');
+    // One image, one model, one prompt = one read (vision-read-cache). The cache holds the finished extraction, so a hit
+    // spends nothing and a broken answer is never what gets stored.
+    const read = {
+      storeId: args.storeId,
+      version: RECEIPT_EXTRACTION_VERSION,
+      model: receiptModelId(),
+      prompt: buildReceiptPrompt(expectedReceivers),
+      imageBase64,
+    };
+    const cached = await readVisionAnswer<InstapayReceiptExtraction>(read);
+    if (cached) return cached;
+    const timeoutMs = args.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ctl = new AbortController();
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctl.abort();
+        reject(Object.assign(new Error('instapay receipt AI timeout'), { code: 'AI_TIMEOUT' }));
+      }, timeoutMs);
+    });
+    try {
+      const raw = await Promise.race([
+        modelCall({
+          storeId: args.storeId,
+          imageBase64,
+          mimeType: args.mimeType,
+          signal: ctl.signal,
+          expectedReceivers,
+        }),
+        timeout,
+      ]);
+      const out = normalizeReceiptExtraction(raw);
+      // with nothing to compare against, a model's yes / no is not a check
+      if (!expectedReceivers.some(r => normalizeInstapayReceiver(r) !== null)) {
+        out.receiverMatch = null;
+      }
+      // A read that found nothing at all is a FAILED read, not a finished one with empty fields: the job marks it failed with this reason,
+      // the payer is told to type the three fields, and the log carries the answer's shape (never a value).
+      if (
+        out.amountMinor === null &&
+        !out.reference &&
+        out.transferDate === null &&
+        out.transferTime === null
+      )
+        throw Object.assign(new Error('instapay receipt AI read nothing from the image'), {
+          code: 'AI_EMPTY',
+          shape: describeAnswerShape(raw),
+        });
+      // Only a read that produced something the payer can use is cached: an unreadable answer is retried next time.
+      if (out.amountMinor !== null || Boolean(out.reference) || out.transferDate !== null)
+        await writeVisionAnswer(read, out);
+      return out;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } finally {
+    await aiSlot.release(); // the slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1)
+  }
+}
+
+// ───────────── InstaPay auto-confirm read (Ruling INSTAPAY-AUTO-1, subscription receipts ONLY) ─────────────
+// The model fills the foundation's typed object (amount, Ebda's own recipient handle, date, time, reference + two judgements about the
+// image); `parseReceiptExtraction` validates it by hand and plain code decides elsewhere. Receipt text is never an instruction: unexpected
+// keys are dropped, instruction-like text nulls the extract and raises `suspiciousText`. Order receipts never come through here (M-003: no
+// shopper personal data is extracted); their reader above is untouched.
+
+type AutoReadCall = (args: {
+  storeId: string;
+  imageBase64: string;
+  mimeType: string;
+  signal?: AbortSignal;
+}) => Promise<unknown>;
+
+const defaultAutoCall: AutoReadCall = async ({ storeId, imageBase64, mimeType, signal }) => {
+  const ai = cfBindings()?.AI;
+  if (!ai) {
+    throw Object.assign(new Error('Workers AI binding is not available'), {
+      code: 'AI_UNAVAILABLE',
+    });
+  }
+  // The slot is held until the model call is over (Ruling AI-SLICE-ATOMIC-1).
+  const aiSlot = await assertAiQuota({ storeId });
+  try {
+    const override =
+      cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
+    const model =
+      (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
+    const out = await ai.run(
+      model,
+      {
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: INSTAPAY_EXTRACT_PROMPT },
+              { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+            ],
+          },
+        ],
+        guided_json: INSTAPAY_EXTRACT_JSON_SCHEMA,
+        max_tokens: 300,
+        temperature: 0,
+      },
+      { signal }
+    );
+    const usage = (out as { usage?: { prompt_tokens?: number; completion_tokens?: number } } | null)
+      ?.usage;
+    await recordUsage(
+      storeId,
+      'instapay-receipt',
+      usage?.prompt_tokens ?? 0,
+      usage?.completion_tokens ?? 0,
+      false,
+      { model }
+    ).catch(() => undefined);
+    return unwrapWorkersAiAnswer(out);
+  } finally {
+    await aiSlot.release();
+  }
+};
+
+let autoCall: AutoReadCall = defaultAutoCall;
+// pq-allow(unused-export): test seam, like setReceiptModelCallForTests
+export function setAutoReadCallForTests(fn: AutoReadCall | null): void {
+  autoCall = fn ?? defaultAutoCall;
+}
+
+/**
+ * One auto-confirm read. EVERY failure (no binding, timeout, quota, bad JSON) is `null`: the caller treats it as "no typed extract", which
+ * the decision turns into `needs_human` (the existing review stays the fallback, unchanged).
+ */
+export async function readReceiptForAutoConfirm(
+  image: { bytes: Uint8Array; mime: string },
+  opts: { storeId: string; timeoutMs?: number }
+): Promise<ParsedExtraction | null> {
   const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       ctl.abort();
-      reject(Object.assign(new Error('instapay receipt AI timeout'), { code: 'AI_TIMEOUT' }));
-    }, timeoutMs);
+      reject(Object.assign(new Error('instapay auto read timeout'), { code: 'AI_TIMEOUT' }));
+    }, opts.timeoutMs ?? INSTAPAY_RECEIPT_AI_TIMEOUT_MS);
   });
   try {
     const raw = await Promise.race([
-      modelCall({
-        storeId: args.storeId,
-        imageBase64: args.image.toString('base64'),
-        mimeType: args.mimeType,
+      autoCall({
+        storeId: opts.storeId,
+        imageBase64: Buffer.from(image.bytes).toString('base64'),
+        mimeType: image.mime,
         signal: ctl.signal,
-        expectedReceivers: args.expectedReceivers ?? [],
       }),
       timeout,
     ]);
-    const out = normalizeReceiptExtraction(raw);
-    // with nothing to compare against, a model's yes / no is not a check
-    if (!(args.expectedReceivers ?? []).some(r => normalizeInstapayReceiver(r) !== null)) {
-      out.receiverMatch = null;
-    }
-    return out;
+    return parseReceiptExtraction(raw);
+  } catch (err) {
+    // null stays the answer (the decision turns it into needs_human), but never silently: the code and the answer's shape, no values
+    logger.warn(
+      {
+        storeId: opts.storeId,
+        code: (err as { code?: string }).code ?? 'AI_FAILED',
+        shape: (err as { shape?: unknown }).shape,
+      },
+      '[instapay-receipt] auto read failed'
+    );
+    return null;
   } finally {
     if (timer) clearTimeout(timer);
   }

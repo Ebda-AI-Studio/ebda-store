@@ -4,6 +4,7 @@
 //                   background loops, graceful shutdown.
 //   - `worker.ts` : the Cloudflare Worker (`httpServerHandler`), R-EBDA-001.
 import { requestShapeGuard } from './middleware/request-shape-guard';
+import { rateLimitClientIp } from './middleware/rate-limit-client-ip';
 import { installWaWriteObservers } from './lib/wa/observers';
 import express, { Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
@@ -31,8 +32,10 @@ import { requireRole } from './middleware/rbac';
 import routes from './routes';
 import webhookRoutes from './routes/webhook.routes';
 import billingWebhookRoutes from './routes/billing-webhook.routes';
+import internalInstapayRoutes from './routes/internal-instapay.routes';
 import { assertBillingConfigAtBoot, billingProviderUnsetWarning } from './services/billing';
 import alertWebhookRoutes from './routes/alert-webhooks.routes';
+import { webhookNativeLimit } from './middleware/webhook-native-limit';
 import { setupSwagger } from './docs/swagger';
 import { prisma, setCommitHookErrorReporter, setDbHopObserver } from '@ebda/database';
 import { lookupStore } from './lib/definer';
@@ -75,6 +78,8 @@ import {
   TRUSTED_SSR_HEADER,
   SSR_BACKGROUND_HEADER,
   trustedSsrRequests,
+  RELAY_VERIFIED_HEADER,
+  relayVerifiedHosts,
 } from './cf/ssr-client-ip';
 import { applySsrBackgroundLimit } from './middleware/public-limiter-keys';
 assertBillingConfigAtBoot();
@@ -148,6 +153,13 @@ app.use((req, res, next) => {
   if (req.headers[TRUSTED_SSR_HEADER] !== undefined) {
     delete req.headers[TRUSTED_SSR_HEADER];
     if (isWorkers) trustedSsrRequests.add(req);
+  }
+  // Row 765: set only after the relay's host-bound signature verified; Node never trusts it. POST /auth/refresh reads the host.
+  const relayVerified = req.headers[RELAY_VERIFIED_HEADER];
+  if (relayVerified !== undefined) {
+    delete req.headers[RELAY_VERIFIED_HEADER];
+    if (isWorkers && typeof relayVerified === 'string' && relayVerified)
+      relayVerifiedHosts.set(req, relayVerified);
   }
   // Ruling DO-BUDGET-2b: a verified no-shopper render (v2 `none`) is limited per STORE here; its address is empty above, so no
   // per-address limiter counts it and the egress address is never a key.
@@ -471,17 +483,29 @@ app.use(
 // The global limiter runs here, directly after the prefetch handler (which no longer calls it): same place in the chain, same
 // counts. Mounted with `app.use` so CodeQL's js/missing-rate-limiting sees an express-rate-limit instance guarding every
 // route installed after it (a limiter called from inside another middleware is invisible to it).
+app.use(rateLimitClientIp); // the client address for the degraded allowance of the cost-bearing limiters (cf/rate-limit-store.ts)
 app.use(globalLimiter);
 
 // Subscription-billing webhooks (SP5 task 3): raw body for HMAC, mounted BEFORE
 // the generic payment webhooks and the JSON parser.
+// COST-LIMITS-1216: flood limiters on the three webhook mounts, before any body is read (a throttled delivery is a retryable 429, see the module).
+app.use('/api/v1/webhooks/billing', webhookNativeLimit('WEBHOOK_BILLING_LIMITER', 'billing'));
+app.use('/api/v1/alerts/webhooks', webhookNativeLimit('WEBHOOK_ALERT_LIMITER', 'alerts'));
 app.use(
   '/api/v1/webhooks/billing',
   express.raw({ type: () => true, limit: '1mb' }),
   billingWebhookRoutes
 );
 
+// InstaPay auto-confirm: the brain's signed one-tap "not received" (INSTAPAY-AUTO-1). Raw body for the HMAC, before the JSON parser.
+app.use(
+  '/internal/instapay',
+  express.raw({ type: () => true, limit: '16kb' }),
+  internalInstapayRoutes
+);
+
 // Webhook routes need raw body parsing (must be before json middleware)
+app.use('/api/v1/webhooks', webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment'));
 app.use('/api/v1/webhooks', express.raw({ type: 'application/json' }), webhookRoutes);
 
 // Body parsing

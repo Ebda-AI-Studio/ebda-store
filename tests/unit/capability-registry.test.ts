@@ -33,6 +33,23 @@ describe('capability registry rules (lens 192)', () => {
     expect(r.violations.map(v => v.rule)).toContain('policy-free-writes');
   });
 
+  it('credential and money-adjacent capabilities keep their stricter assistant policy', () => {
+    // `confirm`, not `forbidden`: the assistant has no tool for these, but it must still be able to point at the screen
+    // (DEEP_LINK_ONLY + show_me_where, which leaves forbidden capabilities out).
+    const pinned: Record<string, string> = {
+      'account.login': 'confirm',
+      'onboarding.signup': 'confirm',
+      'account.verify-email': 'confirm',
+      'account.staff-accept-invite': 'confirm',
+      'self.instapay-auto-confirm': 'confirm',
+      'onboarding.create-store': 'confirm',
+    };
+    const actual = Object.fromEntries(
+      Object.keys(pinned).map(id => [id, entries.find(e => e.id === id)?.policy])
+    );
+    expect(actual).toEqual(pinned);
+  });
+
   it('every live capability has 3-6 ar and 1-3 en example questions and none is baselined', () => {
     const live = entries.filter(e => e.status === 'live');
     expect(live.length).toBeGreaterThan(0);

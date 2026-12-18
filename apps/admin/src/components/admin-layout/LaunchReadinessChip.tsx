@@ -47,7 +47,8 @@ export function LaunchReadinessChip() {
       className={buttonVariants({
         variant: 'outline',
         size: 'sm',
-        className: 'text-muted-foreground',
+        // on a phone it left no room for the page title; the dashboard has the card
+        className: 'text-muted-foreground max-sm:hidden',
       })}
     >
       <span className="whitespace-nowrap tabular-nums">{label}</span>

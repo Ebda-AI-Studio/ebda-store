@@ -104,9 +104,14 @@ describe('reset-password page', () => {
     visit(LINK);
     renderPage();
     await fill('weakpass');
-    expect(
-      document.querySelector('#reset-password-rules [data-rule="case"]')?.getAttribute('data-state')
-    ).toBe('failed');
+    const state = (rule: string) =>
+      document
+        .querySelector(`#reset-password-rules [data-rule="${rule}"]`)
+        ?.getAttribute('data-state');
+    // the shared five rules: "weakpass" has a lowercase letter and length, nothing else
+    expect(state('upper')).toBe('failed');
+    expect(state('lower')).toBe('met');
+    expect(document.querySelectorAll('#reset-password-rules [data-rule]')).toHaveLength(5);
     await fill(STRONG, `${STRONG}x`);
     expect(screen.getByText('auth.reset.mismatch')).toBeTruthy();
     expect(accountsFetch).not.toHaveBeenCalled();

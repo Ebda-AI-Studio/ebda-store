@@ -4,6 +4,8 @@ import { CmsPageContent, ShopChrome } from '../../components';
 import { useStore, useStoreContact } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatDate } from '../../lib/format-date';
+import { useStorePaymentConfig } from '../../hooks/useStorePaymentConfig';
+import { takesOnlinePayments } from '../../lib/accepted-payment-badges';
 
 // This fallback copy's content last materially changed in commit 9364a5c3
 // ("fix: remediate builder reality audit findings ... legal", 2026-07-09,
@@ -13,7 +15,7 @@ import { formatDate } from '../../lib/format-date';
 // "today" on every page load regardless, a false attestation that the policy is currently
 // under review (C1-2 in the 2026-09-22 AEO audit). Update this constant in
 // the SAME commit as any future edit to the copy below.
-const PRIVACY_FALLBACK_LAST_UPDATED = new Date('2026-11-30T00:00:00Z');
+const PRIVACY_FALLBACK_LAST_UPDATED = new Date('2026-12-09T00:00:00Z');
 
 /**
  * Legacy hardcoded Privacy Policy. Used as a fallback when the merchant
@@ -25,6 +27,8 @@ function PrivacyFallback() {
   const { email } = useStoreContact();
   const { t, language } = useLanguage();
   const { store } = useStore();
+  // The standard text follows the shop's own facts: a payment gateway is named only when the shop has one.
+  const hasGateway = takesOnlinePayments(useStorePaymentConfig());
   const privacyEmail = email || t('our support team', 'فريق الدعم');
   return (
     <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:px-6 lg:px-8">
@@ -62,12 +66,14 @@ function PrivacyFallback() {
                 )}
               </li>
               <li>{t('Billing and shipping addresses', 'عناوين الفواتير والشحن')}</li>
-              <li>
-                {t(
-                  'Payment information (processed securely via our payment gateway)',
-                  'معلومات الدفع (تتم معالجتها بأمان عبر بوابة الدفع)'
-                )}
-              </li>
+              {hasGateway && (
+                <li>
+                  {t(
+                    'Payment information (processed securely via our payment gateway)',
+                    'معلومات الدفع (تتم معالجتها بأمان عبر بوابة الدفع)'
+                  )}
+                </li>
+              )}
               <li>{t('Order history and preferences', 'سجل الطلبات والتفضيلات')}</li>
               <li>{t('Communications with our support team', 'التواصل مع فريق الدعم')}</li>
             </ul>
@@ -192,12 +198,14 @@ function PrivacyFallback() {
               )}
             </p>
             <ul className="mt-2 list-disc space-y-1 ps-5 text-muted-foreground">
-              <li>
-                {t(
-                  'Payment gateways (such as Paymob, Kashier, or Fawry) — to process your payments securely. We never store your full card details.',
-                  'بوابات الدفع (مثل باي موب أو كاشير أو فوري) — لمعالجة مدفوعاتك بأمان. لا نقوم مطلقاً بتخزين تفاصيل بطاقتك كاملة.'
-                )}
-              </li>
+              {hasGateway && (
+                <li>
+                  {t(
+                    'Payment gateways (such as Paymob, Kashier, or Fawry) — to process your payments securely. We never store your full card details.',
+                    'بوابات الدفع (مثل باي موب أو كاشير أو فوري) — لمعالجة مدفوعاتك بأمان. لا نقوم مطلقاً بتخزين تفاصيل بطاقتك كاملة.'
+                  )}
+                </li>
+              )}
               <li>
                 {t(
                   'PostHog (product analytics, hosted in the European Union) — anonymous usage analytics to improve the store. Your IP address is not collected.',

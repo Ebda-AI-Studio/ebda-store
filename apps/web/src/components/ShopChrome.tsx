@@ -4,14 +4,18 @@ import { useRouter } from 'next/navigation';
 import { useStore, useStoreBranding, useStoreContact, useStoreUrl } from '../contexts/StoreContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useCart } from '../contexts/CartContext';
-import { useTemplateComponents } from '../hooks/useTemplateComponents';
-import { withBundlesNavEntry, bundlesNavVisible } from '../lib/bundles-nav';
+import { getTemplateChrome } from '../templates/chrome';
 import { BottomTabBar } from '../templates/shared/BottomTabBar';
 import { FloatingWidget } from '../templates/shared/FloatingWidget';
 import { SectionDivider, resolveSlotDividerSettings } from '../templates/shared/SectionDivider';
 import { resolveFooterAutoContrastBg } from '../lib/footer-logo-bg';
 import type { FloatingWidgetConfig } from '@ebda/shared';
-import { resolveColor, footerLogoContrastFilter, sanitizeUrl } from '@ebda/shared';
+import {
+  resolveColor,
+  footerLogoContrastFilter,
+  sanitizeUrl,
+  resolveStorefrontNavigation,
+} from '@ebda/shared';
 import type { StoreLayoutSettings } from '@ebda/shared';
 import { sectionVisibilityClass } from '../templates/shared/section-spacing';
 import { openSearch } from '../lib/search-term-state';
@@ -27,45 +31,6 @@ import { StickyHeaderOffset } from './StickyHeaderOffset';
 import { StickyBrowseCartBar } from './commerce/StickyBrowseCartBar';
 import { CardStepperProvider } from '../templates/shared/card-stepper-context';
 import { footerDisabledSlugs } from '../templates/shared/display-helpers';
-
-/**
- * Heights the placeholder reserves until the template chunk arrives, measured on the demo stores at a 393 px
- * viewport (announcement row 41 px; header 68 px on qamar/minimal-style headers). A taller header (souq: 124 px)
- * still moves the page once, by the difference, instead of by the whole header.
- */
-const ANNOUNCEMENT_BAR_MIN_PX = 41;
-const HEADER_MIN_PX = 68;
-/**
- * Header heights of the look stores at 390 px, measured after hydration (2026-10-31, `main` top minus the 41 px
- * announcement row). The placeholder reserves the look's own height, so the page moves by nothing when the real
- * header arrives (Qamar lookbook moved 27 px: CLS 0.100-0.151 on slow 3G, budget 0.1). A look missing here keeps
- * HEADER_MIN_PX. Re-measure when a look's header changes.
- */
-/**
- * The same, for a store that uploaded its own logo (audit 2026-11-03 #8: the QA store, Qamar Atelier, reserved
- * the table's 92 px and its real header is 68: every page moved 24 px up on load, CLS 0.07-0.10 on cart alone).
- * The table above was measured on the showroom, whose built-in lockup is taller than an uploaded logo (the
- * logo is absolutely centred on phones, so it adds no row height). Measured live: qa-merchant-test, 390 px,
- * `main` top 68. A look not listed here with an uploaded logo keeps its LOOK_HEADER_PX value: NOT MEASURED.
- */
-const LOOK_HEADER_WITH_LOGO_PX: Record<string, number> = {
-  'qamar.atelier': 68,
-};
-const LOOK_HEADER_PX: Record<string, number> = {
-  'qamar.atelier': 92,
-  'qamar.lookbook': 95,
-  'qamar.vitrine': 120,
-  'souq.catalogue': 124,
-  'souq.night': 75,
-  'jasmine.apothecary': 95,
-  'jasmine.bloom': 75,
-  'lamma.table': 78,
-  'lamma.notebook': 75,
-  'lamma.market': 75,
-  'dahab.worn': 65,
-  'dahab.workshop': 65,
-  'dahab.giftbox': 65,
-};
 
 interface ShopChromeProps {
   children: ReactNode;
@@ -100,7 +65,8 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   const storeUrl = useStoreUrl();
   const { language } = useLanguage();
   const { itemCount } = useCart();
-  const { components: T, isLoading: templateLoading } = useTemplateComponents();
+  // The chrome of the store's template resolves synchronously, so the header and footer are in the server HTML.
+  const T = getTemplateChrome(store.template);
 
   const isRtl = language === 'ar';
 
@@ -111,115 +77,25 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   // default 4-item menu when the setting is missing or malformed.
   // When a page-builder preview draft is active, prefer draftSettings.navMenu
   // over the committed store.settings so unsaved nav changes preview immediately.
-  const defaultNav: NavItem[] = [
-    { label: 'Products', labelAr: 'المنتجات', href: storeUrl('/products') },
-    { label: 'Categories', labelAr: 'الفئات', href: storeUrl('/categories') },
-    { label: 'About', labelAr: 'من نحن', href: storeUrl('/about') },
-    { label: 'Contact', labelAr: 'تواصل معنا', href: storeUrl('/contact') },
-  ];
-  const customNav = draftSettings?.navMenu ?? store.settings?.navMenu;
-  const navigation: NavItem[] = Array.isArray(customNav)
-    ? customNav
-        .filter(
-          (item): item is { label: string; labelAr?: string; href: string } =>
-            !!item &&
-            typeof item === 'object' &&
-            typeof (item as { label?: unknown }).label === 'string' &&
-            typeof (item as { href?: unknown }).href === 'string'
-        )
-        .map(item => ({
-          label: item.label,
-          labelAr: item.labelAr,
-          // Scheme-validate every merchant-supplied href before rendering as <a>.
-          // sanitizeUrl allows http/https/mailto/tel and site-relative paths;
-          // javascript:, data:, vbscript: and other unsafe schemes fall back to '#'.
-          href: sanitizeUrl(item.href.startsWith('http') ? item.href : storeUrl(item.href), '#'),
-        }))
-    : defaultNav;
+  // The whole menu pipeline (the store's menu or the default four, Locations / Bundles auto-added, a hidden About dropped, every href
+  // scheme-validated) is ONE shared function: the visual editor's footer seed calls the same one, so what it starts from is what
+  // this renders (packages/shared storefront-nav).
+  const filteredNavigation: NavItem[] = resolveStorefrontNavigation({
+    navMenu: draftSettings?.navMenu ?? store.settings?.navMenu,
+    footerLinks: store.settings?.footerLinks,
+    utilityBar: store.settings?.utilityBar,
+    locationsEnabled: store.locationsEnabled,
+    enabledFeatures: store.enabledFeatures,
+    disabledCmsSlugs: store.disabledCmsSlugs,
+    path: storeUrl,
+    sanitize: sanitizeUrl,
+  });
 
   // When locationsEnabled is off, suppress any Locations link the merchant may
   // have manually added to nav / footer / utility bar — avoids a live 404 if
   // the merchant placed the link and later toggled the feature off.
   const isLocationsHref = (href: string) =>
     href === storeUrl('/locations') || href.endsWith('/locations');
-
-  // FIX A — safe fallback: if locationsEnabled but no link exists anywhere,
-  // auto-append "Locations" to the header nav so it's never silently lost.
-  // When the merchant HAS explicitly placed a /locations link in nav, footer
-  // columns, or utility bar, do NOT add a duplicate (respect their placement).
-  const hasExplicitLocations =
-    navigation.some(n => isLocationsHref(n.href)) ||
-    (() => {
-      const rawFooter = store.settings?.footerLinks;
-      if (!rawFooter || typeof rawFooter !== 'object' || Array.isArray(rawFooter)) return false;
-      const src = rawFooter as Record<string, unknown>;
-      for (const col of ['shop', 'company', 'support'] as const) {
-        const section = src[col];
-        if (Array.isArray(section)) {
-          for (const item of section) {
-            if (
-              item &&
-              typeof item === 'object' &&
-              typeof (item as { href?: unknown }).href === 'string' &&
-              isLocationsHref((item as { href: string }).href)
-            )
-              return true;
-          }
-        }
-      }
-      return false;
-    })() ||
-    (() => {
-      const rawBar = store.settings?.utilityBar;
-      if (!rawBar || typeof rawBar !== 'object' || Array.isArray(rawBar)) return false;
-      const barLinks = (rawBar as Record<string, unknown>).links;
-      if (!Array.isArray(barLinks)) return false;
-      return barLinks.some(
-        item =>
-          item &&
-          typeof item === 'object' &&
-          typeof (item as { href?: unknown }).href === 'string' &&
-          isLocationsHref((item as { href: string }).href)
-      );
-    })();
-
-  const baseNavigation: NavItem[] = store.locationsEnabled
-    ? navigation
-    : navigation.filter(n => !isLocationsHref(n.href));
-
-  const navigationWithLocations: NavItem[] =
-    store.locationsEnabled && !hasExplicitLocations
-      ? [
-          ...baseNavigation,
-          {
-            label: 'Locations',
-            labelAr: 'الفروع',
-            href: storeUrl('/locations'),
-          },
-        ]
-      : baseNavigation;
-
-  // "Bundles" nav entry — same auto-append shape as Locations above, read
-  // straight off the store-resolve payload.
-  //
-  // P1-6 (final review): this used to call a `useBundlesNavVisible` hook
-  // that issued `GET /stores/public/:storeId/bundles` on mount — from the
-  // component that wraps EVERY storefront page, for every store, with no
-  // memo and no cache. `bundles` is in no plan baseline, so essentially the
-  // entire fleet paid a full round-trip per page view to be told `403
-  // FEATURE_DISABLED`, spending budget on both `publicLimiter` and
-  // `publicTenantLimiter` for a value that is false. The hook's premise —
-  // "no client-visible boolean equivalent" — was simply wrong:
-  // `store.enabledFeatures` is already on the resolve payload and already
-  // read a few lines below for `floating_widget`. The decision itself stays
-  // a pure, unit-tested function (`withBundlesNavEntry`) — see
-  // lib/bundles-nav.ts.
-  const showBundlesNav = bundlesNavVisible(store.enabledFeatures);
-  const filteredNavigation: NavItem[] = withBundlesNavEntry(
-    navigationWithLocations,
-    showBundlesNav,
-    storeUrl('/bundles')
-  );
 
   // Per-store footer columns are saved in `store.settings.footerLinks` by the
   // admin's pages settings UI. Mirror the navMenu treatment: only forward if
@@ -363,62 +239,6 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
     // The term never goes in the URL (Ruling SEARCH-URL-1): it is handed to /search out of band.
     openSearch(query, storeUrl('/search'), url => router.push(url));
   };
-
-  if (templateLoading || !T) {
-    // SEO-1 (P14): this placeholder MUST keep `children` at the same tree position, with the same
-    // wrapper types, as the real chrome below. It used to return a different tree, so when the template
-    // chunk arrived (after hydration, ~7 s on a slow phone) React unmounted the whole page body and
-    // mounted a new one: the product <img> was replaced, which Chrome reports as a second, late LCP
-    // candidate (6.7-7.8 s) and which shifted everything under the header (CLS). Slot order mirrors the
-    // real return: [announcement, header zone, main, ...]. Only the header's CONTENT differs.
-    return (
-      <CardStepperProvider>
-        <div
-          className="flex min-h-[calc(100dvh-var(--chrome-reserve,0px))] flex-col bg-background md:min-h-screen"
-          data-ui-uppercase={store?.theme?.uppercaseStyle ? 'true' : undefined}
-        >
-          {/* announcement slot: reserves its row so the bar arriving later does not push the page down */}
-          {(layout?.announcement?.enabled ?? store.announcementBar?.enabled) &&
-            store.announcementBar?.text &&
-            !store.isDemo && (
-              <aside
-                data-zone="beforeHeader"
-                aria-hidden
-                className={sectionVisibilityClass(layout?.announcement) ?? undefined}
-                style={{ minHeight: ANNOUNCEMENT_BAR_MIN_PX }}
-              />
-            )}
-          <div
-            data-zone="header"
-            className={
-              [
-                headerSticky ? 'sticky top-0 z-40' : undefined,
-                sectionVisibilityClass(layout?.header),
-              ]
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
-          >
-            <div
-              aria-hidden
-              className="border-b"
-              style={{
-                minHeight:
-                  (branding.logo || branding.logoAr
-                    ? LOOK_HEADER_WITH_LOGO_PX[store?.look ?? '']
-                    : undefined) ??
-                  LOOK_HEADER_PX[store?.look ?? ''] ??
-                  HEADER_MIN_PX,
-              }}
-            />
-          </div>
-          <main role="main" className="flex-1">
-            {children}
-          </main>
-        </div>
-      </CardStepperProvider>
-    );
-  }
 
   const urlPrefix = storeUrl('');
 

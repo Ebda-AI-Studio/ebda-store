@@ -33,6 +33,7 @@ const FACT_OF: Partial<Record<CiEnvelope['type'], OrderFact>> = {
   'payment.captured': 'paid',
   'order.cod_confirmed': 'cod_confirmed',
   'order.cod_unconfirmed': 'cod_unconfirmed',
+  'order.delivered': 'delivered',
   'order.cancelled': 'cancelled',
   'order.refunded': 'refunded',
   'shipment.created': 'booked',
@@ -55,7 +56,16 @@ export interface ActivationFile {
   /** First time help was needed, per step and kind. */
   help: Partial<Record<Step, Partial<Record<HelpKind, number>>>>;
   trail: Record<string, { fact: OrderFact; at: number }>;
+  /** Rows 3266/3267, additive (older files lack both). Minutes from a cash-on-delivery order to the owner's confirmation, per order. */
+  confirm?: Record<string, { m: number; at: number }>;
+  /** Placed / paid / delivered instants per order (epoch ms), for the share of orders delivered and paid. */
+  orders?: Record<string, { placed?: number; paid?: number; delivered?: number }>;
 }
+
+/** The earliest this many orders are kept for each figure: a shop's early orders are what the activation view judges. */
+const FIGURE_CAP = 100;
+/** An order counts toward "delivered and paid" only when it is at least this old (it had time to arrive). */
+const MATURE_DAYS = 14;
 
 const emptyActivation = (storeId: string): ActivationFile => ({
   v: 1,
@@ -96,6 +106,25 @@ export function foldActivation(
       const cur = byKind[e.data.kind];
       if (cur == null || e.occurredAt < cur) byKind[e.data.kind] = e.occurredAt;
     } else {
+      if (e.orderId) {
+        if (e.type === 'order.cod_confirmed' && e.data.minutesToConfirm != null) {
+          const c = (f.confirm ??= {});
+          if (!c[e.orderId] || e.occurredAt < c[e.orderId]!.at)
+            c[e.orderId] = { m: e.data.minutesToConfirm, at: e.occurredAt };
+        }
+        const stamp =
+          e.type === 'order.placed'
+            ? 'placed'
+            : e.type === 'payment.captured'
+              ? 'paid'
+              : e.type === 'shipment.delivered' || e.type === 'order.delivered'
+                ? 'delivered'
+                : null;
+        if (stamp) {
+          const o = ((f.orders ??= {})[e.orderId] ??= {});
+          if (o[stamp] == null || e.occurredAt < o[stamp]!) o[stamp] = e.occurredAt;
+        }
+      }
       const fact = FACT_OF[e.type];
       if (!fact || !e.orderId) continue;
       const cur = f.trail[e.orderId];
@@ -115,6 +144,22 @@ export function foldActivation(
     ])
   );
   f.trail = Object.fromEntries(Object.entries(f.trail).sort(([a], [b]) => (a < b ? -1 : 1)));
+  // the earliest FIGURE_CAP orders per figure, in a stable order, so a replay writes identical bytes
+  if (f.confirm)
+    f.confirm = Object.fromEntries(
+      Object.entries(f.confirm)
+        .sort(([ia, a], [ib, b]) => a.at - b.at || (ia < ib ? -1 : 1))
+        .slice(0, FIGURE_CAP)
+    );
+  if (f.orders)
+    f.orders = Object.fromEntries(
+      Object.entries(f.orders)
+        .sort(
+          ([ia, a], [ib, b]) =>
+            (a.placed ?? Infinity) - (b.placed ?? Infinity) || (ia < ib ? -1 : 1)
+        )
+        .slice(0, FIGURE_CAP)
+    );
   return f;
 }
 
@@ -136,9 +181,19 @@ export interface StoreActivationView {
   firstOrderChannel: string | null;
   /** For an order that stopped before delivery: the last fact reached. Null when delivered or nothing ordered. */
   lastFact: { fact: OrderFact; at: number } | null;
+  /** Row 3266: middle value, in minutes, from a cash-on-delivery order to the owner's confirmation; null with no confirmed order. */
+  confirmMedianMinutes: number | null;
+  confirmedOrders: number;
+  /** Row 3267: percent of the orders old enough to have arrived that were delivered AND paid; null with no such order. */
+  deliveredPaidPercent: number | null;
+  matureOrders: number;
 }
 
-export function viewOf(f: ActivationFile | null, storeId: string): StoreActivationView {
+export function viewOf(
+  f: ActivationFile | null,
+  storeId: string,
+  nowMs: number = Date.now()
+): StoreActivationView {
   const file = f ?? emptyActivation(storeId);
   const steps: StepView[] = ONBOARDING_STEPS.map(step => {
     const s = file.steps[step];
@@ -161,12 +216,22 @@ export function viewOf(f: ActivationFile | null, storeId: string): StoreActivati
     const latest = Object.values(file.trail).sort((a, b) => b.at - a.at)[0];
     lastFact = own ?? latest ?? null;
   }
+  const confirmMinutes = Object.values(file.confirm ?? {}).map(c => c.m);
+  const cutoff = nowMs - MATURE_DAYS * 86_400_000;
+  const mature = Object.values(file.orders ?? {}).filter(
+    o => o.placed != null && o.placed <= cutoff
+  );
+  const done = mature.filter(o => o.paid != null && o.delivered != null).length;
   return {
     storeId,
     signupAt: file.signupAt,
     steps,
     firstOrderChannel: file.firstOrder?.channel ?? null,
     lastFact,
+    confirmMedianMinutes: median(confirmMinutes),
+    confirmedOrders: confirmMinutes.length,
+    deliveredPaidPercent: mature.length ? Math.round((100 * done) / mature.length) : null,
+    matureOrders: mature.length,
   };
 }
 

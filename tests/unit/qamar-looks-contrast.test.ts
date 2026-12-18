@@ -32,9 +32,10 @@ const over = (fg: string, a: number, bg: string) => {
 };
 
 describe('qamar looks: skin-painted text pairs >= 4.5', () => {
-  it('there are exactly three Qamar looks', () =>
+  it('there are exactly four Qamar looks (Drop is the fourth, STREETWEAR-DIRECTION-1216)', () =>
     expect(qamar.map(l => l.id).sort()).toEqual([
       'qamar.atelier',
+      'qamar.drop',
       'qamar.lookbook',
       'qamar.vitrine',
     ]));

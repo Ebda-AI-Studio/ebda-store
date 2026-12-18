@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Segment } from '@ebda/shared/smart-layer';
+import { selectTools, type Segment } from '@ebda/shared/smart-layer';
 import { storeAdapter } from '@api/smart-layer/adapter';
 import { withOffChangeNote } from '@api/smart-layer/off-change-note';
 import { PROVEN_CHANGES } from '@api/smart-layer/proven-changes';
@@ -106,6 +106,79 @@ describe('changes the assistant may make', () => {
     expect(weaker("authorize('store_admin', 'staff'), requireFeature('x')", g, false)).toEqual([
       'plan',
     ]);
+  });
+});
+
+describe('a stock check: the assistant starts none and names the screens with the button', () => {
+  const ASKS = [
+    'check my stock now',
+    'Please scan my inventory',
+    'run the dead stock scan',
+    'start the low stock check',
+    'افحص المخزون دلوقتي',
+    'شغّل فحص البضاعة الراكدة',
+    'عايز اشغّل فحص المخزون دلوقتي',
+    'اعمل فحص للمخزون',
+  ];
+  const say = (text: string, locale: 'ar' | 'en', over: object = {}) =>
+    withOffChangeNote(
+      {
+        status: 'answered',
+        previews: [],
+        segments: [{ kind: 'text', text: 'The check is running.' }] as Segment[],
+        ...over,
+      },
+      text,
+      locale,
+      every,
+      n => PROVEN_CHANGES.has(n),
+      registry
+    );
+
+  it.each(ASKS)('never offered: %s', q => {
+    const tools = storeAdapter({ storeId: S, ai: { run: async () => ({}) } }).tools();
+    for (const mode of ['answer-only', 'suggest', 'act'] as const)
+      for (const untrustedInContext of [false, true])
+        expect(
+          selectTools(q, tools, registry, { mode, untrustedInContext }).map(t => t.name)
+        ).not.toContain('stock_scan_start');
+  });
+  it.each(ASKS)(
+    'even if it is switched on, not in answer-only and not beside untrusted text: %s',
+    q => {
+      const offered = (mode: 'answer-only' | 'act', untrustedInContext: boolean) =>
+        selectTools(q, every, registry, { mode, untrustedInContext }).map(t => t.name);
+      expect(offered('act', false)).toContain('stock_scan_start'); // the question does match it
+      expect(offered('answer-only', false)).not.toContain('stock_scan_start');
+      expect(offered('act', true)).not.toContain('stock_scan_start');
+    }
+  );
+  it.each(ASKS)('the answer says that nothing started and links the three screens: %s', q => {
+    for (const locale of ['ar', 'en'] as const)
+      for (const status of ['answered', 'limited', 'not_covered']) {
+        const r = say(q, locale, { status });
+        expect(r.status).toBe('answered');
+        expect(JSON.stringify(r.segments)).not.toContain('is running');
+        expect(r.segments[0]).toMatchObject({
+          text: expect.stringContaining(
+            locale === 'ar' ? 'ومفيش فحص اشتغل' : 'no check was started'
+          ),
+        });
+        const paths = r.segments.flatMap(s => (s.kind === 'cap' ? [s.appPath] : []));
+        expect(paths.sort()).toEqual([...registry.caps.get('inventory.scan-now')!.appPaths].sort());
+      }
+  });
+  it.each([
+    'how do I run a stock scan?',
+    'ازاي اشغّل فحص المخزون؟',
+    'what did the last stock scan find?',
+    'فحص المخزون بيشتغل امتى؟',
+    'how many rings are in stock now?',
+    'change the stock of the ring to 5',
+    'غيّر مخزون الخاتم لـ 5',
+  ])('another question keeps its own answer: %s', q => {
+    expect(JSON.stringify(say(q, 'en').segments)).not.toContain('no check was started');
+    expect(JSON.stringify(say(q, 'en').segments)).not.toContain('inventory.scan-now');
   });
 });
 

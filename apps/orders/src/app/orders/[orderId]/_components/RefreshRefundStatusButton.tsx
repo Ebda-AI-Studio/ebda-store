@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { apiPost } from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { fmt } from '@/lib/format';
 
 interface RefreshRefundStatusButtonProps {
   storeId: string;
@@ -53,7 +52,7 @@ export function RefreshRefundStatusButton({
         notify(label, 'success');
         onRefreshed?.();
       } else {
-        notify(fmt(ta.refundStatusNoChange, { status: data.refundStatus }), 'info');
+        notify(ta.refundStatusNoChange, 'info');
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : ta.refreshRefundFailed, 'error');

@@ -81,6 +81,7 @@ const setting = (
  * is a redirect, so a stub that grows content must be registered instead.
  */
 export const REDIRECT_ROUTES: Record<string, string> = {
+  '/dashboard': '/',
   '/hero': '/builder',
   '/insights': '/insights/dashboard',
   '/inventory': '/stock/inventory',
@@ -127,7 +128,10 @@ export const PAGES: PageEntry[] = [
     },
   }),
   page('/content', `${HUB}.content`, 'staff', {
-    syn: { en: 'static pages about contact policy', ar: 'صفحات من نحن سياسة اتصل' },
+    syn: {
+      en: 'static pages about contact policy returns exchange',
+      ar: 'صفحات من نحن سياسة اتصل ارجاع استبدال',
+    },
   }),
   // T4: the FAQ and how-to guides moved here from the SEO page (UX:SEO-3).
   page('/content/faqs', 'seo.page.faqsTitle', 'owner', {
@@ -410,8 +414,8 @@ export const PAGES: PageEntry[] = [
   page('/seo', 'seo.page.title', 'owner', {
     feature: 'seo',
     syn: {
-      en: 'google search engine meta title description keywords',
-      ar: 'سيو جوجل محركات البحث عنوان وصف',
+      en: 'seo google search engine optimization meta title description keywords',
+      ar: 'سيو جوجل محركات البحث تحسين محركات البحث عنوان وصف',
     },
   }),
   page('/seo/redirects', 'seo.page.redirectsTitle', 'owner', {
@@ -481,6 +485,13 @@ export const PAGES: PageEntry[] = [
     syn: {
       en: 'api key mcp token manage store with ai',
       ar: 'مفتاح api رمز ادارة المتجر بالذكاء الاصطناعي',
+    },
+  }),
+  page('/agent-activity', 'agentActivity.page.title', 'owner', {
+    feature: 'merchant_mcp',
+    syn: {
+      en: 'assistant ai approve approval undo changes waiting pending limits mcp',
+      ar: 'مساعد ذكاء اصطناعي موافقة تراجع تغييرات مستني حدود',
     },
   }),
   page('/billing', 'billing.title', 'owner', {
@@ -647,10 +658,20 @@ export const SETTINGS: SettingEntry[] = [
       ar: 'بريد الفاتورة مستلم الفاتورة',
     }
   ),
+  setting(
+    'delivery.new-order-email',
+    '/delivery',
+    'checkoutDelivery.page.emailMeNewOrdersLabel',
+    'owner',
+    {
+      en: 'email me every new order new order email alert owner notification',
+      ar: 'ابعتلي ايميل مع كل طلب جديد تنبيه طلب جديد',
+    }
+  ),
   // ── Shipping ───────────────────────────────────────────────────────────────
   setting('shipping.area-rates', '/shipping', 'shipping.areaRates.sectionTitle', 'owner', {
-    en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount',
-    ar: 'رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني',
+    en: 'shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery',
+    ar: 'رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل',
   }),
   setting('shipping.return-policy', '/shipping', 'shipping.returnPolicy.title', 'owner', {
     en: 'return window days refund who pays return shipping',
@@ -760,8 +781,8 @@ export const SETTINGS: SettingEntry[] = [
     'seo.page.metaTitle',
     'owner',
     {
-      en: 'page title google title browser tab title',
-      ar: 'عنوان الصفحة عنوان جوجل عنوان الميتا',
+      en: 'seo page title google title browser tab title',
+      ar: 'سيو عنوان الصفحة عنوان جوجل عنوان الميتا',
     },
     { feature: 'seo' }
   ),
@@ -771,8 +792,8 @@ export const SETTINGS: SettingEntry[] = [
     'seo.page.hideFromSearchTitle',
     'owner',
     {
-      en: 'hide store from google search engines noindex private draft not live launch',
-      ar: 'اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق',
+      en: 'seo hide store from google search engines noindex private draft not live launch',
+      ar: 'سيو اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق',
     },
     { feature: 'seo' }
   ),
@@ -782,8 +803,8 @@ export const SETTINGS: SettingEntry[] = [
     'seo.page.aeoTitle',
     'owner',
     {
-      en: 'ai search chatgpt answer engine optimization description',
-      ar: 'محركات الذكاء الاصطناعي تحسين الاجابة وصف',
+      en: 'seo aeo ai search chatgpt answer engine optimization description',
+      ar: 'سيو محركات الذكاء الاصطناعي تحسين الاجابة وصف',
     },
     { feature: 'seo' }
   ),
@@ -850,6 +871,13 @@ export const SETTINGS: SettingEntry[] = [
         'select=theme',
         'logo position centre center start header wordmark',
         'مكان الشعار اللوجو منتصف بداية الهيدر',
+      ],
+      [
+        'builder.header-logo-size',
+        'builder.theme.headerLogoSize',
+        'select=theme',
+        'logo size bigger smaller large small header wordmark',
+        'حجم الشعار اللوجو تكبير تصغير الهيدر',
       ],
       [
         'builder.card-brand-badge',
@@ -999,6 +1027,13 @@ export const SETTINGS: SettingEntry[] = [
         'فيديو خلفية البانر مقطع شريحة',
       ],
       [
+        'builder.footer-contacts',
+        'builder.settings.chromeContactsTitle',
+        'select=footer',
+        'footer contacts email phone whatsapp number social icons show hide duplicate',
+        'اتصال التذييل ايميل تليفون واتساب رقم ايقونات التواصل اظهار اخفاء تكرار',
+      ],
+      [
         'builder.page-settings',
         'builder.pageSettings.open',
         'page=product',
@@ -1058,8 +1093,8 @@ export const REGISTRY: RegistryEntry[] = [...PAGES, ...SETTINGS];
 export const SETTINGS_LABEL_BASELINE: Record<string, number> = {
   '/ai-usage': 0, // the switch is a component (components/ai/AiSwitchCard), anchored ai.switch
   '/branding': 43,
-  '/builder': 30, // part C: +1 = look-gallery card label (covered by builder.look-switch); the visual editor: panels are generated from the registry; the header chrome controls are anchored builder.header-*
-  '/delivery': 14,
+  '/builder': 32, // footer contacts: +2 (switch row label and Toggle), anchored builder.footer-contacts; part C: +1 = look-gallery card label (covered by builder.look-switch); the visual editor: panels are generated from the registry; the header chrome controls are anchored builder.header-*
+  '/delivery': 15,
   '/shipping': 22, // T4: first-run card (fee, free-over)
   '/payment-settings': 24, // +6: the instalments card (enable, months, markup, provider ar/en, min price), anchored payment.instalments
   '/tax': 20,

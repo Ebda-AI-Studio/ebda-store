@@ -26,6 +26,8 @@ export interface Messages {
     tooManyAttempts: string;
     invalidCode: string;
     serverError: string;
+    signInBusy: string;
+    signInAgain: string;
     adminOnly: string;
     rememberMe: string;
     mfaTitle: string;
@@ -69,6 +71,7 @@ export interface Messages {
   };
   bulk: {
     selected: string;
+    selectAll: string;
     markPaid: string;
     markPaidConfirm: string;
     processing: string;
@@ -77,11 +80,31 @@ export interface Messages {
     markPaidError: string;
     readOnly: string;
   };
+  missingReceipts: {
+    title: string;
+    body: string;
+    outOfReach: string;
+    show: string;
+    hide: string;
+    retry: string;
+    retrying: string;
+    paidOn: string;
+    tooOld: string;
+    newestOnly: string;
+    issued: string;
+    stillMissing: string;
+    stillMissingNote: string;
+    retryFailed: string;
+  };
   perPage: {
     label: string;
   };
   filters: Record<string, string>;
   status: Record<string, string>;
+  /** The word for a status this app has no words for (a future status): never blank, never the stored code. */
+  statusOther: string;
+  /** Verb label for the button that moves an order to this status (a status name reads as a state). */
+  action: Record<string, string>;
   /** InstaPay: the merchant confirms a manual transfer arrived (one-thumb flow). */
   instapay: {
     confirm: string;
@@ -158,6 +181,7 @@ export interface Messages {
     copied: string;
     timeline: string;
     timelineEmpty: string;
+    timelineLoadFailed: string;
     timelineBy: string;
     openInvoice: string;
     emailInvoice: string;
@@ -231,6 +255,13 @@ export interface Messages {
       manualRefundFailed: string;
     };
   };
+  connection: {
+    line: string;
+    opensByItself: string;
+    tryNow: string;
+    trying: string;
+    signInAgain: string;
+  };
   nav: {
     orders: string;
     logout: string;
@@ -280,6 +311,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       tooManyAttempts: 'Too many attempts. Wait a few minutes and try again.',
       invalidCode: 'That code is wrong or has expired. Try again.',
       serverError: 'Something went wrong on our side. Try again in a moment.',
+      signInBusy:
+        'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
+      signInAgain: 'Please sign in again to continue.',
       adminOnly: 'This app is for store staff. Customer accounts cannot sign in here.',
       rememberMe: 'Remember me',
       mfaTitle: 'Two-factor authentication',
@@ -324,6 +358,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     bulk: {
       selected: '{count} selected',
+      selectAll: 'Select all unpaid cash orders ({count})',
       markPaid: 'Mark paid',
       markPaidConfirm: 'Mark {count} order(s) as paid?',
       processing: 'Processing…',
@@ -331,6 +366,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       markPaidSuccess: '{count} order(s) marked as paid',
       markPaidError: 'Could not mark orders as paid',
       readOnly: 'You need manage permission to bulk-mark orders.',
+    },
+    missingReceipts: {
+      title: 'Paid orders without a receipt: {count}',
+      body: 'The money is recorded, but the receipt could not be issued. Ebda Store tries again every hour, or you can try now.',
+      outOfReach:
+        'Paid more than {days} days ago: {count}. A retry cannot issue these receipts. The orders stay paid. If you need a receipt, open the store admin and send the order number to the Ebda Store team.',
+      show: 'Show orders',
+      hide: 'Hide orders',
+      retry: 'Try again now',
+      retrying: 'Trying…',
+      paidOn: 'Paid {date}',
+      tooOld: 'Too old for a retry',
+      newestOnly: 'Showing the newest {shown} of {total}.',
+      issued: 'Receipts issued: {count}',
+      stillMissing: 'Receipts still not issued: {count}.',
+      stillMissingNote: 'The orders stay paid. Ebda Store tries again every hour.',
+      retryFailed: 'The retry did not go through. Check your connection and try again.',
     },
     perPage: {
       label: 'per page',
@@ -344,6 +396,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       shipped: 'Shipped',
       delivered: 'Delivered',
     },
+    action: {
+      pending: 'Move back to pending',
+      awaiting_payment_confirmation: 'Wait for payment confirmation',
+      confirmed: 'Confirm order',
+      processing: 'Start processing',
+      shipped: 'Mark as shipped',
+      delivered: 'Mark as delivered',
+      cancelled: 'Cancel order',
+      refunded: 'Mark as refunded',
+    },
     status: {
       pending: 'New',
       awaiting_payment_confirmation: 'Awaiting InstaPay',
@@ -355,8 +417,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       refunded: 'Refunded',
       disputed: 'Disputed',
     },
+    statusOther: 'Other status',
     instapay: {
-      confirm: 'Payment received',
+      confirm: 'Confirm the money arrived',
       sheetTitle: 'Did the transfer arrive?',
       sheetBody:
         'Confirm only if you can see {amount} in your InstaPay account. The order then becomes confirmed and can ship.',
@@ -428,6 +491,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       copied: 'Copied',
       timeline: 'Order timeline',
       timelineEmpty: 'No timeline events yet.',
+      timelineLoadFailed: 'Could not load the order timeline. Close and open it to try again.',
       timelineBy: 'by {name}',
       openInvoice: 'View invoice',
       emailInvoice: 'Email invoice',
@@ -474,8 +538,8 @@ export const MESSAGES: Record<Locale, Messages> = {
         refreshPayment: 'Refresh payment',
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
-        paymentUpdatedTo: 'Payment status updated to {status}',
-        providerStatusNoChange: 'Provider status: {status} (no change)',
+        paymentUpdatedTo: 'Payment status updated',
+        providerStatusNoChange: 'The payment status has not changed',
         refundViaProvider: 'Refund via provider',
         refundChecking: 'Refunding…',
         refundModalTitle: 'Refund order {order}?',
@@ -496,7 +560,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refundStatusCompleted: 'Refund completed — customer card has been credited',
         refundStatusFailed: 'Refund canceled by provider',
         refundStatusPending: 'Refund still pending finance team review',
-        refundStatusNoChange: 'Refund still {status} (no change)',
+        refundStatusNoChange: 'The refund status has not changed',
         emailInvoiceSent: 'Invoice email queued',
         emailInvoiceNoEmail: 'Order has no customer email on file',
         emailInvoiceFailed: 'Could not queue invoice email',
@@ -517,6 +581,13 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundReferencePlaceholder: 'Transfer number or a short note',
         manualRefundFailed: 'Could not record the refund. Please try again.',
       },
+    },
+    connection: {
+      line: 'No connection, we are trying again.',
+      opensByItself: 'This page opens by itself when the connection is back.',
+      tryNow: 'Try now',
+      trying: 'Trying…',
+      signInAgain: 'Sign in again',
     },
     nav: {
       orders: 'Orders',
@@ -566,6 +637,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       tooManyAttempts: 'محاولات كتير. استنى كام دقيقة وجرّب تاني.',
       invalidCode: 'الكود غلط أو خلص وقته. جرّب تاني.',
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
+      signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
+      signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',
       mfaTitle: 'المصادقة الثنائية',
@@ -609,6 +682,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     bulk: {
       selected: '{count} محدّد',
+      selectAll: 'اختار كل طلبات الكاش اللي لسه ما اتدفعتش ({count})',
       markPaid: 'تعليم كمدفوع',
       markPaidConfirm: 'تعليم {count} طلب/طلبات كمدفوعة؟',
       processing: 'جارٍ المعالجة…',
@@ -616,6 +690,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       markPaidSuccess: 'تم تعليم {count} طلب/طلبات كمدفوعة',
       markPaidError: 'تعذّر تعليم الطلبات كمدفوعة',
       readOnly: 'تحتاج إلى صلاحية إدارة للتعليم الجماعي.',
+    },
+    missingReceipts: {
+      title: 'طلبات مدفوعة من غير إيصال: {count}',
+      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. Ebda Store بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
+      outOfReach:
+        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق Ebda Store.',
+      show: 'اعرض الطلبات',
+      hide: 'اخفي الطلبات',
+      retry: 'جرّب تاني دلوقتي',
+      retrying: 'بنجرّب…',
+      paidOn: 'اتدفع {date}',
+      tooOld: 'قديم على إعادة المحاولة',
+      newestOnly: 'معروض أحدث {shown} من {total}.',
+      issued: 'إيصالات اتصدرت: {count}',
+      stillMissing: 'إيصالات لسه ما اتصدرتش: {count}.',
+      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، وEbda Store بتجرّب تاني كل ساعة.',
+      retryFailed: 'إعادة المحاولة ما تمّتش. اتأكد من النت وجرّب تاني.',
     },
     perPage: {
       label: 'لكل صفحة',
@@ -629,6 +720,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       shipped: 'تم الشحن',
       delivered: 'تم التوصيل',
     },
+    action: {
+      pending: 'رجّعه قيد الانتظار',
+      awaiting_payment_confirmation: 'استنى تأكيد الدفع',
+      confirmed: 'أكّد الطلب',
+      processing: 'ابدأ تجهيز الطلب',
+      shipped: 'سجّل إن الطلب اتشحن',
+      delivered: 'سجّل إن الطلب اتسلّم',
+      cancelled: 'ألغي الطلب',
+      refunded: 'سجّل إن الطلب اترد',
+    },
     status: {
       pending: 'جديد',
       awaiting_payment_confirmation: 'بانتظار إنستاباي',
@@ -638,9 +739,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       delivered: 'تم التوصيل',
       cancelled: 'ملغى',
       refunded: 'مُسترد',
+      disputed: 'فيه نزاع',
     },
+    statusOther: 'حالة أخرى',
     instapay: {
-      confirm: 'تم استلام المبلغ',
+      confirm: 'أكّد إن الفلوس وصلت',
       sheetTitle: 'هل وصل التحويل؟',
       sheetBody:
         'أكّد فقط إذا رأيت {amount} في حساب إنستاباي الخاص بك. سيصبح الطلب مؤكداً وجاهزاً للشحن.',
@@ -712,6 +815,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       copied: 'اتنسخ',
       timeline: 'مسار الطلب',
       timelineEmpty: 'لا توجد أحداث حتى الآن.',
+      timelineLoadFailed: 'تعذّر تحميل مسار الطلب. أغلقه وافتحه مرة أخرى للمحاولة.',
       timelineBy: 'بواسطة {name}',
       openInvoice: 'عرض الفاتورة',
       emailInvoice: 'إرسال الفاتورة بالبريد',
@@ -758,8 +862,8 @@ export const MESSAGES: Record<Locale, Messages> = {
         refreshPayment: 'تحديث الدفع',
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',
-        paymentUpdatedTo: 'تم تحديث حالة الدفع إلى {status}',
-        providerStatusNoChange: 'حالة المزوّد: {status} (دون تغيير)',
+        paymentUpdatedTo: 'تم تحديث حالة الدفع',
+        providerStatusNoChange: 'حالة الدفع لم تتغيّر',
         refundViaProvider: 'استرداد عبر المزوّد',
         refundChecking: 'جارٍ الاسترداد…',
         refundModalTitle: 'استرداد الطلب {order}؟',
@@ -779,7 +883,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         refundStatusCompleted: 'اكتمل الاسترداد — تم إرجاع المبلغ لبطاقة العميل',
         refundStatusFailed: 'أُلغي الاسترداد من المزوّد',
         refundStatusPending: 'الاسترداد لا يزال قيد مراجعة الفريق المالي',
-        refundStatusNoChange: 'الاسترداد لا يزال {status} (دون تغيير)',
+        refundStatusNoChange: 'حالة الاسترداد لم تتغيّر',
         emailInvoiceSent: 'تمت جدولة إرسال الفاتورة',
         emailInvoiceNoEmail: 'لا يوجد بريد عميل مسجّل للطلب',
         emailInvoiceFailed: 'تعذّرت جدولة إرسال الفاتورة',
@@ -800,6 +904,13 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundReferencePlaceholder: 'رقم التحويل أو ملاحظة قصيرة',
         manualRefundFailed: 'تعذّر تسجيل الاسترداد. حاول مرة أخرى.',
       },
+    },
+    connection: {
+      line: 'مفيش اتصال، وبنحاول تاني.',
+      opensByItself: 'الصفحة هتفتح لوحدها أول ما الاتصال يرجع.',
+      tryNow: 'جرّب دلوقتي',
+      trying: 'بنحاول…',
+      signInAgain: 'سجّل دخولك تاني',
     },
     nav: {
       orders: 'الطلبات',

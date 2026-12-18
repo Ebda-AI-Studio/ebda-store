@@ -205,7 +205,7 @@ function ActivationRequestsInner() {
               : t(`status.${r.status}`)}
           </Badge>
           {r.status === 'rejected' && r.note && (
-            <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">{r.note}</p>
+            <p className="mt-1 max-w-56 text-xs text-muted-foreground">{r.note}</p>
           )}
         </div>
       ),

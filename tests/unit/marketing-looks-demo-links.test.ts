@@ -20,15 +20,23 @@ describe('marketing looks section: one demo host per template', () => {
       const ids = looksForTemplate(tpl)
         .slice()
         .sort((a, b) => a.letter.localeCompare(b.letter))
-        .map(l => l.id);
+        .map(l => l.id)
+        // Drop (STREETWEAR-DIRECTION-1216) is built in the Store and the demo store, but the marketing phone mock for it is a
+        // follow-up (it needs its own designed fragment); until then the showcase lists the other looks. Remove this line with it.
+        .filter(id => id !== 'qamar.drop');
       expect(DEMO_STORES[tpl].looks.map(l => `${tpl}.${l}`)).toEqual(ids);
       for (const locale of ['ar', 'en'] as const) {
         expect(COPY[locale].looks.items[tpl]).toHaveLength(3);
         expect(COPY[locale].looks.items[tpl].every(i => i.name && i.idea)).toBe(true);
       }
-      const urls = DEMO_STORES[tpl].looks.map(l => demoLookUrl(tpl, l));
-      expect(new Set(urls).size).toBe(3);
-      for (const u of urls) expect(u.startsWith(`https://${DEMO_HOSTS[tpl]}.`)).toBe(true);
+      for (const locale of ['ar', 'en'] as const) {
+        const urls = DEMO_STORES[tpl].looks.map(l => new URL(demoLookUrl(tpl, l, locale)));
+        expect(new Set(urls.map(String)).size).toBe(3);
+        for (const u of urls) {
+          expect(u.host.startsWith(`${DEMO_HOSTS[tpl]}.`)).toBe(true);
+          expect(u.pathname).toBe(`/${locale}`);
+        }
+      }
     });
   }
 

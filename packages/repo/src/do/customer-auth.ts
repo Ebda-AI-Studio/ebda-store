@@ -1,3 +1,4 @@
+import { likeTerm } from '../../../shared/src/search/like-term';
 import type { SyncSql } from './sync-sql';
 import { ERASURE_LEDGER_DDL } from './erase-shopper';
 
@@ -147,6 +148,20 @@ const userById = (db: SyncSql, id: string): Row | undefined =>
 
 const str = (v: unknown, max = 256): string | null =>
   typeof v === 'string' && v.length > 0 && v.length <= max ? v : null;
+
+/**
+ * Store the language of the page a person signed in on. Only for a completed sign-in: a request that proves nothing (forgotten
+ * password, the link again) must never change what is stored for an address. Anything but 'ar' / 'en' changes nothing.
+ */
+function rememberLanguage(db: SyncSql, userId: string, page: unknown, now: number): void {
+  if (page !== 'ar' && page !== 'en') return;
+  db.run(`UPDATE _cauth_users SET language = ?, updated_at = ? WHERE id = ? AND language <> ?`, [
+    page,
+    now,
+    userId,
+    page,
+  ]);
+}
 
 /** Revoke every live refresh row of a user. Returns the count. */
 function revokeLive(db: SyncSql, userId: string, reason: string, now: number): number {
@@ -362,13 +377,13 @@ export function credentialById(
  */
 export function loginSucceeded(
   db: SyncSql,
-  a: { id: string; hash: string; tokenVersion: number },
+  a: { id: string; hash: string; tokenVersion: number; language?: string },
   now = Date.now()
 ): Res<{ user: CustomerPublic; mfa: boolean }> {
   return db.transactionSync(() => {
     const r = one(
       db,
-      `SELECT password_hash, token_version, deleted_at, mfa_enabled, mfa_secret FROM _cauth_users WHERE id = ?`,
+      `SELECT password_hash, token_version, deleted_at, status, email_verified, mfa_enabled, mfa_secret FROM _cauth_users WHERE id = ?`,
       [a.id]
     );
     if (
@@ -379,7 +394,11 @@ export function loginSucceeded(
     )
       return no('INVALID_CREDENTIALS', 401, 'Invalid email or password');
     db.run(`UPDATE _cauth_users SET last_login_at = ? WHERE id = ?`, [now, a.id]);
-    return ok({ user: toPublic(userById(db, a.id)!), mfa: bool(r.mfa_enabled) && !!r.mfa_secret });
+    const mfa = bool(r.mfa_enabled) && !!r.mfa_secret;
+    // the caller still refuses a suspended or unconfirmed account and one with TOTP on: no sign-in, nothing stored
+    if (r.status === 'active' && bool(r.email_verified) && !mfa)
+      rememberLanguage(db, a.id, a.language, now);
+    return ok({ user: toPublic(userById(db, a.id)!), mfa });
   });
 }
 
@@ -596,12 +615,13 @@ export function search(db: SyncSql, a: { q: string; limit?: number }): Res<Custo
     .slice(0, 100);
   if (q.length < 3) return ok([]);
   const limit = Math.min(Math.max(1, (a.limit ?? 10) | 0), 25);
-  const like = `%${q.replace(/[\\%_]/g, m => `\\${m}`)}%`;
+  const byEmail = likeTerm('lower(email)', 'contains', q);
+  const byPhone = likeTerm("coalesce(phone, '')", 'contains', q);
   return ok(
     db
       .all(
-        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR lower(email) LIKE ? ESCAPE '\\' OR coalesce(phone, '') LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?`,
-        [q, like, like, limit]
+        `SELECT ${PUBLIC_COLS} FROM _cauth_users WHERE deleted_at IS NULL AND (email = ? OR ${byEmail.sql} OR ${byPhone.sql}) ORDER BY created_at DESC LIMIT ?`,
+        [q, ...byEmail.params, ...byPhone.params, limit]
       )
       .map(toPublic)
   );
@@ -1038,15 +1058,19 @@ export function passkeyLookup(
 /** Advance the sign count by compare-and-set: two racing assertions cannot both advance it. */
 export function passkeyTouch(
   db: SyncSql,
-  a: { id: string; userId: string; counter: number; backedUp: boolean },
+  a: { id: string; userId: string; counter: number; backedUp: boolean; language?: string },
   now = Date.now()
 ): Res<{ touched: boolean }> {
-  const n = db.run(
-    `UPDATE _cauth_passkeys SET counter = ?, last_used_at = ?, backed_up = ?
+  return db.transactionSync(() => {
+    const n = db.run(
+      `UPDATE _cauth_passkeys SET counter = ?, last_used_at = ?, backed_up = ?
        WHERE id = ? AND user_id = ? AND (? = 0 OR counter < ?)`,
-    [a.counter, now, a.backedUp ? 1 : 0, a.id, a.userId, a.counter, a.counter]
-  ).changes;
-  return ok({ touched: n === 1 });
+      [a.counter, now, a.backedUp ? 1 : 0, a.id, a.userId, a.counter, a.counter]
+    ).changes;
+    // the last step of a passkey sign-in: every other check passed before this call
+    if (n === 1) rememberLanguage(db, a.userId, a.language, now);
+    return ok({ touched: n === 1 });
+  });
 }
 
 // ---- erasure / export / retention -----------------------------------------------------------------------------------------
@@ -1206,6 +1230,22 @@ export function markLive(db: SyncSql, now = Date.now()): void {
   db.run(`INSERT INTO _cauth_state (k, v) VALUES ('live', ?) ON CONFLICT (k) DO NOTHING`, [
     String(now),
   ]);
+}
+
+/**
+ * Was this store CREATED in this Durable Object, or moved into it? A created store has its `store_profile` row and not one trace of
+ * the data move (packages/cf-migrate store-admin.mjs writes a `cf_import_ledger` row per page and `cf_import_state` at the seal), so
+ * its customers were never anywhere else. No profile row (never bootstrapped, or wiped by `__unseal`) is NOT "created here".
+ */
+export function origin(db: SyncSql): Res<{ createdHere: boolean }> {
+  const movedIn = ['cf_import_ledger', 'cf_import_state'].some(
+    t =>
+      !!one(db, `SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = '${t}'`) &&
+      !!one(db, `SELECT 1 AS x FROM ${t} LIMIT 1`)
+  );
+  return ok({
+    createdHere: !movedIn && !!one(db, 'SELECT 1 AS x FROM store_profile LIMIT 1'),
+  });
 }
 
 /** Idempotent upsert of one page, one section. Refused once live. */

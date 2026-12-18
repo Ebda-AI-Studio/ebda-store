@@ -67,6 +67,8 @@ export interface CountLineInput {
   productId: string;
   variantId?: string;
   countedQty: number;
+  /** the stock the screen showed at the scan; the line is taken only while the live stock still is this number */
+  seenQty?: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -516,6 +518,7 @@ export async function submitCountLine(
       productId: line.productId,
       variantId: line.variantId ?? null,
       countedQty: line.countedQty,
+      ...(line.seenQty !== undefined ? { seenQty: line.seenQty } : {}),
     });
   // Verify session belongs to this store and is open
   const session = await prisma.countSession.findFirst({
@@ -543,6 +546,14 @@ export async function submitCountLine(
     systemQty = p?.inventory ?? 0;
   }
 
+  // The count was typed against the stock the screen showed: units sold since are not in it (see the Durable Object op).
+  if (line.seenQty !== undefined && line.seenQty !== systemQty)
+    throw new AppError(
+      409,
+      'STOCK_CHANGED',
+      'The stock of this item changed since you scanned it. Check the number and count again.',
+      { current: systemQty }
+    );
   const variance = line.countedQty - systemQty;
 
   // Upsert: update if same product/variant already scanned in this session

@@ -10,6 +10,7 @@ import {
   median,
   minSample,
   relativeProblems,
+  standInImporterProblems,
   verdict,
 } from '../../scripts/ci/worker-startup-budget.mjs';
 import budget from '../../scripts/ci/worker-startup-budget.json';
@@ -41,7 +42,12 @@ describe('API Worker startup budget verdict', () => {
     ).toHaveLength(1);
   });
   it('relative: a loaded runner that slows both bundles equally passes', () => {
-    expect(relativeProblems(189, 180, budget.relative)).toEqual([]);
+    // STARTUP-HEADROOM-1216: the measure is the minimum of several runs of BOTH bundles in the same job, so a slowed runner moves both together
+    expect(relativeProblems(181, 180, budget.relative)).toEqual([]);
+  });
+  it('relative (STARTUP-HEADROOM-1216): a PR may add about 3 ms over main, not 5', () => {
+    expect(relativeProblems(120.5, 118, budget.relative)).toEqual([]); // +2.5 ms
+    expect(relativeProblems(123.5, 118, budget.relative)).toHaveLength(1); // +5.5 ms
   });
   it('relative: a 100 ms top-level loop on a 90 ms base fails', () => {
     expect(relativeProblems(190, 90, budget.relative)).toHaveLength(1);
@@ -84,6 +90,35 @@ describe('minSample: a profile that recorded nothing is not the fastest start', 
   });
 });
 
+describe('stand-ins have only their checked importers (plan 2026-12-17-api-bundle-headroom)', () => {
+  const importing = (importer: string, stub: string) => ({
+    inputs: { [importer]: { imports: [{ path: stub, kind: 'require-call' }] } },
+  });
+  const JWT = '../../node_modules/jsonwebtoken/lib/psSupported.js';
+  const SDK = '../../node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js';
+  it('the three jsonwebtoken files may import the semver stand-in, the SDK provider the ajv ones', () => {
+    expect(standInImporterProblems(importing(JWT, 'src/cf/stubs/semver.ts'))).toEqual([]);
+    expect(standInImporterProblems(importing(SDK, 'src/cf/stubs/ajv.ts'))).toEqual([]);
+    expect(standInImporterProblems(importing(SDK, 'src/cf/stubs/ajv-formats.ts'))).toEqual([]);
+    expect(standInImporterProblems({ inputs: {} })).toEqual([]);
+  });
+  it('any other importer is named', () => {
+    const semver = standInImporterProblems(
+      importing('../../node_modules/some-new-dep/index.js', 'src/cf/stubs/semver.ts')
+    );
+    expect(semver).toHaveLength(1);
+    expect(semver[0]).toMatch(/some-new-dep/);
+    const ajv = standInImporterProblems(
+      importing('src/mcp/own-validator.ts', 'src/cf/stubs/ajv.ts')
+    );
+    expect(ajv).toHaveLength(1);
+    expect(ajv[0]).toMatch(/own-validator/);
+    // the SDK may not use the semver one, nor jsonwebtoken the ajv one
+    expect(standInImporterProblems(importing(SDK, 'src/cf/stubs/semver.ts'))).toHaveLength(1);
+    expect(standInImporterProblems(importing(JWT, 'src/cf/stubs/ajv.ts'))).toHaveLength(1);
+  });
+});
+
 describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
   const meta = (inputs: string[]) => ({
     outputs: {
@@ -113,20 +148,54 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/barcode shape masks/);
   });
+  it('the invoice font may not enter worker.js', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/invoice-font.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/invoice font/);
+  });
+  it('the model metadata may not re-enter worker.js, as the generated module or as the JSON (design note docs/design/api-bundle-prisma-meta-lazy-module.md)', () => {
+    for (const f of [
+      'src/cf/modules/prisma-meta.mjs',
+      '../../packages/cf-schema/generated/prisma-meta.json',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/model metadata/);
+    }
+  });
   it('a metafile without worker.js never passes', () => {
     expect(bannedInputProblems({ outputs: {} })).toHaveLength(1);
   });
 });
 
 describe('storefront (web) Worker budget, Ruling WEB-COLD-3', () => {
-  // The local reading after the shared-chunk dedupe (turbopackServerSideNestedAsyncChunking): the slimmed bundle must fit the lowered ceilings set from it.
-  const after = { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 };
+  // The CI reading on main after the Worker was minified (#1360; d88b1fc17, job 147444120533): the ceilings are set from it.
+  const after = { startupCpuMs: 42.8, bundleBytes: 10_737_258, bundleGzipBytes: 2_801_333 };
+  it('the bundle from before the minify switch fails both size gates, so losing the switch is noticed', () => {
+    expect(
+      budgetProblems(
+        { startupCpuMs: 38.6, bundleBytes: 15_689_402, bundleGzipBytes: 3_225_399 },
+        webBudget
+      )
+    ).toHaveLength(2);
+  });
   it('the slimmed bundle passes', () => {
     expect(budgetProblems(after, webBudget)).toEqual([]);
   });
-  it('the ceilings stay close to the measured reading (no loose headroom): raw <= +25 KB, gzip <= +15 KB', () => {
-    expect(webBudget.bundleBytes - after.bundleBytes).toBeLessThanOrEqual(25_000);
-    expect(webBudget.bundleGzipBytes - after.bundleGzipBytes).toBeLessThanOrEqual(15_000);
+  it('the ceilings are at most 10 percent above the recorded reading (Ruling WEB-BUDGET-HEADROOM-1)', () => {
+    expect(webBudget.bundleBytes).toBeLessThanOrEqual(after.bundleBytes * 1.1);
+    expect(webBudget.bundleGzipBytes).toBeLessThanOrEqual(after.bundleGzipBytes * 1.1);
+  });
+  it('nobody changes a ceiling without a ruling: the ruling the budget names first states the same limits and reading', () => {
+    const id = /^Ruling ([A-Z0-9-]+)/.exec(webBudget._ruling)?.[1];
+    const ruling = readFileSync(path.join(__dirname, `../../docs/rulings/${id}.md`), 'utf8');
+    const n = (v: number) => v.toLocaleString('en-US');
+    expect(ruling).toContain(
+      `Limits: ${n(webBudget.bundleBytes)} B raw, ${n(webBudget.bundleGzipBytes)} B gzip, ${webBudget.startupCpuMs} ms startup CPU.`
+    );
+    expect(ruling).toContain(
+      `Reading: ${n(after.bundleBytes)} B raw, ${n(after.bundleGzipBytes)} B gzip`
+    );
   });
   it('the old bundle (22.8 MB raw, 4.7 MB gzip, @sentry/nextjs in the server graph) fails both size gates', () => {
     expect(
@@ -189,8 +258,12 @@ describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE
     const gate = cpuGate({ baselineRequested: true, baseBuilt: true });
     expect(gate.skipAbsoluteCpu).toBe(true);
     expect(gate.reason).toBeTruthy();
-    expect(verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100 })).toEqual([]);
-    expect(verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100 })).toHaveLength(1);
+    expect(
+      verdict({ measured: m(120), budget: webBudget, gate, baselineMs: 100, prMs: 120 })
+    ).toEqual([]);
+    expect(
+      verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100, prMs: 200 })
+    ).toHaveLength(1);
   });
   it('no baseline requested (main, nightly) is the absolute ceiling', () => {
     const gate = cpuGate({});

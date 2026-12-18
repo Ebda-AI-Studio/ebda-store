@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { cleanup, render, screen, fireEvent, within } from '@testing-library/react';
 import { LOOKS, builtLookTemplates, builtLooks, getLook } from '@ebda/shared';
 import { LookPicker } from './LookPicker';
@@ -18,22 +18,23 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
   it('renders one tab per BUILT template, in registry order, with the registry labels', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="en" />);
     expect(screen.getByRole('tablist')).toBeTruthy();
-    expect(tabs()).toHaveLength(builtLookTemplates().length + 1);
-    // Brief B6: «All» first, then the business-type tabs (tabEn), registry order (Qamar stays first).
+    expect(tabs()).toHaveLength(builtLookTemplates().length);
+    // Ahmad (SETUP-LOOK-NO-ALL-1): no «All» tab here; the business-type tabs (tabEn) in registry order.
     expect(tabs().map(t => t.textContent)).toEqual([
-      'tabAll',
       'Fashion',
       'Retail and electronics',
       'Beauty',
       'Food',
       'Jewellery',
     ]);
-    expect(activeTab()).toBe(tabs()[0]); // no look yet: All
+    expect(activeTab()).toBe(tabs()[0]); // no look yet: the first kind of business
   });
 
   it('offers only built looks under the active tab', () => {
     render(<LookPicker value={null} onChange={() => {}} locale="en" />);
-    expect(screen.getAllByRole('radio')).toHaveLength(builtLooks().length); // All
+    expect(screen.getAllByRole('radio')).toHaveLength(
+      builtLooks().filter(l => l.template === FIRST).length
+    ); // opens on the first kind
     fireEvent.click(screen.getByRole('tab', { name: 'Fashion' }));
     const built = builtLooks().filter(l => l.template === FIRST);
     expect(screen.getAllByRole('radio')).toHaveLength(built.length);
@@ -67,6 +68,18 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
 
   // Builder e2e (ar/en x 390/820/1280) picks a look as `label` > real radio named by the look name.
   // This fails if a card stops being a native radio inside its label, or loses its exact name.
+  it('never offers an All tab and the tab strip needs no scroll bar on a desktop card', () => {
+    for (const value of [null, 'qamar.vitrine' as const]) {
+      render(<LookPicker value={value} onChange={() => {}} locale="en" />);
+      expect(screen.queryByRole('tab', { name: 'tabAll' })).toBeNull();
+      const cls = screen.getByRole('tablist').className;
+      expect(cls).toMatch(/\bsm:flex-wrap\b/);
+      expect(cls).toMatch(/\bsm:overflow-visible\b/);
+      expect(cls).toContain('[scrollbar-width:none]');
+      cleanup();
+    }
+  });
+
   it('every look card is a native radio inside a label, in a named radiogroup, named by the look name', () => {
     for (const locale of ['en', 'ar'] as const) {
       render(<LookPicker value={null} onChange={() => {}} locale={locale} />);
@@ -75,7 +88,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
           group.getAttribute('aria-label') ?? group.getAttribute('aria-labelledby')
         ).toBeTruthy();
       const cards = screen.getAllByRole('radio');
-      expect(cards).toHaveLength(builtLooks().length);
+      expect(cards).toHaveLength(builtLooks().filter(l => l.template === FIRST).length);
       for (const c of cards) {
         const look = LOOKS.find(l => l.id === c.getAttribute('data-look'))!;
         expect(c.tagName).toBe('INPUT');
@@ -131,7 +144,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
         (screen.getByRole('radio', { name: new RegExp(current.name.en) }) as HTMLInputElement)
           .checked
       ).toBe(true);
-      expect(tabs()).toHaveLength(builtTemplates + 1);
+      expect(tabs()).toHaveLength(builtTemplates);
     } finally {
       (current as { status: string }).status = before;
     }
@@ -168,7 +181,7 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
       (dahab[0] as { status: string }).status = 'built';
       render(<LookPicker value={null} onChange={() => {}} locale="en" />);
       expect(screen.getByRole('tab', { name: 'Jewellery' })).toBeTruthy();
-      expect(tabs()).toHaveLength(builtLookTemplates().length + 1);
+      expect(tabs()).toHaveLength(builtLookTemplates().length);
     } finally {
       dahab.forEach((l, i) => ((l as { status: string }).status = before[i]!));
     }
@@ -179,10 +192,90 @@ describe('LookPicker (registry-driven: built templates and looks only)', () => {
     render(<LookPicker value={null} onChange={onChange} locale="ar" />);
     fireEvent.click(screen.getByRole('tab', { name: 'أزياء' }));
     const c = screen.getAllByRole('radio');
-    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1]);
+    expect(c.map(x => x.tabIndex)).toEqual([0, -1, -1, -1]);
     c[0]!.focus();
     fireEvent.keyDown(c[0]!, { key: 'ArrowLeft' });
     expect(document.activeElement).toBe(c[1]);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('look previews in the setup language (row 3417)', () => {
+  beforeAll(() => {
+    // jsdom has no <dialog>.showModal
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute('open', '');
+    };
+  });
+
+  it('the English setup shows English thumbnails, the Arabic setup the Arabic ones', () => {
+    const { container, rerender } = render(
+      <LookPicker value={null} onChange={() => {}} locale="en" />
+    );
+    const srcs = () =>
+      Array.from(container.querySelectorAll('img')).map(i => i.getAttribute('src'));
+    expect(srcs().length).toBeGreaterThan(0);
+    for (const s of srcs()) expect(s).toMatch(/^\/looks\/[a-z]+\.[a-z]+\.en\.webp$/);
+    rerender(<LookPicker value={null} onChange={() => {}} locale="ar" />);
+    for (const s of srcs()) expect(s).toMatch(/^\/looks\/[a-z]+\.[a-z]+\.webp$/);
+  });
+
+  it('every look has a Preview button (44 px target, outside the radio label) that opens a larger picture in that language', () => {
+    const onChange = vi.fn();
+    render(<LookPicker value={null} onChange={onChange} locale="en" />);
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    const open = document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!;
+    expect(open).toBeTruthy();
+    expect(open.closest('label')).toBeNull();
+    expect(open.className).toContain('h-11'); // the shared Button's 44 px size
+    fireEvent.click(open);
+    // opening a preview never picks the look
+    expect(onChange).not.toHaveBeenCalled();
+    const dialog = screen.getByTestId('look-preview-dialog');
+    expect(within(dialog).getByText(first.name.en)).toBeTruthy();
+    expect(within(dialog).getByTestId('look-preview-image').getAttribute('src')).toBe(
+      `/looks/large/${first.id}.en.webp`
+    );
+    fireEvent.click(within(dialog).getByTestId('look-preview-pick'));
+    expect(onChange).toHaveBeenCalledWith(first.id);
+    expect(screen.queryByTestId('look-preview-dialog')).toBeNull();
+  });
+
+  it('Escape (cancel / close) in the preview closes only the preview, not the dialog it sits in (the builder gallery)', () => {
+    const outerCancel = vi.fn();
+    const outerClose = vi.fn();
+    render(
+      <dialog open onCancel={outerCancel} onClose={outerClose} data-testid="outer">
+        <LookPicker value={null} onChange={() => {}} locale="en" />
+      </dialog>
+    );
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    const preview = screen.getByTestId('look-preview-dialog');
+    fireEvent(preview, new Event('cancel', { bubbles: true, cancelable: true }));
+    expect(screen.queryByTestId('look-preview-dialog')).toBeNull(); // the preview closed
+    expect(outerCancel).not.toHaveBeenCalled();
+    // and the close event the browser fires after it
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    fireEvent(screen.getByTestId('look-preview-dialog'), new Event('close', { bubbles: true }));
+    expect(outerClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('outer')).toBeTruthy(); // the outer dialog is still there
+  });
+
+  it('the Arabic setup opens the Arabic picture, right to left', () => {
+    render(<LookPicker value={null} onChange={() => {}} locale="ar" />);
+    const first = builtLooks().filter(l => l.template === FIRST)[0]!;
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>(`[data-look-preview="${first.id}"]`)!
+    );
+    const dialog = screen.getByTestId('look-preview-dialog');
+    expect(dialog.getAttribute('dir')).toBe('rtl');
+    expect(within(dialog).getByTestId('look-preview-image').getAttribute('src')).toBe(
+      `/looks/large/${first.id}.ar.webp`
+    );
   });
 });

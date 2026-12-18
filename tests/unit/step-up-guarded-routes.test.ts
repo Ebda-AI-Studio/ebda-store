@@ -10,10 +10,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import merchantKeyRoutes from '@api/routes/merchant-key.routes';
 import agentCredentialRoutes from '@api/routes/agent-credential.routes';
+import agentActivityRoutes from '@api/routes/agent-activity.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
 import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
+import storeDeletionRoutes from '@api/routes/store-deletion.routes';
 import shippingCarrierRoutes from '@api/routes/shipping-carrier.routes';
 import adminRoutes from '@api/routes/admin.routes';
 import { assistantAdminRoutes } from '@api/routes/assistant.routes';
@@ -52,6 +54,18 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: merchantKeyRoutes,
     method: 'delete',
     path: '/:id/integrations/merchant-keys/:keyId',
+  },
+  {
+    family: 'assistant activity',
+    router: agentActivityRoutes,
+    method: 'put',
+    path: '/:id/integrations/agent-activity/settings',
+  },
+  {
+    family: 'assistant activity',
+    router: agentActivityRoutes,
+    method: 'post',
+    path: '/:id/integrations/agent-activity/requests/:requestId/approve',
   },
   {
     family: 'agent key',
@@ -139,6 +153,30 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: notificationRoutes,
     method: 'delete',
     path: '/:storeId/notifications/configs/:channel',
+  },
+  {
+    family: 'owner store deletion (irreversible: the preview that issues the token)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/deletion/preview',
+  },
+  {
+    family: 'owner store deletion (irreversible: the schedule)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/deletion',
+  },
+  {
+    family: 'whole-store export (every customer personal data: the preview that issues the token)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/export/preview',
+  },
+  {
+    family: 'whole-store export (the download itself)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/export',
   },
 ];
 

@@ -12,7 +12,7 @@
  * Theme colours are stored as HSL triplets; the colour field speaks hex.
  */
 import { Button } from '@/components/ui/Button';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   DEFAULT_THEME,
@@ -89,6 +89,7 @@ export function ThemeSettingsPanel({
   const t = useT('builder.theme');
   const locale = useLocale();
   const [patch, setPatch] = useState<Partial<StoreTheme>>({});
+  const applySeq = useRef(0);
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const current = { ...(theme ?? DEFAULT_THEME), ...patch } as Record<string, unknown>;
   const [resetting, setResetting] = useState<string | null>(null);
@@ -131,6 +132,26 @@ export function ThemeSettingsPanel({
     if (!ok) return setState('error');
     setPatch({});
     setState('saved');
+  };
+  /**
+   * A one-click choice (preset tile, density, corners, font style) goes straight into the draft document, so it is ONE
+   * step in the builder's Undo / Redo history (and Cmd+Z). Anything typed but not saved yet rides along in the same step.
+   * The choice is in the document the moment `onSave` is called, so a failed save does NOT keep it as a pending edit
+   * (it would come back after an Undo, and ride along with the next click): the panel shows the document, says the
+   * save failed, and Save retries the draft save without a second history step.
+   */
+  const applyNow = async (edit: Partial<StoreTheme>) => {
+    // A click on what is already shown changes nothing: no history step, no save.
+    const shown = { fontFamily: 'default', ...lookBase, ...current } as Record<string, unknown>;
+    const unchanged = Object.entries(edit).every(([k, v]) => shown[k] === v);
+    if (unchanged && Object.keys(patch).length === 0) return;
+    const merged = { ...patch, ...edit };
+    const call = ++applySeq.current;
+    setPatch({});
+    setState('saving');
+    const ok = await onSave(merged);
+    if (call !== applySeq.current) return; // a newer choice is on its way (or done): it reports the state
+    setState(ok ? 'saved' : 'error');
   };
 
   // Only the controls a renderer of this store's template reads (Ruling EP-1); a group left empty is not drawn.
@@ -193,7 +214,14 @@ export function ThemeSettingsPanel({
       // A trait the merchant has not set shows the look's own value; a header chrome key with no look
       // opinion shows "same as the look" until picked.
       const lookValue = s.trait ? traitDefault(String(s.id), look?.id) : undefined;
-      const shown = typeof v === 'string' ? v : typeof lookValue === 'string' ? lookValue : '';
+      const shown =
+        typeof v === 'string'
+          ? v
+          : typeof lookValue === 'string'
+            ? lookValue
+            : typeof s.default === 'string'
+              ? s.default
+              : '';
       const hint = locale === 'ar' ? s.hintAr : s.hintEn;
       return (
         <label key={s.id} className="block text-sm">
@@ -224,7 +252,11 @@ export function ThemeSettingsPanel({
         <div key={s.id} className="space-y-0.5">
           <label className="flex items-center justify-between text-sm">
             <span>{label}</span>
-            <Toggle checked={v === true} onChange={on => set(s.id, on)} label={label} />
+            <Toggle
+              checked={typeof v === 'boolean' ? v : s.default === true}
+              onChange={on => set(s.id, on)}
+              label={label}
+            />
           </label>
           {(locale === 'ar' ? s.hintAr : s.hintEn) && (
             <p className="text-xs text-muted-foreground">{locale === 'ar' ? s.hintAr : s.hintEn}</p>
@@ -274,6 +306,12 @@ export function ThemeSettingsPanel({
     if (s.id === 'headerLogoPlacement')
       return (
         <div key={s.id} className="space-y-1" data-setting-id="builder.header-logo">
+          {field}
+        </div>
+      );
+    if (s.id === 'logoSize')
+      return (
+        <div key={s.id} className="space-y-1" data-setting-id="builder.header-logo-size">
           {field}
         </div>
       );
@@ -424,7 +462,7 @@ export function ThemeSettingsPanel({
             label: locale === 'ar' ? o.labelAr : o.labelEn,
           })),
           cur,
-          id => set('density', id)
+          id => void applyNow(borderEditPatch(current, 'density', id))
         )
       );
     }
@@ -435,7 +473,14 @@ export function ThemeSettingsPanel({
           radius,
           CORNER_BANDS.map(b => ({ id: b.id, label: t(`corner.${b.id}`) })),
           cornerBandOf(current.borderRadius),
-          id => set('borderRadius', CORNER_BANDS.find(b => b.id === id)!.write)
+          id => {
+            // the band already shown (any radius inside it) is not a change
+            if (id === cornerBandOf(current.borderRadius) && Object.keys(patch).length === 0)
+              return;
+            void applyNow(
+              borderEditPatch(current, 'borderRadius', CORNER_BANDS.find(b => b.id === id)!.write)
+            );
+          }
         )
       );
     }
@@ -449,7 +494,7 @@ export function ThemeSettingsPanel({
             label: locale === 'ar' ? o.labelAr : o.labelEn,
           })),
           typeof current.fontFamily === 'string' ? current.fontFamily : 'default',
-          id => set('fontFamily', id)
+          id => void applyNow(borderEditPatch(current, 'fontFamily', id))
         )
       );
     }
@@ -578,9 +623,7 @@ export function ThemeSettingsPanel({
                       aria-pressed={on}
                       data-testid={`preset-${p.id}`}
                       onClick={() => {
-                        const edit = presetPatch(p);
-                        setPatch(prev => ({ ...prev, ...edit }));
-                        setState('idle');
+                        void applyNow(presetPatch(p));
                       }}
                       className={`min-h-11 space-y-1.5 rounded-lg border p-1.5 text-xs ${on ? 'border-primary bg-primary/10 font-semibold' : 'border-border hover:bg-muted'}`}
                     >
@@ -638,7 +681,7 @@ export function ThemeSettingsPanel({
         </span>
         <Button
           type="button"
-          disabled={Object.keys(patch).length === 0 || state === 'saving'}
+          disabled={(Object.keys(patch).length === 0 && state !== 'error') || state === 'saving'}
           onClick={() => void save()}
           className="font-semibold"
         >

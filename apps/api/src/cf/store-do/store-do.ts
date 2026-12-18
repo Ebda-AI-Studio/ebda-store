@@ -23,6 +23,8 @@
  * and lock paths are not here (PR D2).
  */
 import { DurableObject } from 'cloudflare:workers';
+import { wipeClosedStoreStorage } from './closed-store-wipe';
+import { threwOf, type Threw } from './batch-threw';
 import { publishIndexHealth } from './index-health';
 import { handleStoreAdmin } from '../../../../../packages/cf-migrate/src/store-admin.mjs';
 import {
@@ -67,7 +69,6 @@ import {
   closeIfNoMoneyInFlight,
   reopenAfterFailedDelete,
   type CloseResult,
-  type DoMoneyInFlight,
   ensureSearchIndex,
   purgeErasureLedger,
   scrubUserFromStoreDo,
@@ -95,6 +96,7 @@ import {
 import { unclassifiedTables } from '../erasure/registry';
 import type { Subject } from '../erasure/types';
 import { eraseMerchantAtomically } from '../erasure/merchant-anonymise';
+import { prismaMeta } from '../prisma-meta';
 import {
   buildBackup,
   buildCustomerAuthBackup,
@@ -271,7 +273,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     this.bind(storeId);
     if (!this.liteClient) {
       // Lazy: the 550 KB model metadata is parsed only by an instance that serves a prisma-lite read.
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       this.liteClient = createPrismaLite(meta, doSqlRunner(this.ctx.storage), 'store-do', {
         storeId,
       }) as unknown as Record<string, unknown>;
@@ -368,6 +370,42 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     });
     if (closed) return closed;
     return answerStockOp(this.sync, storeId, op, argsJson, key);
+  }
+
+  /**
+   * COST-LIMITS-1216: several INDEPENDENT stock operations the API issued in the same microtask, in ONE RPC. Each runs through
+   * `stockOp` exactly as a single call would (its own `transactionSync` section, its own key, its own answer, a refusal is an
+   * answer), in the order given, so nothing about atomicity or idempotency changes: only the number of round trips. A throw in
+   * one item is that item's answer (`threw`), never the others'. Money operations are NOT batched (a money section is its own
+   * boundary and keeps its own call).
+   */
+  stockOps(
+    storeId: string,
+    items: Array<{ op: string; argsJson: string; key?: string }>
+  ): Array<{ answer: StockAnswer } | Threw> {
+    return items.map(it => {
+      try {
+        return { answer: this.stockOp(storeId, it.op, it.argsJson, it.key) };
+      } catch (e) {
+        return threwOf(e);
+      }
+    });
+  }
+
+  /** The `mutate` twin of {@link stockOps}: independent catalogue/content writes of one microtask in one RPC, each its own section. */
+  async mutateMany(
+    storeId: string,
+    ms: DoMutation[]
+  ): Promise<Array<{ answer: DoQueryResult } | Threw>> {
+    const out: Array<{ answer: DoQueryResult } | Threw> = [];
+    for (const m of ms) {
+      try {
+        out.push({ answer: await this.mutate(storeId, m) });
+      } catch (e) {
+        out.push(threwOf(e));
+      }
+    }
+    return out;
   }
 
   /**
@@ -593,7 +631,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     }
     if (
       isStoreClosed(this.sync) &&
-      !/^(userState|getProfile|exportCustomer|exportRowsPage|counts|isLive)$/.test(op)
+      !/^(userState|getProfile|exportCustomer|exportRowsPage|counts|isLive|origin)$/.test(op)
     )
       return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
     return answerAuthOp(this.sync, op, argsJson);
@@ -628,7 +666,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const fields = decodeRpc<Record<string, unknown>>(fieldsJson);
       return {
         ok: true,
@@ -653,10 +691,17 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const input = decodeRpc<{
         fields?: Record<string, unknown>;
-        json?: Record<string, { set?: Record<string, unknown>; remove?: string[] }>;
+        json?: Record<
+          string,
+          {
+            set?: Record<string, unknown>;
+            remove?: string[];
+            expect?: Record<string, Record<string, unknown>>;
+          }
+        >;
       }>(inputJson);
       return {
         ok: true,
@@ -680,7 +725,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const input = decodeRpc<{ expect: Record<string, unknown>; set: Record<string, unknown> }>(
         inputJson
       );
@@ -706,7 +751,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const input = decodeRpc<{
         identity: { name: string; slug: string; ownerId: string };
         fields: Record<string, unknown>;
@@ -737,7 +782,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   > {
     try {
       this.bind(storeId);
-      const meta = (await import('@ebda-src/prisma-meta')).default as unknown as Meta;
+      const meta = (await prismaMeta()) as Meta;
       const out = readStoreRecord(doSqlRunner(this.ctx.storage), meta, storeId, fields);
       if (!out) return { ok: false, code: 'STORE_NOT_FOUND', status: 404 };
       return { ok: true, data: { json: encodeRpc(out.record), missing: out.missing } };
@@ -1156,6 +1201,89 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       },
       s.requestId
     );
+  }
+
+  /** True when the Durable Object holds no store at all (wiped): no profile row and no fiscal row; a missing table counts as empty. */
+  private storageIsEmpty(storeId: string): boolean {
+    try {
+      const sqlx = this.ctx.storage.sql;
+      const profile = Number(
+        sqlx.exec('SELECT count(*) AS n FROM store_profile').toArray()[0]?.n ?? 0
+      );
+      const fiscalRows = Number(
+        sqlx
+          .exec('SELECT count(*) AS n FROM fiscal_documents WHERE store_id = ?', storeId)
+          .toArray()[0]?.n ?? 0
+      );
+      return profile === 0 && fiscalRows === 0;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * NZ-D15B (read only): the fiscal records of a CLOSED store, paged by serial, for the verified archive export of the closed-store
+   * purge. Refuses a store that is not closed (an open store is never exported or wiped through here).
+   */
+  closedFiscalPage(
+    storeId: string,
+    afterSerial: number,
+    limit: number
+  ): Result<{ rows: Array<Record<string, unknown>>; count: number; lastIssuedAt: number | null }> {
+    return run(() => {
+      this.bind(storeId);
+      if (!isStoreClosed(this.sync)) throw new StoreError('STORE_NOT_CLOSED' as never, 409);
+      const sqlx = this.ctx.storage.sql;
+      const rows = sqlx
+        .exec(
+          'SELECT * FROM fiscal_documents WHERE store_id = ? AND serial > ? ORDER BY serial LIMIT ?',
+          storeId,
+          Number(afterSerial) || 0,
+          Math.min(Math.max(Number(limit) || 1, 1), 500)
+        )
+        .toArray();
+      const agg = sqlx
+        .exec(
+          'SELECT count(*) AS n, max(issued_at) AS last FROM fiscal_documents WHERE store_id = ?',
+          storeId
+        )
+        .toArray()[0];
+      return {
+        rows,
+        count: Number(agg?.n ?? 0),
+        lastIssuedAt: agg?.last == null ? null : Number(agg.last),
+      };
+    });
+  }
+
+  /**
+   * NZ-D15B: PHYSICAL wipe of a closed store, the only one in the code base (Ruling NZ-D15B, plan N-24). Refuses unless the store is
+   * closed AND its fiscal row count still equals the count of the export the caller verified (a store that changed since is stale:
+   * refuse, the next run exports again). IRREVERSIBLE: callers gate it behind the dry-run period and the live flag.
+   */
+  async purgeClosedStore(
+    storeId: string,
+    expect: { fiscalDocuments: number; resume?: boolean }
+  ): Promise<Result<{ wiped: true; alreadyEmpty?: true }>> {
+    // A crash after the wipe started: the storage is already empty (no store profile, no fiscal row), and only a caller that
+    // wrote `wipeStartedAt` may say `resume`. An open store always has a profile, so it can never pass as "already wiped".
+    if (expect.resume && this.storageIsEmpty(storeId))
+      return { ok: true, data: { wiped: true, alreadyEmpty: true } };
+    const checked = run(() => {
+      this.bind(storeId);
+      if (!isStoreClosed(this.sync)) throw new StoreError('STORE_NOT_CLOSED' as never, 409);
+      const n = Number(
+        this.ctx.storage.sql
+          .exec('SELECT count(*) AS n FROM fiscal_documents WHERE store_id = ?', storeId)
+          .toArray()[0]?.n ?? 0
+      );
+      if (n !== Number(expect.fiscalDocuments))
+        throw new StoreError('PURGE_EXPORT_STALE' as never, 409);
+      return true;
+    });
+    if (!checked.ok) return checked;
+    await wipeClosedStoreStorage(this.ctx.storage);
+    return { ok: true, data: { wiped: true } };
   }
 
   /** PITR bookmark for "now" (SQLite-backed DOs, 30 days). Returned so the drill can record availability. */

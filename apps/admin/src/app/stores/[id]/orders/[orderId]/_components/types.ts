@@ -94,7 +94,19 @@ export interface OrderPaymentDetail {
   createdAt: string;
 }
 
+/** WAREHOUSE-ROUTE-1: which warehouse a line's stock was taken from (multi-warehouse stores only). */
+export interface WarehouseAllocation {
+  /** the order line (Ruling WAREHOUSE-ROUTE-3: a line may have one allocation per warehouse); absent on older events */
+  orderItemId?: string;
+  productId: string;
+  variantId: string | null;
+  warehouseId: string;
+  warehouseCode: string;
+  quantity: number;
+}
+
 export interface OrderDetail {
+  warehouseAllocations?: WarehouseAllocation[];
   id: string;
   storeId: string;
   orderNumber: string;
@@ -105,8 +117,14 @@ export interface OrderDetail {
    * Absent when the API could not read the state: treat only an explicit `true` as pending.
    */
   receiptPending?: boolean;
+  /** The shopper's private status link, made by the API for the WhatsApp message the owner sends by hand (absent when the order ended). */
+  statusUrl?: string | null;
+  /** False when the receipt is pending and the order was paid too long ago for a retry to reach it. */
+  receiptCanRetry?: boolean;
   /** Piastres handed back across every recorded channel (API-computed; includes merchant-booked partial refunds). */
   refundedTotal?: number | null;
+  /** Completed returns gave back every unit and all the money: there is no refund left to offer. */
+  nothingLeftToRefund?: boolean;
   /**
    * Order provenance — 'web' (human checkout, default) | 'agent' (placed by
    * an AI agent via the MCP `place_order` tool). Nullable/optional because

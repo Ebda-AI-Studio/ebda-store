@@ -3,6 +3,7 @@
 import {
   BRAND,
   BRAND_MARKETING_URL,
+  ORGANIZATION_ID,
   SITE_FOOTER_CSS,
   SITE_NAV_CSS,
   SITE_SEARCH_ICON,
@@ -13,6 +14,7 @@ import {
   siteNavHtml,
   siteWordmarkHtml,
 } from '../../../packages/shared/src/brand/index';
+import { surfaceCss } from '../../../packages/shared/src/foundation/tokens';
 import { COMPONENTS, DEGRADED_LABEL_MS, HISTORY_DAYS, PRODUCTS } from './config';
 import { HEADLINE_DAYS } from './uptime';
 import type { ComponentSnapshot, ComponentStatus, Incident, Snapshot } from './types';
@@ -181,8 +183,8 @@ function incident(i: Incident, lang: Lang): string {
 
 // The light strength of the tech language: ebda.app's night header, the answer on a night band, then a calm cream page of hairlines.
 const CSS =
-  `
-:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:#faf8f3;--panel:#fffdf9;--raise:#f1eee6;--line:#e4dfd3;--line-strong:#85806f;--fg:#14130f;--muted:#58554b;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#7a5f33;--bad:#b42318}
+  `${surfaceCss('/fonts')}
+:root{--night:${BRAND.colors.night};--gold:${BRAND.colors.gold};--lift:${BRAND.colors.lift};--canvas:var(--ebda-cream-app);--panel:#fffdf9;--raise:#f1eee6;--line:#e4dfd3;--line-strong:#85806f;--fg:#14130f;--muted:#58554b;--accent-text:color-mix(in srgb,var(--gold) 70%,#000);--ok:#0d7a43;--warn:#7a5f33;--bad:#b42318}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--canvas);color:var(--fg);font-family:${BRAND.fonts.stacks.sans};line-height:1.65}
 html[lang=ar] body{font-family:${BRAND.fonts.stacks.arabic};line-height:1.85}
@@ -289,9 +291,9 @@ function socialHead(
     '@graph': [
       {
         '@type': 'Organization',
-        '@id': `${BRAND_MARKETING_URL}/#organization`,
+        '@id': ORGANIZATION_ID,
         name: lang === 'ar' ? BRAND.company.shortNameAr : BRAND.company.shortNameEn,
-        url: BRAND_MARKETING_URL,
+        url: `https://${BRAND.hosts.company}`,
         logo: `${BRAND_MARKETING_URL}/icon-512.png`,
       },
       {
@@ -299,7 +301,7 @@ function socialHead(
         url,
         name: t.site,
         inLanguage: lang,
-        publisher: { '@id': `${BRAND_MARKETING_URL}/#organization` },
+        publisher: { '@id': ORGANIZATION_ID },
       },
     ],
   }).replace(/</g, '\\u003c');
@@ -363,12 +365,12 @@ ${siteBarHtml(lang, 'status')}
 <div class="now band-dark"><div class="wrap">
 <div class="banner ${s.overall}" role="status"><span class="dot" aria-hidden="true"></span><h1>${esc(t.overall[s.overall])}</h1></div>
 <p>${esc(t.explain)} ${esc(t.bars)}</p>
-${migrationNote(s, t)}
 </div></div>
 <div class="wrap">
 <div class="part"><h2>${esc(t.activeIncidents)}</h2>
 ${active}</div>
 <div class="part"><h2>${esc(t.components)}</h2>
+${migrationNote(s, t)}
 ${PRODUCTS.map(prod => {
   const list = s.components.filter(c => COMPONENTS.find(x => x.id === c.id)?.product === prod.id);
   return list.length
@@ -380,7 +382,7 @@ ${recent}</div>
 <p class="muted small made">${esc(t.generated)}: <time datetime="${new Date(s.generatedAt).toISOString()}">${fmt(s.generatedAt)}</time> · <a href="/api/status.json">/api/status.json</a></p>
 </div>
 </main>
-${siteFooterHtml(lang, brandMarkSvg({ size: 24, cls: 'sf-mark' }), new Date(s.generatedAt).getUTCFullYear())}
+${siteFooterHtml(lang, brandMarkSvg({ size: 24, cls: 'sf-mark' }), new Date(s.generatedAt).getUTCFullYear(), `${origin}${home}`)}
 <script src="/assets/site-nav.js" defer></script>
 <script src="/assets/typeahead.js" defer></script>
 </body>

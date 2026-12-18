@@ -63,7 +63,7 @@ export function SheetPreview({ preset, label, widthMm, heightMm, count, alt }: P
       ref={ref}
       role="img"
       aria-label={alt}
-      className="h-auto w-full max-w-[22rem] rounded-md border border-border bg-white"
+      className="h-auto w-full max-w-sm rounded-md border border-border bg-white"
     />
   );
 }

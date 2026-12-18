@@ -3,9 +3,11 @@ import { permanentRedirect, notFound } from 'next/navigation';
 import type { ResolvedStore } from '../../../lib/store-resolver';
 import { API_URL } from '../../../lib/api';
 import { StoreTemporarilyUnavailableError } from '../../../lib/store-unavailable';
+import { fetchWithDeadline, isDeadlineError, READ_DEADLINE_MS } from '../../../lib/fetch-deadline';
 import { publicLayoutUrl } from '../../../lib/preview-draft';
 import { fetchSlugRedirect, localizedRedirectUrl } from '../../../lib/slug-redirect';
-import { fetchPublicShippingZones } from '../../../lib/shipping-public';
+import { fetchPublicShippingZonesServer } from '../../../lib/shipping-public-server';
+import { catalogueCache, withOwnerPreview } from '../../../lib/owner-preview-fetch';
 import {
   resolveLayoutSettings,
   type StoreLayoutSettings,
@@ -30,6 +32,7 @@ import {
 import { JsonLd } from '../../../components/JsonLd';
 import ProductDetailClient from './ProductDetailClient';
 import { fetchCodOffer } from '../../../lib/cod-offer';
+import { fetchInstalmentOffer } from '../../../lib/instalment-offer';
 
 /**
  * Product detail (PDP) page body — extracted 2026-07-12 (tenant-cacheable
@@ -52,9 +55,15 @@ export async function fetchProductDetailLayoutSettings(
 ): Promise<StoreLayoutSettings> {
   if (!storeId || storeId === 'demo') return resolveLayoutSettings({});
   try {
-    const res = await fetch(
+    // Page design only: a slow read falls back to the default design, the product still shows.
+    const res = await fetchWithDeadline(
       publicLayoutUrl(API_URL, storeId, draftToken),
-      draftToken ? { cache: 'no-store' } : { next: { revalidate: 60, tags: [`layout:${storeId}`] } }
+      draftToken
+        ? { cache: 'no-store', deadlineMs: READ_DEADLINE_MS }
+        : {
+            next: { revalidate: 60, tags: [`layout:${storeId}`] },
+            deadlineMs: READ_DEADLINE_MS,
+          }
     );
     if (!res.ok) return resolveLayoutSettings({});
     const json = await res.json();
@@ -107,7 +116,6 @@ export function buildProductMetadata(
       ? `تسوق ${localizedName} من ${localizedStoreName}. توصيل سريع في مصر.`
       : `Buy ${localizedName} at ${localizedStoreName}. Fast delivery in Egypt.`);
   const ogImage = product.images?.[0]?.url;
-  const category = product.categories?.[0]?.category?.name;
   // Platform-path stores need the `/<slug>` prefix (see storeAbsoluteUrl doc
   // comment) — without it, the canonical/og:url pointed at the wrong
   // (store-less) URL for every non-custom-domain store.
@@ -128,7 +136,8 @@ export function buildProductMetadata(
     openGraph: {
       title: `${title} | ${localizedStoreName}`,
       description,
-      type: 'website',
+      // STORE-QA-49: Next's OpenGraph type has no 'product'; the page itself writes <meta property="og:type"> (see the render).
+      locale: locale === 'ar' ? 'ar_EG' : 'en_US',
       url: canonicalUrl,
       ...(ogImages.length ? { images: ogImages } : {}),
     },
@@ -144,18 +153,20 @@ export function buildProductMetadata(
       description,
       ...(ogImages.length ? { images: [ogImages[0].url] } : {}),
     },
-    other: {
-      ...(category ? { 'product:category': category } : {}),
-      'product:price:amount': String(fromMinor(product.price)),
-      'product:price:currency': REGION.currency,
-    },
+    // product:category / product:price:* are NOT here: `other` renders name=, and Open Graph reads property= (3329).
+    // The page writes them as property tags (see the render).
   };
 }
 
 /** Statuses that mean "try again" (rate limit, bad gateway, load shed, gateway timeout), not "broken". */
 const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
 
-export async function fetchInitialProduct(slug: string, store: { id: string; domain?: string }) {
+export async function fetchInitialProduct(
+  slug: string,
+  store: { id: string; domain?: string },
+  /** Editor canvas token: a closed shop's product for its owner, never data-cached (owner-preview-fetch.ts). */
+  builderToken?: string
+) {
   const storeId = store.id !== 'demo' ? store.id : null;
   if (!storeId) return null;
 
@@ -164,16 +175,24 @@ export async function fetchInitialProduct(slug: string, store: { id: string; dom
   // NOTE: network errors intentionally propagate (no try/catch) — a transient
   // fetch failure must 500, not be swallowed into a false 404.
   const request = (fresh: boolean) =>
-    fetch(`${API_URL}/public/products/${encodeURIComponent(slug)}`, {
+    fetchWithDeadline(`${API_URL}/public/products/${encodeURIComponent(slug)}`, {
       // the retry skips the data cache so a shed 503 can never be the cached answer
       ...(fresh
         ? { cache: 'no-store' as const }
-        : { next: { revalidate: 60, tags: [`products:${store.id}`] } }),
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Store-ID': store.id,
-        ...(store.domain ? { 'x-store-domain': store.domain } : {}),
-      },
+        : catalogueCache(60, [`products:${store.id}`], builderToken)),
+      headers: withOwnerPreview(
+        {
+          'Content-Type': 'application/json',
+          'X-Store-ID': store.id,
+          ...(store.domain ? { 'x-store-domain': store.domain } : {}),
+        },
+        builderToken
+      ),
+    }).catch(error => {
+      // An API that does not answer is the same "try again" screen as a shed 503, never a 404 and never a bare 500.
+      if (isDeadlineError(error))
+        throw new StoreTemporarilyUnavailableError('product fetch exceeded its deadline');
+      throw error;
     });
   let response = await request(false);
   // The API sheds load with a 503 (+ Retry-After) when its DB pool is saturated: one short, bounded retry rides
@@ -214,18 +233,21 @@ export async function ProductDetailBody({
   /** Visual builder canvas token (`?_builder=` inside the `?_preview` iframe): renders the page's DRAFT document. */
   builderToken?: string;
 }) {
-  const [initialProduct, layout, shippingZones, codOffer, pageDocument] = await Promise.all([
-    fetchInitialProduct(slug, store),
-    fetchProductDetailLayoutSettings(store.id, draftToken),
-    // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
-    // [] on any failure, so it can never turn a product page into an error.
-    fetchPublicShippingZones(store.id),
-    // S-02: the COD half of the trust line, in the server HTML (no post-load shift).
-    fetchCodOffer(store),
-    // The product page's section document (published, or the draft for the editor canvas); a failure
-    // renders today's order.
-    fetchPageDocument(store.id, 'product', builderToken),
-  ]);
+  const [initialProduct, layout, shippingZones, codOffer, instalmentOffer, pageDocument] =
+    await Promise.all([
+      fetchInitialProduct(slug, store, builderToken),
+      fetchProductDetailLayoutSettings(store.id, draftToken),
+      // Feeds `offers.shippingDetails` in the Product JSON-LD below. Resolves to
+      // [] on any failure, so it can never turn a product page into an error.
+      fetchPublicShippingZonesServer(store.id),
+      // S-02: the COD half of the trust line, in the server HTML (no post-load shift).
+      fetchCodOffer(store),
+      // Asks nothing unless the merchant switched the instalment estimate on.
+      fetchInstalmentOffer(store),
+      // The product page's section document (published, or the draft for the editor canvas); a failure
+      // renders today's order.
+      fetchPageDocument(store.id, 'product', builderToken),
+    ]);
 
   // Genuine miss on a real store: try to resolve a renamed-slug 308 before
   // giving up. See `storeRedirectUrl`'s doc comment for why the platform
@@ -311,6 +333,15 @@ export async function ProductDetailBody({
 
   return (
     <>
+      {/* `other` in the metadata renders name=, which crawlers do not read for Open Graph: a real property tag (React hoists it to <head>) */}
+      {initialProduct && <meta property="og:type" content="product" />}
+      {initialProduct?.categories?.[0]?.category?.name && (
+        <meta property="product:category" content={initialProduct.categories[0].category.name} />
+      )}
+      {initialProduct && (
+        <meta property="product:price:amount" content={String(fromMinor(initialProduct.price))} />
+      )}
+      {initialProduct && <meta property="product:price:currency" content={REGION.currency} />}
       {jsonLdScripts.map((jsonLd, i) => (
         <JsonLd key={i} data={jsonLd} />
       ))}
@@ -324,6 +355,7 @@ export async function ProductDetailBody({
           initialProduct={initialProduct}
           layout={layout}
           codOffer={codOffer}
+          instalmentOffer={instalmentOffer}
           // Canonical, store-aware URL for the share row: real in the server HTML and before hydration.
           shareUrl={
             initialProduct ? storeAbsoluteUrl(store, `/products/${initialProduct.slug}`) : undefined

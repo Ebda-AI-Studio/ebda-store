@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/Button';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import { useToast } from '@ebda/ui';
+import { useToast, PlusGlyph } from '@ebda/ui';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import {
   apiGet,
@@ -97,6 +97,7 @@ export default function StoreFaqsPage() {
   const storeId = params?.id as string;
   const t = useT('seo.page');
   const tPage = useT('content.faqsPage');
+  const tCommon = useT('common');
   const { error: toastError } = useToast();
   const [isLoading, setIsLoading] = useState(true);
 
@@ -294,7 +295,7 @@ export default function StoreFaqsPage() {
                 }}
                 className="gap-1.5 font-semibold"
               >
-                + {t('addFaq')}
+                <PlusGlyph /> {t('addFaq')}
               </Button>
             )}
           </div>
@@ -425,6 +426,7 @@ export default function StoreFaqsPage() {
                       variant="outline"
                       size="icon-sm"
                       type="button"
+                      aria-label={tCommon('edit')}
                       onClick={() => {
                         setFaqDraft({
                           question: faq.question,
@@ -443,6 +445,7 @@ export default function StoreFaqsPage() {
                       variant="outline"
                       size="icon-sm"
                       type="button"
+                      aria-label={tCommon('delete')}
                       onClick={() => handleDeleteFaq(faq.id)}
                       className="text-destructive-ink"
                     >
@@ -555,7 +558,7 @@ export default function StoreFaqsPage() {
                 }}
                 className="gap-1.5 font-semibold"
               >
-                + {t('addHowto')}
+                <PlusGlyph /> {t('addHowto')}
               </Button>
             )}
           </div>
@@ -604,6 +607,7 @@ export default function StoreFaqsPage() {
                       variant="outline"
                       size="icon-sm"
                       type="button"
+                      aria-label={tCommon('edit')}
                       onClick={() => {
                         setHowtoDraft({
                           title: howto.title,
@@ -627,6 +631,7 @@ export default function StoreFaqsPage() {
                       variant="outline"
                       size="icon-sm"
                       type="button"
+                      aria-label={tCommon('delete')}
                       onClick={() => handleDeleteHowto(howto.id)}
                       className="text-destructive-ink"
                     >
@@ -674,6 +679,7 @@ interface HowtoFormProps {
 }
 
 function HowtoForm({ draft, setDraft, t, isSaving, onSave, onCancel, autoFocus }: HowtoFormProps) {
+  const tCommon = useT('common');
   const canSave =
     draft.title.trim() !== '' &&
     draft.description.trim() !== '' &&
@@ -754,7 +760,7 @@ function HowtoForm({ draft, setDraft, t, isSaving, onSave, onCancel, autoFocus }
               }))
             }
           >
-            + {t('addStep')}
+            <PlusGlyph /> {t('addStep')}
           </Button>
         </div>
         {draft.steps.map((step, i) => {
@@ -801,6 +807,7 @@ function HowtoForm({ draft, setDraft, t, isSaving, onSave, onCancel, autoFocus }
                     variant="ghost"
                     size="icon-sm"
                     type="button"
+                    aria-label={tCommon('delete')}
                     onClick={() =>
                       setDraft(d => ({
                         ...d,

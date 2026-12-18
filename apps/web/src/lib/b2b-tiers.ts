@@ -42,3 +42,6 @@ export function buyerPricesByQty(prices: readonly ResolvedPrice[]): Map<number, 
   for (const p of prices) if (p.unitPrice < p.listPrice) out.set(p.qty, p.unitPrice);
   return out;
 }
+
+/** The ONE label for a buyer's own price: the product page panel and the list cards both use it. */
+export const BUYER_PRICE_LABEL = { en: 'Your wholesale price', ar: 'سعر الجملة بتاعك' } as const;

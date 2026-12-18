@@ -199,6 +199,8 @@ async function mkOrder(
   const total = o.cod ?? 20_000;
   w.sqlite.prepare('UPDATE orders SET subtotal = ?, total = ? WHERE id = ?').run(total, total, id);
   w.sqlite.prepare('DELETE FROM payments WHERE order_id = ?').run(id);
+  // no cash row = the order was really paid (the booking never guesses a 0)
+  if (!o.cod) w.sqlite.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(id);
   if (o.cod)
     insertSqlite(w.sqlite, 'Payment', [
       {
@@ -278,6 +280,14 @@ const bostaConfig = (s: { id: string }, extra: Record<string, unknown> = {}) =>
     { apiKey: BOSTA_STUB.apiKey, businessLocationId: 'LOC1' },
     { pickupCity: 'Cairo', pickupLine1: '12 Tahrir St', ...extra }
   );
+/** Automatic booking is the merchant's own switch (settings can never turn it on): set it on the row, as an operator would. */
+const autoBookOn = (s: { id: string }, carrier: 'bosta' | 'aramex') =>
+  worlds
+    .get(s.id)
+    .sqlite.prepare(
+      "UPDATE shipping_carrier_configs SET is_default = 1, settings = json_set(coalesce(settings, '{}'), '$.autoBook', json('true')) WHERE carrier = ?"
+    )
+    .run(carrier);
 const aramexConfig = (s: { id: string }, codConfirmed = false) =>
   connectCarrier(
     s,
@@ -358,6 +368,7 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
     it('an InstaPay order awaiting confirmation cannot ship: refused before the carrier is called', async () => {
       const s = await mkStore('instapay');
       await bostaConfig(s);
+      autoBookOn(s, 'bosta');
       const o = await mkOrder(s, { status: 'awaiting_payment_confirmation' });
       const calls = bosta.requests.length;
       await expect(book(s, o.id, 'bosta')).rejects.toMatchObject({
@@ -374,7 +385,7 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
         http()
           .post(`/api/v1/stores/${s.id}/orders/${o.id}/ship`)
           .set(auth(s.jwt))
-          .send({ carrier: 'bosta' })
+          .send({ carrier: 'bosta', expectedCod: 0 })
       );
       expect(res.status).toBe(409);
       expect(res.body.error.code).toBe('ORDER_AWAITING_PAYMENT_CONFIRMATION');
@@ -472,6 +483,7 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
     it('carrier down: the order is untouched, the row is creation_failed, and a retry books exactly once', async () => {
       const s = await mkStore('outage');
       await bostaConfig(s);
+      autoBookOn(s, 'bosta');
       const o = await mkOrder(s);
       bosta.faults.down = 'unavailable';
       const before = bosta.parcels.size;
@@ -492,7 +504,8 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
         code: 'CARRIER_UNAVAILABLE',
       });
       expect(notify).not.toHaveBeenCalled();
-      expect((await shipmentOf(o.id))?.createAttempts).toBe(2);
+      // the retry first asks Bosta whether the earlier attempt left a parcel; Bosta is down, so nothing new is claimed or booked
+      expect((await shipmentOf(o.id))?.createAttempts).toBe(1);
 
       // the carrier recovers: the next attempt books exactly one parcel on the SAME row
       bosta.faults.down = null;
@@ -508,6 +521,7 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
     it('a refusal retrying cannot fix tells the merchant at once and is not retried', async () => {
       const s = await mkStore('refuse');
       await aramexConfig(s, false);
+      autoBookOn(s, 'aramex');
       const o = await mkOrder(s, { cod: 40_000 });
       const notify = vi
         .spyOn(OneSignalService, 'notifyAdminsOfShipmentFailure')
@@ -579,7 +593,21 @@ describe('SP7 shipping on the DO (platform D1 directory, one StoreDO per store)'
       expect((await shipmentOf(o.id))?.status).toBe('cancelled');
       expect(orderStatus(o.id)).toBe('processing');
 
-      // re-booking after a cancel is a NEW parcel (a new reference), on the same row
+      // the courier still holds that parcel (it was only force-cancelled here): a new booking would be a second parcel
+      const before = bosta.parcels.size;
+      await expect(book(s, o.id, 'bosta')).rejects.toMatchObject({ code: 'PARCEL_MAY_EXIST' });
+      expect(bosta.parcels.size).toBe(before);
+    });
+
+    it('a parcel cancelled at the courier can be booked again: a NEW parcel (a new reference), on the same row', async () => {
+      const s = await mkStore('rebook');
+      await bostaConfig(s);
+      const o = await mkOrder(s);
+      const sh = await book(s, o.id, 'bosta');
+      const res = await asApp(async () =>
+        http().post(`/api/v1/stores/${s.id}/orders/${o.id}/ship/cancel`).set(auth(s.jwt)).send({})
+      );
+      expect(res.status).toBe(200);
       const before = bosta.parcels.size;
       const again = await book(s, o.id, 'bosta');
       expect(again.id).toBe(sh.id);

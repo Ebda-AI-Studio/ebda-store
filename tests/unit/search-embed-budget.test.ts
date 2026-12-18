@@ -131,14 +131,61 @@ describe('takeQueryEmbed', () => {
     expect(await takeQueryEmbed(A, 'ip:a')).toBe(false);
   });
 
-  it('per searcher: 1000 attempts by one client in a minute are granted the per-minute cap', async () => {
+  // The limiter counts per CALENDAR minute (the key is the minute number), so the clock is frozen: on the real clock a run that
+  // crossed a minute boundary got two windows (120 granted, not 60).
+  const MINUTE = 60_000;
+  const midMinute = Date.UTC(2026, 11, 17, 10, 0, 30);
+  async function attempts(searcher: string, n: number): Promise<number> {
     let granted = 0;
-    for (let i = 0; i < 1000; i++) if (await takeQueryEmbed(A, 'ip:203.0.113.7')) granted++;
-    expect(granted).toBe(SEARCH_EMBED_PER_SEARCHER_PER_MIN);
-    // The 980 refused attempts never reached the store's or the platform's daily budget.
-    const storeCount = [...store.entries()].find(([k]) => k.startsWith(`search:embed:query:${A}:`));
-    expect(storeCount?.[1]).toBe(SEARCH_EMBED_PER_SEARCHER_PER_MIN);
-    expect(await takeQueryEmbed(A, 'ip:203.0.113.8')).toBe(true); // another client is not punished
+    for (let i = 0; i < n; i++) if (await takeQueryEmbed(A, searcher)) granted++;
+    return granted;
+  }
+  describe('the per-minute window, on a frozen clock', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('per searcher: 1000 attempts by one client in a minute are granted the per-minute cap', async () => {
+      vi.setSystemTime(midMinute);
+      expect(await attempts('ip:203.0.113.7', 1000)).toBe(SEARCH_EMBED_PER_SEARCHER_PER_MIN);
+      // The 940 refused attempts never reached the store's or the platform's daily budget.
+      const storeCount = [...store.entries()].find(([k]) =>
+        k.startsWith(`search:embed:query:${A}:`)
+      );
+      expect(storeCount?.[1]).toBe(SEARCH_EMBED_PER_SEARCHER_PER_MIN);
+      expect(await takeQueryEmbed(A, 'ip:203.0.113.8')).toBe(true); // another client is not punished
+    });
+
+    it('a fixed calendar window: 10 ms before a minute ends and 10 ms after it, one client is granted the cap twice', async () => {
+      const boundary = Math.ceil(midMinute / MINUTE) * MINUTE;
+      vi.setSystemTime(boundary - 10);
+      expect(await attempts('ip:203.0.113.7', 1000)).toBe(SEARCH_EMBED_PER_SEARCHER_PER_MIN);
+      vi.setSystemTime(boundary + 10); // 20 ms later: the next minute's counter starts at zero
+      expect(await attempts('ip:203.0.113.7', 1000)).toBe(SEARCH_EMBED_PER_SEARCHER_PER_MIN);
+    });
+
+    // Review M5: behind Egyptian mobile CGNAT many shoppers share one IPv4, so the per-IP limit is a
+    // knob with a CGNAT-sized default; the daily budgets are what bound spend.
+    it('per-searcher limit: default 60/min, configurable, a bad value falls back, 0 means none', async () => {
+      vi.setSystemTime(midMinute);
+      expect(SEARCH_EMBED_PER_SEARCHER_PER_MIN).toBe(60);
+      expect(searcherPerMinuteCap()).toBe(60);
+      process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN = '5';
+      try {
+        let granted = 0;
+        for (let i = 0; i < 50; i++) if (await takeQueryEmbed(A, 'ip:198.51.100.9')) granted++;
+        expect(granted).toBe(5);
+        process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN = 'lots';
+        expect(searcherPerMinuteCap()).toBe(60);
+        process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN = '0';
+        expect(await takeQueryEmbed(A, 'ip:198.51.100.10')).toBe(false);
+      } finally {
+        delete process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN;
+      }
+    });
   });
 
   it('no searcher → refused (default deny), and nothing is charged', async () => {
@@ -197,24 +244,5 @@ describe('takeQueryEmbed', () => {
     for (let i = 0; i < SEARCH_EMBED_PER_SEARCHER_PER_MIN + 5; i++)
       await takeQueryEmbed(A, 'ip:same');
     expect(queryBudgetSpent(A)).toBe(false); // per-client and transient: never the store's state
-  });
-
-  // Review M5: behind Egyptian mobile CGNAT many shoppers share one IPv4, so the per-IP limit is a
-  // knob with a CGNAT-sized default; the daily budgets are what bound spend.
-  it('per-searcher limit: default 60/min, configurable, a bad value falls back, 0 means none', async () => {
-    expect(SEARCH_EMBED_PER_SEARCHER_PER_MIN).toBe(60);
-    expect(searcherPerMinuteCap()).toBe(60);
-    process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN = '5';
-    try {
-      let granted = 0;
-      for (let i = 0; i < 50; i++) if (await takeQueryEmbed(A, 'ip:198.51.100.9')) granted++;
-      expect(granted).toBe(5);
-      process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN = 'lots';
-      expect(searcherPerMinuteCap()).toBe(60);
-      process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN = '0';
-      expect(await takeQueryEmbed(A, 'ip:198.51.100.10')).toBe(false);
-    } finally {
-      delete process.env.SEARCH_EMBED_PER_SEARCHER_PER_MIN;
-    }
   });
 });

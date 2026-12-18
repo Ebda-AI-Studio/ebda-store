@@ -1,5 +1,5 @@
 import { settleFiscalOnReversal } from './fiscal';
-import { postWalletMovementJournal } from './ledger';
+import { everyUnitReturned, postWalletMovementJournal } from './ledger';
 import {
   reverseEarnedPointsFromOrder,
   reverseEarnedPointsPartial,
@@ -7,12 +7,16 @@ import {
 } from './loyalty';
 import {
   availableToRefund,
+  discardedByItem,
   heldBack,
+  lineRefundedByItem,
+  queueMoneyAlert,
   recordTrimmedCredit,
   refundableBalance,
   refundHeld,
 } from './refundable';
 import { recordMovement, restock } from './stock';
+import { releaseToWarehouses } from './warehouse-route';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 /**
@@ -31,7 +35,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
  *
  * Semantics copied from the original:
  *   - cancel/full refund restore EVERY line minus what completed partial returns and backorder heals already put back,
- *     minus units a backordered variant line never took (`stock_taken`), plus units a PO receipt supplied;
+ *     minus units a return brought back and the merchant did not restock (`discardedByItem`), minus units a backordered variant line never took (`stock_taken`), plus units a PO receipt supplied;
  *   - a partial event restocks only the listed lines and runs NO whole-order reversal (coupon, loyalty, wallet stay);
  *   - the coupon use is released once, floored at 0; the wallet spend comes back minus pro-rata shares already
  *     returned through `return-wallet-share:*` credits; open backorder lines are cancelled "Order refunded".
@@ -325,6 +329,7 @@ export interface RestockedLine {
 function restoreLine(
   db: SyncSql,
   storeId: string,
+  orderId: string,
   item: ItemRow,
   qty: number,
   reference: string,
@@ -356,6 +361,17 @@ function restoreLine(
     reference,
     reason,
   });
+  // WAREHOUSE-ROUTE-1: the units go back to the warehouse(s) the order took them from (no-op without an allocation)
+  releaseToWarehouses(
+    db,
+    storeId,
+    orderId,
+    item.id,
+    item.product_id,
+    item.variant_id ?? null,
+    qty,
+    Date.now()
+  );
   return qty;
 }
 
@@ -432,6 +448,48 @@ function emptyResult(o: OrderRow, kind: RefundResult['kind'], replayed: boolean)
   };
 }
 
+/** The whole-order restore already ran: its movements carry the order id as reference (an old checkout rollback counts too). */
+function wholeRestoreRan(db: SyncSql, storeId: string, orderId: string): boolean {
+  return (
+    db.all(
+      `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND (type = 'return_stock' OR (type = 'adjustment' AND reason = ?)) LIMIT 1`,
+      [storeId, orderId, LEGACY_ROLLBACK_REASON]
+    ).length > 0
+  );
+}
+
+/**
+ * Units per line that already came back or are held by a return still open, whichever door they used: returns that were not
+ * rejected or cancelled (the rule `createReturn` enforces), line refunds and single-line backorder cancels. `exceptKey` is the
+ * return being finished: its own units are the ones being given back now.
+ */
+function givenBackByItem(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  exceptKey: string
+): Map<string, number> {
+  const out = lineRefundedByItem(db, storeId, orderId);
+  const add = (itemId: unknown, q: unknown) => {
+    if (typeof itemId === 'string' && Number(q) > 0)
+      out.set(itemId, (out.get(itemId) ?? 0) + Number(q));
+  };
+  for (const r of db.all(
+    `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
+      WHERE r.store_id = ? AND r.order_id = ? AND r.status NOT IN ('rejected', 'cancelled') AND r.id <> ?`,
+    [storeId, orderId, exceptKey]
+  ))
+    add(r.order_item_id, r.quantity);
+  for (const r of db.all(
+    `SELECT json_extract(i.value, '$.orderItemId') AS id, json_extract(i.value, '$.quantity') AS q
+       FROM order_events e, json_each(e.metadata, '$.items') i
+      WHERE e.store_id = ? AND e.order_id = ? AND e.to_status = ? AND json_extract(e.metadata, '$.refundKey') <> ?`,
+    [storeId, orderId, BACKORDER_CANCEL_MARKER, exceptKey]
+  ))
+    add(r.id, r.q);
+  return out;
+}
+
 /** Whole-order reversal: every step is individually idempotent (see the file header). */
 function reverseWholeOrder(
   db: SyncSql,
@@ -462,17 +520,18 @@ function reverseWholeOrder(
   )[0];
 
   // restore-inventory
-  const stockMarker = db.all(
-    `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND (type = 'return_stock' OR (type = 'adjustment' AND reason = ?)) LIMIT 1`,
-    [storeId, o.id, LEGACY_ROLLBACK_REASON]
-  )[0];
-  if (!stockMarker && restoreInventory) {
+  if (restoreInventory && !wholeRestoreRan(db, storeId, o.id)) {
     const restored = alreadyRestoredByItem(db, storeId, o.id);
     const neverTaken = neverTakenByItem(db, storeId, o.id);
+    const discarded = discardedByItem(db, storeId, o.id);
     for (const item of loadItems(db, o.id)) {
-      const qty = item.quantity - (restored.get(item.id) ?? 0) - (neverTaken.get(item.id) ?? 0);
+      const qty =
+        item.quantity -
+        (restored.get(item.id) ?? 0) -
+        (neverTaken.get(item.id) ?? 0) -
+        (discarded.get(item.id) ?? 0);
       if (qty <= 0) continue;
-      if (restoreLine(db, storeId, item, qty, o.id, 'Order refunded') > 0)
+      if (restoreLine(db, storeId, o.id, item, qty, o.id, 'Order refunded') > 0)
         into.restocked.push({
           orderItemId: item.id,
           productId: item.product_id,
@@ -569,6 +628,35 @@ export function cancelOrder(
 }
 
 /** Units a backordered line never took from stock (qty - stock_taken - qty_fulfilled): they must never be restocked. */
+/**
+ * Units given back per line by earlier partial returns (`refundedItems` on the partial markers). An event written before that
+ * field existed falls back to the units it restocked, which can only under-count (a smaller clawback, never a larger one).
+ */
+function returnedByItem(db: SyncSql, storeId: string, orderId: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const e of db.all(
+    'SELECT metadata FROM order_events WHERE store_id = ? AND order_id = ? AND to_status IN (?, ?)',
+    [storeId, orderId, PARTIAL_RESTORE_MARKER, PARTIAL_REFUND_MARKER]
+  )) {
+    let meta: { items?: unknown; refundedItems?: unknown } = {};
+    try {
+      meta = JSON.parse(String(e.metadata)) as typeof meta;
+    } catch {
+      continue;
+    }
+    const list = Array.isArray(meta.refundedItems) ? meta.refundedItems : meta.items;
+    if (!Array.isArray(list)) continue;
+    for (const it of list as Array<{ orderItemId?: unknown; quantity?: unknown }>)
+      if (
+        typeof it?.orderItemId === 'string' &&
+        Number.isInteger(it.quantity) &&
+        (it.quantity as number) > 0
+      )
+        m.set(it.orderItemId, (m.get(it.orderItemId) ?? 0) + (it.quantity as number));
+  }
+  return m;
+}
+
 function neverTakenByItem(db: SyncSql, storeId: string, orderId: string): Map<string, number> {
   const neverTaken = new Map<string, number>();
   // #633: a manual (phone) order takes no stock at all; its marker lists every line it never took, so a cancel / refund
@@ -667,6 +755,8 @@ export function refundOrder(
      */
     external?: boolean;
     keepPaymentStatus?: boolean;
+    /** whole order only: the merchant sets the status by hand; refused when completed returns already gave everything back. */
+    refuseIfNothingLeft?: boolean;
     /** partial `lines` only: order items whose goods are NOT going back on the shelf (the merchant's per-line choice, STORE-QA-76). */
     skipRestock?: ReadonlySet<string>;
     now?: number;
@@ -688,6 +778,14 @@ export function refundOrder(
           'an order that was never confirmed cannot be refunded; cancel it',
           409
         );
+      // Both halves: an order whose money went back while goods are still out needs this door to restock them.
+      if (
+        a.refuseIfNothingLeft &&
+        o.status !== 'refunded' &&
+        everyUnitReturned(db, a.storeId, o.id) &&
+        refundableBalance(db, a.storeId, o.id).refundable <= 0
+      )
+        throw new MoneyError('ALREADY_REFUNDED', 'the order was already refunded in full', 409);
       const out = emptyResult(o, 'refund', false);
       if (o.status !== 'refunded') {
         // `keepPaymentStatus`: a merchant status change leaves `payment_status` alone, like OrderService.updateStatus; a provider refund
@@ -713,10 +811,10 @@ export function refundOrder(
       'a partial refund needs a refundKey (the return id / provider refund id)',
       400
     );
+  const asked = new Map<string, number>();
   if (a.lines !== undefined) {
     if (!Array.isArray(a.lines) || a.lines.length < 1 || a.lines.length > 100)
       throw new MoneyError('BAD_LINES', 'lines must hold 1 to 100 entries', 400);
-    const seen = new Set<string>();
     for (const l of a.lines) {
       if (
         !l ||
@@ -730,8 +828,10 @@ export function refundOrder(
           'each line needs an orderItemId and an integer quantity',
           400
         );
-      if (seen.has(l.orderItemId)) throw new MoneyError('BAD_LINES', 'a line is listed twice', 400);
-      seen.add(l.orderItemId);
+      // a return may list a line twice: its money can already be out, so the two are added up, never refused
+      if (asked.has(l.orderItemId) && !a.external)
+        throw new MoneyError('BAD_LINES', 'a line is listed twice', 400);
+      asked.set(l.orderItemId, (asked.get(l.orderItemId) ?? 0) + l.quantity);
     }
   }
   const amountOk = (v: unknown, name: string): number => {
@@ -808,27 +908,59 @@ export function refundOrder(
     // will not put back on the shelf (skipRestock), a backordered or already-restored unit still refunds money, so
     // the loyalty clawback below must price these, never `restored` (REFUND-988-REV-1 R1)
     const refunded = new Map<string, number>();
+    // every unit of the order is back after this refund (earlier restores + never-taken + this one): the loyalty clawback then
+    // takes what is left of the earn, so rounding across several partial returns never leaves points behind
+    let everythingBack = false;
     if (a.lines !== undefined) {
       const items = new Map(loadItems(db, o.id).map(i => [i.id, i]));
       const already = alreadyRestoredByItem(db, a.storeId, o.id);
       const neverTaken = neverTakenByItem(db, a.storeId, o.id);
       // validate every line before moving any stock (the unit is atomic anyway, this gives the clearer error)
-      for (const l of a.lines)
-        if (!items.has(l.orderItemId))
+      for (const itemId of asked.keys())
+        if (!items.has(itemId))
           throw new MoneyError('UNKNOWN_LINE', 'a listed line does not belong to this order', 400);
-      for (const l of a.lines) {
-        const item = items.get(l.orderItemId)!;
-        refunded.set(
-          item.id,
-          Math.min(item.quantity, (refunded.get(item.id) ?? 0) + Math.max(0, l.quantity))
-        );
-        if (a.skipRestock?.has(item.id)) continue;
+      // REFUND-AFTER-DISCARD-1217: a unit comes back once, whichever door it used. A merchant's request for more is refused; a
+      // refund that already happened (`external`) is recorded for what is left of the line, flagged and alerted, never rejected.
+      const givenBack = givenBackByItem(db, a.storeId, o.id, key);
+      const open = (item: ItemRow) => Math.max(0, item.quantity - (givenBack.get(item.id) ?? 0));
+      for (const [itemId, quantity] of asked) {
+        const left = open(items.get(itemId)!);
+        if (quantity > left) {
+          if (!a.external)
+            throw new MoneyError(
+              'INVALID_QUANTITY',
+              'Quantity exceeds what is left to give back on this line',
+              409
+            );
+          review = review ?? 'quantity_already_returned';
+          queueMoneyAlert({
+            kind: 'refund_quantity_clamped',
+            orderId: o.id,
+            body: `Order ${o.id}: a refund that was already paid gave back ${quantity} of a line that had only ${left} left to return, so ${left} was counted and no more stock was added. A person should check the units and the money of this order.`,
+            context: { orderItemId: itemId, quantity, left, refundKey: key },
+          });
+        }
+      }
+      const discarded = discardedByItem(db, a.storeId, o.id, key);
+      // the whole order was refunded while this return was being completed: that restore already put these units back
+      const restoredWhole = o.refund_reversed_at !== null && wholeRestoreRan(db, a.storeId, o.id);
+      for (const [itemId, quantity] of asked) {
+        const item = items.get(itemId)!;
+        const back = Math.min(quantity, open(item));
+        if (back <= 0) continue;
+        refunded.set(item.id, back);
+        if (restoredWhole || a.skipRestock?.has(item.id)) continue;
         const qty = Math.min(
-          l.quantity,
-          item.quantity - (already.get(item.id) ?? 0) - (neverTaken.get(item.id) ?? 0)
+          back,
+          item.quantity -
+            (already.get(item.id) ?? 0) -
+            (neverTaken.get(item.id) ?? 0) -
+            (discarded.get(item.id) ?? 0)
         );
         if (qty <= 0) continue;
-        if (restoreLine(db, a.storeId, item, qty, key, 'Return completed — partial restore') > 0)
+        if (
+          restoreLine(db, a.storeId, o.id, item, qty, key, 'Return completed — partial restore') > 0
+        )
           out.restocked.push({
             orderItemId: item.id,
             productId: item.product_id,
@@ -837,6 +969,15 @@ export function refundOrder(
           });
         restored.push({ orderItemId: item.id, quantity: qty });
       }
+    }
+    if (a.lines !== undefined) {
+      // ONLY units actually returned count (all earlier returns plus this one): never stock bookkeeping such as a line the
+      // order never took stock for, which the customer may well hold
+      const items2 = loadItems(db, o.id);
+      const before = returnedByItem(db, a.storeId, o.id);
+      everythingBack =
+        items2.length > 0 &&
+        items2.every(i => (before.get(i.id) ?? 0) + (refunded.get(i.id) ?? 0) >= i.quantity);
     }
     if (walletCredit !== undefined) {
       if (!o.customer_id)
@@ -861,6 +1002,15 @@ export function refundOrder(
       {
         refundKey: key,
         items: restored,
+        // the units actually GIVEN BACK per line, independent of restock: what the loyalty clawback counts as returned
+        ...(refunded.size > 0
+          ? {
+              refundedItems: [...refunded].map(([orderItemId, quantity]) => ({
+                orderItemId,
+                quantity,
+              })),
+            }
+          : {}),
         ...(amount !== undefined ? { amount } : {}),
         ...(walletCredit !== undefined ? { walletCredit } : {}),
         // mirrored on payments.refunded_amount: refundableBalance must not count this amount a second time
@@ -889,6 +1039,8 @@ export function refundOrder(
         orderId: o.id,
         refundKey: key,
         value,
+        kind: a.lines !== undefined ? 'lines' : 'amount',
+        everythingBack,
         now,
       });
       out.loyalty = { ...out.loyalty, earnedReversed: e?.pointsReversed ?? 0 };

@@ -19,6 +19,8 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+vi.mock('@/components/EnableOrderAlertsButton', () => ({ EnableOrderAlertsButton: () => null }));
+
 import { LiveStep } from './LiveStep';
 
 const store = {
@@ -51,6 +53,8 @@ function renderIn(locale: 'ar' | 'en', s = store) {
         store={s}
         productCount={1}
         paymentDone
+        delivery={{ mode: 'one_price', feeMinor: 6000 }}
+        onDeliveryMissing={() => {}}
         onBack={() => {}}
         onEdit={() => {}}
         onGoToBilling={() => {}}

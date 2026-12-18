@@ -51,6 +51,8 @@ export interface WhatsAppPage {
   faq: { q: string; a: string }[];
   closeH: string;
   closeP: string;
+  /** The closing line while the buttons open our WhatsApp (CHAT_SELF_START is false). */
+  closePMessage: string;
   helpLink: string;
   /** The modest cross-link on the home page and /features. */
   teaser: { h: string; p: string; cta: string };
@@ -73,7 +75,6 @@ export interface WhatsAppPricingCopy {
   monthly: string;
   yearly: string;
   intervalLabel: string;
-  pickLabel: string;
   /** The yearly saving, as a percent derived from the months paid for twelve. */
   saveNote: (percent: number) => string;
   /** Under the cards: Meta's fees are separate. */
@@ -91,10 +92,10 @@ export interface WhatsAppPricingCopy {
 export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
   ar: {
     meta: {
-      title: `${AR}: بيع ورد على عملائك على واتساب`,
-      desc: `${AR} من ${STUDIO_AR}: اسأل عن مبيعات متجرك وأكتر منتجاتك مبيعًا بكلامك العادي، واعمل كوبون بعد موافقتك، بنفس حساب ${STORE_AR}.`,
+      title: `${AR}: بيع، ورُدّ على عملائك على واتساب`,
+      desc: `${AR} من ${STUDIO_AR}: بيع، ورُدّ على عملائك على واتساب من مكان واحد، بنفس حساب ${STORE_AR}.`,
     },
-    h1: `${AR} — بيع ورد على عملائك على واتساب`,
+    h1: `${AR} — بيع، ورُدّ على عملائك على واتساب`,
     lead: `أكّد الطلبات وابعت الحملات لعملائك على واتساب من مكان واحد، ومربوط بمتجرك على ${STORE_AR}. بيشتغل على منصة واتساب للأعمال الرسمية من Meta.`,
     facts: {
       from: 'من',
@@ -154,7 +155,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       },
       {
         t: 'لسه معندكش متجر',
-        p: `اعمل حساب في ${AR} لوحده. أسئلة المبيعات والكوبونات محتاجة متجر على ${STORE_AR}.`,
+        p: `كلّمنا على واتساب ونفتحلك حساب في ${AR} لوحده. أسئلة المبيعات والكوبونات محتاجة متجر على ${STORE_AR}.`,
       },
     ],
     pricing: {
@@ -165,14 +166,13 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       monthly: 'شهري',
       yearly: 'سنوي',
       intervalLabel: 'مدة الدفع',
-      pickLabel: 'اختار الباقة',
       saveNote: pct => `وفّر ${pct}% لو دفعت سنوي.`,
       metaNote: 'رسوم رسايل Meta منفصلة عن سعر الباقة، ومن غير هامش مننا حاليًا (0%).',
       names: {
         'store-included': {
           name: 'مضمّنة',
           short: 'مضمّنة',
-          tag: `لتجّار ${STORE_AR}`,
+          tag: `من باقة ${BIZ.ar} وأعلى`,
         },
         starter: {
           name: whatsappPackageName('starter', 'ar'),
@@ -217,17 +217,18 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     ],
     closeH: 'اسأل متجرك أول سؤال.',
     closeP: `سجّل بحساب ${STUDIO_AR} وابدأ.`,
+    closePMessage: 'ابعتلنا على واتساب وقولنا الباقة اللي تناسبك.',
     helpLink: 'شوف خطوات الإعداد في مركز المساعدة',
     teaser: {
       h: AR,
-      p: `عملاؤك بيكلّموك على واتساب؟ ${AR} بيجمّع المحادثات والطلبات وتأكيد الدفع عند الاستلام في مكان واحد، ومربوط بمتجرك.`,
+      p: `عملاؤك بيكلّموك على واتساب؟ ${AR} بيجمّع المحادثات في مكان واحد، وطلبات العميل من متجرك تظهر وإنت بترد عليه.`,
       cta: `تعرّف على ${AR}`,
     },
   },
   en: {
     meta: {
-      title: `${EN}: sell and support your customers on WhatsApp`,
-      desc: `${EN} by ${STUDIO_EN}: ask about your shop’s sales and best sellers in plain words, and create a coupon once you agree, with your ${STORE_EN} account.`,
+      title: `${EN}: Sell and support your customers on WhatsApp`,
+      desc: `${EN} by ${STUDIO_EN}: sell and support your customers on WhatsApp from one place, with your ${STORE_EN} account.`,
     },
     h1: `${EN} — sell and support your customers on WhatsApp`,
     lead: `Confirm orders and send campaigns to your customers on WhatsApp, all in one place, linked to ${STORE_EN}. Works with the WhatsApp Business Platform.`,
@@ -293,7 +294,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       },
       {
         t: 'You have no shop yet',
-        p: `Create an account for ${EN} alone. Questions about sales and coupons need a shop on ${STORE_EN}.`,
+        p: `Message us on WhatsApp and we open an account for ${EN} alone. Questions about sales and coupons need a shop on ${STORE_EN}.`,
       },
     ],
     pricing: {
@@ -304,7 +305,6 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       monthly: 'Monthly',
       yearly: 'Yearly',
       intervalLabel: 'Billing period',
-      pickLabel: 'Choose a package',
       saveNote: pct => `Save ${pct}% when you pay yearly.`,
       metaNote:
         "Meta's message fees are separate from the package price, with 0% margin from us at the moment.",
@@ -312,7 +312,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'Included',
           short: 'Included',
-          tag: `For ${STORE_EN} merchants`,
+          tag: `From the ${BIZ.en} plan and above`,
         },
         starter: {
           name: whatsappPackageName('starter', 'en'),
@@ -357,10 +357,11 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     ],
     closeH: 'Ask your shop the first question.',
     closeP: `Sign up with your ${STUDIO_EN} account and start.`,
+    closePMessage: 'Message us on WhatsApp and tell us which plan suits you.',
     helpLink: 'See the setup guides in the help centre',
     teaser: {
       h: EN,
-      p: `Do your customers message you on WhatsApp? ${EN} gathers the conversations, the orders and the cash-on-delivery confirmations in one place, linked to your store.`,
+      p: `Do your customers message you on WhatsApp? ${EN} keeps the conversations in one place, and shows the customer’s orders from your store while you reply.`,
       cta: `Meet ${EN}`,
     },
   },
@@ -370,4 +371,4 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
 /** The yearly saving in percent (9 months paid for 12 = 25%). */
 export const WHATSAPP_YEARLY_SAVING_PCT = Math.round((1 - WHATSAPP_YEARLY_MONTHS_PAID / 12) * 100);
 
-export const WHATSAPP_APP_URL = `https://${BRAND.domains.whatsappApp}`;
+export const WHATSAPP_APP_URL = `https://${BRAND.hosts.chat}`;

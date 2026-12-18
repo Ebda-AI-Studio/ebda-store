@@ -1,5 +1,6 @@
 'use client';
 
+import { intlLocaleForUi } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
@@ -59,7 +60,7 @@ export function NotificationsLog({
       header: t('columns.timestamp'),
       cell: log => (
         <span className="text-sm text-muted-foreground whitespace-nowrap">
-          {new Date(log.createdAt).toLocaleString(undefined, withNumerals())}
+          {new Date(log.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
         </span>
       ),
     },
@@ -85,10 +86,7 @@ export function NotificationsLog({
         <>
           <OrderStatusBadge status={log.status} family="notification" />
           {log.error && (
-            <p
-              className="text-xs text-destructive-ink mt-1 truncate max-w-[200px]"
-              title={log.error}
-            >
+            <p className="text-xs text-destructive-ink mt-1 truncate max-w-48" title={log.error}>
               {log.error}
             </p>
           )}
@@ -121,7 +119,7 @@ export function NotificationsLog({
   return (
     <div className="space-y-4">
       <div className="bg-card rounded-md border border-border overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4">
+        <div className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
             <p className="text-sm text-muted-foreground mt-0.5">{t('subtitle', { limit })}</p>

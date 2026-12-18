@@ -135,7 +135,11 @@ export default function ShopifyImportJobPage() {
   if (gate) return gate;
 
   const back = (
-    <Button variant="outline" size="lg" onClick={() => router.push(`/stores/${storeId}/bulk`)}>
+    <Button
+      variant="outline"
+      size="lg"
+      onClick={() => router.push(`/stores/${storeId}/bulk?tab=shopify`)}
+    >
       {t('back')}
     </Button>
   );

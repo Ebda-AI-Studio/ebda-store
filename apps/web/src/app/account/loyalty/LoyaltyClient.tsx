@@ -8,8 +8,11 @@ import { useNumerals } from '../../../hooks/useNumerals';
 import { useFeatures } from '../../../contexts/FeatureContext';
 import { api, API_URL } from '../../../lib/api';
 import { formatDate as formatStoreDate } from '../../../lib/format-date';
-import { useToast } from '@ebda/ui';
+import { useToast, SignedNumber } from '@ebda/ui';
 import { PointsBalance } from './PointsBalance';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
+import { saveErrorText } from '../save-error';
+import { descriptionLabel, tierLabel, typeLabel } from './loyalty-words';
 
 interface LoyaltyPoints {
   points: number;
@@ -31,6 +34,20 @@ async function authFetch(url: string) {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+/**
+ * The balance out of the my-points answer. `{ points: null }` is "no record yet" (show the Join card); the old
+ * `json.data?.points ?? json.data ?? json` fell through to the wrapper object and showed «0 points» (found-money 3379).
+ */
+function pickPoints(json: {
+  data?: ({ points?: unknown } & Record<string, unknown>) | null;
+}): LoyaltyPoints | null | undefined {
+  const data = json?.data;
+  if (data && typeof data === 'object' && 'points' in data) {
+    return (data.points ?? null) as LoyaltyPoints | null;
+  }
+  return (data ?? json) as LoyaltyPoints | null | undefined;
 }
 
 export default function LoyaltyClient() {
@@ -56,9 +73,13 @@ export default function LoyaltyClient() {
   const [transactions, setTransactions] = useState<LoyaltyTransaction[]>([]);
   const [isLoadingPoints, setIsLoadingPoints] = useState(true);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
-  const [pointsError, setPointsError] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [pointsError, setPointsError] = useState<LoadFailure | null>(null);
+  const [historyError, setHistoryError] = useState<LoadFailure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
   const [loyaltyDisabled, setLoyaltyDisabled] = useState(false);
+  /** The shop switched its programme off, but this shopper has an account in it: the balance stays visible. */
+  const [programmeOff, setProgrammeOff] = useState(false);
   /** true when the customer has no loyalty record yet (not yet enrolled) */
   const [notEnrolled, setNotEnrolled] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
@@ -81,7 +102,17 @@ export default function LoyaltyClient() {
         }
 
         if (res.ok && json.success) {
-          const pointsData = json.data?.points ?? json.data ?? json;
+          // The page is reachable by plan feature, so ask whether the shop has its programme switched on.
+          const info = await authFetch(`${API_URL}/public/${storeId}/loyalty/info`)
+            .then(r => r.json())
+            .catch(() => null);
+          const off = info?.data?.enabled === false;
+          setProgrammeOff(off);
+          if (off && !json.data?.points) {
+            setLoyaltyDisabled(true);
+            return;
+          }
+          const pointsData = pickPoints(json);
           if (pointsData === null || pointsData === undefined) {
             // Loyalty is enabled for this store (feature gate in layout ensures
             // this page is only reachable when loyalty is active) but the
@@ -95,10 +126,10 @@ export default function LoyaltyClient() {
             setLoyaltyPoints(pointsData);
           }
         } else {
-          setPointsError(json.error?.message || 'Failed to load loyalty points.');
+          setPointsError(loadFailure(json.error?.code));
         }
       } catch {
-        setPointsError('Unable to load loyalty points. Please check your connection.');
+        setPointsError('offline');
       } finally {
         setIsLoadingPoints(false);
       }
@@ -120,10 +151,10 @@ export default function LoyaltyClient() {
           const txns = json.data?.transactions ?? json.data?.history ?? json.transactions ?? [];
           setTransactions(txns);
         } else {
-          setHistoryError(json.error?.message || 'Failed to load transaction history.');
+          setHistoryError(loadFailure(json.error?.code));
         }
       } catch {
-        setHistoryError('Unable to load transaction history. Please check your connection.');
+        setHistoryError('offline');
       } finally {
         setIsLoadingHistory(false);
       }
@@ -132,7 +163,7 @@ export default function LoyaltyClient() {
     fetchPoints();
     fetchHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeId, isEnabled]);
+  }, [storeId, isEnabled, attempt]);
 
   // Derive tier badge color
   function tierColor(tier?: string) {
@@ -169,7 +200,7 @@ export default function LoyaltyClient() {
         const res = await authFetch(`${API_URL}/public/${storeId}/loyalty/my-points`);
         const json = await res.json();
         if (res.ok && json.success) {
-          const pointsData = json.data?.points ?? json.data ?? json;
+          const pointsData = pickPoints(json);
           if (pointsData !== null && pointsData !== undefined) {
             setLoyaltyPoints(pointsData);
           }
@@ -184,11 +215,10 @@ export default function LoyaltyClient() {
           setTransactions(txns);
         }
         setIsLoadingHistory(false);
+      } else if (result.error?.code === 'LOYALTY_DISABLED') {
+        setLoyaltyDisabled(true); // switched off since the page was opened
       } else {
-        const msg =
-          result.error?.message ||
-          t('Failed to join. Please try again.', 'الانضمام منفعش. جرّب تاني.');
-        toastError(t('Could not join', 'معرفناش نسجّلك'), msg);
+        toastError(t('Could not join', 'معرفناش نسجّلك'), saveErrorText(result.error?.code, t));
       }
     } catch {
       toastError(
@@ -395,9 +425,7 @@ export default function LoyaltyClient() {
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
         </div>
       ) : pointsError ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive-ink">
-          {pointsError}
-        </div>
+        <AccountLoadError failure={pointsError} onRetry={retry} />
       ) : loyaltyPoints ? (
         <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <div className="bg-gradient-to-r from-primary/10 to-primary/5 p-6">
@@ -422,12 +450,20 @@ export default function LoyaltyClient() {
                       loyaltyPoints.tier
                     )}`}
                   >
-                    {loyaltyPoints.tier.charAt(0).toUpperCase() + loyaltyPoints.tier.slice(1)}
+                    {tierLabel(loyaltyPoints.tier, language === 'ar' ? 'ar' : 'en')}
                   </span>
                 </div>
               )}
             </div>
           </div>
+          {programmeOff && (
+            <p role="status" className="border-t p-4 text-sm text-foreground">
+              {t(
+                'This store has switched its loyalty program off, so you cannot earn or use points now. You can still see your balance here.',
+                'المتجر ده قفل برنامج الولاء، فمش هتقدر تكسب نقط أو تستخدمها دلوقتي. رصيدك لسه ظاهر هنا.'
+              )}
+            </p>
+          )}
         </div>
       ) : null}
 
@@ -446,9 +482,7 @@ export default function LoyaltyClient() {
           </div>
         ) : historyError ? (
           <div className="p-6">
-            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-destructive-ink">
-              {historyError}
-            </div>
+            <AccountLoadError failure={historyError} onRetry={retry} />
           </div>
         ) : transactions.length === 0 ? (
           <div className="p-10 text-center">
@@ -497,18 +531,19 @@ export default function LoyaltyClient() {
                         {formatDate(txn.createdAt)}
                       </td>
                       <td className="px-6 py-4">
-                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground capitalize">
-                          {txn.type?.replace(/_/g, ' ') ?? 'transaction'}
+                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
+                          {typeLabel(txn.type, language === 'ar' ? 'ar' : 'en')}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-foreground">{txn.description || '-'}</td>
+                      <td className="px-6 py-4 text-foreground">
+                        {descriptionLabel(txn.description, language === 'ar' ? 'ar' : 'en')}
+                      </td>
                       <td
                         className={`px-6 py-4 text-right font-semibold ${
                           isPositive ? 'text-success-ink' : 'text-destructive-ink'
                         }`}
                       >
-                        {isPositive ? '+' : ''}
-                        {localize(txn.points.toLocaleString('en-US'))}
+                        <SignedNumber value={txn.points} plus />
                       </td>
                     </tr>
                   );

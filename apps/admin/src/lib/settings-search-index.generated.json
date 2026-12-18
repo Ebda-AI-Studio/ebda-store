@@ -97,8 +97,8 @@
     "access": "staff",
     "en": "Pages",
     "ar": "الصفحات",
-    "synEn": "static pages about contact policy",
-    "synAr": "صفحات من نحن سياسة اتصل"
+    "synEn": "static pages about contact policy returns exchange",
+    "synAr": "صفحات من نحن سياسة اتصل ارجاع استبدال"
   },
   {
     "id": "page:/content/faqs",
@@ -823,8 +823,8 @@
     "access": "owner",
     "en": "Search appearance",
     "ar": "ظهور في جوجل",
-    "synEn": "google search engine meta title description keywords",
-    "synAr": "سيو جوجل محركات البحث عنوان وصف",
+    "synEn": "seo google search engine optimization meta title description keywords",
+    "synAr": "سيو جوجل محركات البحث تحسين محركات البحث عنوان وصف",
     "feature": "seo"
   },
   {
@@ -971,6 +971,17 @@
     "ar": "مفاتيح MCP للتاجر",
     "synEn": "api key mcp token manage store with ai",
     "synAr": "مفتاح api رمز ادارة المتجر بالذكاء الاصطناعي",
+    "feature": "merchant_mcp"
+  },
+  {
+    "id": "page:/agent-activity",
+    "kind": "page",
+    "route": "/agent-activity",
+    "access": "owner",
+    "en": "Assistant activity",
+    "ar": "نشاط المساعد",
+    "synEn": "assistant ai approve approval undo changes waiting pending limits mcp",
+    "synAr": "مساعد ذكاء اصطناعي موافقة تراجع تغييرات مستني حدود",
     "feature": "merchant_mcp"
   },
   {
@@ -1236,14 +1247,26 @@
     "pageAr": "التوصيل عند الدفع"
   },
   {
+    "id": "delivery.new-order-email",
+    "kind": "setting",
+    "route": "/delivery",
+    "access": "owner",
+    "en": "Email me every new order",
+    "ar": "ابعتلي إيميل مع كل طلب جديد",
+    "synEn": "email me every new order new order email alert owner notification",
+    "synAr": "ابعتلي ايميل مع كل طلب جديد تنبيه طلب جديد",
+    "pageEn": "Checkout Delivery",
+    "pageAr": "التوصيل عند الدفع"
+  },
+  {
     "id": "shipping.area-rates",
     "kind": "setting",
     "route": "/shipping",
     "access": "owner",
     "en": "Delivery areas & fees",
     "ar": "مناطق التوصيل والرسوم",
-    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount",
-    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني",
+    "synEn": "shipping fees delivery price governorate cities zones rates free shipping threshold free delivery over amount switch off all areas governorate stop delivery",
+    "synAr": "رسوم الشحن سعر التوصيل المحافظات المدن مناطق شحن مجاني حد الشحن المجاني توصيل مجاني قفل كل المناطق وقف التوصيل",
     "pageEn": "Shipping",
     "pageAr": "الشحن"
   },
@@ -1399,7 +1422,7 @@
     "route": "/pwa",
     "access": "owner",
     "en": "Short Name (max 12 chars)",
-    "ar": "الاسم المختصر (12 حرفًا كحد أقصى)",
+    "ar": "الاسم المختصر (لحد 12 حرف)",
     "synEn": "short name icon label",
     "synAr": "الاسم المختصر اسم الايقونة",
     "feature": "pwa",
@@ -1437,8 +1460,8 @@
     "access": "owner",
     "en": "Meta Title",
     "ar": "عنوان الميتا",
-    "synEn": "page title google title browser tab title",
-    "synAr": "عنوان الصفحة عنوان جوجل عنوان الميتا",
+    "synEn": "seo page title google title browser tab title",
+    "synAr": "سيو عنوان الصفحة عنوان جوجل عنوان الميتا",
     "feature": "seo",
     "pageEn": "Search appearance",
     "pageAr": "ظهور في جوجل"
@@ -1450,8 +1473,8 @@
     "access": "owner",
     "en": "Hide my store from search engines",
     "ar": "إخفاء متجري من محركات البحث",
-    "synEn": "hide store from google search engines noindex private draft not live launch",
-    "synAr": "اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق",
+    "synEn": "seo hide store from google search engines noindex private draft not live launch",
+    "synAr": "سيو اخفاء المتجر من جوجل محركات البحث مخفي قبل الاطلاق",
     "feature": "seo",
     "pageEn": "Search appearance",
     "pageAr": "ظهور في جوجل"
@@ -1463,8 +1486,8 @@
     "access": "owner",
     "en": "The answers shown in ChatGPT",
     "ar": "الإجابات اللي بتظهر في ChatGPT",
-    "synEn": "ai search chatgpt answer engine optimization description",
-    "synAr": "محركات الذكاء الاصطناعي تحسين الاجابة وصف",
+    "synEn": "seo aeo ai search chatgpt answer engine optimization description",
+    "synAr": "سيو محركات الذكاء الاصطناعي تحسين الاجابة وصف",
     "feature": "seo",
     "pageEn": "Search appearance",
     "pageAr": "ظهور في جوجل"
@@ -1564,6 +1587,19 @@
     "ar": "مكان الشعار",
     "synEn": "logo position centre center start header wordmark",
     "synAr": "مكان الشعار اللوجو منتصف بداية الهيدر",
+    "query": "select=theme",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
+    "id": "builder.header-logo-size",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Logo size",
+    "ar": "حجم الشعار",
+    "synEn": "logo size bigger smaller large small header wordmark",
+    "synAr": "حجم الشعار اللوجو تكبير تصغير الهيدر",
     "query": "select=theme",
     "pageEn": "Editor",
     "pageAr": "المحرر"
@@ -1838,6 +1874,19 @@
     "synEn": "hero video background mp4 clip slide",
     "synAr": "فيديو خلفية البانر مقطع شريحة",
     "query": "select=hero&block=slide",
+    "pageEn": "Editor",
+    "pageAr": "المحرر"
+  },
+  {
+    "id": "builder.footer-contacts",
+    "kind": "setting",
+    "route": "/builder",
+    "access": "staff",
+    "en": "Contacts in the footer",
+    "ar": "وسائل التواصل في الفوتر",
+    "synEn": "footer contacts email phone whatsapp number social icons show hide duplicate",
+    "synAr": "اتصال التذييل ايميل تليفون واتساب رقم ايقونات التواصل اظهار اخفاء تكرار",
+    "query": "select=footer",
     "pageEn": "Editor",
     "pageAr": "المحرر"
   },

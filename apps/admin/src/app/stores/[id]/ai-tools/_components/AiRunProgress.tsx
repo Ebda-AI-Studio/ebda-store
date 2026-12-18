@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { intlLocaleForUi } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { SparkleIcon } from '@/components/SparkleIcon';
@@ -88,7 +89,13 @@ export function StatusBadge({ status, t }: { status: string; t: TFn }) {
   );
 }
 
-const fmt = (n: number) => n.toLocaleString(undefined, withNumerals());
+/**
+ * A count the API has not sent yet must print as 0, never throw. A just-created job comes back from POST /ai/bulk/* as
+ * `{ id, status, kind, createdAt }` and nothing else, and the card reads totals from it; `undefined.toLocaleString` took the whole
+ * admin page down (the "Google titles and descriptions" tool, 2026-12-11). `null` arrives the same way from an older cached row.
+ */
+const fmt = (n: number | null | undefined) =>
+  (typeof n === 'number' && Number.isFinite(n) ? n : 0).toLocaleString(undefined, withNumerals());
 
 function Stat({
   label,
@@ -237,12 +244,12 @@ export function ActiveJobCard({
   const dateText = done
     ? job.completedAt
       ? t('activeJob.statusCompletedAt', {
-          date: new Date(job.completedAt).toLocaleString(undefined, withNumerals()),
+          date: new Date(job.completedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
         })
       : null
     : job.startedAt
       ? t('activeJob.statusStartedAt', {
-          date: new Date(job.startedAt).toLocaleString(undefined, withNumerals()),
+          date: new Date(job.startedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
         })
       : t('activeJob.statusQueued');
   return (

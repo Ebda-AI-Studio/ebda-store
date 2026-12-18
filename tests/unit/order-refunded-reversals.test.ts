@@ -140,7 +140,8 @@ vi.mock('@api/services/onesignal.service', () => ({
   OneSignalService: { notifyAdminsOfRefund: h.notifyAdminsOfRefund },
 }));
 vi.mock('@api/services/affiliate.service', () => ({
-  affiliateService: { reverseCommission: h.reverseCommission },
+  // every partial event in this file leaves items with the customer; the last part is tested on workerd (return-service-path)
+  affiliateService: { reverseCommission: h.reverseCommission, orderCameBack: async () => false },
 }));
 vi.mock('@api/services/warehouse.service', () => ({
   WarehouseService: { reconcileWarehouseStockToAggregate: h.reconcileWarehouseStockToAggregate },

@@ -20,24 +20,24 @@ import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   FOOTER_COLUMNS,
+  FOOTER_CONTACT_FLAGS,
+  footerIconFlag,
+  footerSocialKeysOf,
+  resolveFooterContacts,
   MAX_FOOTER_LINKS_PER_COLUMN,
   MAX_NAV_ITEMS,
   MAX_UTILITY_LINKS,
   isSafeUrl,
+  unsavedFooterColumns,
   type DraftChrome,
-  type FooterColumn,
+  type FooterColumnLink,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { MediaPicker } from './MediaPicker';
 import { Toggle } from '../../../../../components/Toggle';
 import { apiGet } from '../../../../../lib/api';
 import { DEFAULT_MENU } from '../../../../../components/NavMenuEditor';
-import {
-  DEFAULT_COMPANY_LINKS,
-  DEFAULT_SHOP_LINKS,
-  DEFAULT_SUPPORT_LINKS,
-  DEFAULT_UTILITY_LINKS,
-} from '../../../../../components/FooterLinksEditor';
+import { DEFAULT_UTILITY_LINKS } from '../../../../../components/FooterLinksEditor';
 
 /** One editable row; footer/utility `name` and `label` are both `label` here. */
 interface Row {
@@ -78,11 +78,16 @@ const fromDefaults = (
     enabled: true,
   }));
 
-const DEFAULT_COLUMNS: Record<FooterColumn, Row[]> = {
-  shop: fromDefaults(DEFAULT_SHOP_LINKS),
-  support: fromDefaults(DEFAULT_SUPPORT_LINKS),
-  company: fromDefaults(DEFAULT_COMPANY_LINKS),
-};
+/** The links of a footer column the storefront renders for a store that saved none, as editor rows. */
+const rowsOfUnsaved = (links: FooterColumnLink[]): Row[] =>
+  links.map(l => ({ label: l.name, labelAr: l.nameAr ?? '', href: l.href, enabled: true }));
+
+/** What the public store payload (the SAME one the storefront renders from) carries for the footer seed. */
+interface PublicStorePayload {
+  store?: { template?: string | null; settings?: Settings; locationsEnabled?: boolean | null };
+  enabledFeatures?: string[] | null;
+  disabledCmsSlugs?: string[] | null;
+}
 
 /** Rows -> the stored shape (`name` for footer columns, `label` otherwise). */
 function toStored(rows: Row[], labelKey: 'label' | 'name', withEnabled = true) {
@@ -291,33 +296,153 @@ interface Props {
   /** Changes when a publish/restore moved the live values, so they are re-read. */
   liveVersion: number | null;
   onChange: (patch: DraftChrome) => void;
+  /** The effective theme (live + draft) and a writer for ONE footer contact switch (a draft edit). */
+  theme?: Record<string, unknown>;
+  onTheme?: (patch: Record<string, boolean>) => void;
 }
 
-export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChange }: Props) {
+/** What the live store has to show in the footer: the lines and the icons the switches act on. */
+interface StoreContacts {
+  email: string;
+  phone: string;
+  whatsapp: string;
+  socialLinks: Record<string, string | undefined>;
+}
+
+/**
+ * Footer contacts: one switch per line and per social icon the shop has. A switch shows what the footer
+ * shows now (the shared rule decides until the merchant chooses), and a click stores the choice.
+ */
+function FooterContactSwitches({
+  contacts,
+  theme,
+  onTheme,
+}: {
+  contacts: StoreContacts;
+  theme: Record<string, unknown>;
+  onTheme: (patch: Record<string, boolean>) => void;
+}) {
+  const t = useT('builder.settings');
+  const socialKeys = footerSocialKeysOf(contacts.socialLinks, contacts.whatsapp);
+  const shown = resolveFooterContacts({ ...contacts, socialKeys, theme });
+  const rows: Array<{ flag: string; label: string; on: boolean }> = [];
+  if (contacts.email.trim())
+    rows.push({ flag: FOOTER_CONTACT_FLAGS[0], label: t('chromeContactEmail'), on: shown.email });
+  if (contacts.phone.trim())
+    rows.push({ flag: FOOTER_CONTACT_FLAGS[1], label: t('chromeContactPhone'), on: shown.phone });
+  // The labelled line shows only for a number WhatsApp can open.
+  if (contacts.whatsapp.trim())
+    rows.push({
+      flag: FOOTER_CONTACT_FLAGS[2],
+      label: t('chromeContactWhatsapp'),
+      on: shown.whatsappLine,
+    });
+  for (const k of socialKeys)
+    rows.push({
+      flag: footerIconFlag(k),
+      label: t('chromeContactIcon', { name: t(`chromeSocial_${k}`) }),
+      on: shown.icons.includes(k),
+    });
+  if (rows.length === 0) return null;
+  return (
+    <fieldset
+      className="space-y-2"
+      data-testid="footer-contacts"
+      data-setting-id="builder.footer-contacts"
+    >
+      <legend className="text-sm font-semibold text-foreground">{t('chromeContactsTitle')}</legend>
+      <p className="text-sm text-muted-foreground">{t('chromeContactsHint')}</p>
+      {rows.map(r => (
+        <label
+          key={r.flag}
+          className="flex min-h-11 items-center justify-between gap-2 text-sm"
+          data-testid={`footer-contact-${r.flag}`}
+        >
+          <span>{r.label}</span>
+          <Toggle checked={r.on} onChange={on => onTheme({ [r.flag]: on })} label={r.label} />
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+export function ChromeContentPanel({
+  storeId,
+  kind,
+  chrome,
+  liveVersion,
+  onChange,
+  theme,
+  onTheme,
+}: Props) {
   const t = useT('builder.settings');
   const locale = useLocale();
   const [live, setLive] = useState<Settings | null>(null);
+  /** The footer columns the storefront renders for a store that saved none (null = it saved some). From ONE shared function. */
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof unsavedFooterColumns>>(null);
   const [liveLogos, setLiveLogos] = useState({ logo: '', logoAr: '' });
+  const [contacts, setContacts] = useState<StoreContacts>({
+    email: '',
+    phone: '',
+    whatsapp: '',
+    socialLinks: {},
+  });
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLive(null);
     setFailed(false);
-    void apiGet<{ store: { settings?: Settings; logo?: string | null; logoAr?: string | null } }>(
-      `/api/v1/stores/${storeId}`
-    ).then(r => {
+    void apiGet<{
+      store: {
+        settings?: Settings;
+        logo?: string | null;
+        logoAr?: string | null;
+        email?: string | null;
+        phone?: string | null;
+        whatsapp?: string | null;
+        socialLinks?: Record<string, string | undefined> | null;
+        template?: string | null;
+        locationsEnabled?: boolean | null;
+      };
+    }>(`/api/v1/stores/${storeId}`).then(async r => {
       if (cancelled) return;
-      if (r.error || !r.data) setFailed(true);
-      else {
-        setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
-        setLive(obj(r.data.store?.settings));
+      if (r.error || !r.data) return setFailed(true);
+      // The footer seed reads the AUTHENTICATED store (settings, template, locationsEnabled): it works for every store, including
+      // a new self-serve one that is still 'inactive' (the public read 404s for those). The public payload only adds the
+      // Bundles flag and the hidden pages, as a best-effort extra for the footer: a failed public read never fails the panel
+      // and the header never calls it.
+      let pub: PublicStorePayload = {};
+      if (kind === 'footer') {
+        const res = await apiGet<PublicStorePayload>(`/api/v1/public/stores/${storeId}`);
+        if (cancelled) return;
+        if (!res.error && res.data) pub = res.data;
       }
+      const s = obj(r.data.store?.settings);
+      setLiveLogos({ logo: r.data.store?.logo ?? '', logoAr: r.data.store?.logoAr ?? '' });
+      setContacts({
+        email: r.data.store?.email ?? '',
+        phone: r.data.store?.phone ?? '',
+        whatsapp: r.data.store?.whatsapp ?? '',
+        socialLinks: r.data.store?.socialLinks ?? {},
+      });
+      setUnsaved(
+        unsavedFooterColumns({
+          navMenu: s.navMenu,
+          footerLinks: s.footerLinks,
+          utilityBar: s.utilityBar,
+          template: r.data.store?.template ?? pub.store?.template,
+          locationsEnabled: r.data.store?.locationsEnabled ?? pub.store?.locationsEnabled,
+          enabledFeatures: pub.enabledFeatures,
+          disabledCmsSlugs: pub.disabledCmsSlugs,
+        })
+      );
+      setLive(s);
     });
     return () => {
       cancelled = true;
     };
-  }, [storeId, liveVersion]);
+  }, [storeId, liveVersion, kind]);
 
   // Each edit sends ONLY the key it changed; the editor merges it into the
   // latest document, so two edits in one tick never drop each other.
@@ -413,6 +538,20 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
 
       {kind === 'footer' && (
         <>
+          {unsaved !== null && !current?.footerLinks?.shop && unsaved.shop.length > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="chrome-footer-from-menu">
+              {t('chromeFooterFromMenu')}
+            </p>
+          )}
+          {unsaved !== null && !current?.footerLinks?.shop && unsaved.overflow > 0 && (
+            <p
+              role="note"
+              className="text-sm text-destructive-ink"
+              data-testid="chrome-footer-overflow"
+            >
+              {t('chromeFooterOverflow', { n: unsaved.overflow, max: MAX_FOOTER_LINKS_PER_COLUMN })}
+            </p>
+          )}
           {FOOTER_COLUMNS.map(col => (
             <LinkList
               key={`${col}-${liveVersion}`}
@@ -422,9 +561,23 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
               initial={
                 current?.footerLinks?.[col]
                   ? rowsFrom(current.footerLinks[col], 'name', [])
-                  : rowsFrom(liveFooter[col], 'name', DEFAULT_COLUMNS[col])
+                  : unsaved
+                    ? rowsOfUnsaved(unsaved[col])
+                    : rowsFrom(liveFooter[col], 'name', [])
               }
-              onCommit={rows => footer({ [col]: toStored(rows, 'name') as never })}
+              onCommit={rows => {
+                // A store that saved no footer columns shows its main menu: the first edit commits EVERY column as it is shown (the
+                // shared `unsavedFooterColumns`, the same one the footers use), not only the edited one, so no link the shopper
+                // sees is lost. A store with saved columns is never seeded: they stay as stored.
+                const shown: Partial<NonNullable<DraftChrome['footerLinks']>> = {};
+                if (unsaved)
+                  for (const other of FOOTER_COLUMNS) {
+                    if (other === col || current?.footerLinks?.[other]) continue;
+                    if (unsaved[other].length > 0)
+                      shown[other] = toStored(rowsOfUnsaved(unsaved[other]), 'name') as never;
+                  }
+                footer({ ...shown, [col]: toStored(rows, 'name') as never });
+              }}
             />
           ))}
           <label className="flex items-center justify-between text-sm">
@@ -437,6 +590,9 @@ export function ChromeContentPanel({ storeId, kind, chrome, liveVersion, onChang
               label={t('chromeNewsletter')}
             />
           </label>
+          {onTheme && (
+            <FooterContactSwitches contacts={contacts} theme={theme ?? {}} onTheme={onTheme} />
+          )}
         </>
       )}
     </div>

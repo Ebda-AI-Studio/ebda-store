@@ -167,6 +167,7 @@ export const LOCAL_LOOK_STORES = [
   ['qamar-atelier', 'qamar.atelier'],
   ['qamar-lookbook', 'qamar.lookbook'],
   ['qamar-vitrine', 'qamar.vitrine'],
+  ['qamar-drop', 'qamar.drop'],
 ];
 
 /** The only asset base a production run accepts (Ruling B1-16). */

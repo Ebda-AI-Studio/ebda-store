@@ -11,7 +11,6 @@ import { ContactPage } from '../../apps/marketing/src/components/ContactPage';
 import { WhatsAppPage } from '../../apps/marketing/src/components/WhatsAppPage';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
-import { AboutPage } from '../../apps/marketing/src/components/AboutPage';
 import { CreditsPage } from '../../apps/marketing/src/components/CreditsPage';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
 import { COMPARE_SLUGS, LOCALES, pagePath } from '../../apps/marketing/src/lib/site';
@@ -35,7 +34,6 @@ function pagesFor(l: 'ar' | 'en'): Record<string, string> {
     '': renderToStaticMarkup(<Home locale={l} />),
     features: renderToStaticMarkup(<FeaturesPage locale={l} />),
     whatsapp: renderToStaticMarkup(<WhatsAppPage locale={l} />),
-    about: renderToStaticMarkup(<AboutPage locale={l} />),
     contact: renderToStaticMarkup(<ContactPage locale={l} />),
     credits: renderToStaticMarkup(<CreditsPage locale={l} />),
   };
@@ -103,7 +101,7 @@ describe('header nav and footer links', () => {
 describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1)', () => {
   for (const l of LOCALES) {
     const html = renderToStaticMarkup(<Home locale={l} />);
-    it(`${l}: the Store sign-up in the hero, Ebda Chat only through the menu and footer, CRM/ERP only as coming soon`, () => {
+    it(`${l}: the Store sign-up in the hero, Ebda Chat only through the menu and footer, CRM/ERP nowhere`, () => {
       const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
       expect(main).toContain('href="https://store.ebda.app/signup"');
       // Chat has its own page: no link, section or teaser for it inside the page body
@@ -114,10 +112,8 @@ describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1)', () => {
       const footer = html.slice(html.indexOf('</main>'));
       expect(header).toContain(`href="${pagePath(l, 'whatsapp')}"`);
       expect(footer).toContain(`href="${pagePath(l, 'whatsapp')}"`);
-      expect(html).toContain('data-coming-soon="crm"');
-      expect(html).toContain('data-coming-soon="erp"');
-      expect(main).not.toContain('data-coming-soon');
-      expect(html).not.toMatch(/(?<!(?:Ebda |ابدأ ))(?:CRM|ERP)/);
+      expect(html).not.toContain('data-coming-soon');
+      expect(html).not.toMatch(/CRM|ERP/);
       // /#pricing and friends are real sections of this page now, so nothing forwards them
       expect(html).not.toContain('/hash-forward.js');
     });

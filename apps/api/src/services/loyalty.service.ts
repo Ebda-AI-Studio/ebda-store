@@ -3,7 +3,7 @@ import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
 import { featureService } from './feature.service';
 
-import { fromMinor, minorToDecimalString } from '@ebda/shared';
+import { fromMinor, minorToDecimalString, stripEarnBase, withEarnBase } from '@ebda/shared';
 import {
   storeMoney,
   storeUpdate,
@@ -198,6 +198,14 @@ function orderNotFoundAsNull(err: unknown): null {
 
 /** DO rows carry epoch-ms timestamps; the API (and the Postgres path) return Dates. */
 const asDate = (ms: number | null | undefined): Date | null => (ms == null ? null : new Date(ms));
+
+/**
+ * The Postgres side of the one choke point for ledger rows that leave this service for a list or a screen: the earn-base
+ * bookkeeping tag is removed from the description (the Durable Object repo does the same in `ledgerRowOut`).
+ */
+function cleanLedger<T extends { description: string | null }>(rows: T[]): T[] {
+  return rows.map(r => ({ ...r, description: stripEarnBase(r.description) }));
+}
 const mergeDoSettings = (stored: unknown): LoyaltySettings => ({
   ...DEFAULT_LOYALTY_SETTINGS,
   ...(stored as Partial<LoyaltySettings>),
@@ -403,6 +411,9 @@ export class LoyaltyService {
       })
     );
 
+    // The public shop payload says whether points are on: drop it, or the shop shows the old answer until its TTL.
+    if (data.loyaltyEnabled !== undefined) await featureService.bustPublicStoreCache(storeId);
+
     return {
       loyaltyEnabled: store.loyaltyEnabled,
       settings: store.loyaltySettings as unknown as LoyaltySettings,
@@ -498,6 +509,7 @@ export class LoyaltyService {
           where: { id: storeId },
           select: {
             loyaltySettings: true,
+            loyaltyEnabled: true,
           },
         })
       ),
@@ -541,6 +553,11 @@ export class LoyaltyService {
         pointsToNextTier: tierInfo.pointsToNext,
         pointsValue: doSettings.pointsValue,
       };
+    }
+
+    // The merchant's switch, as the Durable Object checks it above.
+    if (!store.loyaltyEnabled) {
+      throw new AppError(400, 'LOYALTY_DISABLED', 'Loyalty program is not enabled for this store');
     }
 
     // Check if already exists
@@ -624,13 +641,14 @@ export class LoyaltyService {
           where: { id: storeId },
           select: {
             loyaltySettings: true,
+            loyaltyEnabled: true,
           },
         })
       ),
       featureService.isFeatureEnabled(storeId, 'loyalty'),
     ]);
 
-    if (!store || !loyaltyEnabled) {
+    if (!store || !store.loyaltyEnabled || !loyaltyEnabled) {
       return { pointsEarned: 0, newBalance: 0 };
     }
 
@@ -711,7 +729,11 @@ export class LoyaltyService {
           orderId,
           type: 'earn_purchase',
           points: pointsEarned,
-          description: `Points earned from order (${tierInfo.multiplier}x multiplier)`,
+          // the same stored fact as the Durable Object earn: the base the points were earned on (money contract: both agree)
+          description: withEarnBase(
+            `Points earned from order (${tierInfo.multiplier}x multiplier)`,
+            orderTotalFils
+          ),
           expiresAt:
             settings.expirationMonths > 0
               ? new Date(Date.now() + settings.expirationMonths * 30 * 24 * 60 * 60 * 1000)
@@ -1438,7 +1460,7 @@ export class LoyaltyService {
     ]);
 
     return {
-      transactions,
+      transactions: cleanLedger(transactions),
       pagination: {
         page,
         limit,
@@ -1581,7 +1603,7 @@ export class LoyaltyService {
       }),
       prisma.loyaltyTransaction.count({ where }),
     ]);
-    return { transactions, total };
+    return { transactions: cleanLedger(transactions), total };
   }
 
   /**

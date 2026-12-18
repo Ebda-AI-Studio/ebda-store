@@ -3,6 +3,7 @@ import { API_URL, type Product } from '../../../../lib/api';
 import type { ResolvedStore } from '../../../../lib/store-resolver';
 import { demoHomeDefinition } from '../../../../lib/demo-home';
 import { findLookPanel, type LookPanel } from '../../../../lib/shop-the-look';
+import { fetchWithDeadline, nullUnlessDeadline } from '../../../../lib/fetch-deadline';
 
 /**
  * "Shop this look" (W2a; Ahmad 2026-10-16, amends Ruling B1-6): one shop-the-look panel's pieces
@@ -22,11 +23,12 @@ export async function loadPanel(
     'X-Store-ID': store.id,
     ...(store.domain ? { 'x-store-domain': store.domain } : {}),
   };
-  const layout = await fetch(`${API_URL}/public/stores/${store.id}/layout`, {
+  // This route exists to serve the panel: a missed deadline is an error, not "no such panel" (a 404).
+  const layout = await fetchWithDeadline(`${API_URL}/public/stores/${store.id}/layout`, {
     next: { revalidate: 60, tags: [`layout:${store.id}`] },
   })
     .then(r => (r.ok ? r.json() : null))
-    .catch(() => null);
+    .catch(nullUnlessDeadline);
   const parsed = pageDefinitionSchema.safeParse(layout?.data?.definition);
   const stored: PageDefinition | undefined = parsed.success ? parsed.data : undefined;
   // The same document the home renders: the demo's look mix, then the look's tagged sections.
@@ -34,12 +36,12 @@ export async function loadPanel(
   const def = mixed ? documentForLook(mixed, getLook(store.look)) : undefined;
   const panel = findLookPanel(def, sectionId, blockId);
   if (!panel) return null;
-  const list = await fetch(
+  const list = await fetchWithDeadline(
     `${API_URL}/public/products?ids=${encodeURIComponent(panel.productIds.join(','))}&limit=4`,
     { next: { revalidate: 60, tags: [`products:${store.id}`] }, headers: storeHeaders }
   )
     .then(r => (r.ok ? r.json() : null))
-    .catch(() => null);
+    .catch(nullUnlessDeadline);
   const found: Product[] = list?.data?.products ?? [];
   // The list payload has no per-variant option map; the size choice needs the full product.
   const full = await Promise.all(
@@ -47,13 +49,13 @@ export async function loadPanel(
       .map(id => found.find(p => p.id === id))
       .filter((p): p is Product => !!p)
       .map(p =>
-        fetch(`${API_URL}/public/products/${encodeURIComponent(p.slug)}`, {
+        fetchWithDeadline(`${API_URL}/public/products/${encodeURIComponent(p.slug)}`, {
           next: { revalidate: 60, tags: [`products:${store.id}`] },
           headers: storeHeaders,
         })
           .then(r => (r.ok ? r.json() : null))
           .then(j => (j?.data?.product as Product | undefined) ?? null)
-          .catch(() => null)
+          .catch(nullUnlessDeadline)
       )
   );
   const pieces = full.filter((p): p is Product => !!p);

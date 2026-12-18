@@ -98,8 +98,10 @@ export const PAYMENT_METHOD_MARKS: Record<PaymentMethodCode, PaymentMethodMark> 
   cod: {
     name: 'Cash on Delivery',
     nameAr: 'الدفع عند الاستلام',
-    tile: 'COD',
-    tileAr: 'عند الاستلام',
+    // The short word on the cart's "We accept" mark. The full name ("Cash on Delivery", the store's own) is read once beside it;
+    // a tile that repeats the whole phrase made the cart text say it twice (QA 2026-12-14).
+    tile: 'Cash',
+    tileAr: 'كاش',
     file: null,
   },
 };

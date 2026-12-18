@@ -141,8 +141,8 @@ describe('quiet hours: stale-while-revalidate serves the copy at once', () => {
     expect((await get()).state).toBe('HIT'); // the refresh re-stamped the copy
   });
 
-  it('the windows are fresh 60 s, stale 6 h', () => {
-    expect(STORE_EDGE_FRESH_S).toBe(60);
+  it('the windows are fresh 300 s (COST-LIMITS-1216), stale 6 h', () => {
+    expect(STORE_EDGE_FRESH_S).toBe(300);
     expect(STORE_EDGE_STALE_S).toBe(21_600);
   });
 

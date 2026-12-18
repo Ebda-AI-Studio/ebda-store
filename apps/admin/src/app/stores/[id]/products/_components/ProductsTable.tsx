@@ -1,44 +1,18 @@
 'use client';
 
 import { buttonVariants } from '@/components/ui/Button';
-import { useRef, useEffect } from 'react';
+import { RowCheckbox } from '@/components/ui/RowCheckbox';
 import Link from 'next/link';
 import { RowActions } from '@/components/RowActions';
 import Image from 'next/image';
 import { formatPrice } from '../../../../../lib/format';
 import { useT } from '@/i18n/useT';
+import { productLabel } from '@/lib/product-label';
 import { useLocale } from 'next-intl';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { StatusBadge } from './StatusBadge';
 import { EmptyProductsState } from './EmptyProductsState';
 import type { Product } from './types';
-
-function IndeterminateCheckbox({
-  checked,
-  indeterminate,
-  onChange,
-  ariaLabel,
-}: {
-  checked: boolean;
-  indeterminate: boolean;
-  onChange: () => void;
-  ariaLabel: string;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = indeterminate;
-  }, [indeterminate]);
-  return (
-    <input
-      ref={ref}
-      type="checkbox"
-      checked={checked}
-      onChange={onChange}
-      className="rounded-md border-border accent-primary cursor-pointer"
-      aria-label={ariaLabel}
-    />
-  );
-}
 
 interface ProductsTableProps {
   storeId: string;
@@ -136,19 +110,17 @@ export function ProductsTable({
   const allSelected = allPageIds.length > 0 && allPageIds.every(id => selectedIds.has(id));
   const someSelected = allPageIds.some(id => selectedIds.has(id));
 
-  const columns: DataTableColumn<Product>[] = [
+  const allColumns: DataTableColumn<Product>[] = [
     {
       header: '',
       className: 'w-10',
       // Custom header checkbox is injected via the table override below.
       cell: product => (
-        <input
-          type="checkbox"
+        <RowCheckbox
           checked={selectedIds.has(product.id)}
           onChange={() => onToggleSelect(product.id)}
-          onClick={e => e.stopPropagation()}
-          className="rounded-md border-border accent-primary cursor-pointer"
-          aria-label={t('selectProduct', { name: product.name })}
+          stopPropagation
+          ariaLabel={t('selectProduct', { name: productLabel(product, locale) })}
         />
       ),
     },
@@ -187,7 +159,9 @@ export function ProductsTable({
       cell: product => (
         <span className="text-sm font-medium">
           {product.hasVariants && (
-            <span className="text-xs text-muted-foreground me-1">{t('priceFrom')}</span>
+            <>
+              <span className="text-xs text-muted-foreground">{t('priceFrom')}</span>{' '}
+            </>
           )}
           {formatPrice(product.price)}
         </span>
@@ -249,7 +223,7 @@ export function ProductsTable({
       cell: product => (
         <div className="flex items-center gap-2 md:justify-end">
           <RowActions
-            menuLabel={t('actions.menu', { name: product.name })}
+            menuLabel={t('actions.menu', { name: productLabel(product, locale) })}
             primary={
               <Link
                 href={`/stores/${storeId}/products/${product.id}/edit?returnTo=${encodeURIComponent(listUrl)}`}
@@ -282,17 +256,24 @@ export function ProductsTable({
       ),
     },
   ];
+  // A column that is empty on every row of the page says nothing: it shows once one product has a value.
+  const hidden = new Set<unknown>();
+  if (products.length > 0) {
+    if (!products.some(p => p.sku)) hidden.add(t('table.sku'));
+    if (!products.some(p => p.costPrice != null)) hidden.add(t('table.profit'));
+  }
+  const columns = allColumns.filter(c => !hidden.has(c.header));
 
   return (
     <div className="relative">
       {/* Inject the select-all checkbox into the first column header using a
           sibling overlay so we don't have to change DataTable's internals. */}
       <div className="hidden md:flex absolute top-0 start-0 h-11 w-10 items-center justify-center z-10 pointer-events-auto">
-        <IndeterminateCheckbox
+        <RowCheckbox
           checked={allSelected}
           indeterminate={!allSelected && someSelected}
           onChange={() => onToggleSelectAll(allPageIds)}
-          ariaLabel="Select all on this page"
+          ariaLabel={t('selectAllOnPage')}
         />
       </div>
       <DataTable<Product>

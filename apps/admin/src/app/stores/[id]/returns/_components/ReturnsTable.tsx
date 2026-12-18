@@ -65,9 +65,9 @@ export function ReturnsTable({
               className="p-6 hover:bg-muted cursor-pointer"
               onClick={() => onSelect(ret)}
             >
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row">
                 <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
+                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2">
                     <span className="font-semibold text-foreground">#{ret.returnNumber}</span>
                     <OrderStatusBadge status={ret.status} family="return" />
                     <Badge variant="outline">{tType(ret.type)}</Badge>

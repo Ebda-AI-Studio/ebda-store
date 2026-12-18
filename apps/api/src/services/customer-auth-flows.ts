@@ -9,7 +9,7 @@
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { PASSWORD_RESET_TTL_MINUTES } from '@ebda/shared';
+import { PASSWORD_RESET_TTL_MINUTES, resolveDefaultLanguage } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
@@ -19,6 +19,7 @@ import { EmailService } from './email.service';
 import { loginGate } from './login-gate';
 import { signAccessToken, signRefreshToken, REFRESH_ROW_DAYS } from './session-tokens';
 import { storeDb } from '../lib/repo-factory';
+import { emailedTokenPath } from '../lib/storefront-auth-link';
 
 const SALT_ROUNDS = 12;
 /** bcrypt of 32 random bytes whose plaintext was discarded: compared when the account is unknown (same constant as auth.service). */
@@ -87,7 +88,7 @@ async function sendVerification(
     {
       email: u.email,
       name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-      verificationPath: `/auth/verify-email?token=${token}`,
+      verificationPath: emailedTokenPath('/auth/verify-email', token),
       expiresInHours: EMAIL_VERIFICATION_EXPIRY_HOURS,
     },
     lang(u.language)
@@ -107,6 +108,17 @@ export const CustomerAuthFlows = {
   ): Promise<{ emailVerificationSent: true }> {
     // Always hash, even when the account exists: skipping it would make the existing-email path measurably faster.
     const passwordHash = await bcrypt.hash(d.password, SALT_ROUNDS);
+    // Read for new and existing addresses alike (equal timing): the shop's default counts when the page named no language.
+    const store = await storeDb(c.storeId)
+      .then(db =>
+        db.store.findUnique({ where: { id: c.storeId }, select: { name: true, settings: true } })
+      )
+      .catch(() => null);
+    const language =
+      lang(d.language) ??
+      resolveDefaultLanguage(
+        (store?.settings as { defaultLanguage?: string } | null | undefined)?.defaultLanguage
+      );
     const t = mintScopedToken(c.storeId);
     const r = await c.call<
       | { created: true; user: DoCustomer }
@@ -120,7 +132,7 @@ export const CustomerAuthFlows = {
       passwordHash,
       firstName: d.firstName,
       lastName: d.lastName,
-      language: d.language,
+      language,
       verification: {
         tokenHash: t.hash,
         expiresAt: Date.now() + EMAIL_VERIFICATION_EXPIRY_HOURS * 60 * 60 * 1000,
@@ -137,11 +149,6 @@ export const CustomerAuthFlows = {
         )
       );
     } else {
-      const storeName = (
-        await storeDb(c.storeId)
-          .then(db => db.store.findUnique({ where: { id: c.storeId }, select: { name: true } }))
-          .catch(() => null)
-      )?.name;
       const ex = r.existing;
       void deferAfterTenantCommit('customer-auth.duplicate-registration-notice', () =>
         EmailService.sendDuplicateRegistrationNotice(
@@ -149,9 +156,9 @@ export const CustomerAuthFlows = {
           {
             email: ex.email,
             name: `${ex.firstName} ${ex.lastName}`.trim() || ex.email,
-            storeName: storeName ?? undefined,
+            storeName: store?.name ?? undefined,
           },
-          lang(ex.language)
+          lang(d.language) ?? lang(ex.language)
         )
       ).catch(err =>
         logger.error(
@@ -192,7 +199,8 @@ export const CustomerAuthFlows = {
    */
   async resend(
     c: CustomerAuthClient,
-    email: string
+    email: string,
+    language?: 'en' | 'ar'
   ): Promise<typeof GENERIC_RESEND_VERIFICATION_RESULT> {
     const t = mintScopedToken(c.storeId);
     const r = await c.call<
@@ -216,9 +224,13 @@ export const CustomerAuthFlows = {
       expiresAt: Date.now() + EMAIL_VERIFICATION_EXPIRY_HOURS * 60 * 60 * 1000,
     });
     // after the response, as register does: an awaited send made the one state that mails measurably slower
+    // the page's language counts for this mail only: whoever asked did not prove to be the person, so nothing is stored
     if (r.kind === 'issued')
       cfWaitUntil(
-        sendVerification(c, t.token, r.user).catch(err =>
+        sendVerification(c, t.token, {
+          ...r.user,
+          language: language ?? r.user.language,
+        }).catch(err =>
           logger.error({ err, userId: r.user.id }, 'Failed to send verification email on resend')
         )
       );
@@ -257,7 +269,13 @@ export const CustomerAuthFlows = {
     };
   },
 
-  async login(c: CustomerAuthClient, email: string, password: string, ip?: string) {
+  async login(
+    c: CustomerAuthClient,
+    email: string,
+    password: string,
+    ip?: string,
+    language?: 'en' | 'ar'
+  ) {
     const lockoutKey = loginGate.lockoutKey(email, c.storeId);
     // The compare runs HERE, in the Worker (bcrypt cost 12 in the single-threaded store DO would let a login flood starve that
     // store's checkout / stock). Unknown account: a dummy compare keeps the timing equal. The DO re-validates the hash it handed
@@ -273,7 +291,10 @@ export const CustomerAuthFlows = {
       cred && good
         ? {
             valid: true,
-            ...(await c.call<{ user: DoCustomer; mfa: boolean }>('loginSucceeded', cred)),
+            ...(await c.call<{ user: DoCustomer; mfa: boolean }>('loginSucceeded', {
+              ...cred,
+              language,
+            })),
           }
         : { valid: false };
     if (!r.valid || !r.user) {
@@ -369,7 +390,8 @@ export const CustomerAuthFlows = {
   async requestReset(
     c: CustomerAuthClient,
     email: string,
-    onIssued?: (found: { userId: string }) => Promise<void> | void
+    onIssued?: (found: { userId: string }) => Promise<void> | void,
+    language?: 'en' | 'ar'
   ): Promise<null> {
     cfWaitUntil(
       (async () => {
@@ -395,10 +417,11 @@ export const CustomerAuthFlows = {
           {
             email: u.email,
             name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-            resetPath: `/auth/reset-password?token=${t.token}`,
+            resetPath: emailedTokenPath('/auth/reset-password', t.token),
             expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
           },
-          lang(u.language)
+          // this mail only, never stored (see `resend`)
+          language ?? lang(u.language)
         ).catch(err => logger.error({ err, userId: u.id }, 'password-reset mail failed'));
         await onIssued?.({ userId: u.id });
       })().catch(err => logger.error({ err }, 'password-reset request failed'))
@@ -423,11 +446,32 @@ export const CustomerAuthFlows = {
   },
 
   /** Compare in the Worker, then ONE DO section (new hash + passkeys gone + everything revoked) that re-checks the hash is current. */
-  async changePassword(c: CustomerAuthClient, userId: string, current: string, next: string) {
+  async changePassword(
+    c: CustomerAuthClient,
+    userId: string,
+    current: string,
+    next: string,
+    email?: string
+  ) {
+    // Found-money 3156: the current-password check is a password guess, so it spends the SAME per-account lockout budget as
+    // sign-in (a stolen session could otherwise brute-force the password here, unlimited). Locked: 429 before any compare.
+    const lockoutKey = loginGate.lockoutKey(email || `uid:${userId}`, c.storeId);
+    await loginGate.assertNotLocked(lockoutKey);
     const cred = await c.call<{ id: string; hash: string } | null>('credentialById', { userId });
     if (!cred) throw new AppError(404, 'NOT_FOUND', 'User not found');
-    if (!(await bcrypt.compare(current, cred.hash)))
+    if (!(await bcrypt.compare(current, cred.hash))) {
+      const res = await loginGate.recordFailure(lockoutKey);
+      if (res.locked) {
+        const minutes = Math.ceil((res.lockoutDurationMs || 0) / 60000);
+        throw new AppError(
+          429,
+          'ACCOUNT_LOCKED',
+          `Account has been locked due to too many failed attempts. Please try again in ${minutes} minutes.`
+        );
+      }
       throw new AppError(400, 'INVALID_PASSWORD', 'Current password is incorrect');
+    }
+    await loginGate.recordSuccess(lockoutKey);
     const newHash = await bcrypt.hash(next, SALT_ROUNDS);
     return c.call<{
       tokenVersion: number;

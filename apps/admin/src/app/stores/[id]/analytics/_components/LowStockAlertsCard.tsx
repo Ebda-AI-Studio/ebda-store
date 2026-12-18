@@ -16,8 +16,8 @@ interface LowStockAlertsCardProps {
  * When empty, renders a reassuring check-mark illustration.
  */
 export function LowStockAlertsCard({ products }: LowStockAlertsCardProps) {
-  const t = useT('analytics.lowStock');
   const locale = useLocale();
+  const t = useT('analytics.lowStock');
 
   return (
     <div className="bg-card rounded-md border p-6 shadow-sm">

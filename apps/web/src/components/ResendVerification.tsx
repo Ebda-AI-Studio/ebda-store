@@ -34,7 +34,7 @@ export default function ResendVerification({
   const resend = async () => {
     if (!email) return;
     setState('busy');
-    const res = await api.post('/auth/resend-verification', { email, storeId: store?.id });
+    const res = await api.resendVerification(email, store?.id);
     setState(res.success ? 'sent' : 'failed');
   };
 

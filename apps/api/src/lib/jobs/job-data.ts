@@ -24,6 +24,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   // storefront cache purge by store id over the service binding: no store table is read (#663)
   'storefront-order-purge',
   'billing-renewal-daily',
+  // INSTAPAY-AUTO-1: reads/stamps the platform auto-confirmation rows only and talks to the brain; no store data to move
+  'instapay-auto-digest',
   // platform billing rows only (the paid add-on terms in the ledger); no store table is opened
   'addon-overlap-reconcile',
   // reads the webhook inbox (a platform table) and re-sends events; it never opens a store table (Ruling CF-JOBS-4)
@@ -39,11 +41,18 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   // Ruling CF-JOBS-4: jobs that touch only platform (D1) rows or third parties, never a store-do table
   // third-party erasure (OneSignal, PostHog) + the CI bucket in R2, keyed by ids the event carries; the DO erasure scope is finalized by its last step (Ruling CF-OPUS-1)
   'account-erased-propagation',
+  // owner store deletion (Ruling STORE-LIFECYCLE-1): reads the request from the store settings and calls StoreService.delete, which closes
+  // and removes a DO store itself (the same path as the super_admin route); the job body never reads a store-do table directly
+  'store-deletion-execute',
   'ci-erasure-second-pass',
   // the store's public contact address + its owner (stores / users: platform rows) and the mail provider
   'contact-form-send',
   // custom-domain claims live on the `stores` row and at the domain provider
   'domain-claim-sweep',
+  // closed-store purge: platform D1 directory + the private bucket + StoreDO RPC by id; opens no store table through withStore (Ruling NZ-D15B)
+  'closed-store-purge',
+  // consent evidence retention: platform D1 rows only (NULL ip/user-agent after 12 months, delete after 7 years; Ruling NZ-N27B)
+  'legal-evidence-retention',
   // Customer Intelligence daily aggregation: reads the platform's R2 envelopes, writes the platform `CiInsight` (D1) rows, lists stores from the directory; opens no store-do table (Ruling INTEG-1)
   'ci-aggregation-daily',
   // expired uploads in the private bucket only (R2 listing + delete); opens no store table (Ruling INTEG-1)
@@ -51,6 +60,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
 ]);
 
 export const PORTED_JOBS: ReadonlySet<string> = new Set([
+  // reads through storeDb, links through the DO procedure, pays through the DO money op (AffiliateService.retryLink)
+  'affiliate-link-retry',
   // STORE-EDGE-4: reads the store's bundle windows through withStoreDb (storeDb), then POSTs the storefront purge
   'storefront-bundle-boundary',
   'wholesale-pending-nudge-cron',
@@ -71,6 +82,7 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'order-auto-cancel-unpaid',
   'instapay-expiry',
   'instapay-receipt-extract',
+  'instapay-auto-confirm',
   'accounting-post-order-journal',
   'accounting-post-refund-journal',
   'accounting-daily-close',
@@ -86,6 +98,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'order-capi-conversion',
   'lifecycle-emails',
   'lifecycle-first-order',
+  // weekly summary mail (register row 3263): the numbers are the dashboard's own services (storeDb), the claim row is platform D1
+  'weekly-summary-cron',
   // Ruling CF-JOBS-4B (gold rate): alarm per DO store
   'gold-rate-feed-fetch',
   'gold-rate-staleness-watch',
@@ -138,6 +152,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'analytics-daily-rollup',
   // cross-store crons that cover every store from their ONE cron run (ALL_STORES_JOBS below)
   'agent-write-denied-watch',
+  // #782: lists every store and reads each one's enabled providers through storeDb (one daily cron run)
+  'provider-activation-ledger-reconcile',
   'ai-autofill-sweep',
   'answer-engine-citation-scan-cron',
   // Ruling CF-JOBS-4B (expense OCR): the draft is one DO op; accounts are read from the store's own chart
@@ -160,6 +176,8 @@ export const PORTED_JOBS: ReadonlySet<string> = new Set([
   'accounting-post-stock-adjustment-journal',
   'shipment-create',
   'order-created-fanout',
+  // reads its order through `storeDb`, the owner's account from the identity service (workers-test/owner-new-order-mail.test.ts)
+  'owner-new-order-mail',
   'order-status-changed-fanout',
   'order-refunded-fanout',
   // Ruling NZ-AN-1: the GSC ingest and the search-log purge read and write the store's analytics tables, which live in its
@@ -186,6 +204,8 @@ export const ALL_STORES_JOBS: ReadonlySet<string> = new Set([
   'r2-orphan-sweep',
   'agent-write-denied-watch',
   'ai-autofill-sweep',
+  // #782: the daily provider-ledger check lists the whole directory and reaches each DO store through its DO
+  'provider-activation-ledger-reconcile',
   'answer-engine-citation-scan-cron',
   // lists every store and resolves each one's open hint logs; the platform check ranks all stores' rows together (Ruling INTEG-1)
   'ci-hint-calibration-weekly',
@@ -193,6 +213,9 @@ export const ALL_STORES_JOBS: ReadonlySet<string> = new Set([
   // analytics through its own backend, one failing store never stops the rest
   'gsc-ingest-cron',
   'search-log-purge-daily',
+  // the weekly summary mail lists every store itself (`allStoresDirectory`) and reads each one through its own backend; one failing
+  // store never stops the rest. Without this the run hides the DO stores and visits none in production.
+  'weekly-summary-cron',
 ]);
 
 export const MONEY_JOBS: ReadonlySet<string> = new Set([]);

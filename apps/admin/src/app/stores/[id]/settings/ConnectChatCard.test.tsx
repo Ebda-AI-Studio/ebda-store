@@ -16,8 +16,18 @@ const { apiGet, apiPost, toast, auth } = vi.hoisted(() => ({
 }));
 
 vi.mock('next/link', () => ({
-  default: ({ children, href }: { children: ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
+  default: ({
+    children,
+    href,
+    className,
+  }: {
+    children: ReactNode;
+    href: string;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
   ),
 }));
 vi.mock('@ebda/ui', async importOriginal => ({
@@ -139,5 +149,24 @@ describe('every refusal is its own sentence, by code (never the server text)', (
     const msg = await screen.findByTestId('chat-refusal');
     expect(msg.textContent).toContain(key);
     expect(msg.textContent).not.toContain('raw server text');
+  });
+});
+
+describe('ConnectChatCard tap targets (register 750: two text links at 24 px)', () => {
+  it('the Open Chat link is a 44 px target', async () => {
+    apiGet.mockResolvedValue({ data: { linked: true, entitled: true, active: true }, error: null });
+    render(<ConnectChatCard storeId="s1" />);
+    await screen.findByTestId('chat-connected');
+    expect(screen.getByText('openChat').closest('a')!.className).toContain('min-h-11');
+  });
+
+  it('the Upgrade link is a 44 px target', async () => {
+    apiGet.mockResolvedValue({
+      data: { linked: false, entitled: false, active: false },
+      error: null,
+    });
+    render(<ConnectChatCard storeId="s1" />);
+    await screen.findByTestId('chat-not-included');
+    expect(screen.getByText('upgrade').closest('a')!.className).toContain('min-h-11');
   });
 });

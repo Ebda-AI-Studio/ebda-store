@@ -6,7 +6,9 @@ import logger from '../../logger';
 import type { JobDef } from '../../jobs/types';
 import { inngest } from '../client';
 import { featureService } from '../../../services/feature.service';
-import { storeOrigin } from '@ebda/shared';
+import { resolveShopperLocale } from '../../../services/notification-dispatcher.service';
+import { checkoutContactOver, orderContact, orderMailLanguage } from '../../order-contact';
+import { storefrontBase } from '../../storefront-auth-link';
 import { storeDb, storeMoney } from '../../repo-factory';
 import { customersById, runInStoreCtx, storeActiveForJob, withStoreDb } from '../../jobs/store-db';
 
@@ -133,24 +135,25 @@ export const reviewRequest: JobDef = inngest.createFunction(
     // Prefer the registered customer's email; fall back to the shipping
     // address email (guest checkout path). Both nullable — skip if missing.
     const shippingAddr = order.shippingAddress as Record<string, string> | null;
-    const recipientEmail =
-      order.customer?.email ||
-      (typeof shippingAddr?.email === 'string' ? shippingAddr.email : null);
+    // the contact typed at checkout wins over the account (orderContact)
+    const recipientEmail = orderContact(order).email || null;
 
     if (!recipientEmail) {
       logger.warn({ orderId }, '[REVIEW-REQUEST] no customer email, skipping');
       return { skipped: 'no-email' };
     }
 
+    const shown = checkoutContactOver(order.customer, order.shippingAddress);
     const customerName =
-      `${order.customer?.firstName || ''} ${order.customer?.lastName || ''}`.trim() ||
+      `${shown?.firstName || ''} ${shown?.lastName || ''}`.trim() ||
       shippingAddr?.firstName ||
       '' ||
       'there';
 
     // ── Resolve language ───────────────────────────────────────────────────
-    const language: 'en' | 'ar' =
-      order.locale === 'ar' || order.customer?.language === 'ar' ? 'ar' : 'en';
+    const language = await step.run('mail-language', () =>
+      resolveShopperLocale(storeId, orderMailLanguage(order, order.customer))
+    );
 
     // ── Resolve store base URL ─────────────────────────────────────────────
     const store = await step.run('load-store', () =>
@@ -168,7 +171,8 @@ export const reviewRequest: JobDef = inngest.createFunction(
       return { skipped: 'store-missing' };
     }
 
-    const base = store.domain ? `https://${store.domain}` : storeOrigin(store.slug);
+    // With the language prefix: the review page opens in the language of the mail.
+    const base = storefrontBase(store, language);
 
     // ── Build per-item review links ────────────────────────────────────────
     type OrderItemForReview = {

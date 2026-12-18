@@ -17,11 +17,12 @@ import { restoreRevokedGrants, revokeGrantsForEvent } from './grants.service';
 import crypto from 'crypto';
 import { prisma, withStore, withUser, acrossStores, type Prisma } from '@ebda/database';
 import { CLEAR_PENDING_PLAN_CHANGE } from './pending-change';
+import { restoreDataFrom, snapshotSubscription, unchangedSincePayment } from './payment-snapshot';
 import { AppError } from '../../middleware/error-handler';
 import { auditLog } from '../../middleware/security';
 import logger from '../../lib/logger';
 import { getEntitlements } from '../plan-entitlements';
-import { bustStoreCaches } from '../store.service';
+import { bustStoreCaches, bustStoreCachesById } from '../store.service';
 import { featureService } from '../feature.service';
 import {
   FREE_PLAN_CODE,
@@ -47,7 +48,7 @@ import { StorageService } from '../storage.service';
 import { runBillingEffects } from './billing-notify';
 import { getEntityStoreId, lookupStore } from '../../lib/definer';
 import { withSavepoint } from '../../lib/savepoint';
-import { loadPayablePlan } from './subscription-billing.service';
+import { cancellationAfterRejection, loadPayablePlan } from './subscription-billing.service';
 import { instapayHandle, instapayMobile, instapayPayees, instapayQrUrl } from './manual-config';
 import { sendAlert } from '../alerts.service';
 import {
@@ -59,6 +60,13 @@ import {
 import { platformFamilyOnD1 } from '../platform/cutover';
 import { cfBindings } from '../../cf/bindings';
 import { updateOpenClaim } from './claim-cas';
+import {
+  cancellationStays,
+  manualPaymentKey,
+  pauseDateAfterRejection,
+  receiptHolds,
+  receiptReview,
+} from './receipt-hold';
 import { billingParentOf, childCoverage, isBillableStore, sortOwnerStores } from './billing-parent';
 import { goLiveVerdict } from './go-live-verdict';
 import {
@@ -149,6 +157,35 @@ export async function restoreFromBilling(
   return true;
 }
 
+/**
+ * Take back an `unpaid` pause THIS run just made (a receipt arrived while it ran): the store and the child stores that went
+ * down with it. No "your store is back" notice: the merchant was never told it paused.
+ */
+export async function undoUnpaidPause(storeId: string): Promise<void> {
+  const store = await withStore(storeId, tx =>
+    tx.store.findUnique({ where: { id: storeId }, select: { ownerId: true } })
+  );
+  const owned = store?.ownerId ? await ownerStores(store.ownerId) : [];
+  const children = billingParentOf(owned) === storeId ? owned.slice(1) : [];
+  for (const id of [storeId, ...children.map(c => c.id)]) {
+    const { count } = await withStore(id, tx =>
+      storeUpdateMany(tx, {
+        where: { id, status: 'suspended', billingSuspendedReason: 'unpaid' },
+        data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
+      })
+    );
+    if (count === 0) continue;
+    await afterStatusChange(id);
+    await auditLog({
+      action: 'billing.store_restored',
+      resourceType: 'store',
+      resourceId: id,
+      storeId: id,
+      details: { reason: 'receipt_waiting' },
+    });
+  }
+}
+
 async function afterStatusChange(storeId: string): Promise<void> {
   const store = await withStore(storeId, tx =>
     tx.store.findUnique({
@@ -162,6 +199,22 @@ async function afterStatusChange(storeId: string): Promise<void> {
   await featureService.invalidateCache(storeId).catch(() => undefined);
   // ...and Ebda Chat's spend gate (STORE-STANDING-1, #839). The write observer sends it too; same job, it re-reads the standing.
   await notifyStandingChanged(storeId);
+}
+
+/**
+ * After a committed write of `stores.plan`: the feature map, then the public store answers that list it (Ruling
+ * RESOLVE-SWR-2). Never throws: the payment or plan is already recorded, so a failed clear is tried twice and logged.
+ */
+async function afterPlanChange(storeId: string): Promise<void> {
+  await featureService.invalidateCache(storeId).catch(() => undefined);
+  await bustStoreCachesById(storeId)
+    .catch(() => bustStoreCachesById(storeId))
+    .catch(err =>
+      logger.error(
+        { err, storeId },
+        '[billing] plan changed, but the store caches could not be cleared (2 tries)'
+      )
+    );
 }
 
 // ─────────────────────────── store allowance ──────────────────────────────
@@ -307,7 +360,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
         return r;
       });
       if (count > 0) {
-        await featureService.invalidateCache(child.id).catch(() => undefined);
+        await afterPlanChange(child.id);
         logger.info({ childId: child.id }, '[billing] child plan lapsed with its parent');
       }
     }
@@ -356,7 +409,7 @@ export async function syncChildSubscriptions(ownerId: string, now: Date = new Da
       return r;
     });
     if (count > 0) {
-      await featureService.invalidateCache(child.id).catch(() => undefined);
+      await afterPlanChange(child.id);
       logger.info({ childId: child.id, planCode: parent.planCode }, '[billing] child plan synced');
     }
   }
@@ -598,6 +651,7 @@ export async function chooseInstapayPlan(args: {
             }
           : { billingInterval: args.interval, pendingBillingInterval: null }),
         cancelAtPeriodEnd: false,
+        cancelRequestedAt: null, // also on an ended plan: choosing one is their last word now
       },
     });
   });
@@ -668,11 +722,29 @@ export async function paymentNotDueYet(
   );
 }
 
+/** When the payment of a live subscription is (or was) due; null = canceled or granted, nothing is due. */
+function paymentDueAt(sub: {
+  status: string;
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+}): Date | null {
+  if (sub.status === 'trialing') return sub.trialEndsAt ?? sub.currentPeriodEnd;
+  return sub.status === 'active' || sub.status === 'past_due' ? sub.currentPeriodEnd : null;
+}
+
+/**
+ * Ruling RECEIPT-PERIOD-START-1: the most waiting days a merchant pays for. A longer wait is our own slowness and costs the
+ * merchant nothing; it also keeps every new period (a month or more) from being over at the approval.
+ */
+const MAX_PAID_WAITING_DAYS = 7;
+
 /**
  * Where a manually paid period starts (audit M2): never before the time the store
  * already has. Paying early (reminders start 7 days ahead) starts at the current period
  * end; paying during the trial starts at the trial end; paying late, or from canceled,
- * starts now. Pure: unit-tested and mutation-checked.
+ * starts now. Ruling RECEIPT-PERIOD-START-1: `stayedOpen` (`receiptWaitedOpen`) = the store was open while the receipt
+ * waited, so a late period starts at the old due date and the waiting days are paid days, at most MAX_PAID_WAITING_DAYS of them.
+ * Pure: unit-tested and mutation-checked.
  */
 export function manualPeriodFor(
   sub: {
@@ -682,10 +754,15 @@ export function manualPeriodFor(
     billingAnchorDay?: number | null;
   } | null,
   interval: BillingInterval,
-  now: Date
+  now: Date,
+  stayedOpen = false
 ): { periodStart: Date; periodEnd: Date } {
   let start = now;
-  if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
+  const dueAt = sub && paymentDueAt(sub);
+  if (stayedOpen && dueAt && dueAt <= now) {
+    const earliest = addDays(now, -MAX_PAID_WAITING_DAYS);
+    start = dueAt > earliest ? dueAt : earliest;
+  } else if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
     start = sub.trialEndsAt;
   } else if (
     (sub?.status === 'active' || sub?.status === 'past_due') &&
@@ -716,10 +793,30 @@ export async function suggestManualPeriod(
   interval: BillingInterval,
   now: Date = new Date()
 ) {
-  const sub = await withStore(storeId, tx =>
-    tx.storeSubscription.findUnique({ where: { storeId } })
+  return withStore(storeId, async tx =>
+    manualPeriodFor(
+      await tx.storeSubscription.findUnique({ where: { storeId } }),
+      interval,
+      now,
+      await receiptWaitedOpen(tx, storeId)
+    )
   );
-  return manualPeriodFor(sub, interval, now);
+}
+
+const isOpen = (s: { status: string; billingSuspendedReason: string | null } | null) =>
+  s?.status === 'active' && !s.billingSuspendedReason;
+
+/** RECEIPT-PERIOD-START-1: a plan payment of this store waits for our review and the store is open, not paused. */
+async function receiptWaitedOpen(tx: Tx, storeId: string): Promise<boolean> {
+  const store = await tx.store.findUnique({
+    where: { id: storeId },
+    select: { status: true, billingSuspendedReason: true },
+  });
+  if (!isOpen(store)) return false;
+  const waiting = await tx.manualPaymentClaim.count({
+    where: { storeId, status: 'pending', NOT: { planCode: { startsWith: 'addon:' } } },
+  });
+  return waiting > 0;
 }
 
 // ───────────────────────────── claims ─────────────────────────────────────
@@ -940,6 +1037,26 @@ type ClaimD1 = {
 const addonClaimDb = (): ClaimD1 | undefined =>
   (cfBindings() as { PLATFORM_DB?: ClaimD1 } | undefined)?.PLATFORM_DB;
 
+/** INSTAPAY-HOLD-REASON-1216: the two amounts a merchant is shown when the automatic check holds a receipt for its amount; null for any other hold. */
+// pq-allow(unused-export): pure rule, unit-tested directly (tests/unit/instapay-held-amount.test.ts)
+export function heldAmountOf(a: {
+  state: string;
+  reasons: string[];
+  amountMinor: number | null;
+  expectedAmountMinor: number;
+  planCode?: string;
+}): { receiptMinor: number; expectedMinor: number } | null {
+  // an add-on receipt has no plan price to compare; a zero/negative expected amount is no quote; a receipt that matches the quote
+  // (the hold came from a price/VAT change after submit) or could not be read has no two numbers to show
+  if (a.planCode?.startsWith('addon:') || a.expectedAmountMinor <= 0) return null;
+  return a.state === 'needs_human' &&
+    a.reasons.includes('AMOUNT_MISMATCH') &&
+    a.amountMinor !== null &&
+    a.amountMinor !== a.expectedAmountMinor
+    ? { receiptMinor: a.amountMinor, expectedMinor: a.expectedAmountMinor }
+    : null;
+}
+
 export async function listStoreClaims(storeId: string) {
   return withStore(storeId, async tx => {
     const claims = await tx.manualPaymentClaim.findMany({
@@ -965,9 +1082,36 @@ export async function listStoreClaims(storeId: string) {
           where: { storeId, claimId: { in: claims.map(c => c.id) } },
         })
       : [];
+    // INSTAPAY-AUTO-1: what the auto-confirm path did with each claim, in the merchant's words (state + the end of the 48 h grace only)
+    const autos = claims.length
+      ? await tx.instapayAutoConfirmation.findMany({
+          where: { storeId, claimId: { in: claims.map(c => c.id) } },
+          select: {
+            claimId: true,
+            state: true,
+            graceUntil: true,
+            reasons: true,
+            amountMinor: true,
+            expectedAmountMinor: true,
+          },
+        })
+      : [];
     return claims.map(c => {
       const r = receipts.find(x => x.claimId === c.id);
-      return { ...c, receipt: r ? toReceiptView(r) : null };
+      const a = autos.find(x => x.claimId === c.id);
+      return {
+        ...c,
+        receipt: r ? toReceiptView(r) : null,
+        autoConfirm: a
+          ? {
+              state: a.state,
+              graceUntil: a.graceUntil,
+              // INSTAPAY-HOLD-REASON-1216: a receipt held for its amount tells the merchant both numbers (the receipt's and the plan's).
+              // Only the amount is shown: other hold reasons stay internal.
+              heldAmount: heldAmountOf({ ...a, planCode: c.planCode }),
+            }
+          : null,
+      };
     });
   });
 }
@@ -989,17 +1133,30 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       }),
       prisma.storeSubscription.findMany({ where: { storeId: { in: ids } } }),
     ]);
+    const stayedOpen = (c: ClaimRow) =>
+      c.status === 'pending' && !c.planCode.startsWith('addon:') && isOpen(c.store);
+    // What our answer does to an overdue open store; read once per store, only for the stores it matters to.
+    const holds = new Map<string, 'keeps_open' | 'no_more_time'>();
+    for (const sub of subs) {
+      const dueAt = paymentDueAt(sub);
+      if (!dueAt || dueAt > now || !claims.some(c => c.storeId === sub.storeId && stayedOpen(c)))
+        continue;
+      const review = await receiptReview(sub.storeId, dueAt);
+      if (receiptHolds(sub, review)) holds.set(sub.storeId, 'keeps_open');
+      else if (review.rejected?.last) holds.set(sub.storeId, 'no_more_time');
+    }
     return claims.map(c => {
       const r = receipts.find(x => x.claimId === c.id);
       const sub = subs.find(x => x.storeId === c.storeId) ?? null;
       const interval: BillingInterval = isInterval(c.billingInterval)
         ? c.billingInterval
         : 'monthly';
-      const period = manualPeriodFor(sub, interval, now);
+      const period = manualPeriodFor(sub, interval, now, stayedOpen(c));
       return {
         claim: c,
         receipt: r ? toReceiptView(r) : null,
         period,
+        receiptHold: stayedOpen(c) ? (holds.get(c.storeId) ?? null) : null,
         subStatus: sub?.status ?? null,
       };
     });
@@ -1038,7 +1195,7 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
   return parts
     .flatMap(p => p.value)
     .sort((a, b) => a.claim.createdAt.getTime() - b.claim.createdAt.getTime())
-    .map(({ claim: c, receipt, period, subStatus }) => ({
+    .map(({ claim: c, receipt, period, subStatus, receiptHold }) => ({
       id: c.id,
       storeId: c.storeId,
       storeName: c.store.name,
@@ -1058,6 +1215,8 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       reviewNote: c.reviewNote,
       createdAt: c.createdAt,
       receipt,
+      /** Overdue and open: this receipt keeps the store open until we answer, or (after two rejections) no longer does. */
+      receiptHold,
       /** The period an approval would record (audit M2: never burns paid days). */
       suggestedPeriodStart: period.periodStart,
       suggestedPeriodEnd: period.periodEnd,
@@ -1077,7 +1236,7 @@ async function rejectClaimInner(args: {
   const note = args.note.trim();
   if (note.length < 3)
     throw new AppError(400, 'REASON_REQUIRED', 'Write why the payment is rejected');
-  await withStore(args.storeId, async tx => {
+  const isPlan = await withStore(args.storeId, async tx => {
     const claim = await tx.manualPaymentClaim.findFirst({
       where: { id: args.claimId, storeId: args.storeId, status: 'pending' },
     });
@@ -1088,6 +1247,44 @@ async function rejectClaimInner(args: {
         409,
         'APPROVAL_IN_PROGRESS',
         'This claim is being approved: finish the approval instead of rejecting it'
+      );
+    // A payment already RECORDED for this claim (a ledger row under its key, or an automatic confirmation that reached auto_confirmed)
+    // cannot be rejected here: the merchant would be told "rejected" while the ledger row stays succeeded and the plan active. The way
+    // back is the "not received" revert, which voids the payment. (A claim the auto path gave back can still look pending.)
+    const [recordedPayment, autoConfirmed] = await Promise.all([
+      tx.billingEvent.findFirst({
+        where: {
+          storeId: args.storeId,
+          // THIS claim's own ledger key: an add-on claim settles under `addon-instapay:<claimId>`, a plan claim under its payer reference
+          idempotencyKey: claim.planCode.startsWith('addon:')
+            ? `addon-instapay:${claim.id}`
+            : manualPaymentKey(
+                claim.method === 'instapay' ? 'instapay' : (claim.method as ManualMethod),
+                claim.payerReference
+              ),
+          // only a payment that STANDS: a voided one (`refunded`) keeps the base key for ever, and a resubmitted claim reusing the
+          // freed reference must stay rejectable
+          status: 'succeeded',
+        },
+        select: { id: true, raw: true },
+      }),
+      tx.instapayAutoConfirmation.findFirst({
+        where: { storeId: args.storeId, claimId: claim.id, state: 'auto_confirmed' },
+        select: { id: true },
+      }),
+    ]);
+    // A plan payment a PERSON recorded under the same reference (and no claim) is not this claim's payment: only an add-on row (its key names the
+    // claim) or a row the automatic path recorded for it counts.
+    const ownRecorded =
+      !!recordedPayment &&
+      (claim.planCode.startsWith('addon:') ||
+        (recordedPayment.raw as { recordedBy?: unknown } | null)?.recordedBy ===
+          'system:auto-confirm');
+    if (ownRecorded || autoConfirmed)
+      throw new AppError(
+        409,
+        'PAYMENT_ALREADY_RECORDED',
+        'A payment is already recorded for this claim: use "not received" to void it, do not reject the claim'
       );
     // ONE conditional statement on D1 (see claim-cas.ts): a SELECT-then-UPDATE here let an approval that took the claim in between
     // be overwritten by this reject.
@@ -1116,8 +1313,19 @@ async function rejectClaimInner(args: {
         args.actorId
       );
     }
+    return !claim.planCode.startsWith('addon:');
   });
-  await runBillingEffects([{ kind: 'payment_rejected', storeId: args.storeId, note }]);
+  const planEnds = isPlan ? await cancellationAfterRejection(args.storeId) : null;
+  const time = isPlan && !planEnds ? await pauseDateAfterRejection(args.storeId) : null;
+  await runBillingEffects([
+    {
+      kind: 'payment_rejected',
+      storeId: args.storeId,
+      note,
+      ...time,
+      ...(planEnds ? { planEnds } : {}),
+    },
+  ]);
 }
 
 // ─────────────────────────── manual payment ───────────────────────────────
@@ -1161,14 +1369,60 @@ export type ManualPaymentResult = {
   periodEnd?: Date;
   /** @internal receipts approved by this payment; consumed (and stripped) by recordManualPayment */
   approvedReceiptIds?: string[];
+  /** @internal what became of the merchant's cancellation, for their message; stripped like the one above */
+  cancellation?: 'stays' | 'removed';
+  /** @internal a repeated approval opened the plan again (`reopenPaidPlan`); stripped too */
+  reopened?: boolean;
 };
+
+/**
+ * A repeated approval of a payment we already recorded: if the plan was closed inside the very period that payment bought, and
+ * no money went back, the plan runs again for that same period (no new days). Once it runs there is nothing to repair.
+ */
+async function reopenPaidPlan(
+  tx: Tx,
+  paid: {
+    id: string;
+    storeId: string;
+    type: string;
+    status: string;
+    planCode: string | null;
+    billingInterval: string | null;
+    forPeriodEnd: Date | null;
+    createdAt: Date;
+  },
+  now: Date
+): Promise<boolean> {
+  const { storeId, forPeriodEnd, planCode } = paid;
+  if (paid.type !== 'manual_payment' || paid.status !== 'succeeded') return false;
+  if (!planCode || !forPeriodEnd || forPeriodEnd <= now) return false;
+  const closed = { storeId, status: 'canceled' as const, currentPeriodEnd: forPeriodEnd };
+  const sub = await tx.storeSubscription.findFirst({ where: closed });
+  if (!sub) return false;
+  const refund = await tx.billingEvent.findFirst({
+    where: { storeId, relatedEventId: paid.id, type: 'refund', status: 'succeeded' },
+    select: { id: true },
+  });
+  if (refund) return false;
+  const claim = await tx.manualPaymentClaim.findFirst({
+    where: { storeId, billingEventId: paid.id },
+    select: { createdAt: true },
+  });
+  const { count } = await tx.storeSubscription.updateMany({
+    where: closed,
+    data: {
+      planCode,
+      status: 'active',
+      ...(paid.billingInterval ? { billingInterval: paid.billingInterval } : {}),
+      billingAnchorDay: (sub.currentPeriodStart ?? forPeriodEnd).getUTCDate(),
+      cancelAtPeriodEnd: cancellationStays(sub, claim?.createdAt ?? paid.createdAt),
+    },
+  });
+  return count > 0;
+}
 
 /** An explicit manual period longer than this many intervals is refused outright (a typo or abuse, not a prepay). */
 const MAX_MANUAL_PERIOD_INTERVALS = 120;
-
-/** The idempotency key of a manual payment: one per (method, payer reference). */
-export const manualPaymentKey = (method: ManualMethod, reference: string) =>
-  `manual:${method}:${(method === 'instapay' ? (normalizeInstapayReference(reference) ?? reference) : reference).trim().toLowerCase()}`;
 
 /**
  * Super-admin "Record manual payment & activate". ONE store-scoped transaction:
@@ -1294,22 +1548,54 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     return approvedReceiptIds;
   };
 
+  // INSTAPAY-AUTO-1 (review I2): a person's confirmation claims the receipt in the platform-global duplicate index BEFORE money moves. A
+  // receipt already claimed elsewhere (another merchant, Ebda Chat) is refused; an index outage lets it through with a P1; no index bound = today's path.
+  // A claim this call made is released if the payment then fails.
+  // A payment already recorded under this key is a replay: it skips the pre-check (a repeat approval stays idempotent, and "reopen a paid
+  // plan" still works when the history backfill burned the receipt).
+  const alreadyRecorded = await withStore(input.storeId, (tx: Tx) =>
+    tx.billingEvent.findUnique({
+      where: { idempotencyKey: key, storeId: input.storeId },
+      select: { id: true },
+    })
+  );
+  const preclaim =
+    !alreadyRecorded && input.actorId !== 'system:auto-confirm' && input.method === 'instapay'
+      ? await (
+          await import('./instapay-auto-confirm.service.js')
+        ).preclaimForHumanConfirm({
+          storeId: input.storeId,
+          claimId: input.claimId ?? null,
+          reference,
+          replacesVoidedEventId: input.replacesVoidedEventId ?? null,
+          actorId: input.actorId,
+        })
+      : null;
+  let recordedInD1 = false;
   const result = await withStore(input.storeId, async (tx: Tx) => {
     const existing = await tx.billingEvent.findUnique({
       where: { idempotencyKey: key, storeId: input.storeId },
     });
     if (existing) {
+      recordedInD1 = true; // a payment stands under this key: a hold made by this call is never freed
+      // The automatic path never repeats the claim/receipt half against a VOIDED payment (an early renewal voided without keepReference):
+      // it answers the duplicate and the caller gives the claim back to a person.
+      if (input.actorId === 'system:auto-confirm' && existing.status !== 'succeeded')
+        return { duplicate: true, billingEventId: existing.id } as ManualPaymentResult;
       // D1: the ledger row is committed BEFORE the Postgres half, so a replay may be the retry of a request whose
       // Postgres half failed. Repeat it (idempotent) while the subscription is still on this payment's plan, never
       // after the store moved on (a stale replay must not drag stores.plan back).
-      if (await onD1()) {
+      const reopened = existing.planCode === plan.code && (await reopenPaidPlan(tx, existing, now));
+      if (reopened) {
+        await pgHalf(tx, existing.id);
+      } else if (await onD1()) {
         const current = await tx.storeSubscription.findUnique({
           where: { storeId: input.storeId },
         });
         if (current?.planCode === plan.code && current.status === 'active')
           await pgHalf(tx, existing.id);
       }
-      return { duplicate: true, billingEventId: existing.id } as ManualPaymentResult;
+      return { duplicate: true, billingEventId: existing.id, reopened } as ManualPaymentResult;
     }
     // Ruling BILLING-AMOUNT-GUARD-1 - AFTER the replay check above, so a retry of an already recorded payment returns
     // `duplicate` even when the price has moved since. The expected amount is what the merchant was told and the receipt
@@ -1328,13 +1614,14 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
               },
             }),
       },
-      select: { amountMinor: true, billingInterval: true },
+      select: { amountMinor: true, billingInterval: true, createdAt: true },
     });
     // Ruling BILLING-AMOUNT-GUARD-1 + PERIOD-INTERVALS-1. Row lock first: a free-month grant (grants.service) moves
     // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
     await lockSubscription(tx, input.storeId);
     const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
-    const rule = manualPeriodFor(sub, input.interval, now);
+    const stayedOpen = await receiptWaitedOpen(tx, input.storeId);
+    const rule = manualPeriodFor(sub, input.interval, now, stayedOpen);
     const { periodStart, periodEnd } = explicit
       ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
       : rule;
@@ -1407,9 +1694,15 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       paidAt: input.paidAt.toISOString(),
       periodStart: periodStart.toISOString(),
       periodEnd: periodEnd.toISOString(),
-      periodRule: explicit ? 'operator_override' : 'max(now, current_end)',
+      periodRule: explicit
+        ? 'operator_override'
+        : stayedOpen
+          ? `max(current_end, now - ${MAX_PAID_WAITING_DAYS} days) (receipt waited, store open)`
+          : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
+      // what this payment is about to overwrite: a full void puts the subscription back to exactly this (recordManualRefund, payment-snapshot.ts)
+      previousSub: snapshotSubscription(sub),
       recordedBy: input.actorId,
       ...(explicit ? { periodIntervals } : {}),
       ...(input.amountMinor !== expectedAmountMinor
@@ -1434,11 +1727,15 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       trialEndsAt: null,
       pendingPlanCode: null,
       pendingBillingInterval: null, // the paid interval is now the current one (BILLING-INTERVAL-PENDING-1)
-      cancelAtPeriodEnd: false,
+      // RECEIPT-THEN-CANCEL-1: receipt first, cancel second = the paid period runs, then the plan ends. Cancel first, or a
+      // payment recorded by hand without a receipt = the plan goes on, as before.
+      cancelAtPeriodEnd: cancellationStays(sub, claim?.createdAt),
       dunningAttempts: 0,
       nextRetryAt: null,
       billingMethod,
     };
+    // what this payment SETS (the "after" of the snapshot): a void restores only while the subscription still equals it (payment-snapshot.ts)
+    const ledgerRawFull = { ...ledgerRaw, afterSub: snapshotSubscription(data) };
     if (d1) {
       // FAIL CLOSED: the D1 write comes FIRST, before any Postgres change. A reference another store already holds, a
       // lost compare-and-set or any D1 error is refused here, with stores.plan, the claim and the receipt untouched.
@@ -1449,6 +1746,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           'REFERENCE_USED_ELSEWHERE',
           'This reference was recorded for another store'
         );
+      recordedInD1 = true; // unsure until it answers: a timeout after the write landed must keep the hold
       const outcome = await commitManualPaymentD1({
         eventId,
         idempotencyKey: key,
@@ -1462,13 +1760,15 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         providerRef: reference,
         vatMinor: paidVat.vatMinor,
         vat: paidVat.vat ?? null,
-        raw: ledgerRaw,
+        raw: ledgerRawFull,
         anchorDay: data.billingAnchorDay,
         billingMethod,
+        cancelAtPeriodEnd: data.cancelAtPeriodEnd,
         expectedSubUpdatedAt: sub?.updatedAt ?? null,
         now,
       });
       if (outcome === 'conflict') {
+        recordedInD1 = false; // the compare-and-set lost: nothing was written
         const racer = await idempotencyKeyStoreD1(key);
         if (racer && racer !== input.storeId)
           throw new AppError(
@@ -1506,7 +1806,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
             status: 'succeeded',
             vatMinor: paidVat.vatMinor,
             vat: paidVat.vat ? (paidVat.vat as unknown as Prisma.InputJsonValue) : undefined,
-            raw: ledgerRaw,
+            raw: ledgerRawFull,
           },
         ],
         skipDuplicates: true,
@@ -1524,6 +1824,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
             'This reference was recorded for another store'
           );
         }
+        recordedInD1 = true;
         return { duplicate: true, billingEventId: winner.id } as ManualPaymentResult;
       }
       if (sub) {
@@ -1537,12 +1838,14 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       approvedReceiptIds = await pgHalf(tx, eventId);
     } catch (err) {
       // D1 already holds the ledger row + subscription: the retry (same key) repeats this half.
-      if (d1)
+      if (d1) {
+        recordedInD1 = true; // the reference was USED: never free it (M13)
         void sendAlert({
           level: 'p1',
           title: 'Billing: manual payment recorded in D1 but the Postgres half failed',
           body: `store ${input.storeId}, key ${key}, event ${eventId}. Retry the same request (idempotent).`,
         }).catch(() => undefined);
+      }
       throw err;
     }
     return {
@@ -1551,13 +1854,22 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       periodStart,
       periodEnd,
       approvedReceiptIds,
+      cancellation: data.cancelAtPeriodEnd
+        ? ('stays' as const)
+        : sub?.cancelAtPeriodEnd
+          ? ('removed' as const)
+          : undefined,
     };
+  }).catch(async err => {
+    if (!recordedInD1) await preclaim?.release();
+    throw err;
   });
 
+  // Also for a replay: it may just have written the plan that the first try could not (the heal above).
+  await afterPlanChange(input.storeId);
   if (!result.duplicate) {
     // the approved receipts' screenshots are deleted now that the approval has committed (M-003; a miss is retried weekly)
     await InstapayReceiptService.deleteImages(input.storeId, result.approvedReceiptIds ?? []);
-    await featureService.invalidateCache(input.storeId).catch(() => undefined);
     await reconcileStoreAccess(input.storeId);
     await runBillingEffects([
       {
@@ -1566,11 +1878,23 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
         planCode: plan.code,
         periodEnd: result.periodEnd!,
         billingEventId: result.billingEventId,
+        ...(result.cancellation ? { cancellation: result.cancellation } : {}),
       },
       { kind: 'subscription_paid', storeId: input.storeId, billingEventId: result.billingEventId },
     ]);
+  } else {
+    // A replay of a recorded payment (a retry after a half-finished run, the stuck sweep) ends with the same guarantee: a store that
+    // paid is not left suspended. Idempotent: it only lifts an `unpaid` suspension once the subscription is in good standing.
+    await reconcileStoreAccess(input.storeId).catch(() => undefined);
   }
-  const { approvedReceiptIds: _internal, ...publicResult } = result;
+  // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
+  if (result.reopened) await runBillingEffects([{ kind: 'plan_changed', storeId: input.storeId }]);
+  const {
+    approvedReceiptIds: _internal,
+    cancellation: _told,
+    reopened: _reopened,
+    ...publicResult
+  } = result;
   return publicResult;
 }
 
@@ -1605,6 +1929,14 @@ export interface ManualRefundInput {
   newPeriodEnd?: Date | null;
   screenshot?: Buffer | null;
   actorId: string;
+  /**
+   * INSTAPAY-AUTO-1 ("not received" revert): when this void takes back the period the store is currently on and that leaves it overdue,
+   * the store goes `past_due` with `nextRetryAt = graceUntil` (the cycle suspends it then if unpaid) instead of the default grace.
+   * Omitted = unchanged behaviour.
+   */
+  graceUntil?: Date | null;
+  /** INSTAPAY-AUTO-1: a void that keeps the claim's payer reference (it stays burned, never reusable). Omitted = the reference is freed. */
+  keepReference?: boolean;
   now?: Date;
 }
 
@@ -1714,17 +2046,45 @@ async function recordManualRefundInner(input: ManualRefundInput) {
     ) {
       periodEnd = target;
       const overdue = target.getTime() <= now.getTime();
+      // A full reversal of the payment that owns a still-running period puts the subscription back to the snapshot taken when the payment was
+      // recorded (payment-snapshot.ts): plan, interval, the plan the merchant had CHOSEN, period, status, everything the payment overwrote, in
+      // this one place. Only while the store is STILL on what THIS payment set (a later plan change or payment is never undone from here; an
+      // alert says the plan was left alone). A ledger row written before the snapshot existed carries none and is left as it was.
+      // ...and only while EVERY snapshotted field still equals what this payment set (not just plan and interval): a cancellation, a plan change
+      // or a dunning step made since is never undone from here. An operator's explicit "Paid until" (newPeriodEnd) wins over the automatic
+      // result: nothing is restored, the store stays as it is until that date.
+      const stillOnIt = unchangedSincePayment(sub, raw.afterSub);
+      const snapshot =
+        fullReversal && !overdue && !input.newPeriodEnd ? restoreDataFrom(raw.previousSub) : null;
+      if (snapshot && !stillOnIt)
+        void sendAlert({
+          level: 'p1',
+          title: 'Billing: a void left the plan alone, the store has moved on',
+          body: `store ${storeId}, payment ${charge.id}: the subscription changed after it (it bought ${charge.planCode}, the store is on ${sub.planCode}); nothing was restored, check the plan by hand.`,
+        }).catch(() => undefined);
+      const restore = snapshot && ownsCurrentPeriod && stillOnIt ? snapshot : null;
+      const restoredPlan = restore
+        ? await tx.plan.findUnique({ where: { code: restore.planCode as string } })
+        : null;
+      if (restoredPlan)
+        await storeUpdate(tx, { where: { id: storeId }, data: { plan: restoredPlan.featureTier } });
       await tx.storeSubscription.update({
         where: { storeId },
-        data: overdue
-          ? {
-              currentPeriodEnd: target,
-              status: 'past_due',
-              nextRetryAt: new Date(
-                Math.max(now.getTime(), addDays(target, INSTAPAY_GRACE_DAYS).getTime())
-              ),
-            }
-          : { currentPeriodEnd: target },
+        data: {
+          ...(restoredPlan ? restore : {}),
+          ...(overdue
+            ? {
+                currentPeriodEnd: target,
+                status: 'past_due',
+                nextRetryAt: input.graceUntil
+                  ? input.graceUntil
+                  : new Date(
+                      Math.max(now.getTime(), addDays(target, INSTAPAY_GRACE_DAYS).getTime())
+                    ),
+                ...(input.graceUntil ? { dunningAttempts: 0 } : {}),
+              }
+            : { currentPeriodEnd: target }),
+        },
       });
     }
 
@@ -1775,11 +2135,15 @@ async function recordManualRefundInner(input: ManualRefundInput) {
         await tx.manualPaymentClaim.update({
           where: { id: c.id, storeId },
           data: {
-            payerReference: freedReference(c.payerReference, c.id, 'voided'),
+            ...(input.keepReference
+              ? {}
+              : { payerReference: freedReference(c.payerReference, c.id, 'voided') }),
             reviewNote: `voided: ${note}`.slice(0, 500),
           },
         });
-        await InstapayReceiptService.voidByClaim(storeId, c.id, note, input.actorId);
+        await InstapayReceiptService.voidByClaim(storeId, c.id, note, input.actorId, {
+          keepReference: input.keepReference === true,
+        });
       }
     }
     return {
@@ -1795,6 +2159,11 @@ async function recordManualRefundInner(input: ManualRefundInput) {
     throw err;
   });
   if (!out.duplicate) {
+    // the plan may have been given back above (an unpaid upgrade): the remembered store lookup must not keep the old plan
+    await afterStatusChange(storeId).catch(() => undefined);
+    // the plan write above (an upgrade given back) is followed like every other plan write: the owner's allowance and the child stores that
+    // mirror this parent's plan are brought back in line
+    await reconcileStoreAccess(storeId).catch(() => undefined);
     await featureService.invalidateCache(storeId).catch(() => undefined);
     await restoreRevokedGrants().catch(() => undefined); // a referrer's side lives in another tenant
   }
@@ -1802,11 +2171,29 @@ async function recordManualRefundInner(input: ManualRefundInput) {
 }
 
 // The D1 reference claims these free (Ruling INSTAPAY-DO-1) are released only after the transaction commits.
-export const rejectClaim = (args: Parameters<typeof rejectClaimInner>[0]) =>
-  withClaimReleases(() => rejectClaimInner(args));
-export const recordManualRefund = (input: Parameters<typeof recordManualRefundInner>[0]) =>
-  withClaimReleases(() => recordManualRefundInner(input));
+export const rejectClaim = async (args: Parameters<typeof rejectClaimInner>[0]) => {
+  const out = await withClaimReleases(() => rejectClaimInner(args));
+  // INSTAPAY-AUTO-1: a rejected claim frees the global dedupe entries its waiting decision held (never an auto-confirmed one).
+  const { releaseDedupeAfterReject } = await import('./instapay-auto-confirm.service.js');
+  await releaseDedupeAfterReject(args.storeId, args.claimId).catch(() => undefined);
+  return out;
+};
+export const recordManualRefund = async (input: Parameters<typeof recordManualRefundInner>[0]) => {
+  const out = await withClaimReleases(() => recordManualRefundInner(input));
+  // INSTAPAY-AUTO-1: a void that frees the reference frees the global dedupe entries of its receipts too (after the commit).
+  if (input.kind === 'void' && !input.keepReference && !out.duplicate) {
+    const { releaseDedupeAfterVoid } = await import('./instapay-auto-confirm.service.js');
+    await releaseDedupeAfterVoid(out.storeId, input.eventId).catch(() => undefined);
+  }
+  return out;
+};
 /** Same wrapper for both: a plan receipt and an add-on receipt release their reference claims alike. */
-export const submitSubscriptionReceipt = (
+export const submitSubscriptionReceipt = async (
   args: Parameters<typeof submitSubscriptionReceiptInner>[0]
-) => withClaimReleases(() => submitSubscriptionReceiptInner(args));
+) => {
+  const out = await withClaimReleases(() => submitSubscriptionReceiptInner(args));
+  // INSTAPAY-AUTO-1: ask the auto-confirm job to decide, AFTER the claim committed. Never throws (fail-fast inside) and never blocks the merchant.
+  const { enqueueAutoConfirm } = await import('./instapay-auto-confirm.service.js');
+  await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
+  return out;
+};

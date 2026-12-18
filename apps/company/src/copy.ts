@@ -30,6 +30,24 @@ export const COPY = {
       productsH: 'المنتجات',
       productsP: `${STORE.nameAr} و${CHAT.nameAr}: حساب واحد بيفتح الاتنين.`,
       contactCta: 'تواصل معانا',
+      storyH: 'الحكاية',
+      story: [
+        'كل مشروع بيبدأ قبل ما يبقى مشروع، بيبدأ بجملة: «عندي فكرة».',
+        'وبين الفكرة وأول عميل فيه أبواب كتير: موقع، وطلبات، وكلام مع العملاء، ومنتجات، ودفع، وتوصيل، وتكنولوجيا.',
+        `${S} موجود عشان يسهّل أول باب. عشان كده اللوجو باب، واللي جوّاه صاحب الفكرة واقف على العتبة. مش محتاج يفهم في منصات التجارة ولا الـ API ولا ربط واتساب. محتاج بس ياخد أول خطوة.`,
+      ],
+      storyClose: 'ابدأ.',
+      storyGloss: '',
+      howH: 'إزاي بنشتغل',
+      how: [
+        { t: 'بالعربي الأول', d: 'كل حاجة متصممة من اليمين للشمال، بمصري بسيط، والإنجليزي جنبها.' },
+        {
+          t: 'مبني لمصر',
+          d: 'كاش وإنستاباي من أول يوم، والكارت لما تربط بوابة الدفع بتاعتك، وشحن مع شركات الشحن اللي بتتعامل معاها.',
+        },
+        { t: 'حساب واحد', d: `حساب واحد يفتح ${STORE.nameAr} و${CHAT.nameAr}.` },
+        { t: 'أسعار واضحة', d: 'الأسعار معلنة بالجنيه المصري، من غير مفاجآت.' },
+      ],
     },
     contact: {
       title: 'تواصل معنا',
@@ -76,6 +94,27 @@ export const COPY = {
       productsH: 'Products',
       productsP: `${STORE.nameEn} and ${CHAT.nameEn}: one account opens both.`,
       contactCta: 'Contact us',
+      storyH: 'The story',
+      story: [
+        'Every business starts before it becomes a business. It starts with “I have an idea.”',
+        'Between the idea and the first customer there are too many doors: a website, orders, talking to customers, products, payments, delivery, technology.',
+        `${SE} exists to make the first door simple. That’s why the logo is a doorway, and the shape inside is the person with the idea, standing at the entrance. They don’t need to know e-commerce platforms, APIs or WhatsApp integrations. They just take the first step.`,
+      ],
+      storyClose: 'ابدأ.',
+      storyGloss: '(Arabic for “start.”)',
+      howH: 'How we work',
+      how: [
+        {
+          t: 'Arabic first',
+          d: 'Everything is designed right-to-left in plain Egyptian Arabic, with English beside it.',
+        },
+        {
+          t: 'Built for Egypt',
+          d: 'Cash and InstaPay from day one, cards once you connect your own payment gateway, and shipping with the carriers you already use.',
+        },
+        { t: 'One account', d: `One account opens ${STORE.nameEn} and ${CHAT.nameEn}.` },
+        { t: 'Clear pricing', d: 'Prices are published in Egyptian pounds, with no surprises.' },
+      ],
     },
     contact: {
       title: 'Contact us',

@@ -14,6 +14,8 @@ import {
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 import { issueCodReceiptTolerant } from './fiscal';
+import { refundableBalance } from './refundable';
+import { courierCashGivenBack, type CodCashPaymentRow } from './cod-cash-given-back';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -31,8 +33,13 @@ const INT4_MAX = 2147483647;
 type Args = Record<string, unknown>;
 type Row = Record<string, unknown>;
 
-const fail = (code: string, message: string, status = 400): never => {
-  throw new MoneyError(code, message, status);
+const fail = (
+  code: string,
+  message: string,
+  status = 400,
+  meta?: Record<string, unknown>
+): never => {
+  throw new MoneyError(code, message, status, meta);
 };
 const str = (v: unknown, what: string): string =>
   typeof v === 'string' && v.length > 0 && v.length <= 128 ? v : fail('BAD_ARGS', what);
@@ -166,6 +173,8 @@ interface AdjItem {
   newQty: number;
   /** a cycle-count line: the variance (counted - system at scan time) IS the intent, not `newQty - live now` (INV-AUDIT-1) */
   countDelta?: number;
+  /** the stock the merchant SAW when they typed `newQty`: the draft is made only while the live stock still is that number */
+  seenQty?: number;
 }
 
 /** createAdjustment: snapshot previous qty and unit cost per line, number the draft, insert it and its lines. */
@@ -215,6 +224,31 @@ function createAdjustmentIn(
       422
     );
   const now = Date.now();
+  // A line that carries the stock the merchant saw is a COMPARE: when a sale moved the stock since, nothing is drafted and the
+  // live number of every changed line comes back (409 STOCK_CHANGED), so an absolute typed quantity never undoes a sale.
+  const changed: Array<{ productId: string; variantId: string | null; current: number }> = [];
+  for (const item of a.items) {
+    if (item.seenQty === undefined) continue;
+    const live = item.variantId
+      ? db.all(
+          'SELECT v.inventory AS inventory FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.product_id = ? AND p.store_id = ?',
+          [item.variantId, item.productId, storeId]
+        )[0]
+      : db.all('SELECT inventory FROM products WHERE id = ? AND store_id = ?', [
+          item.productId,
+          storeId,
+        ])[0];
+    const current = live?.inventory as number | undefined;
+    if (current !== undefined && current !== item.seenQty)
+      changed.push({ productId: item.productId, variantId: item.variantId, current });
+  }
+  if (changed.length > 0)
+    fail(
+      'STOCK_CHANGED',
+      'The stock changed since you opened the page. Check the numbers and enter them again.',
+      409,
+      { items: changed }
+    );
   const adjustmentNumber = nextSequence(db, storeId, 'adjustment', now);
   const snapshots = a.items.map(item => {
     const row = item.variantId
@@ -364,6 +398,9 @@ const adjItems = (v: unknown): AdjItem[] =>
     variantId:
       i.variantId === undefined || i.variantId === null ? null : str(i.variantId, 'variantId'),
     newQty: int(i.newQty, 'newQty'),
+    ...(i.seenQty === undefined || i.seenQty === null
+      ? {}
+      : { seenQty: int(i.seenQty, 'seenQty') }),
   }));
 
 export function createStockAdjustment(db: SyncSql, storeId: string, a: Args) {
@@ -954,6 +991,7 @@ export function submitCountLine(db: SyncSql, storeId: string, a: Args) {
   const variantId =
     a.variantId === undefined || a.variantId === null ? null : str(a.variantId, 'variantId');
   const countedQty = int(a.countedQty, 'countedQty', 0);
+  const seenQty = a.seenQty === undefined || a.seenQty === null ? null : int(a.seenQty, 'seenQty');
   const s = sessionRow(db, storeId, sessionId);
   if (!s || s.status !== 'open')
     return fail('SESSION_NOT_FOUND', 'Count session not found or not open', 404);
@@ -967,6 +1005,15 @@ export function submitCountLine(db: SyncSql, storeId: string, a: Args) {
         [productId, storeId]
       )[0];
   const systemQty = (sys?.inventory as number | undefined) ?? 0;
+  // The count was typed against the stock the screen showed (`seenQty`). Units sold since are not part of that count: the
+  // line is refused with the live number, so reconcile can never bring them back.
+  if (seenQty !== null && seenQty !== systemQty)
+    fail(
+      'STOCK_CHANGED',
+      'The stock of this item changed since you scanned it. Check the number and count again.',
+      409,
+      { current: systemQty }
+    );
   const variance = countedQty - systemQty;
   const now = Date.now();
   const existing = db.all(
@@ -1072,6 +1119,15 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
         : fail('BAD_ARGS', 'type');
   const reason = optStr(a.reason, 'reason') ?? 'Bulk inventory update';
   const createdBy = optStr(a.userId, 'userId', 128);
+  // `expected` (mode 'set' only) = the stock the caller saw: a COMPARE. Written only while the stock still is that number; if it
+  // already is the typed number (the same save twice) nothing is written; otherwise the product is a conflict with its LIVE stock.
+  const expected =
+    a.expected === undefined
+      ? null
+      : mode === 'set' && typeof a.expected === 'number' && Number.isInteger(a.expected)
+        ? (a.expected as number)
+        : fail('BAD_ARGS', 'expected');
+  const conflicts: Array<{ productId: string; current: number }> = [];
   const now = Date.now();
   const rows = productIds.length
     ? db.all(
@@ -1083,6 +1139,11 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
   for (const r of rows) {
     const next = mode === 'set' ? Math.max(0, value) : Math.max(0, (r.inventory as number) + value);
     if (next > INT4_MAX) fail('BAD_ARGS', 'stock overflow');
+    if (expected !== null && (r.inventory as number) !== expected) {
+      if ((r.inventory as number) !== next)
+        conflicts.push({ productId: r.id as string, current: r.inventory as number });
+      continue;
+    }
     db.run('UPDATE products SET inventory = ?, updated_at = ? WHERE id = ? AND store_id = ?', [
       next,
       now,
@@ -1102,7 +1163,9 @@ export function bulkSetInventory(db: SyncSql, storeId: string, a: Args) {
         createdBy,
       });
   }
-  return { updated: rows.length };
+  return expected === null
+    ? { updated: rows.length }
+    : { updated: rows.length - conflicts.length, conflicts };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1273,7 +1336,7 @@ interface CodStatementSettled {
 }
 interface CodStatementFlagged {
   orderId: string;
-  reason: 'amount_mismatch' | 'suspected_duplicate';
+  reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
 }
 /** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
 const SUSPECTED_DUPLICATE = ':suspected_duplicate';
@@ -1321,7 +1384,53 @@ function settleCodFromStatement(
     carrier: line.carrier,
     trackingNumber: line.trackingNumber,
   };
-  // only an order still waiting for its cash is touched: a paid, cancelled or refunded one gets no event
+  // A courier collected cash for an order the merchant has cancelled or refunded: the line is booked in full (an external money
+  // fact is never refused), the order is NOT paid, and the merchant is TOLD, on the order timeline and by the caller's alert:
+  // cash is held for an order that no longer stands (a refund to the customer, or a return of the parcel, is for a person to
+  // decide). Once per booked line: only a line booked now reaches here (a re-import is a duplicate and never gets here).
+  // A fee-only line (gross 0: a refused or returned parcel, net = -fee) collected no cash: it is booked (the caller's journal) but
+  // never flagged "a courier collected cash".
+  if (
+    !suspectedDuplicate &&
+    line.gross > 0 &&
+    (o.status === 'cancelled' || o.status === 'refunded')
+  ) {
+    // An order whose customer was ALREADY paid back must not be told to "refund the customer" again (a second payout). The ONE
+    // source of truth is the refundable balance across every channel (card / InstaPay, cash / bank / manual return, store credit,
+    // wallet give-back): given back = refunded > 0 and nothing left to refund. It is flagged 'order_refunded' (information only).
+    // Nothing given back, or only part of it, stays 'order_closed' (the merchant decides). Safer rule: when in doubt, ask.
+    const bal = refundableBalance(db, storeId, o.id as string);
+    // What the courier collected for this order in total (this line included; suspected duplicates and undone lines excluded).
+    const collectedTotal = Number(
+      db.all(
+        `SELECT COALESCE(SUM(r.gross_amount), 0) AS s FROM cod_remittances r JOIN shipments sh ON sh.id = r.shipment_id AND sh.store_id = r.store_id
+          WHERE r.store_id = ? AND sh.order_id = ? AND r.source NOT LIKE '%' || ? AND r.source NOT LIKE '%' || ?`,
+        [storeId, o.id, SUSPECTED_DUPLICATE, UNDONE]
+      )[0]?.s ?? 0
+    );
+    const paidBack = courierCashGivenBack({
+      paymentStatus: String(o.payment_status),
+      payments: db.all(
+        'SELECT provider, status, amount, refunded_amount FROM payments WHERE order_id = ?',
+        [o.id]
+      ) as unknown as CodCashPaymentRow[],
+      refunded: bal.refunded,
+      refundable: bal.refundable,
+      collectedTotal: Math.max(collectedTotal, line.gross),
+    });
+    addOrderEvent(
+      db,
+      storeId,
+      o.id as string,
+      o.status as string,
+      'cod_statement_order_closed',
+      { ...ref, statementGross: line.gross, orderStatus: o.status, alreadyRefunded: paidBack },
+      now
+    );
+    flagged.push({ orderId: o.id as string, reason: paidBack ? 'order_refunded' : 'order_closed' });
+    return;
+  }
+  // only an order still waiting for its cash is touched: a paid one gets no event
   // ('failed' too: a gateway attempt on a payment link failed while the COD row stayed cod_pending, the cash is still due)
   if (
     o.status === 'cancelled' ||

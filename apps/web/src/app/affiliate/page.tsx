@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, Suspense } from 'react';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { useStore } from '../../contexts/StoreContext';
 import { ShopChrome } from '../../components';
 import { useFeatures } from '../../contexts/FeatureContext';
@@ -11,6 +12,7 @@ import { useAffiliateReferral } from '../../lib/affiliate-referral';
 
 import { REGION } from '@ebda/shared';
 import { pickLocalizedName } from '../../templates/shared/display-helpers';
+import { optionalPhoneError } from '../checkout/_lib/phoneField';
 // ==========================================
 // Referral Tracking (run once per session)
 // ==========================================
@@ -51,16 +53,22 @@ function AffiliatePageContent() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
   const affiliateEnabled = isEnabled('affiliate');
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.name === 'phone') setPhoneError(undefined);
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeId || storeId === 'demo') return;
+    // The same shopper sentence as checkout, under the field, before anything is sent (register 732). The phone may stay empty.
+    const phoneProblem = optionalPhoneError(form.phone, t);
+    setPhoneError(phoneProblem);
+    if (phoneProblem) return;
 
     setSubmitting(true);
     setError(null);
@@ -69,6 +77,8 @@ function AffiliatePageContent() {
       const res = await fetch(`${API_URL}/public/${storeId}/affiliates/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // The application uses no signed-in identity; sent without the sign-in cookie.
+        credentials: 'omit',
         body: JSON.stringify({
           name: form.name.trim(),
           email: form.email.trim(),
@@ -209,7 +219,7 @@ function AffiliatePageContent() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <ReadyForm onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <label htmlFor="name" className="block text-sm font-medium text-foreground mb-1">
                     {t('Full Name', 'الاسم الكامل')} <span className="text-destructive-ink">*</span>
@@ -256,8 +266,14 @@ function AffiliatePageContent() {
                     value={form.phone}
                     onChange={handleChange}
                     placeholder={REGION.phone.placeholderIntl}
+                    aria-invalid={phoneError ? true : undefined}
                     className="w-full px-4 py-2.5 border border-input rounded-lg bg-background text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary"
                   />
+                  {phoneError ? (
+                    <p role="alert" className="mt-1 text-sm text-destructive-ink">
+                      {phoneError}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>
@@ -306,8 +322,7 @@ function AffiliatePageContent() {
                   </div>
                 </div>
 
-                <button
-                  type="submit"
+                <ReadySubmit
                   disabled={submitting}
                   className="w-full py-3 px-6 bg-primary text-primary-foreground font-semibold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2 mt-2"
                 >
@@ -315,8 +330,8 @@ function AffiliatePageContent() {
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current" />
                   )}
                   {submitting ? t('Submitting...', 'بنبعت...') : t('Apply Now', 'قدّم الآن')}
-                </button>
-              </form>
+                </ReadySubmit>
+              </ReadyForm>
             </div>
           )}
         </div>

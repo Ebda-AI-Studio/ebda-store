@@ -73,9 +73,7 @@ async function fillCheckout(page: Page) {
     .fill(process.env.PRELAUNCH_SHOPPER_PHONE ?? '01012345678');
   const email = page.locator('input[autocomplete="email"]');
   if (await email.count())
-    await email
-      .first()
-      .fill(process.env.PRELAUNCH_SHOPPER_EMAIL ?? 'as.montaseer+qashopper@gmail.com');
+    await email.first().fill(process.env.PRELAUNCH_SHOPPER_EMAIL ?? 'qa-shopper@example.com');
   const combos = page.locator('input[role="combobox"]');
   for (let i = 0; i < (await combos.count()); i++) {
     await combos.nth(i).click();
@@ -177,7 +175,7 @@ for (const lang of LANGS) {
       // ---- write journey: QA store only ----
       await fillCheckout(page);
       await page
-        .getByRole('button', { name: /Continue to payment|المتابعة للدفع/ })
+        .getByRole('button', { name: /Continue to payment|كمّل للدفع/ })
         .first()
         .click();
       await page.locator('input[name="paymentMethod"][value="cod"]').check();

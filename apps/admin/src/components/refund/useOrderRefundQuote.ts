@@ -31,6 +31,8 @@ export interface RefundQuote {
     trackInventory: boolean;
     bundleGroupId: string | null;
   }>;
+  /** the delivery fee the customer paid (piastres): not in `estimate`. Absent: an older API. */
+  shipping?: number;
   estimate: number | null;
   /** per way of paying back: what goes outside the customer wallet and what goes to it. Absent: an older API. */
   figures?: Record<

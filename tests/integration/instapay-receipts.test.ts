@@ -24,6 +24,7 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import {
   createPrismaClient,
+  runInStoreScope,
   runInTenantContext,
   runWithRequestDb,
   type AppPrismaClient,
@@ -210,7 +211,11 @@ describe.skipIf(!hasDb)('InstaPay receipts (money batch A)', () => {
       InstapayService.uploadReceipt(s.id, orderId, uniqueImage('receipt-sent'))
     );
     expect(up.extractionStatus).toBe('pending');
-    expect(await asApp(() => InstapayReceiptService.runExtraction(s.id, up.id))).toBe('done');
+    expect(
+      await asApp(() =>
+        runInStoreScope(s.id, () => InstapayReceiptService.runExtraction(s.id, up.id))
+      )
+    ).toBe('done');
     const read = await asApp(() => InstapayService.getReceipt(s.id, orderId, up.id));
     expect(read.extracted?.reference).toBe('482193377105');
     return asApp(() =>

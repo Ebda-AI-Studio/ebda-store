@@ -30,7 +30,7 @@ import {
   CustomerAuthFlows,
   GENERIC_RESEND_VERIFICATION_RESULT,
 } from '../src/services/customer-auth-flows';
-import { storefrontAuthLink } from '../src/lib/storefront-auth-link';
+import { emailedTokenPath, storefrontAuthLink } from '../src/lib/storefront-auth-link';
 import { emailVerificationTemplate } from '../src/services/email-templates/email-verification';
 import { resendVerificationTemplate } from '../src/services/email-templates/resend-verification';
 import { welcomeTemplate } from '../src/services/email-templates/welcome';
@@ -84,10 +84,11 @@ describe('verify link: idempotent for the account it verified, on both hosts', (
       const S = `svr-${host.store.slug}`;
       const token = await register(S, 'shopper@x.test', `u-${S}`);
       const link = new URL(
-        storefrontAuthLink(host.store, 'en', `/auth/verify-email?token=${token}`)
+        storefrontAuthLink(host.store, 'en', emailedTokenPath('/auth/verify-email', token))
       );
       expect(link.host).toBe(host.store.domain ?? `${host.store.slug}.ebda.app`);
-      const presented = link.searchParams.get('token')!;
+      expect(link.search).toBe('');
+      const presented = new URLSearchParams(link.hash.slice(1)).get('token')!;
       const c = new CustomerAuthClient(S);
 
       const welcomesBefore = mails.welcome;

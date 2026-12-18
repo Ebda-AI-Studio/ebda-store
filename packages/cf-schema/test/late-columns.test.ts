@@ -57,10 +57,12 @@ const snapshot = (db: DatabaseSync) => ({
 
 const TABLES: Record<string, string> = {
   Store: 'stores',
+  StoreFeature: 'store_features',
   BillingEvent: 'billing_events',
   BillingReminder: 'billing_reminders',
   StoreSubscription: 'store_subscriptions',
   TrustRequest: 'trust_requests',
+  ProviderActivationRequest: 'provider_activation_requests',
 };
 const tableOf = (model: string) => {
   const t = TABLES[model];
@@ -311,5 +313,22 @@ describe('0007 / 0008 FOLD-VAT: ETA document fields and the seller snapshot', ()
               eta_rejection_reason = 'bad tax id', eta_submitted_at = 5 WHERE id = ?`
     ).run(id);
     expect(row(db, id)).toMatchObject({ s: 'rejected', li: 'L', h: 'H', rr: 'bad tax id', sa: 5 });
+  });
+});
+
+describe('0023 StoreFeature expiry (renumbered after 0022, Ruling D1-0013-2) Ruling SF-EXPIRY-1', () => {
+  it('an upgraded database (every earlier migration applied, rows present) gains nullable expires_at and reason; old rows stay "never expires"', () => {
+    const before = files.filter(f => Number(path.basename(f).slice(0, 4)) < 23);
+    expect(before.length).toBeLessThan(files.length);
+    const db = apply(before);
+    db.exec(`INSERT INTO stores (id, name, slug, owner_id) VALUES ('s', 's', 's', 'o')`);
+    db.exec(
+      `INSERT INTO store_features (id, store_id, feature_key, enabled) VALUES ('f', 's', 'bundles', 1)`
+    );
+    db.exec(read(byName('0023')));
+    const row = db
+      .prepare(`SELECT enabled, expires_at e, reason r FROM store_features WHERE id = 'f'`)
+      .get();
+    expect(row).toMatchObject({ enabled: 1, e: null, r: null });
   });
 });

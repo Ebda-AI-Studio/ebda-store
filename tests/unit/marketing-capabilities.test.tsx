@@ -14,9 +14,11 @@ import { jsonLd, brandLine } from '../../apps/marketing/src/lib/seo';
 import { ComparePage } from '../../apps/marketing/src/components/ComparePage';
 import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import { Home } from '../../apps/marketing/src/components/Home';
+import { withHost } from '../../apps/marketing/src/components/Capabilities';
 import {
   CAPABILITIES,
   CAPABILITY_IDS,
+  FREE_STORE_HOST,
   featuresFaq,
 } from '../../apps/marketing/src/lib/capabilities';
 import {
@@ -232,5 +234,26 @@ describe('brand disambiguation', () => {
       expect(orgs).toHaveLength(1);
       expect(orgs[0]!.brand?.['@id']).toBe(brand!['@id']);
     }
+  });
+});
+
+describe('withHost isolates the free store address without a regular expression', () => {
+  const html = (text: string) => renderToStaticMarkup(<>{withHost(text)}</>);
+  const bdi = `<bdi dir="ltr">${FREE_STORE_HOST}</bdi>`;
+
+  it('leaves text without the address alone', () => {
+    expect(html('no address here')).toBe('no address here');
+  });
+  it('wraps one address, also at the start or the end', () => {
+    expect(html(`see ${FREE_STORE_HOST} now`)).toBe(`see ${bdi} now`);
+    expect(html(`${FREE_STORE_HOST} now`)).toBe(`${bdi} now`);
+    expect(html(`see ${FREE_STORE_HOST}`)).toBe(`see ${bdi}`);
+  });
+  it('wraps two addresses', () => {
+    expect(html(`${FREE_STORE_HOST} or ${FREE_STORE_HOST}`)).toBe(`${bdi} or ${bdi}`);
+  });
+  it('does not treat the dot as a wildcard', () => {
+    const lookalike = FREE_STORE_HOST.replace('.', 'x');
+    expect(html(`a ${lookalike} b`)).toBe(`a ${lookalike} b`);
   });
 });

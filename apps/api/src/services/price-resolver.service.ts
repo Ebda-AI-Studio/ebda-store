@@ -27,7 +27,13 @@
  */
 import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-directory';
 import { prisma } from '@ebda/database';
-import { resolveUnitPrice, type BuyerGroup, type PriceTierRow, type Resolved } from '@ebda/shared';
+import {
+  isOverrideExpired,
+  resolveUnitPrice,
+  type BuyerGroup,
+  type PriceTierRow,
+  type Resolved,
+} from '@ebda/shared';
 import { featureService } from './feature.service';
 import { getAutomationFlags } from './plan-entitlements';
 import type { BuyerIdentity } from '../lib/buyer-identity';
@@ -41,9 +47,10 @@ import { storeDb } from '../lib/repo-factory';
 export async function wholesaleEntitledUncached(storeId: string): Promise<boolean> {
   const override = await prisma.storeFeature.findFirst({
     where: { storeId, featureKey: 'b2b.wholesale' },
-    select: { enabled: true },
+    select: { enabled: true, expiresAt: true },
   });
-  if (override) return override.enabled;
+  // An expired override no longer decides (Ruling SF-EXPIRY-1): fall through to the plan limit.
+  if (override && !isOverrideExpired(override.expiresAt)) return override.enabled;
   const flags = await getAutomationFlags(storeId);
   return flags?.wholesalePricing ?? false;
 }
@@ -113,6 +120,23 @@ export class PriceResolver {
   ): Promise<Resolved> {
     const out = await this.priceCart([{ key: 'line', product, variant, qty }]);
     return out.get('line')!;
+  }
+
+  /**
+   * Price separate quotes (a page of list cards, the rows of a tier table): each line in isolation, as `priceLine`, but with ONE
+   * tier query for all their products instead of one per product.
+   */
+  async priceEach(
+    lines: ReadonlyArray<{
+      product: PriceProduct;
+      variant: PriceVariant | null | undefined;
+      qty: number;
+    }>
+  ): Promise<Resolved[]> {
+    await this.loadTiers([...new Set(lines.map(l => l.product.id))]);
+    const out: Resolved[] = [];
+    for (const l of lines) out.push(await this.priceLine(l.product, l.variant, l.qty));
+    return out;
   }
 
   /**

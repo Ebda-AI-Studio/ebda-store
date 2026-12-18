@@ -16,7 +16,7 @@ import { useSearchParams } from 'next/navigation';
 import { useStore } from '../contexts/StoreContext';
 import { useConsent } from '../contexts/ConsentContext';
 import { readMarketingConsentFromCookie } from './consent-cookie';
-import { API_URL } from './api';
+import { API_URL, api } from './api';
 
 const AFFILIATE_COOKIE = 'affiliate_ref';
 // pq-allow(unused-export): pinned against the cookie notice in tests/unit/legal-followups-1130.test.tsx
@@ -34,10 +34,18 @@ export function __resetPendingAffiliateRef(): void {
 }
 
 function register(storeId: string, ref: string): void {
+  let visitor: string;
+  try {
+    visitor = api.getSessionId();
+  } catch {
+    return; // no browser storage: no cart and no order either, so there is nothing this click could be linked to
+  }
   // keepalive: the first Accept reloads the page right after, and a plain fetch would be cancelled by the reload.
   fetch(`${API_URL}/public/${storeId}/affiliates/track?ref=${encodeURIComponent(ref)}`, {
     method: 'GET',
     keepalive: true,
+    // the same visitor id the order is sent with: the server links an order only to a click of its own visitor
+    headers: { 'X-Session-ID': visitor },
   }).catch(() => {});
 }
 

@@ -20,6 +20,7 @@ import {
   feeNoticeTooLate,
   latestMaterialVersion,
   noticeableVersions,
+  baselineMissing,
   findLegalVersion,
   formatLegalDate,
   isLegalDocKey,
@@ -111,6 +112,11 @@ export function signupAcceptanceRows(
 
 /** Only the merchant account (store owner) is a party to the merchant documents. */
 const NOTICE_ROLE = 'store_admin';
+/**
+ * Invited staff are shown the privacy notice and the acceptable-use policy and their acceptance is recorded,
+ * but nothing is blocked on it (Ruling CONSENT-ADMIN-1). The owner's Terms/Privacy consent gate is separate.
+ */
+const STAFF_NOTICE_DOCS: readonly LegalDocKey[] = ['privacy', 'acceptableUse'];
 
 export const ackItemsSchema = z
   .object({
@@ -149,10 +155,85 @@ export async function pendingNoticesFor(
   userId: string,
   role: string
 ): Promise<PendingLegalNotice[]> {
-  if (role !== NOTICE_ROLE) return [];
+  if (role !== NOTICE_ROLE && role !== 'staff') return [];
   return inUserScope(userId, async tx => {
     const { sent, accepted } = await sentAndAccepted(tx, userId);
-    return computePendingNotices(activePolicies, sent, accepted);
+    return role === NOTICE_ROLE
+      ? computePendingNotices(activePolicies, sent, accepted)
+      : computePendingNotices(activePolicies, [], accepted, { baselineDocs: STAFF_NOTICE_DOCS });
+  });
+}
+
+interface ConsentStatus {
+  /** True when this owner has no record of the Terms or the Privacy policy: admin writes are refused until they accept. */
+  required: boolean;
+  documents: Array<{
+    docKey: LegalDocKey;
+    version: string;
+    title: PendingLegalNotice['title'];
+    url: PendingLegalNotice['url'];
+  }>;
+}
+
+const CONSENT_DOCS: readonly LegalDocKey[] = ['terms', 'privacy'];
+
+/** True when the user has a record of EVERY consent document (Terms, Privacy) at any version. */
+export async function ownerHasConsent(userId: string): Promise<boolean> {
+  return inUserScope(userId, async tx => {
+    const { accepted } = await sentAndAccepted(tx, userId);
+    return baselineMissing(activePolicies, accepted, CONSENT_DOCS).length === 0;
+  });
+}
+
+/** The documents the blocking consent modal shows (the owner's own record decides `required`). */
+export async function consentStatusFor(userId: string, role: string): Promise<ConsentStatus> {
+  if (role !== NOTICE_ROLE) return { required: false, documents: [] };
+  const missing = await inUserScope(userId, async tx => {
+    const { accepted } = await sentAndAccepted(tx, userId);
+    return baselineMissing(activePolicies, accepted, CONSENT_DOCS);
+  });
+  const pending = computePendingNotices(activePolicies, [], [], { baselineDocs: CONSENT_DOCS });
+  return {
+    required: missing.length > 0,
+    documents: pending.map(p => ({
+      docKey: p.docKey,
+      version: p.version,
+      title: p.title,
+      url: p.url,
+    })),
+  };
+}
+
+/**
+ * The owner's affirmative click-wrap: records the Terms and Privacy policy at their CURRENT versions in the
+ * same table, with the same evidence (time, IP, user agent) as the signup click-wrap, source `notice_ack`: the table's CHECK allows only signup|notice_ack, and widening it needs a destructive D1 rebuild
+ * (a separate `destructive-migration` PR); the acceptance itself is proven by doc, version, time, IP and user agent.
+ * Idempotent. A version already accepted is left alone.
+ */
+export async function acceptOwnerConsent(
+  userId: string,
+  role: string,
+  request: { ip?: string; userAgent?: string }
+): Promise<{ recorded: number }> {
+  if (role !== NOTICE_ROLE) {
+    throw new AppError(403, 'FORBIDDEN', 'Only a store owner accepts the merchant policies');
+  }
+  return inUserScope(userId, async tx => {
+    const now = new Date();
+    const r = await tx.legalAcceptance.createMany({
+      data: CONSENT_DOCS.map(docKey =>
+        buildAcceptanceRow(
+          userId,
+          docKey,
+          currentLegalVersion(activePolicies, docKey).version,
+          'notice_ack',
+          request,
+          now
+        )
+      ),
+      skipDuplicates: true,
+    });
+    return { recorded: r.count };
   });
 }
 
@@ -167,7 +248,7 @@ export async function ackNotices(
   items: Array<{ docKey: string; version: string }>,
   request: { ip?: string; userAgent?: string }
 ): Promise<{ acknowledged: number }> {
-  if (role !== NOTICE_ROLE) {
+  if (role !== NOTICE_ROLE && role !== 'staff') {
     throw new AppError(403, 'FORBIDDEN', 'Only a store owner acknowledges policy notices');
   }
   return inUserScope(userId, async tx => {
@@ -175,7 +256,10 @@ export async function ackNotices(
     const same = (a: LegalDocRef, b: LegalDocRef) =>
       a.docKey === b.docKey && a.version === b.version;
     // The same rule the banner uses (noticeableVersions in @ebda/shared): the newest sent material version.
-    const eligible: LegalDocRef[] = noticeableVersions(activePolicies, sent);
+    const eligible: LegalDocRef[] =
+      role === NOTICE_ROLE
+        ? noticeableVersions(activePolicies, sent)
+        : baselineMissing(activePolicies, accepted, STAFF_NOTICE_DOCS);
     const bad = items.filter(i => !eligible.some(e => same(e, i)));
     if (bad.length > 0) {
       throw new AppError(422, 'NOT_PENDING', 'These notices are not pending for this account', {

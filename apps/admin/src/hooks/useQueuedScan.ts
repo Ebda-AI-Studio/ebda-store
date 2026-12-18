@@ -28,6 +28,22 @@ export async function pollForNewStamp(opts: {
   return false;
 }
 
+/**
+ * The hourly limit and a check that is not in the shop's plan are answers, not failures: "could not start, try again" over
+ * "try again later" (or over the upgrade card) contradicts itself.
+ */
+export const isScanRefusal = (error: { code?: string }): boolean =>
+  error.code === 'RATE_LIMITED' ||
+  error.code === 'FEATURE_DISABLED' ||
+  Boolean(error.code && AI_REFUSAL_COPY[error.code]);
+
+/** An AI scan refused because the merchant switched AI off, billing paused it, or the store is suspended: also answers, not failures. */
+export const AI_REFUSAL_COPY: Record<string, string> = {
+  AI_DISABLED_BY_MERCHANT: 'aiOff',
+  AI_STORE_BILLING_SUSPENDED: 'aiBillingPaused',
+  STORE_AI_SUSPENDED: 'aiStoreSuspended',
+};
+
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 /** Shared by the stock scan pages. `t` reads the page's namespace: scanQueued, scanDone, scanNoChange, scanFailed. */
@@ -48,7 +64,8 @@ export function useQueuedScan(opts: {
     try {
       const { error } = await apiPost(path, {});
       if (error) {
-        toast.error(t('scanFailed'), error.message || '');
+        if (isScanRefusal(error)) toast.info(error.message);
+        else toast.error(t('scanFailed'), error.message || '');
         return;
       }
       toast.info(t('scanQueued'));

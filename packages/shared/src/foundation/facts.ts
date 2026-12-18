@@ -54,10 +54,21 @@ export const FACTS = {
   yearlyMonthsPaid: 9,
   company: {
     legalNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات',
-    legalNameEn: 'Ebda Studio',
+    /** LEGALNAME-ARABIC-1: the legal name is the Arabic one ONLY until the papers give an official English form; the English surfaces print it as is. */
+    legalNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات',
+    /** The legal form exactly as the founding contract spells it (LEGAL-MATCH-CONTRACT-1): a one-person limited liability company. */
+    legalFormAr: 'شركة شخص واحد محدودة المسئولية',
+    legalFormEn: 'One-Person Limited Liability Company',
+    /** The name where a legal identity is stated (terms, notices, invoices, structured data): name + form. Brand copy keeps the short names below. */
+    legalFullNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات شركة شخص واحد محدودة المسئولية',
+    legalFullNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company',
+    /** The seat (COMPANY-LEGAL-1215). The commercial register and the tax card are NOT issued yet: no registration number is stated anywhere. */
+    seatCityAr: 'القاهرة',
+    seatCityEn: 'Cairo',
     shortNameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
     shortNameEn: 'Ebda AI Studio',
-    foundedOn: '2026-09-11',
+    /** Legal founding: the date of the founding contract (2026-12-01). Not the start of the product (LEGAL-MATCH-CONTRACT-1). */
+    foundedOn: '2026-12-01',
     /** The ONE Organization node every site's JSON-LD points at (decision D4): the company site. */
     organizationId: 'https://ebdaaistudio.com/#organization',
     url: 'https://ebdaaistudio.com',
@@ -72,8 +83,8 @@ export const FACTS = {
       status: 'live',
       nameEn: 'Ebda Store',
       nameAr: 'ابدأ ستور',
-      blurbEn: 'Your online store in minutes, in Arabic and in your own style.',
-      blurbAr: 'متجرك أونلاين في دقايق، بالعربي وبشكل يشبهك.',
+      blurbEn: 'Your online store in Arabic and in your own style, no developer needed.',
+      blurbAr: 'متجرك أونلاين من غير مبرمج، بالعربي وبشكل يشبهك.',
       host: 'storeApp',
       announce: true,
     },
@@ -83,7 +94,7 @@ export const FACTS = {
       nameEn: 'Ebda Chat',
       nameAr: 'ابدأ شات',
       blurbEn: 'Sell and support your customers on WhatsApp from one place.',
-      blurbAr: 'بيع ورد على عملائك على واتساب من مكان واحد.',
+      blurbAr: 'بيع، ورُدّ على عملائك على واتساب من مكان واحد.',
       host: 'chat',
       announce: true,
     },
@@ -189,6 +200,8 @@ export function factTokens(): Record<string, string> {
     'store.example': `${FACTS.store.exampleLabel}${FACTS.store.legacySuffix}`,
     'company.legalNameAr': FACTS.company.legalNameAr,
     'company.legalNameEn': FACTS.company.legalNameEn,
+    'company.legalFullNameAr': FACTS.company.legalFullNameAr,
+    'company.legalFullNameEn': FACTS.company.legalFullNameEn,
     'plan.word.ar': FACTS.glossary.planAr,
   };
   for (const [k, v] of Object.entries(FACTS.hosts)) t[`host.${k}`] = v.host;

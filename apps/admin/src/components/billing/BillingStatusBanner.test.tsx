@@ -21,7 +21,7 @@ vi.mock('../../i18n/useT', () => {
 });
 
 import { BillingStatusBanner } from './BillingStatusBanner';
-import { billingNotice } from './notice';
+import { billingNotice, noticeText } from './notice';
 import { billingFixture } from './fixtures';
 
 afterEach(() => {
@@ -66,12 +66,17 @@ describe('BillingStatusBanner', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('is hidden on the billing page itself (it shows the full notice there)', async () => {
+  it('is hidden on the billing page itself and asks nothing there (the page asks once for itself)', async () => {
     pathname.current = '/stores/s1/billing';
     reply(billingFixture({ overdue: true }));
-    const { container } = render(<BillingStatusBanner storeId="s1" />);
-    await waitFor(() => expect(apiGet).toHaveBeenCalled());
+    const { container, rerender } = render(<BillingStatusBanner storeId="s1" />);
+    await new Promise(r => setTimeout(r, 20));
+    expect(apiGet).not.toHaveBeenCalled();
     expect(container.textContent).toBe('');
+    // leaving the billing page for another screen of the store: now it asks, once
+    pathname.current = '/stores/s1/products';
+    rerender(<BillingStatusBanner storeId="s1" />);
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
   });
 
   it('a failed fetch shows nothing (the page itself surfaces billing errors)', async () => {
@@ -99,6 +104,56 @@ describe('billingNotice priority', () => {
     expect(billingNotice({ ...all, suspension: null }, 'suspended')).toBe('suspended');
     expect(billingNotice({ ...all, suspension: null }, 'active')).toBe('overdue');
   });
+});
+
+describe('a waiting receipt (RECEIPT-KEEPS-SHOP-OPEN-1)', () => {
+  const overdue = billingFixture({ overdue: true, suspendAt: new Date().toISOString() });
+  const key = (k: string) => k;
+  it('says we are checking instead of naming a pause, only while the receipt keeps the store open', () => {
+    const held = { ...overdue, receiptReview: { waiting: true, keepsOpen: true } };
+    expect(billingNotice(held)).toBe('receiptWaiting');
+    expect(noticeText('receiptWaiting', held, key, 'en').title).toBe('receiptWaitingTitle');
+    expect(billingNotice({ ...held, receiptReview: { waiting: true, keepsOpen: false } })).toBe(
+      'graceEnding'
+    );
+  });
+  it('after a rejection the banner names the date the store stays open until, also before the row is overdue', () => {
+    const review = { waiting: false, keepsOpen: false, rejected: { note: 'x', last: false } };
+    const no = { ...overdue, receiptReview: review };
+    expect(billingNotice(no)).toBe('receiptRejected');
+    expect(billingNotice({ ...no, overdue: false })).toBe('receiptRejected');
+    expect(billingNotice({ ...no, suspendAt: null })).toBe('overdue');
+  });
+  it('a paused store with a waiting receipt reads that it opens again, not that it must pay', () => {
+    const paused = { ...overdue, suspension: { reason: 'unpaid' as const, at: 'x' } };
+    const waiting = { ...paused, receiptReview: { waiting: true, keepsOpen: false } };
+    expect(noticeText('unpaid', waiting, key, 'en').body).toBe('unpaidReceiptBody');
+    expect(noticeText('unpaid', paused, key, 'en').body).toBe('unpaidBody');
+  });
+  it.each([
+    [{ waiting: true, keepsOpen: true, cancelAt: '2030-01-01' }, 'receiptCancelWaitingTitle'],
+    [
+      { waiting: true, keepsOpen: true, cancelAt: '2030-01-01', goesOn: true },
+      'receiptGoesOnTitle',
+    ],
+    [{ waiting: true, keepsOpen: false, opensAgain: true }, 'receiptReopensTitle'],
+    [
+      {
+        waiting: false,
+        keepsOpen: false,
+        cancelAt: '2030-01-01',
+        rejected: { note: null, last: false },
+      },
+      'receiptRejectedEndingTitle',
+    ],
+  ])(
+    'the banner on every page says the same state as the billing page (%#)',
+    async (review, title) => {
+      reply(billingFixture({ receiptReview: review }));
+      render(<BillingStatusBanner storeId="s1" />);
+      expect((await screen.findByRole('status')).textContent).toContain(title);
+    }
+  );
 });
 
 describe('last day of grace (BILL-NOTICE-1)', () => {

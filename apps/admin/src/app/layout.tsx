@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { IBM_Plex_Sans_Arabic } from 'next/font/google';
-import { NextIntlClientProvider } from 'next-intl';
-import { getLocale, getMessages, getTranslations } from 'next-intl/server';
+import { Suspense } from 'react';
+import { AdminIntlProvider } from '../i18n/AdminIntlProvider';
+import { namespacesFor, pickNamespaces } from '../i18n/route-messages';
+import { getLocale, getMessages, getTimeZone, getTranslations } from 'next-intl/server';
 import { Providers } from './providers';
 import { intlFormats } from '../i18n/formats';
 import '../styles/globals.css';
@@ -87,10 +89,18 @@ export const viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const timeZone = await getTimeZone();
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
   const t = await getTranslations('common');
   // The per-request CSP nonce set by middleware.ts: script-src accepts only nonced scripts (SEC-4).
-  const nonce = (await headers()).get('x-nonce') ?? undefined;
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get('x-nonce') ?? undefined;
+  // Only the texts this route renders go into the page (the rest is fetched by AdminIntlProvider on a soft navigation).
+  // A request without the middleware header (a test, a probe) gets the unmatched-route set, never an empty catalogue.
+  const pageMessages = pickNamespaces(
+    messages as Record<string, unknown>,
+    namespacesFor(requestHeaders.get('x-pathname') ?? '/*')
+  );
 
   return (
     // globals.css turns on `scroll-behavior: smooth` for html; Next only switches it off while it resets
@@ -114,9 +124,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         >
           {t('skipToMainContent')}
         </a>
-        <NextIntlClientProvider locale={locale} messages={messages} formats={intlFormats}>
-          <Providers>{children}</Providers>
-        </NextIntlClientProvider>
+        <Suspense fallback={null}>
+          <AdminIntlProvider
+            locale={locale}
+            messages={pageMessages}
+            formats={intlFormats}
+            timeZone={timeZone}
+          >
+            <Providers>{children}</Providers>
+          </AdminIntlProvider>
+        </Suspense>
       </body>
     </html>
   );

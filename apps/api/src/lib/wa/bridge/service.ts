@@ -15,6 +15,7 @@ import { args } from './schemas';
 import { chatSearcherId } from './searcher';
 import { buyerKeyFor } from '@ebda/shared';
 import { signCheckoutToken, storeBuyerId } from './checkout-token';
+import { paymentRefusal } from '../../order-payable';
 
 export type ChatPaymentMethod = 'cod' | 'link' | 'instapay';
 export type BridgeFailure =
@@ -468,8 +469,8 @@ export function createBridge(deps: BridgeDeps) {
         const o = await port.orderPayable(s, a.orderId);
         if (!o) return fail('not_found', 'order');
         // Only an unpaid, still-open order can be paid: never mint a link for a paid, cancelled or refunded one.
-        if (o.paymentStatus === 'paid' || o.status === 'cancelled' || o.status === 'refunded')
-          return fail('invalid', 'order not payable');
+        // (the port reads the order again when it opens the payment)
+        if (paymentRefusal(o)) return fail('invalid', 'order not payable');
         return ok(await port.issuePaymentLink(s, a.orderId));
       }),
 

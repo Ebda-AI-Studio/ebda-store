@@ -20,10 +20,9 @@ name: CI
 #   A failed FULL lane is loud: notify-failure sends the Telegram alert AND opens or
 #     updates ONE GitHub issue labelled `ci-main-red`; the next green full run closes it.
 #
-# Every `runs-on` reads a repo variable (EBDA_RUNS_ON for the heavy Mac pool, EBDA_LIGHT_RUNS_ON then EBDA_RUNS_ON for light jobs) and falls back
-# to a Mac label (`["self-hosted","ebda-mac"]` heavy, `["ebda-mac-light"]` light), never a hard-coded hosted label (Ahmad 2026-11-16: no PAID hosted minutes).
-# tests/unit/workflow-hosted-runners-only.test.ts pins that. Once the repo is PUBLIC (Ahmad 2026-11-23) hosted minutes are free: the repo
-# variables are set to ["ubuntu-latest"] and the Mac runner groups refuse public repos, so the Mac fallback only applies while private.
+# Every `runs-on` reads a repo variable (EBDA_RUNS_ON for heavy jobs, EBDA_LIGHT_RUNS_ON then EBDA_RUNS_ON for light jobs). When it is missing, a
+# workflow that runs on pull requests falls back to a hosted machine, so that code of a fork never reaches our own one (Ruling PR-FALLBACK-HOSTED-1;
+# the repo is public, hosted minutes are free). tests/unit/workflow-hosted-runners-only.test.ts pins that.
 #
 # No setup-node here has a `cache:` input: it restores/saves the GitHub Actions cache over the network (1.5-2.5 min per restore, a 10 min hanging
 # post-step save, 14 GB pulled once), while ~/.npm already persists locally on the Mac runners.
@@ -99,7 +98,7 @@ jobs:
   changes:
     name: Detect affected workspaces
     if: github.event_name == 'pull_request'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     outputs:
       code: ${{ steps.affected.outputs.code }}
@@ -116,9 +115,11 @@ jobs:
       integration_paths: ${{ steps.affected.outputs.integration_paths }}
       builder_e2e: ${{ steps.affected.outputs.builder_e2e }}
       tap_targets: ${{ steps.affected.outputs.tap_targets }}
+      router_proof: ${{ steps.affected.outputs.router_proof }}
       api_node_load: ${{ steps.affected.outputs.api_node_load }}
       all: ${{ steps.affected.outputs.all }}
       unit_mode: ${{ steps.unit-select.outputs.unit_mode }}
+      unit_shards: ${{ steps.unit-select.outputs.unit_shards }}
       unit_related: ${{ steps.unit-select.outputs.unit_related }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,7 +135,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - id: affected
@@ -159,7 +160,7 @@ jobs:
   # On every other event it answers `skip=false` at once, so a pull request still runs `API Worker boots on workerd` unconditionally.
   tested-tree:
     name: Tested tree check
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -181,7 +182,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - id: decide
@@ -207,7 +208,7 @@ jobs:
     name: Repo guards
     # Ruling CI-HOSTED-1: deliberately NO `if` here (the always-on PR check; tests/unit/ci-lean-structure and
     # merge-gate derive the required list from it). Residual: ~1.5 hosted min per scheduled run.
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,7 +225,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -281,6 +282,23 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npx vitest run tests/unit/no-force-branding.test.ts --reporter=verbose --retry=0
 
+      # Register row 800: a docs-only PR starts no unit job, so the guards that read the whole repo and can notice docs run here, on the
+      # machine this job already has. On a code PR the list is empty: the unit job runs all of them (scripts/ci/pr-unit-select.mjs).
+      - name: Repo-wide guards (docs-only pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/pr-unit-select.mjs --base "$BASE_SHA" --docs-list "$RUNNER_TEMP/docs-guards.txt" > /dev/null
+          tests=()
+          while IFS= read -r f; do [ -n "$f" ] && tests+=("$f"); done < "$RUNNER_TEMP/docs-guards.txt"
+          if [ "${#tests[@]}" -eq 0 ]; then echo "not docs-only: the unit job runs the repo-wide guards"; exit 0; fi
+          npm run db:generate
+          npm run build -w packages/database
+          npm run build -w packages/shared
+          npx vitest run "${tests[@]}" --retry=0
+
       # Prettier on the files the PR changed (the main lane checks the whole
       # tree). `--diff-filter=d` skips deletions; prettier skips .prettierignore.
       - name: Check formatting (changed files)
@@ -297,7 +315,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.lint != ''
     # PR-CI-CHEAP-1: no workerd/macOS need, so the light runner (GitHub Linux), not a heavy Mac slot
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -311,7 +329,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -340,7 +358,7 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.typecheck != '' || needs.changes.outputs.api_node_load == 'true'
     # PR-CI-CHEAP-1: no workerd/macOS need, so the light runner (GitHub Linux), not a heavy Mac slot
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -354,7 +372,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -402,7 +420,7 @@ jobs:
   # <= 3 min. `vitest --shard=i/N` splits by file; fail-fast is off so every shard reports. The roll-up job
   # `Unit Tests (affected)` below keeps the check name stable.
   unit:
-    name: ${{ format('Unit shard {0}/{1} (affected)', matrix.shard, (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && 3 || 1) }}
+    name: ${{ format('Unit shard {0}/{1} (affected)', matrix.shard, (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) }}
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     strategy:
@@ -410,8 +428,11 @@ jobs:
       matrix:
         # PR-CI-CHEAP-1: ONE job when the affected set is narrow (setup paid once, not 3x); the whole suite (root config /
         # packages/shared|database change => `all`) keeps 3 shards so wall time stays bounded.
-        shard: ${{ fromJSON((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '[1,2,3]' || '[1]') }}
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+        # UNIT-SHARDS-1: otherwise 1, 2 or 3 shards by the number of selected tests (scripts/ci/pr-unit-select.mjs `unit_shards`): one runner
+        # took 30 to 44 minutes on a suite-sized selection (job limit 45) while three shards took 12 to 17. The same expression names the
+        # job, sets UNIT_SHARDS and is the count `unit-gate` requires.
+        shard: ${{ fromJSON(((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '3' && '[1,2,3]' || ((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '2' && '[1,2]' || '[1]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 35, not 20: on a congested Umbra runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
     # the job was CANCELLED while its 3.7 minutes of tests were still running (#253, #256: cancelled, not failed).
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 45 || 95 }} # 35 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
@@ -429,7 +450,7 @@ jobs:
       - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
         run: bash scripts/ci/heavy-lock.sh acquire
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -461,19 +482,19 @@ jobs:
       - name: Run unit tests (affected paths)
         env:
           UNIT_PATHS: ${{ needs.changes.outputs.unit }}
-          UNIT_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && 3 || 1 }}
+          UNIT_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards }}
           UNIT_MODE: ${{ needs.changes.outputs.unit_mode }}
           UNIT_RELATED: ${{ needs.changes.outputs.unit_related }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           if [ "$UNIT_MODE" = related ]; then
-            # CI-LEAN-1: single shard, related tests only (scripts/ci/pr-unit-select.mjs); the merge queue runs the full suite
+            # CI-LEAN-1: related tests only (scripts/ci/pr-unit-select.mjs), split over UNIT_SHARDS runners by --shard (UNIT-SHARDS-1); the merge queue runs the full suite
             # The list is NEWLINE-separated (paths may hold spaces or [brackets]): read it into an array, never word-split it. The PR config is
             # vitest.config.ts narrowed to the roots the full unit job runs, so tests/integration can never be pulled in.
             related=()
             while IFS= read -r f; do [ -n "$f" ] && related+=("$f"); done <<<"$UNIT_RELATED"
-            if [ "${#related[@]}" -eq 0 ]; then echo "no related unit tests to run"; exit 0; fi
-            npx vitest related --run "${related[@]}" --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
+            if [ "${#related[@]}" -eq 0 ]; then echo "::notice::the selector chose no unit test for this diff (one shard, nothing to run)"; exit 0; fi
+            npx vitest related --run "${related[@]}" --shard=${{ matrix.shard }}/$UNIT_SHARDS --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
           else
             npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --retry=0
           fi
@@ -507,17 +528,43 @@ jobs:
     name: Unit Tests (affected)
     needs: [changes, unit]
     if: always() && !cancelled() && github.event_name == 'pull_request'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read # lists this run's jobs, to count the shards that passed
     steps:
       - name: Require every unit shard to have passed
         env:
           CHANGES: ${{ needs.changes.result }}
           UNIT: ${{ needs.unit.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          # UNIT-SHARDS-1: the shard count the unit job was started with (the same expression as its matrix)
+          EXPECTED_SHARDS: ${{ (needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          echo "changes=$CHANGES unit=$UNIT"
+          echo "changes=$CHANGES unit=$UNIT code=$CODE expected shards=$EXPECTED_SHARDS"
           [ "$CHANGES" = "success" ] || { echo "::error::could not compute the affected paths ($CHANGES)"; exit 1; }
-          case "$UNIT" in success|skipped) ;; *) echo "::error::a unit shard did not pass ($UNIT)"; exit 1 ;; esac
+          case "$UNIT" in
+            success) ;;
+            # skipped is right only when no code changed (the unit job starts on code); a skipped job on a code change is a missing run
+            skipped) if [ "$CODE" = "true" ]; then echo "::error::the unit job was skipped although code changed"; exit 1; fi ;;
+            *) echo "::error::a unit shard did not pass ($UNIT)"; exit 1 ;;
+          esac
+          if [ "$UNIT" = "success" ]; then
+            # every shard of the expected count must exist and have passed: a shard missing from the matrix cannot turn the roll-up green
+            # a short retry: a brief API error, or a shard whose conclusion is not visible yet, must not turn a green run red
+            passed=0
+            for attempt in 1 2 3 4; do
+              passed=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq "[.jobs[] | select(.name | test(\"^Unit shard [0-9]+/$EXPECTED_SHARDS \\\\(affected\\\\)\$\")) | select(.conclusion == \"success\")] | length" | awk '{ n += $1 } END { print n + 0 }') || passed=0
+              echo "attempt $attempt: passed unit shards: $passed of $EXPECTED_SHARDS"
+              [ "$passed" = "$EXPECTED_SHARDS" ] && break
+              [ "$attempt" -lt 4 ] && sleep "${RETRY_SLEEP:-10}"
+            done
+            [ "$passed" = "$EXPECTED_SHARDS" ] || { echo "::error::expected $EXPECTED_SHARDS passed unit shards, found $passed"; exit 1; }
+          fi
 
   # Visual builder editor E2E (Phase 2): the admin builder in a real Chromium,
   # Arabic (RTL) and English at 390 / 820 / 1280, against the in-memory API
@@ -534,12 +581,12 @@ jobs:
     # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
     # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.builder_e2e == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && (needs.changes.outputs.builder_e2e == 'true' || needs.changes.outputs.router_proof == 'true')) || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 35, not 25: the green run 42827770627 took 20m03s for 192 tests on one worker (hosted 2 vCPU), 80% of the old
     # cap; a slow runner would cancel a passing suite.
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 45 || 95 }} # 35 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
@@ -557,7 +604,7 @@ jobs:
       - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
         run: bash scripts/ci/heavy-lock.sh acquire
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
@@ -572,9 +619,28 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         run: bash scripts/ci/install-chromium.sh
       - name: Run builder E2E
+        # on a PR that only matched the router-proof paths the builder suite has nothing to prove
+        if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
         run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
         env:
           CI: 'true'
+      # ROUTER-PROOF-1: the emailed one-time links against Next's real app router (scripts/ci-affected.mjs ROUTER_PROOF_PATHS). Pull request
+      # only, shard 1 only; about 2 to 3 minutes. It starts `next dev` of apps/admin and of tests/router-proof/fixture; no secrets, no network.
+      - name: Router proof (emailed links under the real Next router)
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && needs.changes.outputs.router_proof == 'true'
+        run: npx playwright test -c playwright.router-proof.config.ts
+        env:
+          CI: 'true'
+      # Only what Playwright recorded of the failed tests (trace, screenshot). The suite talks to its own in-memory API with the made-up
+      # token "e2e" and this job gets no secrets, so there is nothing private in it (public repo: everyone can download it).
+      - name: Upload trace and screenshot of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: builder-e2e-failures-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Release the heavy-job host lock
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
@@ -584,11 +650,19 @@ jobs:
   # apps/web; fails on any interactive element whose MEASURED hit area is under 44 px (allow-list with named reasons in the suite).
   # TAP-TARGETS-PR-1: PULL REQUEST only, and only when the diff is on TAP_TARGETS_PATHS (scripts/ci-affected.mjs, output `tap_targets` of
   # the `changes` job). Not in the main lane or the merge queue gate: a storefront change that regresses a tap target is caught on its PR.
+  # TAP-PARTS-1: one worker took 32 min for the 42 cases, so hosted runners split them into 4 parallel parts (TAP_PART, dealt out case by case in
+  # tests/tap-targets/part.ts; Playwright's --shard keeps a single file whole). The Mac runs one part: its parts would only queue on the heavy
+  # lock. tests/unit/ci-tap-targets-on-pr.test.ts lists the real suite per part and fails when a case is in no part or in two.
+  # `Storefront tap targets (44 px)` is the final job below (tap-targets-gate).
   tap-targets:
-    name: Storefront tap targets (44 px)
+    name: ${{ format('Tap targets part {0}', matrix.part) }}
     needs: [tested-tree, changes]
     if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:
       postgres:
@@ -630,7 +704,7 @@ jobs:
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
         run: bash scripts/ci/ci-services.sh up
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
@@ -678,11 +752,12 @@ jobs:
         run: npx playwright test -c playwright.taptargets.config.ts
         env:
           CI: 'true'
+          TAP_PART: ${{ matrix.part }}
       - name: Upload the guard logs and failure traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tap-targets-logs
+          name: tap-targets-logs-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/tap-api.log
             ${{ runner.temp }}/tap-web.log
@@ -702,6 +777,22 @@ jobs:
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
 
+  # The one check people and the merge gate read. Same `if` as the parts, so it is skipped only when the guard is not needed; when it is needed,
+  # anything but success of EVERY part (failed, cancelled, skipped, no result) is red.
+  tap-targets-gate:
+    name: Storefront tap targets (44 px)
+    needs: [tested-tree, changes, tap-targets]
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 2
+    steps:
+      - name: Require every tap-target part to have passed
+        env:
+          PARTS: ${{ needs.tap-targets.result }}
+        run: |
+          echo "tap-targets parts=$PARTS"
+          [ "$PARTS" = "success" ] || { echo "::error::a tap-target part did not pass ($PARTS)"; exit 1; }
+
   # `wrangler deploy --dry-run` for each changed Worker app, on the Node the
   # deploy uses (a plain build never starts wrangler, so it passed while real
   # deploys died on the Node floor, 2026-10-03). `changes` only lists apps that
@@ -716,7 +807,7 @@ jobs:
     # always()): marketing, so its page-weight budget is proven on main too. It broke unseen on main on 2026-11-10
     # because no main run measured it (Ruling MKT-LEGAL-HTML-BUDGET-2); the other Workers build in their deploy workflows.
     if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.docs_only != 'true' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.dry_run_apps != '[]')
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # Exempt from the hosted run+10 rule: cf-cache-bindings-assert guards a roomy budget (>=25) per leg (issue 2155).
     timeout-minutes: 90 # 30 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     strategy:
@@ -742,7 +833,7 @@ jobs:
       - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
         run: bash scripts/ci/heavy-lock.sh acquire
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -831,7 +922,7 @@ jobs:
         # alike; the absolute 140 ms ceiling flaked at 189 ms on one). main/nightly: absolute ceiling.
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node scripts/ci/worker-startup-budget.mjs --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
+            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
           else
             node scripts/ci/worker-startup-budget.mjs --runs 5 --record "$RUNNER_TEMP/worker-startup-budget.json"
           fi
@@ -891,7 +982,7 @@ jobs:
     name: App build (${{ matrix.app }})
     needs: [changes]
     if: needs.changes.outputs.has_build_apps == 'true'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -909,7 +1000,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
@@ -941,7 +1032,7 @@ jobs:
     name: App builds (affected)
     needs: [changes, app-build]
     if: always() && !cancelled() && github.event_name == 'pull_request'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:
       - name: Require every affected app build to have passed
@@ -964,7 +1055,7 @@ jobs:
     # No job-level `if`: a required PR check (scripts/ci/merge-gate-required.mjs; a skipped required job would read as a PASS) AND part of the full
     # lane, where it runs the WHOLE workers-test suite (route-sweep included) instead of the PR slice below. The MERGE-QUEUE-1 tested-tree skip is
     # therefore decided at STEP level (the `scope` step below): the job always runs and reports.
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 35 || 85 }} # 25 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -980,7 +1071,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       # PR-CI-CHEAP-1: a REQUIRED check (merge-gate derives it from this job having no `if`), so the job always runs and
@@ -1066,7 +1157,7 @@ jobs:
     needs: [changes, tested-tree]
     # PR: only when a Worker changed. Full lane: always (`changes` is skipped there, hence always()).
     if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 30, not 15: the job timeout also covers the Umbra throttle-slot wait (775s on #322, tests then took 6s).
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 40 || 90 }} # 30 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
@@ -1083,7 +1174,7 @@ jobs:
       - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
         run: bash scripts/ci/heavy-lock.sh acquire
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: ./.github/actions/npm-ci
@@ -1113,7 +1204,7 @@ jobs:
     # scheduled no-op: schedules run on hosted runners when EBDA_RUNS_ON is unset).
     needs: [tested-tree]
     if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 25
     env:
       # 4 GB, not the 2 GB default: the all-workspace `npm run typecheck` died of heap exhaustion (exit 134,
@@ -1132,7 +1223,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1174,7 +1265,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 50, not 20: on hosted ubuntu-24.04 (2 vCPU) the coverage step alone took 16m47s in run 42820243819 and the
     # job was cancelled at 20:00 inside the accounts worker tests, with every assertion so far green; green runs then
     # took 20m05s (42827770627) and 28m39s (42829048643) for the same suite, so the cap keeps ~20 min of headroom.
@@ -1193,7 +1284,7 @@ jobs:
       - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
         run: bash scripts/ci/heavy-lock.sh acquire
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1288,7 +1379,7 @@ jobs:
     name: Unit Tests
     needs: [test-unit-shard, tested-tree]
     if: always() && github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1304,7 +1395,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install dependencies
@@ -1354,7 +1445,7 @@ jobs:
     # any file present in the first set but not the second. A gate that cannot
     # fail must not report success — this one can, and does today if a colocated
     # test lands outside every job's glob again.
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15
     needs: [tested-tree]
     if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
@@ -1370,7 +1461,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1473,7 +1564,7 @@ jobs:
       always() && !cancelled() && (
         (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false') ||
         (github.event_name == 'pull_request' && needs.changes.outputs.integration == 'true'))
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 40, not 25: the full suite (305 files + serial lane) reached its last lane and was cancelled at 25:01 on a
     # hosted runner (run 42046806700, PR 437); a wide PR runs every integration file.
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 100 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
@@ -1529,7 +1620,7 @@ jobs:
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
         run: bash scripts/ci/ci-services.sh up
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1722,7 +1813,7 @@ jobs:
 
   test-e2e:
     name: E2E Tests
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 35 || 85 }} # 25 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     needs: [tested-tree]
     if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
@@ -1772,7 +1863,7 @@ jobs:
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
         run: bash scripts/ci/ci-services.sh up
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1829,7 +1920,7 @@ jobs:
     # scheduled no-op: schedules run on hosted runners when EBDA_RUNS_ON is unset).
     needs: [tested-tree]
     if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true'
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 20: the budget is the SUM of the worst cases, not the audit alone — TWO
     # audit runs of 3 bounded attempts (~5.8 min each, #1520; the blocking production gate and the
     # non-blocking all-dependencies report, Ruling AUDIT-SPLIT-1) + a COLD `npm ci` + checkout and
@@ -1847,7 +1938,7 @@ jobs:
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
           echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1880,7 +1971,7 @@ jobs:
       - name: Check for secrets
         # The action runs trufflehog in a docker container; the Mac runner has no docker, so it runs on Linux only.
         if: runner.os == 'Linux'
-        uses: trufflesecurity/trufflehog@d232362a64a09a9e7d58267b8f5acef00ae90e23 # v3.100.0
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           path: ./
           extra_args: --only-verified
@@ -1938,7 +2029,7 @@ jobs:
     name: Mutation tests
     # Sunday cron or a manual dispatch with `mutation` ticked; never on a push (Ruling CI-FULL-MAIN-1).
     if: (github.event_name == 'schedule' && github.event.schedule == '17 1 * * 0') || (github.event_name == 'workflow_dispatch' && inputs.mutation)
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 55 || 105 }} # 45 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1954,7 +2045,7 @@ jobs:
       - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
         run: bash scripts/ci/heavy-lock.sh acquire
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -1987,6 +2078,16 @@ jobs:
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
 
+  # The path of a new shop, in the full lane and on EVERY merge group: no scope may skip it, so the gate below takes nothing but a
+  # success from it. A push to main whose exact tree a merge group proved skips it, like the other heavy jobs. On a pull request the
+  # same workflow runs by itself when the diff touches the path.
+  first-shop:
+    name: First shop
+    needs: [tested-tree]
+    # always(): a red or skipped tested-tree must not skip the journey
+    if: always() && !cancelled() && github.event_name != 'pull_request' && (github.event_name == 'merge_group' || needs.tested-tree.outputs.skip != 'true')
+    uses: ./.github/workflows/first-shop-journey.yml
+
   # MERGE-QUEUE-1: the ONE check a queue ruleset requires besides `Repo guards` and `API Worker boots on workerd` (the other full-lane and
   # pull-request-lane jobs cannot be required: GitHub matches required checks by name on the pull request AND the merge group, and
   # each lane only reports on its own event). On a pull request it is an instant success; on a merge group it is green only when every
@@ -2007,11 +2108,16 @@ jobs:
         test-integration,
         test-e2e,
         builder-e2e,
+        first-shop,
         security,
         tested-tree,
       ]
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
-    timeout-minutes: 5
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read # the PR quality run of the queued head
+      pull-requests: read # the queued PR's head sha
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
@@ -2021,7 +2127,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
         if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
@@ -2034,11 +2140,17 @@ jobs:
           # only run for it when builder-e2e failed or was cancelled, so an ordinary PR keeps the instant success.
           if [ "$EVENT" = pull_request ] && [ "${{ needs.builder-e2e.result }}" != failure ] && [ "${{ needs.builder-e2e.result }}" != cancelled ]; then echo "merge-queue-gate: pull request: the full lane runs on the merge group"; exit 0; fi
           node scripts/ci/merge-queue-gate.mjs
+      - name: PR quality ran and passed on the queued head (Ruling PR-TARGET-1; a missing run fails)
+        if: github.event_name == 'merge_group'
+        env:
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/pr-quality-on-head.mjs
 
   notify-failure:
     name: Notify on failure (main and nightly)
     # Seconds-long reporting job: runs on the light runner so it never queues behind heavy PR jobs and holds main (2026-11-15).
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 3
     needs:
       [
@@ -2052,6 +2164,7 @@ jobs:
         test-integration,
         test-e2e,
         builder-e2e,
+        first-shop,
         api-workerd-smoke,
         workerd-integration,
         worker-dry-run,
@@ -2089,6 +2202,7 @@ jobs:
           INT_RES: ${{ needs.test-integration.result }}
           E2E_RES: ${{ needs.test-e2e.result }}
           BUILDER_E2E_RES: ${{ needs.builder-e2e.result }}
+          FIRST_SHOP_RES: ${{ needs.first-shop.result }}
           WORKERD_RES: ${{ needs.api-workerd-smoke.result }}
           WORKERD_DO_RES: ${{ needs.workerd-integration.result }}
           DRYRUN_RES: ${{ needs.worker-dry-run.result }}
@@ -2102,7 +2216,7 @@ jobs:
           # Collect which jobs failed (vs which skipped vs passed) so Ahmad
           # can see what to look at without clicking through.
           FAILED_JOBS=""
-          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "orphan-tests:$ORPHAN_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
+          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "orphan-tests:$ORPHAN_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "first-shop:$FIRST_SHOP_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
             name="${entry%:*}"
             res="${entry#*:}"
             if [ "$res" = "failure" ]; then

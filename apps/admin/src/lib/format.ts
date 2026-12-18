@@ -2,6 +2,7 @@ import {
   intlLocale,
   formatPrice as sharedFormatPrice,
   minorToDecimalString,
+  signedText,
   tryToMinor,
 } from '@ebda/shared';
 import { defaultLocale } from '../i18n/config';
@@ -27,6 +28,20 @@ function uiLocale(): 'ar' | 'en' {
  */
 export function intlLocaleForUi(english: 'en-US' | 'en-GB' = 'en-US'): string {
   return uiLocale() === 'ar' ? intlLocale('ar') : english;
+}
+
+/** "4 hours ago" / «قبل 4 ساعات»: the age of a moment in the UI language (Latin digits, like every admin number). */
+export function relativeAgo(iso: string): string {
+  const rtf = new Intl.RelativeTimeFormat(`${uiLocale() === 'ar' ? 'ar' : 'en'}-u-nu-latn`, {
+    numeric: 'always',
+  });
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return rtf.format(-s, 'second');
+  const m = Math.round(s / 60);
+  if (m < 60) return rtf.format(-m, 'minute');
+  const h = Math.round(m / 60);
+  if (h < 24) return rtf.format(-h, 'hour');
+  return rtf.format(-Math.round(h / 24), 'day');
 }
 
 /**
@@ -76,6 +91,15 @@ export function formatDateTime(date: string | null | undefined): string {
  *  or for <input value> fields that need a plain decimal. */
 export function minorToMajor(piastres: number): string {
   return minorToDecimalString(piastres);
+}
+
+/**
+ * A change in percent with its sign ("+8.0%", "-3.2%"), isolated left to right: in an Arabic line the bare text reads "%8.0+".
+ */
+export function formatSignedPercent(percent: number, digits = 1): string {
+  // the shared SIGN-1 helper isolates the sign and the number (the guard bans a hand-built "+")
+  if (percent > 0) return signedText('+', `${percent.toFixed(digits)}%`);
+  return `⁦${percent.toFixed(digits)}%⁩`;
 }
 
 export function formatNumber(num: number): string {

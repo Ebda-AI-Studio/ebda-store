@@ -21,6 +21,16 @@ describe('baseline-shrink workflow', () => {
     expect(firstVitest).toBeGreaterThan(-1);
   });
 
+  it('the step that pushes does not hand the strict setting to the pre-push hook; every other step keeps it', () => {
+    const pushes = wf.jobs.shrink.steps.filter((s: { run?: string }) =>
+      /\bgit push\b/.test(String(s.run ?? ''))
+    );
+    expect(pushes).toHaveLength(1);
+    expect({ ...wf.env, ...pushes[0].env }.RATCHET_STRICT_STALE).not.toBe('1');
+    expect(wf.env.RATCHET_STRICT_STALE).toBe('1');
+    expect(runs.join('\n')).not.toMatch(/HUSKY=0|--no-verify/);
+  });
+
   it.each([
     'npm run db:generate',
     'npm run build -w packages/database',
@@ -29,5 +39,13 @@ describe('baseline-shrink workflow', () => {
     const i = at(cmd);
     expect(i, `${cmd} is missing`).toBeGreaterThan(-1);
     expect(i, `${cmd} must come before the first vitest step`).toBeLessThan(firstVitest);
+  });
+
+  // The push runs husky's pre-push scanner tests. With the job's RATCHET_STRICT_STALE=1 inherited there, a stale entry in a
+  // hand-edited allowlist (report-only in this job) failed the push every night.
+  it('pushes with strict-stale off, so the pre-push hook cannot fail on a stale entry', () => {
+    const pushes = runs.flatMap(r => r.split('\n')).filter(l => /^\s*[^#]*\bgit push\b/.test(l));
+    expect(pushes.length).toBeGreaterThan(0);
+    for (const line of pushes) expect(line).toMatch(/\bRATCHET_STRICT_STALE=0 git push\b/);
   });
 });

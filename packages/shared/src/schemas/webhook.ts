@@ -29,9 +29,12 @@ export const WEBHOOK_PAYLOAD_VERSION = '2026-10-21';
 /** `order.status_changed` is sent for these statuses only. */
 export const WEBHOOK_ORDER_STATUSES = ['shipped', 'delivered', 'cancelled'] as const;
 
-/** Total tries per delivery and the wait BEFORE each try (first is immediate): about 24h overall. */
-export const WEBHOOK_MAX_ATTEMPTS = 6;
-export const WEBHOOK_RETRY_DELAYS_SEC = [0, 60, 600, 3600, 21_600, 61_200] as const;
+/**
+ * Total tries per delivery and the wait BEFORE each try (first is immediate): about 7h overall.
+ * COST-LIMITS-1216: 4 tries, not 6 (one event to 10 endpoints was up to 60 fetches); the waits stretch so the window stays hours, not minutes.
+ */
+export const WEBHOOK_MAX_ATTEMPTS = 4;
+export const WEBHOOK_RETRY_DELAYS_SEC = [0, 300, 3600, 21_600] as const;
 /** A delivery that exhausted every attempt counts once; this many in a row disables the endpoint. */
 export const WEBHOOK_CONSECUTIVE_FAILURE_LIMIT = 10;
 export const WEBHOOK_TIMEOUT_MS = 10_000;

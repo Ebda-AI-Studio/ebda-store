@@ -22,6 +22,7 @@
         "runsOut": "Runs out {date}",
         "today": "today",
         "inDays": "in {days, plural, one {1 day} other {{days, number, latn} days}}",
+        "cappedProducts": "Your store sold more than {count, number, latn} different items (each size or colour counts as its own item), so the forecast covers the {count, number, latn} best sellers.",
         "thinProducts": "{count, plural, one {1 product has too few sales to forecast.} other {{count, number, latn} products have too few sales to forecast.}}"
       }
     }
