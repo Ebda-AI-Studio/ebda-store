@@ -318,13 +318,17 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     if (amountsKnown && paid && refundedMinor > 0) {
       status = refundedMinor >= amountMinor ? 'refunded' : 'partially_refunded';
     }
+    // `capturedAmount` is the only PAID field; the order's `amount` is what we asked for. A refund still bounds itself by
+    // the order amount when no captured field came (below), but the status answer reports the paid amount as unknown.
+    const capturedStated = present(o.capturedAmount);
     return {
       amountsKnown,
       st: {
         amountsKnown,
+        capturedStated: !paid || capturedStated,
         status,
         amountMinor,
-        capturedMinor: amountsKnown && paid ? captured || amountMinor : 0,
+        capturedMinor: amountsKnown && paid ? (capturedStated ? captured : amountMinor) : 0,
         refundedMinor: amountsKnown && paid ? refundedMinor : 0,
         currency: 'EGP',
         method: o.method,

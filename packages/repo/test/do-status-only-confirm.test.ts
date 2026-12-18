@@ -81,6 +81,13 @@ describe('status-only confirmation (#625)', () => {
     expect(r.meta()).toMatchObject({ amountMismatch: true });
   });
 
+  it('a status poll that states the amount due verifies it and says so: the source is the poll, not a signed webhook', () => {
+    const r = rig();
+    r.hook('status-poll:tx-1:completed:unstated', { amountUnverified: true });
+    r.hook('status-poll:tx-1:completed:10000:EGP', {});
+    expect(r.meta()).toMatchObject({ amountUnverified: false, amountSource: 'status_poll_stated' });
+  });
+
   it('a signed webhook stating the right amount clears the mark', () => {
     const r = rig();
     r.hook('status-poll:tx-1:completed', { amountUnverified: true });

@@ -780,6 +780,8 @@ export interface MoneyClient {
       unpaidOnly?: boolean;
       /** The nightly sweep: refused (ORDER_SWITCHED_TO_CASH) when a cash payment row exists, decided in the DO's section. */
       unlessCod?: boolean;
+      /** The nightly sweep: refused (ORDER_PAYMENT_HELD) when a payment is held for its amount, decided in the DO's section. */
+      unlessHeld?: boolean;
       /** The shopper's own cancel: only while every payment row is COD and none is captured, decided in the DO's section. */
       codOnly?: boolean;
       /** Cancel only while the order is in one of these states (checked in the DO's section, Fixes #614); otherwise the
@@ -1122,6 +1124,14 @@ export interface MoneyClient {
       paidAt: number;
       canRetry: boolean;
     }>;
+  }>;
+  /**
+   * The payments still held for their amount (a signed message said money was taken, not the amount due), oldest first, for
+   * the auto-cancel sweep's nightly reminder: at most `take` (1-100), `total` counts all. Read only.
+   */
+  heldPaymentList(a: { take?: number }): Promise<{
+    total: number;
+    payments: Array<{ paymentId: string; orderId: string; orderNumber: string; provider: string }>;
   }>;
   codReceiptRepair(a: { paidAfterMs: number; take?: number }): Promise<{
     repaired: CodReceiptResult[];
@@ -1679,6 +1689,7 @@ export interface DoWebhookInput {
   rawPayload?: unknown;
   /** #625: a status poll's amount is ours, not the gateway's (see the DO's PaymentWebhookInput) */
   amountUnverified?: boolean;
+  triggeredByUserId?: string | null;
 }
 export interface DoWebhookResult {
   outcome: 'applied' | 'replayed' | 'ignored' | 'held';
@@ -2020,6 +2031,7 @@ export function makeMoneyClient(
     codReceiptRepair: a => call('codReceiptRepair', a),
     codReceiptPending: a => call('codReceiptPending', a),
     codReceiptPendingList: a => call('codReceiptPendingList', a),
+    heldPaymentList: a => call('heldPaymentList', a),
     codReceiptStaleCount: (a, key) => call('codReceiptStaleCount', a, key),
     trialBalance: () => call('trialBalance', {}),
     refundOverchargeSweep: () => call('refundOverchargeSweep', {}),
@@ -2558,6 +2570,8 @@ export async function sendMoneyAlerts(
             : a.kind === 'instapay_receipt_pending'
               ? 'Confirmed InstaPay order has no receipt number'
               : `Refund needs review: ${a.kind}`,
+        // one throttle bucket per ORDER: a second order's alert in the same store within the 5 minutes is not swallowed
+        throttleBy: a.orderId,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

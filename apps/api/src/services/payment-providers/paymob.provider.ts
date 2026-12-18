@@ -370,6 +370,8 @@ export function createPaymobProvider(options: PaymobAdapterOptions = {}): Paymob
     return {
       status,
       amountMinor,
+      // the transaction's own `amount_cents` is the PAID field; `order.amount_cents` is only the order's figure
+      capturedStated: !paid || (tx.amount_cents !== undefined && tx.amount_cents !== null),
       capturedMinor: paid ? amountMinor : 0,
       refundedMinor: paid ? Math.min(refundedMinor, amountMinor) : 0,
       currency: 'EGP',
