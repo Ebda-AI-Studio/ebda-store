@@ -20,8 +20,8 @@
   },
   "devDependencies": {
     "eslint": "^9.0.0",
-    "tsx": "^4.20.0",
-    "typescript-eslint": "^8.75.0",
-    "wrangler": "4.172.1"
+    "tsx": "^4.23.16",
+    "typescript-eslint": "^8.76.0",
+    "wrangler": "4.173.1"
   }
 }
