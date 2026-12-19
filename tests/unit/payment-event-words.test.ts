@@ -482,6 +482,16 @@ const OLD: Array<{ name: string; e: Parameters<typeof classifyPaymentEvent>[0]; 
     },
     row: 'held_refund_released',
   },
+  {
+    name: 'a person confirms a refund matched by amount only (#1367)',
+    e: {
+      eventType: 'refund_reconciled',
+      fromStatus: null,
+      toStatus: null,
+      details: { claimId: 'c', reason: 'match_confirmed', refundId: 'r' },
+    },
+    row: 'refund_match_confirmed',
+  },
 ];
 
 describe('old event shapes: each against one row', () => {

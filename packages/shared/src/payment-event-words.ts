@@ -205,6 +205,10 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'An open refund request was settled another way',
     'طلب استرداد كان مفتوح اتسوّى بطريقة تانية'
   ),
+  refund_match_confirmed: w(
+    "A team member marked this refund request as the provider's refund it was linked to by amount, so it is no longer held back",
+    'حد من الفريق علّم طلب الاسترداد ده إنه هو استرداد شركة الدفع اللي اتربط بيه بالمبلغ، فمابقاش متعلّق'
+  ),
   refund_failed: w(
     'Warning: nothing was refunded by this request',
     'تحذير: الطلب ده ما رجّعش أي فلوس'
@@ -501,6 +505,9 @@ export function classifyPaymentEvent(e: PaymentEventInput): string {
         return 'status_moved';
       return 'unknown';
     }
+    // #1367: a refund matched by amount only, then marked by a person as the provider's refund (no longer held back)
+    case 'refund_reconciled':
+      return reason === 'match_confirmed' ? 'refund_match_confirmed' : 'refund_request_settled';
     default:
       return TYPE_ROWS[e.eventType] ?? 'unknown';
   }
@@ -955,6 +962,10 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
   instapay_refund_partial: { mode: 'driven', test: 'the merchant records an InstaPay refund' },
   refund_store_recorded: { mode: 'driven', test: 'the merchant records a refund as store credit' },
   refund_request_settled: { mode: 'driven', test: 'a card refund times out' },
+  refund_match_confirmed: {
+    mode: 'careful',
+    why: 'written by the operator route of #1367 that confirms an amount-only refund match; no scenario drives it',
+  },
   refund_failed: { mode: 'driven', test: 'partial refund requested, refused' },
   refund_unknown: { mode: 'driven', test: 'partial refund requested, refused' },
   refund_review: { mode: 'careful', why: 'no scenario drives the review events' },
