@@ -168,10 +168,5 @@
     "no-console": {
       "count": 1
     }
-  },
-  "src/lib/auth.tsx": {
-    "no-console": {
-      "count": 1
-    }
   }
 }
