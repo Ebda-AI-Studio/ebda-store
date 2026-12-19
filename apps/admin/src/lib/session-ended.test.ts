@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   buildSessionEndedUrl,
   handleSessionEnded,
-  consumeSessionEnded,
+  consumeSessionEndReason,
   SESSION_ENDED_KEY,
 } from './session-ended';
 
@@ -53,9 +53,30 @@ describe('handleSessionEnded', () => {
     handleSessionEnded({ pathname: '/signup', search: '', assign });
     expect(assign).not.toHaveBeenCalled();
   });
-  it('consumeSessionEnded reads the flag once', () => {
+  it('consumeSessionEndReason reads the flag once', () => {
     mem.set(SESSION_ENDED_KEY, '1');
-    expect(consumeSessionEnded()).toBe(true);
-    expect(consumeSessionEnded()).toBe(false);
+    expect(consumeSessionEndReason()).toBe('revoked');
+    expect(consumeSessionEndReason()).toBeNull();
+  });
+});
+
+describe('platform-admin re-authentication (Ruling ID-15, REAUTH_REQUIRED past 30 days)', () => {
+  it('sends the admin to sign in with the reauth note and the page they were on', async () => {
+    vi.resetModules(); // a fresh module: the redirect above already used this one's once-only guard
+    const fresh = await import('./session-ended');
+    const assign = vi.fn();
+    fresh.handleSessionEnded({ pathname: '/stores', search: '?tab=all', assign }, 'reauth');
+    expect(assign).toHaveBeenCalledWith('/login?returnTo=%2Fstores%3Ftab%3Dall&ended=reauth');
+    expect(mem.get(SESSION_ENDED_KEY)).toBe('reauth');
+  });
+  it('buildSessionEndedUrl keeps the reason without a safe return path', () => {
+    expect(buildSessionEndedUrl('//evil.com', 'reauth')).toBe('/login?ended=reauth');
+  });
+  it('the stored reason wins over a racing plain ?ended=1 redirect, and the query alone still says it', () => {
+    mem.set(SESSION_ENDED_KEY, 'reauth');
+    expect(consumeSessionEndReason('?returnTo=%2Fstores&ended=1')).toBe('reauth');
+    expect(consumeSessionEndReason('?ended=reauth')).toBe('reauth');
+    expect(consumeSessionEndReason('?ended=1')).toBe('revoked');
+    expect(consumeSessionEndReason('?ended=again')).toBeNull();
   });
 });

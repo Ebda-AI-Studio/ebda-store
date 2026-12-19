@@ -6787,6 +6787,7 @@
     "login": {
       "stepUpRequired": "To confirm this change, sign in again. We will bring you back to the page afterwards.",
       "sessionEnded": "Your session ended because the password was changed or you signed out on another device. Please sign in again.",
+      "reauthRequired": "For your security, sign in again to continue as a platform administrator. We will bring you back to the page afterwards.",
       "signInAgain": "Please sign in again to continue.",
       "signInBusy": "Another open page of your store is still busy signing in. Wait a few seconds and try again.",
       "title": "Sign in",

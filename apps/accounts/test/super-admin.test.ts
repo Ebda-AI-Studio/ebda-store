@@ -1,4 +1,4 @@
-/** Platform administrators (Ruling ID-15): CLI upsert, second factor required for `pa`, 12 h freshness. */
+/** Platform administrators (Ruling ID-15): CLI upsert, second factor required for `pa`, 30-day freshness (12 h until 2026-12-19). */
 import { describe, it, expect } from 'vitest';
 import { env } from 'cloudflare:test';
 import { decodeJwt } from 'jose';
@@ -6,6 +6,7 @@ import { call, emailCodeFor, fakes, login, seedUser } from './helpers';
 import { totpAt } from '../src/totp';
 import { sha256Hex } from '../src/util';
 import { hashPassword } from '../src/password';
+import { SUPER_ADMIN_MAX_AUTH_AGE_MS } from '../src/app';
 import {
   buildUpsertSql,
   decide,
@@ -217,11 +218,12 @@ describe('super_admin power needs a second factor and a fresh login', () => {
     expect(claims(await token()).pa).toBeUndefined();
   });
 
-  it('a platform-admin session older than 12 h is refused with REAUTH_REQUIRED; a merchant session of the same age is not', async () => {
+  it('a platform-admin session older than 30 days is refused with REAUTH_REQUIRED; a merchant session of the same age is not', async () => {
+    expect(SUPER_ADMIN_MAX_AUTH_AGE_MS).toBe(30 * 24 * 3600_000);
     const admin = await makeAdmin();
     const a = await login(admin);
     await env.DB.prepare(`UPDATE sessions SET created_at = ?2, amr = 'hwk' WHERE user_id = ?1`)
-      .bind(admin.id, Date.now() - 13 * 3600_000)
+      .bind(admin.id, Date.now() - SUPER_ADMIN_MAX_AUTH_AGE_MS - 1)
       .run();
     const stale = await call('/token?aud=store', { cookie: a.cookie });
     expect(stale.status).toBe(401);
@@ -232,9 +234,23 @@ describe('super_admin power needs a second factor and a fresh login', () => {
     const merchant = await seedUser();
     const m = await login(merchant);
     await env.DB.prepare(`UPDATE sessions SET created_at = ?2 WHERE user_id = ?1`)
-      .bind(merchant.id, Date.now() - 13 * 3600_000)
+      .bind(merchant.id, Date.now() - SUPER_ADMIN_MAX_AUTH_AGE_MS - 1)
       .run();
     expect((await call('/token?aud=store', { cookie: m.cookie })).status).toBe(200);
+  });
+
+  it('a platform-admin session just under 30 days old (and one 13 h old, refused before 2026-12-19) still gets pa', async () => {
+    const admin = await makeAdmin();
+    const a = await login(admin);
+    for (const age of [13 * 3600_000, SUPER_ADMIN_MAX_AUTH_AGE_MS - 60_000]) {
+      await env.DB.prepare(`UPDATE sessions SET created_at = ?2, amr = 'hwk' WHERE user_id = ?1`)
+        .bind(admin.id, Date.now() - age)
+        .run();
+      const res = await call('/token?aud=store', { cookie: a.cookie });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { data: { access_token: string } };
+      expect(claims(body.data.access_token).pa).toBe('super_admin');
+    }
   });
 });
 
