@@ -28,20 +28,48 @@ const SCANS = /readdirSync|globSync|\bglob\(|ls-files|git['",\s]+grep|['"`]grep[
 const UNIT_TEST = /\.test\.(ts|tsx|mjs|js)$/;
 const NOT_UNIT = /^tests\/(integration|e2e)\/|workers-do|workers-test|^tests\/router-proof\//;
 
-const scanners = execFileSync(
-  'git',
-  ['ls-files', '-z', '--', '*.test.ts', '*.test.tsx', '*.test.mjs'],
-  {
+const tracked = (...globs: string[]) =>
+  execFileSync('git', ['ls-files', '-z', '--', ...globs], {
     cwd: ROOT,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-  }
-)
-  .split('\0')
-  .filter(f => f && UNIT_TEST.test(f) && !NOT_UNIT.test(f) && inUnitScope(f, loadScope()))
+  })
+    .split('\0')
+    .filter(Boolean);
+
+/**
+ * A test that scans the repo through a shared helper (`helpers/source-scan.ts` lists the tree for it) has no `readdirSync` of its
+ * own, so the pattern above misses it. A helper counts as scanning when its own source matches; a test that imports one is a scanner.
+ */
+/**
+ * Helpers whose pattern match is NOT a scan of the repo's own files, by name, with the reason. A helper that appears and is in neither
+ * this list nor a real scanner is a decision to make when it is written: the test below fails on the tests that use it.
+ */
+const NOT_TREE_SCANNERS: Record<string, string> = {
+  'rate-limit-walk': 'walks the express router stack, not files',
+  'route-table': 'walks the express router stack, not files',
+  'instapay-auto-world': 'reads the migration folder to build a test database',
+  'platform-d1-rig': 'reads the migration folder to build a test database',
+  'platform-migrations': 'reads the migration folder to build a test database',
+};
+// `:(glob)` so that `**/` also matches no folder: plain `tests/**/helpers/*` needs one between and skipped tests/helpers/
+const scanningHelpers = tracked(':(glob)tests/**/helpers/*.ts', ':(glob)tests/**/helpers/*.mjs')
+  .filter(f => SCANS.test(readFileSync(join(ROOT, f), 'utf8')))
+  .map(f => f.replace(/^.*\/helpers\//, '').replace(/\.(ts|mjs)$/, ''))
+  .filter(h => !(h in NOT_TREE_SCANNERS));
+// a static `from '…'`, a dynamic `import('…')` or a `require('…')`: each loads the helper
+const importsScanningHelper = (src: string) =>
+  scanningHelpers.some(h =>
+    new RegExp(
+      `(?:from\\s+|import\\s*\\(\\s*|require\\s*\\(\\s*)['"][^'"]*helpers/${h}(\\.m?[jt]s)?['"]`
+    ).test(src)
+  );
+
+const scanners = tracked('*.test.ts', '*.test.tsx', '*.test.mjs')
+  .filter(f => UNIT_TEST.test(f) && !NOT_UNIT.test(f) && inUnitScope(f, loadScope()))
   .filter(f => {
     const src = readFileSync(join(ROOT, f), 'utf8');
-    return SCANS.test(src);
+    return SCANS.test(src) || importsScanningHelper(src);
   });
 
 describe('every repo-scanning unit test is in the fast list or the slow list', () => {
@@ -52,6 +80,35 @@ describe('every repo-scanning unit test is in the fast list or the slow list', (
       'tests/unit/ci-lean-structure.test.ts',
     ])
       expect(scanners, f).toContain(f);
+  });
+
+  it('finds the scanners that only reach the tree through a helper', () => {
+    for (const f of [
+      'tests/unit/no-rls-bypass-in-runtime.test.ts',
+      'tests/unit/no-session-level-gucs.test.ts',
+      'tests/unit/no-bare-void-service-call.test.ts',
+    ])
+      expect(scanners, f).toContain(f);
+  });
+
+  it('finds a scanner that uses a helper in tests/helpers/ (the folder the first pathspec skipped)', () => {
+    expect(scanningHelpers).toContain('raw-product-sql-scan');
+    expect(scanners).toContain('tests/unit/b2b-raw-product-sql-visibility.test.ts');
+  });
+
+  it('a test that loads a scanning helper with a dynamic import or require counts too', () => {
+    expect(importsScanningHelper("const s = await import('./helpers/source-scan');")).toBe(true);
+    expect(importsScanningHelper("const s = require('../helpers/raw-product-sql-scan.ts');")).toBe(
+      true
+    );
+    expect(importsScanningHelper("import { x } from './helpers/rate-limit-walk';")).toBe(false);
+  });
+
+  it('every exempt helper still exists, once (a renamed or duplicated helper cannot keep a stale exemption)', () => {
+    for (const h of Object.keys(NOT_TREE_SCANNERS)) {
+      const f = tracked(`:(glob)tests/**/helpers/${h}.ts`);
+      expect(f, h).toHaveLength(1);
+    }
   });
 
   it('none is in neither list', () => {

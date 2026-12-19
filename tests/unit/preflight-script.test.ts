@@ -118,6 +118,13 @@ describe('preflight.sh cannot be read as green when it was not', () => {
   });
 });
 
+/** The slow scanners (tests/repo-wide-slow.txt): preflight never runs them. */
+const listedSlow = (): string[] =>
+  read('tests/repo-wide-slow.txt')
+    .split('\n')
+    .map(l => l.replace(/#.*/, '').trim())
+    .filter(Boolean);
+
 describe('preflight.sh run for real against a fake vitest', () => {
   const dir = mkdtempSync(join(tmpdir(), 'preflight-'));
   const fake = (name: string, body: string) => {
@@ -150,6 +157,19 @@ describe('preflight.sh run for real against a fake vitest', () => {
     expect(r.code).toBe(0);
     expect(r.last).toMatch(/^PREFLIGHT INCOMPLETE/);
     expect(r.last).toContain('NOT green');
+  });
+
+  it('with the related run skipped it names the guards that did NOT run (the slow scanners) and says the full unit run is CI', () => {
+    const r = run('echo " Test Files  1 passed (1)"; exit 0');
+    const slow = listedSlow();
+    expect(slow.length).toBeGreaterThan(0);
+    expect(r.out).toMatch(/guards NOT run here/);
+    for (const f of slow) expect(r.out, f).toContain(f);
+    expect(r.out).toContain('every other unit test');
+    // said before the last line, which stays the PREFLIGHT INCOMPLETE summary
+    expect(r.out.indexOf('guards NOT run here')).toBeLessThan(
+      r.out.indexOf('PREFLIGHT INCOMPLETE')
+    );
   });
 
   it('a failing run still fails', () => {
