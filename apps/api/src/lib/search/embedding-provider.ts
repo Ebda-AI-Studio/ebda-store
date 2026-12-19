@@ -8,7 +8,9 @@
 //
 // Output shape measured 2026-10-16 on the Whisky account through the binding:
 // `{ shape: [2, 1024], data: [[...1024], [...1024]], pooling: 'cls' }` for two texts.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { cfBindings } from '../../cf/bindings';
+import { meteredAiRun } from '../ai/call-meter';
 
 export const EMBED_MODEL = '@cf/baai/bge-m3';
 /** Must equal the `halfvec(N)` of `product_embeddings.embedding` (asserted by a unit test). */
@@ -151,12 +153,24 @@ function batched(
   };
 }
 
+/**
+ * COST-MEASURE-1217: whose embedding call this is. The query path and the index jobs run their embeds inside `withEmbedMeter({ storeId, feature })`;
+ * the help index (a platform job) runs with storeId null. A call made outside any scope is metered as `embed-unscoped`, so it shows up in the report
+ * instead of vanishing.
+ */
+const embedScope = new AsyncLocalStorage<{ storeId: string | null; feature: string }>();
+export const withEmbedMeter = <T>(
+  meta: { storeId: string | null; feature: string },
+  fn: () => T
+): T => embedScope.run(meta, fn);
+
 const bindingProvider = (): EmbeddingProvider | null => {
   const ai = cfBindings()?.AI;
   if (!ai) return null;
   return batched(
     async (texts, signal) => {
-      const out = (await ai.run(EMBED_MODEL, { text: texts }, { signal })) as {
+      const meta = embedScope.getStore() ?? { storeId: null, feature: 'embed-unscoped' };
+      const out = (await meteredAiRun(ai, meta, EMBED_MODEL, { text: texts }, { signal })) as {
         data?: unknown;
       } | null;
       return out?.data as number[][];

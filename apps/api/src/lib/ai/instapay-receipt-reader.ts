@@ -31,6 +31,7 @@ import {
   type ParsedExtraction,
 } from '@ebda/shared';
 import { cfBindings } from '../../cf/bindings';
+import { meteredAiRun } from './call-meter';
 import logger from '../logger';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
@@ -394,7 +395,9 @@ const defaultCall: ReceiptModelCall = async ({
     });
   }
   const model = receiptModelId();
-  const out = await ai.run(
+  const out = await meteredAiRun(
+    ai,
+    { storeId, feature: 'instapay-receipt' },
     model,
     {
       messages: [
@@ -542,7 +545,9 @@ const defaultAutoCall: AutoReadCall = async ({ storeId, imageBase64, mimeType, s
       cfBindings()?.INSTAPAY_RECEIPT_AI_MODEL ?? process.env.INSTAPAY_RECEIPT_AI_MODEL;
     const model =
       (typeof override === 'string' ? override.trim() : '') || INSTAPAY_RECEIPT_AI_MODEL_DEFAULT;
-    const out = await ai.run(
+    const out = await meteredAiRun(
+      ai,
+      { storeId, feature: 'instapay-receipt' },
       model,
       {
         messages: [

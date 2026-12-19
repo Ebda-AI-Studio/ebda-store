@@ -109,3 +109,18 @@ export { scrubUserFromStoreDo } from './platform-erasure';
 export type { ReceiptRow as InstapayReceiptRow } from './do/instapay-receipts';
 export type { VectorWork, VectorizeLike, EmbeddingProviderLike } from './do/search-vectors';
 export type { OrderRefundQuote, RefundFigures, ReturnMoney } from './do/returns';
+export {
+  meterCall,
+  meterHourlyCall,
+  lastMeterDay,
+  oldestMeterCallAt,
+  meterDayTotals,
+  upsertMeterDayRows,
+  deleteMeterCallsBefore,
+  meterRolledStoreModels,
+  meterRawStoreModels,
+  type AiCallMeterRow,
+  type AiCallMeterHourlyRow,
+  type AiCallMeterDayRow,
+  type AiCallMeterStoreMonthRow,
+} from './platform/ai-call-meter';

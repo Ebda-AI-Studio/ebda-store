@@ -24,6 +24,7 @@ import {
   EmbeddingError,
   getEmbeddingProvider,
   toHalfvecLiteral,
+  withEmbedMeter,
   type EmbeddingProvider,
 } from '../lib/search/embedding-provider';
 import logger from '../lib/logger';
@@ -496,7 +497,9 @@ export async function indexStore(
     if (!(await takeEmbedCalls(providerCallsFor(plan.items))))
       return finish({ embedded, remaining: true, capped: true });
     try {
-      const vectors = await embedItems(provider, plan.items);
+      const vectors = await withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+        embedItems(provider, plan.items)
+      );
       await sleep(embedThrottleMs());
       ok = vectors.map((vec, i) => ({ id: vec.id, hash: plan.items[i].key, vec }));
     } catch (err) {
@@ -504,14 +507,18 @@ export async function indexStore(
       if (!(err instanceof EmbeddingError)) throw err;
       if (!(await takeEmbedCalls(plan.items.length)))
         return finish({ embedded, remaining: true, capped: true });
-      const first = await embedSingles(provider, plan.items, embedThrottleMs());
+      const first = await withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+        embedSingles(provider, plan.items, embedThrottleMs())
+      );
       const again = retryableFailures(plan.items, first);
       let retried: SingleResult[] = [];
       if (again.length > 0) {
         await sleep(opts.retryBackoffMs ?? SINGLE_RETRY_BACKOFF_MS);
         if (!(await takeEmbedCalls(again.length)))
           return finish({ embedded, remaining: true, capped: true });
-        retried = await embedSingles(provider, again, embedThrottleMs());
+        retried = await withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+          embedSingles(provider, again, embedThrottleMs())
+        );
       }
       const settled = settleSingles(first, retried);
       if (settled.outage) throw err;

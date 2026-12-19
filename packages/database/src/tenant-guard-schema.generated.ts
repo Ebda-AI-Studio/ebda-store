@@ -146,6 +146,8 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       shopifyImportItems: 'ShopifyImportItem',
       catalogImportItems: 'CatalogImportItem',
       aiUsage: 'AiUsage',
+      aiCallMeter: 'AiCallMeter',
+      aiCallMeterDaily: 'AiCallMeterDaily',
       bulkAiJobs: 'BulkAiJob',
       aiReplaceBackups: 'AiReplaceBackup',
       faqs: 'StoreFaq',
@@ -1090,6 +1092,22 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
   {
     name: 'AiUsage',
     table: 'ai_usage',
+    storeId: true,
+    relations: {
+      store: 'Store',
+    },
+  },
+  {
+    name: 'AiCallMeter',
+    table: 'ai_call_meter',
+    storeId: true,
+    relations: {
+      store: 'Store',
+    },
+  },
+  {
+    name: 'AiCallMeterDaily',
+    table: 'ai_call_meter_daily',
     storeId: true,
     relations: {
       store: 'Store',

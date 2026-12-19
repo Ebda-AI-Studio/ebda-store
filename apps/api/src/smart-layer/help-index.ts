@@ -7,7 +7,7 @@
  */
 import { foldArabic, maskForModel, type HelpHit, type Locale } from '@ebda/shared/smart-layer';
 import { cfBindings } from '../cf/bindings';
-import { getEmbeddingProvider } from '../lib/search/embedding-provider';
+import { getEmbeddingProvider, withEmbedMeter } from '../lib/search/embedding-provider';
 
 type HelpCorpusDoc = {
   articleId: string;
@@ -74,7 +74,9 @@ export function helpDeps(): HelpDeps {
   return {
     kv: b?.KV_CACHE as Kv | undefined,
     vectors: b?.PRODUCT_VECTORS as unknown as Vec | undefined,
-    embed: provider ? t => provider.embed(t) : undefined,
+    embed: provider
+      ? t => withEmbedMeter({ storeId: null, feature: 'help-embed' }, () => provider.embed(t))
+      : undefined,
   };
 }
 

@@ -43,7 +43,11 @@ import {
   writeEmbeddings,
   type StaleDoc,
 } from '../../../services/product-index.service';
-import { EmbeddingError, getEmbeddingProvider } from '../../search/embedding-provider';
+import {
+  EmbeddingError,
+  getEmbeddingProvider,
+  withEmbedMeter,
+} from '../../search/embedding-provider';
 import { alertOutageOnce, takeEmbedCalls } from '../../search/embed-budget';
 import logger from '../../logger';
 import { doStoreIds } from '../../jobs/do-guard';
@@ -151,7 +155,9 @@ async function indexRounds(
       // doc AND words texts share one call (SEARCH-T13-7).
       if (!(await takeEmbedCalls(providerCallsFor(plan.items)))) return { globalCapped: true };
       try {
-        const vectors = await embedItems(provider, plan.items);
+        const vectors = await withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+          embedItems(provider, plan.items)
+        );
         await sleep(embedThrottleMs()); // sleep-after-success, per real call
         return { vectors };
       } catch (err) {
@@ -229,7 +235,9 @@ async function isolate(
         const provider = getEmbeddingProvider();
         if (!provider) throw new NonRetriableError('search-index: embedding provider went away');
         if (!(await takeEmbedCalls(chunk.length))) return null; // SEARCH-T11-19
-        return embedSingles(provider, chunk, embedThrottleMs());
+        return withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+          embedSingles(provider, chunk, embedThrottleMs())
+        );
       })) as SingleResult[] | null;
       if (res === null) return null;
       out.push(...res);
