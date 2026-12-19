@@ -112,12 +112,13 @@ const ops: Record<string, string[]> = {};
  * 37 ceiling was stale: 19 measured before this change).
  * Merge of PERF-ORDER-PURGE-1 onto PERF-BATCH-1: order create is 31 calls / 18 waves (measured on workerd, 2026-11-19): the purge touch
  * is one serial wave after the batched limiter prefetch brought the order path to 17. Cost if wrong: one serial DO hop (~1 wave) on order create.
- * COST-LIMITS-1216 (DO batching), RELEASE 1 (the reader release): the budgets below are UNCHANGED from main, because release 1 alone
- * barely moves these routes. Measured on workerd 2026-12-17, remote calls / waves, main then release 1 (two runs each): product list 3/2 then
- * 3/2, pdp 3/3 then 3/3, order create 29/15-16 then 27-28/15, customer /auth/me 4/3 then 4/3, merchant order list 5/4 then 5/4. Release 1
- * still mints plain-uuid jtis and sends writes one by one; the savings (jti + token version in ONE call, batched stock/write RPCs) come
- * from release 2 (feat/do-calls-per-request-2), which tightens the budgets. A failed run prints the measured table.
- * The merchant token below carries a plain-uuid jti, like a real login of this release; revocation of BOTH formats is asserted at the end.
+ * COST-LIMITS-1216 (DO batching), RELEASE 2 (the writer release). Measured on workerd 2026-12-17, remote calls / waves, main then release 1
+ * then release 2 (release 2: three identical runs): product list 3/2, 3/2, 3/2; pdp 3/3, 3/3, 3/3; order create 29/15-16, 27-28/15, 28/15;
+ * customer /auth/me 4/3, 4/3, 3/3; merchant order list 5/4, 5/4, 4/4. So the real saving is ONE AuthState call per authenticated request
+ * (jti denylist + token version share a shard once tokens are `<userId>.<uuid>`); batched stock/write RPCs and the status memo do not
+ * move these test routes measurably (order create stays ~28), and the budgets for product list, pdp and sign-in are unchanged from main.
+ * The merchant token below carries a `<userId>.<uuid>` jti; revocation of BOTH formats is asserted at the end. A failed run prints
+ * the measured table.
  * The NEON-SCALE-1 targets (public reads 0 D1 / 0 DO; a cart or order write ONE batched DO call) are NOT met yet: the order and
  * cart paths still make 10 StoreDO calls each (see the PR's follow-ups). Lower a ceiling whenever a change lowers the count.
  */
@@ -127,10 +128,10 @@ const BUDGET: Record<string, { remote: number; waves: number }> = {
   pdp: { remote: 3, waves: 4 },
   'cart get': { remote: 2, waves: 2 },
   'cart add (guest)': { remote: 15, waves: 13 },
-  'order create (guest, cod)': { remote: 31, waves: 18 },
+  'order create (guest, cod)': { remote: 29, waves: 16 },
   'customer sign-in': { remote: 13, waves: 7 },
-  'customer /auth/me': { remote: 4, waves: 3 },
-  'merchant order list': { remote: 6, waves: 4 },
+  'customer /auth/me': { remote: 3, waves: 3 },
+  'merchant order list': { remote: 4, waves: 4 },
 };
 async function measure(name: string, res: Response): Promise<{ tally: Tally; body: string }> {
   const body = await res.text();
@@ -182,8 +183,12 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     expect(created.status).toBe(200);
     storeId = ((await created.json()) as { id: string }).id;
     await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
-    // release 1 still mints plain-uuid jtis (COST-LIMITS-1216 two-release rollout), so the merchant token carries one, like a real login
-    ownerTok = await accessToken({ userId: owner, jti: 'j-budget-owner', role: 'store_admin' });
+    // release 2 mints `<userId>.<uuid>` (COST-LIMITS-1216): its denylist entry shares the token-version shard
+    ownerTok = await accessToken({
+      userId: owner,
+      jti: `${owner}.${crypto.randomUUID()}`,
+      role: 'store_admin',
+    });
 
     productId = crypto.randomUUID();
     const now = Date.now();
@@ -360,7 +365,7 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     expect((await list(tok2)).status).toBe(401);
     await authState(`user:tv:${owner}`, [['set', `user:tv:${owner}`, '0', {}]]);
 
-    // the plain-uuid jti (what release 1 mints) is denied just the same
+    // a plain-uuid jti (minted before release 2) is denied just the same
     const oldJti = crypto.randomUUID();
     const old = await accessToken({ userId: owner, jti: oldJti, role: 'store_admin' });
     expect((await list(old)).status).toBe(200);

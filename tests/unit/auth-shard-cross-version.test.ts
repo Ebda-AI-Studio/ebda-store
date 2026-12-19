@@ -7,11 +7,13 @@
  * denial and accepts a signed-out token. The within-version tests (revocation-one-call) cannot see this.
  *
  * Releases:
- *   R0 = main before this work (FROZEN below: never edit it, it is what is deployed today)
- *   R1 = the READER release: the new shard rule, still mints plain-uuid jtis
- *   R2 = the WRITER release (feat/do-calls-per-request-2): mints `<userId>.<uuid>`; R2's shard rule is R1's
+ *   R0 = main before this work (FROZEN below: never edit it)
+ *   R1 = the READER release (#1515): the new shard rule, still mints plain-uuid jtis (FROZEN below)
+ *   R2 = the WRITER release (this branch): mints `<userId>.<uuid>`; its shard rule is R1's
  * The rule that makes this safe: a release may only MINT a jti format whose shard the previous release already computes the same
- * way. R1 mints plain uuids (same shard under R0). R2 mints `<userId>.<uuid>` (R1 already reads it from the token-version shard).
+ * way. R1 minted plain uuids (same shard under R0). R2 mints `<userId>.<uuid>` (R1 already reads it from the token-version shard).
+ *
+ * This file lives in both PRs. In release 1 it checks R1-vs-R0; here it checks R2-vs-R1 and keeps the R0 hazard as documentation.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
@@ -28,14 +30,23 @@ vi.mock('@api/lib/logger', () => ({
   default: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-// ---- FROZEN fixture: the shard rule of R0 (main, before COST-LIMITS-1216), copied verbatim. Do not edit. -------------------------
-const R0_PUBLIC_RL_KEY = /^rl:(?:public|public-tenant|store-miss|public-search):(.+)$/;
+// ---- FROZEN fixtures: the shard rules of R0 (main before COST-LIMITS-1216) and R1 (#1515), copied verbatim. Do not edit. ---------
+const PUBLIC_RL_KEY = /^rl:(?:public|public-tenant|store-miss|public-search):(.+)$/;
 function r0ShardKey(key: string): string {
-  const rl = R0_PUBLIC_RL_KEY.exec(key);
+  const rl = PUBLIC_RL_KEY.exec(key);
   if (rl) return `rl-client:${rl[1]}`;
   return key.replace(/:(attempts|locked|row)$/, '');
 }
+const R1_JTI_DENY_KEY = /^jti:deny:([^.:/\s]{1,64})\.[0-9a-f-]{36}$/;
+function r1ShardKey(key: string): string {
+  const rl = PUBLIC_RL_KEY.exec(key);
+  if (rl) return `rl-client:${rl[1]}`;
+  const jti = R1_JTI_DENY_KEY.exec(key);
+  if (jti) return `user:tv:${jti[1]}`;
+  return key.replace(/:(attempts|locked|row)$/, '');
+}
 const r0Shard = (key: string): number => fnv1a(r0ShardKey(key)) % AUTH_STATE_SHARDS;
+const r1Shard = (key: string): number => fnv1a(r1ShardKey(key)) % AUTH_STATE_SHARDS;
 // -------------------------------------------------------------------------------------------------------------------------------
 
 class RecordingNamespace {
@@ -75,44 +86,45 @@ const mintedJti = (): string =>
     }
   ).jti;
 
-describe('release 1 (reader) vs release 0 (main): what R1 mints must hash where R0 looks', () => {
-  it('a denial of a jti minted by THIS release is written on the shard the R0 rule reads', async () => {
-    // 24 tokens: a wrong format would coincide with the R0 shard by chance (1 in 32) for one token, never for all of them
+describe('release 2 (writer) vs release 1 (reader): what R2 mints must hash where R1 looks', () => {
+  it('a denial of a jti minted by THIS release is written on the shard the R1 rule reads', async () => {
+    // 24 tokens: a wrong shard rule would coincide by chance (1 in 32) for one token, never for all of them
     for (let i = 0; i < 24; i++) {
       const key = `jti:deny:${mintedJti()}`;
       ns.calls.length = 0;
       await redis.setex(key, 60, '1'); // the real writer of this release (logout / impersonation end)
       expect(ns.calls).toHaveLength(1);
-      expect(ns.calls[0]!.shard).toBe(`shard-${r0Shard(key)}`); // R0 would look here
-      expect(shardOf(key)).toBe(r0Shard(key));
+      expect(ns.calls[0]!.shard).toBe(`shard-${r1Shard(key)}`); // R1 would look here
+      expect(shardOf(key)).toBe(r1Shard(key));
+      expect(await redis.exists(key)).toBe(1);
     }
   });
 
-  it('every jwtid the API signs with is a plain uuid (both mint sites), so R0 finds its denial', () => {
-    // signAccessToken is exercised above; the impersonation token is signed inline in admin.routes.ts: read its jwtid expression
+  it('the access-token and impersonation mint sites sign `<userId>.<uuid>` (refresh, MFA challenge and invite tokens are not access tokens and keep plain uuids; not scanned here)', () => {
+    expect(mintedJti()).toMatch(new RegExp(`^${UID}\\.[0-9a-f-]{36}$`));
     const src = fs.readFileSync(
       path.resolve(__dirname, '../../apps/api/src/routes/admin.routes.ts'),
       'utf8'
     );
     const exprs = [...src.matchAll(/jwtid:\s*([^,\n]+)/g)].map(m => m[1]!.trim());
     expect(exprs.length).toBeGreaterThan(0);
-    for (const e of exprs) expect(e, `jwtid expression: ${e}`).toBe('crypto.randomUUID()');
-    expect(mintedJti()).toMatch(/^[0-9a-f-]{36}$/);
+    for (const e of exprs)
+      expect(e, `jwtid expression: ${e}`).toBe('`${target.id}.${crypto.randomUUID()}`');
+  });
+
+  it('R2 still finds a denial of a plain-uuid jti written by R1 (a token minted before this release)', async () => {
+    const key = 'jti:deny:22222222-2222-4222-8222-222222222222';
+    expect(shardOf(key)).toBe(r1Shard(key));
+    await redis.setex(key, 60, '1');
+    expect(ns.calls[0]!.shard).toBe(`shard-${r1Shard(key)}`);
+    expect(await redis.exists(key)).toBe(1);
   });
 });
 
-describe('the hazard that makes release 2 wait', () => {
-  it('a `<userId>.<uuid>` denial is NOT on the shard R0 reads: R0 code would accept a signed-out token', () => {
+describe('the hazard that makes release 2 wait for release 1', () => {
+  it('a `<userId>.<uuid>` denial is NOT on the shard R0 (main, before release 1) reads', () => {
     const key = `jti:deny:${UID}.22222222-2222-4222-8222-222222222222`;
-    // R1 reads it from the token-version shard; R0 hashes the whole key somewhere else (1 in 32 would coincide by chance;
-    // this fixed key does not)
-    expect(shardOf(key)).toBe(shardOf(`user:tv:${UID}`));
-    expect(shardOf(key)).not.toBe(r0Shard(key));
-  });
-
-  it('R1 (this code) finds a denial written under the `<userId>.<uuid>` format, i.e. a rollback from R2 to R1 is safe', async () => {
-    const key = `jti:deny:${UID}.22222222-2222-4222-8222-222222222222`;
-    await redis.setex(key, 60, '1'); // R2 writes
-    expect(await redis.exists(key)).toBe(1); // R1 reads (the same rule, this code)
+    expect(shardOf(key)).toBe(r1Shard(key));
+    expect(shardOf(key)).not.toBe(r0Shard(key)); // a rollback past release 1 would lose this denial
   });
 });

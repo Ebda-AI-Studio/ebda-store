@@ -3,8 +3,9 @@ import express from 'express';
 import request from 'supertest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { requestBudget, storeShard } from '../../lib/request-budget';
-import { newIoTally } from '../../lib/io-tally';
+import { recordEdgePoint, requestBudget, storeShard } from '../../lib/request-budget';
+import { currentIoTally, newIoTally } from '../../lib/io-tally';
+import { serverTiming } from '../../lib/request-timing';
 import { breaches, runRequestBudgetAlert } from '../../lib/request-budget-alert';
 
 type AlertedStore = NonNullable<Parameters<typeof runRequestBudgetAlert>[3]>;
@@ -61,6 +62,52 @@ describe('requestBudget (FOLD-COUNTERS)', () => {
     expect((points[0]!.doubles as number[]).slice(3)).toEqual([3, 2, 5, 1]);
     expect((points[1]!.doubles as number[]).slice(3)).toEqual([0, 0, 0, 0]);
     expect(JSON.stringify(points)).not.toMatch(/store-do:|ops/); // counts only, no op labels
+  });
+
+  it('the REAL serverTiming tally reaches the data point: calls made inside the request are the doubles (fails if the link `res.locals.ioTally` is removed)', async () => {
+    const points: Array<Record<string, unknown>> = [];
+    const app = express();
+    app.use(serverTiming); // the production middleware opens the tally and links it to res.locals.ioTally
+    app.use(
+      requestBudget(
+        () => ({ writeDataPoint: p => void points.push(p) }),
+        () => 0
+      )
+    );
+    app.get('/calls', (_q, s) => {
+      const io = currentIoTally()!; // the tally of THIS request, exactly as a wrapped binding call would tally into it
+      io.n['store-do'] += 2;
+      io.n['auth-state'] += 1;
+      io.n.d1 += 4;
+      io.n.kv += 3;
+      s.json({});
+    });
+    await request(app).get('/calls');
+    await settle();
+    expect(points).toHaveLength(1);
+    expect((points[0]!.doubles as number[]).slice(3)).toEqual([2, 1, 4, 3]);
+  });
+
+  it('the edge path writes its own sampled point: `edge:<state>`, the auth-state calls of the generation read, and nothing else', () => {
+    const points: Array<Record<string, unknown>> = [];
+    const sink = () => ({ writeDataPoint: (p: Record<string, unknown>) => void points.push(p) });
+    const io = newIoTally();
+    io.n['auth-state'] = 1;
+    recordEdgePoint({ state: 'HIT', status: 200, ms: 12, io }, sink, () => 0);
+    recordEdgePoint({ state: 'HIT', status: 200, ms: 12, io: newIoTally() }, sink, () => 0); // memo hit: zero calls
+    recordEdgePoint({ state: 'MISS', status: 200, ms: 900, io }, sink, () => 0);
+    recordEdgePoint({ state: 'HIT', status: 200, ms: 12, io }, sink, () => 0.9); // not sampled
+    recordEdgePoint({ state: null, status: 200, ms: 1, io }, sink, () => 0); // not a public-edge answer
+    recordEdgePoint({ state: 'weird', status: 200, ms: 1, io }, sink, () => 0);
+    expect(points.map(p => p.indexes)).toEqual([['edge:HIT'], ['edge:HIT'], ['edge:MISS']]);
+    expect(points[0]!.doubles).toEqual([20, 12, 200, 0, 1, 0, 0]);
+    expect((points[1]!.doubles as number[]).slice(3)).toEqual([0, 0, 0, 0]);
+    expect(JSON.stringify(points)).not.toMatch(/http|\/api|store-/); // no path, no id
+  });
+
+  it('the p95 / 5xx alert ignores the edge points (a MISS time includes the origin render)', () => {
+    const src = readFileSync(join(__dirname, '../../lib/request-budget-alert.ts'), 'utf8');
+    expect(src).toContain("index1 NOT LIKE 'edge:%'");
   });
 
   it('samples 1 in 20 for healthy fast requests but always keeps non-2xx', async () => {

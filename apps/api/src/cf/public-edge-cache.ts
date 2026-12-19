@@ -35,7 +35,8 @@ import {
 } from '../lib/edge-gens';
 
 const META = 'x-ebda-edge-meta';
-const STATE = 'x-edge-cache';
+/** The response header that says how the edge answered: HIT | STALE | MISS | BYPASS (read by worker.ts for the edge counters). */
+export const STATE = 'x-edge-cache';
 const API = '/api/v1/public';
 
 /** Request headers that make a response depend on who asks, or that select a non-default backend. */

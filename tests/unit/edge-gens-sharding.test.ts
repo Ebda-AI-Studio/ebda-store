@@ -112,7 +112,7 @@ import {
 } from '../../apps/api/src/lib/edge-gens';
 import { invalidateCachedPrefix } from '../../apps/api/src/lib/public-cache';
 
-describe('security review fixes (ABA epoch, bump race, status never memoised)', () => {
+describe('security review fixes (ABA epoch, bump race, status memoised 1 s, dropped by a bump)', () => {
   beforeEach(() => {
     h.gens.clear();
     h.reads.length = 0;

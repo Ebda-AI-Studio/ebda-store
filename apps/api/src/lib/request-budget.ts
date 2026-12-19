@@ -72,6 +72,37 @@ function sampleWeight(status: number, ms: number, rand: () => number = Math.rand
   return rand() * SAMPLE_RATE < 1 ? SAMPLE_RATE : 0;
 }
 
+const EDGE_STATES = new Set(['HIT', 'STALE', 'MISS', 'BYPASS']);
+
+/**
+ * The EDGE path of a public read (COST-LIMITS-1216 finding "step 0 cannot measure the edge"): `servePublicEdge` runs in the Worker
+ * BEFORE Express, so an edge HIT never opens a request tally and writes no Express point, and the status-generation read it makes
+ * (the one the 1 s memo saves) is outside every Express tally. This writes ONE extra sampled point (1 in 20, same dataset, no extra
+ * Durable Object call: it only observes a tally opened around the generation read) for each request that went through
+ * `servePublicEdge`: index `edge:<HIT|STALE|MISS|BYPASS>`, doubles [weight, ms, status, 0, auth-state calls of the validation read, 0, 0].
+ * Calls per request over ALL traffic = sum(weight * calls) over Express points AND edge points, divided by
+ * sum(weight) over Express points + edge points with index `edge:HIT` or `edge:STALE` (a MISS/BYPASS also reaches Express, which counts it).
+ * The p95 / 5xx alert ignores `edge:*` (`ms` of a MISS includes the origin render). Counts only, nothing user-supplied.
+ */
+export function recordEdgePoint(
+  args: { state: string | null; status: number; ms: number; io: IoTally },
+  sink: () => AnalyticsEngineLike | undefined = () => cfBindings()?.REQUEST_BUDGET,
+  rand: () => number = Math.random
+): void {
+  try {
+    if (!args.state || !EDGE_STATES.has(args.state)) return;
+    const ae = sink();
+    if (!ae || rand() * SAMPLE_RATE >= 1) return;
+    ae.writeDataPoint({
+      indexes: [`edge:${args.state}`],
+      blobs: ['none', 'GET', statusClass(args.status)],
+      doubles: [SAMPLE_RATE, args.ms, args.status, ...ioCounts(args.io)],
+    });
+  } catch {
+    /* telemetry never affects the response */
+  }
+}
+
 export function requestBudget(
   sink: () => AnalyticsEngineLike | undefined = () => cfBindings()?.REQUEST_BUDGET,
   rand: () => number = Math.random
