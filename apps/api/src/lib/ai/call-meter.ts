@@ -115,14 +115,14 @@ interface MeterSql {
   meterHourlyCall: typeof meterHourlyCall;
 }
 let meterSql: MeterSql | undefined;
-let meterSqlLoading: Promise<MeterSql> | undefined;
 /**
  * The query layer's meter writes, loaded once and lazily: `@ebda-src/repo` resolves only in the Worker bundle, and the Node build
  * loads this file too (API-NODE-LOAD-1). Once loaded, a write starts in the same tick as the call.
  */
 // pq-allow(unused-export): the unit test preloads the query layer so its synchronous reads see the write
 export function loadMeterSql(): Promise<MeterSql> {
-  return (meterSqlLoading ??= import('@ebda-src/repo').then(m => (meterSql = m)));
+  // the SETTLED module is cached, never the promise: a promise kept on a module dies with the request that made it (EBDA-API-2H)
+  return import('@ebda-src/repo').then(m => (meterSql = m));
 }
 
 /** Record one call. Returns at once; the write is detached and cannot throw into the caller. */
