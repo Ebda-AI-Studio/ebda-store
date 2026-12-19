@@ -279,6 +279,13 @@ export function refreshAccessToken(): Promise<string | null> {
           if (lastGrant) handleSessionEnded();
           return null;
         }
+        // 401 REAUTH_REQUIRED: a platform administrator's sign-in is older than the Ruling ID-15 limit (30 days). Only a real,
+        // signed-in admin session gets this answer (never an anonymous visitor), so say so even on a first-load check and come
+        // back to this page after the fresh sign-in, instead of a silent drop to the sign-in page.
+        if (error.status === 401 && error.code === 'REAUTH_REQUIRED') {
+          handleSessionEnded(undefined, 'reauth');
+          return null;
+        }
         // Any other clear refusal means there is no session to keep.
         if (isClearSessionRefusal(error.status, error.code)) return null;
       }
@@ -799,6 +806,9 @@ async function apiRequestInner<T = unknown>(
       // only calls non-gated routes (/auth/me, /auth/mfa/*) so this can't loop.
       // The session was revoked server-side (password change, signed out elsewhere): end it visibly, once.
       if (typeof window !== 'undefined' && errCode === 'TOKEN_REVOKED') handleSessionEnded();
+      // A platform-admin token past the Ruling ID-15 limit (30 days since the sign-in): sign in again, then come back here.
+      if (typeof window !== 'undefined' && errCode === 'REAUTH_REQUIRED')
+        handleSessionEnded(undefined, 'reauth');
       // TEN-4: STEP_UP_REQUIRED is handled by apiRequest (confirm in place, retry once); it never ends the session here.
       if (
         typeof window !== 'undefined' &&

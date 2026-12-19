@@ -95,7 +95,7 @@
   "devDependencies": {
     "@commitlint/cli": "^20.5.3",
     "@commitlint/config-conventional": "^20.5.3",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@resvg/resvg-js": "^2.6.2",
     "@secretlint/secretlint-rule-preset-recommend": "^12.0.0",
     "@stryker-mutator/core": "^9.6.1",
@@ -105,8 +105,8 @@
     "@types/node": "^20.10.0",
     "@types/supertest": "^7.2.0",
     "@types/swagger-jsdoc": "^6.0.4",
-    "@typescript-eslint/eslint-plugin": "^8.75.0",
-    "@typescript-eslint/parser": "^8.75.0",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
     "@vitest/coverage-v8": "^4.1.12",
     "@vitest/ui": "^4.1.12",
     "eslint": "^9.0.0",
@@ -121,10 +121,10 @@
     "secretlint": "^12.0.0",
     "supertest": "^7.3.2",
     "typescript": "^5.3.0",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.1.12",
     "zod": "4.6.7",
-    "zxing-wasm": "3.1.8"
+    "zxing-wasm": "3.1.9"
   },
   "lint-staged": {
     "*": [
@@ -171,7 +171,7 @@
     },
     "nanoid": "3.3.18",
     "magicast": "0.5.5",
-    "hono": "4.13.24",
+    "hono": "4.13.27",
     "ip-address": "10.7.5",
     "@opentelemetry/propagator-jaeger": "2.9.0",
     "rimraf": {
@@ -196,7 +196,7 @@
     "terser": "^5.51.3",
     "deepmerge-ts": "^8.0.0",
     "qs": "6.16.2",
-    "wrangler": "4.172.1",
+    "wrangler": "4.173.1",
     "basic-ftp": "6.2.4",
     "systeminformation": "5.33.18",
     "postcss-selector-parser": "7.1.6",

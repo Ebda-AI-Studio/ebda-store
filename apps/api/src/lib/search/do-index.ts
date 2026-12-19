@@ -10,7 +10,12 @@ import { NonRetriableError } from '../jobs/errors';
 import logger from '../logger';
 import { cfBindings } from '../../cf/bindings';
 import { storeMoney } from '../repo-factory';
-import { EMBED_MAX_BATCH, EmbeddingError, getEmbeddingProvider } from './embedding-provider';
+import {
+  EMBED_MAX_BATCH,
+  EmbeddingError,
+  getEmbeddingProvider,
+  withEmbedMeter,
+} from './embedding-provider';
 import { embedStoreDailyCap, embedThrottleMs } from '../../services/product-index.service';
 import { takeEmbedCalls } from './embed-budget';
 
@@ -86,7 +91,9 @@ export async function indexRoundsDo(
       if (!(await takeEmbedCalls(Math.ceil(texts.length / EMBED_MAX_BATCH))))
         return { globalCapped: true };
       try {
-        const vs = await embedTexts(texts);
+        const vs = await withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+          embedTexts(texts)
+        );
         await sleep(embedThrottleMs());
         let at = 0;
         const built = plan.work.map(w => {
@@ -105,7 +112,14 @@ export async function indexRoundsDo(
       let sent = 0;
       for (const w of plan.work) {
         try {
-          built.push(assign(w, await embedTexts(textsOf(w))));
+          built.push(
+            assign(
+              w,
+              await withEmbedMeter({ storeId, feature: 'search-index' }, () =>
+                embedTexts(textsOf(w))
+              )
+            )
+          );
           sent += textsOf(w).length;
           await sleep(embedThrottleMs());
         } catch (err) {

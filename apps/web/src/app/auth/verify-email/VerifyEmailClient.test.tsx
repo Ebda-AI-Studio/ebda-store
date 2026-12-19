@@ -15,7 +15,15 @@ vi.mock('../../../contexts/LanguageContext', () => ({
     t: (en: string, ar: string) => (lang.language === 'ar' ? ar : en),
   }),
 }));
-vi.mock('../../../contexts/StoreContext', () => ({ useStoreUrl: () => (p: string) => p }));
+const resend = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('../../../lib/api', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  api: { resendVerification: resend.post },
+}));
+vi.mock('../../../contexts/StoreContext', () => ({
+  useStore: () => ({ store: { id: 'store-1' } }),
+  useStoreUrl: () => (p: string) => p,
+}));
 vi.mock('../../../components', () => ({
   MinimalChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -303,8 +311,12 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
   /** A request the test answers by hand, in whatever order it likes. */
   function pending() {
     let resolve!: (r: Response) => void;
-    const promise = new Promise<Response>(r => (resolve = r));
-    return { promise, resolve };
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<Response>((r, j) => {
+      resolve = r;
+      reject = j;
+    });
+    return { promise, resolve, reject };
   }
   async function pasteLink(token: string) {
     window.history.replaceState({}, '', `/auth/verify-email#token=${token}`);
@@ -358,7 +370,7 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     expect(screen.getByText('Email Verified!')).toBeTruthy();
   });
 
-  it('the old link succeeds late, after the new link was refused: the newest answer stays', async () => {
+  it('keeps the newer link refusal when a previous link succeeds late', async () => {
     const a = pending();
     const b = pending();
     globalThis.fetch = vi
@@ -372,6 +384,232 @@ describe('VerifyEmailClient: overlapping answers (review of #1538)', () => {
     );
     expect(screen.getByText('Invalid Link')).toBeTruthy();
     await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    expect(screen.queryByText('Email Verified!')).toBeNull();
     expect(screen.getByText('Invalid Link')).toBeTruthy();
   });
+
+  it('does not show a previous success while waiting for a newer link', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    expect(screen.queryByText('Email Verified!')).toBeNull();
+  });
+
+  it.each([
+    [
+      'throttled',
+      () => jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }),
+      'Too many attempts',
+    ],
+    [
+      'refused',
+      () => jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }),
+      'Invalid Link',
+    ],
+    [
+      'a 5xx',
+      () => jsonRes(503, { success: false, error: { code: 'UNAVAILABLE' } }),
+      "We couldn't verify right now",
+    ],
+  ])(
+    'shows the newer link result when it returns %s after an old success',
+    async (_l, answer, message) => {
+      const a = pending();
+      const b = pending();
+      globalThis.fetch = vi
+        .fn()
+        .mockReturnValueOnce(a.promise)
+        .mockReturnValueOnce(b.promise) as never;
+      await mount();
+      await pasteLink('linkB');
+      await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+      await act(async () => b.resolve(answer()));
+      expect(screen.queryByText('Email Verified!')).toBeNull();
+      expect(screen.getByText(message)).toBeTruthy();
+    }
+  );
+
+  it('offers retry when the newer link fails on the network after an old success', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () => a.resolve(jsonRes(200, { success: true, data: {} })));
+    await act(async () => b.reject(new TypeError('Failed to fetch')));
+    expect(screen.queryByText('Email Verified!')).toBeNull();
+    expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  it('ignores a late refusal from an older link', async () => {
+    const a = pending();
+    const b = pending();
+    globalThis.fetch = vi
+      .fn()
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise) as never;
+    await mount();
+    await pasteLink('linkB');
+    await act(async () =>
+      a.resolve(jsonRes(400, { success: false, error: { code: 'TOKEN_INVALID' } }))
+    );
+    expect(screen.queryByText('Invalid Link')).toBeNull();
+  });
+});
+
+describe('a missing, invalid or expired link offers "Send a new link"', () => {
+  async function mountError(code: string | null) {
+    window.history.replaceState(
+      {},
+      '',
+      code ? '/auth/verify-email?token=tok' : '/auth/verify-email'
+    );
+    if (code)
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(jsonRes(400, { success: false, error: { code } })) as never;
+    await mount();
+  }
+  const ask = async (email = 'a@b.co') => {
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: email } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send a new link' }));
+    });
+  };
+
+  beforeEach(() => resend.post.mockReset());
+
+  it.each([
+    ['missing', null],
+    ['invalid', 'TOKEN_INVALID'],
+    ['expired', 'TOKEN_EXPIRED'],
+  ])('%s link: an email field and the button, one neutral answer', async (_n, code) => {
+    resend.post.mockResolvedValue({ success: true, data: {} });
+    await mountError(code);
+    await ask();
+    expect(resend.post).toHaveBeenCalledWith('a@b.co', 'store-1');
+    expect((await screen.findByRole('status')).textContent).toMatch(
+      /If this email needs verifying/
+    );
+    // the same sentence for any address: it never says whether the account exists
+    expect(screen.queryByText(/no account|not found/i)).toBeNull();
+  });
+
+  it('the answer to a send makes no claim about whether an account exists', async () => {
+    resend.post.mockResolvedValue({ success: true, data: { message: 'x' } });
+    await mountError('TOKEN_INVALID');
+    await ask('nobody@nowhere.co');
+    expect((await screen.findByRole('status')).textContent).toMatch(
+      /If this email needs verifying/
+    );
+  });
+
+  it("a 429 from the route's own limiter has a plain sentence", async () => {
+    resend.post.mockResolvedValue({
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests' },
+    });
+    await mountError('TOKEN_INVALID');
+    await ask();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Too many requests. Please wait a few minutes, then try again.'
+    );
+    expect(screen.queryByText('Too many requests')).toBeNull();
+  });
+
+  it('no double send while one request is in flight', async () => {
+    let done!: (v: unknown) => void;
+    resend.post.mockReturnValue(new Promise(r => (done = r)));
+    await mountError('TOKEN_INVALID');
+    const button = screen.getByRole('button', { name: 'Send a new link' });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'a@b.co' } });
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(resend.post).toHaveBeenCalledTimes(1);
+    await act(async () => done({ success: true, data: {} }));
+  });
+
+  it('in Arabic: the button and the answer', async () => {
+    lang.language = 'ar';
+    resend.post.mockResolvedValue({ success: true, data: {} });
+    await mountError('TOKEN_INVALID');
+    fireEvent.change(screen.getByLabelText('البريد الإلكتروني'), { target: { value: 'a@b.co' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'ابعتلي رابط جديد' }));
+    });
+    expect((await screen.findByRole('status')).textContent).toMatch(/بعتنالك رابط جديد/);
+  });
+});
+
+describe('VerifyEmailClient: verification results belong to the submitted link', () => {
+  it('keeps the newer retry token after an older request resolves across a remount', async () => {
+    let resolvePrevious!: (response: Response) => void;
+    const previous = new Promise<Response>(resolve => {
+      resolvePrevious = resolve;
+    });
+    const fetchMock = vi
+      .fn()
+      .mockReturnValueOnce(previous)
+      .mockResolvedValueOnce(jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } }))
+      .mockResolvedValueOnce(jsonRes(200, { success: true, data: {} }));
+    globalThis.fetch = fetchMock as never;
+    await mount();
+    cleanup();
+    window.history.replaceState({}, '', '/auth/verify-email#token=linkB');
+    await act(async () => {
+      render(<VerifyEmailClient />);
+    });
+    expect(screen.getByText('Try again')).toBeTruthy();
+    await act(async () => resolvePrevious(jsonRes(200, { success: true, data: {} })));
+    await act(async () => fireEvent.click(screen.getByText('Try again')));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ token: 'linkB' });
+    expect(screen.getByText('Email Verified!')).toBeTruthy();
+  });
+  it.each([false, true])(
+    'shows the new link retry after a verified reload (reuse history state: %s)',
+    async reuseState => {
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(jsonRes(200, { success: true, data: {} })) as never;
+      await mount();
+      expect(screen.getByText('Email Verified!')).toBeTruthy();
+      cleanup();
+      // a real reload: fresh module state, the history entry keeps its state
+      resetEmailedTokenState();
+      window.history.replaceState(window.history.state, '', '/auth/verify-email');
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValue(
+          jsonRes(429, { success: false, error: { code: 'RATE_LIMITED' } })
+        ) as never;
+      await mount();
+      expect(screen.getByText('Email Verified!')).toBeTruthy();
+      window.history.replaceState(
+        reuseState ? window.history.state : {},
+        '',
+        '/auth/verify-email#token=linkB'
+      );
+      await act(async () => {
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Email Verified!')).toBeNull();
+      expect(screen.getByText('Too many attempts')).toBeTruthy();
+      expect(screen.getByText('Try again')).toBeTruthy();
+      expect(window.history.state?.ebdaEmailVerified).not.toBe(true);
+    }
+  );
 });

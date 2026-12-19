@@ -163,6 +163,8 @@ vi.mock('@api/services/payment-providers/v2-bridge', () => ({
 }));
 
 import { PaymentService } from '@api/services/payment-providers/payment.factory';
+import { sendAlert } from '@api/services/alerts.service';
+import { recordPaymentEvent } from '@api/services/payment-event.service';
 
 const PAYMENT_ID = 'pay_1';
 const ORDER_ID = 'order_1';
@@ -1151,4 +1153,102 @@ describe('PaymentService.handleWebhook — never acts before a signature verifie
       expect(paymentUpdate).not.toHaveBeenCalled();
     }
   );
+});
+
+// A payment HELD for its amount (a signed message said money was taken, not the amount due) on a Postgres store: a later answer
+// that is not a capture of the amount due changes nothing. Before, a signed per-attempt failed callback failed the order and
+// overwrote the recorded paid amount, and a completed callback with no amount marked the held payment paid.
+describe('handleWebhook (Postgres) — a held payment stays held', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockProviderConfig();
+    assertValidTransitionMock.mockImplementation(() => undefined);
+    paymentUpdateMany.mockResolvedValue({ count: 1 });
+    orderUpdateMany.mockResolvedValue({ count: 1 });
+  });
+
+  function mockHeldPayment() {
+    paymentFindFirst.mockResolvedValue({
+      id: PAYMENT_ID,
+      orderId: ORDER_ID,
+      amount: 5000,
+      currency: 'EGP',
+      status: 'pending',
+      provider: 'paymob',
+      metadata: { amountMismatch: true, paidAmount: 4000, paidCurrency: 'EGP' },
+      order: { storeId: STORE_ID, store: { name: 'Test Store' }, status: 'pending' },
+    });
+  }
+
+  it.each(['failed', 'expired', 'cancelled'])(
+    'a signed %s callback: no claim, no payment write, the recorded amount kept, one P1 per order',
+    async status => {
+      mockHeldPayment();
+      providerParseWebhook.mockReturnValue({ transactionId: TRANSACTION_ID, status });
+
+      await PaymentService.handleWebhook('paymob', { fake: true }, 'sig', STORE_ID);
+
+      expect(orderUpdateMany).not.toHaveBeenCalled(); // the order is not failed
+      expect(paymentUpdateMany).not.toHaveBeenCalled(); // paidAmount / paidCurrency are not overwritten
+      expect(paymentUpdate).not.toHaveBeenCalled();
+      expect(notifyFailure).not.toHaveBeenCalled();
+      expect(vi.mocked(recordPaymentEvent)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventType: 'reconciliation',
+          details: expect.objectContaining({
+            reason: 'failed_answer_on_held_payment',
+            recordedPaidFils: 4000,
+          }),
+        })
+      );
+      const alerts = vi
+        .mocked(sendAlert)
+        .mock.calls.map(c => c[0] as { level: string; source: string; throttleBy?: string });
+      expect(alerts).toEqual([
+        expect.objectContaining({
+          level: 'p1',
+          source: 'payment.webhook.failed_answer_on_held_payment',
+          throttleBy: ORDER_ID,
+        }),
+      ]);
+    }
+  );
+
+  it.each([
+    ['no amount', { amount: undefined, currency: 'EGP' }],
+    ['an over amount', { amount: 6000, currency: 'EGP' }],
+    ['another currency', { amount: 5000, currency: 'USD' }],
+  ])('a completed callback with %s: not marked paid, no fan-out', async (_n, stated) => {
+    mockHeldPayment();
+    providerParseWebhook.mockReturnValue({
+      transactionId: TRANSACTION_ID,
+      status: 'completed',
+      ...stated,
+    });
+
+    await PaymentService.handleWebhook('paymob', { fake: true }, 'sig', STORE_ID);
+
+    expect(orderUpdateMany).not.toHaveBeenCalled();
+    expect(paymentUpdateMany).not.toHaveBeenCalled();
+    expect(inngestSend).not.toHaveBeenCalled();
+  });
+
+  it('a completed callback stating the amount due settles it and clears the hold', async () => {
+    mockHeldPayment();
+    providerParseWebhook.mockReturnValue({
+      transactionId: TRANSACTION_ID,
+      status: 'completed',
+      amount: 5000,
+      currency: 'EGP',
+    });
+
+    await PaymentService.handleWebhook('paymob', { fake: true }, 'sig', STORE_ID);
+
+    expect(orderUpdateMany).toHaveBeenCalled(); // the paid claim
+    const write = paymentUpdateMany.mock.calls[0]![0] as {
+      data: { status: string; metadata: Record<string, unknown> };
+    };
+    expect(write.data.status).toBe('completed');
+    expect(write.data.metadata).toMatchObject({ amountMismatch: false, paidAmount: 5000 });
+  });
 });

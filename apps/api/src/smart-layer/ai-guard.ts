@@ -24,6 +24,7 @@ import {
   type AiBinding,
 } from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
+import { recordAiCall, type AiCallOutcome } from '../lib/ai/call-meter';
 import { isHowTo, type Finished } from './answer-finish';
 import { AssistantCapReached, FAILED_CALL_TOKENS, type TurnMeter } from './token-budget';
 
@@ -669,8 +670,13 @@ export function guardAssistantAi(
   /** Where the screens of a guide / a tool come from (the adapter's registry and help corpus). Without it a screen chip is left as the model wrote it. */
   links?: GuardLinks,
   /** COST-LIMITS-1216: the day's output-token budget and the per-turn call cap, checked before EVERY model call (token-budget.ts). */
-  meter?: TurnMeter
+  meter?: TurnMeter,
+  /** COST-MEASURE-1217: the store the turn belongs to; every model call is recorded in `ai_call_meter` under it (call-meter.ts). */
+  storeId?: string
 ): AiBinding {
+  const meterCall = (model: string, outcome: AiCallOutcome, reply?: unknown): void => {
+    if (storeId) recordAiCall({ storeId, feature: 'assistant', model, outcome, reply });
+  };
   // storeAdapter() is built per request, so this guard lives for ONE turn: at most ONE retry per turn, however many model calls it makes.
   // Worst case per turn = 7 model calls x 1200 (first attempts) + 1 retry x 4000 = 12,400 output tokens (before the fix: 7 x 700 = 4,900).
   let retries = 0;
@@ -681,9 +687,17 @@ export function guardAssistantAi(
   /** One model call inside what is left of the turn. */
   const runInTime = async (model: string, inputs: Inputs): Promise<unknown> => {
     const left = TURN_LIMIT_MS - spent();
-    if (left <= 0) throw new TurnTimeout();
+    if (left <= 0) {
+      meterCall(model, 'refused');
+      throw new TurnTimeout();
+    }
     // the single choke point of every model call of the turn (first attempts, empty retries, regenerates, the classifier): refuse past the cap
-    meter?.before();
+    try {
+      meter?.before();
+    } catch (err) {
+      meterCall(model, 'refused');
+      throw err;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const out = await Promise.race([
@@ -692,6 +706,7 @@ export function guardAssistantAi(
           timer = setTimeout(() => reject(new TurnTimeout()), left);
         }),
       ]);
+      meterCall(model, 'ok', out);
       if (meter) {
         let tokens = 0;
         try {
@@ -706,6 +721,7 @@ export function guardAssistantAi(
       return out;
     } catch (err) {
       // a call that threw or timed out may have been billed: charged a flat amount and recorded by the route
+      meterCall(model, 'failed');
       meter?.failed();
       throw err;
     } finally {

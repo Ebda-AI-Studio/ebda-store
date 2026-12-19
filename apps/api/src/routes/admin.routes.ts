@@ -2758,6 +2758,24 @@ router.get(
   }
 );
 
+// COST-MEASURE-1217: read-only Workers AI neurons, month to date (Cairo month), per store and per plan, with the unknown-token calls counted apart.
+// GET /admin/super-admin/ai-neuron-report -> { month, since, stores, plans: [{ plan, stores, totalNeurons, medianNeurons, highestNeurons, ... }], ... }.
+// Same guard as the plan caps report. Writes nothing; no merchant route reads it.
+router.get(
+  '/super-admin/ai-neuron-report',
+  requireRole('super_admin'),
+  adminReadLimiter,
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { aiNeuronReport } = await import('../services/ai-neuron-report.js');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: await aiNeuronReport() });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // Super-admin platform-wide AI usage summary.
 // Uses withRlsBypass so the query can aggregate across all stores
 // without being filtered by the tenant RLS policy.

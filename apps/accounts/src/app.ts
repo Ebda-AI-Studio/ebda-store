@@ -42,6 +42,7 @@ import {
 } from './clients';
 import { jwks, retiredKeysWithoutExp } from './keys';
 import { isDisposableEmail } from '../../../packages/shared/src/abuse/disposable-email-domains';
+import { PLATFORM_ADMIN_MAX_AUTH_AGE_SECONDS } from '../../../packages/shared/src/auth-policy';
 import { renderSignupPage, signupReturn, SIGNUP_JS, SIGNUP_PAGE_HEADERS } from './signup-page';
 import { DUMMY_HASH, hashPassword, passwordPolicy, verifyPassword } from './password';
 import {
@@ -161,8 +162,11 @@ async function storesFor(env: Env, userId: string): Promise<StoreClaim[]> {
   }
 }
 
-/** A platform admin must have logged in within this window for `pa` to be minted or honoured (Ruling ID-15). */
-export const SUPER_ADMIN_MAX_AUTH_AGE_MS = 12 * 3600_000;
+/**
+ * A platform admin must have logged in within this window for `pa` to be minted or honoured (Ruling ID-15). The number lives
+ * once, in `packages/shared/src/auth-policy.ts`, shared with the Store API's check (30 days since 2026-12-19).
+ */
+export const SUPER_ADMIN_MAX_AUTH_AGE_MS = PLATFORM_ADMIN_MAX_AUTH_AGE_SECONDS * 1000;
 
 /** A second factor was used to create the session: TOTP (`otp`) or a passkey (`hwk`). */
 const hasSecondFactor = (amr: string) => /(^|,)(otp|hwk)(,|$)/.test(amr);
@@ -171,8 +175,8 @@ const hasProvenSignIn = (amr: string) => /(^|,)(pwd|otp|hwk)(,|$)/.test(amr);
 
 /**
  * `pa: super_admin` is minted only for a session that (a) was created by a login that used a SECOND FACTOR (TOTP or passkey),
- * and (b) is at most 12 h old. A platform admin whose session is older must sign in again (401 REAUTH_REQUIRED); one that has
- * no second factor yet gets an ordinary token without `pa` and is told to enrol (see /login).
+ * and (b) is at most SUPER_ADMIN_MAX_AUTH_AGE_MS (30 days) old. A platform admin whose session is older must sign in again
+ * (401 REAUTH_REQUIRED); one that has no second factor yet gets an ordinary token without `pa` and is told to enrol (see /login).
  */
 async function mintFor(
   env: Env,

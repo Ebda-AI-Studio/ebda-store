@@ -84,7 +84,9 @@ import {
   storeMoney,
   storeRepo,
   type MoneyClient,
+  type DoLateRefund,
   type DoWebhookInput,
+  type DoWebhookResult,
 } from '../../lib/repo-factory';
 // ==========================================
 // Payment Factory
@@ -2388,6 +2390,77 @@ export class PaymentService {
       return { success: true, status: webhookData.status, orderId: payment.orderId };
     }
 
+    // A payment HELD for its amount (a signed message said money was taken, not the amount due) keeps its recorded paid amount,
+    // its hold and its state through any answer that is not a capture of the amount due: a per-attempt failed / expired /
+    // cancelled / pending callback (Paymob and Kashier send one per card attempt), a refunded status, or a capture that states
+    // no amount, another amount or another currency. Nothing is claimed and the payment row is not written; the answer is
+    // recorded on the payment and alerted per order. The same rule as the Durable Object engine (applyPaymentWebhook).
+    const held = (payment.metadata as { amountMismatch?: unknown } | null)?.amountMismatch === true;
+    const settlesHold =
+      webhookData.status === 'completed' &&
+      typeof webhookData.amount === 'number' &&
+      Number.isFinite(webhookData.amount) &&
+      webhookData.currency === payment.currency &&
+      Math.abs(payment.amount - webhookData.amount) <= AMOUNT_TOLERANCE_FILS;
+    if (held && !settlesHold) {
+      const saysNotPaid =
+        webhookData.status === 'failed' ||
+        webhookData.status === 'expired' ||
+        webhookData.status === 'cancelled';
+      const reason =
+        webhookData.status === 'completed'
+          ? 'held_stays_held'
+          : saysNotPaid
+            ? 'failed_answer_on_held_payment'
+            : 'pending_answer_on_held_payment';
+      const recorded = (payment.metadata as { paidAmount?: unknown } | null)?.paidAmount;
+      const recordedPaidFils = typeof recorded === 'number' ? recorded : null;
+      await recordPaymentEvent({
+        paymentId: payment.id,
+        storeId: payment.order?.storeId ?? '',
+        orderId: payment.orderId,
+        eventType: 'reconciliation',
+        fromStatus: payment.status,
+        toStatus: null,
+        provider,
+        providerPayload: payload as Prisma.InputJsonValue,
+        details: {
+          reason,
+          gatewayStatus: webhookData.status,
+          webhookEvent: webhookData.event,
+          expectedFils: payment.amount,
+          recordedPaidFils,
+          statedPaidFils: typeof webhookData.amount === 'number' ? webhookData.amount : null,
+          statedCurrency: webhookData.currency ?? null,
+        },
+      });
+      // a pending answer is only noted; anything else contradicts the hold and a person should look (P1, one bucket per order)
+      if (reason !== 'pending_answer_on_held_payment')
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store: {
+            id: payment.order?.storeId ?? '',
+            name: payment.order?.store?.name ?? payment.order?.storeId ?? 'unknown',
+          },
+          source: `payment.webhook.${reason}`,
+          title: `payment.webhook.${reason}`,
+          throttleBy: payment.orderId,
+          body:
+            reason === 'held_stays_held'
+              ? `Order ${payment.orderId}: ${provider} says paid, but the payment is held for its amount and this message does not state the amount due. NOT marked paid: check the amount at the provider before fulfilling.`
+              : `Order ${payment.orderId}: ${provider} now says ${webhookData.status}, but the payment is held for its amount (a message said money was taken). The recorded amount and the hold are kept; check the payment at the provider before cancelling or fulfilling.`,
+          context: {
+            orderId: payment.orderId,
+            paymentId: payment.id,
+            provider,
+            expectedFils: payment.amount,
+            recordedPaidFils,
+          },
+        }).catch(() => undefined);
+      return { success: true, status: webhookData.status, orderId: payment.orderId };
+    }
+
     // Map status to our payment status
     let orderStatus: 'pending' | 'confirmed' = 'pending';
     let orderPaymentStatus: 'unpaid' | 'paid' | 'failed' | 'refunded' = 'unpaid';
@@ -2479,6 +2552,10 @@ export class PaymentService {
         paidAt: webhookData.paidAt,
         metadata: {
           ...((payment.metadata as object) || {}),
+          // the message stated the amount due (checked above): the earlier hold is cleared
+          ...(held
+            ? { amountMismatch: false, amountMismatchClearedAt: new Date().toISOString() }
+            : {}),
           webhookEvent: webhookData.event,
           paymentMethod: webhookData.paymentMethod,
           paidCurrency: webhookData.currency,
@@ -2759,16 +2836,7 @@ export class PaymentService {
       }
       throw e;
     }
-    for (const a of result.alerts)
-      void sendAlert({
-        level: 'p1',
-        scope: 'store',
-        store: { id: storeId, name: storeId },
-        source: `payment.webhook.${a.kind}`,
-        title: `${provider} webhook: ${a.kind}`,
-        body: a.body,
-        context: { storeId, paymentId: a.paymentId, orderId: a.orderId, ...(a.context ?? {}) },
-      }).catch(() => undefined);
+    PaymentService.sendDoPaymentAlerts(storeId, `${provider} webhook`, result.alerts);
     if (result.outcome === 'applied') {
       await PaymentService.afterWebhookOnDo(storeId, provider, result);
     }
@@ -2801,7 +2869,8 @@ export class PaymentService {
     payment: { provider: string; transactionId: string; amount: number; currency?: string },
     status: 'completed' | 'failed' | 'expired' | 'cancelled',
     providerStatus: { paidAmount?: number; paidCurrency?: string; currency?: string },
-    source = 'auto_cancel_sweep'
+    source = 'auto_cancel_sweep',
+    triggeredByUserId: string | null = null
   ): Promise<{ outcome: string; orderId: string; paymentStatus: string }> {
     const money = await storeMoney(storeId);
     if (!money)
@@ -2836,19 +2905,19 @@ export class PaymentService {
           ? (providerStatus.paidCurrency ?? providerStatus.currency ?? payment.currency ?? null)
           : null,
         rawPayload: { source },
+        triggeredByUserId,
       },
       confirmed: { kind: 'payment', status: captured ? 'SUCCESS' : 'FAILURE' },
     });
-    for (const a of result.alerts)
-      void sendAlert({
-        level: 'p1',
-        scope: 'store',
-        store: { id: storeId, name: storeId },
-        source: `payment.webhook.${a.kind}`,
-        title: `${payment.provider} status poll: ${a.kind}`,
-        body: a.body,
-        context: { storeId, paymentId: a.paymentId, orderId: a.orderId, ...(a.context ?? {}) },
-      }).catch(() => undefined);
+    // money that arrived short, over or in another currency is a P0 (as it was on main for a refresh), once per order and
+    // statement: the engine raises it once per distinct event id. A failed answer on a held payment has its own kind and stays
+    // P1, as on the webhook path and on Postgres.
+    PaymentService.sendDoPaymentAlerts(
+      storeId,
+      `${payment.provider} status poll`,
+      result.alerts,
+      kind => (kind === 'amount_mismatch' ? 'p0' : 'p1')
+    );
     if (result.outcome === 'applied')
       await PaymentService.afterWebhookOnDo(storeId, payment.provider as PaymentProvider, result);
     return {
@@ -2903,16 +2972,7 @@ export class PaymentService {
               : 'PENDING',
       },
     });
-    for (const a of result.alerts)
-      void sendAlert({
-        level: 'p1',
-        scope: 'store',
-        store: { id: storeId, name: storeId },
-        source: `payment.webhook.${a.kind}`,
-        title: `${payment.provider} refund poll: ${a.kind}`,
-        body: a.body,
-        context: { storeId, paymentId: a.paymentId, orderId: a.orderId, ...(a.context ?? {}) },
-      }).catch(() => undefined);
+    PaymentService.sendDoPaymentAlerts(storeId, `${payment.provider} refund poll`, result.alerts);
     if (result.outcome === 'applied')
       await PaymentService.afterWebhookOnDo(storeId, payment.provider as PaymentProvider, result);
     return {
@@ -2921,6 +2981,31 @@ export class PaymentService {
       paymentStatus: result.paymentStatus,
       orderStatus: result.orderStatus,
     };
+  }
+
+  /**
+   * The alerts a Durable Object payment section raised (a delivered webhook, a status poll, a refund poll), one per alert. Each
+   * has its own throttle bucket per ORDER (`throttleBy`), so within the 5-minute throttle an alert for one order never swallows
+   * another order's alert in the same store; the kind is in the title, so two kinds never share one either. `levelOf` picks
+   * the level by kind (P1 unless the caller says otherwise). Never throws: the money state is already committed.
+   */
+  static sendDoPaymentAlerts(
+    storeId: string,
+    label: string,
+    alerts: DoWebhookResult['alerts'],
+    levelOf: (kind: string) => 'p0' | 'p1' = () => 'p1'
+  ): void {
+    for (const a of alerts)
+      void sendAlert({
+        level: levelOf(a.kind),
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: `payment.webhook.${a.kind}`,
+        title: `${label}: ${a.kind}`,
+        throttleBy: a.orderId,
+        body: a.body,
+        context: { storeId, paymentId: a.paymentId, orderId: a.orderId, ...(a.context ?? {}) },
+      }).catch(() => undefined);
   }
 
   /** The post-commit work of an applied webhook: the same fan-out as the Postgres branch. */
@@ -3001,6 +3086,38 @@ export class PaymentService {
     if (r.postCommit.includes('order_reversed'))
       // the money steps ran in the DO section (idempotent); the fan-out sends the GL reversal and the notifications
       await OrderService.applyRefundEffects(storeId, r.orderId);
+    if (r.lateRefund)
+      await PaymentService.sendAmountRefund(storeId, r.paymentId, r.orderId, r.lateRefund);
+  }
+
+  /** The document and ledger entry of a partial refund no return owns (idempotent per provider refund id); a failure is alerted. */
+  private static async sendAmountRefund(
+    storeId: string,
+    paymentId: string,
+    orderId: string,
+    refund: DoLateRefund
+  ): Promise<void> {
+    const { claimId, refundId, amount } = refund;
+    try {
+      await OrderService.recordRefundOutsideReturn(
+        storeId,
+        orderId,
+        { providerRefundId: refundId, amount },
+        { sendNow: true }
+      );
+    } catch (sendError) {
+      logger.error(
+        { err: sendError, paymentId, orderId },
+        '[PAYMENT] partial refund outside a return: order/refunded not sent - the GL entry is missing'
+      );
+      await alertUnbookedRefund({
+        kind: 'partial_no_gl',
+        store: { id: storeId, name: storeId },
+        orderRef: orderId,
+        body: `A partial refund of ${amount} piastres was sent to the provider outside a return, but its ledger event could not be queued: book it by hand.`,
+        context: { paymentId, orderId, claimId },
+      });
+    }
   }
 
   /**
@@ -3133,7 +3250,7 @@ export class PaymentService {
         await release('provider_rejected', providerError);
         throw providerError;
       }
-      await money
+      const marked = await money
         .refundIndeterminate({
           claimId: claim.claimId,
           error: providerError instanceof Error ? providerError.message : String(providerError),
@@ -3144,6 +3261,14 @@ export class PaymentService {
             '[PAYMENT] failed to record an indeterminate refund - the claim stands, reconcile manually'
           )
         );
+      // the provider's confirmation arrived before its answer was lost
+      if (marked?.lateRefund)
+        await PaymentService.sendAmountRefund(
+          storeId,
+          payment.id,
+          payment.orderId,
+          marked.lateRefund
+        );
       throw markRefundMayHaveExecuted(
         new AppError(
           502,
@@ -3153,13 +3278,16 @@ export class PaymentService {
       );
     }
     // The provider moved the money: an EXTERNAL fact. Record it; a failure here is told to the caller as "may have executed".
+    let flipped = claim.flipsOrder;
     try {
-      await money.refundComplete({
+      const done = await money.refundComplete({
         claimId: claim.claimId,
         refundId: response.refundId as string,
         providerStatus: response.status,
         reason: request.reason,
       });
+      // not when another payment of the order still holds money: then this refund was booked as a part of the order
+      flipped = done?.flipped ?? flipped;
       await invalidateCustomersCache(storeId);
     } catch (txError) {
       logger.error(
@@ -3173,7 +3301,7 @@ export class PaymentService {
       );
       throw markRefundMayHaveExecuted(txError);
     }
-    if (claim.flipsOrder) {
+    if (flipped) {
       try {
         // `refundComplete` already reversed the whole order in its own section (Ruling CF-OPUS-4); this keyed call is an
         // idempotent no-op that only finishes a claim completed before that change, then the fan-out
@@ -3183,28 +3311,13 @@ export class PaymentService {
         throw markRefundMayHaveExecuted(effectsError);
       }
     } else if (!request.refundKey && response.refundId) {
-      try {
-        await OrderService.recordRefundOutsideReturn(
-          storeId,
-          payment.orderId,
-          { providerRefundId: response.refundId, amount: claim.amount },
-          { sendNow: true }
-        );
-      } catch (sendError) {
-        logger.error(
-          { err: sendError, paymentId: payment.id, orderId: payment.orderId },
-          '[PAYMENT] partial refund outside a return: order/refunded not sent - the GL entry is missing'
-        );
-        await alertUnbookedRefund({
-          kind: 'partial_no_gl',
-          store: { id: storeId, name: storeId },
-          orderRef: payment.orderId,
-          body: `A partial refund of ${claim.amount} piastres was sent to the provider outside a return, but its ledger event could not be queued: book it by hand.`,
-          context: { paymentId: payment.id, orderId: payment.orderId, claimId: claim.claimId },
-        });
-      }
+      await PaymentService.sendAmountRefund(storeId, payment.id, payment.orderId, {
+        claimId: claim.claimId,
+        refundId: response.refundId,
+        amount: claim.amount,
+      });
     }
-    return { ...response, wholeOrderEffectsApplied: claim.flipsOrder };
+    return { ...response, wholeOrderEffectsApplied: flipped };
   }
 
   /**

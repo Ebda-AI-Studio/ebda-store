@@ -5,6 +5,7 @@ import { Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
+import { shipmentRemarkLabel } from '@ebda/shared';
 import { apiGet, apiPost } from '../../../../../../lib/api';
 import { ConfirmActionModal } from '../../../../../../components/ConfirmActionModal';
 import { OrderStatusBadge } from '../../../../../../components/OrderStatusBadge';
@@ -491,7 +492,14 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
                     <span className="text-muted-foreground"> · {fmtTime(h.timestamp)}</span>
                     {(h.location || h.description) && (
                       <p className="text-xs text-muted-foreground">
-                        {[h.location, h.description].filter(Boolean).join(' · ')}
+                        {[
+                          h.location,
+                          h.description
+                            ? shipmentRemarkLabel(h.description, locale === 'ar' ? 'ar' : 'en')
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                     )}
                   </li>

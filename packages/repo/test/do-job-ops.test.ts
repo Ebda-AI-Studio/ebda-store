@@ -182,6 +182,37 @@ describe('job operations on the DO (Ruling CF-JOBS-4)', () => {
       'cancelled'
     );
   });
+
+  // The sweep read its list (and the hold) a while ago: a short capture that landed since holds the payment, and the cancel
+  // must see that in its own section, not trust the list.
+  it('cancel with unlessHeld refuses an order whose payment is held for its amount, and changes nothing', () => {
+    const r = rig();
+    const h = r.order();
+    const stockBefore = r.q("SELECT inventory FROM products WHERE id = 'sku'")[0].inventory;
+    const held = r.op('paymentWebhook', {
+      input: {
+        provider: 'paymob',
+        eventId: 'e-short',
+        providerRef: h.ref,
+        kind: 'payment',
+        status: 'completed',
+        amount: h.total - 100,
+        currency: 'EGP',
+      },
+      confirmed: null,
+    });
+    expect(held.outcome).toBe('held');
+    expect(r.code('cancel', { orderId: h.orderId, unpaidOnly: true, unlessHeld: true })).toBe(
+      'ORDER_PAYMENT_HELD/409'
+    );
+    expect(r.q('SELECT status FROM orders WHERE id = ?', h.orderId)[0].status).toBe('pending');
+    expect(r.q("SELECT inventory FROM products WHERE id = 'sku'")[0].inventory).toBe(stockBefore);
+    // an order with no hold still cancels with the same flags
+    const u = r.order();
+    expect(r.op('cancel', { orderId: u.orderId, unpaidOnly: true, unlessHeld: true }).status).toBe(
+      'cancelled'
+    );
+  });
 });
 
 describe('reorder scan ops (Ruling CF-JOBS-4)', () => {

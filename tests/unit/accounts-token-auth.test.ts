@@ -44,7 +44,7 @@ vi.mock('../../apps/api/src/lib/identity-client', () => ({
 let accountReads = 0;
 let holdAccountRead: ((id: string) => Promise<void> | undefined) | undefined;
 
-const { authenticate, optionalAuthenticate, accountsUser } =
+const { authenticate, optionalAuthenticate, accountsUser, SUPER_ADMIN_MAX_AUTH_AGE_SECONDS } =
   await import('../../apps/api/src/middleware/auth');
 const { configureAccountsVerifier, configureRevocationCheck, isAccountsToken } =
   await import('../../apps/api/src/lib/accounts-token');
@@ -174,14 +174,21 @@ describe('platform admin (pa) needs a fresh login (Ruling ID-15)', () => {
     expect(plainRead.err).toMatchObject({ statusCode: 401, code: 'TOKEN_REVOKED' });
   });
 
-  it('a pa token whose login is at most 12 h old is a super_admin', async () => {
-    const { req, err } = await run(authenticate, await admin(nowS() - 3600));
-    expect(err).toBeUndefined();
-    expect(req.user?.role).toBe('super_admin');
+  it('a pa token whose login is at most 30 days old is a super_admin', async () => {
+    // 13 h: refused before 2026-12-19 (the limit was 12 h); just under 30 days: still honoured.
+    for (const age of [3600, 13 * 3600, 30 * 24 * 3600 - 60]) {
+      const { req, err } = await run(authenticate, await admin(nowS() - age));
+      expect(err).toBeUndefined();
+      expect(req.user?.role).toBe('super_admin');
+    }
   });
 
-  it('a pa token whose login is older than 12 h is 401 REAUTH_REQUIRED', async () => {
-    const { req, err } = await run(authenticate, await admin(nowS() - 13 * 3600));
+  it('a pa token whose login is older than 30 days is 401 REAUTH_REQUIRED', async () => {
+    expect(SUPER_ADMIN_MAX_AUTH_AGE_SECONDS).toBe(30 * 24 * 3600);
+    const { req, err } = await run(
+      authenticate,
+      await admin(nowS() - SUPER_ADMIN_MAX_AUTH_AGE_SECONDS - 1)
+    );
     expect(err).toMatchObject({ statusCode: 401, code: 'REAUTH_REQUIRED' });
     expect(req.user).toBeUndefined();
   });

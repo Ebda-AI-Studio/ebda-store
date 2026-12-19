@@ -30,7 +30,11 @@ import {
 } from '../lib/accounts-token';
 
 import { consentGiven, isGatedRequest, ownerConsentGateEnabled } from '../lib/owner-consent';
-import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED } from '@ebda/shared';
+import {
+  JWT_AUDIENCES_ACCEPTED,
+  JWT_ISSUERS_ACCEPTED,
+  PLATFORM_ADMIN_MAX_AUTH_AGE_SECONDS,
+} from '@ebda/shared';
 export interface AuthPayload {
   userId: string;
   email: string;
@@ -164,8 +168,8 @@ async function resolveTokenVersionAndStatus(
  * store_admin; only staff memberships -> staff. Store ACCESS is still decided from the database (requireStoreAccess:
  * ownerId / StoreStaff), not from the claim: the claim is up to 15 minutes old, the database is not (Ruling ID-9).
  */
-/** Maximum age of the login behind a platform-admin token. */
-export const SUPER_ADMIN_MAX_AUTH_AGE_SECONDS = 12 * 3600;
+/** Maximum age of the login behind a platform-admin token (Ruling ID-15; one number with the identity service, 30 days). */
+export const SUPER_ADMIN_MAX_AUTH_AGE_SECONDS = PLATFORM_ADMIN_MAX_AUTH_AGE_SECONDS;
 
 export function accountsUser(c: AccountsClaims, profileRole?: string): AuthPayload {
   // The identity-managed profile row's role is authoritative for store_admin vs staff (the stores[] claim cannot express a
@@ -231,8 +235,8 @@ export async function authenticateAccounts(
     }
     throw new AppError(401, 'TOKEN_INVALID', 'Invalid or expired token');
   }
-  // A platform admin's power needs a FRESH login (Ruling ID-15): at most 12 h since the interactive login that created the
-  // session. A token without `auth_time` cannot prove it, so it is refused too.
+  // A platform admin's power needs a FRESH login (Ruling ID-15): at most SUPER_ADMIN_MAX_AUTH_AGE_SECONDS (30 days) since the
+  // interactive login that created the session. A token without `auth_time` cannot prove it, so it is refused too.
   if (claims.pa === 'super_admin') {
     const age = Date.now() / 1000 - (claims.authTime ?? 0);
     if (!claims.authTime || age > SUPER_ADMIN_MAX_AUTH_AGE_SECONDS) {

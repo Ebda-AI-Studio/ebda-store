@@ -123,4 +123,28 @@ describe('refreshAccessToken (identity service)', () => {
     expect(await api.refreshAccessToken()).toBeNull();
     expect(ended).toHaveBeenCalledTimes(1);
   });
+
+  it('a platform admin past the 30-day limit (401 REAUTH_REQUIRED) is sent to sign in with a reason, even on a first-load check', async () => {
+    localStorage.setItem('hadSession', '1');
+    const ended = vi.fn();
+    vi.doMock('../session-ended', () => ({ handleSessionEnded: ended }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        json(401, {
+          success: false,
+          error: {
+            code: 'REAUTH_REQUIRED',
+            message: 'Sign in again to continue as a platform administrator',
+          },
+        })
+      )
+    );
+    const { refreshAccessToken, refreshSession } = await import('../api');
+    // no grant yet on this page: unlike NO_SESSION, the answer still names a real admin session, so it is never silent
+    expect(await refreshAccessToken()).toBeNull();
+    expect(ended).toHaveBeenCalledWith(undefined, 'reauth');
+    // a clear refusal ("rejected"), never a throttle that would keep a dead admin session spinning
+    expect(await refreshSession()).toBe('rejected');
+  });
 });

@@ -69,6 +69,11 @@ export function workspaceAliases(root: string): Record<string, string> {
       root,
       './packages/shared/src/search/franco-query.ts'
     ),
+    // The merchant's payment-event words (admin only): kept out of the shared barrel so the API Worker does not evaluate them at startup.
+    '@ebda/shared/payment-event-words': path.resolve(
+      root,
+      './packages/shared/src/payment-event-words.ts'
+    ),
     // Pure contact-enquiry contract (marketing form + API share it; zero deps).
     '@ebda/shared/contact-enquiry': path.resolve(root, './packages/shared/src/contact-enquiry'),
     // Pure legal-policy registry (marketing imports it without the shared barrel).

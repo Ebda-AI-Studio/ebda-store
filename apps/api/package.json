@@ -26,8 +26,8 @@
     "cf:exit-test": "node scripts/stage1-exit-test.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1187.0",
-    "@aws-sdk/s3-request-presigner": "^3.1187.0",
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@axiomhq/pino": "^1.6.1",
     "@cantoo/pdf-lib": "2.11.1",
     "@ebda/database": "*",
@@ -39,12 +39,12 @@
     "@opentelemetry/resources": "^2.8.0",
     "@opentelemetry/sdk-node": "^0.219.0",
     "@opentelemetry/sdk-trace-base": "^2.8.0",
-    "@opentelemetry/semantic-conventions": "^1.41.1",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
     "@prisma/client": "^6.19.3",
-    "@sentry/cloudflare": "^10.53.1",
-    "@sentry/node": "^10.78.0",
-    "@sentry/profiling-node": "^10.78.0",
-    "@simplewebauthn/server": "^14.2.0",
+    "@sentry/cloudflare": "^10.78.1",
+    "@sentry/node": "^10.78.1",
+    "@sentry/profiling-node": "^10.78.1",
+    "@simplewebauthn/server": "^14.2.1",
     "@socket.io/redis-adapter": "^8.3.0",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.1",
@@ -86,10 +86,10 @@
     "eslint": "^9.0.0",
     "pino-pretty": "^13.2.0",
     "tsc-alias": "^1.9.12",
-    "tsx": "^4.6.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.3.0",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.0.0",
-    "wrangler": "4.172.1"
+    "wrangler": "4.173.1"
   }
 }

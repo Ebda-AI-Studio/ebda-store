@@ -1828,6 +1828,53 @@
     "subjectKeys": ["buyerKey"],
     "note": "NZ-AN-1: recipient_phone_hash is the suite buyer key (HMAC of the E.164 phone), so a shopper erasure deletes the rows by it; recipient_email_hash is never written"
   },
+  "d1:ai_call_meter": {
+    "db": "d1",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "COST-MEASURE-1217: feature, model, outcome, token counts, neurons and the rate version of one Workers AI call; no text and no person",
+    "reviewedNotPii": [
+      "id",
+      "store_id",
+      "feature",
+      "model",
+      "outcome",
+      "input_tokens",
+      "output_tokens",
+      "cached_input_tokens",
+      "neurons_milli",
+      "rate_version",
+      "rate_note",
+      "calls",
+      "created_at"
+    ]
+  },
+  "d1:ai_call_meter_daily": {
+    "db": "d1",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "COST-MEASURE-1217: the daily roll-up of ai_call_meter: counts and sums per store, day, feature, model and rate version; no text and no person",
+    "reviewedNotPii": [
+      "id",
+      "store_id",
+      "day",
+      "feature",
+      "model",
+      "rate_version",
+      "calls",
+      "unknown_calls",
+      "input_tokens",
+      "output_tokens",
+      "cached_input_tokens",
+      "neurons_milli",
+      "upper_bound_calls",
+      "updated_at"
+    ]
+  },
   "d1:ai_usage": {
     "db": "d1",
     "class": "no-pii",

@@ -25,7 +25,7 @@ export interface AccessClaims {
   stores: StoreClaim[];
   /** Platform role, only when set. */
   pa?: 'super_admin';
-  /** Seconds since epoch of the interactive login that created the session (additive). A platform admin's `pa` is honoured only within 12 h of it. */
+  /** Seconds since epoch of the interactive login that created the session (additive). A platform admin's `pa` is honoured only within 30 days of it (Ruling ID-15). */
   auth_time?: number;
   /** Additive v1 claims (proposed to the contract owners): convenience for products that have no user table. */
   email?: string;

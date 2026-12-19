@@ -47,6 +47,11 @@ export function takeEmailedToken(): string | null {
   const page = pageKey(window.location.pathname);
   const found = tokenInAddressBar();
   if (found) {
+    // An explicit verification link starts a new result, even if navigation reused the history entry.
+    if (page === '/auth/verify-email' && verifiedOnThisPage()) {
+      const state = { ...window.history.state, [VERIFIED_STATE_KEY]: false };
+      window.history.replaceState(state, '');
+    }
     captured = { page, token: found, entry: window.history.length };
     settled = null;
     // Drop the token from the bar now (keeping any other query parameter), before anything records the URL.

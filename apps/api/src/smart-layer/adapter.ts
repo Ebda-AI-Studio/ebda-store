@@ -250,7 +250,8 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
         },
         onFallback: d.onFallback,
       },
-      d.meter
+      d.meter,
+      d.storeId
     ),
     models: resolveModels(),
     storage,

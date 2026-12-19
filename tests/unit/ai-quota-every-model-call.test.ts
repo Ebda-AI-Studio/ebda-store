@@ -134,6 +134,8 @@ const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
 /** file -> why it may call a model without `assertAiQuota`. Keep this short and honest. */
 const INFRA: Record<string, string> = {
+  'lib/ai/call-meter.ts':
+    'the meter itself: its one `ai.run(` is meteredAiRun, the wrapper every budgeted caller calls THROUGH, so the caller asserts the quota before it reaches this line',
   'lib/ai/gemini-keys.ts':
     'the failover client itself (it IS the model call every budgeted caller makes)',
   'lib/ai/eval/judge.ts': 'offline evaluation harness, never serves a merchant',

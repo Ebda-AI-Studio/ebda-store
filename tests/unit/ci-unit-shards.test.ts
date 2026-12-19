@@ -219,6 +219,21 @@ jq -r "$filter" "$f"
   });
 
   it.skipIf(!hasJq)(
+    'a 2-shard run (a related run of about 240 referencing tests plus the repo-wide guards) counts exactly 2: both must have passed',
+    () => {
+      const two = { ...base, EXPECTED_SHARDS: '2' };
+      expect(run(two, [[...other, ...shards(2)]]).code).toBe(0);
+      // one of the two failed: 1 found
+      const r = run(two, [[...other, ...shards(2, ['success', 'failure'])]]);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain('expected 2 passed unit shards, found 1');
+      // only one of two ran (a missing shard), or the jobs are the 3-shard names: neither is a 2-shard pass
+      expect(run(two, [[...other, job('Unit shard 1/2 (affected)', 'success')]]).code).toBe(1);
+      expect(run(two, [[...other, ...shards(3)]]).code).toBe(1);
+    }
+  );
+
+  it.skipIf(!hasJq)(
     'does not count shards of another count, a failed shard or an unrendered name',
     () => {
       // 3 expected, a 1/1 job is not one of them

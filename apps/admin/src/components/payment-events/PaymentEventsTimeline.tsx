@@ -5,8 +5,14 @@ import { useState, useCallback, useEffect } from 'react';
 import { Modal } from '@ebda/ui';
 import { apiGet } from '@/lib/api';
 import { useT } from '@/i18n/useT';
-import { intlLocaleForUi } from '@/lib/format';
+import { intlLocaleForUi, relativeAgo } from '@/lib/format';
 import { minorToDecimalString } from '@ebda/shared';
+// a subpath, not the barrel: the words are 1,000 lines the API Worker would otherwise evaluate at startup for nothing
+import {
+  explainPaymentEvent,
+  paymentProviderName,
+  paymentStatusWord,
+} from '@ebda/shared/payment-event-words';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -37,13 +43,9 @@ interface PaymentEventPayload extends PaymentEvent {
 // version of the raw event type for anything not in the translated set.
 // ---------------------------------------------------------------------------
 
-function getLabel(
-  t: (key: string) => string,
-  hasKey: (key: string) => boolean,
-  eventType: string
-): string {
-  const key = `eventTypes.${eventType}`;
-  return hasKey(key) ? t(key) : eventType.replace(/_/g, ' ');
+/** The page's language for the shared payment words (docs/plans/2026-12-17-payment-event-words.md). */
+function wordsLocale(): 'en' | 'ar' {
+  return intlLocaleForUi().startsWith('ar') ? 'ar' : 'en';
 }
 
 // `details` may be a string OR a JSON object (payment-confirm writes
@@ -60,47 +62,19 @@ function walletTrimOf(
   return { planned: n(d.planned), credited: n(d.credited), short: n(d.short) };
 }
 
-function formatDetails(details: unknown): string | null {
-  if (details == null) return null;
-  if (typeof details === 'string') return details.trim() || null;
-  if (typeof details === 'object') {
-    const d = details as Record<string, unknown>;
-    const parts: string[] = [];
-    if (typeof d.reason === 'string') parts.push(d.reason.replace(/_/g, ' '));
-    if (typeof d.providerStatus === 'string') parts.push(`(${d.providerStatus})`);
-    if (typeof d.source === 'string') parts.push(`· ${d.source}`);
-    if (parts.length) return parts.join(' ');
-    try {
-      return JSON.stringify(d);
-    } catch {
-      return null;
-    }
-  }
-  return String(details);
-}
-
 // ---------------------------------------------------------------------------
 // Icon selection based on event type
 // ---------------------------------------------------------------------------
 
 type IconVariant = 'success' | 'failure' | 'webhook' | 'admin';
 
-function getIconVariant(eventType: string): IconVariant {
-  if (['completed', 'refund_completed', 'refund_reconciled'].includes(eventType)) return 'success';
-  if (
-    [
-      'failed',
-      'refund_failed',
-      'refund_indeterminate',
-      'cancelled',
-      'expired',
-      'webhook_corrected',
-    ].includes(eventType)
-  )
-    return 'failure';
-  if (['webhook_received', 'webhook_confirmed', 'status_change', 'retry'].includes(eventType))
-    return 'webhook';
-  return 'admin';
+/** The icon follows the TONE of the row (what the event's own record proves): only a proven row is a check mark. */
+function getIconVariant(tone: 'success' | 'warning' | 'neutral', row: string): IconVariant {
+  if (tone === 'success') return 'success';
+  if (tone === 'warning') return 'failure';
+  return row.startsWith('ignored_') || row === 'message_no_change' || row === 'status_moved'
+    ? 'webhook'
+    : 'admin';
 }
 
 function EventIcon({ variant }: { variant: IconVariant }) {
@@ -165,22 +139,6 @@ function EventIcon({ variant }: { variant: IconVariant }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Relative time formatter (no external dep)
-// ---------------------------------------------------------------------------
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.round(diff / 1000);
-  if (s < 60) return `${s}s ago`;
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.round(h / 24);
-  return `${d}d ago`;
-}
-
 function absoluteTime(iso: string): string {
   return new Date(iso).toLocaleString(intlLocaleForUi('en-GB'), {
     dateStyle: 'medium',
@@ -195,7 +153,7 @@ function absoluteTime(iso: string): string {
 function StatusChip({ from, to }: { from: string; to: string }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-      <span>{from}</span>
+      <span>{paymentStatusWord(from, wordsLocale())}</span>
       <svg
         className="h-3 w-3 shrink-0"
         fill="none"
@@ -205,7 +163,7 @@ function StatusChip({ from, to }: { from: string; to: string }) {
       >
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
       </svg>
-      <span>{to}</span>
+      <span>{paymentStatusWord(to, wordsLocale())}</span>
     </span>
   );
 }
@@ -214,17 +172,8 @@ function StatusChip({ from, to }: { from: string; to: string }) {
 // Provider badge
 // ---------------------------------------------------------------------------
 
-const PROVIDER_LABELS: Record<string, string> = {
-  paymob: 'Paymob',
-  kashier: 'Kashier',
-  fawry: 'Fawry',
-  geidea: 'Geidea',
-  instapay: 'InstaPay',
-  cod: 'COD',
-};
-
 function ProviderBadge({ provider }: { provider: string }) {
-  const label = PROVIDER_LABELS[provider.toLowerCase()] ?? provider;
+  const label = paymentProviderName(provider, wordsLocale());
   return (
     <span className="inline-flex items-center rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-medium text-foreground">
       {label}
@@ -307,23 +256,23 @@ interface EventRowProps {
 function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
   const t = useT('components.paymentEventsTimeline');
   const [showPayload, setShowPayload] = useState(false);
-  const label = getLabel(
-    key => t(key as Parameters<typeof t>[0]),
-    key => t.has(key as Parameters<typeof t.has>[0]),
-    event.eventType
-  );
-  const iconVariant = getIconVariant(event.eventType);
+  // worded from what this event stored (its type, from / to status and details), never from the payment as it is today
+  const said = explainPaymentEvent(event, wordsLocale());
+  const label = said.headline;
+  const iconVariant = getIconVariant(said.tone, said.row);
   const trim = walletTrimOf(event.details);
-  const detailsText = trim
-    ? t('walletTrimmed', {
-        planned: minorToDecimalString(trim.planned),
-        credited: minorToDecimalString(trim.credited),
-        short: minorToDecimalString(trim.short),
-      })
-    : formatDetails(event.details);
+  const notes = trim
+    ? [
+        t('walletTrimmed', {
+          planned: minorToDecimalString(trim.planned),
+          credited: minorToDecimalString(trim.credited),
+          short: minorToDecimalString(trim.short),
+        }),
+      ]
+    : said.notes;
 
   return (
-    <li className="relative flex gap-3">
+    <li className="relative flex gap-3" data-row={said.row} data-tone={said.tone}>
       {/* Vertical connector line — hidden on last item */}
       {!isLast && <div className="absolute left-4 top-8 bottom-0 w-px bg-border" aria-hidden />}
 
@@ -337,9 +286,8 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
 
         {/* Meta row — chips + time */}
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          {event.fromStatus && event.toStatus && (
-            <StatusChip from={event.fromStatus} to={event.toStatus} />
-          )}
+          {/* the chip only when the row proves the movement (a refund request or a held notice stores a `to` that is not one) */}
+          {said.chip && <StatusChip from={said.chip.from} to={said.chip.to} />}
           {event.provider && <ProviderBadge provider={event.provider} />}
 
           {/* Relative time with absolute on hover */}
@@ -347,12 +295,28 @@ function EventRow({ event, isLast, isSuperAdmin }: EventRowProps) {
             className="text-xs text-muted-foreground cursor-default"
             title={absoluteTime(event.occurredAt)}
           >
-            {relativeTime(event.occurredAt)}
+            {relativeAgo(event.occurredAt)}
           </span>
         </div>
 
         {/* details note if present */}
-        {detailsText && <p className="mt-1 text-xs text-muted-foreground">{detailsText}</p>}
+        {notes.length > 0 && (
+          <p className="mt-1 text-xs text-muted-foreground">{notes.join('. ')}</p>
+        )}
+        {/* every other recorded key and value, closed by default */}
+        {said.technical.length > 0 && (
+          <details className="mt-1 text-xs text-muted-foreground" open={said.technicalOpen}>
+            <summary className="cursor-pointer">{t('technicalDetails')}</summary>
+            <dl dir="ltr" className="mt-1 space-y-0.5 break-words opacity-80">
+              {said.technical.map(([k, v]) => (
+                <div key={k}>
+                  <dt className="inline font-medium">{k}: </dt>
+                  <dd className="inline">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
 
         {/* Super-admin raw payload button */}
         {isSuperAdmin && (

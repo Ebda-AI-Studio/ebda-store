@@ -1,10 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ count: 0, cur: null as { paymentStatus: string } | null }));
+const h = vi.hoisted(() => ({
+  count: 0,
+  cur: null as { paymentStatus: string } | null,
+  where: undefined as unknown,
+}));
 vi.mock('@ebda/database', () => ({
   prisma: {
     order: {
-      updateMany: async () => ({ count: h.count }),
+      updateMany: async (a: { where: unknown }) => {
+        h.where = a.where;
+        return { count: h.count };
+      },
       findUnique: async () => h.cur,
     },
     $queryRaw: vi.fn(),
@@ -29,5 +36,16 @@ describe('claimOrderFailed', () => {
     expect(await claimOrderFailed('o', 's')).toBe('blocked_paid_or_settled');
     h.cur = { paymentStatus: 'failed' };
     expect(await claimOrderFailed('o', 's')).toBe('already_failed');
+  });
+
+  // a failed answer on payment B of an order whose payment A is held for its amount must not fail the order
+  it('an order with a held payment is not failed: the update excludes it, and the answer is blocked_held', async () => {
+    h.count = 0;
+    h.cur = { paymentStatus: 'unpaid' };
+    expect(await claimOrderFailed('o', 's')).toBe('blocked_held');
+    expect(h.where).toMatchObject({
+      paymentStatus: 'unpaid',
+      payments: { none: { metadata: { path: ['amountMismatch'], equals: true } } },
+    });
   });
 });

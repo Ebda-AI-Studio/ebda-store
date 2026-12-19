@@ -8,6 +8,8 @@
  *   currency  states 10_000 USD           matching  states 10_000 EGP
  * Status answer ("A"), what "Refresh payment" / the sweep / the guest return fetch from the gateway:
  *   unstated  completed, NO amount (Kashier without an order amount)
+ *   orderTotalOnly  completed (CAPTURED), the answer carries ONLY the order's own amount, no captured/paid field: built
+ *                   by the real Kashier adapter + bridge in the runner (an order total is never a stated paid amount)
  *   short     completed, states 9_000 EGP       matching  completed, states 10_000 EGP
  *
  * End state (paid = the order is paid; hold = payments.metadata.amountMismatch):
@@ -34,11 +36,11 @@
 export const TOTAL = 10_000;
 
 export type Message = 'short' | 'over' | 'currency' | 'matching';
-export type Answer = 'unstated' | 'short' | 'matching';
+export type Answer = 'unstated' | 'orderTotalOnly' | 'short' | 'matching';
 export type Step = { m: Message } | { a: Answer };
 
 const MESSAGES: Message[] = ['short', 'over', 'currency', 'matching'];
-const ANSWERS: Answer[] = ['unstated', 'short', 'matching'];
+const ANSWERS: Answer[] = ['unstated', 'orderTotalOnly', 'short', 'matching'];
 const BAD: Message[] = ['short', 'over', 'currency'];
 
 /** What a signed message states. */
@@ -53,11 +55,15 @@ export const messageStates = (m: Message): { amount: number; currency: string } 
 
 /** What a gateway status answer states (undefined = nothing). */
 export const answerStates = (a: Answer): { paidAmount?: number; paidCurrency?: string } =>
-  a === 'unstated'
-    ? {}
-    : a === 'short'
-      ? { paidAmount: TOTAL - 1000, paidCurrency: 'EGP' }
-      : { paidAmount: TOTAL, paidCurrency: 'EGP' };
+  a === 'orderTotalOnly'
+    ? (() => {
+        throw new Error('orderTotalOnly is built by the real adapter, not stated here');
+      })()
+    : a === 'unstated'
+      ? {}
+      : a === 'short'
+        ? { paidAmount: TOTAL - 1000, paidCurrency: 'EGP' }
+        : { paidAmount: TOTAL, paidCurrency: 'EGP' };
 
 interface End {
   paid: boolean;
@@ -109,4 +115,11 @@ for (const m of BAD) {
     )
   );
   TABLE.push(row([{ m }, { a: 'unstated' }, { m: 'matching' }, { a: 'unstated' }], PAID_CLEAN));
+}
+// an order total is never a stated paid amount: a short statement, then CAPTURED answers that carry only the order's
+// own amount (the three adapters used to report it as the paid amount): still held, the flag kept, never paid
+for (const m of BAD) {
+  TABLE.push(row([{ m }, { a: 'orderTotalOnly' }], UNPAID_HOLD));
+  TABLE.push(row([{ m }, { a: 'orderTotalOnly' }, { a: 'orderTotalOnly' }], UNPAID_HOLD));
+  TABLE.push(row([{ m }, { a: 'orderTotalOnly' }, { a: 'matching' }], PAID_CLEAN));
 }

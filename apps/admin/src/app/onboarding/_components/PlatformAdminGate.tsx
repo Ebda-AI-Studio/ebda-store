@@ -5,7 +5,7 @@ import { useT } from '@/i18n/useT';
 import { useAuth } from '@/lib/auth';
 
 /**
- * A platform admin whose session carries no second-factor grant (Ruling ID-15: `pa` is minted only after a 2FA login within 12 h)
+ * A platform admin whose session carries no second-factor grant (Ruling ID-15: `pa` is minted only after a 2FA login within 30 days)
  * and who owns no store lands on /onboarding. They are not a merchant: say so, and offer a fresh sign-in (which asks for the second
  * factor) or sign out. Both end this session and land on the sign-in page; the store wizard is never shown to them.
  */

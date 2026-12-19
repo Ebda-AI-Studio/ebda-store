@@ -7,6 +7,16 @@ import { PUBLIC_PATHS } from './public-paths';
 
 export const SESSION_ENDED_KEY = 'ebda.sessionEnded';
 
+/**
+ * Why the session ended. `revoked`: password changed or signed out elsewhere (the original P0 message). `reauth`: a platform
+ * administrator's sign-in is older than the Ruling ID-15 limit (30 days), so the identity service or the API answered 401
+ * REAUTH_REQUIRED; the session still exists, but only a fresh sign-in with the second factor brings the admin power back.
+ */
+export type SessionEndReason = 'revoked' | 'reauth';
+
+/** The `ended=` value on /login for each reason (`1` stays the revoked one, links already in the wild keep working). */
+const ENDED_QUERY: Record<SessionEndReason, string> = { revoked: '1', reauth: 'reauth' };
+
 /** Same-origin absolute path only: no scheme, no `//host`, no backslash, no control characters, not the login page. */
 function safeReturnPath(raw: string | null | undefined): string | null {
   if (!raw || raw.length > 2048) return null;
@@ -17,9 +27,13 @@ function safeReturnPath(raw: string | null | undefined): string | null {
   return raw;
 }
 
-export function buildSessionEndedUrl(returnPath: string | null | undefined): string {
+export function buildSessionEndedUrl(
+  returnPath: string | null | undefined,
+  reason: SessionEndReason = 'revoked'
+): string {
   const safe = safeReturnPath(returnPath);
-  return safe ? `/login?returnTo=${encodeURIComponent(safe)}&ended=1` : '/login?ended=1';
+  const ended = `ended=${ENDED_QUERY[reason]}`;
+  return safe ? `/login?returnTo=${encodeURIComponent(safe)}&${ended}` : `/login?${ended}`;
 }
 
 let redirecting = false;
@@ -30,7 +44,10 @@ export interface EndedLocation {
   assign: (url: string) => void;
 }
 
-/** End the session visibly. Idempotent; a no-op on public pages, where nobody was signed in. */
+/**
+ * End the session visibly. Idempotent; a no-op on public pages, where nobody was signed in. Pass `undefined` as the location
+ * to use the current page (`handleSessionEnded(undefined, 'reauth')`).
+ */
 export function handleSessionEnded(
   loc: EndedLocation | undefined = typeof window === 'undefined'
     ? undefined
@@ -38,27 +55,37 @@ export function handleSessionEnded(
         pathname: window.location.pathname,
         search: window.location.search,
         assign: u => window.location.assign(u),
-      }
+      },
+  reason: SessionEndReason = 'revoked'
 ): void {
   if (!loc || redirecting) return;
   const path = loc.pathname.replace(/\/+$/, '') || '/';
   if (PUBLIC_PATHS.includes(path)) return;
   redirecting = true;
   try {
-    window.sessionStorage.setItem(SESSION_ENDED_KEY, '1');
+    window.sessionStorage.setItem(SESSION_ENDED_KEY, reason === 'reauth' ? 'reauth' : '1');
   } catch {
-    // storage blocked: the ?ended=1 query still carries the message
+    // storage blocked: the ?ended= query still carries the message
   }
-  loc.assign(buildSessionEndedUrl(`${loc.pathname}${loc.search}`));
+  loc.assign(buildSessionEndedUrl(`${loc.pathname}${loc.search}`, reason));
 }
 
-/** Read-once flag the login page uses to show the "session ended" note. */
-export function consumeSessionEnded(): boolean {
+/**
+ * Read-once: why the last session ended, for the login page's note. The stored flag wins over the query, so a second redirect
+ * racing this one (the AuthProvider's plain `?ended=1`) cannot turn a re-authentication note into the "revoked" one.
+ */
+export function consumeSessionEndReason(search = ''): SessionEndReason | null {
+  let flag: string | null = null;
   try {
-    const v = window.sessionStorage.getItem(SESSION_ENDED_KEY);
+    flag = window.sessionStorage.getItem(SESSION_ENDED_KEY);
     window.sessionStorage.removeItem(SESSION_ENDED_KEY);
-    return v === '1';
   } catch {
-    return false;
+    // storage blocked: the query alone says it
   }
+  if (flag === 'reauth') return 'reauth';
+  if (flag === '1') return 'revoked';
+  const q = new URLSearchParams(search).get('ended');
+  if (q === 'reauth') return 'reauth';
+  if (q === '1') return 'revoked';
+  return null;
 }
