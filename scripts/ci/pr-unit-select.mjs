@@ -35,6 +35,9 @@ export const MAX_TESTS = 400;
  * (job limit 45); three shards of the full suite took 12 to 17 minutes. At least 1, never more than 3: zero selected is ONE shard (an empty
  * matrix would skip the job, and a skipped job must never read as a pass).
  */
+// `selected` = the referencing tests (capped by MAX_TESTS, over it the run is `full`) PLUS the repo-wide guards of tests/repo-wide-guards.txt, so
+// the 2-shard point is (SHARD_TWO_AT - that list) referencing tests and every scanner added to the list moves it down by one (249 with the 351
+// listed on main before this change, 229 with 371; see tests/unit/ci-pr-unit-select.test.ts, which computes it from the real list). A `full` run is always three.
 export const SHARD_TWO_AT = 600;
 export const SHARD_THREE_AT = 800;
 /** A `full` run is the whole affected suite whatever the count (401 or 939 referencing tests run the same paths): always 3 shards. */

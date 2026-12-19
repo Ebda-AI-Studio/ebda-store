@@ -68,6 +68,8 @@ for (const [saveDelayMs, readMs] of CASES)
             ),
           readMs
         );
+    // the frame element exists before its document has loaded: wait until the skeleton is gone
+    await expect(page.getByTestId('canvas-skeleton')).toHaveCount(0);
     expect(Object.keys(await themeOfCanvas())).toEqual([]);
 
     if (narrow(page))
@@ -85,16 +87,56 @@ for (const [saveDelayMs, readMs] of CASES)
     // reload first, then for the NEW frame to have received its document. A canvas that never comes back still fails here (the
     // waits are bounded), and nothing is swallowed.
     await expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+    // the new frame's element exists before its document has loaded: wait until the skeleton is gone again
+    await expect(page.getByTestId('canvas-skeleton')).toHaveCount(0);
     await expect
       .poll(async () => Object.keys(await themeOfCanvas()).length, { timeout: 30_000 })
       .toBeGreaterThan(0);
     const painted = await themeOfCanvas();
+    // a mark in this frame's own window: a reload of any kind (a new `_preview`, or a `_retry` that keeps `_preview=2`) drops it
+    await canvas(page)
+      .locator('body')
+      .evaluate(() => {
+        (window as unknown as { __sameFrame?: boolean }).__sameFrame = true;
+      });
 
-    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both.
+    // Undo and Redo only change the history: they never ask for a reload, so the canvas stays on this frame for both. A planned
+    // reload is asked for in the same update that marks the draft save done (useBuilderDocument: `setSaveState('saved')` and
+    // `setDataEpoch`), and BuilderEditor turns the epoch into a new frame src in the effect after that render. So once the save
+    // is answered, the status reads saved and two frames have painted, a planned reload has already changed the frame: no fixed wait.
+    const draftSaved = () =>
+      page.waitForResponse(r => r.request().method() === 'PUT' && /\/draft(\?|$)/.test(r.url()));
+    const afterTheSave = async (saved: Promise<unknown>) => {
+      await saved;
+      await expect(page.getByTestId('save-status')).toHaveAttribute('data-state', 'saved');
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+    };
+    const stillOnTheSameFrame = async () => {
+      await expect(page.getByTestId('builder-canvas')).toHaveAttribute(
+        'src',
+        /[?&]_preview=2(&|$)/
+      );
+      expect(
+        await canvas(page)
+          .locator('body')
+          .evaluate(() => (window as unknown as { __sameFrame?: boolean }).__sameFrame === true)
+      ).toBe(true);
+    };
+
+    let saved = draftSaved();
     await page.getByTestId('undo').click();
     await expect.poll(async () => Object.keys(await themeOfCanvas())).toEqual([]);
+    await afterTheSave(saved);
+    await stillOnTheSameFrame();
 
+    saved = draftSaved();
     await page.getByTestId('redo').click();
     await expect.poll(themeOfCanvas).toEqual(painted);
-    await expect(page.getByTestId('builder-canvas')).toHaveAttribute('src', /[?&]_preview=2(&|$)/);
+    await afterTheSave(saved);
+    await stillOnTheSameFrame();
   });

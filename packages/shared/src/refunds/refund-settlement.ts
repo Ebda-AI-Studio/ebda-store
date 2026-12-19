@@ -335,6 +335,11 @@ export function resolveRefundSettlement(input: {
    * id is then HELD instead of added: it may be that very refund under another id.
    */
   openExecutedClaimWithUnverifiedId?: boolean;
+  /**
+   * All of `alreadyRefunded` is own claims the provider has not named yet: the empty id list is then complete, not older than
+   * the ledger, and a named refund that matches none of those claims is a new one.
+   */
+  accountedByOwnClaims?: boolean;
 }): RefundSettlement {
   const { paymentAmount, alreadyRefunded, reported, reportedEventId, accountedEventIds } = input;
 
@@ -375,7 +380,7 @@ export function resolveRefundSettlement(input: {
   // total is held. Once nothing is accounted, or the list is being maintained,
   // an id absent from it really is a refund nothing has counted.
   const ids = accountedEventIds ?? [];
-  const provenanceKnown = accounted === 0 || ids.length > 0;
+  const provenanceKnown = accounted === 0 || ids.length > 0 || input.accountedByOwnClaims === true;
   const isUnaccountedEvent =
     provenanceKnown &&
     typeof reportedEventId === 'string' &&
