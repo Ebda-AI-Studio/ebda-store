@@ -28,3 +28,4 @@ tests/unit/souq-demo-assets.test.ts  # 1.1 s: builds temp repos or runs scripts,
 tests/unit/capability-coverage.test.ts  # 10.4 s: reads the whole capability and source tree through a helper
 tests/unit/capability-facts.test.ts  # 9.9 s: reads the whole capability and source tree through a helper
 tests/unit/self-service-routes-guard.test.ts  # 7.4 s: reads the whole source tree
+tests/unit/payment-event-words.test.ts  # 10.9 s: reads many source files to scan the writers, not a plain file read

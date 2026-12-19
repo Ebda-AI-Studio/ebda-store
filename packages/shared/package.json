@@ -50,6 +50,12 @@
       "require": "./dist/search/franco-query.js",
       "default": "./src/search/franco-query.ts"
     },
+    "./payment-event-words": {
+      "types": "./src/payment-event-words.ts",
+      "import": "./dist/payment-event-words.js",
+      "require": "./dist/payment-event-words.js",
+      "default": "./src/payment-event-words.ts"
+    },
     "./contact-enquiry": {
       "types": "./src/contact-enquiry.ts",
       "require": "./dist/contact-enquiry.js",

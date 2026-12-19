@@ -6,6 +6,48 @@ import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite
 import { sql } from 'drizzle-orm';
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const aiCallMeter = sqliteTable('ai_call_meter', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  storeId: text('store_id'),
+  feature: text('feature').notNull(),
+  model: text('model').notNull(),
+  outcome: text('outcome').notNull(),
+  inputTokens: integer('input_tokens'),
+  outputTokens: integer('output_tokens'),
+  cachedInputTokens: integer('cached_input_tokens'),
+  neuronsMilli: integer('neurons_milli'),
+  rateVersion: text('rate_version'),
+  rateNote: text('rate_note'),
+  calls: integer('calls').notNull().default(1),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
+export const aiCallMeterDaily = sqliteTable('ai_call_meter_daily', {
+  id: text('id').primaryKey().notNull(),
+  storeId: text('store_id'),
+  day: text('day').notNull(),
+  feature: text('feature').notNull(),
+  model: text('model').notNull(),
+  rateVersion: text('rate_version').notNull().default('none'),
+  calls: integer('calls').notNull(),
+  unknownCalls: integer('unknown_calls').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  cachedInputTokens: integer('cached_input_tokens').notNull().default(0),
+  neuronsMilli: integer('neurons_milli').notNull().default(0),
+  upperBoundCalls: integer('upper_bound_calls').notNull().default(0),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const aiUsage = sqliteTable('ai_usage', {
   id: text('id')
     .primaryKey()

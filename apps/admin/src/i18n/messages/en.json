@@ -7364,26 +7364,7 @@
       "rawPayloadModalTitle": "Raw provider payload",
       "payloadLoadFailed": "Failed to load payload",
       "unknownError": "Unknown error",
-      "eventTypes": {
-        "created": "Payment created",
-        "status_change": "Status changed",
-        "webhook_received": "Webhook received",
-        "admin_action": "Admin action",
-        "reconciliation": "Reconciliation",
-        "refund_initiated": "Refund initiated",
-        "refund_completed": "Refund completed",
-        "refund_failed": "Refund failed",
-        "refund_indeterminate": "Refund unconfirmed — check the provider",
-        "refund_reconciled": "Refund settled by merchant",
-        "webhook_confirmed": "Webhook confirmed with the provider",
-        "webhook_corrected": "Webhook corrected — the provider's record was applied",
-        "retry": "Retry attempt",
-        "expired": "Payment expired",
-        "cancelled": "Payment cancelled",
-        "completed": "Payment completed",
-        "failed": "Payment failed",
-        "refund_reconcile_review": "Refund needs review"
-      },
+      "technicalDetails": "Technical details",
       "walletTrimmed": "A wallet give-back of {planned} was cut to {credited}, because this order's refunds already reach what the customer paid. Settle the remaining {short} with the customer yourself."
     },
     "colorField": {

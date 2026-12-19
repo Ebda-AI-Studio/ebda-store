@@ -514,6 +514,30 @@ describe('timelines of a Durable Object store', () => {
       expect((await s.q(`SELECT id FROM shipments WHERE order_id = ?`, s.orderId)).length).toBe(1);
     });
 
+    it('cancel then ship: the new booking is a real booking, so it writes its own row (one per booking)', async () => {
+      const s = await processingShop();
+      expect((await ship(s)).status).toBe(201);
+      const cancel = await http(
+        `/stores/${s.id}/orders/${s.orderId}/ship/cancel`,
+        s.owner,
+        'store_admin',
+        {}
+      );
+      expect(cancel.status, cancel.text).toBe(200);
+      expect(
+        (await s.q(`SELECT status FROM shipments WHERE order_id = ?`, s.orderId))[0].status
+      ).toBe('cancelled');
+      const again = await ship(s);
+      expect(again.status, again.text).toBe(201);
+      expect(again.json.data.shipment.status).toBe('created');
+      // two bookings, two rows; the cancelled shipment's row is reused, never a second parcel at the same time
+      expect(await bookedRows(s)).toHaveLength(2);
+      expect((await s.q(`SELECT id FROM shipments WHERE order_id = ?`, s.orderId)).length).toBe(1);
+      // and a repeat press after the re-booking writes nothing more
+      expect((await ship(s)).status).toBe(201);
+      expect(await bookedRows(s)).toHaveLength(2);
+    });
+
     it('a press while a booking is already in progress books nothing and writes no "booked" row', async () => {
       const s = await processingShop();
       expect((await ship(s)).status).toBe(201);

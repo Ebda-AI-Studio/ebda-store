@@ -245,6 +245,15 @@ assistantRoutes.post(
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     let releaseReservation: () => void = () => undefined;
+    // Attached FIRST, before anything slow: a client that leaves at any point stops further model calls (it does not free the reservation: the turn
+    // may still be making calls and writing usage).
+    let clientGone = false;
+    let abortMeter: () => void = () => undefined;
+    res.once('close', () => {
+      if (res.writableEnded) return;
+      clientGone = true;
+      abortMeter();
+    });
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
@@ -258,6 +267,8 @@ assistantRoutes.post(
       // `forUndo` is main's: the undo journal keeps the tools as the merchant saw them, not the joined text's.
       // COST-LIMITS-1216: the day's output-token budget, read once; every model call of the turn asks the meter first (ai-guard.ts runInTime).
       const meter = await openTurnMeter(req.params.storeId!);
+      if (clientGone) meter.abort(); // the client left before the meter existed
+      abortMeter = () => meter.abort();
       // The turn's share of the shared reservation is given back when the TURN is over and its usage rows are written (not when the client leaves:
       // the turn keeps making model calls after a disconnect), on every path out of this handler. A client that goes away stops further model calls.
       // If the Worker dies first the slice expires with its time bucket (turn-reservation.ts).
@@ -267,9 +278,6 @@ assistantRoutes.post(
         released = true;
         cfWaitUntil(meter.release());
       };
-      res.once('close', () => {
-        if (!res.writableEnded) meter.abort();
-      });
       const { adapter, forUndo, ctx } = await engineFor(
         req,
         turn.locale,
@@ -287,7 +295,7 @@ assistantRoutes.post(
           success: true,
           data: {
             status: 'limited',
-            segments: capSegments(ctx.locale, 'tokens'),
+            segments: capSegments(ctx.locale, meter.refusalKind ?? 'tokens'),
             previews: [],
             turnId: crypto.randomUUID(),
             approvals: [],

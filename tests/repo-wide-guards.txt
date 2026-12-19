@@ -380,3 +380,6 @@ tests/unit/smart-layer-bypass-guard.test.ts
 tests/unit/storefront-raw-writes-guard.test.ts
 tests/unit/ops/api-bundle-ajv-stub.test.ts
 tests/unit/ops/api-bundle-semver-stub.test.ts
+tests/unit/ai-call-meter.test.ts
+tests/unit/ai-neuron-report.test.ts
+tests/unit/payment-event-insert-sites.test.ts

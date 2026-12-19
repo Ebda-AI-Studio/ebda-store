@@ -228,6 +228,81 @@ declare module '@ebda-src/repo' {
     ref: string
   ): Promise<{ storeId: string } | { retry: true; reason: 'unresolved_reference' }>;
   export function resolveStoreId(d1: unknown, kind: string, id: string): Promise<string | null>;
+  /** platform/ai-call-meter.ts: the AI call meter's SQL on the platform D1 (ai_call_meter, ai_call_meter_daily). */
+  export interface AiCallMeterHourlyRow {
+    id: string;
+    storeId: string;
+    feature: string;
+    model: string;
+    outcome: string;
+    rateVersion: string | null;
+    hourStart: number;
+  }
+  export interface AiCallMeterRow {
+    id: string;
+    storeId: string | null;
+    feature: string;
+    model: string;
+    outcome: string;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    cachedInputTokens: number | null;
+    neuronsMilli: number | null;
+    rateVersion: string | null;
+    rateNote: string | null;
+    at: number;
+  }
+  export interface AiCallMeterDayRow {
+    storeId: string | null;
+    feature: string;
+    model: string;
+    rateVersion: string;
+    calls: number;
+    unknownCalls: number;
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens: number;
+    neuronsMilli: number;
+    upperBoundCalls: number;
+  }
+  export interface AiCallMeterStoreMonthRow {
+    storeId: string | null;
+    model: string;
+    calls: number;
+    knownMilli: number;
+    unknownCalls: number;
+  }
+  export function meterHourlyCall(d1: unknown, r: AiCallMeterHourlyRow): Promise<void>;
+  export function meterCall(d1: unknown, r: AiCallMeterRow): Promise<void>;
+  export function lastMeterDay(d1: unknown, fromDay?: string): Promise<string | null>;
+  export function oldestMeterCallAt(d1: unknown): Promise<number | null>;
+  export function meterDayTotals(
+    d1: unknown,
+    from: number,
+    to: number
+  ): Promise<AiCallMeterDayRow[]>;
+  export function upsertMeterDayRows(
+    d1: unknown,
+    rows: ReadonlyArray<AiCallMeterDayRow & { id: string; day: string }>,
+    updatedAt: number
+  ): Promise<void>;
+  export function deleteMeterCallsBefore(
+    d1: unknown,
+    cutoff: number,
+    limit: number
+  ): Promise<number>;
+  export function meterRolledStoreModels(
+    d1: unknown,
+    fromDay: string,
+    toDay: string,
+    limit: number
+  ): Promise<AiCallMeterStoreMonthRow[]>;
+  export function meterRawStoreModels(
+    d1: unknown,
+    from: number,
+    to: number,
+    limit: number
+  ): Promise<AiCallMeterStoreMonthRow[]>;
   /** platform/billing-cas.ts: guarded one-statement billing writes on the platform D1; each returns the rows it changed. */
   export function updatePendingClaim(
     d1: unknown,

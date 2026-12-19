@@ -11,6 +11,7 @@ import logger from '../../logger';
 import { shippingAddressNotAnonymized } from './order-anonymize-where';
 import { inngest } from '../client';
 import { sweepPendingErasures } from '../../../services/pending-erasure-sweep';
+import { rollUpAiCallMeter } from '../../../services/ai-call-meter-rollup';
 import { auditLog } from '../../../middleware/security';
 import { purgeReplaceBackupsAcrossStores } from '../../../services/catalogue-replace-backup.service';
 import {
@@ -150,13 +151,24 @@ export const searchLogPurge: JobDef = inngest.createFunction(
       },
       'ai-replace-backups-purge: completed'
     );
+    // COST-BOUNDED-1216: finished days of the AI call meter roll up and raw rows past 35 days go (one failing store never stops the rest).
+    const meter = await step.run('rollup-ai-call-meter', () => rollUpAiCallMeter());
+    logger.info(
+      {
+        days: meter.days,
+        rows: meter.rows,
+        deleted: meter.deleted,
+        failedStores: meter.failedStores,
+      },
+      'ai-call-meter-rollup: completed'
+    );
     // Loud, after every other store was purged: the run fails, so the failure watch sees it.
-    if (failedStores > 0 || replace.failedStores > 0) {
+    if (failedStores > 0 || replace.failedStores > 0 || meter.failedStores > 0) {
       throw new Error(
-        `search-log-purge: ${failedStores} search-log and ${replace.failedStores} replace-backup store(s) failed; see the per-store log`
+        `search-log-purge: ${failedStores} search-log, ${replace.failedStores} replace-backup and ${meter.failedStores} ai-call-meter store(s) failed; see the per-store log`
       );
     }
-    return { purged, replaceBackupsPurged: replace.purged };
+    return { purged, replaceBackupsPurged: replace.purged, meterRolledRows: meter.rows };
   }
 );
 
