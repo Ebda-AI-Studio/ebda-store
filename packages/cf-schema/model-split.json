@@ -375,6 +375,14 @@
     "target": "d1",
     "reason": "Ruling NZ-AN-1: the AI quota counts usage across stores, so it is platform-wide on D1 (append-only, idempotent ids)"
   },
+  "AiCallMeter": {
+    "target": "d1",
+    "reason": "COST-MEASURE-1217: the neuron report reads one row per Workers AI call across stores, so it is platform-wide on D1 (append-only, idempotent ids)"
+  },
+  "AiCallMeterDaily": {
+    "target": "d1",
+    "reason": "COST-MEASURE-1217: the finished-day roll-up of ai_call_meter, read across stores by the neuron report (platform-wide on D1)"
+  },
   "StoreFaq": {
     "target": "store-do",
     "reason": "storeId-scoped, read only in one store context"

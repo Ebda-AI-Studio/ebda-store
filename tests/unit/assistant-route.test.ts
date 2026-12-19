@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { nodeJournal } from '../helpers/smart-layer-node-sql';
 import { MSG } from '@ebda/shared/smart-layer';
 import { questionLocale } from '@api/smart-layer/ai-guard';
@@ -108,7 +110,21 @@ vi.mock('@api/services/setup-guide.service', () => ({
   SetupGuideService: { get: async () => ({}) },
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => undefined) }));
-const order = vi.hoisted(() => ({ events: [] as string[] }));
+const order = vi.hoisted(() => ({
+  events: [] as string[],
+  meter: undefined as { before(): void } | undefined,
+}));
+vi.mock('@api/smart-layer/token-budget', async importOriginal => {
+  const real = await importOriginal<typeof import('@api/smart-layer/token-budget')>();
+  return {
+    ...real,
+    openTurnMeter: async (storeId: string) => {
+      const m = await real.openTurnMeter(storeId);
+      order.meter = m;
+      return m;
+    },
+  };
+});
 vi.mock('@api/services/ai.service', () => ({
   recordUsage: vi.fn(async () => {
     order.events.push('usage');
@@ -450,6 +466,46 @@ describe('assistant route: turns', () => {
     await new Promise(r => setTimeout(r, 20));
     expect(order.events.filter(e => e === 'release')).toHaveLength(1);
     expect(order.events.lastIndexOf('usage')).toBeLessThan(order.events.indexOf('release'));
+  });
+
+  it('a client that closes the connection mid-turn stops further model calls, and the reservation is held until the usage is written', async () => {
+    const s = scriptedAi([{ text: 'اكتب دومينك في صفحة الدومين. [[cap:store.domain]]' }]);
+    let openGate!: () => void;
+    const gate = new Promise<void>(r => (openGate = r));
+    let classifierSeen!: () => void;
+    const seen = new Promise<void>(r => (classifierSeen = r));
+    const ai = {
+      run: async (m: string, i: Record<string, unknown>) => {
+        const r = await s.ai.run(m, i);
+        if (s.calls.length === 1) {
+          classifierSeen();
+          await gate; // the turn is "in the model" while the client leaves
+        }
+        return r;
+      },
+    };
+    configureAssistant({ ai, help, controls: mode() } as never);
+    order.events.length = 0;
+    const server = http.createServer(app).listen(0);
+    await new Promise(r => server.once('listening', r));
+    const body = JSON.stringify({ conversationId: CONV, text: 'ازاي أربط دومين؟', locale: 'ar' });
+    const req = http.request({
+      port: (server.address() as AddressInfo).port,
+      method: 'POST',
+      path: `/stores/${A}/assistant/turn`,
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+    });
+    req.on('error', () => undefined);
+    req.end(body);
+    await seen;
+    req.destroy(); // a real closed connection
+    await new Promise(r => setTimeout(r, 50));
+    expect(order.events).not.toContain('release'); // the turn is still running: its slice is still held
+    openGate();
+    await vi.waitFor(() => expect(order.events).toContain('release'));
+    expect(() => order.meter!.before()).toThrow(); // the meter of the turn was told the client left: no further model call
+    expect(order.events.lastIndexOf('usage')).toBeLessThan(order.events.indexOf('release'));
+    await new Promise(r => server.close(r));
   });
 
   it('refuses a malformed body and an over-long message with 400', async () => {

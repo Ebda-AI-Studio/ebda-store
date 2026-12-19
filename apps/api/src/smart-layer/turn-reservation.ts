@@ -35,6 +35,31 @@ export type TurnReservation = {
 
 const NONE: TurnReservation = { othersTokens: 0, release: async () => undefined };
 
+/** How long reserving may take before the turn runs on the ledger alone (the shared counter is an addition, never a gate). */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const RESERVE_DEADLINE_MS = 800;
+
+/**
+ * Give one slice back. The pipeline reports a shard error INSIDE its results instead of throwing, so the results are read: a slice that stays
+ * counted is logged, and it expires with its bucket.
+ */
+async function giveBack(
+  client: NonNullable<ReturnType<typeof redis.getClient>>,
+  key: string,
+  storeId?: string
+): Promise<void> {
+  try {
+    const back = client.pipeline();
+    for (let i = 0; i < RESERVE_UNITS_PER_TURN; i++) back.decr(key);
+    back.expire(key, KEY_TTL_SECONDS); // a key that already expired must not come back without a TTL
+    const results = (await back.exec()) ?? [];
+    const failed = results.find(r => r?.[0]);
+    if (failed) throw failed[0];
+  } catch (err) {
+    logger.warn({ err: (err as Error).message, storeId }, 'assistant_turn_release_failed');
+  }
+}
+
 export async function reserveTurn(
   storeId: string,
   now: number = Date.now()
@@ -48,7 +73,24 @@ export async function reserveTurn(
     for (let i = 0; i < RESERVE_UNITS_PER_TURN; i++) pipe.incr(key);
     pipe.expire(key, KEY_TTL_SECONDS);
     pipe.get(bucketKey(storeId, bucket - 1));
-    const out = (await pipe.exec()) ?? [];
+    // A stuck shard must not hold the turn: after the deadline the turn runs on the ledger alone, and the slice that may still land is given back.
+    const pending = pipe.exec();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = Symbol('expired');
+    const first = await Promise.race([
+      pending,
+      new Promise<typeof expired>(resolve => {
+        timer = setTimeout(() => resolve(expired), RESERVE_DEADLINE_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (first === expired) {
+      void pending.then(
+        () => giveBack(client, key),
+        () => undefined
+      );
+      throw new Error(`reservation did not answer in ${RESERVE_DEADLINE_MS} ms`);
+    }
+    const out = first ?? [];
     const after = Number(out[RESERVE_UNITS_PER_TURN - 1]?.[1]);
     const previous = Number(out[RESERVE_UNITS_PER_TURN + 1]?.[1] ?? 0);
     if (!Number.isFinite(after)) return NONE;
@@ -61,15 +103,7 @@ export async function reserveTurn(
       release: async () => {
         if (released) return;
         released = true;
-        try {
-          const back = client.pipeline();
-          for (let i = 0; i < RESERVE_UNITS_PER_TURN; i++) back.decr(key);
-          back.expire(key, KEY_TTL_SECONDS); // a key that already expired must not come back without a TTL
-          await back.exec();
-        } catch (err) {
-          // the slice expires with its bucket
-          logger.warn({ err: (err as Error).message, storeId }, 'assistant_turn_release_failed');
-        }
+        await giveBack(client, key, storeId);
       },
     };
   } catch (err) {

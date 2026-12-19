@@ -39,9 +39,13 @@ export function shardKey(key: string): string {
   // release computes the same way, or a rollback loses denials (tests/unit/auth-shard-cross-version.test.ts, frozen main rule).
   const jti = JTI_DENY_KEY.exec(key);
   if (jti) return `user:tv:${jti[1]}`;
+  // the assistant's in-flight reservation: every time bucket of one store on one shard, so reserving is one call (smart-layer/turn-reservation.ts)
+  const inflight = ASSISTANT_INFLIGHT_KEY.exec(key);
+  if (inflight) return `assistant-inflight:${inflight[1]}`;
   return key.replace(/:(attempts|locked|row)$/, '');
 }
 const JTI_DENY_KEY = /^jti:deny:([^.:/\s]{1,64})\.[0-9a-f-]{36}$/;
+const ASSISTANT_INFLIGHT_KEY = /(?:^|:)assistant:inflight:([^:]+):-?\d+$/;
 const PUBLIC_RL_KEY = /^rl:(?:public|public-tenant|store-miss|public-search):(.+)$/;
 
 /**

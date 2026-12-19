@@ -10,6 +10,7 @@
  */
 import { z } from 'zod/v3';
 import { cfBindings } from '../../cf/bindings';
+import { meteredAiRun } from './call-meter';
 import { assertAiQuota } from '../ai-quota';
 import { recordUsage } from '../../services/ai.service';
 import { unwrapWorkersAiAnswer } from './instapay-receipt-reader';
@@ -82,7 +83,9 @@ async function defaultCall({
       code: 'AI_UNAVAILABLE',
     });
   const model = taxModelId();
-  const out = await ai.run(
+  const out = await meteredAiRun(
+    ai,
+    { storeId, feature: 'tax-document' },
     model,
     {
       messages: [

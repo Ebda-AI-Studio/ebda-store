@@ -15,6 +15,7 @@ import {
   getEmbeddingProvider,
   semanticSearchEnabled,
   toHalfvecLiteral,
+  withEmbedMeter,
 } from '../lib/search/embedding-provider';
 import { hybridOrder } from '../lib/search/rrf';
 import { queryBudgetSpent, takeQueryEmbed } from '../lib/search/embed-budget';
@@ -498,8 +499,9 @@ async function queryVector(
       : Math.max(1, retryBudgetMs - (tCharged - t0));
   const ctl = new AbortController();
   const hard = setTimeout(() => ctl.abort(), QUERY_EMBED_HARD_MS);
-  const work: Promise<number[] | null> = provider
-    .embed([text], { signal: ctl.signal })
+  const work: Promise<number[] | null> = withEmbedMeter({ storeId, feature: 'search-query' }, () =>
+    provider.embed([text], { signal: ctl.signal })
+  )
     .then(async r => {
       const v = r[0] ?? null;
       if (v === null) return null;

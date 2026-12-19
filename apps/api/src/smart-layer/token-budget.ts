@@ -45,7 +45,9 @@ export type TurnMeter = {
   /** True once a call was refused. */
   readonly capHit: boolean;
   /** Which limit refused the first call: the day's tokens or the turn's calls (the merchant gets a different sentence). */
-  readonly capKind: 'tokens' | 'calls' | null;
+  readonly capKind: 'tokens' | 'calls' | 'busy' | null;
+  /** Why the turn is refused before it starts, or null: the day is used up ('tokens'), or only the store's other running questions fill it ('busy'). */
+  readonly refusalKind: 'tokens' | 'busy' | null;
   /** A finished answer came back this turn (a later refused call must not replace it). */
   answered(): void;
   readonly hasAnswer: boolean;
@@ -65,17 +67,20 @@ export function newTurnMeter(
   usedToday: number,
   cap: number = dailyOutputCap(),
   maxCalls: number = MAX_MODEL_CALLS_PER_TURN,
-  release: () => Promise<void> = async () => undefined
+  release: () => Promise<void> = async () => undefined,
+  othersTokens: number = 0
 ): TurnMeter {
   let spent = 0;
   let calls = 0;
   let failedTokens = 0;
   let billed = 0;
   let capHit = false;
-  let capKind: 'tokens' | 'calls' | null = null;
+  let capKind: 'tokens' | 'calls' | 'busy' | null = null;
   let hasAnswer = false;
   let aborted = false;
-  const over = (): boolean => usedToday + spent >= cap;
+  const over = (): boolean => usedToday + othersTokens + spent >= cap;
+  // only the other running questions' reservations push it over: the day itself still has room
+  const kind = (): 'tokens' | 'busy' => (usedToday + spent >= cap ? 'tokens' : 'busy');
   return {
     release,
     abort() {
@@ -85,7 +90,7 @@ export function newTurnMeter(
       if (aborted) throw new AssistantCapReached('calls');
       if (over()) {
         capHit = true;
-        capKind ??= 'tokens';
+        capKind ??= kind();
         throw new AssistantCapReached('tokens');
       }
       if (calls >= maxCalls) {
@@ -109,6 +114,9 @@ export function newTurnMeter(
     },
     get capKind() {
       return capKind;
+    },
+    get refusalKind() {
+      return over() ? kind() : null;
     },
     answered() {
       hasAnswer = true;
@@ -164,10 +172,11 @@ export async function openTurnMeter(storeId: string, now: number = Date.now()): 
   const reservation = await reserveTurn(storeId, now);
   const used = await assistantOutputToday(storeId);
   return newTurnMeter(
-    used + reservation.othersTokens,
+    used,
     dailyOutputCap(),
     MAX_MODEL_CALLS_PER_TURN,
-    reservation.release
+    reservation.release,
+    reservation.othersTokens
   );
 }
 
@@ -184,7 +193,18 @@ export const STEPS_TEXT = {
   en: 'That question needs more steps than one turn allows. Try a smaller question, or split it in two.',
 } as const;
 
+/** The store's other running questions fill what is left of the day: not the daily limit, try again shortly. */
+// pq-allow(unused-export): asserted by the cost-ceiling unit tests
+export const BUSY_TEXT = {
+  ar: 'المساعد مشغول بأسئلة تانية دلوقتي. جرّب تاني كمان دقيقة.',
+  en: 'The assistant is busy with other questions right now. Try again in a minute.',
+} as const;
+
 /** The sentence for the limit that refused the call. No plan raises the daily limit today, so there is no upgrade link. */
-export function capSegments(locale: 'ar' | 'en', kind: 'tokens' | 'calls' = 'tokens'): Segment[] {
-  return [{ kind: 'text', text: (kind === 'calls' ? STEPS_TEXT : CAP_TEXT)[locale] }];
+export function capSegments(
+  locale: 'ar' | 'en',
+  kind: 'tokens' | 'calls' | 'busy' = 'tokens'
+): Segment[] {
+  const text = kind === 'calls' ? STEPS_TEXT : kind === 'busy' ? BUSY_TEXT : CAP_TEXT;
+  return [{ kind: 'text', text: text[locale] }];
 }

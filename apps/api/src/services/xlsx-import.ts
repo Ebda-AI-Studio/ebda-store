@@ -6,7 +6,7 @@ import { parsePriceCell } from './price-cell';
 /** COST-LIMITS-1216: most product rows one xlsx import reads (same figure as the product export ceiling). */
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const XLSX_IMPORT_MAX_ROWS = 10_000;
-/** Highest row number and widest header an import sheet may have: five times the product ceiling, and far wider than any product sheet. */
+/** Highest row number and widest row an import sheet may have (the check reads the widest row of the sheet, not only the header): far beyond any product sheet. */
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
 export const XLSX_IMPORT_MAX_ROW_SPAN = 50_000;
 // pq-allow(unused-export): asserted by the cost-ceiling unit tests
@@ -68,12 +68,12 @@ export async function xlsxBufferToImportCsv(
     new AppError(
       413,
       'XLSX_SHEET_TOO_LARGE',
-      `The sheet is larger than a product list needs (more than ${XLSX_IMPORT_MAX_ROW_SPAN} rows from the top, or more than ${XLSX_IMPORT_MAX_COLUMNS} columns). Remove the empty area and import again.`,
+      `The sheet is larger than a product list needs (more than ${XLSX_IMPORT_MAX_ROW_SPAN} rows from the top, or a row wider than ${XLSX_IMPORT_MAX_COLUMNS} columns). Remove the empty area and import again.`,
       {
         rowSpan: XLSX_IMPORT_MAX_ROW_SPAN,
         columns: XLSX_IMPORT_MAX_COLUMNS,
-        messageEn: `The sheet is larger than a product list needs (more than ${XLSX_IMPORT_MAX_ROW_SPAN} rows from the top, or more than ${XLSX_IMPORT_MAX_COLUMNS} columns). Remove the empty area and import again.`,
-        messageAr: `الشيت أكبر من اللي قايمة المنتجات محتاجاه (أكتر من ${XLSX_IMPORT_MAX_ROW_SPAN} صف من فوق، أو أكتر من ${XLSX_IMPORT_MAX_COLUMNS} عمود). امسح المنطقة الفاضية وارفع الملف تاني.`,
+        messageEn: `The sheet is larger than a product list needs (more than ${XLSX_IMPORT_MAX_ROW_SPAN} rows from the top, or a row wider than ${XLSX_IMPORT_MAX_COLUMNS} columns). Remove the empty area and import again.`,
+        messageAr: `الشيت أكبر من اللي قايمة المنتجات محتاجاه (أكتر من ${XLSX_IMPORT_MAX_ROW_SPAN} صف من فوق، أو صف أعرض من ${XLSX_IMPORT_MAX_COLUMNS} عمود). امسح المنطقة الفاضية وارفع الملف تاني.`,
       }
     );
   if (sheet.rowCount > XLSX_IMPORT_MAX_ROW_SPAN) throw tooLarge();
