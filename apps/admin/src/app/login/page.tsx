@@ -11,7 +11,7 @@ import { useT } from '@/i18n/useT';
 import { Field, TextInput } from '@/components/ui/Field';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { signInProduct, type SignInProduct } from '../../lib/sign-in-return';
-import { consumeSessionEnded } from '../../lib/session-ended';
+import { consumeSessionEndReason, type SessionEndReason } from '../../lib/session-ended';
 import { SignInError } from '../../lib/sign-in-error';
 import { SIGN_IN_CODE_TTL_MINUTES, promisedTime } from '@ebda/shared';
 import { ResendConfirmation } from '@/components/auth/ResendConfirmation';
@@ -53,15 +53,13 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
 
   // A revoked session sends people here with ?ended=1 (and the flag): say why, calmly, once.
-  const [sessionEnded, setSessionEnded] = useState(false);
+  // A platform admin past the Ruling ID-15 limit comes with ?ended=reauth: the note says it is for their security.
+  const [endReason, setEndReason] = useState<SessionEndReason | null>(null);
+  const sessionEnded = endReason !== null;
   const [signInAgain, setSignInAgain] = useState(false);
   const [stepUp, setStepUp] = useState(false);
   useEffect(() => {
-    const flagged = consumeSessionEnded();
-    const queried =
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('ended') === '1';
-    if (flagged || queried) setSessionEnded(true);
+    setEndReason(consumeSessionEndReason(window.location.search));
     if (new URLSearchParams(window.location.search).get('ended') === 'again') setSignInAgain(true);
     if (new URLSearchParams(window.location.search).get('stepup') === '1') setStepUp(true);
   }, []);
@@ -431,7 +429,13 @@ export default function LoginPage() {
             role="status"
             className="rounded-lg border border-border bg-muted p-4 text-sm text-foreground"
           >
-            {t(sessionEnded ? 'sessionEnded' : 'signInAgain')}
+            {t(
+              endReason === 'reauth'
+                ? 'reauthRequired'
+                : sessionEnded
+                  ? 'sessionEnded'
+                  : 'signInAgain'
+            )}
           </div>
         )}
         {stepUp && !sessionEnded && !error && (

@@ -31,3 +31,12 @@ export function promisedTime(minutes: number): { unit: 'minutes' | 'hours'; n: n
 
 /** How long the "confirm your email" link works, as every page says it (`OTP_TTL_MINUTES.email`, apps/accounts/src/otp.ts), pinned by the same test. */
 export const EMAIL_CONFIRM_LINK_TIME = promisedTime(24 * 60);
+
+/**
+ * How long after the interactive sign-in (with a second factor) a platform administrator keeps platform-admin power (Ruling
+ * ID-15). ONE number for both enforcers: the identity service refuses to mint `pa` for an older session
+ * (`apps/accounts/src/app.ts`) and the Store API refuses a `pa` token whose `auth_time` is older
+ * (`apps/api/src/middleware/auth.ts`); both answer 401 REAUTH_REQUIRED. 30 days since 2026-12-19 (Ahmad: "Make it longer
+ * 30 days"; it was 12 hours). Pinned by tests/unit/platform-admin-reauth-limit.test.ts.
+ */
+export const PLATFORM_ADMIN_MAX_AUTH_AGE_SECONDS = 30 * 24 * 3600;
