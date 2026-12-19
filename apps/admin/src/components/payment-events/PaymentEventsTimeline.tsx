@@ -6,12 +6,13 @@ import { Modal } from '@ebda/ui';
 import { apiGet } from '@/lib/api';
 import { useT } from '@/i18n/useT';
 import { intlLocaleForUi, relativeAgo } from '@/lib/format';
+import { minorToDecimalString } from '@ebda/shared';
+// a subpath, not the barrel: the words are 1,000 lines the API Worker would otherwise evaluate at startup for nothing
 import {
   explainPaymentEvent,
-  minorToDecimalString,
   paymentProviderName,
   paymentStatusWord,
-} from '@ebda/shared';
+} from '@ebda/shared/payment-event-words';
 
 // ---------------------------------------------------------------------------
 // Types

@@ -8,7 +8,6 @@ export * from './brand/billing-vat';
 export * from './billing-review-note';
 export * from './buyer-key';
 export * from './order-event-labels';
-export * from './payment-event-words';
 export * from './guest-return';
 export * from './whatsapp-optin-wording';
 export * from './server-owned-settings';
