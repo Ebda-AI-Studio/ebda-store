@@ -20,6 +20,7 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'storefront-purge-retry',
   'gmail-alert-poller',
   'alerts-failure-watch',
+  'new-store-ops-alert', // private platform notice from a committed provisioning event; no store tables
   'audit-log-archive-weekly',
   // storefront cache purge by store id over the service binding: no store table is read (#663)
   'storefront-order-purge',

@@ -16,6 +16,7 @@ import { storeDb, storeRepo, storeUpdate, storeWriter, storeWritesToDo } from '.
 import { requirePlatformDb } from '../lib/platform-db';
 import { onAccessD1, ownedStoreIdsD1 } from './platform/access-d1';
 import { sendOnboardingStepToCi } from '../lib/ci/emit';
+import { enqueueNewStoreOpsAlert } from '../lib/new-store-ops-alert';
 import { prisma, Prisma, withUser, withStore, runInStoreScope } from '@ebda/database';
 import {
   getLook,
@@ -353,6 +354,7 @@ export class OnboardingService {
         provisioned = true;
         // Ebda's own ads funnel: the browser fires StoreCreated with the same id. Fail-open.
         if (!owner.isSuperAdmin) {
+          await enqueueNewStoreOpsAlert(result.store);
           await emitEbdaConversion({
             name: 'StoreCreated',
             eventId: storeCreatedEventId(result.store.id),

@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   count: vi.fn(),
   findUnique: vi.fn(),
   provision: vi.fn(),
+  enqueueNewStoreOpsAlert: vi.fn(),
   gate: vi.fn(),
   budget: vi.fn(),
   used: vi.fn(),
@@ -39,6 +40,9 @@ vi.mock('@ebda/database', () => ({
     }),
 }));
 // The slug probe is the `ebda_store_id_by_slug` definer (m.findUnique: null = slug is free).
+vi.mock('@api/lib/new-store-ops-alert', () => ({
+  enqueueNewStoreOpsAlert: m.enqueueNewStoreOpsAlert,
+}));
 vi.mock('@api/lib/definer', () => ({ storeIdBySlug: m.findUnique }));
 vi.mock('@api/services/provisioning.service', () => ({
   ProvisioningService: { provisionStore: m.provision },
@@ -79,6 +83,7 @@ beforeEach(() => {
     m.count,
     m.findUnique,
     m.provision,
+    m.enqueueNewStoreOpsAlert,
     m.gate,
     m.budget,
     m.used,
@@ -96,7 +101,11 @@ beforeEach(() => {
 describe('OnboardingService.createStore — locked pricing', () => {
   it('first store: Growth trial (professional + growthTrial), gate consulted', async () => {
     m.count.mockResolvedValue(0);
-    await OnboardingService.createStore({ userId: 'u1' }, input);
+    const { store } = await OnboardingService.createStore({ userId: 'u1' }, input);
+    expect(m.enqueueNewStoreOpsAlert).toHaveBeenCalledExactlyOnceWith(store);
+    expect(m.provision.mock.invocationCallOrder[0]).toBeLessThan(
+      m.enqueueNewStoreOpsAlert.mock.invocationCallOrder[0]
+    );
     expect(m.gate).toHaveBeenCalledWith('u1');
     expect(m.provision).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -150,6 +159,7 @@ describe('OnboardingService.createStore — locked pricing', () => {
     await OnboardingService.createStore({ userId: 'u1', isSuperAdmin: true }, input);
     expect(m.gate).not.toHaveBeenCalled();
     expect(m.order).not.toContain('lock');
+    expect(m.enqueueNewStoreOpsAlert).not.toHaveBeenCalled();
   });
 });
 
@@ -168,5 +178,6 @@ describe('OnboardingService.createStore — trial claim race (R-TRIAL-ONCE-1)', 
     m.provision.mockRejectedValue(new Error('boom'));
     await expect(OnboardingService.createStore({ userId: 'u1' }, input)).rejects.toThrow('boom');
     expect(m.release).toHaveBeenCalledWith('o@x.com');
+    expect(m.enqueueNewStoreOpsAlert).not.toHaveBeenCalled();
   });
 });
