@@ -11460,6 +11460,7 @@
       "periodTooLong": "The period is too long for a manual payment (more than 120 billing periods). Check the start and end dates."
     },
     "subscriptions": {
+      "archivedStore": "Archived store",
       "title": "Subscriptions",
       "loading": "Loading subscriptions…",
       "failedToLoad": "Failed to load subscriptions.",

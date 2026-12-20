@@ -9,6 +9,7 @@
  * or granting a protected address also closes the matching request on its own.
  */
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { cn } from '@ebda/ui/cn';
@@ -224,7 +225,7 @@ function Inner() {
                     <td className="py-1.5 pe-3">{t(`kind.${r.kind}`)}</td>
                     <td className="pe-3">{t(`status.${r.status}`)}</td>
                     <td className="pe-3 text-sm text-muted-foreground" dir="ltr">
-                      {r.storeId ?? '—'}
+                      <AdminReference resource="stores" id={r.storeId} />
                     </td>
                     <td className="pe-3">
                       {r.topic ? `${r.topic}: ` : ''}
@@ -275,8 +276,8 @@ function Inner() {
               <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                 <Item label={t('col.kind')} value={t(`kind.${detail.kind}`)} />
                 <Item label={t('col.status')} value={t(`status.${detail.status}`)} />
-                <Item label={t('col.store')} value={detail.storeId} ltr />
-                <Item label={t('detail.requester')} value={detail.userId} ltr />
+                <Item label={t('col.store')} value={detail.storeId} ltr resource="stores" />
+                <Item label={t('detail.requester')} value={detail.userId} ltr resource="users" />
                 <Item label={t('detail.topic')} value={detail.topic} />
                 <Item label={t('detail.slug')} value={detail.slug} ltr />
                 <Item label={t('detail.page')} value={detail.pageUrl} ltr />
@@ -342,12 +343,37 @@ function Inner() {
   );
 }
 
-function Item({ label, value, ltr }: { label: string; value: string | null; ltr?: boolean }) {
+type AdminResource = 'stores' | 'users';
+
+function AdminReference({ resource, id }: { resource: AdminResource; id: string | null }) {
+  if (!id || !UUID.test(id)) return <>{id || '—'}</>;
+  return (
+    <Link
+      href={`/${resource}/${id}`}
+      prefetch={false}
+      className="text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground"
+    >
+      {id}
+    </Link>
+  );
+}
+
+function Item({
+  label,
+  value,
+  ltr,
+  resource,
+}: {
+  label: string;
+  value: string | null;
+  ltr?: boolean;
+  resource?: AdminResource;
+}) {
   return (
     <div>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="break-all text-foreground" dir={ltr ? 'ltr' : undefined}>
-        {value || '—'}
+        {resource ? <AdminReference resource={resource} id={value} /> : value || '—'}
       </dd>
     </div>
   );

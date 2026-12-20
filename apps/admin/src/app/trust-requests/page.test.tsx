@@ -68,6 +68,28 @@ describe('super-admin trust requests page', () => {
     );
   });
 
+  it('links store and requester IDs to the existing admin detail pages', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    const userId = '33333333-3333-4333-8333-333333333333';
+    const linked = { ...row, storeId, userId };
+    apiGet.mockImplementation(async (url: string) =>
+      url.includes(`/trust-requests/${ID}`)
+        ? { data: { request: linked }, error: null }
+        : { data: { rows: [linked], nextCursor: null }, error: null }
+    );
+    render(<TrustRequestsPage />);
+    expect(screen.queryByRole('link', { name: userId })).toBeNull();
+    expect((await screen.findByRole('link', { name: storeId })).getAttribute('href')).toBe(
+      `/stores/${storeId}`
+    );
+    fireEvent.click(screen.getByText('detail.open'));
+    expect((await screen.findByRole('link', { name: userId })).getAttribute('href')).toBe(
+      `/users/${userId}`
+    );
+    expect(screen.getAllByRole('link', { name: storeId })).toHaveLength(2);
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['detail.resolve', 'resolve'],
     ['detail.reject', 'reject'],
