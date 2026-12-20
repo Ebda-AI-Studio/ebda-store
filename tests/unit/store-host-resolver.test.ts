@@ -28,6 +28,7 @@ interface StoreRow {
   domainStatus: 'pending' | 'active' | 'failed' | null;
   status: 'active' | 'suspended' | 'inactive';
   deletedAt: Date | null;
+  loyaltyEnabled?: boolean;
 }
 
 const STORE_A: StoreRow = {
@@ -50,6 +51,8 @@ const STORE_B: StoreRow = {
 };
 
 const world = vi.hoisted(() => ({ stores: [] as unknown[] }));
+const rowRead = vi.hoisted(() => vi.fn());
+const featureKeys = vi.hoisted(() => vi.fn());
 const storeFindFirst = vi.hoisted(() => vi.fn());
 const listPublic = vi.hoisted(() => vi.fn());
 const redisData = vi.hoisted(() => new Map<string, string>());
@@ -82,13 +85,19 @@ vi.mock('@ebda/database', () => ({
   withStore: async (_id: string, fn: (tx: unknown) => unknown) =>
     fn({
       store: {
-        findUnique: async ({ where }: { where: { id: string } }) => storeRowById(where.id),
+        findUnique: async (args: { where: { id: string } }) => {
+          rowRead(args);
+          return storeRowById(args.where.id);
+        },
       },
     }),
   prisma: {
     // `storeDb(id).store` on the Postgres path is the request `prisma` proxy (NEON-ZERO-1: the route reads the row through it)
     store: {
-      findUnique: async ({ where }: { where: { id: string } }) => storeRowById(where.id),
+      findUnique: async (args: { where: { id: string } }) => {
+        rowRead(args);
+        return storeRowById(args.where.id);
+      },
     },
     // The faqs + howtos + disabled-pages triple is one raw round trip (fetchStoreExtras).
     $queryRaw: vi.fn().mockResolvedValue([{ faqs: [], howtos: [], disabled: [] }]),
@@ -154,7 +163,7 @@ vi.mock('@api/services/notification-dispatcher.service', () => ({
 }));
 vi.mock('@api/services/feature.service', () => ({
   featureService: {
-    getEnabledFeatureKeys: vi.fn().mockResolvedValue([]),
+    getEnabledFeatureKeys: featureKeys,
     isFeatureEnabled: vi.fn().mockResolvedValue(true),
   },
 }));
@@ -238,6 +247,8 @@ const resolve = (host: string) =>
 
 beforeEach(async () => {
   redisData.clear();
+  rowRead.mockClear();
+  featureKeys.mockReset().mockResolvedValue([]);
   // getCached also keeps a module-level in-memory layer: drop it so every test starts cold.
   await invalidateCachedPrefix('');
   world.stores = [STORE_A, STORE_B];
@@ -266,6 +277,28 @@ describe('GET /public/store/resolve — host → store', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.store.id).toBe(id);
   });
+
+  it.each([
+    ['store/resolve', 'amelia.ebda.app', true, 'loyalty'],
+    ['stores/amelia', 'amelia.ebda.app', false, 'loyalty.switched_off'],
+  ] as const)(
+    '%s uses one store-row read and preserves shopper loyalty visibility',
+    async (path, host, loyaltyEnabled, expected) => {
+      world.stores = [{ ...STORE_A, loyaltyEnabled }, STORE_B];
+      featureKeys.mockResolvedValue(['inventory.backorder', 'loyalty']);
+      const res = await request(app).get(`/public/${path}`).set('x-store-domain', host);
+      expect(res.status).toBe(200);
+      expect(res.body.data.enabledFeatures).toEqual(['inventory.backorder', expected]);
+      expect(res.body.data.store).not.toHaveProperty('loyaltyEnabled');
+      expect(rowRead).toHaveBeenCalledTimes(1);
+      expect(rowRead).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: STORE_A.id },
+          select: expect.objectContaining({ loyaltyEnabled: true }),
+        })
+      );
+    }
+  );
 
   it('a slug subdomain is looked up by SLUG, a custom domain by DOMAIN', async () => {
     await resolve('amelia.ebda.app');

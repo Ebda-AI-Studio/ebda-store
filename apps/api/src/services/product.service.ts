@@ -2379,16 +2379,18 @@ export class ProductService {
         orderBy = { createdAt: 'desc' };
       }
 
+      // The projection and injected store reference are a single per-list snapshot.
+      const listing = await listingFor(storeId);
       // Override the baseFindManyArgs below to re-sort by position after fetch.
       const positionFindArgs = {
         where,
         // Explicit select (not include) — storefront-safe scalars only, plus
         // lowStockThreshold which enrichStockFlags needs for its lowStock
         // computation but strips before the row is returned. See T-H1.
-        select: (await listingFor(storeId)).select,
+        select: listing.select,
         orderBy: { createdAt: 'desc' as const },
       };
-      const positionStoreRef = (await listingFor(storeId)).storeRef;
+      const positionStoreRef = listing.storeRef;
 
       const [allMatchingFetched, total, facets, priceMax] = await Promise.all([
         (await storeDb(storeId)).product.findMany(positionFindArgs),
@@ -2469,16 +2471,17 @@ export class ProductService {
     // listing or serves the same one twice.
     orderBy = [...(Array.isArray(orderBy) ? orderBy : [orderBy]), { id: 'desc' }];
 
+    const listing = await listingFor(storeId);
     const baseFindManyArgs = {
       where,
       take: limit + 1, // fetch one extra to know if there's a next page
       // Explicit select (not include) — storefront-safe scalars only, plus
       // lowStockThreshold which enrichStockFlags needs for its lowStock
       // computation but strips before the row is returned. See T-H1.
-      select: (await listingFor(storeId)).select,
+      select: listing.select,
       orderBy,
     };
-    const listStoreRef = (await listingFor(storeId)).storeRef;
+    const listStoreRef = listing.storeRef;
 
     const findManyArgs = cursor
       ? { ...baseFindManyArgs, cursor: { id: cursor }, skip: 1 }
