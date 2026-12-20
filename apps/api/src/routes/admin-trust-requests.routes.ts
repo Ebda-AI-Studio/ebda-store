@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
-import { prisma, storeDirectory } from '@ebda/database';
+import { historicalStoreNames, prisma } from '@ebda/database';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { auditLog } from '../middleware/security';
@@ -35,11 +35,7 @@ async function nameStores<T extends { storeId: string | null }>(rows: T[]) {
   const ids = [...new Set(rows.flatMap(row => (row.storeId ? [row.storeId] : [])))];
   const d1 = platformDb();
   const stores =
-    ids.length === 0
-      ? []
-      : d1
-        ? await d1StoreBriefs(d1, ids)
-        : await storeDirectory(undefined, { ids, includeDeleted: true });
+    ids.length === 0 ? [] : d1 ? await d1StoreBriefs(d1, ids) : await historicalStoreNames(ids);
   const names = new Map(stores.map(store => [store.id, store.name]));
   return rows.map(row => ({
     ...row,

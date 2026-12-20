@@ -45,7 +45,7 @@ const trustRequest = {
 };
 vi.mock('@ebda/database', async () => {
   const real = await vi.importActual<typeof import('@ebda/database')>('@ebda/database');
-  return { ...real, prisma: { trustRequest }, storeDirectory: h.storeLookup };
+  return { ...real, prisma: { trustRequest }, historicalStoreNames: h.storeLookup };
 });
 vi.mock('@api/lib/platform-scope', () => ({
   asOperator: (_id: string, fn: () => unknown) => fn(),
@@ -168,10 +168,7 @@ describe('GET /admin/trust-requests', () => {
       ])
     );
     expect(h.storeLookup).toHaveBeenCalledTimes(1);
-    expect(h.storeLookup).toHaveBeenCalledWith(undefined, {
-      ids: [S2, S1],
-      includeDeleted: true,
-    });
+    expect(h.storeLookup).toHaveBeenCalledWith([S2, S1]);
   });
 
   it('filters by kind, status, store and created range', async () => {
