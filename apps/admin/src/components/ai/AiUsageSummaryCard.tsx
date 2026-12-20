@@ -179,6 +179,7 @@ export function AiUsageSummaryCard({
   onLoaded,
 }: AiUsageSummaryCardProps) {
   const t = useT('components.aiUsageSummaryCard');
+  const tAddons = useT('addons');
   const { user } = useAuth();
   const showFloor = user?.role === 'super_admin';
   const [summary, setSummary] = useState<AiUsageSummary | null>(null);
@@ -296,6 +297,7 @@ export function AiUsageSummaryCard({
               cap={summary.dailyCap}
               pct={dailyPct}
             />
+            <p className="text-xs text-muted-foreground">{tAddons('aiResets')}</p>
             {hasMonthlyCap && (
               <QuotaBar
                 label={t('quotaBarMonthly')}
@@ -370,6 +372,7 @@ export function AiUsageSummaryCard({
           cap={summary.dailyCap}
           pct={dailyPct}
         />
+        <p className="text-xs text-muted-foreground">{tAddons('aiResets')}</p>
         {hasMonthlyCap && (
           <QuotaBar
             label={t('quotaBarMonthly')}

@@ -474,7 +474,10 @@ export default function AddonsPage() {
                 />
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
-                {t('aiMeterSplit', { base: data.ai.baseCap, extra: data.ai.extra })}
+                {t('aiMeterSplit', {
+                  base: Math.min(data.ai.baseCap, data.ai.cap),
+                  extra: Math.min(data.ai.extra, Math.max(0, data.ai.cap - data.ai.baseCap)),
+                })}
               </p>
               {data.ai.packs.length > 0 && (
                 <ul className="mt-1 text-xs text-muted-foreground" data-testid="ai-packs">
