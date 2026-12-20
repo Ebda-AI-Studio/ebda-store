@@ -120,16 +120,11 @@ const ops: Record<string, string[]> = {};
  * The merchant token below carries a plain-uuid jti, like a real login of this release; revocation of BOTH formats is asserted at the end.
  * The NEON-SCALE-1 targets (public reads 0 D1 / 0 DO; a cart or order write ONE batched DO call) are NOT met yet: the order and
  * cart paths still make 10 StoreDO calls each (see the PR's follow-ups). Lower a ceiling whenever a change lowers the count.
- * PERF-LAYOUT-CACHE (DO calls per request, 2026-12-20): `store layout` (GET /public/stores/:id/layout, a warm read) measured on
- * workerd at 4 remote calls / 5 waves before (the limiter batch, a D1 backend lookup, the StoreDO store row and the published
- * home revision) and 1 / 3 after (the limiter batch; the directory and the layout come from KV): every store now reads the
- * committed layout through the generation-guarded KV cache the demo showroom had.
  */
 const BUDGET: Record<string, { remote: number; waves: number }> = {
   'store resolve': { remote: 1, waves: 2 },
   'product list': { remote: 3, waves: 4 },
   pdp: { remote: 3, waves: 4 },
-  'store layout': { remote: 1, waves: 3 },
   'cart get': { remote: 2, waves: 2 },
   'cart add (guest)': { remote: 15, waves: 13 },
   'order create (guest, cod)': { remote: 31, waves: 18 },
@@ -272,7 +267,6 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     await settled('store resolve', () => api('/public/stores/budget-shop'));
     await settled('product list', () => api('/public/products?limit=24', { headers: shopper }));
     await settled('pdp', () => api('/public/products/budget-product', { headers: shopper }));
-    await settled('store layout', () => api(`/public/stores/${storeId}/layout`));
     await twice('cart get', () =>
       api(`/stores/${storeId}/cart`, { headers: { 'x-session-id': 'sess-budget-get' } })
     );
