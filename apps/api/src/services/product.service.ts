@@ -2819,18 +2819,25 @@ export class ProductService {
       price: number;
       moq?: number | null;
       variants?: ReadonlyArray<{ id: string; price: number | null }>;
-    }
+    },
+    db: Awaited<ReturnType<typeof storeDb>>
   ) {
-    const entitled = await featureService.isFeatureEnabled(storeId, 'b2b.wholesale');
-    const rows = entitled
-      ? await (
-          await storeDb(storeId)
-        ).productPriceTier.findMany({
-          where: { storeId, productId: product.id, groupId: null },
-          select: { variantId: true, minQty: true, priceMinor: true },
-          orderBy: [{ variantId: 'asc' }, { minQty: 'asc' }],
-        })
-      : [];
+    // PERF-PDP-FOLD: the tier read starts beside the entitlement check (not after it), so on a Durable Object store it rides the
+    // same folded `query` RPC as the PDP's other product reads. Not entitled = the rows (or a failed read) are dropped: the
+    // payload and the failure modes are the ones of the sequential read.
+    // `allSettled` (not a `.then` called here): every read of the fold must be subscribed in the same microtask turn, or the
+    // first one flushes the transport alone.
+    const [entitled, tiers] = await Promise.allSettled([
+      featureService.isFeatureEnabled(storeId, 'b2b.wholesale'),
+      db.productPriceTier.findMany({
+        where: { storeId, productId: product.id, groupId: null },
+        select: { variantId: true, minQty: true, priceMinor: true },
+        orderBy: [{ variantId: 'asc' }, { minQty: 'asc' }],
+      }),
+    ]);
+    if (entitled.status === 'rejected') throw entitled.reason;
+    if (entitled.value && tiers.status === 'rejected') throw tiers.reason;
+    const rows = entitled.value && tiers.status === 'fulfilled' ? tiers.value : [];
     // A break at or above the price it would apply to is never applied by the resolver (Ruling B2B-3b), so it is not shown:
     // a product-level tier against the product price, a variant-level tier against THAT variant's price (variant.price ??
     // product.price; final review minor 2). A variant tier whose variant is gone is not shown either.
@@ -2895,6 +2902,44 @@ export class ProductService {
     return { ...row, store: await storeRefFor(storeId), reviews: withCustomer } as typeof row;
   }
 
+  /**
+   * The PDP payload around its detail row. PERF-PDP-FOLD: the rating aggregate, the B2B price tiers and the gold-rate spec need
+   * only the product, so they start together, in one synchronous turn: on a Durable Object store the read transport folds them
+   * into ONE `query` RPC (repo-factory `coalesceReads`) instead of one round trip each (3-4 serial StoreDO calls before). The
+   * payload is unchanged, key order included (tests/unit/pdp-detail-reads-batched.test.ts pins it).
+   */
+  private static async publicDetailPayload(
+    storeId: string,
+    product: NonNullable<Awaited<ReturnType<typeof ProductService.readPublicDetail>>>
+  ) {
+    const db = await storeDb(storeId);
+    const [ratingAggregate, b2b, gold] = await Promise.all([
+      db.review.aggregate({
+        where: { productId: product.id, storeId, status: 'published', verifiedPurchase: true },
+        _avg: { rating: true },
+        _count: { rating: true },
+      }),
+      this.b2bPublicFields(storeId, product, db),
+      // Gold-rate pricing (Ruling B5-13): the storefront-safe view (no margin, no rate id, no source).
+      publicGoldFields(db as unknown as Prisma.TransactionClient, storeId, product),
+    ]);
+
+    const ratingStats = {
+      ratingAverage: ratingAggregate._avg.rating
+        ? Math.round(ratingAggregate._avg.rating * 10) / 10
+        : null,
+      ratingCount: ratingAggregate._count.rating,
+    };
+
+    return {
+      ...this.publicDetailWithStock(this.withSizeChart(product)),
+      model3d: toPublicModel3d(product.model3d),
+      ratingStats,
+      ...b2b,
+      ...gold,
+    };
+  }
+
   static async getPublicBySlug(
     storeId: string,
     slug: string,
@@ -2914,33 +2959,7 @@ export class ProductService {
       throw new AppError(404, 'NOT_FOUND', 'Product not found');
     }
 
-    const ratingAggregate = await (
-      await storeDb(storeId)
-    ).review.aggregate({
-      where: { productId: product.id, storeId, status: 'published', verifiedPurchase: true },
-      _avg: { rating: true },
-      _count: { rating: true },
-    });
-
-    const ratingStats = {
-      ratingAverage: ratingAggregate._avg.rating
-        ? Math.round(ratingAggregate._avg.rating * 10) / 10
-        : null,
-      ratingCount: ratingAggregate._count.rating,
-    };
-
-    return {
-      ...this.publicDetailWithStock(this.withSizeChart(product)),
-      model3d: toPublicModel3d(product.model3d),
-      ratingStats,
-      ...(await this.b2bPublicFields(storeId, product)),
-      // Gold-rate pricing (Ruling B5-13): the storefront-safe view (no margin, no rate id, no source).
-      ...(await publicGoldFields(
-        (await storeDb(storeId)) as unknown as Prisma.TransactionClient,
-        storeId,
-        product
-      )),
-    };
+    return this.publicDetailPayload(storeId, product);
   }
 
   static async getPublicById(storeId: string, productId: string) {
@@ -2956,33 +2975,7 @@ export class ProductService {
       throw new AppError(404, 'NOT_FOUND', 'Product not found');
     }
 
-    const ratingAggregate = await (
-      await storeDb(storeId)
-    ).review.aggregate({
-      where: { productId: product.id, storeId, status: 'published', verifiedPurchase: true },
-      _avg: { rating: true },
-      _count: { rating: true },
-    });
-
-    const ratingStats = {
-      ratingAverage: ratingAggregate._avg.rating
-        ? Math.round(ratingAggregate._avg.rating * 10) / 10
-        : null,
-      ratingCount: ratingAggregate._count.rating,
-    };
-
-    return {
-      ...this.publicDetailWithStock(this.withSizeChart(product)),
-      model3d: toPublicModel3d(product.model3d),
-      ratingStats,
-      ...(await this.b2bPublicFields(storeId, product)),
-      // Gold-rate pricing (Ruling B5-13): the storefront-safe view (no margin, no rate id, no source).
-      ...(await publicGoldFields(
-        (await storeDb(storeId)) as unknown as Prisma.TransactionClient,
-        storeId,
-        product
-      )),
-    };
+    return this.publicDetailPayload(storeId, product);
   }
 
   /**
