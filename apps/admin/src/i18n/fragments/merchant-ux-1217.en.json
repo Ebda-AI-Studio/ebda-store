@@ -38,7 +38,7 @@
       "searchFailed": "The search did not work. Try again.",
       "previousPage": "Previous products",
       "nextPage": "Next products",
-      "unlinkObject": "{count, plural, one {# size chart link} other {# size chart links}}",
+      "unlinkObject": "{count, plural, one {{count} size chart link} other {{count} size chart links}}",
       "unlinkConsequence": "These items will stop using this chart directly. Products can still inherit a chart from their category.",
       "pendingUnlink": "Pending unlink",
       "unlinkLabel": "Remove links",
