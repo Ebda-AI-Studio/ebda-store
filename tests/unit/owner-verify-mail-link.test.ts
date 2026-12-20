@@ -128,11 +128,35 @@ describe('the no-store branch of AuthService.sendVerificationEmail stays unreach
 
   it('a resend for an account with no store gets the same generic answer, before any token work', () => {
     const resend = auth.slice(auth.indexOf('static async resendVerificationEmail'));
-    const check = resend.indexOf('!user.storeId');
-    expect(check).toBeGreaterThan(-1);
-    expect(resend.slice(check, check + 220)).toContain('GENERIC_RESEND_VERIFICATION_RESULT');
-    expect(check).toBeLessThan(resend.indexOf('verificationToken.findFirst'));
-    expect(check).toBeLessThan(resend.indexOf('this.sendVerificationEmail('));
+    const source = ts.createSourceFile('auth.service.ts', auth, ts.ScriptTarget.Latest, true);
+    const containsNoStore = (node: ts.Node): boolean =>
+      (ts.isPrefixUnaryExpression(node) &&
+        node.operator === ts.SyntaxKind.ExclamationToken &&
+        node.operand.getText(source) === 'user.storeId') ||
+      Boolean(ts.forEachChild(node, child => (containsNoStore(child) ? true : undefined)));
+    const returnsGeneric = (node: ts.Node): boolean =>
+      (ts.isReturnStatement(node) &&
+        Boolean(
+          node.expression?.getText(source).includes('...GENERIC_RESEND_VERIFICATION_RESULT')
+        )) ||
+      Boolean(ts.forEachChild(node, child => (returnsGeneric(child) ? true : undefined)));
+    const guarded: ts.IfStatement[] = [];
+    const collect = (node: ts.Node): void => {
+      if (
+        ts.isIfStatement(node) &&
+        containsNoStore(node.expression) &&
+        returnsGeneric(node.thenStatement)
+      )
+        guarded.push(node);
+      ts.forEachChild(node, collect);
+    };
+    collect(source);
+    const resendStart = auth.indexOf('static async resendVerificationEmail');
+    expect(resendStart).toBeGreaterThanOrEqual(0);
+    const start = guarded.find(node => node.getStart(source) > resendStart)?.getStart(source);
+    expect(start).toBeDefined();
+    expect(start).toBeLessThan(resendStart + resend.indexOf('verificationToken.findFirst'));
+    expect(start).toBeLessThan(resendStart + resend.indexOf('this.sendVerificationEmail('));
   });
 
   it('the comment in the API names the test file that exists', () => {
