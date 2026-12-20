@@ -30,6 +30,15 @@ vi.mock('../../apps/api/src/services/redis.service', () => ({
   },
 }));
 vi.mock('../../apps/api/src/lib/revalidate-storefront', () => ({ revalidateStorefront: vi.fn() }));
+// The host lookup the snapshot makes to check both tenant selectors name one store (EDGE-STORE-ID-1).
+const dir = vi.hoisted(() => ({ bySlug: new Map<string, string>(), lookups: 0 }));
+vi.mock('../../apps/api/src/lib/definer', async orig => ({
+  ...(await orig<typeof import('../../apps/api/src/lib/definer')>()),
+  resolveStoreId: vi.fn(async (m: { slug?: string; domain?: string }) => {
+    dir.lookups++;
+    return dir.bySlug.get(m.slug ?? m.domain ?? '') ?? null;
+  }),
+}));
 
 import {
   servePublicEdge,
@@ -131,6 +140,11 @@ beforeEach(() => {
   seenFillMarker = [];
   beforeOriginReturns = null;
   waits.length = 0;
+  dir.bySlug = new Map([
+    ['shop-a', STORE_A],
+    ['shop-b', STORE_B],
+  ]);
+  dir.lookups = 0;
 });
 
 describe('hit path', () => {
@@ -303,7 +317,7 @@ describe('tenant isolation and eligibility', () => {
   it.each([
     ['cookie', { cookie: 'token=x' }],
     ['authorization', { authorization: 'Bearer x' }],
-    ['x-store-id', { 'x-store-id': STORE_A }],
+    ['a malformed x-store-id', { 'x-store-id': 'a/b' }],
     ['do backend opt-in', { 'x-ebda-backend': 'do' }],
     ['builder preview', { 'x-builder-preview-token': 't' }],
     ['search header', { 'x-search-query': 'abc' }],
@@ -343,5 +357,94 @@ describe('write-path wiring', () => {
     // product-cache write paths, never a TTL-only copy of price/stock).
     expect(routes.match(/neverStale: true/g)?.length).toBe(3);
     expect(routes).toMatch(/doc\.edgeSeconds, staleWhileRevalidate: 0, neverStale: true/);
+  });
+});
+
+/**
+ * EDGE-STORE-ID-1: the storefront sends `x-store-id` AND `x-store-domain` on every catalogue read. The origin resolves the id
+ * first (utils/store-helpers `lookupPublicStoreId`), so this origin does the same: a known id wins, else the host.
+ */
+function selectorOrigin() {
+  const byHost: Record<string, string> = { [HOST_A]: STORE_A, [HOST_B]: STORE_B };
+  return async (request: Request) => {
+    const id = request.headers.get('x-store-id');
+    const storeId =
+      id && db[id] ? id : (byHost[request.headers.get('x-store-domain') ?? ''] ?? STORE_A);
+    return origin({ storeId })(request);
+  };
+}
+
+describe('x-store-id reads (EDGE-STORE-ID-1)', () => {
+  it('the second identical product read with both selectors is a HIT (it used to bypass every time)', async () => {
+    const o = selectorOrigin();
+    for (const url of [URL_LIST, URL_PDP]) {
+      expect((await read(o, url, HOST_A, { 'x-store-id': STORE_A })).state).toBe('MISS');
+      const second = await read(o, url, HOST_A, { 'x-store-id': STORE_A });
+      expect(second.state).toBe('HIT');
+      expect(second.body.price).toBe(100);
+    }
+    expect(originCalls).toBe(2);
+  });
+  it('two stores on the same path get separate entries', async () => {
+    const o = selectorOrigin();
+    await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_A });
+    const b = await read(o, URL_LIST, HOST_B, { 'x-store-id': STORE_B });
+    expect(b.state).toBe('MISS');
+    expect(b.body.price).toBe(7);
+    expect((await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_A })).body.price).toBe(100);
+    expect((await read(o, URL_LIST, HOST_B, { 'x-store-id': STORE_B })).body.price).toBe(7);
+    expect(cache.m.size).toBe(2);
+  });
+  it('a spoofed x-store-id on another store host neither reads that host entry nor stores one', async () => {
+    const o = selectorOrigin();
+    await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_A }); // store A's entry exists
+    // store B's id on store A's host: the origin answers store B (id first), but nothing is stored
+    const spoofed = await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_B });
+    expect(spoofed.state).toBe('BYPASS');
+    expect(spoofed.body.price).toBe(7);
+    expect(cache.m.size).toBe(1);
+    // and again: still the origin, never store A's copy
+    expect((await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_B })).state).toBe('BYPASS');
+    // store A's own pair is untouched
+    const own = await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_A });
+    expect([own.state, own.body.price]).toEqual(['HIT', 100]);
+  });
+  it('an id the origin did not resolve (fell back to the host) is not stored under that id', async () => {
+    const o = selectorOrigin();
+    const unknown = '33333333-3333-4333-8333-333333333333';
+    expect((await read(o, URL_LIST, HOST_A, { 'x-store-id': unknown })).state).toBe('BYPASS');
+    expect(cache.m.size).toBe(0);
+  });
+  it('the fill refuses a snapshot whose store is not the header id, whatever the origin stamped', async () => {
+    // an origin that stamps store A while the request names store B (a wrong resolution must never be stored as B)
+    const wrong = async (request: Request) => {
+      const r = new Request(request, { headers: new Headers(request.headers) });
+      r.headers.delete('x-store-id');
+      return origin({ storeId: STORE_A })(r);
+    };
+    expect((await read(wrong, URL_LIST, HOST_A, { 'x-store-id': STORE_B })).state).toBe('BYPASS');
+    expect(cache.m.size).toBe(0);
+  });
+  it('the id is part of the key: with, without and another id are three keys', () => {
+    const a = publicEdgeKey(get(URL_LIST, HOST_A, { 'x-store-id': STORE_A }));
+    const none = publicEdgeKey(get(URL_LIST, HOST_A));
+    const b = publicEdgeKey(get(URL_LIST, HOST_A, { 'x-store-id': STORE_B }));
+    expect(new Set([a, none, b]).size).toBe(3);
+    expect(a).toContain(STORE_A);
+  });
+  it('a store write still invalidates the id-keyed copy (same generations)', async () => {
+    const o = selectorOrigin();
+    await read(o, URL_PDP, HOST_A, { 'x-store-id': STORE_A });
+    db[STORE_A].price = 42;
+    await invalidateStoreProductCaches(STORE_A);
+    const after = await read(o, URL_PDP, HOST_A, { 'x-store-id': STORE_A });
+    expect([after.state, after.body.price]).toEqual(['MISS', 42]);
+  });
+  it('the host check runs on fills only: a hit costs no directory read', async () => {
+    const o = selectorOrigin();
+    await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_A });
+    expect(dir.lookups).toBe(1);
+    await read(o, URL_LIST, HOST_A, { 'x-store-id': STORE_A });
+    expect(dir.lookups).toBe(1);
   });
 });
