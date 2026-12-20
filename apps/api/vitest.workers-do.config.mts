@@ -39,6 +39,7 @@ export default defineConfig(async () => {
           durableObjects: {
             STORE_DO: { className: 'StoreDO', useSQLite: true },
             AUTH_STATE: { className: 'AuthState', useSQLite: true },
+            PREMIUM_AI_BUDGET: { className: 'PremiumAiBudget', useSQLite: true },
           },
           r2Buckets: ['STORE_BACKUPS', 'MEDIA_BUCKET', 'CI_BUCKET'],
           d1Databases: ['PLATFORM_DB', 'IDENTITY_DB', 'RESTORE_DB', 'INSTAPAY_DEDUPE_DB'],

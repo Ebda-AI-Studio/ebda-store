@@ -25,6 +25,7 @@ import {
 } from '@ebda/shared/smart-layer';
 import logger from '../lib/logger';
 import { recordAiCall, type AiCallOutcome } from '../lib/ai/call-meter';
+import { admitPremiumAttempt } from '../lib/ai/premium-budget';
 import { isHowTo, type Finished } from './answer-finish';
 import { AssistantCapReached, FAILED_CALL_TOKENS, type TurnMeter } from './token-budget';
 
@@ -686,8 +687,15 @@ export function guardAssistantAi(
   const mayRetry = (): boolean => spent() < NO_RETRY_AFTER_MS;
   /** One model call inside what is left of the turn. */
   const runInTime = async (model: string, inputs: Inputs): Promise<unknown> => {
-    const left = TURN_LIMIT_MS - spent();
+    let left = TURN_LIMIT_MS - spent();
     if (left <= 0) {
+      meterCall(model, 'refused');
+      throw new TurnTimeout();
+    }
+    // Bound premium spend before every provider attempt. This gate is local to store-assistant AI.
+    const admission = await admitPremiumAttempt(storeId, model, inputs);
+    left = TURN_LIMIT_MS - spent();
+    if (!admission.allowed || left <= 0) {
       meterCall(model, 'refused');
       throw new TurnTimeout();
     }
@@ -698,6 +706,7 @@ export function guardAssistantAi(
       meterCall(model, 'refused');
       throw err;
     }
+    inputs = admission.inputs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const out = await Promise.race([
