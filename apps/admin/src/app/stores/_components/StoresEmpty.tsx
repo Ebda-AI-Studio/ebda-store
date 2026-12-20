@@ -7,9 +7,10 @@ import { useT } from '@/i18n/useT';
 interface StoresEmptyProps {
   search: string;
   statusFilter: string;
+  onClearFilters: () => void;
 }
 
-export function StoresEmpty({ search, statusFilter }: StoresEmptyProps) {
+export function StoresEmpty({ search, statusFilter, onClearFilters }: StoresEmptyProps) {
   const t = useT('stores.list');
   const hasFilters = Boolean(search) || statusFilter !== 'all';
 
@@ -35,19 +36,25 @@ export function StoresEmpty({ search, statusFilter }: StoresEmptyProps) {
         <p className="text-muted-foreground mb-6 max-w-sm">
           {hasFilters ? t('emptyHintSearch') : t('emptyHintDefault')}
         </p>
-        <Link href="/stores/new">
-          <Button className="gap-2 shadow-md shadow-sm">
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 4v16m8-8H4"
-              />
-            </svg>
-            {t('emptyCta')}
+        {hasFilters ? (
+          <Button variant="outline" onClick={onClearFilters}>
+            {t('clearFilters')}
           </Button>
-        </Link>
+        ) : (
+          <Link href="/stores/new">
+            <Button className="gap-2 shadow-md shadow-sm">
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 4v16m8-8H4"
+                />
+              </svg>
+              {t('emptyCta')}
+            </Button>
+          </Link>
+        )}
       </div>
     </div>
   );

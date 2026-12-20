@@ -39,7 +39,8 @@ import { SentryService } from './services/sentry.service';
 import logger from './lib/logger';
 import { warnMissingStoreResolveBindings } from './middleware/store-resolve-native';
 import { runWithWaitUntil, setCfBindings, type CfBindings } from './cf/bindings';
-import { instrumentBindings } from './lib/io-tally';
+import { instrumentBindings, newIoTally, runWithIoTally } from './lib/io-tally';
+import { recordEdgePoint } from './lib/request-budget';
 import { dispatchedEvents, trackDispatches } from './lib/jobs/dispatch';
 import { handleQueueBatch, type MessageBatchLike } from './cf/queues';
 import { parkIfFrozen, type ParkableBatch } from './cf/queue-freeze';
@@ -50,7 +51,12 @@ import { routeCutover } from './cf/cutover';
 import { runJobWorkflow } from './lib/jobs/run-workflow';
 import type { JobParams } from './lib/jobs/start';
 import { sendAlert } from './services/alerts.service';
-import { servePublicEdge, stripFillMarker, type CacheLike } from './cf/public-edge-cache';
+import {
+  servePublicEdge,
+  stripFillMarker,
+  STATE as EDGE_STATE_HEADER,
+  type CacheLike,
+} from './cf/public-edge-cache';
 import { readEdgeGensForHit } from './lib/edge-gens';
 import { resolveClientAddress, shouldWarnNoSecret } from './cf/ssr-client-ip';
 import { WorkerEntrypoint } from 'cloudflare:workers';
@@ -406,15 +412,26 @@ async function handle(incoming: Request, env: CfBindings, ctx: Ctx): Promise<Res
   // cache generations are unchanged (cf/public-edge-cache.ts). Everything else, and any doubt, goes to Express.
   const edgeCache = (globalThis as unknown as { caches?: { default?: CacheLike } }).caches?.default;
   if (edgeCache && env.PUBLIC_EDGE_CACHE !== '0') {
-    return servePublicEdge(request, ctx, origin, {
+    // COST-LIMITS-1216: the generation read of the edge path runs OUTSIDE every Express tally, so it gets its own (observe-only, no
+    // extra call) and is written as one sampled `edge:<state>` point (lib/request-budget.ts recordEdgePoint)
+    const edgeIo = newIoTally();
+    const t0 = performance.now();
+    const served = await servePublicEdge(request, ctx, origin, {
       cache: edgeCache,
       now: Date.now,
       readGens: async names => {
         prepare(env);
         await redisReady;
-        return readEdgeGensForHit(names);
+        return runWithIoTally(edgeIo, () => readEdgeGensForHit(names));
       },
     });
+    recordEdgePoint({
+      state: served.headers.get(EDGE_STATE_HEADER),
+      status: served.status,
+      ms: Math.round(performance.now() - t0),
+      io: edgeIo,
+    });
+    return served;
   }
   return origin(stripFillMarker(request));
 }

@@ -15,7 +15,7 @@ import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { LegalAcceptancesPanel } from '../../../components/legal/LegalAcceptancesPanel';
 import { intlLocaleForUi } from '@/lib/format';
-import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { FIELD_CLASSES, TYPE } from '@/components/ui/tokens';
 
 interface UserDetail {
   id: string;
@@ -28,6 +28,7 @@ interface UserDetail {
   isActive: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  registeredPhone?: string | null;
   stores?: { id: string; name: string; slug: string }[];
 }
 
@@ -155,7 +156,8 @@ export default function UserDetailPage() {
       );
       if (data) {
         const u = (data.user || data) as UserDetail;
-        setUser(u);
+        // The phone is read-only here; the write endpoint intentionally omits it.
+        setUser({ ...u, registeredPhone: user.registeredPhone });
         setEditRole(u.role);
         setEditStatus(u.status || (u.isActive ? 'active' : 'inactive'));
         setEditFirstName(u.firstName);
@@ -276,6 +278,18 @@ export default function UserDetailPage() {
                   </p>
                   <p className="mt-1 font-medium text-foreground">
                     {t(`roleLabels.${roleKnown ? user.role : 'unknown'}`)}
+                  </p>
+                </div>
+                <div>
+                  <p className={`${TYPE.ui.cls} font-medium text-muted-foreground`}>
+                    {t('registeredPhone')}
+                  </p>
+                  <p className={`mt-1 ${TYPE.ui.cls} text-foreground`}>
+                    {user.registeredPhone ? (
+                      <bdi dir="ltr">{user.registeredPhone}</bdi>
+                    ) : (
+                      t(user.registeredPhone === null ? 'phoneNotProvided' : 'phoneUnavailable')
+                    )}
                   </p>
                 </div>
                 <div>

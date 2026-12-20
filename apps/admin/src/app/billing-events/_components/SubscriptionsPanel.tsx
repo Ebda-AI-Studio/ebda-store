@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
+import Link from 'next/link';
 import { Badge } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { formatMoney } from '@ebda/shared';
@@ -17,6 +18,7 @@ export interface SubscriptionRow {
   storeName: string;
   storeSlug: string;
   storeStatus: string;
+  storeArchived?: boolean;
   planCode: string;
   chosenPlanCode: string | null;
   billingInterval: 'monthly' | 'yearly';
@@ -84,10 +86,21 @@ export function SubscriptionsPanel({
       primaryOnMobile: true,
       cell: r => (
         <span>
-          <span className="font-medium text-foreground">{r.storeName}</span>
+          {r.storeArchived !== false ? (
+            <span className="font-medium text-foreground">{r.storeName}</span>
+          ) : (
+            <Link
+              href={`/stores/${encodeURIComponent(r.storeId)}`}
+              prefetch={false}
+              className="font-medium text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground"
+            >
+              {r.storeName}
+            </Link>
+          )}
           <span dir="ltr" className="block text-xs text-muted-foreground">
             {r.storeSlug}
           </span>
+          {r.storeArchived && <Badge variant="default">{t('archivedStore')}</Badge>}
         </span>
       ),
     },

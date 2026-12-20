@@ -12,8 +12,20 @@
  * store selected by `x-store-domain`, and only a 200 the route itself marked cacheable (`setEdgeCache` stamps the
  * fill headers; a private/no-store answer carries none and is never stored).
  *
- * KEY: store host + CORS origin + path + sorted query. Never a cookie, a credential, `x-store-id`, a preview token,
- * the search-term header, a session header or the DO opt-in header: any of those bypasses the layer.
+ * KEY: store host + `x-store-id` (or `-` when absent) + CORS origin + path + sorted query. Never a cookie, a credential,
+ * a preview token, the search-term header, a session header or the DO opt-in header: any of those bypasses the layer.
+ *
+ * TENANT SELECTORS (Ruling EDGE-STORE-ID-1): the storefront sends BOTH `x-store-id` and `x-store-domain` on every
+ * catalogue read, and the origin resolves `x-store-id` first. Both are in the key, so an entry filled for one
+ * (id, host) pair is only ever served to that exact pair, and a stored copy exists only when the two selectors name
+ * the SAME store: `captureEdgeSnapshot` takes no snapshot (nothing is stored) when the id the origin resolved is not
+ * the header's or the host resolves to another store, and the fill below re-checks the snapshot's store id against the
+ * header. A spoofed id on a real host therefore neither reads that host's entry (another key) nor writes one.
+ *
+ * NOT CACHED HERE: GET /public/store/resolve. Its payload has writers that never bump its status generation
+ * (`public:store:resolve:<host>`): FAQs, how-tos, CMS page visibility, marketing opt-ins and feature flags only age out
+ * of its 120 s KV entry. An edge copy would stretch that bound, and its KV hit already costs no Durable Object call
+ * while an edge hit costs a generation read.
  *
  * STALENESS (the rule: TTL alone is never enough for price/stock): a stored copy is served only while the cache
  * GENERATIONS it was filled under are unchanged (lib/edge-gens.ts). Every write path already bumps them (they are the
@@ -35,14 +47,14 @@ import {
 } from '../lib/edge-gens';
 
 const META = 'x-ebda-edge-meta';
-const STATE = 'x-edge-cache';
+/** The response header that says how the edge answered: HIT | STALE | MISS | BYPASS (read by worker.ts for the edge counters). */
+export const STATE = 'x-edge-cache';
 const API = '/api/v1/public';
 
 /** Request headers that make a response depend on who asks, or that select a non-default backend. */
 const BYPASS_REQUEST_HEADERS = [
   'authorization',
   'cookie',
-  'x-store-id',
   'x-ebda-backend',
   'x-builder-preview-token',
   'x-search-query',
@@ -51,6 +63,15 @@ const BYPASS_REQUEST_HEADERS = [
 ];
 const PDP = /^\/products\/[A-Za-z0-9._~%-]{1,200}$/;
 const MAX_QUERY = 400;
+/** A store id as the storefront sends it (a UUID; any other shape bypasses the layer rather than enter a key). */
+const STORE_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/** The `x-store-id` of a request: undefined when absent, null when malformed (bypass). */
+function headerStoreId(h: Headers): string | undefined | null {
+  if (!h.has('x-store-id')) return undefined;
+  const id = h.get('x-store-id') ?? '';
+  return STORE_ID.test(id) ? id : null;
+}
 
 export interface CacheLike {
   match(key: Request | string): Promise<Response | undefined>;
@@ -85,13 +106,16 @@ export function publicEdgeKey(request: Request): string | null {
   for (const name of BYPASS_REQUEST_HEADERS) if (h.has(name)) return null;
   const domain = h.get('x-store-domain')?.trim().toLowerCase();
   if (!domain || domain.length > 253 || !/^[a-z0-9.-]+$/.test(domain)) return null;
+  const id = headerStoreId(h);
+  if (id === null) return null;
   const q = new URLSearchParams(url.search);
   q.sort();
   const qs = q.toString();
   if (qs.length > MAX_QUERY) return null;
   // `Vary: Origin` (CORS): the Access-Control-Allow-Origin it stored is per requester.
   const origin = encodeURIComponent((h.get('origin') ?? '-').slice(0, 200));
-  return `https://edge.ebda.internal/public/${domain}/${origin}${path}${qs ? `?${qs}` : ''}`;
+  // `id~<id>` vs `-`: the id regex has no `~`, so a request with and one without the header never share a key.
+  return `https://edge.ebda.internal/public/${domain}/${id ? `id~${id}` : '-'}/${origin}${path}${qs ? `?${qs}` : ''}`;
 }
 
 function windows(cc: string): { fresh: number; swr: number } | null {
@@ -151,6 +175,9 @@ async function fill(
   }
   if (!snap.storeId || !snap.host || typeof snap.gens !== 'string')
     return clientCopy(res, 'BYPASS');
+  // Defence in depth (EDGE-STORE-ID-1): a copy keyed by an `x-store-id` must be that store's answer.
+  const id = headerStoreId(request.headers);
+  if (id && snap.storeId !== id) return clientCopy(res, 'BYPASS');
   const meta: Meta = {
     ...snap,
     at: deps.now(),

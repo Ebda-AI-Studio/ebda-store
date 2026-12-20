@@ -141,7 +141,7 @@ export function ActionFooter({
             type="button"
             onClick={() => onStatusChange(nextStatus)}
             disabled={isUpdating}
-            variant="ghost"
+            variant="outline"
             className="flex-1 min-w-fit justify-center gap-2 text-center font-semibold"
           >
             {isUpdating ? (

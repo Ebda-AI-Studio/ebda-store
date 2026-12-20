@@ -932,6 +932,22 @@ export async function storeDirectory(
 }
 
 /**
+ * Resolve names for specific historical references in an already-authorized platform view.
+ * This reads platform directory metadata only, including removed stores, not tenant data.
+ */
+export async function historicalStoreNames(
+  ids: readonly string[]
+): Promise<Array<{ id: string; name: string }>> {
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return [];
+  const rows = await prisma.$queryRaw<Array<{ id: string; name: string }>>`
+    SELECT id, name FROM public.ebda_store_directory(true)
+    WHERE id = ANY(${wanted}::text[])
+  `;
+  return dropHiddenStores(rows, row => row.id, 'historicalStoreNames');
+}
+
+/**
  * Bind a transaction the CALLER opened (`withMoneyTx`, `prisma.$transaction`) to a tenant
  * scope for the rest of `fn`: sets the RLS GUCs on it (transaction-locally, validated like
  * `runInTenantContext`) AND makes it the ambient tenant transaction, so the `prisma` proxy

@@ -91,10 +91,11 @@ vi.mock('@api/config', async importOriginal => {
     },
   };
 });
-vi.mock('@api/services/platform-mailer', async importOriginal => {
-  const actual = await importOriginal<typeof import('@api/services/platform-mailer')>();
-  return { ...actual, sendPasskeyNoticeEmail: async () => undefined };
-});
+// This parity suite exercises admission and lockout, not delivery. Stub the common
+// notice boundary so neither merchant nor shopper enrollment opens a real mail path.
+vi.mock('@api/services/passkey-notices', () => ({
+  sendPasskeyNotice: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/encryption.service', () => ({ encryption: { decrypt: (s: string) => s } }));
 
 import { AuthService } from '@api/services/auth.service';

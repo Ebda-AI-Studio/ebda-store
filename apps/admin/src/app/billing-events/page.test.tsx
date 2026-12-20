@@ -143,6 +143,7 @@ const sub = (over: Record<string, unknown> = {}) => ({
   storeName: 'Nile Textiles',
   storeSlug: 'nile',
   storeStatus: 'active',
+  storeArchived: false,
   planCode: 'growth',
   chosenPlanCode: 'business',
   billingInterval: 'yearly',
@@ -189,7 +190,8 @@ describe('billing ledger: signup-funnel additions', () => {
     mockTabs();
     render(<BillingEventsPage />);
     openTab('tabs.subscriptions');
-    expect((await screen.findAllByText('Nile Textiles')).length).toBeGreaterThan(0);
+    const links = await screen.findAllByRole('link', { name: 'Nile Textiles' });
+    for (const link of links) expect(link.getAttribute('href')).toBe('/stores/s9');
     expect(apiGet).toHaveBeenCalledWith('/api/v1/admin/billing/subscriptions');
     fireEvent.click(screen.getByRole('button', { name: 'views.overdue' }));
     await waitFor(() =>
@@ -203,6 +205,15 @@ describe('billing ledger: signup-funnel additions', () => {
     await waitFor(() =>
       expect(apiGet).toHaveBeenCalledWith('/api/v1/admin/billing/subscriptions?view=suspended')
     );
+  });
+
+  it('Subscriptions keeps archived stores visible without linking to a missing detail page', async () => {
+    mockTabs([sub({ storeArchived: true })]);
+    render(<BillingEventsPage />);
+    openTab('tabs.subscriptions');
+    expect((await screen.findAllByText('Nile Textiles')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('archivedStore').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'Nile Textiles' })).toBeNull();
   });
 
   it('Subscriptions: an outage is a failure state, not "no subscriptions"', async () => {

@@ -29,13 +29,19 @@
       "link": "Link"
     },
     "links": {
-      "hint": "Pick the categories and products that should show this size chart. A category's chart is also used by its products that have none of their own.",
+      "hint": "Checked items use this chart. Check items to add, or uncheck linked items to remove, then confirm with the matching button. A category chart is inherited by products that have none of their own.",
       "categories": "Categories",
       "products": "Products",
       "searchPlaceholder": "Search a product by name or SKU",
       "searchButton": "Search",
       "noProducts": "No product found",
       "searchFailed": "The search did not work. Try again.",
+      "previousPage": "Previous products",
+      "nextPage": "Next products",
+      "unlinkObject": "{count, plural, one {{count} size chart link} other {{count} size chart links}}",
+      "unlinkConsequence": "These items will stop using this chart directly. Products can still inherit a chart from their category.",
+      "pendingUnlink": "Pending unlink",
+      "unlinkLabel": "Remove links",
       "alreadyThis": "already uses this chart",
       "currentChart": "now uses: {name}",
       "anotherChart": "another chart",
@@ -52,7 +58,7 @@
       "clearAll": "Clear all",
       "removeLinkButton": "Unlink {count} selected",
       "unlinked": "Unlinked {count}",
-      "someFailedUnlink": "{count} could not be unlinked, they stay ticked so you can try again"
+      "someFailedUnlink": "{count} could not be unlinked. Your changes are still selected so you can try again."
     }
   }
 }

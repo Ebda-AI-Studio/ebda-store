@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+// One bounded, read-only snapshot. Never query reviews from another head by fallback.
+const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjectID!, $withCodex: Boolean!) {
+  repository(owner: $owner, name: $name) {
+    id nameWithOwner defaultBranchRef { name }
+    object(oid: $head) {
+      ... on Commit {
+        oid
+        author { user { id databaseId } }
+        committer { user { id databaseId } }
+        signature { isValid state wasSignedByGitHub signer { id databaseId } }
+      }
+    }
+    pullRequest(number: $pr) {
+      number state isDraft baseRefName headRefOid reviewDecision
+      author { __typename ... on User { id databaseId } }
+      headRepository { id }
+      comments(last: 100) @include(if: $withCodex) {
+        totalCount pageInfo { hasPreviousPage hasNextPage }
+        nodes { author { __typename ... on Bot { databaseId } } body }
+      }
+      reviews(last: 100) {
+        totalCount pageInfo { hasPreviousPage hasNextPage }
+        nodes {
+          author { __typename ... on User { id databaseId } }
+          state submittedAt
+          commit { oid }
+        }
+      }
+    }
+  }
+}`;
+
+const fullSha = /^[0-9a-f]{40}$/;
+const repoName = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
+const nodeId = value => typeof value === 'string' && /^[A-Za-z0-9_+/=-]{1,200}$/.test(value);
+const positiveId = value => Number.isSafeInteger(value) && value > 0;
+const deny = reason => ({ ok: false, reason });
+const reviewerId = actor => actor?.__typename === 'User' && nodeId(actor.id) ? actor.id : null;
+
+function validPolicy(policy, repo) {
+  const reviewers = policy?.nativeReviewerIds;
+  return policy?.repository === repo && nodeId(policy.repositoryId) &&
+    Array.isArray(reviewers) && reviewers.every(nodeId) && new Set(reviewers).size === reviewers.length &&
+    (policy.codexReviewerBotId === undefined || positiveId(policy.codexReviewerBotId)) &&
+    (reviewers.length > 0 || policy.codexReviewerBotId !== undefined);
+}
+
+function complete(history) {
+  return Array.isArray(history?.nodes) && history.totalCount === history.nodes.length &&
+    history.nodes.length <= 100 && history.pageInfo?.hasPreviousPage === false && history.pageInfo.hasNextPage === false;
+}
+
+function codexReceipt(pull, commit, head, botId) {
+  const people = [commit.author?.user, commit.committer?.user, commit.signature?.signer, pull.author];
+  if (!people.every(person => positiveId(person?.databaseId) && person.databaseId !== botId))
+    return deny('unattributable-or-nonindependent-codex-actor');
+  if (!complete(pull.comments) || pull.comments.nodes.some(comment => !comment?.author || typeof comment.body !== 'string'))
+    return deny('incomplete-github-comment-history');
+
+  // GraphQL Bot.databaseId is the numeric GitHub actor identity used by REST user.id.
+  // A matching string from any other GitHub actor is not the receipt.
+  const summaries = pull.comments.nodes.filter(comment =>
+    comment.author.__typename === 'Bot' && comment.author.databaseId === botId &&
+    comment.body.split(/\r?\n/, 1)[0] === '<!-- codex-pull-request-review-summary -->');
+  if (summaries.length !== 1) return deny('no-unique-configured-codex-receipt');
+  const match = /^<!-- codex-review-state:v1 (\{.+\}) -->$/.exec(summaries[0].body.split(/\r?\n/, 2)[1] ?? '');
+  if (!match) return deny('invalid-codex-receipt');
+  let review;
+  try {
+    review = JSON.parse(match[1])?.code_review;
+  } catch {
+    return deny('invalid-codex-receipt');
+  }
+  if (review?.commit_sha !== head || review.status !== 'completed' ||
+      review.has_any_findings !== false || review.has_unresolved_findings !== false)
+    return deny('codex-receipt-not-clean-and-current');
+  return { ok: true, reason: 'exact-codex-receipt-observed' };
+}
+
+export function evaluate(snapshot, { repo, pr, head, policy }) {
+  if (!repoName.test(repo) || !Number.isSafeInteger(pr) || pr < 1 || !fullSha.test(head) || !validPolicy(policy, repo))
+    return deny('invalid-input-or-policy');
+  if (!snapshot || typeof snapshot !== 'object' || 'errors' in snapshot) return deny('github-snapshot-unavailable');
+  const repository = snapshot.data?.repository;
+  const pull = repository?.pullRequest;
+  const commit = repository?.object;
+  const defaultBranch = repository?.defaultBranchRef?.name;
+  if (!pull || repository.id !== policy.repositoryId || repository.nameWithOwner !== repo ||
+      pull.headRepository?.id !== repository.id || pull.number !== pr || pull.headRefOid !== head ||
+      typeof defaultBranch !== 'string' || !defaultBranch || pull.baseRefName !== defaultBranch ||
+      pull.state !== 'OPEN' || pull.isDraft !== false || commit?.oid !== head)
+    return deny('not-current-same-repo-ready-default-branch-head');
+
+  const author = commit.author?.user?.id;
+  const committer = commit.committer?.user?.id;
+  const pullAuthor = reviewerId(pull.author);
+  const signature = commit.signature;
+  const signer = signature?.signer?.id;
+  // GitHub's web-flow signature proves GitHub signed the object, not that this user signed it.
+  if (!nodeId(author) || !nodeId(committer) || !pullAuthor || signer !== author ||
+      signature.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== false)
+    return deny('unattributable-head-signature');
+
+  const reviews = pull.reviews;
+  if (!complete(reviews))
+    return deny('incomplete-github-review-history');
+  if (pull.reviewDecision === 'CHANGES_REQUESTED') return deny('changes-requested');
+  if (![null, 'APPROVED', 'REVIEW_REQUIRED'].includes(pull.reviewDecision))
+    return deny('invalid-github-review-decision');
+
+  const excluded = new Set([author, committer, pullAuthor, signer]);
+  const latest = new Map();
+  for (const review of reviews.nodes) {
+    // A null row may conceal a decision, unlike a present review whose actor is not allowlisted.
+    if (!review || typeof review !== 'object' || !review.author) return deny('invalid-github-review-row');
+    const id = reviewerId(review.author);
+    if (!id || !policy.nativeReviewerIds.includes(id) || excluded.has(id)) continue;
+    if (['COMMENTED', 'PENDING'].includes(review.state)) continue;
+    if (!['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state) ||
+        typeof review.submittedAt !== 'string' || !Number.isFinite(Date.parse(review.submittedAt)) ||
+        !fullSha.test(review.commit?.oid))
+      return deny('invalid-allowlisted-review');
+
+    const at = Date.parse(review.submittedAt);
+    const earlier = latest.get(id);
+    if (earlier?.at === at) return deny('ambiguous-allowlisted-review-order');
+    if (!earlier || at > earlier.at) latest.set(id, { at, state: review.state, head: review.commit.oid });
+  }
+
+  if ([...latest.values()].some(review => review.state !== 'APPROVED'))
+    return deny('allowlisted-review-dismissed-or-changes-requested');
+  if ([...latest.values()].some(review => review.head === head))
+    return { ok: true, reason: 'exact-native-evidence-observed' };
+  if (policy.codexReviewerBotId !== undefined)
+    return codexReceipt(pull, commit, head, policy.codexReviewerBotId);
+  return deny('no-independent-exact-head-native-approval');
+}
+
+export async function probe(input, token, request = fetch) {
+  if (!repoName.test(input.repo) || !Number.isSafeInteger(input.pr) || input.pr < 1 || input.pr > 2_147_483_647 ||
+      !fullSha.test(input.head) || !validPolicy(input.policy, input.repo))
+    return deny('invalid-input-or-policy');
+  if (typeof token !== 'string' || !token.trim()) return deny('github-read-token-missing');
+  const [owner, name] = input.repo.split('/');
+  async function read(withCodex) {
+    const response = await request('https://api.github.com/graphql', {
+      method: 'POST', // The sole operation is the static query above, never a mutation.
+      redirect: 'error',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'user-agent': 'ebda-review-provenance-audit' },
+      body: JSON.stringify({ query, variables: { owner, name, pr: input.pr, head: input.head, withCodex } }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return deny('github-snapshot-unavailable');
+    const snapshot = await response.json();
+    const effectivePolicy = withCodex ? input.policy : { ...input.policy, codexReviewerBotId: undefined };
+    return evaluate(snapshot, { ...input, policy: effectivePolicy });
+  }
+  try {
+    if (input.policy.codexReviewerBotId !== undefined && input.policy.nativeReviewerIds.length === 0)
+      return await read(true);
+    const native = await read(false);
+    return input.policy.codexReviewerBotId !== undefined && native.reason === 'no-independent-exact-head-native-approval'
+      ? await read(true) : native;
+  } catch {
+    return deny('github-snapshot-unavailable');
+  }
+}
+
+function parseArgs(args) {
+  const allowed = new Set(['--repo', '--pr', '--head', '--policy']);
+  const options = new Map();
+  if (args.length !== 8) throw new Error('invalid-input');
+  for (let i = 0; i < args.length; i += 2) {
+    const key = args[i];
+    if (!allowed.has(key) || options.has(key) || !args[i + 1]) throw new Error('invalid-input');
+    options.set(key, args[i + 1]);
+  }
+  if (!/^[1-9][0-9]*$/.test(options.get('--pr'))) throw new Error('invalid-input');
+  return { repo: options.get('--repo'), pr: Number(options.get('--pr')), head: options.get('--head'),
+    policy: JSON.parse(readFileSync(options.get('--policy'), 'utf8')) };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  let result;
+  try {
+    const input = parseArgs(process.argv.slice(2));
+    result = await probe(input, process.env.GITHUB_TOKEN);
+  } catch {
+    result = deny('invalid-arguments-or-unreadable-policy');
+  }
+  // Do not emit token, API body, actor data, filesystem paths or review text.
+  process.stdout.write(JSON.stringify(result) + '\n');
+  process.exitCode = result.ok ? 0 : 1;
+}

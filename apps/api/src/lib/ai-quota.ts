@@ -134,6 +134,15 @@ export async function storeAiCapFactor(storeId: string): Promise<number> {
   return 1 + (await storeAiExtraRequests(storeId)) / baseStoreDailyCap();
 }
 
+/** One store's daily slice, shared by enforcement and the read-only usage meter. */
+function paidStoreDailyCap(base: number, extra: number): number {
+  return Math.min(base + extra, maxStoreDailyRequests());
+}
+
+function effectiveTrialStoreDailyCap(paidCap: number): number {
+  return Math.min(paidCap, trialAiStoreDailyCap());
+}
+
 const countStoreUsage = (storeId: string, since: Date) =>
   prisma.aiUsage.count({ where: { storeId, createdAt: { gte: since }, cachedHit: false } });
 
@@ -160,16 +169,22 @@ export async function storeAiUsageByFeature(
     .sort((a, b) => b.count - a.count);
 }
 
-/** What the merchant sees in AI settings: base cap, paid extra, used today, remaining. */
+/** Base/extra retain their paid-plan meanings for billing; cap/remaining are the store's effective daily allowance. */
 export async function storeAiAllowance(storeId: string) {
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
-  const [extra, used] = await Promise.all([
+  const [extra, used, plan] = await Promise.all([
     storeAiExtraRequests(storeId),
     countStoreUsage(storeId, startOfDay),
+    // Reading usage must still work for a store that cannot currently spend AI requests.
+    assertStoreAiPlan(storeId).catch(error => {
+      if (errCode(error) === 'AI_PLAN_REQUIRED') return null;
+      throw error;
+    }),
   ]);
   const baseCap = baseStoreDailyCap();
-  const cap = Math.min(baseCap + extra, maxStoreDailyRequests());
+  const paidCap = paidStoreDailyCap(baseCap, extra);
+  const cap = plan === null ? 0 : plan?.trial ? effectiveTrialStoreDailyCap(paidCap) : paidCap;
   return { baseCap, extra, cap, used, remaining: Math.max(0, cap - used) };
 }
 
@@ -269,7 +284,7 @@ async function checkQuota(
   // Caps live in ./usage-caps (Ruling PLANS-1: platform-wide, never scaled by the Gemini key count); a paid pack raises only
   // the per-store slice, up to the store's maximum share of the platform day.
   const { dailyCap, monthlyCap, storeDailyCap: baseSlice } = resolveAiCaps();
-  const storeDailyCap = Math.min(baseSlice + storeExtra, maxStoreDailyRequests());
+  const storeDailyCap = paidStoreDailyCap(baseSlice, storeExtra);
 
   if (opts.storeId && storeToday + inFlight > storeDailyCap) {
     throw new AppError(
@@ -282,7 +297,7 @@ async function checkQuota(
   // A TRIAL store draws from the trial pool instead of the day every paying merchant shares (fake-store hardening;
   // lib/ai-trial-pool.ts). Tighter per-store ceiling first, then a slot in the bounded pool. A paid store is untouched.
   if (trial) {
-    const trialCap = trialAiStoreDailyCap();
+    const trialCap = effectiveTrialStoreDailyCap(storeDailyCap);
     if (storeToday + inFlight > trialCap) {
       throw new AppError(
         429,

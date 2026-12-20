@@ -551,6 +551,7 @@ export class ProvisioningService {
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
+        { nameAr: { contains: search, mode: 'insensitive' } },
         { slug: { contains: search, mode: 'insensitive' } },
         { domain: { contains: search, mode: 'insensitive' } },
       ];
@@ -571,7 +572,7 @@ export class ProvisioningService {
             select: { id: true, email: true, firstName: true, lastName: true },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
       prisma.store.count({ where }),
     ]);

@@ -2337,9 +2337,9 @@ export function coalesceReads(
  * (it awaited it first) is always a later batch. When the batch RPC itself fails the failure goes to every caller: it is NOT
  * retried item by item (an op that already ran must not run twice).
  *
- * TWO-RELEASE ROLLOUT: release 1 ships this helper and the StoreDO `stockOps` / `mutateMany` methods but does NOT call it from
- * `doClients` (writes still go one by one). Release 2 wires it in, once release 1 is live everywhere, so no batch RPC can reach a
- * StoreDO that does not have the methods yet.
+ * TWO-RELEASE ROLLOUT: release 1 shipped this helper and the StoreDO `stockOps` / `mutateMany` methods without calling it from
+ * `doClients`. This release (2) wires it in, once release 1 is live everywhere, so no batch RPC can reach a StoreDO that does not
+ * have the methods yet.
  */
 // pq-allow(unused-export): imported by tests/unit/store-do-write-coalesce.test.ts
 export function coalesceCalls<A, R>(
@@ -2398,8 +2398,20 @@ async function doClients(storeId: string): Promise<{
   // Dynamic: the Node build cannot resolve the @ebda-src alias (apps/api/src/cf/repo-modules.d.ts); only a Worker with a
   // bound StoreDO ever reaches this line.
   const { createDoClient, encodeRpc, decodeRpc } = await import('@ebda-src/repo');
+  // COST-LIMITS-1216 RELEASE 2: independent stock calls of one microtask share ONE RPC. Safe only because release 1 (the StoreDO
+  // `stockOps` / `mutateMany` methods) is live everywhere first: a real RPC stub reports every method name as present, so this
+  // cannot detect a StoreDO on old code (the `?` check only covers test doubles).
+  type StockItem = { op: string; argsJson: string; key?: string };
+  const stockOne = (a: StockItem) => stub.stockOp(storeId, a.op, a.argsJson, a.key);
+  const stockSend = stub.stockOps
+    ? coalesceCalls(stockOne, as => stub.stockOps!(storeId, as))
+    : stockOne;
+  const mutateOne = (m: Parameters<QueryStub['mutate']>[1]) => stub.mutate(storeId, m);
+  const mutateSend = stub.mutateMany
+    ? coalesceCalls(mutateOne, ms => stub.mutateMany!(storeId, ms))
+    : mutateOne;
   const call = async (op: string, args: unknown, key?: string) => {
-    const r = await stub.stockOp(storeId, op, encodeRpc(args), key);
+    const r = await stockSend({ op, argsJson: encodeRpc(args), key });
     if (!r.ok) throw new AppError(r.status, r.code, r.message, r.meta);
     // a courier statement import can mark COD orders paid (S3-O7): the revenue caches must not keep the old figures (STORE-QA-74)
     if (op === 'importCodRemittances' || op === 'undoCodImport')
@@ -2437,7 +2449,7 @@ async function doClients(storeId: string): Promise<{
     ),
     writer: createDoClient(send as never, m =>
       // the caller's role, from the verified token of THIS request (the DO's tax-profile review guard reads it)
-      stub.mutate(storeId, { ...m, actorRole: currentActorRole() })
+      mutateSend({ ...m, actorRole: currentActorRole() })
     ) as unknown as StoreWrites,
     stock: makeStockClient(call),
     money: makeMoneyClient(callMoney),

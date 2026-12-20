@@ -2,6 +2,7 @@ import type { Request } from 'express';
 import { generationNamesFor } from './public-cache';
 import { redis } from '../services/redis.service';
 import { storeLookupForHost } from './store-host';
+import { resolveStoreId } from './definer';
 import { EDGE_STATUS_GEN_MEMO_MS, memoisedGens } from './edge-gens-memo';
 
 /**
@@ -108,6 +109,19 @@ export async function captureEdgeSnapshot(req: Request, storeId: string): Promis
   if (req.headers[EDGE_FILL_HEADER] !== '1') return;
   const lookup = storeLookupForHost(req.headers['x-store-domain'] as string | undefined);
   if (!lookup) return;
+  // EDGE-STORE-ID-1: a request carrying BOTH tenant selectors is stored only when they name the same store. The origin
+  // resolves `x-store-id` first, so the id it resolved must be the header's (not the host fallback), and the host must
+  // resolve to that same store: the host's status generation then guards the copy, and no (id, host) pair that disagrees
+  // can ever be stored. Fill only: the same exact host lookup the origin makes without an id (D1, never the cached
+  // directory, Ruling NZ-D1, and never a Durable Object).
+  const headerId = req.headers['x-store-id'];
+  if (headerId !== undefined) {
+    if (typeof headerId !== 'string' || headerId !== storeId) return;
+    const byHost = await resolveStoreId(
+      lookup.by === 'slug' ? { slug: lookup.slug } : { domain: lookup.domain }
+    ).catch(() => null);
+    if (byHost !== storeId) return;
+  }
   const names = edgeDepNames(storeId, lookup.cacheHost);
   const values = await readEdgeGenValues(names);
   if (values === null) return;

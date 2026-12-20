@@ -62,8 +62,11 @@ export function SizeChartLinks({
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Named[] | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
-  // `c:<id>` / `p:<id>` so a category and a product never collide.
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [searching, setSearching] = useState(false);
+  const [resultPage, setResultPage] = useState({ query: '', page: 1, totalPages: 1 });
+  const searchVersion = useRef(0);
+  // Only explicit changes are staged; a saved link is checked without becoming an unlink target.
+  const [edited, setEdited] = useState<Record<string, boolean>>({});
   const [known, setKnown] = useState<Record<string, Named>>({});
   const [busy, setBusy] = useState(false);
   const onWritingRef = useRef(onWriting);
@@ -90,33 +93,54 @@ export function SizeChartLinks({
   }, [storeId]);
 
   const itemOf = (key: string): Named | undefined =>
-    key.startsWith('c:')
-      ? categories.find(c => `c:${c.id}` === key)
-      : (known[key] ?? (found ?? []).find(p => `p:${p.id}` === key));
+    key.startsWith('c:') ? categories.find(c => `c:${c.id}` === key) : known[key];
 
-  const toggle = (key: string, item?: Named) => {
-    setPicked(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
+  const checked = (key: string, item: Named) => edited[key] ?? item.sizeChartId === chartId;
+  const stage = (items: Record<string, Named>, next: boolean) => {
+    setEdited(prev => {
+      const changes = { ...prev };
+      for (const [key, item] of Object.entries(items)) {
+        if (next === (item.sizeChartId === chartId)) delete changes[key];
+        else changes[key] = next;
+      }
+      return changes;
     });
-    if (item) setKnown(k => ({ ...k, [key]: item }));
   };
 
-  const search = async () => {
-    const q = query.trim();
+  const search = async (q: string, page = 1) => {
+    const version = ++searchVersion.current;
     setSearchFailed(false);
-    if (!q) return setFound(null);
-    const r = await apiGet<{ products: Named[] }>(
-      `/api/v1/stores/${storeId}/products?${new URLSearchParams({ search: q, limit: '20' })}`
-    );
-    if (r.error) {
-      // not "No product found": the search itself did not work
-      setSearchFailed(true);
-      return setFound(null);
+    if (!q) {
+      setSearching(false);
+      setFound(null);
+      return;
     }
-    setFound(r.data?.products ?? []);
+    setSearching(true);
+    const r = await apiGet<{
+      products: Named[];
+      meta?: { totalPages: number };
+      pagination?: { totalPages: number };
+    }>(
+      `/api/v1/stores/${storeId}/products?${new URLSearchParams({
+        search: q,
+        page: String(page),
+        limit: '20',
+      })}`
+    );
+    if (version !== searchVersion.current) return;
+    setSearching(false);
+    if (r.error) {
+      setSearchFailed(true);
+      return;
+    }
+    const products = r.data?.products ?? [];
+    setFound(products);
+    setResultPage({
+      query: q,
+      page,
+      totalPages: (r.data?.meta ?? r.data?.pagination)?.totalPages ?? 1,
+    });
+    setKnown(k => ({ ...k, ...Object.fromEntries(products.map(p => [`p:${p.id}`, p])) }));
   };
 
   /** The chart a row has now, when it is another one than this page's. */
@@ -128,9 +152,16 @@ export function SizeChartLinks({
     return other ? t('currentChart', { name: chartNames[other] ?? t('anotherChart') }) : null;
   };
 
+  const linkable = Object.keys(edited).filter(k => {
+    const item = itemOf(k);
+    return edited[k] && item && item.sizeChartId !== chartId;
+  });
+  const unlinkable = Object.keys(edited).filter(
+    k => !edited[k] && itemOf(k)?.sizeChartId === chartId
+  );
+
   const link = async () => {
-    const keys = [...picked];
-    const replacing = keys.filter(k => otherChartOf(itemOf(k)));
+    const replacing = linkable.filter(k => otherChartOf(itemOf(k)));
     if (replacing.length > 0) {
       const ok = await askConfirm({
         object: t('replaceObject', { count: replacing.length }),
@@ -140,12 +171,18 @@ export function SizeChartLinks({
       });
       if (!ok) return;
     }
-    await write(keys, chartId);
+    await write(linkable, chartId);
   };
 
-  /** The ticked rows that use THIS chart: the ones Unlink can act on (another chart's rows are never touched here). */
-  const unlinkable = [...picked].filter(k => itemOf(k)?.sizeChartId === chartId);
-  const unlink = () => write(unlinkable, null);
+  const unlink = async () => {
+    const ok = await askConfirm({
+      object: t('unlinkObject', { count: unlinkable.length }),
+      consequence: t('unlinkConsequence'),
+      confirmLabel: t('unlinkLabel'),
+      tone: 'danger',
+    });
+    if (ok) await write(unlinkable, null);
+  };
 
   /** Writes `sizeChartId` (this chart, or null to unlink) to each key in turn; a refused row stays ticked. */
   const write = async (keys: string[], value: string | null) => {
@@ -185,8 +222,7 @@ export function SizeChartLinks({
       else done.add(key);
     }
     setBusy(false);
-    // ticks of rows this run did not touch stay as they were; the ones that went through are cleared
-    setPicked(prev => new Set([...prev].filter(k => !done.has(k))));
+    setEdited(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => !done.has(key))));
     // what the rows say they have now
     const mark = (x: Named, prefix: 'c' | 'p') =>
       done.has(`${prefix}:${x.id}`) ? { ...x, sizeChartId: value } : x;
@@ -206,31 +242,21 @@ export function SizeChartLinks({
     );
   };
 
-  /** Tick every row of a list, or clear them all when they are all ticked already. */
-  const toggleAll = (keys: string[], items: Record<string, Named>) => {
-    const allOn = keys.length > 0 && keys.every(k => picked.has(k));
-    setPicked(prev => {
-      const next = new Set(prev);
-      for (const k of keys) {
-        if (allOn) next.delete(k);
-        else next.add(k);
-      }
-      return next;
-    });
-    if (!allOn) setKnown(k => ({ ...k, ...items }));
-  };
-  const categoryKeys = categories.map(c => `c:${c.id}`);
+  const categoryItems = Object.fromEntries(categories.map(c => [`c:${c.id}`, c]));
   const productItems = Object.fromEntries((found ?? []).map(p => [`p:${p.id}`, p]));
+  const allOn = (items: Record<string, Named>) =>
+    Object.entries(items).every(([key, item]) => checked(key, item));
 
-  const row = (key: string, x: Named, checked: boolean, onChange: () => void, name: string) => {
-    const note = noteOf(x);
+  const row = (key: string, x: Named, name: string) => {
+    const note =
+      edited[key] === false && x.sizeChartId === chartId ? t('pendingUnlink') : noteOf(x);
     return (
       <label key={key} className={rowClass}>
         <input
           type="checkbox"
           className="h-5 w-5 accent-primary"
-          checked={checked}
-          onChange={onChange}
+          checked={checked(key, x)}
+          onChange={event => stage({ [key]: x }, event.currentTarget.checked)}
           // the selection is what the running writes were started with: it is not changed under them
           disabled={busy}
           aria-label={name}
@@ -262,14 +288,12 @@ export function SizeChartLinks({
             size="sm"
             data-testid="select-all-categories"
             disabled={busy}
-            onClick={() => toggleAll(categoryKeys, {})}
+            onClick={() => stage(categoryItems, !allOn(categoryItems))}
           >
-            {categoryKeys.every(k => picked.has(k)) ? t('clearAll') : t('selectAll')}
+            {allOn(categoryItems) ? t('clearAll') : t('selectAll')}
           </Button>
         )}
-        {categories.map(c =>
-          row(`c:${c.id}`, c, picked.has(`c:${c.id}`), () => toggle(`c:${c.id}`), label(c))
-        )}
+        {categories.map(c => row(`c:${c.id}`, c, label(c)))}
       </fieldset>
 
       <fieldset className="space-y-2">
@@ -278,7 +302,7 @@ export function SizeChartLinks({
           className="flex gap-2"
           onSubmit={e => {
             e.preventDefault();
-            void search();
+            void search(query.trim());
           }}
         >
           <input
@@ -289,7 +313,7 @@ export function SizeChartLinks({
             aria-label={t('searchPlaceholder')}
             className={FIELD_CLASSES}
           />
-          <Button type="submit" variant="outline" size="md">
+          <Button type="submit" variant="outline" size="md" disabled={busy || searching}>
             {t('searchButton')}
           </Button>
         </form>
@@ -308,26 +332,40 @@ export function SizeChartLinks({
             size="sm"
             data-testid="select-all-products"
             disabled={busy}
-            onClick={() => toggleAll(Object.keys(productItems), productItems)}
+            onClick={() => stage(productItems, !allOn(productItems))}
           >
-            {Object.keys(productItems).every(k => picked.has(k)) ? t('clearAll') : t('selectAll')}
+            {allOn(productItems) ? t('clearAll') : t('selectAll')}
           </Button>
         )}
-        {(found ?? []).map(p =>
-          row(
-            `p:${p.id}`,
-            p,
-            picked.has(`p:${p.id}`),
-            () => toggle(`p:${p.id}`, p),
-            `${label(p)}${p.sku ? ` (${p.sku})` : ''}`
-          )
+        {(found ?? []).map(p => row(`p:${p.id}`, p, `${label(p)}${p.sku ? ` (${p.sku})` : ''}`))}
+        {found && resultPage.totalPages > 1 && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || searching || resultPage.page <= 1}
+              onClick={() => void search(resultPage.query, resultPage.page - 1)}
+            >
+              {t('previousPage')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || searching || resultPage.page >= resultPage.totalPages}
+              onClick={() => void search(resultPage.query, resultPage.page + 1)}
+            >
+              {t('nextPage')}
+            </Button>
+          </div>
         )}
-        {/* ticked products stay visible when a new search replaces the result list */}
-        {[...picked]
-          .filter(k => k.startsWith('p:') && !(found ?? []).some(p => `p:${p.id}` === k))
+        {/* Staged edits stay visible when a search or page change replaces the results. */}
+        {Object.keys(edited)
+          .filter(k => k.startsWith('p:') && !productItems[k])
           .map(k => {
             const x = known[k];
-            return x ? row(k, x, true, () => toggle(k), label(x)) : null;
+            return x ? row(k, x, `${label(x)}${x.sku ? ` (${x.sku})` : ''}`) : null;
           })}
       </fieldset>
 
@@ -343,16 +381,16 @@ export function SizeChartLinks({
         <Button
           type="button"
           onClick={() => void link()}
-          disabled={picked.size === 0 || busy}
+          disabled={linkable.length === 0 || busy || searching}
           isLoading={busy}
         >
-          {t('linkButton', { count: picked.size })}
+          {t('linkButton', { count: linkable.length })}
         </Button>
         <Button
           type="button"
           variant="outline"
           onClick={() => void unlink()}
-          disabled={unlinkable.length === 0 || busy}
+          disabled={unlinkable.length === 0 || busy || searching}
         >
           {t('removeLinkButton', { count: unlinkable.length })}
         </Button>

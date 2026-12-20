@@ -24,7 +24,7 @@ import { isLegacyReservedSlug, storeHost } from '@ebda/shared';
 export const DIRECTORY_TTL_SECONDS = 60;
 
 type Match = { id?: string | null; slug?: string | null; domain?: string | null };
-type Entry = { id: string; status: StoreStatusName } | { none: true };
+type Entry = { id: string; status: StoreStatusName; isDemo?: boolean } | { none: true };
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62})$/;
 const HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -48,7 +48,7 @@ const keyOf = {
 export async function lookupStoreCached(
   match: Match,
   statuses: readonly StoreStatusName[] = ['active']
-): Promise<{ id: string; status: string } | null> {
+): Promise<{ id: string; status: string; isDemo?: boolean } | null> {
   const keys = [match.id, match.slug, match.domain].filter(Boolean);
   if (keys.length === 0) return null;
   if (keys.length !== 1) return lookupStore(match, statuses);
@@ -80,11 +80,17 @@ export async function lookupStoreCached(
     DIRECTORY_TTL_SECONDS,
     async () => {
       const hit = await lookupStore(fill, ALL_LIVE);
-      return hit ? { id: hit.id, status: hit.status as StoreStatusName } : { none: true };
+      return hit
+        ? {
+            id: hit.id,
+            status: hit.status as StoreStatusName,
+            ...(typeof hit.isDemo === 'boolean' ? { isDemo: hit.isDemo } : {}),
+          }
+        : { none: true };
     }
   );
   if ('none' in entry) return null;
-  return statuses.includes(entry.status) ? { id: entry.id, status: entry.status } : null;
+  return statuses.includes(entry.status) ? entry : null;
 }
 
 /** Drop every directory entry a store write can have changed. Called from `bustStoreCaches`. */

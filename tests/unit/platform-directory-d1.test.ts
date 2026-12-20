@@ -91,9 +91,17 @@ afterAll(() => clearCfBindings());
 
 describe('store directory from D1 (no Postgres)', () => {
   it('resolves by slug, id and VERIFIED domain', async () => {
-    expect(await lookupStore({ slug: 'alpha' })).toEqual({ id: 'a', status: 'active' });
-    expect(await lookupStore({ id: 'a' })).toEqual({ id: 'a', status: 'active' });
-    expect(await lookupStore({ domain: 'alpha.com' })).toEqual({ id: 'a', status: 'active' });
+    expect(await lookupStore({ slug: 'alpha' })).toEqual({
+      id: 'a',
+      status: 'active',
+      isDemo: false,
+    });
+    expect(await lookupStore({ id: 'a' })).toEqual({ id: 'a', status: 'active', isDemo: false });
+    expect(await lookupStore({ domain: 'alpha.com' })).toEqual({
+      id: 'a',
+      status: 'active',
+      isDemo: false,
+    });
   });
   it('an unverified domain, an unknown slug, a deleted store and a wrong status are null (404), never PG', async () => {
     expect(await lookupStore({ domain: 'beta.com' }, ['active', 'suspended'])).toBeNull();
@@ -104,6 +112,7 @@ describe('store directory from D1 (no Postgres)', () => {
     expect(await lookupStore({ slug: 'beta' }, ['active', 'suspended'])).toEqual({
       id: 'b',
       status: 'suspended',
+      isDemo: false,
     });
     expect(await lookupStore({})).toBeNull();
   });
@@ -111,6 +120,7 @@ describe('store directory from D1 (no Postgres)', () => {
     expect(await lookupStore({ id: 'a', slug: 'beta' }, ['active', 'suspended'])).toEqual({
       id: 'a',
       status: 'active',
+      isDemo: false,
     });
   });
   it('slug / domain uniqueness probes count any status and deleted rows; claims read pending_domain', async () => {

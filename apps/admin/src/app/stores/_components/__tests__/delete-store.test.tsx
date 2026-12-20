@@ -85,11 +85,11 @@ function ListHarness({ isSuperAdmin, table }: { isSuperAdmin: boolean; table?: b
 const menuTrigger = () => screen.queryByRole('button', { name: /خيارات المتجر/ });
 const openDialog = () => {
   fireEvent.click(menuTrigger()!);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'امسح المتجر' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'اقفل المتجر' }));
 };
 const type = (v: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value: v } });
 const submitBtn = () =>
-  within_dialog().find(b => b.textContent === 'امسح المتجر') as HTMLButtonElement;
+  within_dialog().find(b => b.textContent === 'اقفل المتجر') as HTMLButtonElement;
 const within_dialog = () =>
   Array.from(screen.getByRole('dialog').querySelectorAll('button')) as HTMLButtonElement[];
 
@@ -110,7 +110,7 @@ describe('super-admin delete store', () => {
     render(<ListHarness isSuperAdmin table={table} />);
     fireEvent.click(menuTrigger()!);
     const items = screen.getAllByRole('menuitem');
-    expect(items[items.length - 1].textContent).toBe('امسح المتجر');
+    expect(items[items.length - 1].textContent).toBe('اقفل المتجر');
   });
 
   it('keeps delete disabled until the slug is typed exactly', () => {
