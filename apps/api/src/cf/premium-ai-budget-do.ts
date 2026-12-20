@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { debitPremiumBudget, ensurePremiumBudgetStorage } from '@ebda/repo';
+import { debitPremiumBudget, ensurePremiumBudgetStorage } from '@ebda-src/repo';
 import { premiumShard, premiumShardCap, type PremiumClaim } from '../lib/ai/premium-budget';
 
 const DAY_MS = 86_400_000;

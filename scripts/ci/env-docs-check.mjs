@@ -91,14 +91,42 @@ export function loadAllowlist(root = ROOT) {
   return j.allow || {};
 }
 
-/** Names read by code, not allowlisted, and not mentioned (as a whole word) in docs/ENVIRONMENT.md. */
+const PREMIUM_BUDGET_DOC = 'docs/store-premium-ai-settings.md';
+const PREMIUM_BUDGET_SETTINGS = new Set([
+  'STORE_PREMIUM_AI_BUDGET_MODE',
+  'STORE_PREMIUM_AI_PLATFORM_DAILY_MILLI_NEURONS',
+  'STORE_PREMIUM_AI_STORE_DAILY_MILLI_NEURONS',
+]);
+
+/** Only descriptions for registered settings, not incidental mentions or allowlist entries. */
+export function documentedPremiumBudgetSettings(markdown) {
+  const documented = new Set();
+  for (const line of markdown.split('\n')) {
+    const entry = /^- `([A-Z][A-Z0-9_]*)`: (.+)$/.exec(line);
+    if (!entry || !PREMIUM_BUDGET_SETTINGS.has(entry[1])) continue;
+    const description = entry[2].trim();
+    if (description.length >= 20 && /[a-z]{3}/i.test(description)) documented.add(entry[1]);
+  }
+  return documented;
+}
+
+export function isEnvDocumented(name, documented, allow, premiumDocumented) {
+  if (PREMIUM_BUDGET_SETTINGS.has(name)) return premiumDocumented.has(name);
+  return documented.has(name) || name in allow;
+}
+
+/** Names read by code, not covered by the registered docs or applicable allowlist. */
 export function findMissing(root = ROOT) {
   const docs = readFileSync(join(root, 'docs/ENVIRONMENT.md'), 'utf8');
   const documented = new Set(docs.match(new RegExp(NAME, 'g')) || []);
+  const path = join(root, PREMIUM_BUDGET_DOC);
+  const premiumDocumented = documentedPremiumBudgetSettings(
+    existsSync(path) ? readFileSync(path, 'utf8') : ''
+  );
   const allow = loadAllowlist(root);
   const read = collectReadNames(root);
   return [...read.entries()]
-    .filter(([n]) => !documented.has(n) && !(n in allow))
+    .filter(([n]) => !isEnvDocumented(n, documented, allow, premiumDocumented))
     .map(([n, f]) => ({ name: n, files: [...f].sort() }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -106,6 +134,8 @@ export function findMissing(root = ROOT) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const missing = findMissing();
   for (const m of missing) console.log(`${m.name}\t${m.files.slice(0, 2).join(', ')}`);
-  console.log(`${missing.length} env name(s) read by code but missing from docs/ENVIRONMENT.md`);
+  console.log(
+    `${missing.length} env name(s) read by code but missing from their registered documentation`
+  );
   process.exit(missing.length ? 1 : 0);
 }
