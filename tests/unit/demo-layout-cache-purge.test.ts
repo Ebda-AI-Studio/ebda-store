@@ -48,7 +48,7 @@ describe('demo layout cache is purged on publish', () => {
       path.resolve(__dirname, '../../apps/api/src/routes/public-store-layout.routes.ts'),
       'utf8'
     );
-    expect(src).toContain('getCached(\n          demoKey');
+    expect(src).toContain('getCached(demoKey, 120, readCommitted');
     expect(src).not.toMatch(/redis\.set\(\s*demoKey/);
     expect(src).toContain('demoLayoutCacheKey(storeId)');
     // only demo rows are ever stored

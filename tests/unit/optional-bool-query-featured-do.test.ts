@@ -16,11 +16,10 @@ const lite = createPrismaLite(META, nodeSqlRunner(raw), 'store-do', { unscoped: 
 const STORE = '33333333-3333-4333-8333-333333333333';
 
 // the D1 `Store` row is not a StoreDO model: the storefront list puts it back from its own source
+const storeRefRead = vi.fn(async () => ({ id: STORE, name: 'bq', slug: 'bq' }));
 const liteWithStoreRef = new Proxy(lite, {
   get: (t, p) =>
-    p === 'store'
-      ? { findUnique: async () => ({ id: STORE, name: 'bq', slug: 'bq' }) }
-      : (t as Record<string | symbol, unknown>)[p],
+    p === 'store' ? { findUnique: storeRefRead } : (t as Record<string | symbol, unknown>)[p],
 });
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
   storeDb: async () => liteWithStoreRef,
@@ -51,6 +50,14 @@ beforeAll(() => {
   ins.run('p3', SPECIAL, SPECIAL, 1500, 0, 1, 0, 1, 0);
   ins.run('p4', VAR_OOS, VAR_OOS, null, 0, 1, 0, 0, 1);
   raw
+    .prepare('INSERT INTO categories (id, store_id, name, slug) VALUES (?, ?, ?, ?)')
+    .run('cat1', STORE, 'Collection', 'collection');
+  raw
+    .prepare(
+      'INSERT INTO product_categories (product_id, category_id, position) VALUES (?, ?, ?), (?, ?, ?)'
+    )
+    .run('p1', 'cat1', 2, 'p2', 'cat1', 1);
+  raw
     .prepare(
       `INSERT INTO product_variants (id, product_id, title, inventory, is_active, position) VALUES ('v1', 'p4', 'Disabled', 9, 0, 0)`
     )
@@ -79,6 +86,20 @@ describe('optional boolean filters: featured (service layer)', () => {
     expect(f).toContain(PLAIN);
     expect(f).not.toContain(FEATURED);
   });
+
+  it.each([undefined, 'collection'])(
+    'projects one store snapshot for category %s',
+    async category => {
+      storeRefRead.mockClear();
+      const result = await ProductService.listPublic(STORE, { category });
+      expect(storeRefRead).toHaveBeenCalledTimes(1);
+      if (category) expect(result.products.map(p => p.id)).toEqual(['p2', 'p1']);
+      expect(result.products.length).toBeGreaterThan(0);
+      for (const product of result.products) {
+        expect(product.store).toEqual({ id: STORE, name: 'bq', slug: 'bq' });
+      }
+    }
+  );
 
   it('advanced search: absent -> all; featured true/false are exact complements', async () => {
     const s = (o: object) => ProductService.advancedSearch(STORE, o as never);

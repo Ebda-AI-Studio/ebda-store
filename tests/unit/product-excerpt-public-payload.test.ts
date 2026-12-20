@@ -32,6 +32,8 @@ vi.mock('@ebda/database', () => ({
     review: {
       aggregate: reviewAggregateMock,
     },
+    // the PDP starts the B2B tier read beside the entitlement check (PERF-PDP-FOLD); not entitled here, so it is dropped
+    productPriceTier: { findMany: vi.fn().mockResolvedValue([]) },
   },
   Prisma: {},
   ProductStatus: {},

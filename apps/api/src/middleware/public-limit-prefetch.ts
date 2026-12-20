@@ -10,7 +10,6 @@ import {
 } from '../cf/rate-limit-store';
 import { withLimitPlanner } from './limit-plan';
 import { isWorkers } from '../lib/runtime';
-import { resolvedStoreId } from '../utils/resolved-store';
 import {
   ssrWithinLocalBudget,
   publicIpKey,
@@ -49,11 +48,13 @@ export function plannedPublicHits(
   const b = cfBindings();
   // Store resolve (Ruling PERF-AUTHSTATE-1): all three of its limiters are native, so there is nothing to send to the Durable Object.
   if (storeResolveIsNative(req)) return { hits: [], peeks: [] };
-  // publicReadLimit's native fast path (anonymous cached catalogue read of a resolved store): no exact DO limiters.
+  // publicReadLimit's native fast path (anonymous cached catalogue read): no exact DO limiters. The request-level prefetch
+  // plans BEFORE the store resolves, so a resolved store is not required here: a read whose store then does not resolve falls
+  // to the exact limiters in publicReadLimit, which find no prefetched hit and count directly (same keys, same limits; one
+  // extra round trip on an unknown store only). Requiring it made every browser catalogue read prefetch two hits no limiter
+  // took, then send them back (`unhit`) after the response: two AuthState calls where the miss peek alone is needed.
   const native =
-    isAnonymousPublicRead(req) &&
-    Boolean(b?.PUBLIC_IP_LIMITER && b.PUBLIC_TENANT_LIMITER) &&
-    Boolean(resolvedStoreId(req));
+    isAnonymousPublicRead(req) && Boolean(b?.PUBLIC_IP_LIMITER && b.PUBLIC_TENANT_LIMITER);
   // Ruling DO-BUDGET-2: a verified storefront render spends no public read bucket; only the store-miss peek remains.
   if (!native && !ssrWithinLocalBudget(req))
     keys.push(`rl:public:${publicIpKey(req)}`, `rl:public-tenant:${publicTenantKey(req)}`);

@@ -65,7 +65,6 @@ import { getStoreIdFromRequest } from '../utils/store-helpers';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import logger from '../lib/logger';
 import { featureService } from '../services/feature.service';
-import { LoyaltyService } from '../services/loyalty.service';
 import { renderFeed } from '../lib/catalogue-feed/service';
 import { gateBackorderPayload } from '../lib/effective-inventory';
 import { notificationDispatcher } from '../services/notification-dispatcher.service';
@@ -2289,13 +2288,6 @@ router.get('/stores', async (req: Request, res: Response, next: NextFunction) =>
 const shopperFeatureKeys = (keys: string[], loyaltyOn: boolean): string[] =>
   loyaltyOn ? keys : keys.map(k => (k === 'loyalty' ? 'loyalty.switched_off' : k));
 
-/** The merchant's own switch. An unreadable one counts as off. */
-const loyaltySwitchedOn = (storeId: string): Promise<boolean> =>
-  LoyaltyService.getSettings(storeId).then(
-    s => s.loyaltyEnabled,
-    () => false
-  );
-
 /**
  * The store's active FAQs + how-tos for the public store payloads below.
  *
@@ -2435,6 +2427,7 @@ async function fetchStoreExtras(storeId: string) {
 async function storePayloadParts(store: {
   id: string;
   locationsEnabled: boolean | null;
+  loyaltyEnabled: boolean;
   theme: unknown;
   description?: string | null;
   descriptionAr?: string | null;
@@ -2446,7 +2439,6 @@ async function storePayloadParts(store: {
     cartEmailOptIn,
     whatsappMarketingOptIn,
     planFeatures,
-    loyaltyOn,
     locations,
   ] = await Promise.all([
     resolveActiveTaxRate(store.id),
@@ -2455,7 +2447,6 @@ async function storePayloadParts(store: {
     cartEmailOptInAvailable(store.id),
     whatsappOptInAvailable(store.id),
     featureService.getEnabledFeatureKeys(store.id),
-    loyaltySwitchedOn(store.id),
     fetchFooterLocations(store),
   ]);
   return {
@@ -2470,7 +2461,7 @@ async function storePayloadParts(store: {
     smsMarketingOptIn,
     cartEmailOptIn,
     whatsappMarketingOptIn,
-    enabledFeatures: shopperFeatureKeys(planFeatures, loyaltyOn),
+    enabledFeatures: shopperFeatureKeys(planFeatures, store.loyaltyEnabled === true),
     locations,
   };
 }
@@ -2611,6 +2602,8 @@ router.get('/stores/:slugOrId', async (req: Request, res: Response, next: NextFu
                   pwaSettings: true,
                   blogEnabled: true,
                   locationsEnabled: true,
+                  // Same StoreDO config row; do not re-read it just for the shopper loyalty flag.
+                  loyaltyEnabled: true,
                   returnWindowDays: true,
                   returnFeesPaidBy: true,
                   heroTitle: true,
@@ -2637,8 +2630,9 @@ router.get('/stores/:slugOrId', async (req: Request, res: Response, next: NextFu
         // access tokens) before this store object reaches the public storefront
         // (and the edge cache). The browser pixel snippets only use the public
         // pixel IDs — the tokens must never be exposed to anonymous visitors.
+        const { loyaltyEnabled: _loyaltyEnabled, ...storeFields } = store;
         const publicStore = {
-          ...store,
+          ...storeFields,
           // A store still holding a retired Force skin renders as its mapped Ebda template, at
           // read time, with no database write (Ruling SKIN-DEL-8).
           template: normalizeLegacyTemplate(store.template),
@@ -2839,6 +2833,8 @@ router.get(
                   pwaSettings: true,
                   blogEnabled: true,
                   locationsEnabled: true,
+                  // Same StoreDO config row; do not re-read it just for the shopper loyalty flag.
+                  loyaltyEnabled: true,
                   returnWindowDays: true,
                   returnFeesPaidBy: true,
                   heroTitle: true,
@@ -2875,8 +2871,9 @@ router.get(
 
           // Strip server-only marketing-pixel secrets before the store reaches the
           // public storefront + edge cache (browser pixels use public IDs only).
+          const { loyaltyEnabled: _loyaltyEnabled, ...storeFields } = store;
           const publicStore = {
-            ...store,
+            ...storeFields,
             template: normalizeLegacyTemplate(store.template),
             marketingPixels: stripMarketingPixelSecrets(store.marketingPixels),
             settings: publicStoreSettings(store.settings),

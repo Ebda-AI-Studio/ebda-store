@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const kv = new Map<string, unknown>();
 const d1Calls: Array<Record<string, unknown>> = [];
-let rows: Record<string, { id: string; status: string }> = {};
+let rows: Record<string, { id: string; status: string; isDemo?: boolean }> = {};
 
 vi.mock('../../apps/api/src/lib/public-cache', () => ({
   getCached: async (key: string, _ttl: number, fn: () => Promise<unknown>) => {
@@ -61,6 +61,17 @@ describe('lookupStoreCached', () => {
       });
     expect(d1Calls).toHaveLength(1);
   });
+  it('retains an authoritative demo hint without fetching a second directory row', async () => {
+    rows[ID] = { id: ID, status: 'active', isDemo: false };
+    for (let i = 0; i < 2; i++)
+      expect(await lookupStoreCached({ id: ID })).toEqual({
+        id: ID,
+        status: 'active',
+        isDemo: false,
+      });
+    expect(d1Calls).toHaveLength(1);
+  });
+
   it('an unknown slug is negatively cached: 100 probes, one D1 read', async () => {
     for (let i = 0; i < 100; i++) expect(await lookupStoreCached({ slug: 'nobody' })).toBeNull();
     expect(d1Calls).toHaveLength(1);
