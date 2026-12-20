@@ -1,3 +1,4 @@
+import { searchTermOf } from '../lib/search-term';
 import { revokeForAccount } from '../lib/wa/consent';
 import { requirePlatformDb } from '../lib/platform-db';
 import { AppError } from '../middleware/error-handler';
@@ -387,7 +388,7 @@ router.get(
   requireRole(['super_admin', 'store_admin', 'staff']),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { page: pageStr, limit: limitStr, status, search } = req.query;
+      const { page: pageStr, limit: limitStr, status } = req.query;
       const { page, limit } = parsePagination(pageStr, limitStr);
 
       // Staff users are scoped to the stores they are explicitly added to.
@@ -424,7 +425,7 @@ router.get(
         page,
         limit,
         status: status as string,
-        search: search as string,
+        search: searchTermOf(req, res, 'search'),
         // Store admins see only their own stores; super admins see everything.
         ownerId: ownerScopeForReq(req),
       });

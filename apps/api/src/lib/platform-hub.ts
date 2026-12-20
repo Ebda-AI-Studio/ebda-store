@@ -96,9 +96,12 @@ export async function hubStorePage(f: {
   }
   if (f.search) {
     // D1 refuses a LIKE pattern over 50 bytes as a Durable Object does; `likeTerm` is the one place that handles it
-    const t = ['lower(name)', 'lower(slug)', "lower(coalesce(domain, ''))"].map(c =>
-      likeTerm(c, 'contains', f.search!)
-    );
+    const t = [
+      'lower(name)',
+      "lower(coalesce(name_ar, ''))",
+      'lower(slug)',
+      "lower(coalesce(domain, ''))",
+    ].map(c => likeTerm(c, 'contains', f.search!));
     add(`(${t.map(x => x.sql).join(' OR ')})`, ...t.flatMap(x => x.params));
   }
   const w = where.join(' AND ');

@@ -59,14 +59,16 @@ export function StoresGrid({ stores, onDelete }: StoresGridProps) {
               {/* Owner Info */}
               <div className="flex items-center gap-2 mb-4 pb-4 border-b border-border/50">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-xs font-medium text-muted-foreground">
-                  {store.owner.firstName?.[0]}
-                  {store.owner.lastName?.[0]}
+                  {store.owner?.firstName?.[0]}
+                  {store.owner?.lastName?.[0]}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">
-                    {store.owner.firstName} {store.owner.lastName}
+                    {store.owner
+                      ? [store.owner.firstName, store.owner.lastName].filter(Boolean).join(' ')
+                      : t('ownerUnavailable')}
                   </p>
-                  <p className="text-xs text-muted-foreground truncate">{store.owner.email}</p>
+                  <p className="text-xs text-muted-foreground truncate">{store.owner?.email}</p>
                 </div>
               </div>
 

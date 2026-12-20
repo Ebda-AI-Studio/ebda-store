@@ -145,4 +145,40 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
     // and the paged directory still sees the total, so a caller can tell the view is partial
     expect((await hubStorePage({ skip: 0, take: 1 })).total).toBe(ids.length + extra);
   });
+
+  it('searches the full live directory by Arabic name or slug without restoring deleted rows', async () => {
+    const at = Date.now();
+    const nameAr = 'متجر حالة الدليل';
+    for (const [suffix, status, deletedAt] of [
+      ['oldest', 'inactive', null],
+      ['later', 'active', null],
+      ['deleted', 'inactive', at],
+    ] as const) {
+      await e.PLATFORM_DB.prepare(
+        'INSERT INTO stores (id, name, name_ar, slug, owner_id, status, deleted_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?1, ?4, ?5, ?6, ?7, ?7)'
+      )
+        .bind(
+          `directory-qa-${suffix}`,
+          'Directory QA',
+          nameAr,
+          'directory-qa-owner',
+          status,
+          deletedAt,
+          suffix === 'oldest' ? at - 1000 : at
+        )
+        .run();
+    }
+    const f = { ownerId: 'directory-qa-owner', search: nameAr, skip: 0, take: 1 };
+    const first = await hubStorePage(f);
+    const next = await hubStorePage({ ...f, skip: 1 });
+    expect(first.rows.map(row => row.slug)).toEqual(['directory-qa-later']);
+    expect(next.rows.map(row => row.slug)).toEqual(['directory-qa-oldest']);
+    expect(first.total).toBe(2);
+    expect(next.total).toBe(2);
+    const inactive = await hubStorePage({ ...f, status: 'inactive' });
+    expect(inactive.rows.map(row => row.slug)).toEqual(['directory-qa-oldest']);
+    const bySlug = await hubStorePage({ ...f, search: 'DIRECTORY-QA-OLDEST' });
+    expect(bySlug.rows.map(row => row.slug)).toEqual(['directory-qa-oldest']);
+    expect((await hubStorePage({ ...f, search: 'directory-qa-deleted' })).total).toBe(0);
+  });
 });
