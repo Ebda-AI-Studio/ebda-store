@@ -268,6 +268,31 @@ describe("the clock counts Ebda's own billing records too (review of #1109)", ()
 });
 
 describe('crash mid-wipe', () => {
+  for (const { stage, partial } of [
+    {
+      stage: 'an interrupted wipe',
+      partial: { wipeStartedAt: NOW - DAY, archive: { key: 'k', rows: 3, sha256: 'abc' } },
+    },
+    { stage: 'an interrupted finalization', partial: { wipedAt: NOW - DAY } },
+  ]) {
+    it(`pauses ${stage} in dry-run without export, writes, deletion, or notification`, async () => {
+      const ledger = { ...READY, ...partial };
+      const h = harness({ ledger });
+      const unexpectedRead = async () => {
+        throw new Error('paused resume must not read tenant data');
+      };
+      h.ports.fiscalSummary = unexpectedRead;
+      h.ports.platformRecordsLastAt = unexpectedRead;
+      expect(await run(h, NOW, false)).toEqual({
+        storeId: 's1',
+        outcome: 'dry_run_resume_paused',
+      });
+      expect(h.calls).toEqual([]);
+      expect(h.alerts).toEqual([]);
+      expect(h.ledger).toEqual(ledger);
+    });
+  }
+
   it('writes wipeStartedAt BEFORE the wipe (a crash between the two is resumable)', async () => {
     const h = harness({ ledger: READY });
     await run(h);

@@ -8,7 +8,7 @@ The wipe is irreversible. This runbook is what to do before the first live run, 
 1. Read at least two weeks of dry-run output: Worker logs `[closed-store-purge] run` (`live: false`, a `tally`) and every `DRY RUN: would wipe` line. Each would-be wipe lists the store id, the archive key and the row count.
 2. Spot-check one `dry_run_verified` store by hand: fetch `closed-store-archive/<store>/fiscal-<closedAt>.ndjson` from the private bucket, count lines, compare with the store's fiscal row count.
 3. Apply the R2 retention lock below. Confirm with counsel the 5 vs 7 year period and the notice wording.
-4. Only then set `CLOSED_STORE_PURGE_LIVE=true` in `apps/api/wrangler.jsonc` vars (a dashboard var is wiped by the next deploy). It stays a dry run until 2026-12-24 whatever the flag says. To stop: remove the var and deploy.
+4. Only then set `CLOSED_STORE_PURGE_LIVE=true` in `apps/api/wrangler.jsonc` vars (a dashboard var is wiped by the next deploy). It stays a dry run until 2026-12-24 whatever the flag says. To stop subsequent scheduled runs, remove the var and deploy. Dry-run mode pauses both interrupted wipes and interrupted finalization without changing their ledger; look for `DRY RUN: interrupted purge paused` / `dry_run_resume_paused`. This does not reverse deletions from an earlier live run or cancel a job already in flight.
 
 ## What the purge deletes besides the Durable Object (Ruling D15B-LIVE-GATE follow-up)
 

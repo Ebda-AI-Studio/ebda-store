@@ -87,6 +87,7 @@ type PurgeOutcome =
   | 'notice_would_send'
   | 'waiting_notice'
   | 'dry_run_verified'
+  | 'dry_run_resume_paused'
   | 'purged'
   | 'aborted';
 interface PurgeResult {
@@ -134,6 +135,15 @@ export async function purgeOneClosedStore(
   };
   try {
     const ledger = await p.ledger.get(s);
+    // Turning live mode off pauses interrupted purges too. Don't inspect or export
+    // the Durable Object: the previous live run may already have wiped it.
+    if (!live && (ledger.wipeStartedAt !== undefined || ledger.wipedAt !== undefined)) {
+      p.log('[closed-store-purge] DRY RUN: interrupted purge paused', {
+        storeId: s.storeId,
+        stage: ledger.wipedAt !== undefined ? 'finalization' : 'wipe',
+      });
+      return { storeId: s.storeId, outcome: 'dry_run_resume_paused' };
+    }
     // a wiped store whose directory step failed last time: finish that step only (its DO can no longer be read)
     if (ledger.wipedAt) {
       await p.deleteProofFiles(s.storeId);
