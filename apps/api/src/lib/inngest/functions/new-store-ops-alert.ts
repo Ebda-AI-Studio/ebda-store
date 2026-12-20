@@ -30,7 +30,7 @@ export const newStoreOpsAlert: JobDef = inngest.createFunction(
         level: 'info',
         scope: 'platform',
         source: 'onboarding.store-created',
-        title: 'A new merchant store joined Ebda',
+        title: 'A new merchant store joined Ebda Store',
         body: `The merchant created a store. It may not be live yet. View in Store Admin: ${adminUrl}`,
         throttleBy: storeId,
       });

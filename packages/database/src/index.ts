@@ -889,17 +889,26 @@ export interface StoreDirectoryEntry {
 /** Every store that is not soft-deleted (id order), optionally filtered. See `StoreDirectoryEntry`. */
 export async function storeDirectory(
   filter?: (s: StoreDirectoryEntry) => boolean,
-  opts: { includeDeleted?: boolean; postgresOnly?: boolean } = {}
+  opts: { includeDeleted?: boolean; postgresOnly?: boolean; ids?: readonly string[] } = {}
 ): Promise<StoreDirectoryEntry[]> {
+  const ids = opts.ids ? [...new Set(opts.ids)] : null;
+  if (ids?.length === 0) return [];
+  const wanted = ids ? new Set(ids) : null;
+  const matches = wanted
+    ? (row: StoreDirectoryEntry) => wanted.has(row.id) && (!filter || filter(row))
+    : filter;
   // NEON-ZERO (Ruling NZ-PG-1): where the platform D1 is bound the directory IS D1 `stores` (status, deleted, hidden are applied
   // below exactly as for the definer); the Postgres definer is only the answer where no D1 is bound (Node, tests, local dev).
   // `postgresOnly`: the D1-vs-Postgres drift reconcile needs the Postgres side as Postgres says it (it is skipped when Postgres is gone).
   const fromD1 = opts.postgresOnly
     ? undefined
-    : await scopeResolver?.directory?.({ includeDeleted: opts.includeDeleted === true, filter });
+    : await scopeResolver?.directory?.({
+        includeDeleted: opts.includeDeleted === true,
+        filter: matches,
+      });
   if (fromD1) {
     const kept = dropHiddenStores(fromD1, s => s.id, 'storeDirectory');
-    return filter ? kept.filter(filter) : kept;
+    return matches ? kept.filter(matches) : kept;
   }
   const rows = await prisma.$queryRaw<
     Array<{
@@ -914,7 +923,8 @@ export async function storeDirectory(
       has_domain: boolean;
       has_pending_domain: boolean;
     }>
-  >`SELECT * FROM public.ebda_store_directory(${opts.includeDeleted === true})`;
+  >`SELECT * FROM public.ebda_store_directory(${opts.includeDeleted === true})
+     WHERE (${ids}::text[] IS NULL OR id = ANY(${ids}::text[]))`;
   const all = rows.map(r => ({
     id: r.id,
     slug: r.slug,
@@ -928,7 +938,7 @@ export async function storeDirectory(
     hasPendingDomain: r.has_pending_domain,
   }));
   const kept = dropHiddenStores(all, s => s.id, 'storeDirectory');
-  return filter ? kept.filter(filter) : kept;
+  return matches ? kept.filter(matches) : kept;
 }
 
 /**

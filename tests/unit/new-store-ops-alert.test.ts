@@ -75,7 +75,7 @@ describe('operator notice for self-serve store creation', () => {
       level: 'info',
       scope: 'platform',
       source: 'onboarding.store-created',
-      title: 'A new merchant store joined Ebda',
+      title: 'A new merchant store joined Ebda Store',
       throttleBy: id,
       body: `The merchant created a store. It may not be live yet. View in Store Admin: https://store.ebda.app/stores/${id}`,
     });
