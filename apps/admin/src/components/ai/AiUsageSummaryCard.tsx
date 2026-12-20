@@ -297,7 +297,7 @@ export function AiUsageSummaryCard({
               cap={summary.dailyCap}
               pct={dailyPct}
             />
-            <p className="text-xs text-muted-foreground">{tAddons('aiResets')}</p>
+            <p className="text-sm text-muted-foreground">{tAddons('aiResets')}</p>
             {hasMonthlyCap && (
               <QuotaBar
                 label={t('quotaBarMonthly')}
@@ -372,7 +372,7 @@ export function AiUsageSummaryCard({
           cap={summary.dailyCap}
           pct={dailyPct}
         />
-        <p className="text-xs text-muted-foreground">{tAddons('aiResets')}</p>
+        <p className="text-sm text-muted-foreground">{tAddons('aiResets')}</p>
         {hasMonthlyCap && (
           <QuotaBar
             label={t('quotaBarMonthly')}
