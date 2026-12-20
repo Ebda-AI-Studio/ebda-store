@@ -89,6 +89,7 @@
       { "name": "JOB_GATE", "class_name": "JobGate" },
       // One per store: its recurring jobs as an alarm (G5, src/cf/store-schedule.ts).
       { "name": "STORE_SCHEDULE", "class_name": "StoreSchedule" },
+      { "name": "PREMIUM_AI_BUDGET", "class_name": "PremiumAiBudget" },
     ],
   },
   // StoreDO nightly backups (Ruling INFRA-CF-1 Phase 0): the EXISTING private bucket, prefix store-do-backups/.
@@ -135,6 +136,7 @@
     { "tag": "v2", "new_sqlite_classes": ["StoreDO"] },
     { "tag": "v3", "new_sqlite_classes": ["JobGate"] },
     { "tag": "v4", "new_sqlite_classes": ["StoreSchedule"] },
+    { "tag": "v5", "new_sqlite_classes": ["PremiumAiBudget"] },
   ],
 
   // Background jobs (G5, src/lib/jobs): one Workflow class runs every multi-step job, one instance

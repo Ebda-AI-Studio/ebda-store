@@ -172,6 +172,7 @@ export interface CfBindings {
   KV_CACHE?: KVNamespaceLike;
   /** Strong-consistency state: token denylist, tv, lockout / MFA counters, auth limits. */
   AUTH_STATE?: DurableObjectNamespaceLike;
+  PREMIUM_AI_BUDGET?: DurableObjectNamespaceLike;
   /** One Durable Object per store (admin realtime, WebSocket hibernation). */
   STORE_REALTIME?: DurableObjectNamespaceLike;
   /** One SQLite Durable Object per store (Phase 0 spike, flag-gated: lib/store-backend.ts). */

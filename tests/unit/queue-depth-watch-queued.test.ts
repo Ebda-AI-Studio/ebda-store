@@ -4,7 +4,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { mockSend, mockSendAlert, mockUpdateMany, state } = vi.hoisted(() => ({
+const { mockQuota, mockSend, mockSendAlert, mockUpdateMany, state } = vi.hoisted(() => ({
+  mockQuota: vi.fn(),
   mockSend: vi.fn(),
   mockSendAlert: vi.fn(),
   mockUpdateMany: vi.fn(),
@@ -34,7 +35,11 @@ vi.mock('@ebda/database', () => ({
     fn({ store: { findUnique: async () => ({ name: 'QA Store', slug: 'qa' }) } }),
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: mockSendAlert }));
-vi.mock('@api/lib/ai-quota', () => ({ assertAiQuota: vi.fn(), isAiQuotaCapError: () => false }));
+vi.mock('@api/lib/ai-quota', () => ({
+  assertAiQuota: mockQuota,
+  AI_TRIAL_POOL_PREVIEW_UNAVAILABLE: 'AI_TRIAL_POOL_PREVIEW_UNAVAILABLE',
+  isAiQuotaCapError: () => false,
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -59,7 +64,9 @@ const queuedJob = (autoResumeCount: number, kind = 'recommendations') => ({
 beforeEach(() => {
   vi.clearAllMocks();
   state.call = 0;
+  state.queued = [];
   state.running = [];
+  mockQuota.mockReset();
   mockSend.mockResolvedValue(undefined);
   mockUpdateMany.mockResolvedValue({ count: 1 });
 });
@@ -134,4 +141,21 @@ describe('queue-depth-watch: stale queued rows', () => {
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockSendAlert).not.toHaveBeenCalled();
   });
+});
+
+it('leaves a stalled trial sweep untouched when the pool preview is unavailable', async () => {
+  state.running = [
+    {
+      ...queuedJob(0, 'seo'),
+      startedAt: new Date(Date.now() - 44 * 3600_000),
+      total: 5,
+      processed: 2,
+    },
+  ];
+  mockQuota.mockRejectedValueOnce({ code: 'AI_TRIAL_POOL_PREVIEW_UNAVAILABLE' });
+  await run();
+  expect(mockQuota).toHaveBeenCalledWith({ storeId: 'store-1', bulk: true, reserve: false });
+  expect(mockUpdateMany).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(mockSendAlert).not.toHaveBeenCalled();
 });

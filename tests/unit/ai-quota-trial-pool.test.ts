@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   storeUsed: 0,
   slot: { allowed: true, used: 1 } as { allowed: boolean; used: number | null },
   poolTaken: 0,
+  poolPreviews: 0,
+  platformUsed: 0,
 }));
 
 vi.mock('@api/lib/store-ai-switch', () => ({
@@ -26,11 +28,15 @@ vi.mock('@ebda/database', () => ({
   prisma: { aiUsage: { count: async () => h.storeUsed } },
 }));
 vi.mock('../../apps/api/src/lib/definer', () => ({
-  countAiUsage: async () => 0,
+  countAiUsage: async () => h.platformUsed,
 }));
 vi.mock('../../apps/api/src/lib/ai-trial-pool', () => ({
   trialAiStoreDailyCap: () => 60,
   trialAiPoolDailyCap: () => 450,
+  previewTrialPoolSlot: async () => {
+    h.poolPreviews += 1;
+    return h.slot;
+  },
   takeTrialPoolSlot: async () => {
     h.poolTaken += 1;
     return h.slot;
@@ -47,6 +53,8 @@ beforeEach(() => {
   h.storeUsed = 0;
   h.slot = { allowed: true, used: 1 };
   h.poolTaken = 0;
+  h.poolPreviews = 0;
+  h.platformUsed = 0;
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -104,6 +112,33 @@ describe('assertAiQuota on a trial store', () => {
     const err = await assertAiQuota({ storeId: 's1' }).catch(e => e);
     expect(err).toMatchObject({ statusCode: 429, code: 'AI_QUOTA_DAILY_EXCEEDED' });
     expect(err.message).toMatch(/trial/i);
+  });
+
+  it('previews trial capacity without debiting it, even when full', async () => {
+    await assertAiQuota({ storeId: 's1', bulk: true, reserve: false });
+    h.slot = { allowed: false, used: 450 };
+    await expect(
+      assertAiQuota({ storeId: 's1', bulk: true, reserve: false })
+    ).rejects.toMatchObject({
+      code: 'AI_QUOTA_DAILY_EXCEEDED',
+    });
+    expect(h.poolPreviews).toBe(2);
+    expect(h.poolTaken).toBe(0);
+  });
+
+  it('does not debit the pool when the platform cap refuses a real attempt', async () => {
+    h.platformUsed = Number.MAX_SAFE_INTEGER;
+    await expect(assertAiQuota({ storeId: 's1' })).rejects.toMatchObject({
+      code: 'AI_QUOTA_DAILY_EXCEEDED',
+    });
+    expect(h.poolTaken).toBe(0);
+    expect(h.poolPreviews).toBe(0);
+  });
+
+  it('still claims a trial slot for a provider retry within a held store slot', async () => {
+    await assertAiQuota({ storeId: 's1', retry: true });
+    expect(h.poolTaken).toBe(1);
+    expect(h.poolPreviews).toBe(0);
   });
 
   it('leaves a PAID store on the platform day: no trial pool is consulted', async () => {

@@ -124,3 +124,8 @@ export {
   type AiCallMeterDayRow,
   type AiCallMeterStoreMonthRow,
 } from './platform/ai-call-meter';
+export {
+  debitPremiumBudget,
+  ensurePremiumBudgetStorage,
+  expirePremiumBudgetIdentifiers,
+} from './do/premium-ai-budget';

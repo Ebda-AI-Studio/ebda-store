@@ -17,6 +17,23 @@ declare module '@ebda-src/prisma-meta' {
   export default meta;
 }
 declare module '@ebda-src/repo' {
+  interface PremiumBudgetSql {
+    exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[] };
+  }
+  export function ensurePremiumBudgetStorage(sql: PremiumBudgetSql): void;
+  export function expirePremiumBudgetIdentifiers(sql: PremiumBudgetSql, currentDay: number): void;
+  export function debitPremiumBudget(
+    sql: PremiumBudgetSql,
+    claim: {
+      storeId: string;
+      attemptId: string;
+      cost: number;
+      platformCap: number;
+      storeCap: number;
+    },
+    day: number,
+    shardCap: number
+  ): boolean;
   /** One product's pending vectors (do/search-vectors.ts `VectorWork`). */
   export interface VectorWork {
     productId: string;
