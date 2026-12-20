@@ -1313,7 +1313,7 @@ export type StoreStatusName = 'active' | 'inactive' | 'suspended';
 export async function lookupStore(
   match: { id?: string | null; slug?: string | null; domain?: string | null },
   statuses: readonly StoreStatusName[] = ['active']
-): Promise<{ id: string; status: string } | null> {
+): Promise<{ id: string; status: string; isDemo?: boolean } | null> {
   if (!match.id && !match.slug && !match.domain) return null;
   // NEON-ZERO-1: a deployed Worker resolves from D1 only; an unknown store is null (404), never a Postgres fallback.
   const d1 = platformDb();

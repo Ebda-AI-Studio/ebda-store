@@ -20,6 +20,7 @@ import {
 } from '../services/page-builder.service';
 import { testimonialAuthorName } from '../lib/testimonial-author';
 import { getCached } from '../lib/public-cache';
+import { retryTransientRead } from '../lib/db-retry';
 import { demoLayoutCacheKey } from '../lib/demo-layout-cache-key';
 
 const router = Router();
@@ -30,15 +31,12 @@ const router = Router();
  * own scope.
  */
 async function loadStore(storeId: string) {
-  const hit = await lookupStoreCached({ id: storeId }, ['active']);
-  return hit
-    ? await readInStoreContext(hit.id, async () =>
-        (await storeDb(hit.id)).store.findUnique({
-          where: { id: hit.id },
-          select: { layoutSettings: true, template: true, look: true, isDemo: true },
-        })
-      )
-    : null;
+  return readInStoreContext(storeId, async () =>
+    (await storeDb(storeId)).store.findUnique({
+      where: { id: storeId },
+      select: { layoutSettings: true, template: true, look: true, isDemo: true },
+    })
+  );
 }
 
 /**
@@ -65,7 +63,15 @@ async function committedBody(
 
 router.get('/stores/:storeId/layout', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { storeId } = req.params;
+    const hit = await lookupStoreCached({ id: req.params.storeId }, ['active']);
+    if (!hit) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Store not found' },
+      });
+      return;
+    }
+    const storeId = hit.id;
 
     // DEMO-STORE-ONLY response cache (look-switch speed): the showroom's layout (3 DB reads, 1.4-3.5 s
     // measured cold on prod) is re-read on every look/template switch. CACHE CLASS: page content a merchant (or the
@@ -80,21 +86,19 @@ router.get('/stores/:storeId/layout', async (req: Request, res: Response, next: 
     const wantsDraft =
       typeof req.query._layoutDraft === 'string' && req.query._layoutDraft.length > 0;
     if (!wantsDraft) {
-      let committed: { isDemo: boolean; body: unknown } | null;
-      try {
-        committed = await getCached(
-          demoKey,
-          120,
-          async () => {
-            const store = await loadStore(storeId);
-            if (!store) return null;
-            return { isDemo: store.isDemo === true, body: await committedBody(storeId, store) };
-          },
-          { cacheIf: v => v?.isDemo === true }
-        );
-      } catch (err) {
-        return next(err);
-      }
+      const readCommitted = async () => {
+        const store = await loadStore(storeId);
+        if (!store) return null;
+        return { isDemo: store.isDemo === true, body: await committedBody(storeId, store) };
+      };
+      // Confirmed merchant stores cannot populate the showroom-only cache. Skip its lookup and
+      // otherwise wasted pre-fill generation read. Older directory entries and the Node fallback
+      // may not have the hint; they retain the old guarded path. The writer still checks the
+      // StoreDO row, not the directory hint, before caching a showroom response.
+      const committed =
+        hit.isDemo === false
+          ? await retryTransientRead(readCommitted, { label: 'public:merchant-layout' })
+          : await getCached(demoKey, 120, readCommitted, { cacheIf: v => v?.isDemo === true });
       if (!committed) {
         res.status(404).json({
           success: false,

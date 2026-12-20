@@ -41,13 +41,13 @@ export async function d1LookupStore(
   db: DirD1,
   match: { id?: string | null; slug?: string | null; domain?: string | null },
   statuses: readonly string[]
-): Promise<{ id: string; status: string } | null> {
+): Promise<{ id: string; status: string; isDemo?: boolean } | null> {
   if (statuses.length === 0) return null;
   const marks = statuses.map((_, i) => `?${i + 4}`).join(', ');
   const row = await guarded(() =>
     db
       .prepare(
-        `SELECT id, status, storage_backend FROM stores
+        `SELECT id, status, storage_backend, is_demo FROM stores
           WHERE deleted_at IS NULL AND status IN (${marks})
             AND ((?1 IS NOT NULL AND id = ?1) OR (?2 IS NOT NULL AND slug = ?2)
               OR (?3 IS NOT NULL AND domain = ?3 AND domain_status = 'active'))
@@ -55,12 +55,18 @@ export async function d1LookupStore(
           LIMIT 1`
       )
       .bind(match.id ?? null, match.slug ?? null, match.domain ?? null, ...statuses)
-      .first<{ id: string; status: string; storage_backend?: unknown }>()
+      .first<{ id: string; status: string; storage_backend?: unknown; is_demo?: number }>()
   );
   // PERF-LATENCY: the same row answers `backendFor` for the rest of this request (one D1 read instead of two on every public
   // write: cart, checkout, order). Same table, same row, read moments apart; the memo is request-scoped (lib/request-memo.ts).
   if (row) seedRequestMemo(backendMemoKey(row.id), row.storage_backend);
-  return row ? { id: row.id, status: row.status } : null;
+  if (!row) return null;
+  const demo = row.is_demo;
+  return {
+    id: row.id,
+    status: row.status,
+    ...(demo === 0 || demo === 1 ? { isDemo: demo === 1 } : {}),
+  };
 }
 
 /** `ebda_store_id_by_slug`: any status, soft-deleted included (the unique index covers them). */
