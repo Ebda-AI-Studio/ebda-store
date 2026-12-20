@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request, Response } from 'express';
 
+/**
+ * PERF-LAYOUT-CACHE: the committed layout response is cached for EVERY store (it was the demo showroom only). A store row read
+ * and a published-revision read are StoreDO calls; a warm read makes neither (KV only), a cold one makes them once.
+ */
 const f = vi.hoisted(() => ({
   directory: vi.fn(),
   row: vi.fn(),
   published: vi.fn(),
   kvRead: vi.fn(),
+  kvWrite: vi.fn(),
   generationRead: vi.fn(),
+  kv: new Map<string, unknown>(),
 }));
 
 vi.mock('@api/lib/store-directory', () => ({ lookupStoreCached: f.directory }));
@@ -28,7 +34,8 @@ vi.mock('@api/services/redis.service', () => ({
   redis: {
     isAvailable: () => true,
     get: f.kvRead,
-    set: vi.fn(),
+    set: f.kvWrite,
+    delete: vi.fn(),
     getCacheGenerations: f.generationRead,
   },
 }));
@@ -50,39 +57,48 @@ async function read(query: Record<string, string> = {}) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  f.row.mockResolvedValue({ isDemo: false, layoutSettings: {}, template: 'qamar', look: null });
+  f.kv.clear();
+  f.row.mockResolvedValue({ layoutSettings: {}, template: 'qamar', look: null });
   f.published.mockResolvedValue({ definition: {}, rev: 3 });
-  f.kvRead.mockResolvedValue(null);
+  f.kvRead.mockImplementation(async (k: string) => f.kv.get(k) ?? null);
+  f.kvWrite.mockImplementation(async (k: string, v: string) => void f.kv.set(k, JSON.parse(v)));
   f.generationRead.mockImplementation(async (names: string[]) => names.map(() => '0'));
 });
 
-describe('committed merchant layout cache budget', () => {
-  it('same merchant layout makes one fewer generation read when the directory hint is known', async () => {
-    f.directory.mockResolvedValue({ id: storeId, status: 'active' });
-    const previous = await read(); // rolling-deploy shape retains previous non-cacheable fill
-    expect(f.generationRead).toHaveBeenCalledTimes(1);
-    expect(f.kvRead).toHaveBeenCalledTimes(1);
-    expect(f.row).toHaveBeenCalledTimes(1);
-    f.generationRead.mockClear();
-    f.kvRead.mockClear();
-    f.row.mockClear();
+const storeDoReads = () => f.row.mock.calls.length + f.published.mock.calls.length;
+
+describe('committed layout cache, every store', () => {
+  for (const isDemo of [false, true, undefined]) {
+    it(`a ${isDemo === false ? 'merchant' : isDemo ? 'showroom' : 'hint-less'} store: cold read fills once, warm read makes no StoreDO call`, async () => {
+      f.directory.mockResolvedValue({ id: storeId, status: 'active', isDemo });
+      const cold = await read();
+      expect(storeDoReads()).toBe(2); // the store row + the published home revision
+      expect(f.kv.has(`public:layout:v3:${storeId}`)).toBe(true);
+      f.row.mockClear();
+      f.published.mockClear();
+      f.generationRead.mockClear();
+      const warm = await read();
+      expect(storeDoReads()).toBe(0);
+      expect(f.generationRead).not.toHaveBeenCalled();
+      expect(warm.json.mock.calls).toEqual(cold.json.mock.calls);
+      expect(warm.setHeader.mock.calls).toEqual(cold.setHeader.mock.calls);
+    });
+  }
+
+  it('a missing store row is a 404 and is never stored', async () => {
     f.directory.mockResolvedValue({ id: storeId, status: 'active', isDemo: false });
-    const optimized = await read();
-    expect(optimized.json.mock.calls).toEqual(previous.json.mock.calls);
-    expect(optimized.setHeader.mock.calls).toEqual(previous.setHeader.mock.calls);
-    expect(f.generationRead).not.toHaveBeenCalled();
-    expect(f.kvRead).not.toHaveBeenCalled();
-    expect(f.row).toHaveBeenCalledTimes(1);
+    f.row.mockResolvedValue(null);
+    expect((await read()).status).toHaveBeenCalledWith(404);
+    expect(f.kv.size).toBe(0);
+    expect(f.kvWrite).not.toHaveBeenCalled();
   });
 
-  it('leaves the existing per-store cache in place for known showroom rows', async () => {
-    f.directory.mockResolvedValue({ id: storeId, status: 'active', isDemo: true });
-    const cached = { success: true, data: { rev: 4 } };
-    f.kvRead.mockResolvedValue({ isDemo: true, body: cached });
-    expect((await read()).json).toHaveBeenCalledWith(cached);
-    expect(f.kvRead).toHaveBeenCalledWith(`public:layout-demo:v2:${storeId}`);
-    expect(f.row).not.toHaveBeenCalled();
-    expect(f.generationRead).not.toHaveBeenCalled();
+  it('a store the directory no longer lists active is a 404 even with a warm entry (status is checked before the cache)', async () => {
+    f.directory.mockResolvedValue({ id: storeId, status: 'active', isDemo: false });
+    await read();
+    f.directory.mockResolvedValue(null);
+    const res = await read();
+    expect(res.status).toHaveBeenCalledWith(404);
   });
 
   it('draft reads keep the existing store-bound key and private response for either demo hint', async () => {
