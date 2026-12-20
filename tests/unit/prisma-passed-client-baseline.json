@@ -59,7 +59,7 @@
   "services/plan-entitlements.ts": 2,
   "services/plan-limit.service.ts": 4,
   "services/plan-sync.ts": 2,
-  "services/product.service.ts": 6,
+  "services/product.service.ts": 7,
   "services/provider-claims.ts": 2,
   "services/provider-verification.service.ts": 1,
   "services/store-closure.service.ts": 3,
