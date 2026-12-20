@@ -125,7 +125,11 @@ describe('directory dual-write (Postgres authoritative -> D1 lookups)', () => {
     expect(await lookupStore({ slug: 'alpha' })).toBeNull();
     pg.rows.set(A, base());
     await syncStoreDirectoryFromPg(A);
-    expect(await lookupStore({ slug: 'alpha' })).toEqual({ id: A, status: 'active', isDemo: false });
+    expect(await lookupStore({ slug: 'alpha' })).toEqual({
+      id: A,
+      status: 'active',
+      isDemo: false,
+    });
     expect(await storeIdBySlug('alpha')).toBe(A);
     expect(d1Backend()).toBe('pg');
   });
@@ -142,7 +146,11 @@ describe('directory dual-write (Postgres authoritative -> D1 lookups)', () => {
     });
     commit({ status: 'active' });
     await copyStoreSettings(A, { status: 'active' });
-    expect(await lookupStore({ slug: 'alpha' })).toEqual({ id: A, status: 'active', isDemo: false });
+    expect(await lookupStore({ slug: 'alpha' })).toEqual({
+      id: A,
+      status: 'active',
+      isDemo: false,
+    });
   });
   it('the mirror copies what Postgres committed, not what the caller asked for', async () => {
     commit({});

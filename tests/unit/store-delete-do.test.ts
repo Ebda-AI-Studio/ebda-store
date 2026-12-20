@@ -83,7 +83,11 @@ const row = () =>
 
 describe('finishStoreDeletion (Rulings NZ-D15, NZ-D17)', () => {
   it('a do store: the D1 row is MARKED deleted (kept) and stops resolving; staff rows stay', async () => {
-    expect(await lookupStore({ slug: 'alpha' })).toEqual({ id: A, status: 'active', isDemo: false });
+    expect(await lookupStore({ slug: 'alpha' })).toEqual({
+      id: A,
+      status: 'active',
+      isDemo: false,
+    });
     const r = await finishStoreDeletion({ storeId: A, wasOnDo: true });
     expect(r).toEqual({ directory: true });
     expect(await lookupStore({ slug: 'alpha' })).toBeNull();
