@@ -28,6 +28,7 @@ interface UserDetail {
   isActive: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  registeredPhone?: string | null;
   stores?: { id: string; name: string; slug: string }[];
 }
 
@@ -155,7 +156,8 @@ export default function UserDetailPage() {
       );
       if (data) {
         const u = (data.user || data) as UserDetail;
-        setUser(u);
+        // The phone is read-only here; the write endpoint intentionally omits it.
+        setUser({ ...u, registeredPhone: user.registeredPhone });
         setEditRole(u.role);
         setEditStatus(u.status || (u.isActive ? 'active' : 'inactive'));
         setEditFirstName(u.firstName);
@@ -276,6 +278,18 @@ export default function UserDetailPage() {
                   </p>
                   <p className="mt-1 font-medium text-foreground">
                     {t(`roleLabels.${roleKnown ? user.role : 'unknown'}`)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {t('registeredPhone')}
+                  </p>
+                  <p className="mt-1 text-sm text-foreground">
+                    {user.registeredPhone ? (
+                      <bdi dir="ltr">{user.registeredPhone}</bdi>
+                    ) : (
+                      t(user.registeredPhone === null ? 'phoneNotProvided' : 'phoneUnavailable')
+                    )}
                   </p>
                 </div>
                 <div>

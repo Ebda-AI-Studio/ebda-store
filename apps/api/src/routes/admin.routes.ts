@@ -1588,7 +1588,8 @@ router.get(
     try {
       const { id } = req.params;
 
-      const user = (await hubOnD1())
+      const onHub = await hubOnD1();
+      const record = onHub
         ? ((await hubUsers(await getAccountsBrief([id])))[0] ?? null)
         : await asPlatformOperator(req.user!.userId, () =>
             prisma.user.findUnique({
@@ -1598,6 +1599,7 @@ router.get(
                 email: true,
                 firstName: true,
                 lastName: true,
+                phone: true,
                 role: true,
                 status: true,
                 createdAt: true,
@@ -1609,7 +1611,7 @@ router.get(
             })
           );
 
-      if (!user) {
+      if (!record) {
         res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'User not found' },
@@ -1617,9 +1619,19 @@ router.get(
         return;
       }
 
+      // Keep contact details out of the summary / listing RPC. Only this guarded detail reads the
+      // account's own phone; it never substitutes a storefront or customer order contact.
+      const { phone: legacyPhone, ...user } = { phone: null, ...record };
+      const registeredPhone = onHub
+        ? await getAccountState(id).then(
+            account => account?.phone ?? null,
+            () => undefined
+          )
+        : legacyPhone;
+      res.setHeader('Cache-Control', 'private, no-store');
       res.json({
         success: true,
-        data: { user },
+        data: { user: { ...user, registeredPhone } },
       });
     } catch (error) {
       next(error);
