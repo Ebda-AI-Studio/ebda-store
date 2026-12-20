@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
-const fixturePath = fileURLToPath(new URL('../../scripts/ci/test-review-provenance.mjs', import.meta.url));
+const fixturePath = fileURLToPath(
+  new URL('../../scripts/ci/test-review-provenance.mjs', import.meta.url)
+);
 
 it('runs the complete offline provenance fixture suite', () => {
   const tap = execFileSync(process.execPath, ['--test', '--test-reporter=tap', fixturePath], {
