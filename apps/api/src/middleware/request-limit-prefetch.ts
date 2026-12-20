@@ -93,7 +93,10 @@ function requestLimitPlan(
   const base = predictionCopy(req, {});
   prepare(base);
   for (const step of steps) {
-    const copy = predictionCopy(base, { params: step.params });
+    // The path AS THAT LAYER SEES IT (mount prefixes stripped, like Express rewrites `req.url` inside a router): a planner's
+    // own predicates (`/store/resolve` is native, `/products` is a cached catalogue read) test `req.path`, and on the full
+    // `/api/v1/public/...` path they never matched, so every public read planned Durable Object hits no limiter took.
+    const copy = predictionCopy(base, { params: step.params, path: step.path });
     if (step.planner) {
       const p = step.planner(copy, step.path);
       p.hits.forEach(key => hits.push({ key, windowMs: PUBLIC_WINDOW_MS }));
