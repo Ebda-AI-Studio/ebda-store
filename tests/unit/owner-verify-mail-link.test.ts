@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 
 const h = vi.hoisted(() => ({ sent: [] as Array<Record<string, unknown>> }));
 vi.mock('@api/config', () => ({
@@ -80,14 +81,32 @@ describe('the no-store branch of AuthService.sendVerificationEmail stays unreach
   });
 
   it('every call passes a store, and the branch sends nothing and throws', () => {
-    const calls = [
-      ...auth.matchAll(
-        /this\.sendVerificationEmail\(([\s\S]*?)\)\.catch|this\.sendVerificationEmail\(([\s\S]*?)\);/g
-      ),
-    ];
-    expect(calls.length).toBe(2);
-    expect(auth).toMatch(/storeId,\s*\n\s*data\.language/); // register: the store it registered on
-    expect(auth).toMatch(/user\.storeId,\s*\n\s*language \?\?/); // resend: the found user's store
+    // Stryker prints instrumented TypeScript on different lines and wraps operands.
+    // Match the call arguments, not a particular source layout.
+    const source = ts.createSourceFile('auth.service.ts', auth, ts.ScriptTarget.Latest, true);
+    const calls: ts.CallExpression[] = [];
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.expression.kind === ts.SyntaxKind.ThisKeyword &&
+        node.expression.name.text === 'sendVerificationEmail'
+      ) {
+        calls.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(calls.map(call => call.arguments[3]?.getText(source))).toEqual([
+      'storeId',
+      'user.storeId',
+    ]);
+    expect(calls[0].arguments[4]?.getText(source)).toBe('data.language');
+    const resendLanguage = calls[1].arguments[4];
+    const hasLanguage = (node: ts.Node): boolean =>
+      (ts.isIdentifier(node) && node.text === 'language') ||
+      Boolean(ts.forEachChild(node, child => (hasLanguage(child) ? true : undefined)));
+    expect(resendLanguage && hasLanguage(resendLanguage)).toBe(true);
     const branch = auth.slice(auth.indexOf('Accounts with no storeId are merchants'));
     expect(branch.slice(0, branch.indexOf('\n  }\n'))).not.toMatch(
       /sendMerchantVerificationEmail|verificationUrl/
