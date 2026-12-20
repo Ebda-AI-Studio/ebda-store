@@ -7364,6 +7364,7 @@
       "viewRawPayload": "عرض البيانات الأولية",
       "rawPayloadModalTitle": "بيانات المزوّد الأولية",
       "payloadLoadFailed": "معرفناش نحمّل البيانات",
+      "payloadUnavailable": "مفيش بيانات من مزوّد الدفع متسجّلة للحدث ده.",
       "unknownError": "خطأ غير معروف",
       "technicalDetails": "تفاصيل فنية",
       "walletTrimmed": "رجوع فلوس المحفظة كان {planned} واتقلّل لـ {credited}، لأن الاستردادات على الطلب ده وصلت للي العميل دفعه. اتفق مع العميل على الـ {short} الباقيين بنفسك."
