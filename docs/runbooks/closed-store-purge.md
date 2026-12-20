@@ -3,6 +3,12 @@
 The `closed-store-purge` job (daily 02:17 UTC) physically removes a CLOSED store's Durable Object after the legal retention period.
 The wipe is irreversible. This runbook is what to do before the first live run, when it alerts, and what protects the archive.
 
+## Closing is not purging
+
+**Close store** in the platform admin takes the storefront offline and starts closure cleanup. It is not a direct purge and does not bypass the scheduled job's eligibility rules or minimum notice period.
+
+The scheduled job can purge eligible operational data only. The tombstone, fiscal archive, and required platform billing records remain. Backup copies follow the separate [backup and restore policy](../DB-BACKUP-RESTORE.md). Do not promise that closing or purging deletes every copy.
+
 ## Before the first live run (do not skip)
 
 1. Read at least two weeks of dry-run output: Worker logs `[closed-store-purge] run` (`live: false`, a `tally`) and every `DRY RUN: would wipe` line. Each would-be wipe lists the store id, the archive key and the row count.

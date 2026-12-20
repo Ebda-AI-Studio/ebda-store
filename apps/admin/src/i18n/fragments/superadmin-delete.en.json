@@ -1,24 +1,24 @@
 {
   "stores": {
     "list": {
-      "deleteStore": "Delete store",
+      "deleteStore": "Close store",
       "rowMenuLabel": "Options for store {name}"
     },
     "deleteStore": {
-      "title": "Delete store",
-      "consequence": "The store \"{name}\" and all its products and orders will be permanently deleted. This cannot be undone.",
+      "title": "Close store",
+      "consequence": "“{name}” will go offline and data cleanup will begin. This action can’t be undone here. Required billing and tax records are retained.",
       "typeSlugLabel": "Type the store slug {slug} exactly to confirm",
       "typeSlugPlaceholder": "Store slug",
       "confirmObject": "Store \"{name}\"",
-      "confirmLabel": "Delete store",
-      "submit": "Delete store",
+      "confirmLabel": "Close store",
+      "submit": "Close store",
       "cancel": "Cancel",
-      "deleting": "Deleting…",
-      "deletedToast": "Store deleted",
-      "deletedToastBody": "\"{name}\" and all its data were deleted.",
-      "errBillingParent": "This store is the billing parent of other stores. Move their billing first, then delete it.",
+      "deleting": "Closing…",
+      "deletedToast": "Store closed",
+      "deletedToastBody": "“{name}” is offline. Closing the store is not a permanent purge.",
+      "errBillingParent": "This store is the billing parent of other stores. Move their billing first, then close it.",
       "errMoneyInFlight": "This store has money in flight (a payment or payout). Wait for it to settle and try again.",
-      "errMfaRequired": "Turn on two-step verification for your account before deleting a store.",
+      "errMfaRequired": "Turn on two-step verification for your account before closing a store.",
       "errSession": "Your session ended. Sign in again to continue.",
       "errNetwork": "No connection right now. Check your internet and try again.",
       "securityLink": "Open account security"
