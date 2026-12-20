@@ -6,7 +6,12 @@ import { countAiUsage } from './definer';
 import { AppError } from '../middleware/error-handler';
 import { AI_DISABLED_BY_MERCHANT_CODE, assertStoreAiEnabled } from './store-ai-switch';
 import { assertStoreAiPlan } from './ai-plan-gate';
-import { takeTrialPoolSlot, trialAiPoolDailyCap, trialAiStoreDailyCap } from './ai-trial-pool';
+import {
+  previewTrialPoolSlot,
+  takeTrialPoolSlot,
+  trialAiPoolDailyCap,
+  trialAiStoreDailyCap,
+} from './ai-trial-pool';
 import { reserveStoreSlot, storeSlotsInFlight, type StoreSlot } from './ai-store-reservation';
 
 /** The caller's hold on the store's daily slice; release it in a `finally` once the model call is over. */
@@ -16,6 +21,7 @@ const NO_SLOT: AiQuotaSlot = { release: async () => undefined };
 export const AI_QUOTA_DAILY_CODE = 'AI_QUOTA_DAILY_EXCEEDED';
 export const AI_QUOTA_MONTHLY_CODE = 'AI_QUOTA_MONTHLY_EXCEEDED';
 export const AI_QUOTA_STORE_DAILY_CODE = 'AI_QUOTA_STORE_DAILY_EXCEEDED';
+export const AI_TRIAL_POOL_PREVIEW_UNAVAILABLE = 'AI_TRIAL_POOL_PREVIEW_UNAVAILABLE';
 
 function errCode(err: unknown): string | null {
   if (!err || typeof err !== 'object') return null;
@@ -228,7 +234,7 @@ export async function assertAiQuota(
 }
 
 async function checkQuota(
-  opts: { storeId?: string; bulk?: boolean },
+  opts: { storeId?: string; bulk?: boolean; reserve?: boolean },
   /** The store is on a trial (ai-plan-gate): it draws from the trial pool, not the shared paid day. */
   trial: boolean,
   /** Slots in flight for the store, this call included (1 when the atomic counter is unavailable). */
@@ -284,14 +290,6 @@ async function checkQuota(
         `Your trial's daily AI request cap is reached (${Math.min(storeToday + inFlight - 1, trialCap)}/${trialCap}). It resets at 00:00 UTC; a paid plan raises it to ${baseSlice} a day.`
       );
     }
-    const slot = await takeTrialPoolSlot();
-    if (!slot.allowed) {
-      throw new AppError(
-        429,
-        AI_QUOTA_DAILY_CODE,
-        `Trial AI capacity is used up for today (${slot.used}/${trialAiPoolDailyCap()}). Your assistant works again after 00:00 UTC, or straight away on a paid plan.`
-      );
-    }
   }
 
   // A call past the base slice is funded by a pack: it may only use the pool while the pool is not nearly spent, so a
@@ -330,5 +328,25 @@ async function checkQuota(
       AI_QUOTA_MONTHLY_CODE,
       `Monthly AI request cap reached (${thisMonth}/${monthlyCap}). Resets next month.`
     );
+  }
+
+  // A preview or platform refusal must not consume the trial pool. Real model attempts,
+  // including retries inside a held store slot, still claim their own trial slot.
+  if (trial) {
+    const slot = opts.reserve === false ? await previewTrialPoolSlot() : await takeTrialPoolSlot();
+    if (opts.reserve === false && slot.used === null) {
+      throw new AppError(
+        503,
+        AI_TRIAL_POOL_PREVIEW_UNAVAILABLE,
+        'Trial AI capacity could not be checked right now. Try again shortly.'
+      );
+    }
+    if (!slot.allowed) {
+      throw new AppError(
+        429,
+        AI_QUOTA_DAILY_CODE,
+        `Trial AI capacity is used up for today (${slot.used}/${trialAiPoolDailyCap()}). Your assistant works again after 00:00 UTC, or straight away on a paid plan.`
+      );
+    }
   }
 }

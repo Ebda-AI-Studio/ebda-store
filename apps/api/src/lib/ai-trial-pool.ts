@@ -38,8 +38,23 @@ function trialPoolKey(now: Date = new Date()): string {
 interface TrialPoolSlot {
   /** False only when the pool is spent: the caller must refuse the call. */
   allowed: boolean;
-  /** Requests taken from the pool today, or null when the counter could not be read (fail open). */
+  /** Requests taken from the pool today, or null when the counter could not be read. */
   used: number | null;
+}
+
+/** Check whether one more request would fit, without claiming it. An unreadable counter defers the preview. */
+export async function previewTrialPoolSlot(now: Date = new Date()): Promise<TrialPoolSlot> {
+  const client = redis.getClient();
+  if (!client || !redis.isAvailable()) return { allowed: false, used: null };
+  try {
+    const raw = await client.get(trialPoolKey(now));
+    const used = raw === null ? 0 : Number(raw);
+    if (!Number.isSafeInteger(used) || used < 0) return { allowed: false, used: null };
+    return { allowed: used < trialAiPoolDailyCap(), used };
+  } catch (err) {
+    logger.warn({ err }, '[ai-trial-pool] preview unavailable; deferring');
+    return { allowed: false, used: null };
+  }
 }
 
 /** Claim one request from the trial pool. */

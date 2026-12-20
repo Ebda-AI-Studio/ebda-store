@@ -4,7 +4,11 @@ import { sweepStoresDb, withStoreRw, withStoreDb } from '../../jobs/store-db';
 import logger from '../../logger';
 import { inngest } from '../client';
 import { sendAlert } from '../../../services/alerts.service';
-import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
+import {
+  AI_TRIAL_POOL_PREVIEW_UNAVAILABLE,
+  assertAiQuota,
+  isAiQuotaCapError,
+} from '../../ai-quota';
 
 /**
  * Hourly watcher that surfaces stuck background jobs as P1
@@ -251,6 +255,10 @@ const queueDepthWatchFn = inngest.createFunction(
         try {
           await assertAiQuota({ storeId: job.storeId, bulk: true, reserve: false });
         } catch (err) {
+          if ((err as { code?: unknown } | null)?.code === AI_TRIAL_POOL_PREVIEW_UNAVAILABLE) {
+            // An unreadable trial pool is not a spent trial pool. Let the next watch check it again.
+            continue;
+          }
           if (isAiQuotaCapError(err)) quotaExhausted = true;
           else throw err;
         }
