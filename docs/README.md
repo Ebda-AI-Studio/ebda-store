@@ -301,6 +301,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [runbooks/mfa-recovery.md](runbooks/mfa-recovery.md) - MFA Recovery Runbook
 - [runbooks/orders-pwa-deploy.md](runbooks/orders-pwa-deploy.md) - Orders PWA — Deploy + Domain Runbook
 - [runbooks/ososs-migration.md](runbooks/ososs-migration.md) - OSOSS → Ebda Store Migration Runbook
+- [runbooks/review-provenance-audit.md](runbooks/review-provenance-audit.md) - Read-only merge review provenance audit
 - [runbooks/rotate-bosta-webhook-secrets.md](runbooks/rotate-bosta-webhook-secrets.md) - Rotate the Bosta webhook secrets (all stores)
 - [runbooks/scoped-audit-followups.md](runbooks/scoped-audit-followups.md) - Scoped Audit — followup issue dedup
 - [runbooks/store-locations.md](runbooks/store-locations.md) - Store Locations — runbook
