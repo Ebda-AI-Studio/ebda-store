@@ -692,19 +692,20 @@ export function guardAssistantAi(
       meterCall(model, 'refused');
       throw new TurnTimeout();
     }
-    // Bound premium spend before every provider attempt. This gate is local to store-assistant AI.
-    const admission = await admitPremiumAttempt(storeId, model, inputs);
-    left = TURN_LIMIT_MS - spent();
-    if (!admission.allowed || left <= 0) {
-      meterCall(model, 'refused');
-      throw new TurnTimeout();
-    }
+    // Apply the local turn limits first: a refused attempt must not consume shared premium budget.
     // the single choke point of every model call of the turn (first attempts, empty retries, regenerates, the classifier): refuse past the cap
     try {
       meter?.before();
     } catch (err) {
       meterCall(model, 'refused');
       throw err;
+    }
+    // Bound premium spend before every provider attempt. This gate is local to store-assistant AI.
+    const admission = await admitPremiumAttempt(storeId, model, inputs);
+    left = TURN_LIMIT_MS - spent();
+    if (!admission.allowed || left <= 0) {
+      meterCall(model, 'refused');
+      throw new TurnTimeout();
     }
     inputs = admission.inputs;
     let timer: ReturnType<typeof setTimeout> | undefined;

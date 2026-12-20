@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearCfBindings, runWithWaitUntil, setCfBindings } from '../../apps/api/src/cf/bindings';
 import { admitPremiumAttempt, type PremiumClaim } from '../../apps/api/src/lib/ai/premium-budget';
 import { guardAssistantAi } from '../../apps/api/src/smart-layer/ai-guard';
+import { newTurnMeter } from '../../apps/api/src/smart-layer/token-budget';
 
 const model = '@cf/zai-org/glm-5.3';
 const input = {
@@ -88,6 +89,45 @@ describe('store premium AI admission before provider dispatch', () => {
     vi.stubEnv('STORE_PREMIUM_AI_STORE_DAILY_MILLI_NEURONS', undefined);
     await guarded.run(model, input);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('never charges a premium attempt rejected by the existing turn cap, including a retry', async () => {
+    configure('enforce');
+    const claim = vi.fn(async () => true);
+    bind(claim);
+    const run = vi.fn(async () => ({
+      choices: [{ message: { content: '' }, finish_reason: 'length' }],
+      usage: { prompt_tokens: 1, completion_tokens: 1200 },
+    }));
+    const exhausted = newTurnMeter(1200, 1200);
+    const exhaustedGuard = guardAssistantAi(
+      { run },
+      undefined,
+      undefined,
+      'en',
+      undefined,
+      exhausted,
+      'store'
+    );
+    await exhaustedGuard.run(model, input);
+    expect(claim).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(exhausted.capKind).toBe('tokens');
+
+    const oneCall = newTurnMeter(0, 5000, 1);
+    const oneCallGuard = guardAssistantAi(
+      { run },
+      undefined,
+      undefined,
+      'en',
+      undefined,
+      oneCall,
+      'store'
+    );
+    await oneCallGuard.run(model, input);
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(oneCall.capKind).toBe('calls');
   });
 
   it('claims before dispatch and requires a second grant with a different ID for retry', async () => {
