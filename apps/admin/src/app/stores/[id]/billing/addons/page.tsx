@@ -9,7 +9,7 @@
  * `?sku=` (from a locked screen's "Get this add-on") scrolls to that card.
  */
 import { useParams, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
 import { formatMoney } from '@ebda/shared';
@@ -140,6 +140,9 @@ export default function AddonsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<HistoryRow | null>(null);
   const [insta, setInsta] = useState<InstapayInfo | null>(null);
+  const instaSectionRef = useRef<HTMLElement>(null);
+  const instaHeadingRef = useRef<HTMLHeadingElement>(null);
+  const instaTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [polling, setPolling] = useState(returned);
   const base = `/api/v1/stores/${storeId}/billing/addons`;
   const money = (minor: number) => formatMoney(minor, locale, { fixedDecimals: true });
@@ -176,6 +179,14 @@ export default function AddonsPage() {
     if (focusSku && data) document.getElementById(`addon-${focusSku}`)?.scrollIntoView?.();
   }, [focusSku, data]);
 
+  // The instructions render above the add-ons list. Reveal them only after the
+  // successful response has committed, and move keyboard focus to their heading.
+  useEffect(() => {
+    if (!insta) return;
+    instaHeadingRef.current?.focus({ preventScroll: true });
+    instaSectionRef.current?.scrollIntoView?.({ behavior: 'instant', block: 'start' });
+  }, [insta]);
+
   async function startBuy(sku: string) {
     setBusy(sku);
     const r = await apiPost<Omit<Preview, 'idempotencyKey'>>(`${base}/preview`, { sku });
@@ -184,13 +195,20 @@ export default function AddonsPage() {
     setPreview({ ...r.data, idempotencyKey: crypto.randomUUID() });
   }
 
-  async function startInstapay(sku: string) {
+  async function startInstapay(sku: string, trigger: HTMLButtonElement) {
     setBusy(sku);
     const r = await apiGet<InstapayInfo>(`${base}/${encodeURIComponent(sku)}/instapay`);
     setBusy(null);
     if (r.error || !r.data) return toastError(t('instapayError'), r.error?.message);
     setPreview(null);
+    instaTriggerRef.current = trigger;
     setInsta(r.data);
+  }
+
+  function closeInstapay() {
+    setInsta(null);
+    instaTriggerRef.current?.focus();
+    instaTriggerRef.current = null;
   }
 
   async function confirmBuy() {
@@ -333,7 +351,9 @@ export default function AddonsPage() {
               size="sm"
               variant="outline"
               disabled={busy === a.sku}
-              onClick={() => void startInstapay(a.sku)}
+              onClick={e => void startInstapay(a.sku, e.currentTarget)}
+              aria-expanded={insta?.sku === a.sku}
+              aria-controls={insta?.sku === a.sku ? 'addon-instapay-details' : undefined}
             >
               {t('payInstapay')}
             </Button>
@@ -361,11 +381,18 @@ export default function AddonsPage() {
           {!data.cardAvailable && <p className="text-sm text-muted-foreground">{t('cardOff')}</p>}
           {insta && (
             <section
+              id="addon-instapay-details"
+              ref={instaSectionRef}
               aria-labelledby="addon-instapay-title"
-              className="rounded-lg border border-border bg-card p-4"
+              className="scroll-mt-24 rounded-lg border border-border bg-card p-4"
               data-testid="addon-instapay"
             >
-              <h2 id="addon-instapay-title" className="text-sm font-semibold">
+              <h2
+                id="addon-instapay-title"
+                ref={instaHeadingRef}
+                tabIndex={-1}
+                className="text-sm font-semibold"
+              >
                 {t('instapayTitle', { name: name(insta) })}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">{t('instapayHowItWorks')}</p>
@@ -395,7 +422,7 @@ export default function AddonsPage() {
                   }}
                 />
               </div>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => setInsta(null)}>
+              <Button variant="outline" size="sm" className="mt-3" onClick={closeInstapay}>
                 {t('instapayClose')}
               </Button>
             </section>
