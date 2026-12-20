@@ -32,7 +32,7 @@ const BUDGET_SQL = `SELECT index1 AS route,
   sum(double1 * _sample_interval) AS requests,
   quantileWeighted(0.95)(double2, toUInt32(double1 * _sample_interval)) AS p95_ms,
   sumIf(double1 * _sample_interval, blob3 = '5xx') AS errors_5xx
-FROM ebda_request_budget WHERE timestamp > NOW() - INTERVAL '1' HOUR GROUP BY route HAVING requests >= ${MIN_REQUESTS} FORMAT JSON`;
+FROM ebda_request_budget WHERE timestamp > NOW() - INTERVAL '1' HOUR AND index1 NOT LIKE 'edge:%' GROUP BY route HAVING requests >= ${MIN_REQUESTS} FORMAT JSON`;
 
 export function breaches(stats: RouteStat[]): Array<{ route: string; reason: string }> {
   const out: Array<{ route: string; reason: string }> = [];

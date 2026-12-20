@@ -17,7 +17,7 @@ export const EDGE_GENS_MEMO_MS = 2000;
 /**
  * The store STATUS generation (`public:store:resolve:<host>`) was read fresh on every hit (Ruling NZ-D1: a suspended or re-pointed
  * store must stop being served at once). Ruling COST-STATUS-MEMO-1 (docs/rulings; a controller ruling, COST-LIMITS-1216 plan
- * proposes the memo) memoises it for 1 s per isolate: BOUNDED, residual <= 1 s (a
+ * proposes the memo) memoises it for 1 s per isolate: BOUNDED, residual <= the larger of 1 s and one read's round trip (2.5 s deadline; a hit joins a read in flight) (a
  * write in THIS isolate still drops it at once via `dropEdgeGensMemo`). Cost if wrong: a just-suspended store is still served
  * from the edge cache by another data-centre isolate for up to 1 s; checkout and every authenticated call read the store live.
  */
