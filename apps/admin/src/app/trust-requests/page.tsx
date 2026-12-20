@@ -28,6 +28,7 @@ interface TrustRow {
   kind: Kind;
   status: Status;
   storeId: string | null;
+  storeName?: string | null;
   userId: string | null;
   topic: string | null;
   message: string | null;
@@ -224,8 +225,8 @@ function Inner() {
                   <tr key={r.id} className="border-t border-border align-top">
                     <td className="py-1.5 pe-3">{t(`kind.${r.kind}`)}</td>
                     <td className="pe-3">{t(`status.${r.status}`)}</td>
-                    <td className="pe-3 text-sm text-muted-foreground" dir="ltr">
-                      <AdminReference resource="stores" id={r.storeId} />
+                    <td className="pe-3 text-sm text-muted-foreground">
+                      <StoreReference id={r.storeId} name={r.storeName} />
                     </td>
                     <td className="pe-3">
                       {r.topic ? `${r.topic}: ` : ''}
@@ -276,7 +277,12 @@ function Inner() {
               <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                 <Item label={t('col.kind')} value={t(`kind.${detail.kind}`)} />
                 <Item label={t('col.status')} value={t(`status.${detail.status}`)} />
-                <Item label={t('col.store')} value={detail.storeId} ltr resource="stores" />
+                <div>
+                  <dt className="text-sm text-muted-foreground">{t('col.store')}</dt>
+                  <dd className="break-all text-foreground">
+                    <StoreReference id={detail.storeId} name={detail.storeName} />
+                  </dd>
+                </div>
                 <Item label={t('detail.requester')} value={detail.userId} ltr resource="users" />
                 <Item label={t('detail.topic')} value={detail.topic} />
                 <Item label={t('detail.slug')} value={detail.slug} ltr />
@@ -345,15 +351,39 @@ function Inner() {
 
 type AdminResource = 'stores' | 'users';
 
-function AdminReference({ resource, id }: { resource: AdminResource; id: string | null }) {
-  if (!id || !UUID.test(id)) return <>{id || '—'}</>;
+function StoreReference({ id, name }: { id: string | null; name?: string | null }) {
+  const title = name?.trim();
+  return (
+    <>
+      <AdminReference resource="stores" id={id} title={title} />
+      {id && title && (
+        <bdi dir="ltr" className="block break-all text-xs text-muted-foreground">
+          {id}
+        </bdi>
+      )}
+    </>
+  );
+}
+
+function AdminReference({
+  resource,
+  id,
+  title,
+}: {
+  resource: AdminResource;
+  id: string | null;
+  title?: string;
+}) {
+  if (!id) return <>—</>;
+  if (!UUID.test(id)) return <bdi dir={title ? 'auto' : 'ltr'}>{title || id}</bdi>;
   return (
     <Link
       href={`/${resource}/${id}`}
       prefetch={false}
+      dir={title ? 'auto' : 'ltr'}
       className="text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground"
     >
-      {id}
+      {title || id}
     </Link>
   );
 }

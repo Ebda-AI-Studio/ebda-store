@@ -68,10 +68,10 @@ describe('super-admin trust requests page', () => {
     );
   });
 
-  it('links store and requester IDs to the existing admin detail pages', async () => {
+  it.each(['Named Store', 'متجر الاختبار'])('links the store name %s', async storeName => {
     const storeId = '22222222-2222-4222-8222-222222222222';
     const userId = '33333333-3333-4333-8333-333333333333';
-    const linked = { ...row, storeId, userId };
+    const linked = { ...row, storeId, storeName, userId };
     apiGet.mockImplementation(async (url: string) =>
       url.includes(`/trust-requests/${ID}`)
         ? { data: { request: linked }, error: null }
@@ -79,15 +79,28 @@ describe('super-admin trust requests page', () => {
     );
     render(<TrustRequestsPage />);
     expect(screen.queryByRole('link', { name: userId })).toBeNull();
-    expect((await screen.findByRole('link', { name: storeId })).getAttribute('href')).toBe(
+    expect((await screen.findByRole('link', { name: storeName })).getAttribute('href')).toBe(
       `/stores/${storeId}`
     );
     fireEvent.click(screen.getByText('detail.open'));
     expect((await screen.findByRole('link', { name: userId })).getAttribute('href')).toBe(
       `/users/${userId}`
     );
-    expect(screen.getAllByRole('link', { name: storeId })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: storeName })).toHaveLength(2);
+    expect(screen.getAllByText(storeId)).toHaveLength(2);
     expect(apiPost).not.toHaveBeenCalled();
+  });
+
+  it('uses the store ID if its name is unavailable', async () => {
+    const storeId = '22222222-2222-4222-8222-222222222222';
+    apiGet.mockResolvedValue({
+      data: { rows: [{ ...row, storeId }], nextCursor: null },
+      error: null,
+    });
+    render(<TrustRequestsPage />);
+    expect((await screen.findByRole('link', { name: storeId })).getAttribute('href')).toBe(
+      `/stores/${storeId}`
+    );
   });
 
   it.each([
