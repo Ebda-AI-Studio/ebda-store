@@ -135,3 +135,36 @@ describe('super-admin user edit: role', () => {
     expect('role' in (apiPut.mock.calls[0][1] as Record<string, unknown>)).toBe(false);
   });
 });
+
+describe('super-admin user profile: registered phone', () => {
+  const registeredPhone = '+12025550143';
+
+  it('shows it read-only and keeps it visible after an unrelated save', async () => {
+    apiGet.mockResolvedValue({
+      data: { user: { ...user('store_admin'), registeredPhone } },
+      error: null,
+    });
+    apiPut.mockResolvedValue({ data: { user: user('store_admin') }, error: null });
+    render(<UserDetailPage />);
+    const phone = await screen.findByText(registeredPhone);
+    expect(phone.getAttribute('dir')).toEqual('ltr');
+    expect(screen.queryByDisplayValue(registeredPhone)).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('Sara'), { target: { value: 'Sarah' } });
+    fireEvent.click(screen.getByText('save'));
+    await screen.findByText('updateSuccess');
+    expect(screen.getByText(registeredPhone)).toBeTruthy();
+    expect(apiPut.mock.calls[0][1]).not.toHaveProperty('registeredPhone');
+  });
+
+  it.each([
+    [null, 'phoneNotProvided'],
+    [undefined, 'phoneUnavailable'],
+  ])('shows the correct fallback when the phone is %s', async (value, label) => {
+    apiGet.mockResolvedValue({
+      data: { user: { ...user('store_admin'), registeredPhone: value } },
+      error: null,
+    });
+    render(<UserDetailPage />);
+    expect(await screen.findByText(label)).toBeTruthy();
+  });
+});

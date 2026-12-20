@@ -78,6 +78,21 @@ describe('AiUsageSummaryCard spend (issues 2204/2226)', () => {
     expect(screen.queryByText(/spendUnpriced/)).toBeNull();
   });
 
+  it.each([true, false])(
+    'shows the exhausted trial quota and UTC reset (embedded=%s)',
+    async embedded => {
+      apiGet.mockResolvedValue({
+        data: { ...base, today: 60, dailyCap: 60, monthlyCap: 0 },
+        error: null,
+      });
+      render(<AiUsageSummaryCard storeId="s1" embedded={embedded} />);
+      expect(await screen.findByText('aiResets')).toBeTruthy();
+      expect(screen.getByText(/60\s*\/\s*60/)).toBeTruthy();
+      expect(screen.getByText('0')).toBeTruthy();
+      expect(screen.queryByText(/60\s*\/\s*150/)).toBeNull();
+    }
+  );
+
   it('shows no monthly bar when the store has no monthly limit (0), and one when it has', async () => {
     apiGet.mockResolvedValue({ data: { ...base, monthlyCap: 0 }, error: null });
     const first = render(<AiUsageSummaryCard storeId="s1" />);

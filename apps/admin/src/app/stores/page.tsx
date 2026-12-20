@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
+import { searchQueryHeaders } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ErrorState } from '../../components/ErrorState';
@@ -29,57 +30,85 @@ export default function StoresPage() {
     total: 0,
     totalPages: 0,
   });
+  const [query, setQuery] = useState({ page: 1, status: 'all', search: '' });
+  const [reload, setReload] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message?: string; kind: 'api' | 'network' } | null>(null);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebouncedValue(search, 300);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
 
-  const fetchStores = useCallback(async () => {
-    try {
-      setError(null);
-      const params = new URLSearchParams({
-        page: pagination.page.toString(),
-        limit: pagination.limit.toString(),
-      });
-      if (statusFilter !== 'all') params.append('status', statusFilter);
-      if (debouncedSearch) params.append('search', debouncedSearch);
-
-      const { data, error: apiError } = await apiGet<{
-        stores: Store[];
-        pagination: Pagination;
-      }>(`/api/v1/admin/stores?${params}`);
-
-      if (apiError) {
-        setError(apiError.message || t('errorDefault'));
-      } else if (data) {
-        setStores(data.stores || []);
-        setPagination(prev => ({ ...prev, ...data.pagination }));
-      }
-    } catch (error) {
-      console.error('Failed to fetch stores:', error);
-      setError(t('errorNetwork'));
-    } finally {
-      setIsLoading(false);
-    }
-  }, [pagination.page, pagination.limit, statusFilter, debouncedSearch, t]);
+  const applySearch = useCallback((term: string) => {
+    setQuery(previous =>
+      previous.search === term ? previous : { ...previous, page: 1, search: term }
+    );
+  }, []);
 
   useEffect(() => {
-    fetchStores();
-  }, [fetchStores]);
+    applySearch(debouncedSearch);
+  }, [applySearch, debouncedSearch]);
 
-  const { requestDelete, dialog: deleteDialog } = useDeleteStore(
-    useCallback(deleted => {
-      setStores(prev => prev.filter(s => s.id !== deleted.id));
-      setPagination(prev => ({ ...prev, total: Math.max(0, prev.total - 1) }));
-    }, [])
-  );
+  const retry = useCallback(() => setReload(previous => previous + 1), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let correctingPage = false;
+    setError(null);
+    setIsLoading(true);
+    async function fetchStores() {
+      try {
+        const params = new URLSearchParams({
+          page: String(query.page),
+          limit: String(pagination.limit),
+        });
+        if (query.status !== 'all') params.set('status', query.status);
+
+        const { data, error: apiError } = await apiGet<{
+          stores: Store[];
+          pagination: Pagination;
+        }>(`/api/v1/admin/stores?${params}`, searchQueryHeaders(query.search), controller.signal);
+
+        // Ignore superseded responses even if the transport has already resolved them.
+        if (controller.signal.aborted) return;
+        if (apiError) {
+          setError({ kind: 'api', message: apiError.message });
+        } else if (data) {
+          const lastPage = Math.max(1, data.pagination?.totalPages ?? query.page);
+          if (query.page > lastPage) {
+            // A deletion can leave the current page outside the new count.
+            correctingPage = true;
+            setQuery(previous => (previous === query ? { ...previous, page: lastPage } : previous));
+            return;
+          }
+          setStores(data.stores || []);
+          setPagination(previous => ({ ...previous, ...data.pagination, page: query.page }));
+        }
+      } catch {
+        if (!controller.signal.aborted) setError({ kind: 'network' });
+      } finally {
+        if (!controller.signal.aborted && !correctingPage) setIsLoading(false);
+      }
+    }
+    void fetchStores();
+    return () => controller.abort();
+  }, [query, pagination.limit, reload]);
+
+  const { requestDelete, dialog: deleteDialog } = useDeleteStore(retry);
   const onDelete = isSuperAdmin ? requestDelete : undefined;
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    setPagination(prev => ({ ...prev, page: 1 }));
+    const term = search.trim();
+    setQuery(previous =>
+      previous.page === 1 && previous.search === term
+        ? previous
+        : { ...previous, page: 1, search: term }
+    );
+  }
+
+  function clearFilters() {
+    setSearch('');
+    setQuery({ page: 1, status: 'all', search: '' });
   }
 
   return (
@@ -89,12 +118,12 @@ export default function StoresPage() {
       subtitle={
         isLoading || error
           ? undefined
-          : statusFilter === 'all'
+          : query.status === 'all'
             ? // "on the platform" is the platform owner's view; a merchant counts their own stores
               t(isSuperAdmin ? 'subtitleCount' : 'subtitleCountOwn', { count: pagination.total })
             : t('subtitleFiltered', {
                 count: pagination.total,
-                status: t(`status.${statusFilter}`),
+                status: t(`status.${query.status}`),
               })
       }
       actions={
@@ -116,8 +145,12 @@ export default function StoresPage() {
       <StoresFilters
         search={search}
         setSearch={setSearch}
-        statusFilter={statusFilter}
-        setStatusFilter={setStatusFilter}
+        statusFilter={query.status}
+        setStatusFilter={status =>
+          setQuery(previous =>
+            previous.status === status ? previous : { ...previous, page: 1, status }
+          )
+        }
         viewMode={viewMode}
         setViewMode={setViewMode}
         onSearchSubmit={handleSearch}
@@ -125,7 +158,11 @@ export default function StoresPage() {
 
       {/* Error State */}
       {error && !isLoading && (
-        <ErrorState title={t('errorTitle')} message={error} onRetry={fetchStores} />
+        <ErrorState
+          title={t('errorTitle')}
+          message={error.message || t(error.kind === 'network' ? 'errorNetwork' : 'errorDefault')}
+          onRetry={retry}
+        />
       )}
 
       {/* Loading State */}
@@ -140,11 +177,15 @@ export default function StoresPage() {
           )}
           <StoresPagination
             pagination={pagination}
-            onPageChange={page => setPagination(prev => ({ ...prev, page }))}
+            onPageChange={page => setQuery(previous => ({ ...previous, page }))}
           />
         </>
       ) : !error ? (
-        <StoresEmpty search={search} statusFilter={statusFilter} />
+        <StoresEmpty
+          search={query.search}
+          statusFilter={query.status}
+          onClearFilters={clearFilters}
+        />
       ) : null}
       {isSuperAdmin && deleteDialog}
     </AdminLayout>

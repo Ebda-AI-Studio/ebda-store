@@ -55,6 +55,7 @@ export function StoresFilters({
           </svg>
           <input
             type="text"
+            aria-label={t('searchPlaceholder')}
             placeholder={t('searchPlaceholder')}
             value={search}
             onChange={e => setSearch(e.target.value)}

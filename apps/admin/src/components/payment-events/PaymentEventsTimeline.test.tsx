@@ -20,11 +20,11 @@ const store = () => {
     clear: () => m.clear(),
   };
 };
-const reply = (body: unknown) => {
+const reply = (body: unknown, status = 200) => {
   const text = JSON.stringify(body);
   return {
-    status: 200,
-    ok: true,
+    status,
+    ok: status >= 200 && status < 300,
     headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => JSON.parse(text),
     text: async () => text,
@@ -124,7 +124,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const open = async (locale: 'en' | 'ar') => {
+const open = async (locale: 'en' | 'ar', role: 'super_admin' | 'store_admin' = 'store_admin') => {
   document.documentElement.lang = locale; // the page's language drives the payment words
   const view = render(
     <NextIntlClientProvider
@@ -132,7 +132,7 @@ const open = async (locale: 'en' | 'ar') => {
       messages={locale === 'ar' ? ar : en}
       timeZone="Africa/Cairo"
     >
-      <PaymentEventsTimeline paymentId="p1" userRole="store_admin" />
+      <PaymentEventsTimeline paymentId="p1" userRole={role} />
     </NextIntlClientProvider>
   );
   fireEvent.click(screen.getAllByRole('button')[0]);
@@ -204,4 +204,60 @@ it('Arabic: the same page, one register, no English sentence of ours', async () 
   expect(text).not.toMatch(
     /did not go through|The provider accepted|Expected amount|Amount in the message|Not confirmed/
   );
+});
+
+it('loads the API’s direct payload response, only after a super-admin asks for it', async () => {
+  const fetcher = vi.fn(async (url: string) =>
+    url.endsWith('/events/e1/payload')
+      ? reply({ success: true, data: { id: 'e1', providerPayload: { synthetic: 'demo' } } })
+      : reply({ success: true, data: { events: EVENTS } })
+  );
+  vi.stubGlobal('fetch', fetcher);
+  await open('en', 'super_admin');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getAllByRole('button', { name: 'View raw payload' })[0]);
+  const json = await screen.findByText(/"synthetic": "demo"/);
+  expect(json.tagName).toBe('PRE');
+  expect(screen.queryByText('Failed to load payload')).toBeNull();
+});
+
+it('distinguishes a recorded null payload from a request failure in Arabic', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.endsWith('/events/e1/payload')
+        ? reply({ success: true, data: { id: 'e1', providerPayload: null } })
+        : reply({ success: true, data: { events: EVENTS } })
+    )
+  );
+  await open('ar', 'super_admin');
+  fireEvent.click(
+    screen.getAllByRole('button', { name: ar.components.paymentEventsTimeline.viewRawPayload })[0]
+  );
+  await screen.findByText(ar.components.paymentEventsTimeline.payloadUnavailable);
+  expect(screen.queryByText(ar.components.paymentEventsTimeline.payloadLoadFailed)).toBeNull();
+});
+
+it('shows a retryable failure without leaking returned server error details', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.endsWith('/events/e1/payload')
+        ? reply(
+            { success: false, error: { code: 'FORBIDDEN', message: 'internal demo detail' } },
+            403
+          )
+        : reply({ success: true, data: { events: EVENTS } })
+    )
+  );
+  await open('en', 'super_admin');
+  fireEvent.click(screen.getAllByRole('button', { name: 'View raw payload' })[0]);
+  await screen.findByText('Failed to load payload');
+  expect(screen.queryByText('internal demo detail')).toBeNull();
+  expect(screen.queryByText('No provider payload was recorded for this event.')).toBeNull();
+});
+
+it('offers no raw payload control to a store admin', async () => {
+  await open('en');
+  expect(screen.queryByRole('button', { name: 'View raw payload' })).toBeNull();
 });

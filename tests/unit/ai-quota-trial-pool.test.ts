@@ -2,7 +2,7 @@
  * A trial store draws AI from the trial pool (fake-store hardening), not from the platform day every paying merchant
  * shares: it gets a tighter per-store ceiling, then a slot in the bounded pool. A paid store never touches either.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   status: 'trialing' as string,
@@ -37,14 +37,51 @@ vi.mock('../../apps/api/src/lib/ai-trial-pool', () => ({
   },
 }));
 
-import { assertAiQuota } from '../../apps/api/src/lib/ai-quota';
+import { assertAiQuota, storeAiAllowance } from '../../apps/api/src/lib/ai-quota';
 
 beforeEach(() => {
+  vi.stubEnv('AI_STORE_DAILY_REQUEST_CAP', '150');
+  vi.stubEnv('AI_DAILY_REQUEST_CAP', '1800');
   h.status = 'trialing';
   h.planCode = 'professional';
   h.storeUsed = 0;
   h.slot = { allowed: true, used: 1 };
   h.poolTaken = 0;
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('merchant-visible daily AI allowance', () => {
+  it('shows 60 used, 60 limit and 0 remaining at the trial enforcement ceiling', async () => {
+    h.storeUsed = 60;
+    expect(await storeAiAllowance('s1')).toMatchObject({ used: 60, cap: 60, remaining: 0 });
+    expect(h.poolTaken).toBe(0); // reading a meter does not spend a trial request
+    await expect(assertAiQuota({ storeId: 's1' })).rejects.toThrow(/60\/60.*00:00 UTC/);
+  });
+
+  it('shows the paid base cap when the same store moves off trial', async () => {
+    h.storeUsed = 60;
+    h.status = 'active';
+    expect(await storeAiAllowance('s1')).toMatchObject({ used: 60, cap: 150, remaining: 90 });
+    await assertAiQuota({ storeId: 's1' });
+    expect(h.poolTaken).toBe(0);
+  });
+
+  it('keeps a lower configured store ceiling on trial', async () => {
+    vi.stubEnv('AI_STORE_DAILY_REQUEST_CAP', '40');
+    h.storeUsed = 40;
+    expect(await storeAiAllowance('s1')).toMatchObject({ used: 40, cap: 40, remaining: 0 });
+    await expect(assertAiQuota({ storeId: 's1' })).rejects.toThrow(/40\/40/);
+  });
+
+  it('lets a non-entitled free store view usage without promising requests', async () => {
+    h.status = 'canceled';
+    h.planCode = 'free';
+    expect(await storeAiAllowance('s1')).toMatchObject({ cap: 0, used: 0, remaining: 0 });
+    await expect(assertAiQuota({ storeId: 's1' })).rejects.toMatchObject({
+      code: 'AI_PLAN_REQUIRED',
+    });
+  });
 });
 
 describe('assertAiQuota on a trial store', () => {

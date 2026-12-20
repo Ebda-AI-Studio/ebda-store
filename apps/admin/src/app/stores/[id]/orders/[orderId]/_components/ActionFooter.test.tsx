@@ -488,3 +488,16 @@ describe('ActionFooter - cancel placement (UX:O-3)', () => {
     expect(screen.getByText('cancel')).toBeTruthy();
   });
 });
+
+it('outlines the shipped order’s delivery action like its neighboring actions', () => {
+  const changeStatus = vi.fn();
+  renderFooter(baseOrder({ status: 'shipped', paymentStatus: 'unpaid' }), changeStatus);
+  const delivered = screen.getByRole('button', { name: 'delivered' });
+  const markPaid = screen.getByRole('button', { name: 'markPaid' });
+  for (const button of [delivered, markPaid]) {
+    expect(button.classList.contains('rounded-md')).toBe(true);
+    expect(button.classList.contains('border-input')).toBe(true);
+  }
+  fireEvent.click(delivered);
+  expect(changeStatus).toHaveBeenCalledWith('delivered');
+});

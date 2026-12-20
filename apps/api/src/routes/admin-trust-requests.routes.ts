@@ -1,10 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
-import { prisma } from '@ebda/database';
+import { historicalStoreNames, prisma } from '@ebda/database';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { auditLog } from '../middleware/security';
 import { asOperator } from '../lib/platform-scope';
+import { d1StoreBriefs, platformDb } from '../lib/platform-directory';
 import { parseInput } from '../lib/parse-input';
 import {
   TRUST_KINDS,
@@ -29,6 +30,19 @@ const router = Router();
 const superAdmin = [authenticate, requireMfaEnrolled, authorize('super_admin')];
 const db = () => prisma as unknown as ReviewDb;
 
+/** Batched within the existing operator scope; never loads unrelated directory rows. */
+async function nameStores<T extends { storeId: string | null }>(rows: T[]) {
+  const ids = [...new Set(rows.flatMap(row => (row.storeId ? [row.storeId] : [])))];
+  const d1 = platformDb();
+  const stores =
+    ids.length === 0 ? [] : d1 ? await d1StoreBriefs(d1, ids) : await historicalStoreNames(ids);
+  const names = new Map(stores.map(store => [store.id, store.name]));
+  return rows.map(row => ({
+    ...row,
+    storeName: row.storeId ? (names.get(row.storeId) ?? null) : null,
+  }));
+}
+
 const listQuery = z.object({
   kind: z.enum(TRUST_KINDS).optional(),
   status: z.enum(TRUST_STATUSES).optional(),
@@ -48,7 +62,10 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const filter = parseInput(listQuery, req.query);
-      const data = await asOperator(req.user!.userId, () => listTrustRequests(db(), filter));
+      const data = await asOperator(req.user!.userId, async () => {
+        const page = await listTrustRequests(db(), filter);
+        return { ...page, rows: await nameStores(page.rows) };
+      });
       res.json({ success: true, data });
     } catch (error) {
       next(error);
@@ -62,7 +79,9 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = parseInput(idParam, req.params.id);
-      const row = await asOperator(req.user!.userId, () => getTrustRequest(db(), id));
+      const [row] = await asOperator(req.user!.userId, async () =>
+        nameStores([await getTrustRequest(db(), id)])
+      );
       res.json({ success: true, data: { request: row } });
     } catch (error) {
       next(error);

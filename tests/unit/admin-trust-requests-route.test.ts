@@ -7,7 +7,7 @@ import express, { type Express } from 'express';
 import request from 'supertest';
 
 type Row = Record<string, any>;
-const h = vi.hoisted(() => ({ rows: [] as Row[], audit: vi.fn() }));
+const h = vi.hoisted(() => ({ rows: [] as Row[], audit: vi.fn(), storeLookup: vi.fn() }));
 const U1 = '11111111-1111-4111-8111-111111111111';
 const S1 = '22222222-2222-4222-8222-222222222222';
 const S2 = '33333333-3333-4333-8333-333333333333';
@@ -45,7 +45,7 @@ const trustRequest = {
 };
 vi.mock('@ebda/database', async () => {
   const real = await vi.importActual<typeof import('@ebda/database')>('@ebda/database');
-  return { ...real, prisma: { trustRequest } };
+  return { ...real, prisma: { trustRequest }, historicalStoreNames: h.storeLookup };
 });
 vi.mock('@api/lib/platform-scope', () => ({
   asOperator: (_id: string, fn: () => unknown) => fn(),
@@ -146,6 +146,7 @@ beforeAll(async () => {
 beforeEach(() => {
   h.rows.length = 0;
   h.audit.mockReset().mockResolvedValue(undefined);
+  h.storeLookup.mockReset().mockResolvedValue([{ id: S1, name: 'Named Store' }]);
   seed();
 });
 
@@ -155,6 +156,21 @@ describe('GET /admin/trust-requests', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.rows.map((r: Row) => r.id)).toEqual([id(5), id(4), id(3), id(2), id(1)]);
   });
+  it('adds names to the current page with one lookup of unique store IDs', async () => {
+    const res = await request(app).get('/admin/trust-requests');
+    expect(res.status).toBe(200);
+    expect(res.body.data.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: id(1), storeName: 'Named Store' }),
+        expect.objectContaining({ id: id(2), storeName: 'Named Store' }),
+        expect.objectContaining({ id: id(3), storeName: null }),
+        expect.objectContaining({ id: id(5), storeName: null }),
+      ])
+    );
+    expect(h.storeLookup).toHaveBeenCalledTimes(1);
+    expect(h.storeLookup).toHaveBeenCalledWith([S2, S1]);
+  });
+
   it('filters by kind, status, store and created range', async () => {
     const q = async (s: string) =>
       (await request(app).get(`/admin/trust-requests?${s}`)).body.data.rows.map((r: Row) => r.id);
@@ -183,6 +199,15 @@ describe('GET /admin/trust-requests', () => {
 });
 
 describe('GET /admin/trust-requests/:id', () => {
+  it('uses the same name contract on request detail', async () => {
+    const named = await request(app).get(`/admin/trust-requests/${id(1)}`);
+    expect(named.body.data.request).toMatchObject({ storeId: S1, storeName: 'Named Store' });
+    expect(h.storeLookup).toHaveBeenCalledTimes(1);
+    const noStore = await request(app).get(`/admin/trust-requests/${id(3)}`);
+    expect(noStore.body.data.request).toMatchObject({ storeId: null, storeName: null });
+    expect(h.storeLookup).toHaveBeenCalledTimes(1);
+  });
+
   it('returns one request; unknown and note ids are 404', async () => {
     expect((await request(app).get(`/admin/trust-requests/${id(3)}`)).body.data.request.slug).toBe(
       'nike'

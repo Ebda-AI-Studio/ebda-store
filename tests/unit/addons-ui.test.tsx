@@ -334,6 +334,60 @@ describe('InstaPay add-on purchase', () => {
     expect(api.post).not.toHaveBeenCalled(); // nothing is bought or charged by opening the details
   });
 
+  it('reveals and focuses the instructions only after the details arrive, then returns focus on close', async () => {
+    const originalScroll = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    const sku = 'feature:loyalty';
+    const data = {
+      sku,
+      nameEn: 'L',
+      nameAr: 'ل',
+      handle: 'example@instapay',
+      qrUrl: null,
+      reference: 'EBD-TEST',
+      amountMinor: 9900,
+      vatMinor: 0,
+    };
+    try {
+      let resolveDetails!: (result: { data: typeof data }) => void;
+      const pendingDetails = new Promise<{ data: typeof data }>(
+        resolve => (resolveDetails = resolve)
+      );
+      mockGets([row(sku, 'available')]);
+      const listOrHistory = api.get.getMockImplementation()!;
+      api.get.mockImplementation((url: string) =>
+        url.endsWith('/instapay') ? pendingDetails : listOrHistory(url)
+      );
+      render(<AddonsPage />);
+      const button = await screen.findByRole('button', { name: 'payInstapay' });
+      fireEvent.click(button);
+      expect(screen.queryByTestId('addon-instapay')).toBeNull();
+      expect(scroll).not.toHaveBeenCalled();
+
+      await act(async () => resolveDetails({ data }));
+      const section = await screen.findByTestId('addon-instapay');
+      const heading = screen.getByRole('heading', { name: /instapayTitle/ });
+      expect(document.activeElement).toBe(heading);
+      expect(scroll.mock.contexts[0]).toBe(section);
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ behavior: 'instant', block: 'start' });
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(button.getAttribute('aria-controls')).toBe(section.id);
+      fireEvent.click(screen.getByRole('button', { name: 'instapayClose' }));
+      expect(document.activeElement).toBe(button);
+      expect(screen.queryByTestId('addon-instapay')).toBeNull();
+      expect(button.getAttribute('aria-expanded')).toBe('false');
+      expect(api.post).not.toHaveBeenCalled();
+    } finally {
+      if (originalScroll)
+        Object.defineProperty(Element.prototype, 'scrollIntoView', originalScroll);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
   it('waiting_confirmation and rejected: no Buy, no InstaPay button on a waiting add-on', async () => {
     mockGets([
       row('feature:loyalty', 'waiting_confirmation'),
