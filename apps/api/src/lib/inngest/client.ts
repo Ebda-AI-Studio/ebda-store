@@ -444,6 +444,11 @@ type StoreWentLiveEvent = EventPayload & {
   data: { storeId: string; liveAt: string };
 };
 
+type NewStoreJoinedEvent = EventPayload & {
+  name: 'store/self-serve-created';
+  data: { storeId: string };
+};
+
 export type AppEvent =
   | OrderCreatedEvent
   | OrderPlacedEvent
@@ -491,7 +496,8 @@ export type AppEvent =
   | StorefrontOrderPurgeRequestedEvent
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
-  | StoreWentLiveEvent;
+  | StoreWentLiveEvent
+  | NewStoreJoinedEvent;
 
 /**
  * The background-job client. `createFunction` registers a handler in the job registry (the

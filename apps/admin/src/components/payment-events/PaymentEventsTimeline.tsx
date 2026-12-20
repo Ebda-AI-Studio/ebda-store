@@ -34,9 +34,15 @@ interface PaymentEvent {
   createdAt: string;
 }
 
-interface PaymentEventPayload extends PaymentEvent {
+// The protected endpoint returns the event fields directly in data, not data.event.
+interface PaymentEventPayload {
+  id: string;
   providerPayload: unknown;
 }
+
+type PayloadState =
+  | { status: 'loading' | 'failed' | 'empty' }
+  | { status: 'ready'; payload: unknown };
 
 // ---------------------------------------------------------------------------
 // Event-type label — locale-driven via i18n; falls back to a humanized
@@ -193,29 +199,41 @@ interface PayloadModalProps {
 function PayloadModal({ eventId, onClose }: PayloadModalProps) {
   const t = useT('components.paymentEventsTimeline');
   const tCommon = useT('common');
-  const [payload, setPayload] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState<string | null>(null);
+  const [state, setState] = useState<PayloadState>({ status: 'loading' });
 
-  // Fetch on mount
   useEffect(() => {
-    apiGet<{ event: PaymentEventPayload }>(`/api/v1/payments/events/${eventId}/payload`)
-      .then(({ data, error }) => {
-        if (error || !data?.event) {
-          setErr(error?.message ?? t('payloadLoadFailed'));
+    let active = true;
+    async function load() {
+      try {
+        const { data, error } = await apiGet<PaymentEventPayload>(
+          `/api/v1/payments/events/${eventId}/payload`
+        );
+        if (!active) return;
+        if (error || !data || data.id !== eventId || !('providerPayload' in data)) {
+          setState({ status: 'failed' });
+        } else if (data.providerPayload === null) {
+          setState({ status: 'empty' });
         } else {
-          setPayload(data.event.providerPayload);
+          setState({ status: 'ready', payload: data.providerPayload });
         }
-      })
-      .catch(e => setErr(e instanceof Error ? e.message : t('unknownError')))
-      .finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      } catch {
+        // Keep provider/transport error internals out of the dialog.
+        if (active) setState({ status: 'failed' });
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
   }, [eventId]);
 
   return (
     <Modal isOpen onClose={onClose} title={t('rawPayloadModalTitle')} size="lg">
-      {loading && (
-        <div className="flex items-center justify-center py-10 text-muted-foreground text-sm">
+      {state.status === 'loading' && (
+        <div
+          role="status"
+          className="flex items-center justify-center py-10 text-muted-foreground text-sm"
+        >
           <svg
             className="me-2 h-4 w-4 animate-spin"
             fill="none"
@@ -233,10 +251,22 @@ function PayloadModal({ eventId, onClose }: PayloadModalProps) {
           {tCommon('loading')}
         </div>
       )}
-      {err && !loading && <p className="py-6 text-center text-sm text-destructive-ink">{err}</p>}
-      {!loading && !err && (
-        <pre className="mt-2 max-h-[60vh] overflow-auto rounded-lg bg-muted p-4 text-xs text-foreground font-mono whitespace-pre-wrap break-all">
-          {JSON.stringify(payload, null, 2)}
+      {state.status === 'failed' && (
+        <p role="alert" className="py-6 text-center text-sm text-destructive-ink">
+          {t('payloadLoadFailed')}
+        </p>
+      )}
+      {state.status === 'empty' && (
+        <p role="status" className="py-6 text-center text-sm text-muted-foreground">
+          {t('payloadUnavailable')}
+        </p>
+      )}
+      {state.status === 'ready' && (
+        <pre
+          dir="ltr"
+          className="mt-2 max-h-[60vh] overflow-auto rounded-lg bg-muted p-4 text-xs text-foreground font-mono whitespace-pre-wrap break-all"
+        >
+          {JSON.stringify(state.payload, null, 2)}
         </pre>
       )}
     </Modal>

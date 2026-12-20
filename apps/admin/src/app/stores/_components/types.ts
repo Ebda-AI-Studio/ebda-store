@@ -12,7 +12,7 @@ export interface Store {
     email: string;
     firstName: string;
     lastName: string;
-  };
+  } | null;
   _count?: {
     products: number;
     orders: number;

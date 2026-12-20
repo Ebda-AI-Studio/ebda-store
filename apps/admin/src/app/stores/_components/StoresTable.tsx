@@ -38,9 +38,11 @@ export function StoresTable({ stores, onDelete }: StoresTableProps) {
       cell: store => (
         <div>
           <p className="text-sm font-medium text-foreground">
-            {store.owner.firstName} {store.owner.lastName}
+            {store.owner
+              ? [store.owner.firstName, store.owner.lastName].filter(Boolean).join(' ')
+              : t('ownerUnavailable')}
           </p>
-          <p className="text-sm text-muted-foreground">{store.owner.email}</p>
+          <p className="text-sm text-muted-foreground">{store.owner?.email}</p>
         </div>
       ),
     },

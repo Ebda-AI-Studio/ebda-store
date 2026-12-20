@@ -101,7 +101,8 @@ describe('SizeChartLinks', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(apiPut).toHaveBeenCalledTimes(2);
     expect((screen.getByLabelText('Rings') as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText('Bracelets') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('Bracelets') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'linkButton 1' })).toBeTruthy();
     expect(onLinked).toHaveBeenCalled();
   });
 
@@ -126,6 +127,7 @@ describe('SizeChartLinks', () => {
       <SizeChartLinks storeId="s1" chartId="chart-1" chartNames={NAMES} onLinked={() => {}} />
     );
     expect(await screen.findByText('alreadyThis')).toBeTruthy();
+    expect((screen.getByLabelText('Bracelets') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByLabelText('Rings'));
     fireEvent.click(screen.getByRole('button', { name: /linkButton/ }));
     await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
@@ -145,18 +147,26 @@ describe('SizeChartLinks', () => {
       const onLinked = vi.fn();
       await open(onLinked);
       expect(screen.getByText('alreadyThis')).toBeTruthy();
+      expect((screen.getByLabelText('Rings') as HTMLInputElement).checked).toBe(true);
+      expect(
+        (screen.getByRole('button', { name: /removeLinkButton/ }) as HTMLButtonElement).disabled
+      ).toBe(true);
       fireEvent.click(screen.getByLabelText('Rings'));
+      expect(screen.getByText('pendingUnlink')).toBeTruthy();
+      expect(apiPut).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: /removeLinkButton/ }));
       await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
       expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/categories/c1', {
         sizeChartId: null,
       });
-      expect(confirm).not.toHaveBeenCalled(); // it only removes this chart's own link
+      expect(confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ confirmLabel: 'unlinkLabel' })
+      );
       await waitFor(() => expect(screen.queryByText('alreadyThis')).toBeNull());
       expect(onLinked).toHaveBeenCalled();
     });
 
-    it('the unlink button counts only ticked rows that use THIS chart, and never touches another chart', async () => {
+    it('the unlink button applies only to explicitly unchecked rows that use THIS chart', async () => {
       categories[0]!.sizeChartId = 'chart-1';
       categories[1]!.sizeChartId = 'chart-2';
       await open();
@@ -184,7 +194,7 @@ describe('SizeChartLinks', () => {
       ]);
     });
 
-    it('select all, then unlink: every category on this chart is unlinked in one go', async () => {
+    it('clear all, then explicitly unlink: every category on this chart is unlinked in one go', async () => {
       categories[0]!.sizeChartId = 'chart-1';
       categories[1]!.sizeChartId = 'chart-1';
       await open();
@@ -195,6 +205,41 @@ describe('SizeChartLinks', () => {
         { sizeChartId: null },
         { sizeChartId: null },
       ]);
+    });
+
+    it('keeps staged edits across product pages without unlinking another chart', async () => {
+      apiGet.mockImplementation(async (url: string) => {
+        if (url.includes('/categories')) return { data: { categories }, error: null };
+        const next = new URL(url, 'https://example.test').searchParams.get('page') === '2';
+        return {
+          data: {
+            products: next
+              ? [{ id: 'p2', name: 'Band Ring', sizeChartId: 'chart-2' }]
+              : [{ id: 'p1', name: 'Signet Ring', sizeChartId: 'chart-1' }],
+            meta: { totalPages: 2 },
+          },
+          error: null,
+        };
+      });
+      await open();
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ring' } });
+      fireEvent.click(screen.getByRole('button', { name: 'searchButton' }));
+      const first = (await screen.findByLabelText('Signet Ring')) as HTMLInputElement;
+      expect(first.checked).toBe(true);
+      fireEvent.click(first);
+      fireEvent.click(screen.getByRole('button', { name: 'nextPage' }));
+      const second = (await screen.findByLabelText('Band Ring')) as HTMLInputElement;
+      expect(second.checked).toBe(false);
+      expect((screen.getByLabelText('Signet Ring') as HTMLInputElement).checked).toBe(false);
+      fireEvent.click(second);
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole('button', { name: 'removeLinkButton 1' }));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(apiPut).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'removeLinkButton 1' }));
+      await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+      expect(apiPut).toHaveBeenCalledWith('/api/v1/stores/s1/products/p1', { sizeChartId: null });
+      expect(second.checked).toBe(true); // addition is still staged, not silently submitted
     });
 
     it('select all again clears the ticks, and product results can be ticked all at once too', async () => {
