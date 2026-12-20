@@ -118,6 +118,18 @@ export const DO_RUNTIME_TABLES = {
   search_dirty: { erasure: 'derived', why: 'queue of rows to re-index' },
   product_vector_state: { erasure: 'derived', why: 'embedding bookkeeping, rebuilt from products' },
   vector_usage: { erasure: 'no-pii', why: 'Workers AI spend counter per day' },
+  premium_ai_budget_day: {
+    erasure: 'no-pii',
+    why: 'PremiumAiBudget shard aggregate only, no store, shopper, or attempt identifiers; overwritten on rollover and never part of StoreDO data.',
+  },
+  premium_ai_budget_stores: {
+    erasure: 'ttl',
+    why: 'PremiumAiBudget isolated shard counters keyed by internal store ID. Old identifiers are cleared by the UTC midnight alarm (including idle shards) or on next-day rollover, never copied by StoreDO cutover.',
+  },
+  premium_ai_budget_attempts: {
+    erasure: 'ttl',
+    why: 'PremiumAiBudget isolated shard attempt IDs, cleared by the UTC midnight alarm or next-day rollover, never copied by StoreDO cutover.',
+  },
 };
 /**
  * DO runtime tables that DO carry data across the cutover: they have no generated plan table, but a Postgres source.

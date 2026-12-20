@@ -30,6 +30,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [DB-INDEX-MIGRATIONS.md](DB-INDEX-MIGRATIONS.md) - DB index migrations — lock procedure
 - [DEPLOYMENT.md](DEPLOYMENT.md) - Ebda Store - Production Deployment Guide
 - [ENVIRONMENT.md](ENVIRONMENT.md) - Environment variables — all apps
+- [store-premium-ai-settings.md](store-premium-ai-settings.md) - Store premium AI spend settings
 - [HANDOFF-2026-06-01.md](HANDOFF-2026-06-01.md) - Ebda AI Studio — Session Handoff (2026-05-29 → 2026-06-01)
 - [INCIDENT.md](INCIDENT.md) - Incident Response — Ebda Store
 - [load-testing.md](load-testing.md) - Load testing (k6 on GitHub-hosted runners)

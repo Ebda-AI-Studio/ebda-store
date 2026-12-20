@@ -21,6 +21,7 @@ declare module '@ebda-src/repo' {
     exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[] };
   }
   export function ensurePremiumBudgetStorage(sql: PremiumBudgetSql): void;
+  export function expirePremiumBudgetIdentifiers(sql: PremiumBudgetSql, currentDay: number): void;
   export function debitPremiumBudget(
     sql: PremiumBudgetSql,
     claim: {
