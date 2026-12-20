@@ -15,7 +15,7 @@ import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { LegalAcceptancesPanel } from '../../../components/legal/LegalAcceptancesPanel';
 import { intlLocaleForUi } from '@/lib/format';
-import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { FIELD_CLASSES, TYPE } from '@/components/ui/tokens';
 
 interface UserDetail {
   id: string;
@@ -281,10 +281,10 @@ export default function UserDetailPage() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                  <p className={`${TYPE.ui.cls} font-medium text-muted-foreground`}>
                     {t('registeredPhone')}
                   </p>
-                  <p className="mt-1 text-sm text-foreground">
+                  <p className={`mt-1 ${TYPE.ui.cls} text-foreground`}>
                     {user.registeredPhone ? (
                       <bdi dir="ltr">{user.registeredPhone}</bdi>
                     ) : (
