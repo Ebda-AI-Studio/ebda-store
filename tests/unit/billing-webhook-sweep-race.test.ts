@@ -214,6 +214,39 @@ describe('a late charge.succeeded webhook racing the stuck-charge sweep settles 
       });
 });
 
+// claimCycleRun can answer 'resume' for a run that died, so two sweeps of the same charge really can overlap (live condition of the reviewer).
+describe('two sweepStuckCharges at once on the same pending charge settle once', () => {
+  for (const delay of DELAYS)
+    it(`the second starts after ${delay} awaits: one succeeded row, the period moved once, payment_recorded once`, async () => {
+      const db = rig();
+      stuckRenewal(db);
+      const stub = new StubBillingProvider();
+      stub.getChargeStatus = async () => ({
+        status: 'succeeded',
+        chargeId: 'ch-race',
+        amountMinor: 1000,
+        currency: 'EGP',
+      });
+      await race(
+        () => sweepStuckCharges(NOW, stub),
+        () => sweepStuckCharges(NOW, stub),
+        delay
+      );
+      expect(db.prepare(`SELECT status FROM billing_events WHERE type = 'renewal'`).all()).toEqual([
+        { status: 'succeeded' },
+      ]);
+      const end = (
+        db
+          .prepare(`SELECT current_period_end AS e FROM store_subscriptions WHERE id = 's1'`)
+          .get() as {
+          e: number;
+        }
+      ).e;
+      expect(new Date(end).toISOString()).toBe(addInterval(DUE, 'monthly').toISOString()); // one interval, not two
+      expect(effects('payment_recorded')).toHaveLength(1);
+    });
+});
+
 describe('a late refund.succeeded webhook racing the gateway reversal reconcile books once', () => {
   const refundEvent = () =>
     ({
