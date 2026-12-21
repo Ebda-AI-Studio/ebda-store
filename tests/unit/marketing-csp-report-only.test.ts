@@ -52,6 +52,7 @@ describe('marketing report-only CSP on workerd', () => {
           directory: fixture,
           binding: entry ? cfg.assets.binding : 'ASSETS',
           run_worker_first: entry ? cfg.assets.run_worker_first : false,
+          routerConfig: { has_user_worker: Boolean(entry) },
           assetConfig: {
             html_handling: cfg.assets.html_handling,
             not_found_handling: cfg.assets.not_found_handling,
