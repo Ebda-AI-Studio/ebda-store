@@ -8190,6 +8190,31 @@
       "linesAdjusted": "{count, plural, one {{count} line adjusted.} other {{count} lines adjusted.}}",
       "sessionReconciledOn": "Session reconciled on {date}."
     },
+    "history": {
+      "title": "Stock history",
+      "description": "Every change to a product's stock: when, why, and the order behind it.",
+      "link": "Stock history",
+      "date": "When",
+      "product": "Product",
+      "change": "Change",
+      "stock": "Stock after",
+      "reason": "Reason",
+      "reference": "Order or document",
+      "loadFailed": "Couldn't load the stock history. Try again.",
+      "emptyState": "No stock changes yet.",
+      "more": "Show more",
+      "types": {
+        "manual_add": "Added by hand",
+        "manual_remove": "Removed by hand",
+        "sale": "Sold",
+        "return_stock": "Returned to stock",
+        "adjustment": "Stock count",
+        "damage": "Damaged",
+        "transfer_in": "Moved in",
+        "transfer_out": "Moved out",
+        "initial": "Starting stock"
+      }
+    },
     "adjustments": {
       "title": "Stock Adjustments",
       "description": "Every manual stock change posts a balanced journal entry. Posted adjustments are immutable.",
