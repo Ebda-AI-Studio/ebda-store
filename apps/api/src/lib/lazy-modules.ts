@@ -22,13 +22,18 @@ export const loadExcelJS = async () => {
  */
 export function lazyRouter(load: () => Promise<RequestHandler>): RequestHandler {
   let router: RequestHandler | undefined;
-  return (req, res, next) => {
+  const handler: RequestHandler = (req, res, next) => {
     (async () => {
       router ??= await load();
       await router(req, res, next);
     })().catch(next);
   };
+  // the static route scanners (tests/helpers/resolve-lazy-routers.ts) read the loader from here, so a lazily mounted router is walked like a static one
+  (handler as unknown as Record<symbol, unknown>)[LAZY_ROUTER] = load;
+  return handler;
 }
+/** Marks a `lazyRouter` handler with its loader; read only by the route-table scanners in tests. */
+export const LAZY_ROUTER = Symbol.for('ebda.lazyRouter');
 export const loadS3 = () => import('./s3-bundle.js');
 export const loadS3Presigner = loadS3;
 // WebAuthn verification pulls in the @peculiar X.509/ASN.1 stack (attestation formats): only the passkey

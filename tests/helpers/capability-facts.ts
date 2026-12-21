@@ -3,6 +3,7 @@
  * globbed admin pages, the Express route table (walked like public-mount-admin-route-guard.test.ts) and the merchant MCP tools.
  * Callers get a fresh module graph per call (vi.resetModules + vi.doMock of the auth middleware), so use it from beforeAll.
  */
+import { loadApiRoutes } from './resolve-lazy-routers';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { vi } from 'vitest';
@@ -128,7 +129,7 @@ export async function storeCodeFacts(cfg: GuardConfig): Promise<CodeFacts> {
       },
     };
   });
-  const { default: apiRoutes } = await import('@api/routes');
+  const apiRoutes = await loadApiRoutes();
   const { FEATURE_KEYS_ARRAY } = await import('../../packages/shared/src/features');
   const walked = walkRoutes((apiRoutes as unknown as { stack: Layer[] }).stack);
   return {

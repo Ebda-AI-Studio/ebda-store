@@ -1,3 +1,4 @@
+import { loadApiRoutes } from '../helpers/resolve-lazy-routers';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
 const STAFF_ROLES = new Set(['store_admin', 'super_admin', 'staff', 'admin']);
@@ -105,7 +106,7 @@ let routes: FoundRoute[] = [];
 let markers: Markers;
 
 beforeAll(async () => {
-  const { default: apiRoutes } = await import('@api/routes');
+  const apiRoutes = await loadApiRoutes();
   const { requireStoreAccess } = await import('@api/middleware/store-access');
   const { authenticate } = await import('@api/middleware/auth');
   markers = { requireStoreAccess, authenticate };
