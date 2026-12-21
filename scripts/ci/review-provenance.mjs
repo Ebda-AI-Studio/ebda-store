@@ -10,13 +10,13 @@ const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjec
       ... on Commit {
         oid
         author { user { id databaseId } }
-        committer { user { id databaseId } }
-        signature { isValid state wasSignedByGitHub signer { id databaseId } }
+        committer { email user { id databaseId } }
+        signature { isValid state wasSignedByGitHub signer { id databaseId login } }
       }
     }
     pullRequest(number: $pr) {
       number state isDraft baseRefName headRefOid reviewDecision
-      author { __typename ... on User { id databaseId } }
+      author { __typename ... on User { id databaseId } ... on Bot { id databaseId } }
       headRepository { id }
       comments(last: 100) @include(if: $withCodex) {
         totalCount pageInfo { hasPreviousPage hasNextPage }
@@ -38,15 +38,29 @@ const fullSha = /^[0-9a-f]{40}$/;
 const repoName = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
 const nodeId = value => typeof value === 'string' && /^[A-Za-z0-9_+/=-]{1,200}$/.test(value);
 const positiveId = value => Number.isSafeInteger(value) && value > 0;
+// GitHub's fixed web-flow account: the identity that signs commits made through the GitHub API
+// (including GitHub App commits). Same on every GitHub instance; never configurable.
+const WEB_FLOW_DATABASE_ID = 19864447;
+const WEB_FLOW_LOGIN = 'web-flow';
+const WEB_FLOW_COMMITTER_EMAIL = 'noreply@github.com';
 const deny = reason => ({ ok: false, reason });
 const reviewerId = actor => actor?.__typename === 'User' && nodeId(actor.id) ? actor.id : null;
+
+// Optional narrow exception: PRs authored by these GitHub App bots may carry GitHub-signed heads.
+// Only valid with a human reviewer allowlist, and never overlapping the Codex reviewer bot.
+function validBuilderBots(ids, codexBotId, reviewerCount) {
+  if (ids === undefined) return true;
+  return Array.isArray(ids) && ids.length >= 1 && ids.length <= 4 && ids.every(positiveId) &&
+    new Set(ids).size === ids.length && !ids.includes(codexBotId) && reviewerCount > 0;
+}
 
 function validPolicy(policy, repo) {
   const reviewers = policy?.nativeReviewerIds;
   return policy?.repository === repo && nodeId(policy.repositoryId) &&
     Array.isArray(reviewers) && reviewers.every(nodeId) && new Set(reviewers).size === reviewers.length &&
     (policy.codexReviewerBotId === undefined || positiveId(policy.codexReviewerBotId)) &&
-    (reviewers.length > 0 || policy.codexReviewerBotId !== undefined);
+    (reviewers.length > 0 || policy.codexReviewerBotId !== undefined) &&
+    validBuilderBots(policy.builderBotIds, policy.codexReviewerBotId, reviewers.length);
 }
 
 function complete(history) {
@@ -54,8 +68,7 @@ function complete(history) {
     history.nodes.length <= 100 && history.pageInfo?.hasPreviousPage === false && history.pageInfo.hasNextPage === false;
 }
 
-function codexReceipt(pull, commit, head, botId) {
-  const people = [commit.author?.user, commit.committer?.user, commit.signature?.signer, pull.author];
+function codexReceipt(pull, people, head, botId) {
   if (!people.every(person => positiveId(person?.databaseId) && person.databaseId !== botId))
     return deny('unattributable-or-nonindependent-codex-actor');
   if (!complete(pull.comments) || pull.comments.nodes.some(comment => !comment?.author || typeof comment.body !== 'string'))
@@ -95,15 +108,36 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
       pull.state !== 'OPEN' || pull.isDraft !== false || commit?.oid !== head)
     return deny('not-current-same-repo-ready-default-branch-head');
 
-  const author = commit.author?.user?.id;
-  const committer = commit.committer?.user?.id;
-  const pullAuthor = reviewerId(pull.author);
   const signature = commit.signature;
   const signer = signature?.signer?.id;
-  // GitHub's web-flow signature proves GitHub signed the object, not that this user signed it.
-  if (!nodeId(author) || !nodeId(committer) || !pullAuthor || signer !== author ||
-      signature.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== false)
-    return deny('unattributable-head-signature');
+  const author = commit.author?.user?.id;
+  const builder = pull.author?.__typename === 'Bot';
+  let excluded;
+  let people;
+  if (builder) {
+    // Builder path: the PR and head commit are authored by a policy-listed GitHub App bot and the
+    // head is a GitHub-signed (web-flow) commit with no human committer. Every condition is required.
+    const bot = pull.author;
+    const committed = commit.committer;
+    if (!Array.isArray(policy.builderBotIds) || !positiveId(bot.databaseId) ||
+        !policy.builderBotIds.includes(bot.databaseId) || !nodeId(bot.id) || author !== bot.id ||
+        !committed || committed.user !== null || committed.email !== WEB_FLOW_COMMITTER_EMAIL ||
+        signature?.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== true ||
+        signature.signer?.databaseId !== WEB_FLOW_DATABASE_ID || signature.signer.login !== WEB_FLOW_LOGIN ||
+        !nodeId(signer))
+      return deny('unattributable-head-signature');
+    excluded = new Set([bot.id, author, signer]);
+    people = [commit.author.user, signature.signer, bot];
+  } else {
+    const committer = commit.committer?.user?.id;
+    const pullAuthor = reviewerId(pull.author);
+    // GitHub's web-flow signature proves GitHub signed the object, not that this user signed it.
+    if (!nodeId(author) || !nodeId(committer) || !pullAuthor || signer !== author ||
+        signature.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== false)
+      return deny('unattributable-head-signature');
+    excluded = new Set([author, committer, pullAuthor, signer]);
+    people = [commit.author?.user, commit.committer?.user, signature.signer, pull.author];
+  }
 
   const reviews = pull.reviews;
   if (!complete(reviews))
@@ -112,7 +146,6 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
   if (![null, 'APPROVED', 'REVIEW_REQUIRED'].includes(pull.reviewDecision))
     return deny('invalid-github-review-decision');
 
-  const excluded = new Set([author, committer, pullAuthor, signer]);
   const latest = new Map();
   for (const review of reviews.nodes) {
     // A null row may conceal a decision, unlike a present review whose actor is not allowlisted.
@@ -136,7 +169,7 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
   if ([...latest.values()].some(review => review.head === head))
     return { ok: true, reason: 'exact-native-evidence-observed' };
   if (policy.codexReviewerBotId !== undefined)
-    return codexReceipt(pull, commit, head, policy.codexReviewerBotId);
+    return codexReceipt(pull, people, head, policy.codexReviewerBotId);
   return deny('no-independent-exact-head-native-approval');
 }
 

@@ -62,6 +62,88 @@ test('a later non-decisive comment does not replace approval', () => {
   assert.equal(evaluate(f.snapshot, f.input).ok, true);
 });
 
+// Builder-bot path (NO-AI-MERGE-1221): real GitHub shape of PR #1576 commit 4ab93143.
+const botUser = { id: 'BOT_kgDOFin2mQ', databaseId: 371848857 };
+const ahmad = { __typename: 'User', id: 'U_kgDODsmJSA', databaseId: 3 };
+const webFlowId = 'MDQ6VXNlcjE5ODY0NDQ3';
+const bot = () => {
+  const f = fixture();
+  f.policy.builderBotIds = [371848857];
+  f.policy.nativeReviewerIds = [ahmad.id];
+  f.pull.author = { __typename: 'Bot', login: 'ebda-builder', ...botUser };
+  f.commit.author = { email: '371848857+ebda-builder[bot]@users.noreply.github.com', user: { ...botUser } };
+  f.commit.committer = { name: 'GitHub', email: 'noreply@github.com', user: null };
+  f.commit.signature = { isValid: true, state: 'VALID', wasSignedByGitHub: true,
+    signer: { login: 'web-flow', databaseId: 19864447, id: webFlowId } };
+  f.pull.reviews = collection(approve({ author: ahmad }));
+  return f;
+};
+
+test('builder bot: GitHub-signed bot head plus exact-head human approval is accepted', () => {
+  const f = bot();
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-native-evidence-observed' });
+});
+
+const sig = 'unattributable-head-signature';
+const noApproval = 'no-independent-exact-head-native-approval';
+const badPolicy = 'invalid-input-or-policy';
+for (const [name, alter, reason] of [
+  ['bot not in builderBotIds', f => { f.policy.builderBotIds = [5]; }, sig],
+  ['builderBotIds missing', f => { delete f.policy.builderBotIds; }, sig],
+  ['pull author a User claiming to be the bot', f => { f.pull.author = { __typename: 'User', login: 'ebda-builder', ...botUser }; }, sig],
+  ['commit author a different bot', f => { f.commit.author.user = { id: 'BOT_other', databaseId: 9 }; }, sig],
+  ['commit author has no user', f => { f.commit.author.user = null; }, sig],
+  ['committer with a user', f => { f.commit.committer.user = { id: 'U_x', databaseId: 8 }; }, sig],
+  ['committer missing', f => { f.commit.committer = null; }, sig],
+  ['committer email not noreply', f => { f.commit.committer.email = 'evil@example.com'; }, sig],
+  ['web-flow signer without GitHub-signed flag', f => { f.commit.signature.wasSignedByGitHub = false; }, sig],
+  ['signer other id', f => { f.commit.signature.signer.databaseId = 12345; }, sig],
+  ['signer other login', f => { f.commit.signature.signer.login = 'someone'; }, sig],
+  ['signature missing', f => { delete f.commit.signature; }, sig],
+  ['invalid signature', f => { f.commit.signature.isValid = false; }, sig],
+  ['signature state not VALID', f => { f.commit.signature.state = 'UNKNOWN_KEY'; }, sig],
+  ['stale approval', f => { f.pull.reviews = collection(approve({ author: ahmad, commit: { oid: stale } })); }, noApproval],
+  ['changes requested', f => { f.pull.reviews = collection(approve({ author: ahmad, state: 'CHANGES_REQUESTED' })); }, 'allowlisted-review-dismissed-or-changes-requested'],
+  ['review by the bot itself', f => { f.policy.nativeReviewerIds = [botUser.id]; f.pull.reviews = collection(approve({ author: { __typename: 'Bot', ...botUser } })); }, noApproval],
+  ['review by the web-flow signer', f => { f.policy.nativeReviewerIds = [webFlowId]; f.pull.reviews = collection(approve({ author: { __typename: 'User', id: webFlowId } })); }, noApproval],
+  ['builderBotIds contains codexReviewerBotId', f => { f.policy.codexReviewerBotId = 371848857; }, badPolicy],
+  ['builderBotIds without native reviewers', f => { f.policy.nativeReviewerIds = []; f.policy.codexReviewerBotId = 42; }, badPolicy],
+  ['builderBotIds as string', f => { f.policy.builderBotIds = '371848857'; }, badPolicy],
+  ['builderBotIds empty', f => { f.policy.builderBotIds = []; }, badPolicy],
+  ['builderBotIds zero', f => { f.policy.builderBotIds = [0]; }, badPolicy],
+  ['builderBotIds duplicate', f => { f.policy.builderBotIds = [371848857, 371848857]; }, badPolicy],
+  ['builderBotIds five items', f => { f.policy.builderBotIds = [1, 2, 3, 4, 371848857]; }, badPolicy],
+  ['builderBotIds non-integer', f => { f.policy.builderBotIds = [1.5]; }, badPolicy],
+]) {
+  test('builder bot: ' + name + ' fails closed', () => {
+    const f = bot();
+    alter(f);
+    assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason });
+  });
+}
+
+test('builder bot: a human GitHub-signed head is still refused even when builderBotIds is set', () => {
+  const f = fixture();
+  f.policy.builderBotIds = [1];
+  f.commit.signature.wasSignedByGitHub = true;
+  assert.equal(evaluate(f.snapshot, f.input).reason, sig);
+});
+
+test('builder bot: Codex receipt works for a bot PR and fails if it is the bot itself', () => {
+  const f = bot();
+  f.policy.codexReviewerBotId = 42;
+  f.pull.reviews = collection();
+  f.pull.comments = collection({ author: { __typename: 'Bot', databaseId: 42 },
+    body: '<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ' +
+      JSON.stringify({ code_review: { commit_sha: head, status: 'completed', has_any_findings: false, has_unresolved_findings: false } }) + ' -->' });
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-codex-receipt-observed' });
+  f.pull.author.databaseId = 42;
+  f.commit.author.user.databaseId = 42;
+  f.policy.builderBotIds = [42];
+  f.policy.codexReviewerBotId = 42;
+  assert.equal(evaluate(f.snapshot, f.input).ok, false);
+});
+
 const receipt = (overrides = {}, actor = { __typename: 'Bot', databaseId: 42 }) => ({
   author: actor,
   body: '<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ' +
