@@ -170,7 +170,7 @@ export function PersonalisationCard({ value, onChange, bare = false }: Props) {
                 onChange={e => set({ maxLength: e.target.value })}
               />
             </div>
-            <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
+            <label className="relative flex min-w-11 cursor-pointer items-center gap-2 pb-2 text-sm text-foreground before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2">
               <input
                 type="checkbox"
                 checked={value.required}

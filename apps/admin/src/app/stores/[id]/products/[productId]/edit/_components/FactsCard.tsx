@@ -214,7 +214,7 @@ export function FactsCard({
               )}
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-sm text-foreground">
+              <label className="relative flex min-w-11 cursor-pointer items-center gap-2 text-sm text-foreground before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2">
                 <input
                   type="checkbox"
                   checked={f.onCard}
