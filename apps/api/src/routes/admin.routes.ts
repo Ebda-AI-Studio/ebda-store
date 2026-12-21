@@ -2701,7 +2701,7 @@ router.get(
       const logStoreIds = new Set(logs.map(targetStoreId).filter((v): v is string => !!v));
       const storeNames = new Map<string, string>();
       if (logStoreIds.size > 0) {
-        for (const s of await storeDirectory(d => logStoreIds.has(d.id)))
+        for (const s of await storeDirectory(d => logStoreIds.has(d.id), { includeDeleted: true }))
           storeNames.set(s.id, s.name);
       }
 

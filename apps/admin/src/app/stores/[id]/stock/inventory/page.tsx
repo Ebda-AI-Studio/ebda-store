@@ -12,7 +12,8 @@ import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { apiGet, apiPost } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
 import { useToast } from '@ebda/ui';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonVariants } from '@/components/ui/Button';
+import Link from 'next/link';
 import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -97,6 +98,7 @@ export default function StockInventoryPage() {
   const locale = useLocale();
   const t = useT('stock.inventory');
   const tc = useT('common');
+  const th = useT('stock.history');
 
   // ?filter= is set when navigating from a KPI card in InventoryStatsCards.
   // Accepted values: 'low_stock' | 'out_of_stock'. Applied client-side so we
@@ -331,6 +333,12 @@ export default function StockInventoryPage() {
             placeholder={t('searchPlaceholder')}
             className="w-full sm:w-72"
           />
+          <Link
+            href={`/stores/${storeId}/stock/history`}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            {th('link')}
+          </Link>
           {selectedIds.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2">
               <span className="text-xs text-muted-foreground">

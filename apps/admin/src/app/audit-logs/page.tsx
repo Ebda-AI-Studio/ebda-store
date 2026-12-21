@@ -228,13 +228,20 @@ export default function AuditLogsPage() {
                       <span className="text-sm text-muted-foreground">
                         {auditEntityLabel(log.resourceType, t)}
                       </span>
-                      {log.store && (
+                      {log.store ? (
                         <Link
                           href={`/stores/${log.store.id}`}
                           className="text-sm text-primary hover:underline"
                         >
                           {log.store.name}
                         </Link>
+                      ) : (
+                        log.storeId && (
+                          // A store with no name to show (hidden or removed): its short id, never a blank.
+                          <span className="text-sm text-muted-foreground" dir="ltr">
+                            {t('idPrefix')} {log.storeId.slice(0, 8)}
+                          </span>
+                        )
                       )}
                     </div>
                     <p className="mt-1 text-sm text-foreground">
