@@ -112,13 +112,19 @@ describe('sales forecast on a real StoreDO', () => {
       ['a-thin', 10],
       ['a-slow', 500],
     ]);
-    await seedStore(B, 'shop-b', [['b-fast', 20]]);
+    await seedStore(B, 'shop-b', [
+      ['b-fast', 20],
+      ['b-slow', 500],
+      ['b-new', 2],
+    ]);
     for (let d = 1; d <= 70; d++) await order(A, 'a-fast', d, 2);
     for (let d = 1; d <= 70; d++) await order(A, 'a-slow', d, d % 7 === 0 ? 1 : 0 || 1);
     await order(A, 'a-fast', 1, 50, 'cancelled'); // cancelled: not demand, not revenue
     await order(A, 'a-thin', 2, 1);
     await order(A, 'a-thin', 4, 1);
     for (let d = 1; d <= 10; d++) await order(B, 'b-fast', d, 3);
+    for (let d = 1; d <= 10; d++) await order(B, 'b-slow', d, 1);
+    for (let d = 1; d <= 5; d++) await order(B, 'b-new', d, 1); // under a week: never guessed
   });
 
   it('stock-out: the fast product runs out in about ten days; cancelled orders do not count; thin products are never guessed', async () => {
@@ -184,8 +190,18 @@ describe('sales forecast on a real StoreDO', () => {
     expect(b).toMatchObject({ status: 'insufficient', neededDays: 56 });
     expect((b as { historyDays: number }).historyDays).toBe(10);
     const bs = await run(() => stockoutForecast(B, NOW));
-    expect(bs.rows).toEqual([]);
-    expect(bs.notEnoughSales).toBe(1);
+    // Ten days of history: the fast seller still gets its run-out date, from the recent rate and marked low confidence.
+    expect(bs.rows).toHaveLength(1);
+    expect(bs.rows[0]).toMatchObject({
+      productId: 'b-fast',
+      daysOfCover: 6,
+      demand30d: 90,
+      method: 'velocity_fallback',
+      confidence: 'low',
+    });
+    // The slow one is not called "fine" on ten days of history, and five days is too little to say anything.
+    expect(bs.notEnoughSales).toBe(2);
+    expect(bs.fineForNow).toBe(0);
     const a = await run(() => stockoutForecast(A, NOW));
     expect(a.rows.some(x => x.productId === 'b-fast')).toBe(false);
   });
