@@ -150,3 +150,4 @@ Order and owners (controller 2026-12-21):
 - builder6 owns **wallet + loyalty**, **billing** (including instapay-receipts, billing-grants) and **tenant/RLS**.
 - C (79 files) stays out until A and B land.
 - Postgres leaves ci.yml (three services: tap-targets, test-integration, test-e2e) only in the PR that lands the last group. B4's #1642 lock logging is not touched here.
+- builder1 owns **accounting** (every `accounting/*` file of B and C) EXCEPT `accounting-refund` and `accounting-partial-return` (parked with the refund set, builder2) and `accounting/wallet-gl` (wallet, builder6). Plan and case mapping: `docs/plans/2026-12-22-retire-pg-accounting-1.md` (PR 1673: coa-seed, journal-service, sequence-service, accounting-idempotency). Rule for every accounting PR: each case is ported before its Postgres file is deleted; a Postgres-only mechanism is deleted with a mapping line (PG-NO-PORT-1222).
