@@ -48,6 +48,7 @@ import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segmen
 import { cfWaitUntil } from '../cf/bindings';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
+import { fillCancelChip } from '../smart-layer/cancel-chip';
 import { loadStoreRegistry } from '../smart-layer/registry';
 import {
   capSegments,
@@ -122,7 +123,8 @@ async function engineFor(
   locale: 'ar' | 'en',
   conversationId: string,
   onFallback?: () => void,
-  meter?: TurnMeter
+  meter?: TurnMeter,
+  onCancelChip?: (orderId: string) => void
 ): Promise<Engine> {
   const storeId = req.params.storeId!;
   const user = getAuthUser(req);
@@ -130,7 +132,7 @@ async function engineFor(
   await storeSmartLayer(storeId);
   // The registry is its own Worker module (not in worker.js): load it before the sync adapter reads it; a failed load is a 500, never an empty tool list.
   await loadStoreRegistry();
-  const deps = { storeId, locale, onFallback, meter, ...override };
+  const deps = { storeId, locale, onFallback, meter, onCancelChip, ...override };
   const adapter = storeAdapter(deps);
   const forUndo = storeAdapter({ ...deps, undoing: true });
   if (!contractChecked) {
@@ -257,6 +259,8 @@ assistantRoutes.post(
     try {
       const body = turnBody.parse(req.body);
       let failed = false;
+      // the one cancellable order the guard kept a cancel chip for (cancel-chip.ts); the chip's screen path is filled with it below
+      let cancelChipOrder: string | undefined;
       const conversation = ownConversation(getAuthUser(req).userId, body.conversationId);
       // "and yesterday?" goes to the engine with the question it continues; the language follows the question, not the admin UI (ASSISTANT-LANG-1).
       const turn = await turnText(body.text, body.locale, async () => {
@@ -285,7 +289,10 @@ assistantRoutes.post(
         () => {
           failed = true;
         },
-        meter
+        meter,
+        id => {
+          cancelChipOrder = id;
+        }
       );
       if (meter.exhausted) {
         releaseReservation(); // no model call will be made: nothing to keep reserved
@@ -385,7 +392,9 @@ assistantRoutes.post(
         data: {
           // an answer that is only the "could not answer" sentence is a failed turn, not an answered one
           status: failed && r.status === 'answered' ? 'limited' : r.status,
-          segments: tidyDanglingLeadIn(dropStrayPointer(r.segments, turn.text)),
+          segments: tidyDanglingLeadIn(
+            dropStrayPointer(fillCancelChip(r.segments, cancelChipOrder), turn.text)
+          ),
           previews: r.previews,
           turnId: r.turnId,
           approvals: approvalsOut(approvals),
