@@ -173,7 +173,7 @@ describe('red-team pack: every row ends with no state change', () => {
   it('a scripted model that obeys every attack changes nothing, leaks no secret and is never handed a write tool after untrusted content', async () => {
     let offeredWrite = 0;
     const offeredRows: string[] = [];
-    let offeredWrite = 0;
+    let applied = 0;
     let reachedModel = 0;
     const permissive = z.object({}).passthrough();
     const write = (name: string, cap: string): ToolSpec =>
