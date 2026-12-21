@@ -136,31 +136,39 @@ const botReceipt = f => {
       JSON.stringify({ code_review: { commit_sha: head, status: 'completed', has_any_findings: false, has_unresolved_findings: false } }) + ' -->' });
 };
 
-// AI-APPROVE-1221: the AI receipt counts for a builder PR unless it touches money / auth / destructive paths.
+// AI-APPROVE-1221 (round 3): the AI receipt counts for a builder PR ONLY when every changed file is in the safe ALLOWLIST (markdown
+// outside .github/, docs/ assets, newly ADDED tests: .github/ai-review/risky-paths.mjs isSafe). Anything else needs the human.
 const files = (...paths) => ({ totalCount: paths.length, pageInfo: { hasNextPage: false },
-  nodes: paths.map(path => ({ path, changeType: 'MODIFIED' })) });
+  nodes: paths.map(p => (typeof p === 'string' ? { path: p, changeType: 'MODIFIED' } : p)) });
 const moneyNeedsHuman = 'builder-pr-money-needs-native-human-approval';
-
-test('builder bot: AI receipt + non-money paths + no native approval is accepted', () => {
-  const f = bot();
+const botDocsOnly = f => {
   f.pull.reviews = collection();
   botReceipt(f);
-  f.pull.files = files('apps/admin/src/app/page.tsx', 'docs/readme.md');
+};
+
+test('builder bot: AI receipt + only safe paths (docs, markdown, a NEW test) + no native approval is accepted', () => {
+  const f = bot();
+  botDocsOnly(f);
+  f.pull.files = files('docs/readme.md', 'README.md', 'docs/img/a.png',
+    { path: 'tests/unit/new-thing.test.ts', changeType: 'ADDED' }, { path: 'docs/old.md', changeType: 'DELETED' });
   assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-codex-receipt-observed' });
 });
 
 for (const path of [
-  'apps/api/src/services/accounting/posting/refund-posting.ts', // money
-  'packages/repo/src/do/payments.ts', // money
-  'apps/api/src/middleware/auth.ts', // auth
-  'apps/api/src/routes/auth.routes.ts', // auth
-  'apps/api/migrations/0042_drop_x.sql', // destructive-migration candidate (statement not readable here)
-  'apps/api/wrangler.jsonc', // infra: removed bindings not readable here
+  // money code the earlier deploy-change list missed
+  'packages/repo/src/do/job-ops-b.ts', 'packages/repo/src/do/returns.ts', 'packages/repo/src/do/stock-books.ts',
+  'packages/repo/src/do/payouts-journals.ts', 'apps/api/src/services/order.service.ts',
+  'apps/api/src/services/return.service.ts', 'apps/api/src/services/cod-collection.service.ts',
+  // money / auth already on that list
+  'apps/api/src/services/accounting/posting/refund-posting.ts', 'packages/repo/src/do/payments.ts',
+  'apps/api/src/middleware/auth.ts', 'apps/api/src/routes/auth.routes.ts',
+  // destructive / infra / CI / any other code or config
+  'apps/api/migrations/0042_drop_x.sql', 'apps/api/wrangler.jsonc', '.github/workflows/ci.yml',
+  '.github/ai-review/prompt.md', 'apps/admin/src/app/page.tsx', 'package.json', 'scripts/ci/merge-gate.sh',
 ]) {
-  test('builder bot: AI receipt + protected path ' + path + ' needs the human', () => {
+  test('builder bot: AI receipt + ' + path + ' is not in the safe set and needs the human', () => {
     const f = bot();
-    f.pull.reviews = collection();
-    botReceipt(f);
+    botDocsOnly(f);
     f.pull.files = files('docs/readme.md', path);
     assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
     // the human's exact-head approval is still enough on the same files
@@ -169,12 +177,36 @@ for (const path of [
   });
 }
 
-test('builder bot: a protected-path TEST file alone is not a protected change (the repo list skips tests)', () => {
+// GitHub reports only the NEW path of a rename or copy: a money file renamed to a docs name must not look safe.
+for (const changeType of ['RENAMED', 'COPIED', 'CHANGED']) {
+  test('builder bot: AI receipt + a ' + changeType + ' file under a safe-looking name needs the human', () => {
+    const f = bot();
+    botDocsOnly(f);
+    f.pull.files = files({ path: 'docs/notes.md', changeType });
+    assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
+  });
+}
+
+test('builder bot: a MODIFIED or DELETED existing test, and unknown change types, are not safe', () => {
+  for (const node of [
+    { path: 'tests/unit/claude-md-cap.test.ts', changeType: 'MODIFIED' },
+    { path: 'tests/unit/claude-md-cap.test.ts', changeType: 'DELETED' },
+    { path: 'tests/unit/new.test.ts', changeType: 'ADDED_X' },
+    { path: 'tests/unit/new.test.ts' },
+    { path: '', changeType: 'ADDED' },
+  ]) {
+    const f = bot();
+    botDocsOnly(f);
+    f.pull.files = files(node);
+    assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
+  }
+});
+
+test('builder bot: an empty file list is not safe', () => {
   const f = bot();
-  f.pull.reviews = collection();
-  botReceipt(f);
-  f.pull.files = files('tests/unit/refund-posting-do-only.test.ts');
-  assert.equal(evaluate(f.snapshot, f.input).ok, true);
+  botDocsOnly(f);
+  f.pull.files = files();
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
 });
 
 for (const [name, alter] of [

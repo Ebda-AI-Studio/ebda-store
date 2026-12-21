@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { CONFIG as DEPLOY_CHANGE_PATHS, protectedChanges } from './deploy-change-label.mjs';
+import { isSafe } from '../../.github/ai-review/risky-paths.mjs';
 
 // One bounded, read-only snapshot. Never query reviews from another head by fallback.
 const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjectID!, $withCodex: Boolean!) {
@@ -40,20 +40,18 @@ const NO_APPROVAL = 'no-independent-exact-head-native-approval';
 const BUILDER_NEEDS_HUMAN = 'builder-pr-needs-native-human-approval';
 const BUILDER_MONEY_NEEDS_HUMAN = 'builder-pr-money-needs-native-human-approval';
 
-// "Money, auth or destructive": the repo's ONE list (scripts/ci/deploy-change-paths.json, the `deploy-change` label gate), never a
-// second copy. GraphQL gives paths and a change type, not the diff, so this is a SUPERSET of that gate: a path is protected when it
-// would be as an edit OR a delete (a rename reports one path), any migration file counts (the DROP statement cannot be read here),
-// and any wrangler config counts (removed binding lines cannot be read). An unreadable or incomplete file list is protected.
-const anyMatch = (list, file) => (Array.isArray(list) ? list : [list]).some(x => new RegExp(x).test(file));
-function touchesProtectedPath(files) {
-  if (!Array.isArray(files?.nodes) || files.totalCount !== files.nodes.length || files.nodes.length > 100 ||
-      files.pageInfo?.hasNextPage !== false) return true;
-  return files.nodes.some(f => {
-    if (typeof f?.path !== 'string' || !f.path) return true;
-    return protectedChanges([{ file: f.path, status: 'M' }, { file: f.path, status: 'D' }]).length > 0 ||
-      anyMatch(DEPLOY_CHANGE_PATHS.destructiveMigration.paths, f.path) ||
-      /(^|\/)wrangler[^/]*\.(jsonc|json|toml)$/.test(f.path);
-  });
+// ALLOWLIST, not a blocklist: a path list of "money / auth" code is open by construction (it missed job-ops-b.ts, returns.ts,
+// order.service.ts, stock-books.ts ...). The AI receipt counts for a builder PR only when EVERY changed file is provably harmless,
+// by the repo's own safe set for the independent AI review (`.github/ai-review/risky-paths.mjs` isSafe): markdown outside `.github/`,
+// docs/ text and image assets, and NEWLY ADDED tests. Everything else (any code, config, workflow, migration, modified or deleted
+// test) needs the pinned human. GraphQL gives only the NEW path of a renamed or copied file, so a rename, copy or type change is
+// never safe (it could move money code under a safe name); an unreadable, truncated or over-100-file list is never safe.
+const SAFE_STATUS = { ADDED: 'A', MODIFIED: 'M', DELETED: 'D' };
+function onlySafePaths(files) {
+  if (!Array.isArray(files?.nodes) || files.totalCount !== files.nodes.length || files.nodes.length < 1 ||
+      files.nodes.length > 100 || files.pageInfo?.hasNextPage !== false) return false;
+  return files.nodes.every(f => typeof f?.path === 'string' && f.path !== '' &&
+    Object.hasOwn(SAFE_STATUS, f.changeType) && isSafe(f.path, SAFE_STATUS[f.changeType]));
 }
 
 const fullSha =/^[0-9a-f]{40}$/;
@@ -198,7 +196,7 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
   // pinned human's native approval, EXCEPT when the PR touches money, auth or a destructive change: then only the human counts.
   if (builder) {
     if (policy.codexReviewerBotId === undefined) return deny(BUILDER_NEEDS_HUMAN);
-    if (touchesProtectedPath(pull.files)) return deny(BUILDER_MONEY_NEEDS_HUMAN);
+    if (!onlySafePaths(pull.files)) return deny(BUILDER_MONEY_NEEDS_HUMAN);
   }
   if (policy.codexReviewerBotId !== undefined)
     return codexReceipt(pull, people, head, policy.codexReviewerBotId);
