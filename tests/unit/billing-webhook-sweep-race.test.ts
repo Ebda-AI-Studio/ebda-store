@@ -140,8 +140,14 @@ const ticks = async (n: number) => {
 };
 /** Start `first`, release `second` after `delay` awaits, wait for both. */
 async function race(first: () => Promise<unknown>, second: () => Promise<unknown>, delay: number) {
-  const a = first();
+  let firstDone = false;
+  const a = first().then(r => ((firstDone = true), r));
   await ticks(delay);
+  // proof that the two really overlap: the first side is still running when the second starts, at EVERY delay (6 included)
+  expect(
+    firstDone,
+    `the first side had already finished before the second started (delay ${delay})`
+  ).toBe(false);
   const b = second();
   return Promise.all([a, b]);
 }
