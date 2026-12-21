@@ -245,6 +245,90 @@ describe('refresh rotation and reuse detection', () => {
     expect((await call('/token?aud=store', { cookie: fresh })).status).toBe(401);
   });
 
+  // DO-CALLS group 2, row 3526: a caller that still holds a rotated token (its renewal answer was lost, or a parallel tab raced) used to get
+  // NO new cookie inside the grace window, kept the rotated one, and was signed out by "reuse" on its first use after the window.
+  const ageRotations = () =>
+    env.DB.prepare(`UPDATE refresh_tokens SET revoked_at = ?1 WHERE revoked_reason = 'rotated'`)
+      .bind(new Date(Date.now() - 5 * 60_000).toISOString())
+      .run();
+
+  it('a lost renewal answer: the retry inside the grace window gets a live cookie, and the session survives the window', async () => {
+    const u = await seedUser();
+    const { cookie } = await login(u);
+    const first = await call('/refresh?aud=store', { method: 'POST', cookie });
+    expect(first.status).toBe(200); // ...and the answer never reaches the browser: it still holds `cookie`
+    const retry = await call('/refresh?aud=store', { method: 'POST', cookie });
+    expect(retry.status).toBe(200);
+    const kept = cookieOf(retry);
+    expect(kept).not.toBe('');
+    expect(kept).not.toBe(cookie);
+    await ageRotations(); // the grace window passes
+    expect((await call('/token?aud=store', { cookie: kept })).status).toBe(200);
+    // the tab that DID get the first answer is still fine too: a sibling never revokes its token
+    expect((await call('/token?aud=store', { cookie: cookieOf(first) })).status).toBe(200);
+  });
+
+  it('two parallel refreshes inside the grace window both keep a working session', async () => {
+    const u = await seedUser();
+    const { cookie } = await login(u);
+    const [a, b] = await Promise.all([
+      call('/refresh?aud=store', { method: 'POST', cookie }),
+      call('/refresh?aud=store', { method: 'POST', cookie }),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const [ca, cb] = [cookieOf(a), cookieOf(b)];
+    expect(ca).not.toBe('');
+    expect(cb).not.toBe('');
+    expect(ca).not.toBe(cb);
+    await ageRotations();
+    expect((await call('/token?aud=store', { cookie: ca })).status).toBe(200);
+    expect((await call('/token?aud=store', { cookie: cb })).status).toBe(200);
+  });
+
+  it('a REAL reuse of the rotated token after the window still revokes the whole session, siblings included', async () => {
+    const u = await seedUser();
+    const { cookie } = await login(u);
+    const first = await call('/refresh?aud=store', { method: 'POST', cookie });
+    const retry = await call('/refresh?aud=store', { method: 'POST', cookie });
+    await ageRotations();
+    expect((await call('/token?aud=store', { cookie })).status).toBe(401); // the thief replays the old token
+    expect((await call('/token?aud=store', { cookie: cookieOf(first) })).status).toBe(401);
+    expect((await call('/token?aud=store', { cookie: cookieOf(retry) })).status).toBe(401);
+  });
+
+  it('the same rotated token presented twice inside the window is reuse: the thief gets no session and the session is revoked', async () => {
+    const u = await seedUser();
+    const { cookie } = await login(u);
+    const first = await call('/refresh?aud=store', { method: 'POST', cookie });
+    const retry = await call('/refresh?aud=store', { method: 'POST', cookie }); // the one allowed sibling
+    expect(retry.status).toBe(200);
+    const thief = await call('/refresh?aud=store', { method: 'POST', cookie }); // second presentation
+    expect(thief.status).toBe(401);
+    expect(cookieOf(thief)).not.toBe(cookieOf(retry));
+    // no cookie minted so far survives: the whole session is gone, the thief's included
+    expect((await call('/token?aud=store', { cookie: cookieOf(retry) })).status).toBe(401);
+    expect((await call('/token?aud=store', { cookie: cookieOf(first) })).status).toBe(401);
+    const live = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM refresh_tokens WHERE revoked_at IS NULL AND user_id = ?1`
+    )
+      .bind(u.id)
+      .first<{ n: number }>();
+    expect(live!.n).toBe(0);
+  });
+
+  it('two parallel refreshes of one token issue exactly one sibling', async () => {
+    const u = await seedUser();
+    const { cookie } = await login(u);
+    await Promise.all([
+      call('/refresh?aud=store', { method: 'POST', cookie }),
+      call('/refresh?aud=store', { method: 'POST', cookie }),
+    ]);
+    const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM refresh_tokens WHERE user_id = ?1`)
+      .bind(u.id)
+      .first<{ n: number }>();
+    expect(row!.n).toBe(3); // login token + winner's successor + exactly one sibling
+  });
+
   it('an unknown or truncated cookie is a 401 and never a 500', async () => {
     expect((await call('/token?aud=store', { cookie: '__Host-ebda_rt=garbage' })).status).toBe(401);
     expect(

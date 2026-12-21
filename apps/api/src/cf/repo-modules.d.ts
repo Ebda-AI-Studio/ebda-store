@@ -22,6 +22,19 @@ declare module '@ebda-src/repo' {
   }
   export function ensurePremiumBudgetStorage(sql: PremiumBudgetSql): void;
   export function expirePremiumBudgetIdentifiers(sql: PremiumBudgetSql, currentDay: number): void;
+  export type PremiumSettleStatus =
+    | 'refunded'
+    | 'exact'
+    | 'over'
+    | 'duplicate'
+    | 'unknown'
+    | 'stale'
+    | 'invalid';
+  export function settlePremiumBudget(
+    sql: PremiumBudgetSql,
+    settle: { storeId: string; attemptId: string; actual: number },
+    day: number
+  ): { status: PremiumSettleStatus; refund: number; reserved: number };
   export function debitPremiumBudget(
     sql: PremiumBudgetSql,
     claim: {

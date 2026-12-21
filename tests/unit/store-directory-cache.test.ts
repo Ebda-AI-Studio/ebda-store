@@ -8,11 +8,25 @@ const kv = new Map<string, unknown>();
 const d1Calls: Array<Record<string, unknown>> = [];
 let rows: Record<string, { id: string; status: string; isDemo?: boolean }> = {};
 
+let generationReads = 0;
 vi.mock('../../apps/api/src/lib/public-cache', () => ({
-  getCached: async (key: string, _ttl: number, fn: () => Promise<unknown>) => {
+  // mirrors getCached: a hit answers; a miss runs `beforeFill` (a confirmed not-found stores nothing and reads no generation), else the
+  // guarded fill (one generation read), stored only when `cacheIf` allows it
+  getCached: async (
+    key: string,
+    _ttl: number,
+    fn: () => Promise<unknown>,
+    opts: {
+      cacheIf?: (v: unknown) => boolean;
+      beforeFill?: () => Promise<{ value: unknown } | undefined>;
+    } = {}
+  ) => {
     if (kv.has(key)) return kv.get(key);
+    const early = await opts.beforeFill?.();
+    if (early) return early.value;
+    generationReads++;
     const v = await fn();
-    kv.set(key, v);
+    if (!opts.cacheIf || opts.cacheIf(v)) kv.set(key, v);
     return v;
   },
   invalidateCached: async (key: string) => void kv.delete(key),
@@ -49,17 +63,19 @@ const ID = '11111111-1111-4111-8111-111111111111';
 beforeEach(() => {
   kv.clear();
   d1Calls.length = 0;
+  generationReads = 0;
   rows = { alpha: { id: ID, status: 'active' }, [ID]: { id: ID, status: 'active' } };
 });
 
 describe('lookupStoreCached', () => {
-  it('a hit costs one D1 read for any number of requests', async () => {
+  it('a hit costs two D1 reads (probe + guarded fill) once, then none for any number of requests', async () => {
     for (let i = 0; i < 50; i++)
       expect(await lookupStoreCached({ slug: 'alpha' }, ['active'])).toEqual({
         id: ID,
         status: 'active',
       });
-    expect(d1Calls).toHaveLength(1);
+    expect(d1Calls).toHaveLength(2);
+    expect(generationReads).toBe(1);
   });
   it('retains an authoritative demo hint without fetching a second directory row', async () => {
     rows[ID] = { id: ID, status: 'active', isDemo: false };
@@ -69,12 +85,18 @@ describe('lookupStoreCached', () => {
         status: 'active',
         isDemo: false,
       });
-    expect(d1Calls).toHaveLength(1);
+    expect(d1Calls).toHaveLength(2);
   });
 
-  it('an unknown slug is negatively cached: 100 probes, one D1 read', async () => {
+  it('an unknown key is NEVER cached: one D1 read per probe, no generation read, no cache write, and a store created next resolves at once', async () => {
     for (let i = 0; i < 100; i++) expect(await lookupStoreCached({ slug: 'nobody' })).toBeNull();
-    expect(d1Calls).toHaveLength(1);
+    for (let i = 0; i < 20; i++)
+      expect(await lookupStoreCached({ domain: `bot-${i}.example.com` })).toBeNull();
+    expect(d1Calls).toHaveLength(120);
+    expect(generationReads).toBe(0);
+    expect(kv.size).toBe(0);
+    rows.nobody = { id: ID, status: 'active' }; // created a moment later: no stale "not found" can exist
+    expect(await lookupStoreCached({ slug: 'nobody' })).toEqual({ id: ID, status: 'active' });
   });
   it('malformed, reserved and overlong keys cost no D1 read and no cache entry', async () => {
     for (const slug of ['', 'UPPER_CASE!', 'a'.repeat(80), 'www', 'api', '../x'])
@@ -91,7 +113,7 @@ describe('lookupStoreCached', () => {
       id: ID,
       status: 'suspended',
     });
-    expect(d1Calls).toHaveLength(1);
+    expect(d1Calls).toHaveLength(2);
   });
   it('a multi-key match is not cached (precedence stays in lookupStore)', async () => {
     await lookupStoreCached({ id: ID, slug: 'alpha' });
@@ -105,7 +127,7 @@ describe('lookupStoreCached', () => {
     await invalidateStoreDirectory(ID, 'alpha', 'shop.example.com');
     d1Calls.length = 0;
     expect(await lookupStoreCached({ slug: 'alpha' }, ['active'])).toBeNull();
-    expect(d1Calls).toHaveLength(1);
+    expect(d1Calls).toHaveLength(2);
   });
 });
 

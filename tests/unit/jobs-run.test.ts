@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCfBindings, setCfBindings } from '@api/cf/bindings';
 import { clearJobRegistry, registerJob } from '@api/lib/jobs/registry';
 import { runJobWorkflow } from '@api/lib/jobs/run-workflow';
+import { backendFor } from '@api/lib/store-backend';
 import {
   handleJobsBatch,
   jobRetryDelaySeconds,
@@ -457,5 +458,40 @@ describe('handleJobsBatch', () => {
 
   it('retry delay curve: 3 retries spread over about 21 minutes', () => {
     expect([1, 2, 3, 4, 10].map(jobRetryDelaySeconds)).toEqual([60, 300, 900, 900, 900]);
+  });
+});
+
+describe('runJobWorkflow: a store-looping step reads the backend flag in 1 + constant queries (Sentry EBDA-API-14, list-stores N+1)', () => {
+  it('N stores asked about inside ONE step cost a directory read, not N single-row reads', async () => {
+    const reads: string[] = [];
+    const ids = Array.from({ length: 12 }, (_, i) => `store-${String(i).padStart(3, '0')}`);
+    setCfBindings({
+      JOBS_WORKFLOW: { create: async () => ({ id: 'i' }) },
+      JOBS_QUEUE: { send: qsend },
+      JOB_GATE: {
+        idFromName: (n: string) => n,
+        get: (id: unknown) => gateStub(String(id)) as never,
+      },
+      PLATFORM_DB: {
+        prepare: (q: string) => {
+          reads.push(q);
+          return {
+            bind: (...b: unknown[]) => ({
+              first: async () => ({ storage_backend: 'do' }),
+              all: async () => ({
+                results: ids
+                  .filter(id => id > String(b[0] ?? ''))
+                  .map(id => ({ id, storage_backend: 'do' })),
+              }),
+            }),
+          };
+        },
+      },
+    } as never);
+    registerJob({ id: 'list-stores-job' }, async ({ step }) => {
+      await step.run('list-stores', async () => Promise.all(ids.map(id => backendFor(id))));
+    });
+    await runJobWorkflow(args('list-stores-job', { name: 'x/y', id: 'e1', data: {} }));
+    expect(reads.filter(q => /FROM stores/.test(q)).length).toBeLessThanOrEqual(2); // old code: 12
   });
 });

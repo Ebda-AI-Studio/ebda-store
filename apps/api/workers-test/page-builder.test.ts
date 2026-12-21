@@ -732,6 +732,15 @@ describe('visual builder page documents on the Worker', () => {
       await doSetStoreFields(m.storeId, {
         layoutSettings: { ...raw, hero: { ...raw.hero, enabled: false } },
       });
+      // The public layout is now cached for EVERY store (DO-CALLS-ALL-1221) and cleared by the real writers; this direct Durable Object
+      // write is not one of them, so clear the cache the way a real settings save does (a merchant PUT ends in bustStoreCaches).
+      // Without it CI (which has a cache backend) answers the layout read from the cache filled by publishAndRead above.
+      const bust = await call(`/stores/${m.storeId}`, {
+        method: 'PUT',
+        token: m.token,
+        body: { name: 'pb-oob renamed' },
+      });
+      expect(bust.status, bust.text).toBe(200);
       const res = await publicLayout(m);
       expect(res.json.data.rev).toBe(1);
       expect(res.json.data.definition.sections.find((s: any) => s.type === 'hero').hidden).toBe(

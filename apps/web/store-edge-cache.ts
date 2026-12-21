@@ -297,8 +297,111 @@ const epochMemo = new Map<string, { v: number; until: number }>();
 const BOUNDARY_TAG = /^bundle-boundary:([\w-]{8,64}):(\d{10,15})$/;
 const boundaryKey = (storeId: string) => `boundary/${storeId}`;
 
+/**
+ * R2 refuses a second write to the SAME object while one is in flight (error 10058, "Reduce your concurrent request rate
+ * for the same object"). A burst of purges for one store writes the same epoch keys at once (Sentry EBDA-WEB-2, 13 events
+ * in one hour), so writes are coalesced per key inside an isolate and a 10058 is retried a few times with jitter.
+ */
+const EPOCH_PUT_BACKOFF_MS = [100, 250, 450];
+const isRateLimited = (e: unknown): boolean =>
+  /\(10058\)|concurrent request rate for the same object/i.test(
+    e instanceof Error ? e.message : String(e)
+  );
+interface PutState {
+  want: number;
+  r2: R2Like;
+  run: Promise<void>;
+  /** When the write started: an entry older than {@link EPOCH_PUT_STALE_MS} is taken over (its runtime may have cancelled it). */
+  startedAt: number;
+  /** Set when a newer entry took over: this writer sends nothing more. */
+  abandoned: boolean;
+}
+/** An in-flight entry this old is presumed dead (a cancelled request leaves it behind): a fresh write starts. */
+const EPOCH_PUT_STALE_MS = 5_000;
+/** In-flight writes, ONE map per isolate keyed by the R2 object key: production builds a fresh R2 wrapper per request. */
+const putStates = new Map<string, PutState>();
+type Sleep = (ms: number) => Promise<void>;
+const realSleep: Sleep = ms => new Promise(r => setTimeout(r, ms));
+/** The longest one caller waits for its epoch to land; after that it fails and the API's durable purge retry takes over. */
+const EPOCH_PUT_MAX_WAIT_MS = 1_000;
+
+/** Retries a 10058; the value is re-read before EVERY attempt so a retry never re-sends a value older than the wanted max. */
+async function putWithRetry(state: PutState, key: string, sleep: Sleep): Promise<number> {
+  for (let attempt = 0; ; attempt++) {
+    if (state.abandoned) return state.want;
+    const v = state.want;
+    try {
+      await state.r2.put(epochObject(key), String(v));
+      return v;
+    } catch (e) {
+      const wait = EPOCH_PUT_BACKOFF_MS[attempt];
+      if (!isRateLimited(e) || wait === undefined) throw e;
+      await sleep(wait / 2 + Math.random() * (wait / 2));
+    }
+  }
+}
+
+/**
+ * One in-flight write per key per isolate. Callers during a write only raise (`max`) or replace (`latest`) the wanted
+ * value; the writer loops until what it stored equals the wanted value, so a caller's own value is stored (or a larger one)
+ * when its promise resolves and the epoch never goes backwards. A failure rejects every caller waiting; a caller waits at
+ * most `maxWait` ms.
+ */
+function putCoalesced(
+  r2: R2Like,
+  key: string,
+  value: number,
+  mode: 'max' | 'latest',
+  sleep: Sleep,
+  maxWait: number,
+  waitUntil?: (p: Promise<unknown>) => void
+): Promise<void> {
+  let state = putStates.get(key);
+  const now = Date.now();
+  if (state && now - state.startedAt <= EPOCH_PUT_STALE_MS) {
+    state.want = mode === 'max' ? Math.max(state.want, value) : value;
+    state.r2 = r2;
+  } else {
+    // No entry, or one so old its request was probably cancelled: start a fresh write that keeps the larger wanted value.
+    const old = state;
+    if (old) old.abandoned = true;
+    const fresh: PutState = {
+      want: old && mode === 'max' ? Math.max(old.want, value) : value,
+      r2,
+      startedAt: now,
+      abandoned: false,
+      run: Promise.resolve(),
+    };
+    fresh.run = (async () => {
+      try {
+        for (let done = -1; done !== fresh.want; ) done = await putWithRetry(fresh, key, sleep);
+      } finally {
+        // only our own entry: a takeover may already have replaced it
+        if (putStates.get(key) === fresh) putStates.delete(key);
+      }
+    })();
+    putStates.set(key, (state = fresh));
+    // The write belongs to the isolate, not to the request that started it: the runtime keeps it alive after that request
+    // answers or hits its cap. Its failure reaches callers through `run`, never as an unhandled rejection.
+    waitUntil?.(fresh.run.catch(() => {}));
+  }
+  const run = state.run;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('epoch write still pending')), maxWait);
+  });
+  return Promise.race([run, limit]).finally(() => clearTimeout(timer));
+}
+
 /** Record a purge: after this, no page rendered before `now` is served for these tags' stores. */
-export async function bumpEpochs(r2: R2Like, tags: string[], now: number): Promise<void> {
+export async function bumpEpochs(
+  r2: R2Like,
+  tags: string[],
+  now: number,
+  sleep: Sleep = realSleep,
+  maxWait = EPOCH_PUT_MAX_WAIT_MS,
+  waitUntil?: (p: Promise<unknown>) => void
+): Promise<void> {
   const boundaries: Array<[string, string]> = [];
   const plain: string[] = [];
   for (const t of tags) {
@@ -309,7 +412,11 @@ export async function bumpEpochs(r2: R2Like, tags: string[], now: number): Promi
   if (boundaries.length) {
     epochMemo.clear();
     try {
-      await Promise.all(boundaries.map(([id, ms]) => r2.put(epochObject(boundaryKey(id)), ms)));
+      await Promise.all(
+        boundaries.map(([id, ms]) =>
+          putCoalesced(r2, boundaryKey(id), Number(ms), 'latest', sleep, maxWait, waitUntil)
+        )
+      );
     } finally {
       epochMemo.clear();
     }
@@ -319,7 +426,9 @@ export async function bumpEpochs(r2: R2Like, tags: string[], now: number): Promi
   // This isolate forgets before and after, so it never serves its own pre-purge copy.
   epochMemo.clear();
   try {
-    await Promise.all([...keys].map(k => r2.put(epochObject(k), String(now))));
+    await Promise.all(
+      [...keys].map(k => putCoalesced(r2, k, now, 'max', sleep, maxWait, waitUntil))
+    );
   } finally {
     epochMemo.clear();
   }

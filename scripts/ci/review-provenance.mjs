@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { CONFIG as DEPLOY_CHANGE_PATHS, protectedChanges } from './deploy-change-label.mjs';
 
 // One bounded, read-only snapshot. Never query reviews from another head by fallback.
 const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjectID!, $withCodex: Boolean!) {
@@ -10,14 +11,15 @@ const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjec
       ... on Commit {
         oid
         author { user { id databaseId } }
-        committer { user { id databaseId } }
-        signature { isValid state wasSignedByGitHub signer { id databaseId } }
+        committer { email user { id databaseId } }
+        signature { isValid state wasSignedByGitHub signer { id databaseId login } }
       }
     }
     pullRequest(number: $pr) {
       number state isDraft baseRefName headRefOid reviewDecision
-      author { __typename ... on User { id databaseId } }
+      author { __typename ... on User { id databaseId } ... on Bot { id databaseId } }
       headRepository { id }
+      files(first: 100) { totalCount pageInfo { hasNextPage } nodes { path changeType } }
       comments(last: 100) @include(if: $withCodex) {
         totalCount pageInfo { hasPreviousPage hasNextPage }
         nodes { author { __typename ... on Bot { databaseId } } body }
@@ -34,19 +36,57 @@ const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjec
   }
 }`;
 
-const fullSha = /^[0-9a-f]{40}$/;
+const NO_APPROVAL = 'no-independent-exact-head-native-approval';
+const BUILDER_NEEDS_HUMAN = 'builder-pr-needs-native-human-approval';
+const BUILDER_MONEY_NEEDS_HUMAN = 'builder-pr-money-needs-native-human-approval';
+
+// AI-SCOPE-BOT-1221 (Ahmad): "AI for all non-money". The AI receipt counts for a builder PR unless a changed path is in the repo's ONE
+// money / auth / deploy list (scripts/ci/deploy-change-paths.json, the `deploy-change` label gate; never a second copy; a guard test in
+// test-review-provenance.mjs fails when a money-looking module under packages/repo/src/do or apps/api/src/services is missing from it).
+// GraphQL gives paths and a change type, not the diff, so this is a SUPERSET of that gate: a path is protected when it would be as an edit
+// OR a delete, any migration file counts (a DROP cannot be read here), any wrangler config counts, and so does an infra-delete file.
+// GraphQL gives only the NEW path of a renamed or copied file, so a rename, copy, type change (or an unknown change type) is always
+// protected: it could move money code under a harmless name. An unreadable, truncated or over-100-file list is protected too.
+const anyMatch = (list, file) => (Array.isArray(list) ? list : [list]).some(x => new RegExp(x).test(file));
+const PLAIN_STATUS = { ADDED: 'A', MODIFIED: 'M', DELETED: 'D' };
+export function touchesProtectedPath(files) {
+  if (!Array.isArray(files?.nodes) || files.totalCount !== files.nodes.length || files.nodes.length < 1 ||
+      files.nodes.length > 100 || files.pageInfo?.hasNextPage !== false) return true;
+  return files.nodes.some(f => {
+    if (typeof f?.path !== 'string' || !f.path || !Object.hasOwn(PLAIN_STATUS, f.changeType)) return true;
+    return protectedChanges([{ file: f.path, status: 'M' }, { file: f.path, status: 'D' }]).length > 0 ||
+      anyMatch(DEPLOY_CHANGE_PATHS.destructiveMigration.paths, f.path) ||
+      anyMatch(DEPLOY_CHANGE_PATHS.infraDelete.deletedFiles, f.path);
+  });
+}
+
+const fullSha =/^[0-9a-f]{40}$/;
 const repoName = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
 const nodeId = value => typeof value === 'string' && /^[A-Za-z0-9_+/=-]{1,200}$/.test(value);
 const positiveId = value => Number.isSafeInteger(value) && value > 0;
+// GitHub's fixed web-flow account: the identity that signs commits made through the GitHub API
+// (including GitHub App commits). Same on every GitHub instance; never configurable.
+const WEB_FLOW_DATABASE_ID = 19864447;
+const WEB_FLOW_LOGIN = 'web-flow';
+const WEB_FLOW_COMMITTER_EMAIL = 'noreply@github.com';
 const deny = reason => ({ ok: false, reason });
 const reviewerId = actor => actor?.__typename === 'User' && nodeId(actor.id) ? actor.id : null;
+
+// Optional narrow exception: PRs authored by these GitHub App bots may carry GitHub-signed heads.
+// Only valid with a human reviewer allowlist, and never overlapping the Codex reviewer bot.
+function validBuilderBots(ids, codexBotId, reviewerCount) {
+  if (ids === undefined) return true;
+  return Array.isArray(ids) && ids.length >= 1 && ids.length <= 4 && ids.every(positiveId) &&
+    new Set(ids).size === ids.length && !ids.includes(codexBotId) && reviewerCount > 0;
+}
 
 function validPolicy(policy, repo) {
   const reviewers = policy?.nativeReviewerIds;
   return policy?.repository === repo && nodeId(policy.repositoryId) &&
     Array.isArray(reviewers) && reviewers.every(nodeId) && new Set(reviewers).size === reviewers.length &&
     (policy.codexReviewerBotId === undefined || positiveId(policy.codexReviewerBotId)) &&
-    (reviewers.length > 0 || policy.codexReviewerBotId !== undefined);
+    (reviewers.length > 0 || policy.codexReviewerBotId !== undefined) &&
+    validBuilderBots(policy.builderBotIds, policy.codexReviewerBotId, reviewers.length);
 }
 
 function complete(history) {
@@ -54,8 +94,7 @@ function complete(history) {
     history.nodes.length <= 100 && history.pageInfo?.hasPreviousPage === false && history.pageInfo.hasNextPage === false;
 }
 
-function codexReceipt(pull, commit, head, botId) {
-  const people = [commit.author?.user, commit.committer?.user, commit.signature?.signer, pull.author];
+function codexReceipt(pull, people, head, botId) {
   if (!people.every(person => positiveId(person?.databaseId) && person.databaseId !== botId))
     return deny('unattributable-or-nonindependent-codex-actor');
   if (!complete(pull.comments) || pull.comments.nodes.some(comment => !comment?.author || typeof comment.body !== 'string'))
@@ -95,15 +134,40 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
       pull.state !== 'OPEN' || pull.isDraft !== false || commit?.oid !== head)
     return deny('not-current-same-repo-ready-default-branch-head');
 
-  const author = commit.author?.user?.id;
-  const committer = commit.committer?.user?.id;
-  const pullAuthor = reviewerId(pull.author);
   const signature = commit.signature;
   const signer = signature?.signer?.id;
-  // GitHub's web-flow signature proves GitHub signed the object, not that this user signed it.
-  if (!nodeId(author) || !nodeId(committer) || !pullAuthor || signer !== author ||
-      signature.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== false)
-    return deny('unattributable-head-signature');
+  const author = commit.author?.user?.id;
+  const builder = pull.author?.__typename === 'Bot';
+  let excluded;
+  let people;
+  if (builder) {
+    // Builder path: the PR and head commit are authored by a policy-listed GitHub App bot and the
+    // head is a GitHub-signed (web-flow) commit with no human committer. Every condition is required.
+    // ASSUMPTION (open question, unverified live): the head author is bound to the PR author by
+    // commit.author.user.id === pull.author.id. GitHub derives commit.author.user from the author
+    // EMAIL, and we have not shown that no one can craft an email that resolves to the bot's user id.
+    // The pinned-human exact-head approval required below is the backstop for that gap.
+    const bot = pull.author;
+    const committed = commit.committer;
+    if (!Array.isArray(policy.builderBotIds) || !positiveId(bot.databaseId) ||
+        !policy.builderBotIds.includes(bot.databaseId) || !nodeId(bot.id) || author !== bot.id ||
+        !committed || committed.user !== null || committed.email !== WEB_FLOW_COMMITTER_EMAIL ||
+        signature?.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== true ||
+        signature.signer?.databaseId !== WEB_FLOW_DATABASE_ID || signature.signer.login !== WEB_FLOW_LOGIN ||
+        !nodeId(signer))
+      return deny('unattributable-head-signature');
+    excluded = new Set([bot.id, author, signer]);
+    people = [commit.author.user, signature.signer, bot];
+  } else {
+    const committer = commit.committer?.user?.id;
+    const pullAuthor = reviewerId(pull.author);
+    // GitHub's web-flow signature proves GitHub signed the object, not that this user signed it.
+    if (!nodeId(author) || !nodeId(committer) || !pullAuthor || signer !== author ||
+        signature.isValid !== true || signature.state !== 'VALID' || signature.wasSignedByGitHub !== false)
+      return deny('unattributable-head-signature');
+    excluded = new Set([author, committer, pullAuthor, signer]);
+    people = [commit.author?.user, commit.committer?.user, signature.signer, pull.author];
+  }
 
   const reviews = pull.reviews;
   if (!complete(reviews))
@@ -112,7 +176,6 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
   if (![null, 'APPROVED', 'REVIEW_REQUIRED'].includes(pull.reviewDecision))
     return deny('invalid-github-review-decision');
 
-  const excluded = new Set([author, committer, pullAuthor, signer]);
   const latest = new Map();
   for (const review of reviews.nodes) {
     // A null row may conceal a decision, unlike a present review whose actor is not allowlisted.
@@ -135,8 +198,14 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
     return deny('allowlisted-review-dismissed-or-changes-requested');
   if ([...latest.values()].some(review => review.head === head))
     return { ok: true, reason: 'exact-native-evidence-observed' };
+  // AI-APPROVE-1221: for a builder-bot head the independent AI receipt (the exact Codex receipt rules, unchanged) counts like a
+  // pinned human's native approval, EXCEPT when the PR touches money, auth or a destructive change: then only the human counts.
+  if (builder) {
+    if (policy.codexReviewerBotId === undefined) return deny(BUILDER_NEEDS_HUMAN);
+    if (touchesProtectedPath(pull.files)) return deny(BUILDER_MONEY_NEEDS_HUMAN);
+  }
   if (policy.codexReviewerBotId !== undefined)
-    return codexReceipt(pull, commit, head, policy.codexReviewerBotId);
+    return codexReceipt(pull, people, head, policy.codexReviewerBotId);
   return deny('no-independent-exact-head-native-approval');
 }
 
@@ -163,7 +232,8 @@ export async function probe(input, token, request = fetch) {
     if (input.policy.codexReviewerBotId !== undefined && input.policy.nativeReviewerIds.length === 0)
       return await read(true);
     const native = await read(false);
-    return input.policy.codexReviewerBotId !== undefined && native.reason === 'no-independent-exact-head-native-approval'
+    return input.policy.codexReviewerBotId !== undefined &&
+      [NO_APPROVAL, BUILDER_NEEDS_HUMAN].includes(native.reason)
       ? await read(true) : native;
   } catch {
     return deny('github-snapshot-unavailable');

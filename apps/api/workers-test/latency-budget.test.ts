@@ -124,6 +124,12 @@ const ops: Record<string, string[]> = {};
  */
 const BUDGET: Record<string, { remote: number; waves: number }> = {
   'store resolve': { remote: 1, waves: 2 },
+  // DO-CALLS-ALL-1221 (workerd, 2026-12-21; this env has no native limiter bindings, so 3 of the 5 are exact limiter calls that prod serves
+  // natively): 0 generation reads, 0 KV writes, 2 D1 reads. Before: +4 AuthState generation calls and a KV put per bot host.
+  'resolve 404': { remote: 5, waves: 5 },
+  // cold directory + cold cache in this fixture (2 directory D1 reads + 2 generation reads); steady state is limiter + 2 generation reads + 2 StoreDO reads
+  'layout miss': { remote: 9, waves: 6 },
+  'layout hit': { remote: 1, waves: 3 },
   'product list': { remote: 3, waves: 4 },
   pdp: { remote: 3, waves: 4 },
   'cart get': { remote: 2, waves: 2 },
@@ -272,6 +278,20 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     await settled('store resolve', () => api('/public/stores/budget-shop'));
     await settled('product list', () => api('/public/products?limit=24', { headers: shopper }));
     await settled('pdp', () => api('/public/products/budget-product', { headers: shopper }));
+    // DO-CALLS-ALL-1221. A confirmed not-found host (a bot walking random hostnames): no generation read, no KV write. Measured on a host
+    // never seen before (the realistic bot), after a different unknown host warmed the isolate-level state.
+    const resolve404 = (host: string) =>
+      api('/public/store/resolve', { headers: { 'x-store-domain': host } });
+    await (await resolve404('warm-up-bot.ebda.app')).text();
+    const bot = await resolve404('nobody-budget.ebda.app');
+    expect(bot.status).toBe(404);
+    await bot.text();
+    measured['resolve 404'] = tallyOf(bot.headers.get('server-timing'));
+    ops['resolve 404'] = decodeURIComponent(bot.headers.get('x-dev-io-ops') ?? '').split('\n');
+    // the committed layout: the first read fills the cache (miss), the settled one is a hit
+    const layout = () => api(`/public/stores/${storeId}/layout`);
+    await measure('layout miss', await layout());
+    await settled('layout hit', layout);
     await twice('cart get', () =>
       api(`/stores/${storeId}/cart`, { headers: { 'x-session-id': 'sess-budget-get' } })
     );

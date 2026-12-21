@@ -28,7 +28,7 @@ vi.mock('../../apps/api/src/lib/store-directory', () => ({
 vi.mock('../../apps/api/src/lib/revalidate-storefront', () => ({ revalidateStorefront: () => {} }));
 
 const { bustStoreCaches } = await import('../../apps/api/src/services/store.service');
-const { demoLayoutCacheKey } = await import('../../apps/api/src/lib/demo-layout-cache-key');
+const { layoutCacheKey } = await import('../../apps/api/src/lib/demo-layout-cache-key');
 
 beforeEach(() => {
   calls.del.length = 0;
@@ -38,7 +38,7 @@ beforeEach(() => {
 describe('demo layout cache is purged on publish', () => {
   it('bustStoreCaches (every publish path) bumps the generation and deletes the demo layout key', async () => {
     await bustStoreCaches('store-1', 'storedemo-lamma', null);
-    const key = demoLayoutCacheKey('store-1');
+    const key = layoutCacheKey('store-1');
     expect(calls.bump).toContain(key);
     expect(calls.del).toContain(key);
     expect(calls.bump.indexOf(key)).toBeGreaterThan(-1);
@@ -48,11 +48,11 @@ describe('demo layout cache is purged on publish', () => {
       path.resolve(__dirname, '../../apps/api/src/routes/public-store-layout.routes.ts'),
       'utf8'
     );
-    expect(src).toContain('getCached(demoKey, 120, readCommitted');
-    expect(src).not.toMatch(/redis\.set\(\s*demoKey/);
-    expect(src).toContain('demoLayoutCacheKey(storeId)');
-    // only demo rows are ever stored
-    expect(src).toContain('cacheIf: v => v?.isDemo === true');
+    expect(src).toMatch(/getCached\(\s*layoutKey,\s*120/);
+    expect(src).not.toMatch(/redis\.set\(\s*layoutKey/);
+    expect(src).toContain('layoutCacheKey(storeId)');
+    // every store is cached now; only a missing row (null) is never stored
+    expect(src).toContain('cacheIf: v => v !== null');
   });
   it('the demo-home seed route publishes through publishDraft (which purges via bustStoreCaches)', () => {
     const routes = readFileSync(

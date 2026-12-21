@@ -2911,8 +2911,22 @@ router.get(
         return;
       }
 
-      const result = await getCached(`public:store:resolve:${lookup.cacheHost}`, 120, () =>
-        loadPayload(['active', 'suspended'])
+      // DO-CALLS-ALL-1221: a confirmed not-found must not run the guarded fill (its generation reads are Durable Object round trips,
+      // and a bot host is never a store). On a cache miss `beforeFill` asks the directory (a hit is cached; a negative is a direct D1
+      // read and is never stored) whether the host is a store at all: not found answers null with no generation read and no write.
+      const result = await getCached<Awaited<ReturnType<typeof loadPayload>> | null>(
+        `public:store:resolve:${lookup.cacheHost}`,
+        120,
+        () => loadPayload(['active', 'suspended']),
+        {
+          beforeFill: async () =>
+            (await lookupStoreCached(
+              lookup.by === 'slug' ? { slug: lookup.slug } : { domain: lookup.domain },
+              ['active', 'suspended']
+            ))
+              ? undefined
+              : { value: null },
+        }
       );
 
       if (!result) {

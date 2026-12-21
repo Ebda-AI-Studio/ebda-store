@@ -25,6 +25,12 @@ describe('tap-targets job', () => {
     expect(ci.jobs.changes.outputs.tap_targets).toContain('steps.affected.outputs.tap_targets');
   });
 
+  it('also runs on the nightly schedule, and a red one reaches the failure notice (register row 902)', () => {
+    expect(String(job.if)).toContain("|| github.event_name == 'schedule')");
+    expect(String(ci.jobs['tap-targets-gate'].if)).toContain("|| github.event_name == 'schedule')");
+    expect(ci.jobs['notify-failure'].needs).toContain('tap-targets-gate');
+  });
+
   it('runs the Playwright guard and stops its servers by pid, never by pattern', () => {
     const steps: Array<{ run?: string }> = job.steps;
     const all = steps.map(s => s.run ?? '').join('\n');
