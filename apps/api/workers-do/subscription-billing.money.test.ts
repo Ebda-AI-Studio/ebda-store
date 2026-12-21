@@ -1,5 +1,5 @@
 /**
- * SP5 task 3 — EGP subscription billing against a real Postgres.
+ * SP5 task 3 — EGP subscription billing on workerd + the platform D1 (ported from tests/integration/subscription-billing.test.ts, Postgres retired).
  *
  * Covers: null-price refusal, checkout -> webhook activation, idempotent
  * renewal (cron twice = one charge), the dunning schedule to downgrade,
@@ -18,18 +18,17 @@
  *      `status: { in: ['pending','succeeded'] }` -> "a late failed webhook
  *      after succeeded" fails (store downgraded / row flipped).
  */
-import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest';
-import crypto from 'crypto';
-import http from 'http';
-import type { AddressInfo } from 'net';
-import express from 'express';
-import { prisma, withRlsBypass } from '@ebda/database';
-import { exhaustFoundingSlots } from '../helpers/exhaust-founding-slots';
+import { describe, it as vitestIt, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest';
+import crypto from 'node:crypto';
+import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
+import { createPostgresRemovedClient, prisma, runWithRequestDb } from '@ebda/database';
+import { encodeRpc } from '@ebda-src/repo';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+import '../src/services/platform/router';
+import '../src/lib/store-scope-resolver';
 import { planLimitsSchema } from '@ebda/shared';
-import {
-  StubBillingProvider,
-  setBillingProviderForTests,
-} from '../../apps/api/src/services/billing';
+import { StubBillingProvider, setBillingProviderForTests } from '../src/services/billing';
 import {
   applyWebhookEvent,
   cancelSubscription,
@@ -46,23 +45,41 @@ import {
   sweepStuckCharges,
   startCheckout,
   handleBillingWebhook,
-} from '../../apps/api/src/services/billing/subscription-billing.service';
+} from '../src/services/billing/subscription-billing.service';
 import {
   KashierBillingProvider,
   kashierSignaturePayload,
-} from '../../apps/api/src/services/billing/kashier.provider';
-import { addDays, addInterval } from '../../apps/api/src/services/billing/period';
-import { periodStartFor } from '../../apps/api/src/services/billing/proration';
-import { encryption } from '../../apps/api/src/services/encryption.service';
-import { EmailService } from '../../apps/api/src/services/email.service';
-import { socketService } from '../../apps/api/src/services/socket.service';
-import { errorHandler } from '../../apps/api/src/middleware/error-handler';
-import billingWebhookRoutes from '../../apps/api/src/routes/billing-webhook.routes';
+} from '../src/services/billing/kashier.provider';
+import { addDays, addInterval } from '../src/services/billing/period';
+import { periodStartFor } from '../src/services/billing/proration';
+import { encryption } from '../src/services/encryption.service';
+import { EmailService } from '../src/services/email.service';
+import { socketService } from '../src/services/socket.service';
+import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import { configureIdentityClient } from '../src/lib/identity-client';
+import { createServer } from 'node:http';
+import express from 'express';
+import { handleAsNodeRequest } from 'cloudflare:node';
+import { errorHandler } from '../src/middleware/error-handler';
+import billingWebhookRoutes from '../src/routes/billing-webhook.routes';
 
 // Card paths are exercised explicitly; the product default is InstaPay-only.
 process.env.BILLING_TRIAL_CARD_MODE = 'card_on_file';
-const hasDb =
-  !!process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost:5432/test_db');
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+};
+// a Worker request has its own database scope (no process Prisma client): every case runs inside one
+const it = ((name: string, fn: () => Promise<void>, timeout?: number) =>
+  vitestIt(
+    name,
+    () => runWithRequestDb(() => createPostgresRemovedClient(() => undefined), fn),
+    timeout
+  )) as typeof vitestIt;
+// the model router answers every prisma.<model> call from the platform D1 once its family marker exists (as in production);
+// the old withRlsBypass(tx => ...) callbacks run against that same routed client
+const withRlsBypass = <T>(f: (tx: typeof prisma) => Promise<T>) => f(prisma);
 
 const uniq = crypto.randomUUID().slice(0, 8);
 const PRO = `bpro-${uniq}`; // 49900 / 499000
@@ -94,23 +111,33 @@ const limits = planLimitsSchema.parse({
 
 const T0 = new Date('2026-11-03T04:00:00.000Z');
 
+/** one statement on a store's own Durable Object (the merchant's catalogue lives there) */
+const doSql = (storeId: string, sql: string, ...p: unknown[]) =>
+  runInDurableObject(
+    e.STORE_DO.get(e.STORE_DO.idFromName(storeId)),
+    (_i, st) => st.storage.sql.exec(sql, ...p).toArray() as Array<Record<string, any>>
+  );
+
 async function makeStore() {
-  const id = crypto.randomUUID().slice(0, 10);
-  const user = await prisma.user.create({
-    data: {
-      email: `bill-${id}@test.local`,
-      passwordHash: 'x',
-      firstName: 'Bill',
-      lastName: 'Ing',
-      role: 'store_admin',
-    },
-  });
-  const store = await prisma.store.create({
-    data: { name: `bill-${id}`, slug: `bill-${id}`, ownerId: user.id, status: 'active' },
-  });
-  created.users.push(user.id);
-  created.stores.push(store.id);
-  return store.id;
+  const id = crypto.randomUUID();
+  await e.PLATFORM_DB.prepare(
+    "INSERT INTO stores (id, name, slug, owner_id, status, storage_backend) VALUES (?1, ?2, ?2, ?3, 'active', 'do')"
+  )
+    .bind(id, `bill-${id.slice(0, 10)}`, crypto.randomUUID())
+    .run();
+  // the merchant's name, slug and settings live in the store's own Durable Object
+  const stub = e.STORE_DO.get(e.STORE_DO.idFromName(id));
+  await stub.moneyOp(id, 'cancel', encodeRpc({ orderId: 'nope' })); // binds the store
+  await runInDurableObject(stub, (_i, st) =>
+    st.storage.sql.exec(
+      `INSERT OR REPLACE INTO store_profile (store_id, name, slug, owner_id) VALUES (?, ?, ?, 'owner')`,
+      id,
+      `bill-${id.slice(0, 10)}`,
+      `bill-${id.slice(0, 10)}`
+    )
+  );
+  created.stores.push(id);
+  return id;
 }
 
 /** A store already subscribed (as if checkout had completed) with a saved card. */
@@ -188,9 +215,75 @@ let emailSpy: ReturnType<typeof vi.spyOn>;
 let bellSpy: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async () => {
-  if (!hasDb) return;
+  setCfBindings(e as unknown as CfBindings);
+  // the identity service is the one thing this lane does not run: the store record resolves its owner through it
+  configureIdentityClient({
+    getAccountState: async id => ({
+      id,
+      email: `${id}@billing-test.invalid`,
+      emailVerified: true,
+      mfaEnabled: false,
+      mfaEnrolledAt: null,
+      status: 'active',
+      role: 'store_admin',
+      firstName: 'Bill',
+      lastName: 'Ing',
+      phone: null,
+      language: 'en',
+    }),
+    getAccountsBrief: async ids =>
+      ids.map(id => ({
+        id,
+        email: `${id}@billing-test.invalid`,
+        firstName: 'Bill',
+        lastName: 'Ing',
+        status: 'active',
+      })) as never,
+  });
+  await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+  // every platform family is on D1, as in production (the router answers prisma.<model> from it)
+  for (const [i, k] of [
+    'billing',
+    'access',
+    'platform',
+    'inbox',
+    'ai-usage',
+    'analytics',
+    'payments',
+    'ops',
+    'audit',
+  ].entries())
+    await e.PLATFORM_DB.prepare(
+      'INSERT OR REPLACE INTO system_settings (id, key, value) VALUES (?1, ?2, \'{"on":true}\')'
+    )
+      .bind(`billing-marker-${i}`, `platform_cutover.${k}`)
+      .run();
+  for (const p of DEFAULT_PLAN_SEEDS)
+    await e.PLATFORM_DB.prepare(
+      'INSERT OR IGNORE INTO plans (id, code, name_en, name_ar, feature_tier, limits, price_monthly_minor, price_yearly_minor, is_public) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)'
+    )
+      .bind(
+        `plan-${p.code}`,
+        p.code,
+        p.nameEn,
+        p.nameAr,
+        p.featureTier,
+        JSON.stringify(p.limits),
+        p.priceMonthlyMinor,
+        p.priceYearlyMinor,
+        p.isPublic ? 1 : 0
+      )
+      .run();
   setBillingProviderForTests(stub);
-  await exhaustFoundingSlots(sql => prisma.$executeRawUnsafe(sql));
+  // FOUNDING-1: the first 20 paying stores get a free month, which moves a period end. Fill the 20 slots with inert rows so the
+  // exact-period-end assertions are not at the mercy of that global counter.
+  for (let g = 1; g <= 20; g++)
+    await e.PLATFORM_DB.prepare(
+      `INSERT OR IGNORE INTO billing_grants (id, kind, beneficiary_id, months, status, idempotency_key)
+       VALUES (?1, 'founding', ?2, 1, 'applied', ?3)`
+    )
+      .bind(crypto.randomUUID(), `test-filler-${g}`, `founding:test-filler-${g}`)
+      .run();
   await prisma.plan.createMany({
     data: [
       {
@@ -243,19 +336,12 @@ beforeEach(() => {
   stub.reset();
   emailSpy = vi.spyOn(EmailService, 'sendSubscriptionBillingNotice').mockResolvedValue(undefined);
   bellSpy = vi.spyOn(socketService, 'notifyStore').mockImplementation(() => undefined);
+  emailSpy.mockClear();
+  bellSpy.mockClear();
 });
 
-afterAll(async () => {
-  if (!hasDb) return;
+afterAll(() => {
   setBillingProviderForTests(null);
-  await withRlsBypass(async tx => {
-    // billing_events rows go with their store (FK cascade); a direct delete is refused by design.
-    await tx.storeSubscription.deleteMany({ where: { storeId: { in: created.stores } } });
-    await tx.store.deleteMany({ where: { id: { in: created.stores } } });
-    await tx.user.deleteMany({ where: { id: { in: created.users } } });
-    await tx.billingWebhookEvent.deleteMany({ where: { provider: 'stub' } });
-    await tx.plan.deleteMany({ where: { code: { in: created.plans } } });
-  });
 });
 
 function stubEvent(
@@ -286,7 +372,7 @@ async function deliver(
   return applyWebhookEvent('stub', ev, now);
 }
 
-describe.skipIf(!hasDb)('plan prices', () => {
+describe('plan prices', () => {
   it('refuses to check out a plan whose price is null (clear error, no ledger row)', async () => {
     const storeId = await makeStore();
     const err = await startCheckout({ storeId, planCode: NOPRICE, provider: stub }).catch(e => e);
@@ -336,7 +422,7 @@ describe.skipIf(!hasDb)('plan prices', () => {
   });
 });
 
-describe.skipIf(!hasDb)('checkout -> webhook activates the plan', () => {
+describe('checkout -> webhook activates the plan', () => {
   it('creates a pending ledger row, redirects, and the signed webhook makes it active', async () => {
     const storeId = await makeStore();
     const out = await startCheckout({ storeId, planCode: PRO, provider: stub });
@@ -387,7 +473,7 @@ describe.skipIf(!hasDb)('checkout -> webhook activates the plan', () => {
   });
 });
 
-describe.skipIf(!hasDb)('webhooks: replay and out-of-order', () => {
+describe('webhooks: replay and out-of-order', () => {
   it('a replayed delivery leaves exactly one ledger row, one inbox row and one effect', async () => {
     const storeId = await makeStore();
     const { billingEventId } = await startCheckout({ storeId, planCode: PRO, provider: stub });
@@ -463,7 +549,7 @@ describe.skipIf(!hasDb)('webhooks: replay and out-of-order', () => {
   });
 });
 
-describe.skipIf(!hasDb)('renewal is idempotent', () => {
+describe('renewal is idempotent', () => {
   it('running the cycle twice charges once and renews the period once', async () => {
     const { storeId, subId } = await subscribedStore({});
     const a = await cycleFor(T0, storeId);
@@ -507,10 +593,7 @@ describe.skipIf(!hasDb)('renewal is idempotent', () => {
     const { storeId, subId } = await subscribedStore({});
     const flaky = new StubBillingProvider();
     flaky.chargeSavedCard = async () => {
-      throw new (await import('../../apps/api/src/services/billing')).BillingProviderError(
-        'timeout',
-        false
-      );
+      throw new (await import('../src/services/billing')).BillingProviderError('timeout', false);
     };
     expect(await renewSubscription(subId, T0, flaky)).toMatchObject({ status: 'pending' });
     expect(await renewSubscription(subId, addDays(T0, 1), stub)).toEqual({
@@ -653,14 +736,18 @@ describe.skipIf(!hasDb)('renewal is idempotent', () => {
   });
 });
 
-describe.skipIf(!hasDb)('dunning: day 0, day 3, day 7, then downgrade', () => {
+describe('dunning: day 0, day 3, day 7, then downgrade', () => {
   it('follows the schedule and downgrades to free + canceled, keeping the data', async () => {
     const { storeId, subId } = await subscribedStore({});
     const only = { subscriptionIds: [subId] };
     // a product proves data is kept
-    await prisma.product.create({
-      data: { storeId, name: 'keep me', slug: `keep-${uniq}`, price: 1000 },
-    });
+    await doSql(
+      storeId,
+      `INSERT INTO products (id, store_id, name, slug, price) VALUES (?, ?, 'keep me', ?, 1000)`,
+      crypto.randomUUID(),
+      storeId,
+      `keep-${uniq}`
+    );
     stub.declineAll = true;
 
     // day 0: fails -> past_due, retry in 3 days
@@ -708,7 +795,7 @@ describe.skipIf(!hasDb)('dunning: day 0, day 3, day 7, then downgrade', () => {
     expect(bellSpy).toHaveBeenCalledTimes(3);
 
     // data kept, three distinct ledger rows with the retry key shape
-    expect(await prisma.product.count({ where: { storeId } })).toBe(1);
+    expect((await doSql(storeId, 'SELECT COUNT(*) AS n FROM products'))[0].n).toBe(1);
     const rows = await ledger(storeId);
     expect(rows.map(r => r.idempotencyKey)).toEqual([
       `sub:${subId}:${T0.toISOString()}`,
@@ -742,7 +829,7 @@ describe.skipIf(!hasDb)('dunning: day 0, day 3, day 7, then downgrade', () => {
   });
 });
 
-describe.skipIf(!hasDb)('comped is never charged', () => {
+describe('comped is never charged', () => {
   it('skips a comped subscription even with a card on file and an expired period', async () => {
     const { storeId, subId } = await subscribedStore({
       planCode: 'comped',
@@ -776,7 +863,7 @@ describe.skipIf(!hasDb)('comped is never charged', () => {
   });
 });
 
-describe.skipIf(!hasDb)('trial end', () => {
+describe('trial end', () => {
   const FAR = addDays(T0, 100);
 
   it('trial not ended: untouched, no charge', async () => {
@@ -851,7 +938,7 @@ describe.skipIf(!hasDb)('trial end', () => {
   });
 });
 
-describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
+describe('cancel, upgrade, downgrade', () => {
   it('cancel at period end keeps the plan until then, never charges, then moves to free', async () => {
     const { storeId, subId } = await subscribedStore({ periodEnd: addDays(T0, 10) });
     const out = await cancelSubscription({ storeId });
@@ -1133,7 +1220,7 @@ describe.skipIf(!hasDb)('cancel, upgrade, downgrade', () => {
 const planCodes = async () =>
   (await prisma.plan.findMany({ select: { code: true } })).map(p => p.code);
 
-describe.skipIf(!hasDb)('B2: term basis and the renewal window', () => {
+describe('B2: term basis and the renewal window', () => {
   it('a plan set with no payment is "assigned"; a succeeded plan payment this period makes it "paid"; comped is comped', async () => {
     const now = new Date();
     const { storeId, subId } = await subscribedStore({
@@ -1212,7 +1299,7 @@ describe.skipIf(!hasDb)('B2: term basis and the renewal window', () => {
   });
 });
 
-describe.skipIf(!hasDb)('refunds and the append-only ledger', () => {
+describe('refunds and the append-only ledger', () => {
   it('refunds part then the rest of a succeeded charge; over-refund is refused', async () => {
     const { storeId } = await subscribedStore({});
     await cycleFor(T0, storeId);
@@ -1295,7 +1382,7 @@ describe.skipIf(!hasDb)('refunds and the append-only ledger', () => {
       withRlsBypass(tx =>
         tx.billingEvent.update({ where: { id: row.id }, data: { status: 'failed' } })
       )
-    ).rejects.toThrow(/succeeded charge cannot become/);
+    ).rejects.toThrow(/a succeeded charge can only become refunded/);
   });
 
   it('exposes the ledger to super-admin and the charges list to the merchant', async () => {
@@ -1311,10 +1398,10 @@ describe.skipIf(!hasDb)('refunds and the append-only ledger', () => {
   });
 });
 
-describe.skipIf(!hasDb)('POST /api/v1/webhooks/billing/:provider', () => {
-  let server: http.Server;
-  let base = '';
-  beforeAll(async () => {
+describe('POST /api/v1/webhooks/billing/:provider', () => {
+  // the same express route the Worker serves, driven through workerd's node http bridge
+  const PORT = 4872;
+  beforeAll(() => {
     const app = express();
     app.use(
       '/api/v1/webhooks/billing',
@@ -1322,11 +1409,8 @@ describe.skipIf(!hasDb)('POST /api/v1/webhooks/billing/:provider', () => {
       billingWebhookRoutes
     );
     app.use(errorHandler);
-    server = http.createServer(app);
-    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    createServer(app).listen(PORT);
   });
-  afterAll(() => new Promise<void>(r => server.close(() => r())));
 
   it('rejects a forged delivery (401), accepts a signed one, and treats a replay as a duplicate', async () => {
     const storeId = await makeStore();
@@ -1337,11 +1421,22 @@ describe.skipIf(!hasDb)('POST /api/v1/webhooks/billing/:provider', () => {
       { token: 'tok_http' }
     );
     const post = (body: string, h: Record<string, string>, provider = 'stub') =>
-      fetch(`${base}/api/v1/webhooks/billing/${provider}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...h },
-        body,
-      });
+      runWithRequestDb(
+        () => createPostgresRemovedClient(() => undefined),
+        () =>
+          handleAsNodeRequest(
+            PORT,
+            new Request(`http://api.test/api/v1/webhooks/billing/${provider}`, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                'content-length': String(new TextEncoder().encode(body).length),
+                ...h,
+              },
+              body,
+            })
+          )
+      );
 
     const forged = await post(rawBody, { 'x-stub-signature': 'f'.repeat(64) });
     expect(forged.status).toBe(401);
@@ -1366,7 +1461,7 @@ describe.skipIf(!hasDb)('POST /api/v1/webhooks/billing/:provider', () => {
 // ── PROVIDERS-17: a Kashier billing delivery is applied only as Kashier's own record says.
 // `event` (refund vs payment) is outside Kashier's signature: a relabelled genuine charge must
 // still activate the plan, and nothing is applied (nor marked seen) while Kashier cannot answer.
-describe.skipIf(!hasDb)('Kashier billing webhook: confirm before apply', () => {
+describe('Kashier billing webhook: confirm before apply', () => {
   const KEY = 'billing-kashier-api-key';
   let detailsDown = false;
   const txnRecords = new Map<string, { order: string; operation: string; status: string }>();

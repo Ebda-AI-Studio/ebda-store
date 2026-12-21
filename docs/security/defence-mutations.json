@@ -1959,7 +1959,7 @@
       "source": "apps/api/src/services/billing/subscription-billing.service.ts",
       "find": "  if (provider.confirmWebhookEvent && event.kind !== 'ignored') {",
       "replace": "  if (false as boolean) {",
-      "test": "tests/integration/subscription-billing.test.ts"
+      "test": "apps/api/workers-do/subscription-billing.money.test.ts"
     },
     {
       "id": "kashier-confirm-transaction-must-match",
