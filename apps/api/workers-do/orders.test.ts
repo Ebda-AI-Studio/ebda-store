@@ -369,6 +369,109 @@ describe('StoreDO.moneyOp orders', () => {
     });
   });
 
+  // M11 (register row 1083): the cases of the Postgres stock-hold-cap file, on the DO (open unpaid orders per phone, email, IP)
+  describe('open unpaid order cap (stock-hold abuse)', () => {
+    const hold = (
+      stub: ReturnType<typeof stubFor>,
+      store: string,
+      address: Record<string, unknown>,
+      over: object = {}
+    ) =>
+      op(
+        stub,
+        store,
+        'createOrder',
+        order({ paymentMethod: 'cod', shippingAddress: { name: 'A', ...address }, ...over })
+      );
+    const result = (a: Answer) => (a.ok ? 'ok' : a.code);
+    const TOO_MANY = 'TOO_MANY_OPEN_ORDERS';
+
+    it('the 3rd open COD hold from the SAME phone is refused (default cap 2); the first two succeed', async () => {
+      const stub = await seed('hold-phone', 100);
+      const phone = '+201055500001';
+      const r = [];
+      for (let i = 0; i < 3; i++) r.push(result(await hold(stub, 'hold-phone', { phone })));
+      expect(r).toEqual(['ok', 'ok', TOO_MANY]);
+      expect(await num(stub, `SELECT inventory AS n FROM products`)).toBe(98);
+    });
+
+    it('the 3rd open InstaPay hold from the SAME email is refused, however the address is cased or padded', async () => {
+      const stub = await seed('hold-email', 100);
+      const r = [];
+      for (const email of ['Mona@Example.com', ' mona@example.com ', 'MONA@EXAMPLE.COM'])
+        r.push(result(await hold(stub, 'hold-email', { email }, { paymentMethod: 'instapay' })));
+      expect(r).toEqual(['ok', 'ok', TOO_MANY]);
+    });
+
+    it('the 3rd open COD hold from the SAME checkout IP is refused once the IP cap is reached, with no phone or email', async () => {
+      const stub = await seed('hold-ip', 100);
+      const r = [];
+      for (let i = 0; i < 3; i++)
+        r.push(
+          result(
+            await hold(stub, 'hold-ip', {}, { checkoutIp: '203.0.113.7', holdCaps: { ip: 2 } })
+          )
+        );
+      expect(r).toEqual(['ok', 'ok', TOO_MANY]);
+    });
+
+    it('eight distinct contacts on one shared IP are allowed, the ninth is refused (ceiling set to 8; QA-HOLDS-1)', async () => {
+      const stub = await seed('hold-cgnat', 100);
+      const r = [];
+      for (let i = 0; i < 9; i++)
+        r.push(
+          result(
+            await hold(
+              stub,
+              'hold-cgnat',
+              { phone: `+20105550010${i}` },
+              { checkoutIp: '100.64.0.9', holdCaps: { ip: 8 } }
+            )
+          )
+        );
+      expect(r.slice(0, 8).every(x => x === 'ok')).toBe(true);
+      expect(r[8]).toBe(TOO_MANY);
+    });
+
+    it('a gateway-labelled hold counts against the looser cap of 5: five succeed, the sixth is refused; an invented label gets no way around it', async () => {
+      for (const method of ['paymob', 'made-up-label']) {
+        const store = `hold-gw-${method}`;
+        const stub = await seed(store, 100);
+        const r = [];
+        for (let i = 0; i < 6; i++)
+          r.push(
+            result(await hold(stub, store, { phone: '+201055500020' }, { paymentMethod: method }))
+          );
+        expect(r).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', TOO_MANY]);
+      }
+    });
+
+    it('the same signals in ANOTHER store are a separate budget (tenant isolation of the cap)', async () => {
+      const a = await seed('hold-tenant-a', 100);
+      const b = await seed('hold-tenant-b', 100);
+      const phone = '+201055500040';
+      await hold(a, 'hold-tenant-a', { phone });
+      await hold(a, 'hold-tenant-a', { phone });
+      expect(result(await hold(a, 'hold-tenant-a', { phone }))).toBe(TOO_MANY);
+      expect(result(await hold(b, 'hold-tenant-b', { phone }))).toBe('ok');
+    });
+
+    it('a configured lower cap applies (manual: 1), and a normal customer with one or two legitimate orders is never blocked', async () => {
+      const stub = await seed('hold-config', 100);
+      const phone = '+201055500030';
+      expect(result(await hold(stub, 'hold-config', { phone }, { holdCaps: { manual: 1 } }))).toBe(
+        'ok'
+      );
+      expect(result(await hold(stub, 'hold-config', { phone }, { holdCaps: { manual: 1 } }))).toBe(
+        TOO_MANY
+      );
+      const normal = await seed('hold-normal', 100);
+      const first = await hold(normal, 'hold-normal', { phone: '+201055500031' });
+      const second = await hold(normal, 'hold-normal', { phone: '+201055500031' });
+      expect([result(first), result(second)]).toEqual(['ok', 'ok']);
+    });
+  });
+
   // PR R2 (Ruling CF-R2-1): GAPLESS fiscal numbering
   it('80 concurrent orders get 80 consecutive receipt numbers: no gap, no duplicate, the failed ones burn none', async () => {
     const stub = await seed('fiscal-gapless', 60);
