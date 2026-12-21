@@ -32,7 +32,6 @@ import { sanitizeReturnTo, returnToShowing } from '../../../../../lib/return-to'
 import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
-import { productPhotoGuidance } from '@/lib/product-photo-guidance';
 
 type DiscountType = 'none' | 'percentage' | 'fixed';
 
@@ -384,8 +383,7 @@ export default function NewProductPage() {
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="text-lg font-semibold text-foreground">{t('sections.media')}</h2>
               <p className="text-xs text-muted-foreground">
-                {t('fields.mediaSizeHint', productPhotoHintValues())}{' '}
-                {productPhotoGuidance(uiLocale)}
+                {t('fields.mediaSizeHint', productPhotoHintValues())}
               </p>
             </div>
             <MultiImageUpload

@@ -6,7 +6,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IntlMessageFormat } from 'intl-messageformat';
-import { productPhotoGuidance } from '../../apps/admin/src/lib/product-photo-guidance';
 import {
   IMAGE_STANDARDS,
   productPhotoHintValues,
@@ -47,9 +46,15 @@ describe('product photo hint', () => {
     }
   );
 
-  it('explains the recommendation in both languages without promising compression', () => {
-    expect(productPhotoGuidance('ar')).toBe('الصور الأخف بتفتح أسرع على الموبايل.');
-    expect(productPhotoGuidance('en')).toBe('Lighter images load faster on phones.');
+  it.each([
+    ['ar', 'الصور الأخف بتفتح أسرع على الموبايل.'],
+    ['en', 'Lighter images load faster on phones.'],
+  ] as const)('%s: both photo hint messages explain why lighter images help', (locale, advice) => {
+    for (const form of ['new', 'edit'] as const) {
+      const raw = messages(locale).products[form].fields.mediaSizeHint;
+      const text = new IntlMessageFormat(raw, locale).format(productPhotoHintValues());
+      expect(text).toContain(advice);
+    }
   });
 
   it('both forms show the advice with the one standard size line', () => {
@@ -58,8 +63,7 @@ describe('product photo hint', () => {
       'apps/admin/src/app/stores/[id]/products/[productId]/edit/page.tsx',
     ]) {
       const src = page(rel);
-      expect(src).toContain('productPhotoHintValues()');
-      expect(src).toMatch(/\{productPhotoGuidance\((?:uiLocale|locale)\)\}/);
+      expect(src).toMatch(/mediaSizeHint', productPhotoHintValues\(\)/);
       expect(src).not.toContain("recommendedSizeTextForTemplate('productPrimary'");
       expect(src).not.toMatch(/recommendedSizeHint=\{recommendedSizeTextForTemplate/);
     }
