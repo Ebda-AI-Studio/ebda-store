@@ -13,7 +13,18 @@ export default defineConfig({
   oxc: {
     jsx: 'automatic',
   },
-  plugins: [perAppAtAlias()],
+  plugins: [
+    perAppAtAlias(),
+    {
+      name: 'stryker-process-isolation',
+      configureVitest({ project }) {
+        // Stryker passes pool: 'threads' as a Node API option, overriding test.pool.
+        // Set the resolved pool before tests start so native crashes in a test worker
+        // cannot segfault the Stryker child process itself.
+        project.config.pool = 'forks';
+      },
+    },
+  ],
   test: {
     globalSetup: ['./tests/global-setup-assistant-assets.ts'],
     globals: true,
@@ -26,13 +37,15 @@ export default defineConfig({
       // Freshness check of a generated file against a script that resolves paths from the ORIGINAL checkout; inside the
       // Stryker sandbox the two differ, so the dry run failed (nightly mutation red since 2026-11-21). CI's unit job runs it.
       'tests/unit/assistant-adapter.test.ts',
+      // This runner-config test boots a second Vitest server; it does not exercise mutation targets.
+      'tests/unit/stryker-vitest-pool.test.ts',
     ],
     // Only load global setup — NOT setup-e2e.ts (which blocks without TEST_DATABASE_URL)
     setupFiles: ['./tests/setup-git-env.ts', './tests/setup.ts'],
     testTimeout: 30000,
     hookTimeout: 30000,
     pool: 'forks',
-    maxWorkers: 2,
+    maxWorkers: 1,
     retry: 0,
   },
   resolve: {
