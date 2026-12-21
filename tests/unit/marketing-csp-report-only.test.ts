@@ -24,7 +24,7 @@ const cfg = JSON.parse(
 );
 
 function assertNonces(body: string, nonce: string) {
-  const scripts = Array.from(body.matchAll(/<script\b([^>]*)>/g), match => match[1]);
+  const scripts = Array.from(body.matchAll(/<script\b([^>]*)>/gi), match => match[1]);
   const executable = scripts.filter(tag => !tag.includes('application/ld+json'));
   expect(executable).not.toHaveLength(0);
   for (const tag of executable) expect(tag).toContain(`nonce="${nonce}"`);
