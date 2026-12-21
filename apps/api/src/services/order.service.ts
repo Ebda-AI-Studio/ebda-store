@@ -1165,6 +1165,7 @@ export class OrderService {
         id: true,
         trackInventory: true,
         costPrice: true,
+        status: true,
         // B2B minimum order quantity (Review Focus 7): judged below on the product total.
         moq: true,
         // Made-to-order lead time: the longest one in the cart sets the earliest delivery date (Ruling B4-7).
@@ -1182,6 +1183,10 @@ export class OrderService {
       },
     });
     const productInternalsById = new Map(productInternals.map(p => [p.id, p]));
+    // Use the fresh product status, not the cart snapshot: archiving does not delete the row.
+    for (const product of productInternals) {
+      if (product.status === 'archived') productInternalsById.delete(product.id);
+    }
 
     // Every cart line MUST resolve to a live product. A hard delete between
     // cart load and here leaves a map miss, and the two `trackInventory` reads

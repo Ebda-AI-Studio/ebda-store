@@ -603,6 +603,27 @@ describe('OrderService', () => {
       ).rejects.toThrow(/no longer available/i);
     });
 
+    it('rejects an archived product even if the stale cart still shows it as active', async () => {
+      vi.mocked(prisma.product.findMany).mockResolvedValueOnce([
+        {
+          ...mockProduct,
+          status: 'archived',
+          deletedAt: null,
+          _count: { variants: 0 },
+          categories: [],
+        },
+      ] as never);
+
+      await expect(
+        OrderService.create(mockStoreId, mockCustomerId, mockSessionId, createOrderData)
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PRODUCT_NO_LONGER_AVAILABLE',
+        details: { productIds: [mockProduct.id] },
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('order-cap gate: both order-creation entry points stop BEFORE any cart/stock/transaction work', async () => {
       const capped = Object.assign(new Error('cap'), { statusCode: 402 });
       vi.mocked(assertOrderAllowed).mockRejectedValueOnce(capped);
