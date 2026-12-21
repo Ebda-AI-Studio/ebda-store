@@ -41,9 +41,12 @@ export async function checkApp({ app, sha }, deps) {
     : `live ${live.commit.slice(0, 10)} is not on main`;
   const runs = await deps.deployRuns(app);
   // Only a run whose own commit has everything main has for this app closes the gap: a re-run of an old commit does not.
+  // Main can move while this check waits for a runner, so a run of a commit after `sha` has it too.
   const complete = r => {
     deps.ensureCommit(r.head_sha);
-    return !deps.planRange({ app, before: r.head_sha, sha }).deploy;
+    return (
+      deps.isAncestor(sha, r.head_sha) || !deps.planRange({ app, before: r.head_sha, sha }).deploy
+    );
   };
   const open = runs.filter(r => r.status !== 'completed');
   const closing = open.filter(complete);

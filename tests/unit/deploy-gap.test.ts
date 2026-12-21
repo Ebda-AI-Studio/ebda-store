@@ -160,6 +160,13 @@ describe('deploy-gap: an app that lacks a merged change is red', () => {
     const waiting = run({ id: 10, status: 'queued', conclusion: null });
     expect(await check({ api: [old, waiting] })).toMatchObject({ ok: true, api: 'deploying' });
   });
+  it('main moved on before the check ran: a waiting run of the newer commit carries the change', async () => {
+    git('checkout', '-q', '-b', 'moved', B);
+    const C = commit('C', { 'apps/api/src/a.ts': '3' });
+    git('checkout', '-q', 'main');
+    const waiting = run({ id: 11, status: 'queued', conclusion: null, head_sha: C });
+    expect(await check({ api: [waiting] })).toMatchObject({ ok: true, api: 'deploying' });
+  });
   it('red when the live commit is not on main', async () => {
     expect(await check({ api: [run()] }, {}, SIDE)).toMatchObject({ ok: false, api: 'gap' });
   });
