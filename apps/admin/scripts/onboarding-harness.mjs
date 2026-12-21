@@ -17,12 +17,17 @@ const STORE = (over = {}) => ({
   id: 's1', name: 'Mona Atelier', slug: 'mona-atelier', status: 'inactive', template: 'qamar', look: null,
   host: 'mona-atelier.myebda.com', url: 'https://mona-atelier.myebda.com', planCode: null, ...over,
 });
+const BILLING = {
+  billingInterval: 'monthly', pendingPlanCode: 'growth', nextRetryAt: null, dunningAttempts: 0, hasPaymentMethod: false, billedByPlatform: true, card: null,
+  trialEndsAt: new Date(Date.now() + 14 * 864e5).toISOString(), nextCharge: null, trialCardMode: 'pay_at_trial_end', cardBilling: false, billingMethod: null, instapay: { available: true, handle: 'ebda', reference: null },
+};
 /** Server state per visible step (OnboardingState). */
 const STATES = {
   store: { user: { email: USER.email, name: 'Mona Adel', emailVerified: true, phone: null }, store: null, productCount: 0, codEnabled: false, delivery: { mode: 'none' }, billing: null },
   template: { user: { email: USER.email, name: 'Mona Adel', emailVerified: true }, store: STORE(), productCount: 0, codEnabled: false, delivery: { mode: 'none' }, billing: null },
   product: { user: { email: USER.email, name: 'Mona Adel', emailVerified: true }, store: STORE({ look: 'qamar.atelier' }), productCount: 0, codEnabled: false, delivery: { mode: 'none' }, billing: null },
   payment: { user: { email: USER.email, name: 'Mona Adel', emailVerified: true }, store: STORE({ look: 'qamar.atelier' }), productCount: 2, codEnabled: false, delivery: { mode: 'none' }, billing: null },
+  plan: { user: { email: USER.email, name: 'Mona Adel', emailVerified: true }, store: STORE({ look: 'qamar.atelier' }), productCount: 2, codEnabled: true, delivery: { mode: 'free' }, billing: BILLING },
   live: { user: { email: USER.email, name: 'Mona Adel', emailVerified: true }, store: STORE({ look: 'qamar.atelier' }), productCount: 2, codEnabled: true, delivery: { mode: 'free' }, billing: null },
 };
 
@@ -51,6 +56,7 @@ export async function mount(page, step) {
     if (p.endsWith('/auth/me')) return route.fulfill(ok({ user: USER }));
     if (p.endsWith('/auth/refresh')) return route.fulfill(ok({ user: USER, csrfToken: 'x' }));
     if (p.endsWith('/onboarding/state')) return route.fulfill(ok(STATES[step]));
+    if (p.endsWith('/go-live')) return route.fulfill(ok({ store: { id: 's1', name: 'Mona Atelier', host: 'mona-atelier.myebda.com', url: 'https://mona-atelier.myebda.com' } }));
     if (p.includes('/onboarding/slug')) return route.fulfill(ok({ available: true, slug: 'mona-atelier', host: 'mona-atelier.myebda.com' }));
     return route.fulfill(ok({}));
   });
@@ -60,11 +66,15 @@ export async function mount(page, step) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'chrome' });
-  for (const width of [390, 1280]) for (const lang of ['en', 'ar']) for (const step of Object.keys(STATES)) {
+  for (const width of [390, 1280]) for (const lang of ['en', 'ar']) for (const step of [...Object.keys(STATES), 'live-done']) {
     const ctx = await browser.newContext({ viewport: { width, height: 844 }, locale: lang, bypassCSP: true });
     await ctx.addCookies([{ name: LOCALE_COOKIE, value: lang, url: BASE }]);
     const page = await ctx.newPage();
-    await mount(page, step);
+    await mount(page, step === 'live-done' ? 'live' : step);
+    if (step === 'live-done') {
+      await page.getByRole('button', { name: /^(Publish my store|انشر متجري)$/ }).click();
+      await page.waitForTimeout(600);
+    }
     if (process.env.HARNESS_LOG) console.log(step, lang, await page.evaluate(() => document.documentElement.lang + ' | ' + document.body.innerText.slice(0, 100).replace(/\n/g, ' / ')));
     await page.screenshot({ path: `${OUT}/${TAG}-${step}-${lang}-${width}.png`, fullPage: true });
     await ctx.close();
