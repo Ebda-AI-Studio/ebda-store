@@ -13,6 +13,17 @@ describe('RowCheckbox (register 3352)', () => {
     expect(label.className).toContain('min-w-11');
   });
 
+  it('uses a 48 px one-handed target without enlarging the 20 px glyph', () => {
+    render(<RowCheckbox checked={false} onChange={() => {}} ariaLabel="pick" oneHanded />);
+    const input = screen.getByRole('checkbox', { name: 'pick' });
+    const label = input.closest('label')!;
+    expect(label.className).toContain('min-h-12');
+    expect(label.className).toContain('min-w-12');
+    expect(label.className).not.toMatch(/(?:^|\s)-m[xysetblr]?-/);
+    expect(label.hasAttribute('data-tap48')).toBe(true);
+    expect(input.className).toContain('h-5 w-5');
+  });
+
   it('a tap on the label toggles the box and does not open the row', () => {
     const onChange = vi.fn();
     const row = vi.fn();

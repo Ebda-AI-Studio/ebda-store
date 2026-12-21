@@ -39,6 +39,13 @@ function Host() {
   return <FactsCard storeId="s" facts={facts} onChange={setFacts} />;
 }
 
+it('keeps a 44 px target around the product-card checkbox', () => {
+  render(<Host />);
+  const label = screen.getAllByRole('checkbox')[0].closest('label')!;
+  expect(label.className).toContain('min-w-11');
+  expect(label.className).toContain('before:h-11');
+});
+
 describe('FactsCard translate', () => {
   it('keeps an edit made to another row while translate is in flight', async () => {
     render(<Host />);

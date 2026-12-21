@@ -254,6 +254,7 @@ export function OrdersTable({
             {isCodUnpaid && (
               <div className="flex items-center gap-2" data-row-stop>
                 <RowCheckbox
+                  oneHanded
                   ariaLabel={t('actions.selectOrderLabel', {
                     order: order.orderNumber || order.id,
                   })}

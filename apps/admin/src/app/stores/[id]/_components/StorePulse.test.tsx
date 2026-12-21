@@ -17,7 +17,13 @@ vi.mock('next/link', () => ({
   ),
 }));
 vi.mock('../../../../lib/format', () => ({ formatPrice: (n: number) => `EGP ${n}` }));
+vi.mock('../../../../lib/api', () => ({
+  apiGet: vi.fn(async (url: string) =>
+    url.includes('/top-products') ? { data: {}, error: null } : { data: null, error: 'unused' }
+  ),
+}));
 
+import { useStorePulse } from '../_hooks/useStorePulse';
 import { KpiRow, SalesHero, TopProductsCard, PeriodSwitch } from './StorePulse';
 
 afterEach(cleanup);
@@ -131,6 +137,17 @@ describe('KpiRow', () => {
 });
 
 describe('TopProductsCard', () => {
+  it('shows a retryable error when the dashboard response omits products', async () => {
+    function Card() {
+      const { pulse } = useStorePulse('s1', 'last_7');
+      return <TopProductsCard products={pulse.topProducts} storeId="s1" onRetry={noop} />;
+    }
+
+    render(<Card />);
+    expect((await screen.findByRole('alert')).textContent).toContain('topProductsFailed');
+    expect(screen.queryByTestId('top-empty')).toBeNull();
+  });
+
   it('lists products, empty state teaches, error retries', () => {
     const { rerender } = render(
       <TopProductsCard
