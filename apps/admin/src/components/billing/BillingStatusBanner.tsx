@@ -66,7 +66,10 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
     >
       <span>{title}</span>
       <span className="flex flex-wrap gap-x-4">
-        <Link href={`/stores/${storeId}/billing`} className="font-medium underline">
+        <Link
+          href={`/stores/${storeId}/billing`}
+          className="inline-flex min-h-11 items-center font-medium underline"
+        >
           {t('view')}
         </Link>
         {urgent && <SupportLink whatsappUrl={info.supportWhatsappUrl} email={info.supportEmail} />}

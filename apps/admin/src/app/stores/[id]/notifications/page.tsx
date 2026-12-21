@@ -377,7 +377,7 @@ export default function NotificationsPage() {
                 {tPage('broadcastHint')}{' '}
                 <Link
                   href={`/stores/${storeId}/campaigns`}
-                  className="font-medium text-primary-ink underline underline-offset-2"
+                  className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
                 >
                   {tPage('campaignsLink')}
                 </Link>

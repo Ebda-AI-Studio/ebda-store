@@ -62,7 +62,7 @@ export default function ShippingSettingsPage() {
             {tPage('carriersBannerHint')}{' '}
             <Link
               href={`/stores/${storeId}/shipping-carriers`}
-              className="font-medium text-primary-ink underline underline-offset-2"
+              className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
             >
               {tPage('carriersBannerLink')}
             </Link>

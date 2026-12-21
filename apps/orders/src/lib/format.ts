@@ -6,7 +6,9 @@ import { REGION, minorToDecimalString, withNumerals } from '@ebda/shared';
  * admin's order formatMoney. The decimals/scale come from `currencyExponent(currency)`.
  */
 export function formatMoney(minor: number, currency = REGION.currency): string {
-  return `${minorToDecimalString(minor, currency)} ${currency}`;
+  const [whole, fraction] = minorToDecimalString(minor, currency).split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ',');
+  return `${fraction === undefined ? grouped : `${grouped}.${fraction}`} ${currency}`;
 }
 
 export function formatDateTime(iso: string | null | undefined, locale: string): string {
