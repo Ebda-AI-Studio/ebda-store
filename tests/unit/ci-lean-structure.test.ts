@@ -223,7 +223,7 @@ describe('ci.yml lanes', () => {
     'unit-gate',
     'app-build',
     'app-builds',
-    // TAP-TARGETS-PR-1: a pull-request-only guard on the storefront paths
+    // TAP-TARGETS-PR-1: a PR guard on the storefront paths (row 902: also a merge group and the nightly; never a push)
     'tap-targets',
     'tap-targets-gate',
   ];

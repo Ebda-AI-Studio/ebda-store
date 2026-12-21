@@ -83,7 +83,7 @@ describe('ci.yml wiring', () => {
       'unit-gate',
       'app-build',
       'app-builds',
-      // TAP-TARGETS-PR-1: pull-request only, path-filtered; not part of the merge group
+      // TAP-TARGETS-PR-1 / row 902: path-filtered on a PR, also run (informational, not a gate dependency) on a merge group and the nightly
       'tap-targets',
       'tap-targets-gate',
       'mutation',
