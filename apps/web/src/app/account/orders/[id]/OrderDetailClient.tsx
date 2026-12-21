@@ -34,6 +34,7 @@ import {
 } from '@/lib/order-labels';
 import { shopperStatusChange } from '@/lib/shopper-order-status';
 import { useOrderTimeline } from './useOrderTimeline';
+import { shopperVariantTitle } from './shopper-variant-title';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -174,6 +175,16 @@ function GoldLine({
       {line}
     </p>
   ) : null;
+}
+
+function ShopperVariantLabel({ item, ar }: { item: OrderDetail['items'][number]; ar: boolean }) {
+  const title = shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
+  if (!title) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      <VariantText title={title} />
+    </p>
+  );
 }
 
 export default function OrderDetailClient() {
@@ -540,14 +551,9 @@ export default function OrderDetailClient() {
                               </span>
                             )}
                           </span>
-                          {row.kind === 'item' &&
-                            orderLineVariantTitle(row.item, language === 'ar') && (
-                              <p className="text-xs text-muted-foreground">
-                                <VariantText
-                                  title={orderLineVariantTitle(row.item, language === 'ar')!}
-                                />
-                              </p>
-                            )}
+                          {row.kind === 'item' && (
+                            <ShopperVariantLabel item={row.item} ar={language === 'ar'} />
+                          )}
                           {row.kind === 'item' && <GoldLine item={row.item} />}
                           {row.kind === 'item' && <CartLineNote note={row.item.personalisation} />}
                         </div>
@@ -613,10 +619,8 @@ export default function OrderDetailClient() {
                       </span>
                     )}
                   </p>
-                  {row.kind === 'item' && orderLineVariantTitle(row.item, language === 'ar') && (
-                    <p className="text-xs text-muted-foreground">
-                      <VariantText title={orderLineVariantTitle(row.item, language === 'ar')!} />
-                    </p>
+                  {row.kind === 'item' && (
+                    <ShopperVariantLabel item={row.item} ar={language === 'ar'} />
                   )}
                   {row.kind === 'item' && <GoldLine item={row.item} />}
                   {row.kind === 'item' && <CartLineNote note={row.item.personalisation} />}

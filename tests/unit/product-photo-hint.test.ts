@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { IntlMessageFormat } from 'intl-messageformat';
+import { productPhotoGuidance } from '../../apps/admin/src/lib/product-photo-guidance';
 import {
   IMAGE_STANDARDS,
   productPhotoHintValues,
@@ -39,19 +40,26 @@ describe('product photo hint', () => {
         for (const part of ['1200', '1500', '4:5', '300', '10']) expect(text).toContain(part);
         expect(text).not.toMatch(/1000|600|800|compress|ضغط|ضغطها/);
         expect(raw).toContain('{width}');
+
         // width first in Arabic too: without the left-to-right isolate the line shows "1500 × 1200"
         if (l === 'ar') expect(text).toContain('⁦1200 × 1500⁩');
       }
     }
   );
 
-  it('no product form adds a second size line next to the message', () => {
+  it('explains the recommendation in both languages without promising compression', () => {
+    expect(productPhotoGuidance('ar')).toBe('الصور الأخف بتفتح أسرع على الموبايل.');
+    expect(productPhotoGuidance('en')).toBe('Lighter images load faster on phones.');
+  });
+
+  it('both forms show the advice with the one standard size line', () => {
     for (const rel of [
       'apps/admin/src/app/stores/[id]/products/new/page.tsx',
       'apps/admin/src/app/stores/[id]/products/[productId]/edit/page.tsx',
     ]) {
       const src = page(rel);
       expect(src).toContain('productPhotoHintValues()');
+      expect(src).toMatch(/\{productPhotoGuidance\((?:uiLocale|locale)\)\}/);
       expect(src).not.toContain("recommendedSizeTextForTemplate('productPrimary'");
       expect(src).not.toMatch(/recommendedSizeHint=\{recommendedSizeTextForTemplate/);
     }
