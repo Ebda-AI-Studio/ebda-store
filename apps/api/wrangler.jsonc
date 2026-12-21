@@ -402,5 +402,9 @@
     // staff account (POST /auth/me/close-account) then erases instead of recording + answering 503 ERASURE_NOT_ENABLED. A wrangler var on
     // purpose: a dashboard var is wiped by the next deploy. Verify after deploy: super-admin /health checks.pdplErasure=true.
     "PDPL_CF_ERASURE_ENABLED": "true",
+    // TRUE-FACTS-1 (register row 3572): the daily autofill sweep COUNTS AI texts / AI FAQs that state a claim outside a shop's facts and writes
+    // nothing ("dry": no write, no model call; the counts are in the sweep result). "on" (replace + hide) stays Ahmad's call after he has seen the
+    // dry counts and the faqsWithClaims empty-FAQ check; it is flipped only here, by a PR (a dashboard var is wiped by the next deploy).
+    "AI_CLAIMS_REFILL": "dry",
   },
 }
