@@ -30,7 +30,7 @@ interface StoryStep {
   d: string;
 }
 
-export interface JourneyStepCopy {
+interface JourneyStepCopy {
   icon: 'chat' | 'spark' | 'bag' | 'check' | 'box' | 'card' | 'search' | 'truck';
   text: string;
   state: string;
