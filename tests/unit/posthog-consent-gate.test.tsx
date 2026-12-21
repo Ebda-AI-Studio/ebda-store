@@ -11,6 +11,22 @@ vi.mock('@sentry/nextjs', () => ({ setTag: vi.fn(), setContext: vi.fn() }));
 vi.mock('../../apps/web/src/contexts/ConsentContext', () => ({
   useConsent: () => ({ consent: st.consent }),
 }));
+// The provider waits for an idle page before loading; here that wait is immediate, so a negative case can wait past it.
+vi.mock('../../apps/web/src/lib/client-telemetry', () => ({
+  afterLoadIdle: (run: () => void) => void setTimeout(run, 0),
+  withSentry: vi.fn(),
+}));
+
+/** Long enough for the idle wait and the library import to have run, had the provider asked for them. */
+const settled = () => new Promise(r => setTimeout(r, 50));
+
+/** The control of a negative case: with consent given, the same wait DOES see the start, so the wait was long enough. */
+async function acceptAndExpectStart(view: ReturnType<typeof render>) {
+  st.consent = { marketing: true, v: 1 };
+  view.rerender(<PostHogProvider>x</PostHogProvider>);
+  await settled();
+  expect(ph.init).toHaveBeenCalledTimes(1);
+}
 
 /** jsdom here has no usable Storage: a small in-memory one (length / key work like the real thing). */
 function memStorage(): Storage {
@@ -44,17 +60,21 @@ afterEach(() => {
 });
 
 describe('PostHogProvider consent gate', () => {
-  it('Reject: not initialised, and the ph_ cookie and key are removed', () => {
+  it('Reject: not initialised, and the ph_ cookie and key are removed', async () => {
     st.consent = { marketing: false, v: 1 };
-    render(<PostHogProvider>x</PostHogProvider>);
+    const view = render(<PostHogProvider>x</PostHogProvider>);
+    await settled();
     expect(ph.init).not.toHaveBeenCalled();
     expect(document.cookie).not.toContain('ph_');
     expect(localStorage.getItem('ph_phc_test_posthog')).toBeNull();
+    await acceptAndExpectStart(view);
   });
-  it('no choice yet: not initialised (nothing purged either: nothing was decided)', () => {
+  it('no choice yet: not initialised (nothing purged either: nothing was decided)', async () => {
     st.consent = null;
-    render(<PostHogProvider>x</PostHogProvider>);
+    const view = render(<PostHogProvider>x</PostHogProvider>);
+    await settled();
     expect(ph.init).not.toHaveBeenCalled();
+    await acceptAndExpectStart(view);
   });
   it('Accept: initialised once', async () => {
     st.consent = { marketing: true, v: 1 };

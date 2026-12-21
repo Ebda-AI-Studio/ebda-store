@@ -63,9 +63,14 @@ describe('PostHogProvider on the sign-in pages', () => {
     '/en/products/x#token=abc',
   ])('does not start on %s', async path => {
     open(path);
-    render(<PostHogProvider>x</PostHogProvider>);
+    const view = render(<PostHogProvider>x</PostHogProvider>);
     await settled();
     expect(init).not.toHaveBeenCalled();
+    // control: on a clean page the same wait does see the start, so it was long enough above
+    open('/en/products/x');
+    view.rerender(<PostHogProvider>x</PostHogProvider>);
+    await settled();
+    expect(init).toHaveBeenCalledTimes(1);
   });
 
   it('starts on an ordinary page, and a harmless fragment does not block it', async () => {
