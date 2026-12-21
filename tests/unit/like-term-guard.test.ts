@@ -43,6 +43,12 @@ export function findUnsafeLike(src: string): string[] {
       /\b(?:NOT\s+)?I?LIKE\s+(?!'|")([^\s)]+)|\blike\s+(?:\?|\$\{)[^\s)]*/g
     ))
       hits.push(`${i + 1}: ${m[0]}`);
+    // More spellings of the same hole (row 3508): a quoted start glued to a bound term (`LIKE '%' || ?`), GLOB over a bound or built
+    // pattern, a function-style `LIKE(?, col)`, and a pattern that starts on the next line (`LIKE` ends the line).
+    for (const m of line.matchAll(
+      /\b(?:NOT\s+)?I?LIKE\s+(?:'[^']*'|"[^"]*")\s*(?:\|\||\+)[^)]*|\bGLOB\s+(?!'|")([^\s)]+)|\b(?:I?LIKE|GLOB)\s*\([^)]*|\b(?:NOT\s+)?(?:I?LIKE|GLOB)\s*$/g
+    ))
+      hits.push(`${i + 1}: ${m[0]}`);
   });
   return hits;
 }
@@ -61,6 +67,15 @@ describe('LIKE-LONG-1: no search goes around likeTerm', () => {
     expect(findUnsafeLike('WHERE e.id LIKE o.id || ":x"')).toHaveLength(1);
     expect(findUnsafeLike("WHERE k LIKE 'closed_by:%'")).toEqual([]);
     expect(findUnsafeLike('// name LIKE ?')).toEqual([]);
+  });
+
+  it('the detector also sees the other spellings (row 3508): quoted start glued to a term, GLOB, LIKE(), pattern on the next line', () => {
+    expect(findUnsafeLike("WHERE name LIKE '%' || ? || '%'")).toHaveLength(1);
+    expect(findUnsafeLike('WHERE name GLOB ?1')).toHaveLength(1);
+    expect(findUnsafeLike('WHERE LIKE(?, name)')).toHaveLength(1);
+    expect(findUnsafeLike('WHERE name LIKE\n  ?')).toHaveLength(1);
+    expect(findUnsafeLike("WHERE k LIKE 'closed_by:%'")).toEqual([]);
+    expect(findUnsafeLike("WHERE k GLOB 'a*'")).toEqual([]);
   });
 
   it('no runtime source outside the allowlist puts a LIKE over a bound or built pattern', () => {
