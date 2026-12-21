@@ -3,7 +3,7 @@
  * judge of the figure (a client number is a request). The merchant may LOWER the refund to any amount, never raise it above what is
  * refundable, and a delivery-fee request is clamped to what is left of the shipping paid (a clamp, never a rejection: M13).
  */
-export interface RefundSizeInput {
+interface RefundSizeInput {
   /** what the ticked lines pay back (the quote's estimate); 0 when no line is ticked */
   goods: number;
   /** ticked at least one line */
@@ -17,7 +17,7 @@ export interface RefundSizeInput {
   refundable: number;
 }
 
-export interface RefundSize {
+interface RefundSize {
   /** what is paid back (piastres, 0 when nothing can be) */
   final: number;
   /** what the client asked for (typed amount, else lines + delivery) */

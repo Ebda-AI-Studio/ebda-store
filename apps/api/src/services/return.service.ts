@@ -737,7 +737,7 @@ export class ReturnService {
       shipping?: { mode: 'full' } | { mode: 'amount'; amount: number };
     },
     idempotencyKey: string
-  ): Promise<any> {
+  ): Promise<object> {
     const money = await storeMoney(storeId);
     if (!money)
       throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Returns for this store are not available');
@@ -750,13 +750,16 @@ export class ReturnService {
     const size = sizeRefund({
       goods: data.items.length > 0 ? (quote.estimate ?? 0) : 0,
       hasLines: data.items.length > 0,
-      shippingLeft: quote.shippingRefundable,
+      shippingLeft: quote.shippingRefundable ?? 0,
       shipping: data.shipping,
       amount: data.amount,
       refundable: quote.refundable,
     });
-    // nothing changed from the lines' own value and no delivery fee: the unchanged returns path below (return document, restock)
-    if (!size.linesAtFullValue)
+    // nothing changed from the lines' own value and no delivery fee: the unchanged returns path below (return document, restock).
+    // A request with ticked lines and neither an amount nor a delivery fee IS that request, whatever the quote could estimate.
+    const unchangedRequest =
+      data.items.length > 0 && data.amount === undefined && data.shipping === undefined;
+    if (!unchangedRequest && !size.linesAtFullValue)
       return ReturnService.adminAmountRefund(storeId, userId, money, quote, data, {
         final: size.final,
         requested: size.requested,

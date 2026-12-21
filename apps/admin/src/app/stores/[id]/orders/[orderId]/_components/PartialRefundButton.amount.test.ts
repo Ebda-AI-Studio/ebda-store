@@ -7,7 +7,7 @@ const src = readFileSync(new URL('./PartialRefundButton.tsx', import.meta.url), 
 const messages = (lang: 'en' | 'ar') =>
   JSON.parse(
     readFileSync(new URL(`../../../../../../i18n/messages/${lang}.json`, import.meta.url), 'utf8')
-  ).orders.detail.partialRefund as Record<string, any>;
+  ).orders.detail.partialRefund as Record<string, unknown>;
 
 describe('partial refund dialog: amount, delivery fee, store credit', () => {
   it('sends the typed amount in piastres only when the merchant typed one, and the delivery fee as a mode', () => {
@@ -32,7 +32,9 @@ describe('partial refund dialog: amount, delivery fee, store credit', () => {
   it('every control is at least 48 px tall', () => {
     expect(src).toContain("const TOUCH = 'min-h-12';");
     const withTouch = src.match(/\$\{TOUCH\}|className=\{TOUCH\}/g) ?? [];
-    expect(withTouch.length).toBeGreaterThanOrEqual(7);
+    expect(withTouch.length).toBeGreaterThanOrEqual(4);
+    // the buttons take the primitive's 48 px size (admin button system B2), not a className
+    expect(src.match(/size="lg"/g)?.length).toBeGreaterThanOrEqual(3);
   });
 
   it('ar and en carry the same new keys, and the Arabic is a sentence, not the English', () => {

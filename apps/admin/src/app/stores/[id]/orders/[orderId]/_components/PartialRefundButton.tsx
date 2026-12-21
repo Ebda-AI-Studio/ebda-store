@@ -401,13 +401,14 @@ export function PartialRefundButton({
                     </p>
                   )}
                   {amountText !== null && (
-                    <button
+                    <Button
                       type="button"
+                      variant="link"
+                      size="lg"
                       onClick={() => setAmountText(null)}
-                      className={`${TOUCH} mt-1 text-sm font-medium text-primary underline`}
                     >
                       {t('amountReset')}
-                    </button>
+                    </Button>
                   )}
                   {restockLost && (
                     <p
@@ -501,15 +502,15 @@ export function PartialRefundButton({
                   })}
                 </span>
               )}
-              <Button variant="outline" onClick={close} disabled={busy} className={TOUCH}>
+              <Button variant="outline" size="lg" onClick={close} disabled={busy}>
                 {tCommon('cancel')}
               </Button>
               <Button
                 variant="destructive"
+                size="lg"
                 onClick={submit}
                 disabled={!canSubmit}
                 isLoading={busy}
-                className={TOUCH}
               >
                 {busy ? t('refunding') : t('confirm')}
               </Button>

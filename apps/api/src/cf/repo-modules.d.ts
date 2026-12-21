@@ -118,6 +118,8 @@ declare module '@ebda-src/repo' {
       bundleGroupId: string | null;
     }>;
     shipping: number;
+    /** delivery fee still refundable: shipping paid minus what earlier refunds already gave back (never below 0) */
+    shippingRefundable: number;
     estimate: number | null;
     figures: RefundFigures | null;
     coversWholeOrder: boolean;

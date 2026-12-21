@@ -32,6 +32,9 @@ const NOT_ON_COMPLETION = new Set([
   // Merchant-opened return / partial refund only (STORE-QA-76): the order's store has no Durable Object, nothing left to refund.
   'RETURNS_NEED_DO_STORE',
   'NOTHING_REFUNDABLE',
+  // Amount-sized partial refund only (REFUND-LIKE-SHOPIFY-1221): translated under orders.detail.partialRefund.errors, not on completion.
+  'NO_REFUNDABLE_PAYMENT',
+  'STORE_CREDIT_OFF',
 ]);
 
 describe('return completion refusals are all translated (issue 2033)', () => {
