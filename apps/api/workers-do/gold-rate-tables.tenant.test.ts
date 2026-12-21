@@ -100,6 +100,19 @@ describe('gold-rate tables on two store DOs', () => {
         );
     });
 
+    it('the repricer flag does not open the history: with do_flags.gold_reprice = 1 both are still refused', async () => {
+      const s = await makeStore();
+      const id = crypto.randomUUID();
+      await insertRate(s, id);
+      await s.sql(
+        "INSERT INTO do_flags (name, value) VALUES ('gold_reprice', 1) ON CONFLICT (name) DO UPDATE SET value = 1"
+      );
+      await expect(s.sql('DELETE FROM gold_rates WHERE id = ?', id)).rejects.toThrow(/append-only/);
+      await expect(
+        s.sql('UPDATE gold_rates SET rate_per_gram = 1 WHERE id = ?', id)
+      ).rejects.toThrow(/append-only/);
+    });
+
     it('a pending row CAN be decided: status, decided_by and applied_at change', async () => {
       const s = await makeStore();
       const id = crypto.randomUUID();

@@ -116,7 +116,7 @@ const sendTerms = () => insSend(d1, 'terms', V, operator);
 
 beforeAll(() => {
   d1 = installPlatformD1();
-  // APPEND-ONLY-1222 (platform 0029): this file resets its fixtures between cases; the append-only guard is proven in workers-do/legal-tables.tenant.test.ts.
+  // APPEND-ONLY-1222 (platform 0030): this file resets its fixtures between cases; the append-only guard is proven in workers-do/legal-tables.tenant.test.ts.
   d1.exec('DROP TRIGGER IF EXISTS legal_acceptances_append_only_delete');
   __setLegalPoliciesForTests(fixture());
   app = express();

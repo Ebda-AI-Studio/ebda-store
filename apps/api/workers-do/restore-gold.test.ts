@@ -3,10 +3,129 @@
 import { describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import type { StoreDO } from '../src/cf/store-do/store-do';
+import { backupKey, type BackupManifest } from '../src/cf/store-do/backup';
 
-const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
+const e = env as unknown as {
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+  STORE_BACKUPS: R2Bucket;
+};
 const stub = (n: string) => e.STORE_DO.get(e.STORE_DO.idFromName(n));
 const day = () => new Date().toISOString().slice(0, 10);
+
+const GOLD_RATE = `INSERT INTO gold_rates (id, store_id, karat, rate_per_gram, source, status) VALUES ('gr1', 's', 21, 576323, 'manual', 'applied')`;
+const OUTCOME = `INSERT INTO commerce_outcomes (id, store_id, kind, order_id, occurred_at) VALUES ('co1', 's', 'delivered', 'o1', 1)`;
+const FISCAL = `INSERT INTO fiscal_documents (id, store_id, doc_type, serial, number, net_amount, total_amount, payload, retain_until) VALUES ('fd1', 's', 'receipt', 1, 'R-1', 100, 100, '{}', 32503680000000)`;
+
+/** A store with history rows and enough products for a paged backup (products come after every history table). */
+async function pagedBackup(S: string, history: string[]): Promise<BackupManifest> {
+  await runInDurableObject(stub(S), (_i, s) => {
+    for (const h of history) s.storage.sql.exec(h);
+    for (let i = 0; i < 60; i++)
+      s.storage.sql.exec(
+        `INSERT INTO products (id, store_id, name, slug, price, status) VALUES (?, ?, 'P', ?, 100, 'active')`,
+        `p${String(i).padStart(3, '0')}`,
+        S,
+        `p-${i}`
+      );
+  });
+  return (await runInDurableObject(stub(S), (d: StoreDO) =>
+    d.backupNow(S, { snapshotRows: 10, partRows: 20 })
+  )) as BackupManifest;
+}
+const stateOf = (n: string) =>
+  runInDurableObject(stub(n), (_i, s) => {
+    const n1 = (q: string) => s.storage.sql.exec(q).toArray()[0].n;
+    return {
+      products: n1('SELECT count(*) AS n FROM products'),
+      rates: n1('SELECT count(*) AS n FROM gold_rates'),
+      outcomes: n1('SELECT count(*) AS n FROM commerce_outcomes'),
+      fiscal: n1('SELECT count(*) AS n FROM fiscal_documents'),
+      raised: n1(`SELECT count(*) AS n FROM do_flags WHERE name = 'gold_reprice' AND value = 1`),
+      torn: n1(`SELECT count(*) AS n FROM _identity WHERE k = 'restore_incomplete'`),
+      fk: s.storage.sql.exec('PRAGMA foreign_keys').toArray()[0].foreign_keys,
+    };
+  });
+const EMPTY = { products: 0, rates: 0, outcomes: 0, fiscal: 0, raised: 0, torn: 0, fk: 1 };
+
+describe('a failed paged restore is all or nothing, history tables included (APPEND-ONLY-1222)', () => {
+  it.each([
+    ['gold', [GOLD_RATE]],
+    ['all-history', [GOLD_RATE, OUTCOME, FISCAL]],
+  ])(
+    '%s: a corrupt part empties the target, reports the real error, and the same target restores later',
+    async (name, history) => {
+      const [S, T] = [`rf-${name}-src`, `rf-${name}-dst`];
+      const m = await pagedBackup(S, history);
+      const key = backupKey(S, m.takenAt.slice(0, 10), m.tables.products.parts![2].file);
+      const good = await (await e.STORE_BACKUPS.get(key))!.text();
+      await e.STORE_BACKUPS.put(key, '["id"]\n');
+
+      const bad = await stub(T).restoreFrom(S, day());
+      expect(bad).toMatchObject({
+        ok: false,
+        code: 'products: file checksum differs from manifest',
+      });
+      expect(await stateOf(T)).toEqual(EMPTY);
+
+      await e.STORE_BACKUPS.put(key, good);
+      const res = await stub(T).restoreFrom(S, day());
+      expect(res.ok, JSON.stringify(res).slice(0, 300)).toBe(true);
+      if (res.ok) expect(Object.entries(res.data).filter(([, t]) => !t.ok)).toEqual([]);
+      expect(await stateOf(T)).toEqual({
+        ...EMPTY,
+        products: 60,
+        rates: 1,
+        outcomes: history.includes(OUTCOME) ? 1 : 0,
+        fiscal: history.includes(FISCAL) ? 1 : 0,
+      });
+      // the guards are back after the wipe
+      await expect(
+        runInDurableObject(stub(T), (_i, s) => s.storage.sql.exec('DELETE FROM gold_rates'))
+      ).rejects.toThrow(/append-only/);
+      await expect(
+        runInDurableObject(stub(T), (_i, s) =>
+          s.storage.sql.exec('UPDATE gold_rates SET rate_per_gram = 1')
+        )
+      ).rejects.toThrow(/append-only/);
+      if (history.includes(FISCAL))
+        for (const t of ['commerce_outcomes', 'fiscal_documents'])
+          await expect(
+            runInDurableObject(stub(T), (_i, s) => s.storage.sql.exec(`DELETE FROM ${t}`)),
+            t
+          ).rejects.toThrow(/append-only|retained/);
+    }
+  );
+
+  it('a restore whose instance died mid-load is wiped and run again; a store with rows and no marker is still refused', async () => {
+    const [S, T, LIVE] = ['rf-torn-src', 'rf-torn-dst', 'rf-live-dst'];
+    await pagedBackup(S, [GOLD_RATE]);
+    const leftover = (n: string, marked: boolean) =>
+      runInDurableObject(stub(n), (_i, s) => {
+        s.storage.sql.exec(GOLD_RATE.replace("'gr1'", "'left-behind'"));
+        s.storage.sql.exec(`INSERT INTO do_flags (name, value) VALUES ('gold_reprice', 1)`);
+        // ON DELETE RESTRICT, and the parent table is emptied first: passes only while the wipe defers the foreign keys
+        s.storage.sql.exec(
+          `INSERT INTO accounts (id, store_id, code, name_en, type) VALUES ('a1', 's', '1000', 'Bank', 'asset')`
+        );
+        s.storage.sql.exec(
+          `INSERT INTO bank_statements (id, store_id, gl_account_id, file_name) VALUES ('b1', 's', 'a1', 'f.csv')`
+        );
+        if (marked)
+          s.storage.sql.exec(`INSERT INTO _identity (k, v) VALUES ('restore_incomplete', 'rows')`);
+      });
+    await leftover(T, true);
+    const res = await stub(T).restoreFrom(S, day());
+    expect(res.ok, JSON.stringify(res).slice(0, 300)).toBe(true);
+    expect(await stateOf(T)).toEqual({ ...EMPTY, products: 60, rates: 1 });
+
+    await leftover(LIVE, false);
+    expect(await stub(LIVE).restoreFrom(S, day())).toMatchObject({
+      ok: false,
+      code: 'restore target must be empty',
+    });
+    expect((await stateOf(LIVE)).rates).toBe(1);
+  });
+});
 
 describe('restoreFrom with gold-rate products', () => {
   it('restores a gold product and its variants, row-for-row, and leaves gold_reprice cleared', async () => {

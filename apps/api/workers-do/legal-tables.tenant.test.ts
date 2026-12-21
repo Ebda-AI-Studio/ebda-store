@@ -4,7 +4,7 @@
  * `legal_acceptances` and `legal_notice_deliveries` are USER-keyed; `legal_notice_sends` is platform-global. On Postgres RLS gave a
  * user only their own rows and the role grants made `legal_acceptances` append-only. D1 has neither: the one tenant layer is
  * `scopeForD1` (services/platform/router.ts, D1-SCOPE-1), which narrows a user-keyed model to the ambient user and refuses a write
- * for someone else. The role-grant append-only rule is platform migration 0029 (triggers; erasure and retention still pass).
+ * for someone else. The role-grant append-only rule is platform migration 0030 (triggers; erasure and retention still pass).
  * Not ported (Postgres-only mechanisms): the role-grant and super_admin RLS-insert cases; the contextless-read-sees-none case waits
  * for D1-SCOPE-1b (contextless calls are only logged today).
  * DEPENDS ON #1671 (D1-SCOPE-1a): the three scoping cases are red without `scopeForD1` in the router.
@@ -148,7 +148,7 @@ describe('consent evidence outlives the person (NZ-N27B)', () => {
   });
 });
 
-describe('legal_acceptances is append-only (APPEND-ONLY-1222, platform 0029)', () => {
+describe('legal_acceptances is append-only (APPEND-ONLY-1222, platform 0030)', () => {
   it('UPDATE of the evidence columns is refused', async () => {
     for (const set of [
       "version = '9.9'",
