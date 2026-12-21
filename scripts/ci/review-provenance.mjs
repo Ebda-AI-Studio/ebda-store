@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { CONFIG as DEPLOY_CHANGE_PATHS, protectedChanges } from './deploy-change-label.mjs';
 
 // One bounded, read-only snapshot. Never query reviews from another head by fallback.
 const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjectID!, $withCodex: Boolean!) {
@@ -18,6 +19,7 @@ const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjec
       number state isDraft baseRefName headRefOid reviewDecision
       author { __typename ... on User { id databaseId } ... on Bot { id databaseId } }
       headRepository { id }
+      files(first: 100) { totalCount pageInfo { hasNextPage } nodes { path changeType } }
       comments(last: 100) @include(if: $withCodex) {
         totalCount pageInfo { hasPreviousPage hasNextPage }
         nodes { author { __typename ... on Bot { databaseId } } body }
@@ -34,7 +36,27 @@ const query = `query($owner: String!, $name: String!, $pr: Int!, $head: GitObjec
   }
 }`;
 
-const fullSha = /^[0-9a-f]{40}$/;
+const NO_APPROVAL = 'no-independent-exact-head-native-approval';
+const BUILDER_NEEDS_HUMAN = 'builder-pr-needs-native-human-approval';
+const BUILDER_MONEY_NEEDS_HUMAN = 'builder-pr-money-needs-native-human-approval';
+
+// "Money, auth or destructive": the repo's ONE list (scripts/ci/deploy-change-paths.json, the `deploy-change` label gate), never a
+// second copy. GraphQL gives paths and a change type, not the diff, so this is a SUPERSET of that gate: a path is protected when it
+// would be as an edit OR a delete (a rename reports one path), any migration file counts (the DROP statement cannot be read here),
+// and any wrangler config counts (removed binding lines cannot be read). An unreadable or incomplete file list is protected.
+const anyMatch = (list, file) => (Array.isArray(list) ? list : [list]).some(x => new RegExp(x).test(file));
+function touchesProtectedPath(files) {
+  if (!Array.isArray(files?.nodes) || files.totalCount !== files.nodes.length || files.nodes.length > 100 ||
+      files.pageInfo?.hasNextPage !== false) return true;
+  return files.nodes.some(f => {
+    if (typeof f?.path !== 'string' || !f.path) return true;
+    return protectedChanges([{ file: f.path, status: 'M' }, { file: f.path, status: 'D' }]).length > 0 ||
+      anyMatch(DEPLOY_CHANGE_PATHS.destructiveMigration.paths, f.path) ||
+      /(^|\/)wrangler[^/]*\.(jsonc|json|toml)$/.test(f.path);
+  });
+}
+
+const fullSha =/^[0-9a-f]{40}$/;
 const repoName = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i;
 const nodeId = value => typeof value === 'string' && /^[A-Za-z0-9_+/=-]{1,200}$/.test(value);
 const positiveId = value => Number.isSafeInteger(value) && value > 0;
@@ -131,6 +153,7 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
         !nodeId(signer))
       return deny('unattributable-head-signature');
     excluded = new Set([bot.id, author, signer]);
+    people = [commit.author.user, signature.signer, bot];
   } else {
     const committer = commit.committer?.user?.id;
     const pullAuthor = reviewerId(pull.author);
@@ -171,9 +194,12 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
     return deny('allowlisted-review-dismissed-or-changes-requested');
   if ([...latest.values()].some(review => review.head === head))
     return { ok: true, reason: 'exact-native-evidence-observed' };
-  // A builder-bot head is machine-authored AND machine-signed: the only acceptable evidence is a
-  // pinned human's exact-head native approval. Never fall back to an AI (Codex) receipt here.
-  if (builder) return deny('builder-pr-needs-native-human-approval');
+  // AI-APPROVE-1221: for a builder-bot head the independent AI receipt (the exact Codex receipt rules, unchanged) counts like a
+  // pinned human's native approval, EXCEPT when the PR touches money, auth or a destructive change: then only the human counts.
+  if (builder) {
+    if (policy.codexReviewerBotId === undefined) return deny(BUILDER_NEEDS_HUMAN);
+    if (touchesProtectedPath(pull.files)) return deny(BUILDER_MONEY_NEEDS_HUMAN);
+  }
   if (policy.codexReviewerBotId !== undefined)
     return codexReceipt(pull, people, head, policy.codexReviewerBotId);
   return deny('no-independent-exact-head-native-approval');
@@ -202,7 +228,8 @@ export async function probe(input, token, request = fetch) {
     if (input.policy.codexReviewerBotId !== undefined && input.policy.nativeReviewerIds.length === 0)
       return await read(true);
     const native = await read(false);
-    return input.policy.codexReviewerBotId !== undefined && native.reason === 'no-independent-exact-head-native-approval'
+    return input.policy.codexReviewerBotId !== undefined &&
+      [NO_APPROVAL, BUILDER_NEEDS_HUMAN].includes(native.reason)
       ? await read(true) : native;
   } catch {
     return deny('github-snapshot-unavailable');

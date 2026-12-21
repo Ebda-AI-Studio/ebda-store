@@ -136,18 +136,97 @@ const botReceipt = f => {
       JSON.stringify({ code_review: { commit_sha: head, status: 'completed', has_any_findings: false, has_unresolved_findings: false } }) + ' -->' });
 };
 
-test('builder bot: a clean Codex receipt alone is refused (no AI-only merge)', () => {
+// AI-APPROVE-1221: the AI receipt counts for a builder PR unless it touches money / auth / destructive paths.
+const files = (...paths) => ({ totalCount: paths.length, pageInfo: { hasNextPage: false },
+  nodes: paths.map(path => ({ path, changeType: 'MODIFIED' })) });
+const moneyNeedsHuman = 'builder-pr-money-needs-native-human-approval';
+
+test('builder bot: AI receipt + non-money paths + no native approval is accepted', () => {
   const f = bot();
   f.pull.reviews = collection();
   botReceipt(f);
+  f.pull.files = files('apps/admin/src/app/page.tsx', 'docs/readme.md');
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-codex-receipt-observed' });
+});
+
+for (const path of [
+  'apps/api/src/services/accounting/posting/refund-posting.ts', // money
+  'packages/repo/src/do/payments.ts', // money
+  'apps/api/src/middleware/auth.ts', // auth
+  'apps/api/src/routes/auth.routes.ts', // auth
+  'apps/api/migrations/0042_drop_x.sql', // destructive-migration candidate (statement not readable here)
+  'apps/api/wrangler.jsonc', // infra: removed bindings not readable here
+]) {
+  test('builder bot: AI receipt + protected path ' + path + ' needs the human', () => {
+    const f = bot();
+    f.pull.reviews = collection();
+    botReceipt(f);
+    f.pull.files = files('docs/readme.md', path);
+    assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
+    // the human's exact-head approval is still enough on the same files
+    f.pull.reviews = collection(approve({ author: ahmad }));
+    assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-native-evidence-observed' });
+  });
+}
+
+test('builder bot: a protected-path TEST file alone is not a protected change (the repo list skips tests)', () => {
+  const f = bot();
+  f.pull.reviews = collection();
+  botReceipt(f);
+  f.pull.files = files('tests/unit/refund-posting-do-only.test.ts');
+  assert.equal(evaluate(f.snapshot, f.input).ok, true);
+});
+
+for (const [name, alter] of [
+  ['file list missing', f => { delete f.pull.files; }],
+  ['file list truncated', f => { f.pull.files.pageInfo.hasNextPage = true; }],
+  ['file count mismatch', f => { f.pull.files.totalCount = 101; }],
+  ['file row without a path', f => { f.pull.files.nodes.push({ changeType: 'MODIFIED' }); f.pull.files.totalCount = 2; }],
+]) {
+  test('builder bot: AI receipt with an unreadable file list (' + name + ') needs the human', () => {
+    const f = bot();
+    f.pull.reviews = collection();
+    botReceipt(f);
+    f.pull.files = files('docs/readme.md');
+    alter(f);
+    assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
+  });
+}
+
+test('builder bot: AI receipt for another head, a pending or findings receipt is still refused', () => {
+  for (const overrides of [{ commit_sha: stale }, { status: 'in_progress' }, { has_any_findings: true }]) {
+    const f = bot();
+    f.pull.reviews = collection();
+    f.policy.codexReviewerBotId = 42;
+    f.pull.comments = collection(receipt(overrides));
+    f.pull.files = files('docs/readme.md');
+    assert.equal(evaluate(f.snapshot, f.input).ok, false);
+  }
+});
+
+test('builder bot: AI receipt from the bot itself or a User copy is refused', () => {
+  for (const actor of [{ __typename: 'Bot', databaseId: 371848857 }, user('copy', 42)]) {
+    const f = bot();
+    f.pull.reviews = collection();
+    f.policy.codexReviewerBotId = 42;
+    f.pull.comments = collection(receipt({}, actor));
+    f.pull.files = files('docs/readme.md');
+    assert.equal(evaluate(f.snapshot, f.input).ok, false);
+  }
+});
+
+test('builder bot: no Codex configured and no human approval -> builder-pr-needs-native-human-approval', () => {
+  const f = bot();
+  f.pull.reviews = collection();
   assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: noApproval });
 });
 
-test('builder bot: a clean Codex receipt does not rescue a stale human approval', () => {
+test('builder bot: a clean Codex receipt does not rescue a protected-path PR with a stale human approval', () => {
   const f = bot();
   f.pull.reviews = collection(approve({ author: ahmad, commit: { oid: stale } }));
   botReceipt(f);
-  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: noApproval });
+  f.pull.files = files('packages/repo/src/do/ledger.ts');
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: moneyNeedsHuman });
 });
 
 test('builder bot: Codex receipt plus exact-head human approval is accepted on native evidence', () => {
@@ -156,17 +235,39 @@ test('builder bot: Codex receipt plus exact-head human approval is accepted on n
   assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-native-evidence-observed' });
 });
 
-test('builder bot: probe never fetches Codex comments for a builder PR', async () => {
+test('builder bot: probe asks native first, then fetches the Codex receipt for a non-money builder PR', async () => {
   const f = bot();
   f.pull.reviews = collection();
   botReceipt(f);
+  f.pull.files = files('docs/readme.md');
+  const seen = [];
+  const result = await probe(f.input, 'fixture-token', async (_url, options) => {
+    seen.push(JSON.parse(options.body).variables.withCodex);
+    return { ok: true, json: async () => f.snapshot };
+  });
+  assert.deepEqual(seen, [false, true]);
+  assert.deepEqual(result, { ok: true, reason: 'exact-codex-receipt-observed' });
+});
+
+test('builder bot: probe on a money builder PR with only a Codex receipt refuses', async () => {
+  const f = bot();
+  f.pull.reviews = collection();
+  botReceipt(f);
+  f.pull.files = files('packages/repo/src/do/refund.ts');
+  const result = await probe(f.input, 'fixture-token', async () => ({ ok: true, json: async () => f.snapshot }));
+  assert.equal(result.reason, moneyNeedsHuman);
+});
+
+test('builder bot: probe with a native approval never needs the Codex fetch', async () => {
+  const f = bot();
+  f.policy.codexReviewerBotId = 42;
   const seen = [];
   const result = await probe(f.input, 'fixture-token', async (_url, options) => {
     seen.push(JSON.parse(options.body).variables.withCodex);
     return { ok: true, json: async () => f.snapshot };
   });
   assert.deepEqual(seen, [false]);
-  assert.equal(result.reason, noApproval);
+  assert.equal(result.reason, 'exact-native-evidence-observed');
 });
 
 const receipt = (overrides = {}, actor = { __typename: 'Bot', databaseId: 42 }) => ({
