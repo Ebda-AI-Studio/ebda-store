@@ -37,6 +37,8 @@ export default defineConfig({
       // Freshness check of a generated file against a script that resolves paths from the ORIGINAL checkout; inside the
       // Stryker sandbox the two differ, so the dry run failed (nightly mutation red since 2026-11-21). CI's unit job runs it.
       'tests/unit/assistant-adapter.test.ts',
+      // This runner-config test boots a second Vitest server; it does not exercise mutation targets.
+      'tests/unit/stryker-vitest-pool.test.ts',
     ],
     // Only load global setup — NOT setup-e2e.ts (which blocks without TEST_DATABASE_URL)
     setupFiles: ['./tests/setup-git-env.ts', './tests/setup.ts'],
