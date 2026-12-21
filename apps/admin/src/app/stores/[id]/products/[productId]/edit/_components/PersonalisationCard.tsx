@@ -117,7 +117,12 @@ export function PersonalisationCard({ value, onChange, bare = false }: Props) {
         >
           {t('allow')}
         </label>
-        <Toggle id={switchId} checked={value.enabled} onChange={enabled => set({ enabled })} />
+        <Toggle
+          id={switchId}
+          aria-label={t('allow')}
+          checked={value.enabled}
+          onChange={enabled => set({ enabled })}
+        />
       </div>
 
       {value.enabled && (
