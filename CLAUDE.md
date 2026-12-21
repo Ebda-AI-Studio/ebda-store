@@ -14,7 +14,7 @@ Value in Egypt = customizable storefronts + AI/smart software on top. Pillars: (
 - Arabic-first + RTL: no per-letter text animation; mirror slide/tab transitions. Motion is CSS/Tailwind by default.
 - Brand: night + gold, **no orange** in Ebda's own defaults/templates/demos/marketing (merchants may pick any colour). One type family.
 - Copy: Egyptian Arabic for full sentences, neutral buttons, formal legal pages; never name providers in marketing.
-- Tap targets >= 44 px (48 px on one-handed merchant flows). LEAN mode; screenshots only at audit gates.
+- Tap targets >= 44 px (48 px on one-handed merchant flows). Screenshots only at audit gates and before/after for Ahmad's visual approval.
 - Design lands in ebda-foundation first; products pin a version; no forked tokens.
 
 ## Every PR
@@ -67,4 +67,4 @@ CI (`ci.yml`): lint, typecheck, build, unit, integration, e2e, audit. Integratio
 
 ## Memory + graph
 
-Read `graphify-out/GRAPH_REPORT.md` before source files; `graphify update .` after code changes. The global `~/.claude/CLAUDE.md` rules (blast-radius, fix-the-class, worktree-per-task, memory pipeline) govern here and are not restated.
+Read `graphify-out/GRAPH_REPORT.md` before source files; `graphify update .` after code changes. General rules, roles and limits live only in the global `~/.claude/CLAUDE.md` (ONE-TRUTH-1222); it wins wherever this file disagrees.
