@@ -71,4 +71,4 @@ if [ -z "${MERGE_GATE_MERGE_CMD:-}" ]; then
   # eval'd by the vendored gate, which defines $repo, $pr and $sha there; the script path is absolute (resolved from this file)
   export MERGE_GATE_MERGE_CMD="bash '$here/merge-queue-enqueue.sh' \"\$repo\" \"\$pr\" \"\$sha\""
 fi
-exec bash "$here/../foundation/merge-gate.sh" "$@" ${extra[@]+"${extra[@]}"}
+exec bash "$here/../foundation/merge-gate.sh" "$@" --protected-review ${extra[@]+"${extra[@]}"}

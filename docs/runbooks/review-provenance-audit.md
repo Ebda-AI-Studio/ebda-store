@@ -20,3 +20,13 @@ The policy binds `repository` (canonical GitHub owner/name) and `repositoryId` (
 The normal Store Vitest unit job discovers `tests/unit/review-provenance-ci.test.ts`. That wrapper runs the same complete fixture suite in a bounded subprocess without a GitHub token, and fails CI for a nonzero exit or an empty/partially skipped run. The fixtures use fake GitHub data and simulated HTTP only.
 
 On December 20, 2026, an operator ran the evaluator read-only against GitHub GraphQL with temporary input pins. [#1517](https://github.com/Ebda-AI-Studio/ebda-store/pull/1517) at `d9d683d` returned `exact-codex-receipt-observed` for a valid signed head and a matching clean receipt. [#1567](https://github.com/Ebda-AI-Studio/ebda-store/pull/1567) at `07b65c9` returned `unattributable-head-signature`: the exact head and commit matched and a Bot summary was present, but the head was unsigned. Both are observations, not approvals. No trusted deployment policy was enabled or actor allowlisted.
+
+## Check the active Store policy
+
+Run from a trusted Store checkout after fetching main. The verifier reads the default branch policy and the current PR from GitHub.
+
+```sh
+node scripts/ci/protected-review.mjs Ebda-AI-Studio/ebda-store PR_NUMBER FULL_HEAD_SHA
+```
+
+A positive result names the evidence type and the protected base commit. A native approval must come from an approved GitHub account that is separate from the PR author, commit author, committer and signer. An independent Codex App receipt can also satisfy the policy for a verified signed head. Green CI, required owner approval and the protected queue still govern the merge. The legacy Claude path uses a subscription and refuses paid API mode.
