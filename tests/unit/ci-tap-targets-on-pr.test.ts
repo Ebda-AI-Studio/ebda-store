@@ -26,9 +26,19 @@ describe('tap-targets job', () => {
   });
 
   it('also runs on the nightly schedule, and a red one reaches the failure notice (register row 902)', () => {
-    expect(String(job.if)).toContain("|| github.event_name == 'schedule')");
-    expect(String(ci.jobs['tap-targets-gate'].if)).toContain("|| github.event_name == 'schedule')");
+    expect(String(job.if)).toContain("|| github.event_name == 'schedule'");
+    expect(String(ci.jobs['tap-targets-gate'].if)).toContain("|| github.event_name == 'schedule'");
     expect(ci.jobs['notify-failure'].needs).toContain('tap-targets-gate');
+  });
+
+  it('also runs on a merge group (not skipped tree, not a light group), never on a push (register row 902)', () => {
+    for (const j of [job, ci.jobs['tap-targets-gate']]) {
+      const cond = String(j.if);
+      expect(cond).toContain(
+        "github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'"
+      );
+      expect(cond).not.toContain("github.event_name == 'push'");
+    }
   });
 
   it('runs the Playwright guard and stops its servers by pid, never by pattern', () => {

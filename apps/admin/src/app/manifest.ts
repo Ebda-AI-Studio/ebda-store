@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 import { BRAND } from '@ebda/shared';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { cookies } from 'next/headers';
+import { defaultLocale, isLocale, localeCookieName } from '../i18n/config';
+import { PWA_APP_MANIFEST_DESCRIPTION } from '../i18n/pwa-manifest';
 import { productName } from '../lib/product-name';
 
 /**
@@ -16,13 +18,15 @@ import { productName } from '../lib/product-name';
  * per-store manifest at apps/web/src/lib/pwa/store-manifest.ts.
  */
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
-  const locale = await getLocale();
-  const t = await getTranslations('pwa.appManifest');
+  // Same choice as src/i18n/request.ts (the cookie, else the default), without next-intl/server: that pulls the whole text
+  // catalogue into this route's bundle. The one localised text lives in i18n/pwa-manifest.ts (parity-tested).
+  const stored = (await cookies()).get(localeCookieName)?.value;
+  const locale = isLocale(stored) ? stored : defaultLocale;
   const name = productName(locale);
   return {
     name,
     short_name: name,
-    description: t('description'),
+    description: PWA_APP_MANIFEST_DESCRIPTION[locale],
     lang: locale,
     dir: locale === 'ar' ? 'rtl' : 'ltr',
     start_url: '/',

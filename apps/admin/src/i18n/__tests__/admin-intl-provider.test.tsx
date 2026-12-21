@@ -22,6 +22,26 @@ const sentry = vi.hoisted(() => {
 });
 vi.mock('@sentry/nextjs', () => sentry);
 
+// The real route reads the catalogues through the Worker's ASSETS binding (a byte copy of src/i18n/messages made at build time):
+// here the binding serves the real file that copy is made from.
+vi.mock('@opennextjs/cloudflare', async () => {
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  return {
+    getCloudflareContext: () => ({
+      env: {
+        ASSETS: {
+          fetch: async (req: Request) => {
+            const m = /^\/i18n\/(ar|en)\.json$/.exec(new URL(req.url).pathname);
+            if (!m) return new Response('not found', { status: 404 });
+            return new Response(readFileSync(path.join(__dirname, `../messages/${m[1]}.json`)));
+          },
+        },
+      },
+    }),
+  };
+});
+
 import { AdminIntlProvider } from '../AdminIntlProvider';
 import { I18N_VERSION, sameOriginTarget } from '../route-messages';
 import { resetMessageStore } from '../message-store';
