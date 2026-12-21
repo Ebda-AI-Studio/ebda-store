@@ -6,6 +6,8 @@
  * "Unsaved changes".
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { getLook } from '@ebda/shared';
 
@@ -50,6 +52,15 @@ const openEffects = () => {
   if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
   return group;
 };
+
+describe('the Publish guidance is visible text, not a tooltip', () => {
+  it('"Draft saved" carries a muted line that says it is not live until Publish', () => {
+    const src = readFileSync(join(__dirname, 'BuilderEditor.tsx'), 'utf8');
+    expect(src).toContain('data-testid="save-status-hint"');
+    expect(src).toContain("t('status.savedHint')");
+    expect(src).not.toMatch(/title=\{shownSaveState/); // a title does not show on touch
+  });
+});
 
 describe('Effects switches save like the other one-click Style choices', () => {
   it('the Snow switch writes into the draft at once, with no "Save to draft" press', () => {

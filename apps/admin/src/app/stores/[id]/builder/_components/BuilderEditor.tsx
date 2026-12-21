@@ -1088,12 +1088,24 @@ export function BuilderEditor({
         </Button>
         <span
           role="status"
-          className="hidden w-24 text-xs text-muted-foreground md:inline"
+          className={
+            shownSaveState === 'saved'
+              ? 'hidden w-44 text-start text-xs text-muted-foreground md:block'
+              : 'hidden w-44 text-start text-xs text-muted-foreground md:inline'
+          }
           data-testid="save-status"
           data-state={shownSaveState}
-          title={shownSaveState === 'saved' ? t('status.savedHint') : undefined}
         >
           {statusText[shownSaveState]}
+          {shownSaveState === 'saved' && (
+            // Visible, not a tooltip: a muted second line that wraps (RTL too). It says the draft is not live until Publish.
+            <span
+              className="block text-xs leading-snug text-muted-foreground"
+              data-testid="save-status-hint"
+            >
+              {t('status.savedHint')}
+            </span>
+          )}
         </span>
         {isHome && (
           <Button
