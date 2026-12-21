@@ -205,7 +205,7 @@ async function issueSiblingToken(
         iso(now)
       ),
   ]);
-  return (res[0].meta.changes ?? 0) === 1 ? next : null;
+  return (res[0].meta.changes ?? 0) > 0 ? next : null;
 }
 
 async function liveSession(
