@@ -152,6 +152,7 @@ describe('light jobs route to the light runners, heavy jobs never do (Ruling HOS
         'cf-api-deploy-verify.yml:verify',
         'cf-api-deploy.yml:order',
         'cf-api-deploy.yml:plan',
+        'cf-deploy-gap.yml:check',
         'cf-demo-assets-publish.yml:notify-failure',
         'cf-demo-assets-publish.yml:publish',
         'cf-demo-assets-publish.yml:repoint-apply',

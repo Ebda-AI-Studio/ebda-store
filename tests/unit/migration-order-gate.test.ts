@@ -17,6 +17,7 @@ import yaml from 'js-yaml';
 import {
   checkMigrationOrder,
   GRANDFATHERED_DUPLICATES,
+  duplicateNumbers,
   fetchArgs,
 } from '../../scripts/check-migration-order.mjs';
 
@@ -132,8 +133,44 @@ describe('check-migration-order.mjs (end to end, real git repo)', () => {
     git('commit', '-q', '-m', 'base');
     const run = (base = 'main') =>
       spawnSync('node', [SCRIPT, '--base', base], { cwd: dir, env, encoding: 'utf8' });
-    return { add, run };
+    const sql = (file: string) => {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), 'SELECT 1;\n');
+    };
+    return { add, run, sql };
   }
+
+  it('exits 1 when two numbered migrations in one folder share a number (#1596 and #1676 both had 0029)', () => {
+    const r = repo(MAIN);
+    r.sql('packages/cf-schema/migrations/platform/0029_from_one_pr.sql');
+    r.sql('packages/cf-schema/migrations/store/0029_other_folder.sql');
+    expect(r.run().status, 'one number per folder is fine').toBe(0);
+    r.sql('packages/cf-schema/migrations/platform/0029_from_another_pr.sql');
+    const res = r.run();
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain(
+      'number 0029 is used 2 times in packages/cf-schema/migrations/platform (0029_from_another_pr.sql, 0029_from_one_pr.sql)'
+    );
+  });
+
+  it('sees every migrations_dir a Worker config names, so none is outside the check', () => {
+    const dirs = ['apps/api', 'apps/accounts'].flatMap(app => {
+      const text = readFileSync(path.join(ROOT, app, 'wrangler.jsonc'), 'utf8');
+      return [...text.matchAll(/"migrations_dir":\s*"([^"]+)"/g)].map(m =>
+        path.posix.join(app, m[1])
+      );
+    });
+    expect(dirs.length).toBeGreaterThan(2);
+    for (const d of dirs) {
+      const names = readdirSync(path.join(ROOT, d)).filter(f => f.endsWith('.sql'));
+      expect(names.length, d).toBeGreaterThan(0);
+      // each real file, once more under another name, is reported
+      for (const n of names)
+        expect(duplicateNumbers([`${d}/${n}`, `${d}/${n.slice(0, 4)}_twin.sql`]), n).toHaveLength(
+          1
+        );
+    }
+  });
 
   it('exits 0 for a correctly ordered new migration', () => {
     const r = repo(MAIN);
@@ -166,6 +203,8 @@ describe('ci.yml runs the gate on every PR', () => {
       jobs: Record<string, { needs?: unknown; if?: string; steps: Array<{ run?: string }> }>;
     };
     const guards = ci.jobs.guards;
+    // the merged tree of a queue group is the first place two PRs meet
+    expect(Object.keys((ci as unknown as { on: object }).on)).toContain('merge_group');
     expect(guards.needs).toBeUndefined();
     expect(guards.if).toBeUndefined();
     const run = guards.steps.map(s => s.run ?? '').join('\n');

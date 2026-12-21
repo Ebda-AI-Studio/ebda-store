@@ -1,0 +1,105 @@
+name: Defence mutation record
+# Regenerates docs/security/defence-mutation-record.md (every tier, on a migrated Postgres) and hands it back as an artifact. Started by hand:
+#   gh workflow run defence-mutation-record.yml --ref <branch>
+# It measures the commit it was started on, so the branch must have this file (merge main first). There is no input that names other code: a run
+# started on main would then execute that code with main's cache scope. It commits and pushes nothing: the author commits the artifact.
+# Red = a defence survived or its entry is stale; the artifact is there all the same and names it.
+# The weekly unit-tier run is ci.yml's "Mutation tests", where a Stryker crash skips it; there is no Stryker here.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: defence-mutation-record-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+jobs:
+  record:
+    name: Defence mutation record (all tiers)
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 240 # about 300 defences, two vitest starts each
+    services:
+      postgres:
+        image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'pgvector/pgvector:0.8.0-pg17' || '' }}
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: force_test
+        ports:
+          - 5432
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1500m
+          --health-cmd "pg_isready -U test -d force_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+          --health-start-period 30s
+      redis:
+        image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'redis:7-alpine' || '' }}
+        ports:
+          - 6379
+        options: >-
+          --tmpfs /data:rw,size=256m
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Private TMPDIR per runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+      - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
+        run: bash scripts/ci/heavy-lock.sh acquire
+      - name: Test database + Redis
+        env:
+          CI_PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+          CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: bash scripts/ci/ci-services.sh up
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false # no Actions cache is read or written here
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+      - run: npm run db:generate
+      - run: npm run build -w packages/database
+      - run: npm run build -w packages/shared
+      - name: Run database migrations
+        run: npx prisma migrate deploy --schema=packages/database/prisma/schema.prisma
+        env:
+          DATABASE_URL: ${{ env.CI_PG_URL }}
+          DIRECT_URL: ${{ env.CI_PG_URL }}
+      - name: Give ebda_app a CI-only login (some integration tests log in as it; same as ci.yml's integration job)
+        if: runner.os == 'Linux'
+        run: |
+          cat <<'SQL' | npx prisma db execute --url "${{ env.CI_PG_URL }}" --stdin
+          ALTER ROLE ebda_app WITH PASSWORD 'ci-only-app-pw' LOGIN;
+          SQL
+      - name: Remove each defence, run its test, write the record
+        run: node scripts/defence-mutation-record.mjs --write --tier=all
+        env:
+          DATABASE_URL: ${{ env.CI_PG_URL }}
+          DIRECT_URL: ${{ env.CI_PG_URL }}
+          REDIS_URL: ${{ env.CI_REDIS_URL }}
+          JWT_SECRET: test-jwt-secret-for-ci-only-32chars
+          ENCRYPTION_KEY: test-encryption-key-for-ci-32chars
+          NODE_ENV: test
+      - name: Upload the record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: defence-mutation-record
+          path: docs/security/defence-mutation-record.md
+          if-no-files-found: error
+          retention-days: 7
+      - name: Drop the per-job test database (Mac runner)
+        if: always()
+        run: bash scripts/ci/ci-services.sh down
+      - name: Release the heavy-job host lock
+        if: always()
+        run: bash scripts/ci/heavy-lock.sh release

@@ -44,9 +44,8 @@ jobs:
           node-version: '22'
       - id: plan
         env:
-          BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
-        run: node scripts/ci/deploy-plan.mjs --app web --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
+        run: node scripts/ci/deploy-plan.mjs --app web --event "$EVENT" --sha "$GITHUB_SHA"
   deploy:
     needs: [plan]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
