@@ -13204,6 +13204,20 @@
           "list": false,
           "optional": true
         },
+        "welcomeEmailStatus": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "welcome_email_status",
+          "list": false,
+          "optional": true
+        },
+        "welcomeEmailAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "welcome_email_at",
+          "list": false,
+          "optional": true
+        },
         "store": {
           "kind": "relation",
           "type": "Store",

@@ -360,5 +360,8 @@ async function deliverAlert(opts: AlertOptions): Promise<AlertOutcome> {
     message
   );
   await mirror;
+  // Row 3698 (review of #1585): the slot is taken BEFORE the POST and is KEPT when the POST fails. Freeing it on failure meant a dead alert
+  // channel (Telegram down) let every caller retry at once: nothing throttled, a hammering loop on the dead channel. The failed send is
+  // returned as 'failed' (the caller and the logs see it); the same alert retries after the throttle TTL (THROTTLE_TTL_SECONDS, 5 min).
   return outcome;
 }

@@ -631,6 +631,7 @@
     "class": "customer-pii",
     "action": "delete",
     "piiColumns": ["email", "first_name", "last_name"],
+    "reviewedNotPii": ["welcome_email_status", "welcome_email_at"],
     "subjectKeys": ["email"],
     "note": ""
   },

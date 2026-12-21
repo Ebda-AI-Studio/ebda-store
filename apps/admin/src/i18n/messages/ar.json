@@ -4680,6 +4680,10 @@
       "source": "المصدر",
       "status": "الحالة",
       "subscribedAt": "تاريخ الاشتراك",
+      "welcomeEmail": "إيميل الترحيب",
+      "welcomeSent": "اتبعت",
+      "welcomeFailed": "ما اتبعتش",
+      "welcomeSkipped": "ما اتبعتش (العنوان محظور)",
       "active": "نشط",
       "unsubscribed": "ملغي الاشتراك"
     }
