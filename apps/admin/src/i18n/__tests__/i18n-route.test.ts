@@ -5,40 +5,73 @@ import { GET } from '@/app/api/i18n/route';
 import ar from '../messages/ar.json';
 import { I18N_VERSION } from '../route-messages';
 
-const call = (qs: string) => GET(new Request(`https://store.test/api/i18n?${qs}`));
+const call = (qs: string, host = 'store.test') =>
+  GET(new Request(`https://${host}/api/i18n?${qs}`, { headers: { host } }));
 
-// The route reads the catalogues from the static asset /i18n/<locale>.json (a byte copy made at build time). Here that asset layer is the
-// real file the copy is made from, so the shape/status/cache contract below is asserted against the real texts.
-const fetched: string[] = [];
+// The route reads the catalogues through the Worker's ASSETS binding (/i18n/<locale>.json, a byte copy made at build time). Here the
+// binding serves the real file that copy is made from, so the shape/status/cache contract below is asserted against the real texts.
+const assetRequests: string[] = [];
+const networkFetches: string[] = [];
 let assetsUp = true;
+vi.mock('@opennextjs/cloudflare', () => ({
+  getCloudflareContext: () => ({
+    env: {
+      ASSETS: {
+        fetch: async (req: Request) => {
+          const u = new URL(req.url);
+          assetRequests.push(`${u.host}${u.pathname}`);
+          const m = /^\/i18n\/(ar|en)\.json$/.exec(u.pathname);
+          if (!assetsUp || !m) return new Response('not found', { status: 404 });
+          return new Response(readFileSync(path.join(__dirname, `../messages/${m[1]}.json`)), {
+            headers: { 'content-type': 'application/json' },
+          });
+        },
+      },
+    },
+  }),
+}));
 beforeEach(() => {
-  fetched.length = 0;
+  assetRequests.length = 0;
+  networkFetches.length = 0;
   assetsUp = true;
-  vi.stubGlobal('fetch', async (input: URL | string) => {
-    const u = new URL(String(input));
-    fetched.push(u.pathname);
-    const m = /^\/i18n\/(ar|en)\.json$/.exec(u.pathname);
-    if (!assetsUp || !m) return new Response('not found', { status: 404 });
-    return new Response(readFileSync(path.join(__dirname, `../messages/${m[1]}.json`)), {
-      headers: { 'content-type': 'application/json' },
-    });
+  // Any network fetch from the route is a bug: record it (and fail it) so a test can assert there was none.
+  vi.stubGlobal('fetch', async (input: unknown) => {
+    networkFetches.push(String(input));
+    throw new Error('the i18n route must not use the network');
   });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('GET /api/i18n', () => {
-  it('reads the catalogue from the static asset on the same origin, not from a bundled import', async () => {
+  it('reads the catalogue through the ASSETS binding on a fixed host, not from a bundled import', async () => {
     await call('l=en&n=nav');
-    expect(fetched).toContain('/i18n/en.json');
+    expect(assetRequests).toEqual(['assets.local/i18n/en.json']);
+  });
+
+  it('a foreign Host header or URL host never makes the Worker fetch from that host (no SSRF, no poisoned cache)', async () => {
+    const res = await call('l=ar&n=nav', 'attacker.example');
+    expect(res.status).toBe(200);
+    expect(networkFetches).toEqual([]);
+    for (const r of assetRequests) expect(r.startsWith('assets.local/')).toBe(true);
+    expect(assetRequests.join(' ')).not.toContain('attacker');
+    // a locale that is not on the allowlist never reaches the asset layer at all
+    assetRequests.length = 0;
+    expect((await call('l=..%2F..%2Fsecret&n=nav', 'attacker.example')).status).toBe(400);
+    expect(assetRequests).toEqual([]);
+    expect(networkFetches).toEqual([]);
   });
 
   it('answers 503 and never caches it when the asset is missing, and recovers once it is back', async () => {
+    vi.resetModules(); // a fresh isolate: nothing parsed yet
+    const fresh = (await import('@/app/api/i18n/route')).GET;
+    const ask = () =>
+      fresh(new Request('https://store.test/api/i18n?l=ar&n=nav&v=' + I18N_VERSION));
     assetsUp = false;
-    const res = await call('l=ar&n=nav&v=' + I18N_VERSION);
+    const res = await ask();
     expect(res.status).toBe(503);
     expect(res.headers.get('cache-control')).toBe('no-store');
     assetsUp = true;
-    expect((await call('l=ar&n=nav')).status).toBe(200);
+    expect((await ask()).status).toBe(200);
   });
 
   it('returns exactly the asked namespaces, cached for good when the hash is THIS build', async () => {

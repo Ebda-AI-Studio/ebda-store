@@ -1,3 +1,4 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { isLocale } from '@/i18n/config';
 import { I18N_VERSION, pickNamespaces } from '@/i18n/route-messages';
 
@@ -15,13 +16,30 @@ const MAX_NAMESPACES = 60;
  * The catalogues are read from the static asset `/i18n/<locale>.json` (a byte-for-byte copy of src/i18n/messages/<locale>.json made by
  * scripts/emit-i18n-assets.mjs at build time), NOT imported: importing them here put a second copy of both in the Worker bundle
  * (the route handlers and the page tree are separate bundles), about 250 KB gzip. Parsed once per isolate; a failure is not cached.
+ *
+ * The read goes through the Worker's own ASSETS binding and a fixed placeholder host. It never uses the request's Host or URL: a
+ * crafted Host must not be able to point this read (and the per-isolate cache of its result) at another server.
  */
-const loaded = new Map<string, Promise<Record<string, unknown>>>();
-function catalogue(locale: 'ar' | 'en', origin: string): Promise<Record<string, unknown>> {
+const loaded = new Map<'ar' | 'en', Promise<Record<string, unknown>>>();
+async function readAsset(locale: 'ar' | 'en'): Promise<Response> {
+  const path = `/i18n/${locale}.json`;
+  try {
+    const { env } = getCloudflareContext();
+    return await (env as { ASSETS: { fetch(r: Request): Promise<Response> } }).ASSETS.fetch(
+      new Request(`https://assets.local${path}`)
+    );
+  } catch (err) {
+    // `next dev` has no Worker bindings: read the same generated copy from disk. Never in production.
+    if (process.env.NODE_ENV !== 'development') throw err;
+    const { readFile } = await import('node:fs/promises');
+    return new Response(await readFile(`${process.cwd()}/public${path}`));
+  }
+}
+function catalogue(locale: 'ar' | 'en'): Promise<Record<string, unknown>> {
   const hit = loaded.get(locale);
   if (hit) return hit;
   const p = (async () => {
-    const res = await fetch(new URL(`/i18n/${locale}.json`, origin));
+    const res = await readAsset(locale);
     if (!res.ok) throw new Error(`i18n catalogue asset ${locale}: HTTP ${res.status}`);
     return (await res.json()) as Record<string, unknown>;
   })();
@@ -40,7 +58,7 @@ export async function GET(request: Request) {
   // Explicit branch, not a lookup keyed by the query value.
   let all: Record<string, unknown>;
   try {
-    all = await catalogue(locale === 'ar' ? 'ar' : 'en', url.origin);
+    all = await catalogue(locale === 'ar' ? 'ar' : 'en');
   } catch {
     return Response.json(
       { error: 'catalogue unavailable' },
