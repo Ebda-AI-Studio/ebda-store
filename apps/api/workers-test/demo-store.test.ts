@@ -2,6 +2,7 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { bootstrapMerchant, call, type Merchant } from './merchant-fixture';
 import { doAuthOp, doRead, doSetStoreFields } from './do-read';
+import { storeHost } from '@ebda/shared';
 
 // Ported from tests/integration/demo-store.test.ts (Postgres, strict RLS, express + service calls) to the built Worker + StoreDO, over HTTP:
 // a demo store (stores.is_demo) refuses every order-creating path (storefront checkout, merchant manual order: 403 DEMO_STORE, no order row, no
@@ -189,6 +190,44 @@ describe('demo store on the Worker', () => {
       expect(res.json.error.details).toMatchObject({
         messageAr: 'ده متجر تجريبي — الرسائل مقفولة',
       });
+    });
+
+    // ported from the Postgres file's FU46 pair (M11, row 1083): the contact route resolves its store itself, never Ebda's inbox
+    it('contact with no resolvable store is refused (400 STORE_NOT_RESOLVED)', async () => {
+      const res = await call('/public/contact', {
+        method: 'POST',
+        body: {
+          name: 'Mona',
+          email: `nostore-${tag()}@example.com`,
+          subject: 'Hi',
+          message: 'Hello',
+        },
+      });
+      expect(res.status, res.text).toBe(400);
+      expect(res.json.error.code).toBe('STORE_NOT_RESOLVED');
+    });
+
+    it('contact on the demo HOST is refused: x-store-domain (DEMO_STORE), or only the Origin (no store)', async () => {
+      const host = storeHost(demo.slug);
+      const body = {
+        name: 'Mona',
+        email: `demo-host-${tag()}@example.com`,
+        subject: 'Hi',
+        message: 'x',
+      };
+      const byDomain = await call('/public/contact', {
+        method: 'POST',
+        headers: { 'x-store-domain': host },
+        body,
+      });
+      expect(byDomain.status, byDomain.text).toBe(403);
+      expect(byDomain.json.error.code).toBe('DEMO_STORE');
+      const originOnly = await call('/public/contact', {
+        method: 'POST',
+        headers: { Origin: `https://${host}` },
+        body,
+      });
+      expect(originOnly.status, originOnly.text).toBe(400);
     });
 
     it('affiliate apply on the demo: 403 DEMO_STORE (before the feature gate), no affiliate row', async () => {

@@ -16,7 +16,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
  * erase and the screenshot deletes are driven by it).
  *
  * It follows the Postgres function table by table. WHERE Postgres anonymises, so does this (the legal-record rules), and where
- * it deletes, this deletes; `tests/integration/repo-factory-erase-shopper-contract.test.ts` compares the rows of both backends
+ * it deletes, this deletes; `apps/api/workers-do/erase-shopper.test.ts` runs it on workerd + D1
  * and `tests/unit/erase-shopper-parity.test.ts` pins every table the erasure registry deletes or scrubs to one of: handled
  * here, kept like Postgres keeps it (with the reason), or not a shopper's data.
  *

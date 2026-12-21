@@ -5,7 +5,7 @@
  * Each operation type, nested writes, the identity and Store rules, the named hatches and the
  * raw-SQL policy (R-EBDA-004). The extension wiring itself (that the factory installs it and that
  * it sees the ambient context) is proven against a real ebda_app login in
- * tests/integration/tenant-guard-ebda-app.test.ts.
+ * the Postgres integration file that proved it (retired with the Postgres lane, M11).
  */
 import { describe, it, expect } from 'vitest';
 import {
