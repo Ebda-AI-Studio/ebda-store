@@ -166,6 +166,14 @@ for (const path of [
   // money / auth already on that list
   'apps/api/src/services/accounting/posting/refund-posting.ts', 'packages/repo/src/do/payments.ts',
   'apps/api/src/middleware/auth.ts', 'apps/api/src/routes/auth.routes.ts',
+  // what a shopper pays (review round 4): pricing, promotions, tax, cart, coupon, price resolver
+  'packages/repo/src/do/pricing.ts', 'packages/repo/src/do/promotions.ts', 'packages/repo/src/do/tax.ts',
+  'apps/api/src/lib/order-pricing.ts', 'apps/api/src/lib/cart-pricing.ts', 'apps/api/src/services/cart.service.ts',
+  'apps/api/src/services/coupon.service.ts', 'apps/api/src/services/price-resolver.service.ts',
+  'apps/api/src/services/promotion.service.ts', 'apps/api/src/services/promotion-resolver.ts',
+  'apps/api/src/services/bundle.service.ts', 'apps/api/src/services/tax.service.ts',
+  'packages/shared/src/bundle-pricing.ts', 'packages/shared/src/commerce/coupon-math.ts', 'apps/api/src/lib/coupon-override.ts',
+  'apps/api/src/services/gold-rate/repricer.ts', 'apps/api/src/lib/inngest/functions/order-created.ts',
   'packages/repo/src/do/cod-fee.ts', 'packages/repo/src/do/fiscal-lines.ts', 'apps/api/src/services/wallet.service.ts',
   'apps/api/src/services/accounting/journal.service.ts', 'apps/api/src/services/carriers/booking-cash.ts',
   // destructive / infra
@@ -388,27 +396,37 @@ test('API failure and missing token cannot produce a passing verdict', async () 
 // unless it is in the reviewed INCIDENTAL set below (reports, mail, push, analytics: they only mention money). Adding a file to
 // INCIDENTAL is a conscious "this is not money code" call that shows up in review.
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const INCIDENTAL = new Set([
-  'packages/repo/src/do/do-metrics.ts', 'packages/repo/src/do/smart-layer.ts', 'packages/repo/src/do/analytics-ops.ts',
-  'packages/repo/src/do/analytics-reads.ts', 'apps/api/src/services/analytics.service.ts',
-  'apps/api/src/services/customer-aggregate.service.ts', 'apps/api/src/services/email.service.ts',
-  'apps/api/src/services/onesignal.service.ts', 'apps/api/src/services/store.service.ts',
-  'apps/api/src/services/onboarding.service.ts', 'apps/api/src/services/webhook-events.ts',
-  'apps/api/src/services/attention.service.ts', 'apps/api/src/services/attention.rules.ts',
-  'apps/api/src/services/abandoned-cart.service.ts', 'apps/api/src/services/setup-guide.service.ts',
-  'apps/api/src/services/revenue.service.ts', 'apps/api/src/services/provisioning.service.ts',
-  'apps/api/src/services/shipping.service.ts', 'apps/api/src/services/shipping-carrier.service.ts',
-  'apps/api/src/services/platform/billing-d1.ts',
-]);
+// Reviewed as "only mentions money" (reports, notifications, analytics, AI/CI tooling, caches, store lifecycle, the WhatsApp bridge, plain types).
+const INCIDENTAL = [
+  /^packages\/repo\/src\/do\/(do-metrics|smart-layer|analytics-ops|analytics-reads)\.ts$/,
+  /^apps\/api\/src\/services\/(analytics|customer-aggregate|email|onesignal|store|onboarding|abandoned-cart|setup-guide|provisioning|shipping-carrier|ai|domain-claim|feature|gmail-alert-poller|lifecycle-emails|notification-dispatcher|pixels-capi|provider-verification|recommendation|socket|storage|trust-requests|usage-aggregates|attention)\.service\.ts$/,
+  /^apps\/api\/src\/services\/(attention\.rules|webhook-events|webhook-payload)\.ts$/,
+  /^apps\/api\/src\/services\/(answer-engine|platform)\//,
+  /^apps\/api\/src\/lib\/(ai|catalogue-feed|ci|jobs|wa)\//,
+  /^apps\/api\/src\/lib\/(abuse-config|ai-quota|b2b-invalidate|carrier-http|definer|edge-cache|effective-inventory-sql|order-timeline|owner-new-order-mail|product-feed|public-cache|query-params|repo-factory|wishlist-card)\.ts$/,
+  /^apps\/api\/src\/lib\/store-[a-z-]+\.ts$/,
+  /^apps\/api\/src\/lib\/inngest\/(client|webhook-offload\.guard)\.ts$/,
+  /^apps\/api\/src\/lib\/inngest\/functions\/(alerts-failure-watch|audit-log-archive|bulk-ai-aeo|ebda-ads-conversion|index|store-usage-snapshot|wa-store-events)\.ts$/,
+  /^packages\/shared\/src\/(barcode\/labels|brand\/index|catalogue\/(schema|stage)|features|index|notifications|order-event-labels|store-mcp-skills|trial-end)\.ts$/,
+  /^packages\/shared\/src\/(foundation\/(contracts|smart-layer)|region|types|whatsapp)\//,
+  /^packages\/shared\/src\/schemas\/list-filters\.ts$/,
+];
 const sourceFiles = (dir, deep) => readdirSync(path.join(repoRoot, dir), { withFileTypes: true }).flatMap(e => {
   const rel = dir + '/' + e.name;
   if (e.isDirectory()) return deep && !/^(__tests__|email-templates)$/.test(e.name) ? sourceFiles(rel, deep) : [];
   return /\.ts$/.test(e.name) && !/\.(test|spec)\.ts$/.test(e.name) ? [rel] : [];
 });
-test('guard: every money-looking module under packages/repo/src/do and apps/api/src/services is on the money / auth list', () => {
-  const missing = [...sourceFiles('packages/repo/src/do', false), ...sourceFiles('apps/api/src/services', true)].filter(file => {
-    const hits = (readFileSync(path.join(repoRoot, file), 'utf8').match(/piaster|refund|payout|ledger|journal|\bcod\b/gi) ?? []).length;
-    if (hits < 6 || INCIDENTAL.has(file) || /(^|\/)billing\//.test(file)) return false;
+const MONEY_WORDS = /price|pricing|discount|coupon|promo|tax|vat|piast(?:er|re)s?|refund|payout|ledger|journal|\bcod\b|wallet|payment|invoice|billing/gi;
+test('guard: every money-looking module under the money dirs is on the money / auth list', () => {
+  // A file is money-looking when its NAME says so, or when its text mentions money 10+ times.
+  const missing = [
+    ...sourceFiles('packages/repo/src/do', false), ...sourceFiles('apps/api/src/services', true),
+    ...sourceFiles('apps/api/src/lib', true), ...sourceFiles('packages/shared/src', true),
+  ].filter(file => {
+    if (INCIDENTAL.some(r => r.test(file))) return false;
+    const nameHit = new RegExp(MONEY_WORDS.source, 'i').test(path.basename(file));
+    const hits = (readFileSync(path.join(repoRoot, file), 'utf8').match(MONEY_WORDS) ?? []).length;
+    if (!nameHit && hits < 10) return false;
     return !touchesProtectedPath({ totalCount: 1, pageInfo: { hasNextPage: false }, nodes: [{ path: file, changeType: 'MODIFIED' }] });
   });
   assert.deepEqual(missing, [], 'add these to scripts/ci/deploy-change-paths.json (money) or, if only mentioning money, to INCIDENTAL');
