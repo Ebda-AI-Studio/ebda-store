@@ -13,13 +13,20 @@ import { sendUnlessSuppressed } from '../../../services/mail-transport';
 import { GoldRateService } from '../../../services/gold-rate/gold-rate.service';
 import {
   DISAGREE_SANITY_BPS,
+  FEED_PAGE_AFTER_MS,
   FEED_TIMEOUT_MS,
   goldFeed,
   storeCandidateRates,
   type GoldFeedQuote,
   type GoldFeedResult,
 } from '../../../services/gold-rate/feed/adapter';
-import { clearSent, markSent, wasSent } from '../../../services/gold-rate/sentinel';
+import {
+  clearSent,
+  feedOkAgeMs,
+  markFeedOk,
+  markSent,
+  wasSent,
+} from '../../../services/gold-rate/sentinel';
 import { config } from '../../../config';
 
 /**
@@ -69,17 +76,31 @@ export async function handleGoldRateFeedFetch(
     if (result.kind === 'down') {
       // Fail LOUD, never a silent stub (Ruling B5-15): nothing is written; the last stored rate keeps
       // serving inside each store's max age, then the manual rate, then the block.
-      await step.run('alert-down', () =>
-        sendAlert({
-          level: 'p1',
+      // Pages only when the last good run is older than 12 h (two missed 6-hourly ticks); a shorter outage is an INFO. No stamp,
+      // or the stamp store unreadable, pages: fail loud.
+      await step.run('alert-down', async () => {
+        const ageMs = await feedOkAgeMs(Date.now()).catch(() => null);
+        const page = ageMs === null || ageMs > FEED_PAGE_AFTER_MS;
+        return sendAlert({
+          level: page ? 'p1' : 'info',
           scope: 'platform',
           source: 'cron.gold-rate-feed',
           title: 'Gold rate feed: every source is down',
-          body: `${stores.length} store(s) use the automatic rate and none was updated this run.`,
-          context: { stores: stores.length, failures: result.failures ?? {} },
+          body: `${stores.length} store(s) use the automatic rate and none was updated this run.${
+            page ? '' : ' The last good run is under 12 h old, so nobody is paged yet.'
+          }`,
+          context: { stores: stores.length, failures: result.failures ?? {}, lastOkAgeMs: ageMs },
+        });
+      });
+      return { stores: stores.length, outcome: 'down' };
+    }
+    if (result.kind === 'ok') {
+      // Remember the good run for the paging rule above. A stamp that cannot be written never stops the apply.
+      await step.run('stamp-ok', () =>
+        markFeedOk(Date.now()).catch(err => {
+          logger.warn({ err }, 'gold-rate-feed: could not record the last good run');
         })
       );
-      return { stores: stores.length, outcome: 'down' };
     }
 
     const disagree = result.kind === 'disagree';

@@ -19,17 +19,21 @@ const h = vi.hoisted(() => ({
   failApplyFor: new Set<string>(),
   failEmail: 0,
   sentinels: new Set<string>(),
+  /** Stamps with a value (the last good feed run); plain sentinels stay in `sentinels`. */
+  kv: new Map<string, string>(),
 }));
 vi.mock('../../apps/api/src/services/redis.service', () => ({
   redis: {
     getClient: () => ({
-      get: async (k: string) => (h.sentinels.has(k) ? '1' : null),
-      set: async (k: string) => {
-        h.sentinels.add(k);
+      get: async (k: string) => h.kv.get(k) ?? (h.sentinels.has(k) ? '1' : null),
+      set: async (k: string, v?: string) => {
+        if (typeof v === 'string' && v !== '1') h.kv.set(k, v);
+        else h.sentinels.add(k);
         return 'OK';
       },
       del: async (k: string) => {
         h.sentinels.delete(k);
+        h.kv.delete(k);
         return 1;
       },
     }),
@@ -148,6 +152,7 @@ beforeEach(() => {
   h.failApplyFor.clear();
   h.failEmail = 0;
   h.sentinels.clear();
+  h.kv.clear();
   steps = 0;
 });
 
@@ -170,6 +175,36 @@ describe('gold-rate feed cron', () => {
     expect(h.applied).toEqual([]);
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({ level: 'p1', source: 'cron.gold-rate-feed' });
+  });
+
+  describe('paging rule: a P1 only when the last good rate is more than 12 h old', () => {
+    const HOUR = 3_600_000;
+    const downRun = () => {
+      h.stores = [{ storeId: 'a', premiumBps: 0 }];
+      return handleGoldRateFeedFetch({ step }, adapter({ kind: 'down' }));
+    };
+    it('last good run 6 h ago (one missed 6-hourly tick): an INFO, nobody is paged', async () => {
+      h.kv.set('gold:feed:last-ok', String(Date.now() - 6 * HOUR));
+      await downRun();
+      expect(h.alerts).toHaveLength(1);
+      expect(h.alerts[0]).toMatchObject({ level: 'info', source: 'cron.gold-rate-feed' });
+    });
+    it('last good run 13 h ago: the P1 pages', async () => {
+      h.kv.set('gold:feed:last-ok', String(Date.now() - 13 * HOUR));
+      await downRun();
+      expect(h.alerts[0]).toMatchObject({ level: 'p1', source: 'cron.gold-rate-feed' });
+    });
+    it('no record of a good run (expired or never): fail loud with the P1', async () => {
+      await downRun();
+      expect(h.alerts[0]).toMatchObject({ level: 'p1' });
+    });
+    it('an ok run records the time, so the next outage is judged from it', async () => {
+      h.stores = [{ storeId: 'a', premiumBps: 0 }];
+      await handleGoldRateFeedFetch({ step }, adapter({ kind: 'ok', quote: quote(713_800) }));
+      expect(Math.abs(Number(h.kv.get('gold:feed:last-ok')) - Date.now())).toBeLessThan(60_000);
+      await downRun();
+      expect(h.alerts[0]).toMatchObject({ level: 'info' });
+    });
   });
 
   it('reports each failed source without leaking provider URLs, bodies or thrown messages', async () => {

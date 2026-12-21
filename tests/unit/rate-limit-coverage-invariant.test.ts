@@ -24,13 +24,17 @@ import lifecycleEmailsRoutes from '@api/routes/lifecycle-emails.routes';
 import setupGuideRoutes from '@api/routes/setup-guide.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
+import aiRoutes from '@api/routes/ai.routes';
+import financeRoutes from '@api/routes/finance.routes';
+import smartLayerRoutes from '@api/routes/smart-layer.routes';
+import adminRoutes from '@api/routes/admin.routes';
 
 const chainOf = (router: unknown, method: string, path: string) =>
   (router as { stack: Layer[] }).stack
     .find(l => l.route?.path === path && l.route.methods[method])
     ?.route?.stack.map(h => h.handle) ?? [];
 
-const ALLOW_LIST_CAP = 327;
+const ALLOW_LIST_CAP = 284;
 
 describe('rate-limit coverage invariant', () => {
   it('the global limiter is an app-level middleware ahead of the API router', async () => {
@@ -77,6 +81,48 @@ describe('rate-limit coverage invariant', () => {
       const at = chain.indexOf(adminReadLimiter);
       expect(at, path).toBeGreaterThan(chain.indexOf(authenticate));
       expect(chain.length - at).toBe(2); // limiter, then the handler: behind authenticate/authorize/requireStoreAccess
+    }
+  });
+
+  it('API-READS-1: the AI reads, bank-statement reads, anomalies and the failed-email queue carry adminReadLimiter exactly once', () => {
+    const ai = [
+      '/settings',
+      '/bulk',
+      '/bulk/:jobId',
+      '/usage/summary',
+      '/usage/log',
+      '/results/geo',
+      '/results/recommendations',
+      '/results/recommendations/overview',
+      '/results/translate',
+      '/results/seo',
+      '/results/faqs',
+      '/results/howtos',
+      '/results/meta-aeo',
+      '/results/categorize',
+      '/results/image-alt',
+      '/results/excerpt',
+      '/results/tags',
+    ];
+    const bank = [
+      '/:storeId/finance/bank-statements',
+      '/:storeId/finance/bank-statements/:sid',
+      '/:storeId/finance/bank-statements/:sid/reconciliation-difference',
+      '/:storeId/finance/bank-statements/:sid/transactions',
+    ];
+    const rows: Array<[unknown, string]> = [
+      ...ai.map(p => [aiRoutes, p] as [unknown, string]),
+      ...bank.map(p => [financeRoutes, p] as [unknown, string]),
+      [smartLayerRoutes, '/:storeId/finance/anomalies'],
+      [adminRoutes, '/email-queue/failed'],
+    ];
+    for (const [router, path] of rows) {
+      const chain = chainOf(router, 'get', path);
+      expect(chain.length, path).toBeGreaterThan(0);
+      expect(
+        chain.filter(h => h === adminReadLimiter),
+        path
+      ).toHaveLength(1);
     }
   });
 

@@ -51,3 +51,27 @@ export async function clearSent(key: string): Promise<void> {
     throw new SentinelStoreUnavailableError(err);
   }
 }
+
+const FEED_OK_KEY = 'gold:feed:last-ok';
+
+/** Stamp "the feed gave a usable rate now" (epoch ms). Expires with the sentinels: no stamp = "unknown", which pages. */
+export async function markFeedOk(nowMs: number): Promise<void> {
+  try {
+    await client().set(FEED_OK_KEY, String(nowMs), 'EX', TTL_SECONDS);
+  } catch (err) {
+    if (err instanceof SentinelStoreUnavailableError) throw err;
+    throw new SentinelStoreUnavailableError(err);
+  }
+}
+
+/** Milliseconds since the last good feed run, or null when there is no stamp. Throws {@link SentinelStoreUnavailableError} with no store. */
+export async function feedOkAgeMs(nowMs: number): Promise<number | null> {
+  try {
+    const raw = await client().get(FEED_OK_KEY);
+    const at = raw === null ? NaN : Number(raw);
+    return Number.isFinite(at) ? Math.max(0, nowMs - at) : null;
+  } catch (err) {
+    if (err instanceof SentinelStoreUnavailableError) throw err;
+    throw new SentinelStoreUnavailableError(err);
+  }
+}

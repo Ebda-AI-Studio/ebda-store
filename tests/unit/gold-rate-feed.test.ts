@@ -163,6 +163,52 @@ describe('order of trust and fall-through (each failure mode)', () => {
     await run(ALL_OK, undefined, c2); // second run inside the memo window: no second call
     expect(c2.filter(c => c === USD_RATES_URL)).toHaveLength(1);
   });
+  describe('one retry per leg (transient faults only)', () => {
+    /** First `failFirst` calls to `url` fail as `how`, then the normal route answers. */
+    const flaky = (url: string, how: 'throw' | { status: number }, failFirst = 1) => {
+      const calls: string[] = [];
+      const base = fakeFetch(ALL_OK, calls);
+      let n = 0;
+      const fetchImpl = async (u: string) => {
+        if (u === url && n++ < failFirst) {
+          calls.push(u);
+          if (how === 'throw') throw new Error('network down');
+          return { ok: false, status: how.status, json: async () => ({}) };
+        }
+        return base(u);
+      };
+      return {
+        calls,
+        run: () => goldFeed({ fetchImpl, now: () => NOW }).fetch(new AbortController().signal),
+      };
+    };
+    it('a network blip on the spot leg is retried once: the PRIMARY quote survives', async () => {
+      const f = flaky(GOLD_SPOT_URL, 'throw');
+      expect(ok(await f.run()).source).toBe('primary');
+      expect(f.calls.filter(c => c === GOLD_SPOT_URL)).toHaveLength(2);
+    });
+    it('a 503 on the spot leg is retried once', async () => {
+      const f = flaky(GOLD_SPOT_URL, { status: 503 });
+      expect(ok(await f.run()).source).toBe('primary');
+    });
+    it('a network blip on the USD/EGP leg is retried once', async () => {
+      const f = flaky(USD_RATES_URL, 'throw');
+      expect(ok(await f.run()).source).toBe('primary');
+      expect(f.calls.filter(c => c === USD_RATES_URL)).toHaveLength(2);
+    });
+    it('never more than ONE retry: two failures in a row fall through to the fallback', async () => {
+      const f = flaky(GOLD_SPOT_URL, 'throw', 5);
+      expect(ok(await f.run()).source).toBe('fallback');
+      expect(f.calls.filter(c => c === GOLD_SPOT_URL)).toHaveLength(2);
+    });
+    it('a 404 or a 429 is not transient: no retry', async () => {
+      for (const status of [404, 429]) {
+        const f = flaky(GOLD_SPOT_URL, { status });
+        expect(ok(await f.run()).source).toBe('fallback');
+        expect(f.calls.filter(c => c === GOLD_SPOT_URL)).toHaveLength(1);
+      }
+    });
+  });
   it('BOTH feeds down -> kind down (no quote, never a guess)', async () => {
     expect((await run({})).kind).toBe('down');
     expect(

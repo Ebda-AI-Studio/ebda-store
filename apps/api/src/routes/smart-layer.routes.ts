@@ -25,6 +25,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
+import { adminReadLimiter } from '../middleware/security';
 import { createPoFromSuggestion } from '../services/accounting/purchase-order.service';
 import { createClearanceCouponFromFlag } from '../services/accounting/deadstock-scan.service';
 import { acknowledgeProfitAnomaly } from '../services/accounting/profit-anomaly.service';
@@ -296,6 +297,7 @@ router.get(
   // disabled retained unrestricted read access to historical rows forever —
   // the two layers of the same feature disagreed.
   requireFeature('accounting.profit_anomaly'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = anomalyListSchema.safeParse(req.query);

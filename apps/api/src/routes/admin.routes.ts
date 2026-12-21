@@ -3768,6 +3768,7 @@ router.post(
 router.get(
   '/email-queue/failed',
   requireRole(['super_admin']),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const limit = Math.min(200, Math.max(1, Number(req.query.limit ?? 100) || 100));
