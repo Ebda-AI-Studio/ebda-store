@@ -79,6 +79,7 @@ import { SectionTree, type Selection } from './SectionTree';
 import { SettingsPanel } from './SettingsPanel';
 import { AddSectionDialog } from './AddSectionDialog';
 import { ThemeSettingsPanel } from './ThemeSettingsPanel';
+import { SaveStatusLine } from './SaveStatusLine';
 import { docWithThemePatch } from './theme-panel-model';
 import { flushThenPublish, useCoalescedSave } from '../_lib/useCoalescedSave';
 import { useSingleFlight } from '../_lib/useSingleFlight';
@@ -1086,27 +1087,11 @@ export function BuilderEditor({
         >
           <Redo2 className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
         </Button>
-        <span
-          role="status"
-          className={
-            shownSaveState === 'saved'
-              ? 'hidden w-44 text-start text-xs text-muted-foreground md:block'
-              : 'hidden w-44 text-start text-xs text-muted-foreground md:inline'
-          }
-          data-testid="save-status"
-          data-state={shownSaveState}
-        >
-          {statusText[shownSaveState]}
-          {shownSaveState === 'saved' && (
-            // Visible, not a tooltip: a muted second line that wraps (RTL too). It says the draft is not live until Publish.
-            <span
-              className="block text-xs leading-snug text-muted-foreground"
-              data-testid="save-status-hint"
-            >
-              {t('status.savedHint')}
-            </span>
-          )}
-        </span>
+        <SaveStatusLine
+          state={shownSaveState}
+          text={statusText[shownSaveState]}
+          hint={t('status.savedHint')}
+        />
         {isHome && (
           <Button
             variant="outline"

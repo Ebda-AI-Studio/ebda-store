@@ -54,10 +54,10 @@ const openEffects = () => {
 };
 
 describe('the Publish guidance is visible text, not a tooltip', () => {
-  it('"Draft saved" carries a muted line that says it is not live until Publish', () => {
+  it('the editor top bar uses SaveStatusLine (rendered at phone width in SaveStatusLine.test.tsx) and passes the hint', () => {
     const src = readFileSync(join(__dirname, 'BuilderEditor.tsx'), 'utf8');
-    expect(src).toContain('data-testid="save-status-hint"');
-    expect(src).toContain("t('status.savedHint')");
+    expect(src).toContain('<SaveStatusLine');
+    expect(src).toContain("hint={t('status.savedHint')}");
     expect(src).not.toMatch(/title=\{shownSaveState/); // a title does not show on touch
   });
 });
