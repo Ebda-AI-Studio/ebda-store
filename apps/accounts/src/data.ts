@@ -124,11 +124,15 @@ export async function resolveRefresh(
     else {
       const ok = await liveSession(db, rt.sid, rt.user_id);
       if (!ok) return null;
-      // The caller still holds a rotated token: its renewal answer was lost, or a parallel tab raced the rotation. Hand it a live
-      // cookie of its own now. Without one it keeps this token, and the first use after GRACE_MS reads as theft and signs the
-      // merchant out (DO-CALLS group 2, row 3526).
-      const sibling = await issueSiblingToken(db, rt.user_id, rt.sid, now);
-      return sibling ? { ...ok, newRefreshToken: sibling } : { ...ok };
+      // The caller holds a rotated token: its renewal answer was lost, or a parallel tab raced the rotation. It gets ONE cookie of
+      // its own (row 3526). A second presentation of the same rotated token is reuse: a thief replaying a stolen token inside the
+      // window must not mint a long-lived session of their own.
+      const sibling = await issueSiblingToken(db, rt, now);
+      if (!sibling) {
+        await revokeSession(db, rt.sid, 'refresh-reuse');
+        return null;
+      }
+      return { ...ok, newRefreshToken: sibling };
     }
     return null;
   }
@@ -160,47 +164,48 @@ export async function resolveRefresh(
   ]);
   const won = (res[0].meta.changes ?? 0) === 1;
   if (won) return { ...ok, newRefreshToken: next };
-  // Lost the race to a parallel refresh: the winner's cookie went to the other tab. This caller's token is now rotated, so give it
-  // its own live cookie too, or its next use after GRACE_MS would be treated as reuse.
-  const sibling = await issueSiblingToken(db, rt.user_id, rt.sid, now);
-  return sibling ? { ...ok, newRefreshToken: sibling } : ok;
+  // Lost the race to a parallel refresh: this token is now rotated and its holder's first presentation gets the one sibling.
+  const sibling = await issueSiblingToken(db, rt, now);
+  if (!sibling) {
+    await revokeSession(db, rt.sid, 'refresh-reuse');
+    return null;
+  }
+  return { ...ok, newRefreshToken: sibling };
 }
 
-/** At most this many live refresh tokens per session (one per tab that raced a rotation); beyond it a caller keeps what it has. */
-export const MAX_LIVE_TOKENS_PER_SESSION = 8;
-
 /**
- * A second live refresh token for a session whose caller holds a token that was rotated away. It does NOT revoke the successor: the
- * tab that holds the successor keeps a working cookie, and each token rotates on its own. A sibling is never "rotated away" by
- * another tab's rotation, so reuse detection (a REVOKED token presented after the grace window) still fires only for a real replay.
- * Null when the session already has the maximum of live tokens (the caller then keeps its rotated token for the grace window).
+ * The ONE sibling cookie a rotated token may hand out. A guarded single-use update marks the rotated row, and the insert rides
+ * the same batch behind `changes() = 1`, so two racing presentations cannot both get a token. Null = the sibling was already
+ * issued: the caller treats that as reuse and revokes the session. The successor is not revoked, so the tab that holds it keeps
+ * working; revoked-token reuse after the grace window still fires only for a real replay.
  */
 async function issueSiblingToken(
   db: D1Database,
-  userId: string,
-  sid: string,
+  rt: { id: string; user_id: string; sid: string | null },
   now: number
 ): Promise<string | null> {
-  const live = await db
-    .prepare(`SELECT COUNT(*) AS n FROM refresh_tokens WHERE sid = ?1 AND revoked_at IS NULL`)
-    .bind(sid)
-    .first<{ n: number }>();
-  if ((live?.n ?? 0) >= MAX_LIVE_TOKENS_PER_SESSION) return null;
   const next = randomToken();
-  await db
-    .prepare(
-      `INSERT INTO refresh_tokens (id, token, user_id, sid, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-    )
-    .bind(
-      crypto.randomUUID(),
-      await sha256Hex(next),
-      userId,
-      sid,
-      iso(now + SESSION_TTL_MS),
-      iso(now)
-    )
-    .run();
-  return next;
+  const res = await db.batch([
+    db
+      .prepare(
+        `UPDATE refresh_tokens SET sibling_issued_at = ?2 WHERE id = ?1 AND sibling_issued_at IS NULL`
+      )
+      .bind(rt.id, iso(now)),
+    db
+      .prepare(
+        `INSERT INTO refresh_tokens (id, token, user_id, sid, expires_at, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE changes() = 1`
+      )
+      .bind(
+        crypto.randomUUID(),
+        await sha256Hex(next),
+        rt.user_id,
+        rt.sid,
+        iso(now + SESSION_TTL_MS),
+        iso(now)
+      ),
+  ]);
+  return (res[0].meta.changes ?? 0) === 1 ? next : null;
 }
 
 async function liveSession(
