@@ -1,8 +1,7 @@
 /**
  * LANG-SWITCH-1: the language switch is a plain full-page navigation, never next/link (client router).
- * The marketing site is a static export (assets-only Worker, no `main`): the client router fetches per-segment
- * `__next.*.txt` flight files at their OWN urls, so an RSC payload can never share an edge-cache entry with the HTML
- * url. That structure is pinned here so adding a server script / switching off `output: 'export'` is a deliberate act.
+ * The marketing site remains a static export: the client router fetches per-segment `__next.*.txt` flight files
+ * at their own URLs. `marketing-csp-report-only.test.ts` verifies that the HTML-only Worker preserves that routing.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -47,12 +46,7 @@ describe('language switch', () => {
 });
 
 describe('marketing worker serves flight data as separate static files', () => {
-  it('is assets-only (no script that could mis-serve an RSC request) and a static export', () => {
-    const wrangler = readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8').replace(
-      /\/\/.*$/gm,
-      ''
-    );
-    expect(wrangler).not.toMatch(/"main"\s*:/);
+  it('remains a Next static export, without server rendering for RSC', () => {
     expect(readFileSync(path.join(root, 'next.config.js'), 'utf8')).toMatch(/output:\s*'export'/);
   });
   it('the deploy gate requires the flight files the client router fetches', () => {
