@@ -199,7 +199,7 @@ export default function NewsletterPage() {
       header: tTable('welcomeEmail'),
       cell: s =>
         s.welcomeEmailStatus === 'failed' ? (
-          <span className="text-destructive">{tTable('welcomeFailed')}</span>
+          <span className="text-destructive-ink">{tTable('welcomeFailed')}</span>
         ) : s.welcomeEmailStatus === 'skipped' ? (
           <span className="text-muted-foreground">{tTable('welcomeSkipped')}</span>
         ) : s.welcomeEmailStatus === 'sent' ? (
