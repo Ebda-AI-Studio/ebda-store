@@ -159,7 +159,7 @@ async function codOrder(store: string, status: string, paymentStatus = 'unpaid',
       s.orderId
     );
     st.storage.sql.exec(
-      `INSERT INTO payments (id, order_id, provider, status, amount, currency, metadata, created_at, updated_at) VALUES ('cod-pay', ?, ?, 'pending', ?, 'EGP', '{}', 1, 1)`,
+      `INSERT INTO payments (id, order_id, provider, status, amount, currency, metadata, created_at, updated_at) VALUES ('cod-pay', ?, ?, 'cod_pending', ?, 'EGP', '{}', 1, 1)`,
       s.orderId,
       provider,
       s.total
@@ -205,7 +205,7 @@ describe('S3-O8: COD mark-paid is guarded by the order status', () => {
         []
       );
       expect(await orderRow(stub, orderId)).toEqual({ status, payment_status: 'unpaid' });
-      expect((await payRow(stub)).status).toBe('pending');
+      expect((await payRow(stub)).status).toBe('cod_pending');
     }
   );
 

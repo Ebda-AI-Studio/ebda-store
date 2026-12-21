@@ -754,8 +754,9 @@ const scenarios: Array<{
     ],
   },
   {
-    name: 'a completed refund notice for a payment that is already refunded',
-    money: 'recorded without a status movement',
+    name: 'a completed refund notice for a payment already refunded by hand (late second payout, row 3692)',
+    money:
+      'the second payout is booked on the refunded total and the over-refund is alerted (never aborted)',
     run: async c => {
       await c.pay('w1');
       await c.do('manualRefundRecord', { orderId: c.orderId, method: 'cash', actorUserId: 's' });
@@ -765,7 +766,8 @@ const scenarios: Array<{
       'created:created',
       'webhook:received',
       'status_change:refund_store_recorded',
-      'webhook:refund_notice_recorded',
+      'refund_exceeds_charge:refund_over',
+      'webhook:refund_notice_full',
     ],
   },
   {
