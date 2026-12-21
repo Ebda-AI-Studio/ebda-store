@@ -107,6 +107,22 @@ export function budgetProblems(measured, budget, { skipCpu = false } = {}) {
   return problems;
 }
 
+/** A gzipped bundle at or above this share of its budget is warned about (not failed) before it becomes a blocking red. */
+export const HEADROOM_WARN_SHARE = 0.95;
+
+/**
+ * Size and headroom of the gzipped bundle, printed on every run; `warn` is true from HEADROOM_WARN_SHARE of the budget up to and
+ * including the budget itself (over the budget `budgetProblems` already blocks, so no second message). Exported for the unit test.
+ * @returns {{ line: string, warn: boolean, share: number, headroom: number }}
+ */
+export function headroomNotice(app, gzipBytes, budgetGzipBytes) {
+  const headroom = budgetGzipBytes - gzipBytes;
+  const share = gzipBytes / budgetGzipBytes;
+  const pct = (share * 100).toFixed(1);
+  const line = `${app} gzipped bundle ${gzipBytes} B of ${budgetGzipBytes} B (${pct}%): headroom ${headroom} B`;
+  return { line, warn: share >= HEADROOM_WARN_SHARE && headroom >= 0, share, headroom };
+}
+
 /** Relative verdict: the PR may be at most `ratio` + `slackMs` slower than the base measured beside it. */
 export function relativeProblems(prMs, baseMs, { ratio, slackMs }) {
   if (!(prMs >= 0) || !(baseMs > 0))
@@ -676,6 +692,18 @@ async function main() {
         { flag: 'a' }
       );
     }
+    const headroom = headroomNotice(APP_NAME, measured.bundleGzipBytes, budget.bundleGzipBytes);
+    console.log(headroom.line);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      writeFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `\n${headroom.warn ? '**Warning, close to the budget:** ' : ''}${headroom.line}\n`,
+        { flag: 'a' }
+      );
+    if (headroom.warn)
+      console.log(
+        `::warning title=${APP_NAME} bundle near its budget::${headroom.line}. A raise needs a Ruling; trim the bundle first.`
+      );
     const { blocking, reported } = partitionCpuProblems(
       problems,
       process.argv.includes('--cpu-report-only')

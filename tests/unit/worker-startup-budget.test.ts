@@ -6,6 +6,8 @@ import {
   bannedInputProblems,
   budgetProblems,
   cpuGate,
+  headroomNotice,
+  HEADROOM_WARN_SHARE,
   partitionCpuProblems,
   median,
   minSample,
@@ -348,5 +350,32 @@ describe('MQ-WEB-DRYRUN-1: admin startup CPU on a push to main is report-only (M
     expect(ci).toMatch(/--app admin --runs 5 --cpu-report-only --record/);
     expect(ci).not.toMatch(/--app (web|api) [^\n]*--cpu-report-only/);
     expect(ci).toMatch(/--app admin --runs 5 --baseline-ref origin\/main --record/);
+  });
+});
+
+describe('headroom notice: warn from 95% of the gzipped budget, never fail', () => {
+  const B = 3_900_000;
+  const at = (share: number) => Math.round(B * share);
+  it('prints size, share and headroom on every run', () => {
+    const n = headroomNotice('admin', 3_551_285, B);
+    expect(n.line).toBe('admin gzipped bundle 3551285 B of 3900000 B (91.1%): headroom 348715 B');
+    expect(n.warn).toBe(false);
+  });
+  it('the threshold is 95% and is inclusive: 94.99% is quiet, exactly 95% warns', () => {
+    expect(HEADROOM_WARN_SHARE).toBe(0.95);
+    expect(headroomNotice('admin', 3_704_999, B).warn).toBe(false);
+    expect(headroomNotice('admin', 3_705_000, B).warn).toBe(true);
+    expect(headroomNotice('admin', at(0.999), B).warn).toBe(true);
+  });
+  it('at the budget it still warns with zero headroom; over it does not warn (the blocking check owns that message)', () => {
+    const exact = headroomNotice('admin', B, B);
+    expect(exact.warn).toBe(true);
+    expect(exact.headroom).toBe(0);
+    const over = headroomNotice('admin', B + 1, B);
+    expect(over.warn).toBe(false);
+    expect(over.headroom).toBe(-1);
+    expect(budgetProblems({ ...ok, bundleGzipBytes: B + 1 }, { ...adminBudget }).join()).toMatch(
+      /gzipped bundle size/
+    );
   });
 });
