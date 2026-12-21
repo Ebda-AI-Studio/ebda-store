@@ -292,6 +292,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [runbooks/analytics-cutover.md](runbooks/analytics-cutover.md) - Per-store analytics to the StoreDO, AiUsage to D1 (controller runs it)
 - [runbooks/platform-family-cutover.md](runbooks/platform-family-cutover.md) - Platform table family cutover, Postgres to D1 (controller runs it)
 - [runbooks/grant-plan-d1.md](runbooks/grant-plan-d1.md) - Grant a plan on platform D1 with no money row (internal stores; controller runs it)
+- [runbooks/no-ai-merge.md](runbooks/no-ai-merge.md) - Merging with no AI provider: the builder bot authors, the owner approves natively (NO-AI-MERGE-1221)
 - [runbooks/drop-legacy-app-role.md](runbooks/drop-legacy-app-role.md) - Drop the unused legacy app login role (production Neon)
 - [runbooks/ebda-names-rollout.md](runbooks/ebda-names-rollout.md) - Rollout: Ebda names replace the inherited service, token and env names
 - [runbooks/google-search-console-indexing.md](runbooks/google-search-console-indexing.md) - Google Search Console — Indexing Guide for demo-merchant.com
