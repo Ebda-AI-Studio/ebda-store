@@ -110,6 +110,41 @@ describe('webhookNativeLimit', () => {
     await run(mw, req());
     expect(sendAlert).toHaveBeenCalledTimes(2);
   });
+  // Row 3698: sendAlert RETURNS 'failed' (it never throws), so the old `.catch` never ran and the local stamp kept the isolate quiet for the
+  // whole window although no alert had left. Only a failed send re-arms the stamp; a delivered, throttled or skipped one keeps it.
+  it('a FAILED alert send re-arms the local stamp: the next throttled delivery alerts again', async () => {
+    setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(0) } as any);
+    const mw = webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment');
+    sendAlert.mockResolvedValueOnce('failed');
+    await run(mw, req());
+    await Promise.resolve();
+    await Promise.resolve();
+    await run(mw, req());
+    expect(sendAlert).toHaveBeenCalledTimes(2);
+  });
+  it.each(['sent', 'throttled', 'skipped'])(
+    'a %s alert send keeps the local stamp for the window',
+    async outcome => {
+      setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(0) } as any);
+      const mw = webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment');
+      sendAlert.mockResolvedValueOnce(outcome);
+      await run(mw, req());
+      await Promise.resolve();
+      await Promise.resolve();
+      await run(mw, req());
+      expect(sendAlert).toHaveBeenCalledTimes(1);
+    }
+  );
+  it('a rejected sendAlert also re-arms the stamp', async () => {
+    setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(0) } as any);
+    const mw = webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment');
+    sendAlert.mockRejectedValueOnce(new Error('boom'));
+    await run(mw, req());
+    await Promise.resolve();
+    await Promise.resolve();
+    await run(mw, req());
+    expect(sendAlert).toHaveBeenCalledTimes(2);
+  });
   it('a delivery inside the budget raises no alert', async () => {
     setCfBindings({ WEBHOOK_PAYMENT_LIMITER: counter(5) } as any);
     await run(webhookNativeLimit('WEBHOOK_PAYMENT_LIMITER', 'payment'), req());

@@ -12,9 +12,9 @@ import { redactOrderForCustomer, maskGuestOrderView } from '../services/gold-rat
 import { signOrderViewToken, requestHoldsOrderViewToken } from '../lib/order-view-token';
 import { CustomerReorderService } from '../services/customer-reorder.service';
 import { InvoiceService } from '../services/invoice.service';
-import { EmailService } from '../services/email.service';
+import { sendAndRecordNewsletterWelcome } from '../services/newsletter-welcome.service';
 import { prisma, SlugEntityType, withStore } from '@ebda/database';
-import { cfBindings } from '../cf/bindings';
+import { cfBindings, cfWaitUntil } from '../cf/bindings';
 import { withStoreRead } from '../lib/store-read';
 import { storeDb, storeRepo, storeWriter } from '../lib/repo-factory';
 import { inDoStoreScope, readInStoreContext } from '../lib/store-scoped-read';
@@ -3008,18 +3008,15 @@ router.post(
         },
       });
 
-      // Fire-and-forget welcome email — don't await so a slow / misconfigured
-      // SMTP server doesn't keep the customer staring at a spinner.
-      EmailService.sendWelcome(
-        storeId,
-        { email: normalizedEmail, name: '' },
-        (data.language as 'en' | 'ar' | undefined) ?? undefined
-      ).catch(err => {
-        logger.warn(
-          { err: err instanceof Error ? err.message : 'unknown', storeId },
-          '[NEWSLETTER] welcome email failed'
-        );
-      });
+      // Welcome email: not awaited, so a slow / misconfigured SMTP server doesn't keep the customer staring at a spinner. The outcome
+      // (sent / failed) is recorded on the subscriber row and shown in the admin list (row 3638); cfWaitUntil keeps it alive past the response.
+      cfWaitUntil(
+        sendAndRecordNewsletterWelcome(
+          storeId,
+          normalizedEmail,
+          (data.language as 'en' | 'ar' | undefined) ?? undefined
+        )
+      );
 
       res.json({
         success: true,

@@ -1594,6 +1594,8 @@ export const newsletterSubscribers = sqliteTable('newsletter_subscribers', {
   unsubscribedAt: integer('unsubscribed_at', { mode: 'timestamp_ms' }),
   consentScope: text('consent_scope').notNull().default('newsletter'),
   consentAt: integer('consent_at', { mode: 'timestamp_ms' }),
+  welcomeEmailStatus: text('welcome_email_status'),
+  welcomeEmailAt: integer('welcome_email_at', { mode: 'timestamp_ms' }),
 });
 
 // pq-allow(unused-export): generated table definition, consumed as schema data

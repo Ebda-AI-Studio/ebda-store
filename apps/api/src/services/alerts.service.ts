@@ -360,5 +360,17 @@ async function deliverAlert(opts: AlertOptions): Promise<AlertOutcome> {
     message
   );
   await mirror;
+  // Row 3698: the slot is taken BEFORE the POST, so a FAILED POST must give it back. Otherwise the next 5 minutes of this alert come back
+  // 'throttled' although nothing was delivered. Best effort: a release that fails changes nothing (the lock then expires on its own TTL).
+  if (outcome === 'failed') {
+    try {
+      await redis.releaseLock(lockName);
+    } catch (err) {
+      logger.warn(
+        { err, level: opts.level, source: opts.source },
+        'alerts.service: could not release the throttle lock after a failed send'
+      );
+    }
+  }
   return outcome;
 }

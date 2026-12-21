@@ -14,6 +14,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 const mockState = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   acquireLockMock: vi.fn(),
+  releaseLockMock: vi.fn(),
   loggerWarn: vi.fn(),
   loggerError: vi.fn(),
   configValue: { telegramBotToken: '', telegramAlertChatId: '', nodeEnv: 'test' },
@@ -22,7 +23,7 @@ const mockState = vi.hoisted(() => ({
 vi.mock('../../apps/api/src/services/redis.service', () => ({
   redis: {
     acquireLock: mockState.acquireLockMock,
-    releaseLock: vi.fn(),
+    releaseLock: mockState.releaseLockMock,
   },
 }));
 
@@ -50,6 +51,7 @@ vi.mock('../../apps/api/src/config', () => ({
 beforeEach(() => {
   mockState.fetchMock.mockReset();
   mockState.acquireLockMock.mockReset();
+  mockState.releaseLockMock.mockReset();
   mockState.loggerWarn.mockReset();
   mockState.loggerError.mockReset();
   mockState.configValue.telegramBotToken = '';
@@ -243,6 +245,48 @@ describe('sendAlert — configured', () => {
 
     expect(result).toBe('failed');
     expect(mockState.loggerError).toHaveBeenCalledTimes(1);
+  });
+
+  // Row 3698: the 300 s throttle lock is taken BEFORE the Telegram POST. A failed POST used to keep it, so the next 5 minutes of the same alert were
+  // swallowed as 'throttled' although nothing had been delivered. Only a delivered alert may hold the slot.
+  it('releases the throttle lock when Telegram rejects, so the next alert is not swallowed', async () => {
+    mockState.acquireLockMock.mockResolvedValue(true);
+    mockState.fetchMock.mockResolvedValueOnce(new Response('{"ok":false}', { status: 500 }));
+    const { sendAlert, throttleKey } = await loadService();
+    expect(await sendAlert({ level: 'p1', title: 'lock-free-on-fail' })).toBe('failed');
+    expect(mockState.releaseLockMock).toHaveBeenCalledTimes(1);
+    expect(mockState.releaseLockMock).toHaveBeenCalledWith(
+      throttleKey('p1', 'lock-free-on-fail', undefined, undefined)
+    );
+    // the retry can take the slot again and deliver
+    mockState.fetchMock.mockResolvedValueOnce(new Response('{"ok":true}', { status: 200 }));
+    expect(await sendAlert({ level: 'p1', title: 'lock-free-on-fail' })).toBe('sent');
+  });
+
+  it('releases the throttle lock when the Telegram fetch throws', async () => {
+    mockState.acquireLockMock.mockResolvedValueOnce(true);
+    mockState.fetchMock.mockRejectedValueOnce(new Error('ECONNRESET'));
+    const { sendAlert } = await loadService();
+    expect(await sendAlert({ level: 'p0', title: 'Z' })).toBe('failed');
+    expect(mockState.releaseLockMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the lock after a delivered alert and when the slot was never ours', async () => {
+    mockState.acquireLockMock.mockResolvedValueOnce(true);
+    mockState.fetchMock.mockResolvedValueOnce(new Response('{"ok":true}', { status: 200 }));
+    const { sendAlert } = await loadService();
+    expect(await sendAlert({ level: 'p1', title: 'kept' })).toBe('sent');
+    mockState.acquireLockMock.mockResolvedValueOnce(false);
+    expect(await sendAlert({ level: 'p1', title: 'kept' })).toBe('throttled');
+    expect(mockState.releaseLockMock).not.toHaveBeenCalled();
+  });
+
+  it('a failing lock release never changes the outcome or throws', async () => {
+    mockState.acquireLockMock.mockResolvedValueOnce(true);
+    mockState.releaseLockMock.mockRejectedValueOnce(new Error('redis down'));
+    mockState.fetchMock.mockResolvedValueOnce(new Response('{"ok":false}', { status: 500 }));
+    const { sendAlert } = await loadService();
+    expect(await sendAlert({ level: 'p1', title: 'rel-fail' })).toBe('failed');
   });
 
   it('truncates oversized bodies so Telegram does not reject the whole message', async () => {

@@ -46,12 +46,20 @@ function alertPaymentThrottled(path: string): void {
   const now = Date.now();
   if (now - lastAlertAt < ALERT_WINDOW_MS) return;
   lastAlertAt = now;
+  // Row 3698: sendAlert RETURNS 'failed' (it never throws), so a `.catch` alone never saw a failed send and the stamp kept this isolate quiet
+  // for the whole window with nothing delivered. A failed (or rejected) send re-arms the stamp, but only if no newer stamp replaced ours.
+  const stamp = now;
+  const rearm = () => {
+    if (lastAlertAt === stamp) lastAlertAt = 0;
+  };
   void sendAlert({
     level: 'p1',
     source: 'webhook.payment.throttled',
     title: PAYMENT_THROTTLED_ALERT_TITLE,
     body: `A payment-provider webhook delivery was answered 429 by the flood limiter (path ${path}). A gateway that does not retry may need the order checked by hand: a paid order can look unpaid until the shopper returns, the merchant refreshes, or the daily unpaid-order sweep asks the gateway.`,
-  }).catch(() => undefined);
+  }).then(outcome => {
+    if (outcome === 'failed') rearm();
+  }, rearm);
 }
 
 export function webhookNativeLimit(name: WebhookLimiterName, scope: string): RequestHandler {

@@ -3611,6 +3611,10 @@ model NewsletterSubscriber {
   /// my cart" - campaigns never go to it (Ruling CART-CONSENT-1). Drives the email footer wording.
   consentScope   String    @default("newsletter") @map("consent_scope")
   consentAt      DateTime? @map("consent_at")
+  /// Row 3638: what happened to the signup welcome mail: 'sent' | 'failed' | 'skipped'. NULL = signed up before this was kept,
+  /// or the send has not finished. Shown in the admin Newsletter list so a lost welcome mail is visible to the merchant.
+  welcomeEmailStatus String? @map("welcome_email_status")
+  welcomeEmailAt     DateTime? @map("welcome_email_at")
 
   store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
   campaignRecipients CampaignRecipient[]

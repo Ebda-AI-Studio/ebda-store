@@ -29,6 +29,8 @@ interface Subscriber {
   isActive: boolean;
   subscribedAt: string;
   unsubscribedAt: string | null;
+  /** Row 3638: outcome of the signup welcome mail. null = signed up before it was kept, or still sending. */
+  welcomeEmailStatus?: 'sent' | 'failed' | null;
 }
 
 interface SubscribersResponse {
@@ -192,6 +194,17 @@ export default function NewsletterPage() {
           {s.isActive ? tTable('active') : tTable('unsubscribed')}
         </span>
       ),
+    },
+    {
+      header: tTable('welcomeEmail'),
+      cell: s =>
+        s.welcomeEmailStatus === 'failed' ? (
+          <span className="text-destructive">{tTable('welcomeFailed')}</span>
+        ) : s.welcomeEmailStatus === 'sent' ? (
+          <span className="text-muted-foreground">{tTable('welcomeSent')}</span>
+        ) : (
+          <>—</>
+        ),
     },
     {
       header: tTable('subscribedAt'),

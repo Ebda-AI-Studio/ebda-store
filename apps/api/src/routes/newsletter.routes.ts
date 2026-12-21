@@ -56,6 +56,7 @@ router.get(
             isActive: true,
             subscribedAt: true,
             unsubscribedAt: true,
+            welcomeEmailStatus: true,
           },
         }),
         db.newsletterSubscriber.count({ where: { storeId } }),
