@@ -1,6 +1,6 @@
 /**
  * Ruling AI-REVIEW-CI-1 (credential switch): the repo variable AI_REVIEW_CREDENTIAL picks the secret the AI review uses.
- * unset / empty / `subscription` = CLAUDE_CODE_OAUTH_TOKEN (as before); `api` = ANTHROPIC_API_KEY; anything else fails closed.
+ * The OAuth subscription is the only permitted credential. Paid API mode fails closed.
  * These tests run the REAL shell of the two workflow steps with a fake `claude` that records which variables it received.
  */
 import { execFileSync } from 'node:child_process';
@@ -99,16 +99,11 @@ describe('Require the Claude credential', () => {
     const bad = run(requireStep, { ...v, ANTHROPIC_API_KEY: KEY });
     expect(bad.status).not.toBe(0);
     expect(bad.out).toContain('CLAUDE_CODE_OAUTH_TOKEN is not set');
-    expect(bad.out).toContain('gh secret set CLAUDE_CODE_OAUTH_TOKEN -R');
   });
-  it('api needs ANTHROPIC_API_KEY and names it with the command to set it', () => {
-    const ok = run(requireStep, { AI_REVIEW_CREDENTIAL: 'api', ANTHROPIC_API_KEY: KEY });
-    expect(ok.status).toBe(0);
-    expect(ok.out).toContain('AI review credential mode: api');
-    const bad = run(requireStep, { AI_REVIEW_CREDENTIAL: 'api', CLAUDE_CODE_OAUTH_TOKEN: OAUTH });
-    expect(bad.status).not.toBe(0);
-    expect(bad.out).toContain('ANTHROPIC_API_KEY is not set');
-    expect(bad.out).toContain('gh secret set ANTHROPIC_API_KEY -R');
+  it('rejects paid API mode even when both credentials are available', () => {
+    const result = run(requireStep, { AI_REVIEW_CREDENTIAL: 'api', ...both });
+    expect(result.status).not.toBe(0);
+    expect(result.out).toContain('AI_REVIEW_CREDENTIAL must be');
   });
   it('any other value fails closed, even with both secrets present', () => {
     for (const v of ['API', 'oauth', 'both', ' api']) {
@@ -135,24 +130,10 @@ describe('Review the diff: only the chosen credential reaches claude', () => {
       expect(r.out).toContain('AI review credential mode: subscription');
     }
   });
-  it('api: only the API key, OAuth token unset', () => {
-    const r = run(reviewStep, { AI_REVIEW_CREDENTIAL: 'api', ...both });
-    expect(r.status, r.out).toBe(0);
-    expect(r.seen).toBe('oauth= api=set\n');
-    expect(r.out).toContain('AI review credential mode: api');
-  });
-  it('an EMPTY other credential is unset too, not passed empty', () => {
-    const r = run(reviewStep, {
-      AI_REVIEW_CREDENTIAL: 'api',
-      CLAUDE_CODE_OAUTH_TOKEN: '',
-      ANTHROPIC_API_KEY: KEY,
-    });
-    expect(r.seen).toBe('oauth= api=set\n');
-  });
-  it('api without a key fails and never falls back to the subscription token', () => {
-    const r = run(reviewStep, { AI_REVIEW_CREDENTIAL: 'api', CLAUDE_CODE_OAUTH_TOKEN: OAUTH });
-    expect(r.status).not.toBe(0);
-    expect(r.seen).toBe('');
+  it('never starts Claude in paid API mode', () => {
+    const result = run(reviewStep, { AI_REVIEW_CREDENTIAL: 'api', ...both });
+    expect(result.status).not.toBe(0);
+    expect(result.seen).toBe('');
   });
   it('subscription without a token fails and never falls back to the API key', () => {
     const r = run(reviewStep, { ANTHROPIC_API_KEY: KEY });
@@ -172,11 +153,11 @@ describe('Review the diff: only the chosen credential reaches claude', () => {
 });
 
 describe('where the secrets are wired', () => {
-  it('the review job only: the credential variable and both secrets reach exactly the two steps that need them', () => {
+  it('the review job only: only the subscription secret reaches the two steps that need it', () => {
     const withKey = steps.filter(s => JSON.stringify(s.env ?? {}).includes('ANTHROPIC_API_KEY'));
-    expect(withKey.map(s => s.name)).toEqual([requireStep.name, reviewStep.name]);
+    expect(withKey).toEqual([]);
     const raw = readFileSync(WF_FILE, 'utf8');
-    expect(raw.match(/secrets\.ANTHROPIC_API_KEY/g)?.length).toBe(2);
+    expect(raw).not.toContain('secrets.ANTHROPIC_API_KEY');
     expect(raw.match(/secrets\.CLAUDE_CODE_OAUTH_TOKEN/g)?.length).toBe(2);
     // no tools for the reviewer, and the verdict forced through the schema (a '*' deny also denies the structured-output call)
     expect(reviewStep.run).toContain('--tools ""');

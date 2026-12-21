@@ -22,3 +22,13 @@ The normal Store Vitest unit job discovers `tests/unit/review-provenance-ci.test
 On December 20, 2026, an operator ran the evaluator read-only against GitHub GraphQL with temporary input pins. [#1517](https://github.com/Ebda-AI-Studio/ebda-store/pull/1517) at `d9d683d` returned `exact-codex-receipt-observed` for a valid signed head and a matching clean receipt. [#1567](https://github.com/Ebda-AI-Studio/ebda-store/pull/1567) at `07b65c9` returned `unattributable-head-signature`: the exact head and commit matched and a Bot summary was present, but the head was unsigned. Both are observations, not approvals. No trusted deployment policy was enabled or actor allowlisted.
 
 AI-SCOPE-BOT-1221: for a builder-bot PR the exact-head AI (Codex) receipt counts like a pinned human's native approval unless a changed path is on the money / auth / deploy list in `scripts/ci/deploy-change-paths.json` or a file is renamed, copied or type-changed; then only the pinned human counts (`builder-pr-money-needs-native-human-approval`). A guard test in `scripts/ci/test-review-provenance.mjs` fails when a money-looking module is missing from that list.
+
+## Check the active Store policy
+
+Run from a trusted Store checkout after fetching main. The verifier reads the default branch policy and the current PR from GitHub.
+
+```sh
+node scripts/ci/protected-review.mjs Ebda-AI-Studio/ebda-store PR_NUMBER FULL_HEAD_SHA
+```
+
+A positive result names the evidence type and the protected base commit. A native approval must come from an approved GitHub account that is separate from the PR author, commit author, committer and signer. An independent Codex App receipt can also satisfy the policy for a verified signed head. Green CI, required owner approval and the protected queue still govern the merge. The legacy Claude path uses a subscription and refuses paid API mode.

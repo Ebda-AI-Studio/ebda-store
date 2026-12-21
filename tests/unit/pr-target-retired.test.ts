@@ -61,7 +61,11 @@ describe('the AI review split', () => {
   const req = load('ai-review-request.yml');
   const wf = load('ai-review.yml');
   it('the pull_request half has no token, no secret, no checkout and no artifact', () => {
-    expect(Object.keys(req.on)).toEqual(['pull_request']);
+    // pull_request_review (submitted/dismissed) lets a native GitHub review re-run the
+    // review gate with no AI provider; it runs unprivileged like pull_request. Exact list:
+    // any other trigger, or another review event type, is a deliberate gate edit.
+    expect(Object.keys(req.on)).toEqual(['pull_request', 'pull_request_review']);
+    expect(req.on.pull_request_review).toEqual({ types: ['submitted', 'dismissed'] });
     expect(req.permissions).toEqual({});
     expect(code('ai-review-request.yml')).not.toMatch(
       /secrets\.|github\.token|uses:|permissions: w/
