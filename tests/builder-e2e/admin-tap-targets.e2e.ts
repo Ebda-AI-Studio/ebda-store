@@ -72,7 +72,7 @@ const fixtures: Record<string, unknown> = {
   '/coupons': { coupons: [], groups: [] },
 };
 
-async function open(page: Page, path: string) {
+async function open(page: Page, path: string, overrides: Record<string, unknown> = {}) {
   const lang = test.info().project.metadata.locale as string;
   const baseURL = test.info().project.use.baseURL!;
   await page.setViewportSize({ width: 390, height: 844 });
@@ -87,7 +87,7 @@ async function open(page: Page, path: string) {
     const at = new URL(r.request().url()).pathname;
     const data = at.includes('/payment-settings/')
       ? { storeConfigs: [] }
-      : fixtures[at.split(STORE)[1]!];
+      : { ...fixtures, ...overrides }[at.split(STORE)[1]!];
     return r.fulfill({
       status: data ? 200 : 404,
       contentType: 'application/json',
@@ -146,3 +146,39 @@ for (const f of cases) {
     }
   });
 }
+
+test('order inbox: the 48 px label toggles the 20 px checkbox without opening the row', async ({
+  page,
+}) => {
+  await open(page, `${S}/orders`, {
+    '/orders': {
+      orders: [
+        {
+          ...order,
+          paymentStatus: 'unpaid',
+          payments: [
+            {
+              id: 'pay1',
+              provider: 'cod',
+              status: 'cod_pending',
+              amount: order.total,
+              createdAt: order.createdAt,
+            },
+          ],
+        },
+      ],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    },
+  });
+  const label = page.locator('label[data-tap48]').filter({ has: page.getByRole('checkbox') });
+  await expect(label).toBeVisible();
+  const checkbox = label.getByRole('checkbox');
+  const target = (await label.boundingBox())!;
+  const glyph = (await checkbox.boundingBox())!;
+  expect(target.width).toBeGreaterThanOrEqual(ONE_HANDED_MIN);
+  expect(target.height).toBeGreaterThanOrEqual(ONE_HANDED_MIN);
+  expect([glyph.width, glyph.height]).toEqual([20, 20]);
+  await label.click({ position: { x: 5, y: 5 } });
+  await expect(checkbox).toBeChecked();
+  await expect(page).toHaveURL(new RegExp(`${S}/orders(?:\\?|$)`));
+});

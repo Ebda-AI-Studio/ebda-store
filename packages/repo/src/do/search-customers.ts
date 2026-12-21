@@ -165,6 +165,12 @@ export function matchingCustomers(
   };
 }
 
+/** Canonical ORD numbers use an uppercase timestamp segment (digits in legacy numbers). */
+// pq-allow(unused-export): test seam, long-search-terms.test.ts explains the production statement on workerd.
+export const ORDER_NUMBER_PREFIX_SQL = `SELECT id FROM orders INDEXED BY orders_order_number_key
+  WHERE store_id = ? AND deleted_at IS NULL AND order_number >= ? AND order_number < ?
+  ORDER BY order_number LIMIT ?`;
+
 /** Live orders whose number contains the term, literally (a `%` or `_` typed by the admin is not a wildcard). */
 export function searchOrderNumbers(
   db: SyncSql,
@@ -174,12 +180,18 @@ export function searchOrderNumbers(
 ): string[] {
   const t = (term ?? '').trim();
   if (!storeId || !t || !Number.isInteger(limit) || limit < 1) return [];
+  const capped = Math.min(limit, ORDER_SEARCH_CAP + 1);
+  if (/^ORD-[A-Z0-9]+-?$/i.test(t)) {
+    const prefix = t.toUpperCase();
+    const end = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+    return db.all(ORDER_NUMBER_PREFIX_SQL, [storeId, prefix, end, capped]).map(r => r.id as string);
+  }
   const like = likeTerm('order_number', 'contains', t);
   return db
     .all(
       `SELECT id FROM orders WHERE store_id = ? AND deleted_at IS NULL AND ${like.sql} ORDER BY id LIMIT ?`,
       // one row above the cap is how the caller sees that there are more
-      [storeId, ...like.params, Math.min(limit, ORDER_SEARCH_CAP + 1)]
+      [storeId, ...like.params, capped]
     )
     .map(r => r.id as string);
 }

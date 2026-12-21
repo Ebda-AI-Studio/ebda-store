@@ -52,9 +52,10 @@ if [ -n "${MERGE_GATE_GATE_FILES_CMD:-}" ]; then changed="$(eval "$MERGE_GATE_GA
 elif [ -n "${MERGE_GATE_VIEW_CMD:-}" ]; then changed="(test view)"
 else changed="$(gh api --paginate "repos/$repo_arg/pulls/${1:?pr}/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null)" || changed=""; fi
 [ -n "$changed" ] || { echo "merge-gate: could not read the changed files of PR ${1:-?} in $repo_arg; refusing" >&2; exit 2; }
-gate_re='^([.]github/|[.]pr-quality[.]json$|scripts/ci-affected[.]mjs$|scripts/foundation/(merge-gate|migration-guard)'
+gate_re='^([.]github/|[.]pr-quality[.]json$|scripts/ci-affected[.]mjs$|scripts/foundation/(merge-gate|migration-guard|protected-provenance-policy[.]mjs$)'
 gate_re+='|scripts/ci/(merge-|mq-scope|unit-scope|tested-tree|pr-quality-on-head|pr-unit-select|api-smoke-scope|deploy-change-|vitest[.]pr-related)'
-gate_re+='|tests/unit/(ops/merge-gate|merge-queue-|mq-scope|tested-tree|pr-target-retired|pr-quality-guards|review-gate-api|ai-review-|ci-pr-unit-select|ci-lean-structure|migration-guard-ci|deploy-change-label)[^/]*$)'
+gate_re+='|scripts/ci/(protected-review|review-policy-github|review-provenance|test-native-review-target|test-review-policy-github|test-review-provenance)[.]mjs$'
+gate_re+='|tests/unit/(ops/merge-gate|merge-queue-|mq-scope|tested-tree|pr-target-retired|pr-quality-guards|review-gate-api|review-provenance-ci|ai-review-|ci-pr-unit-select|ci-lean-structure|migration-guard-ci|deploy-change-label)[^/]*$)'
 gate_files="$(grep -E "$gate_re" <<<"$changed" | sort -u | tr '\n' ' ')"
 # GitHub lists at most 3000 files of a PR: a longer list is not fully known
 [ "$(wc -l <<<"$changed")" -lt 3000 ] || gate_files+="(file list cut at 3000) "
@@ -71,4 +72,4 @@ if [ -z "${MERGE_GATE_MERGE_CMD:-}" ]; then
   # eval'd by the vendored gate, which defines $repo, $pr and $sha there; the script path is absolute (resolved from this file)
   export MERGE_GATE_MERGE_CMD="bash '$here/merge-queue-enqueue.sh' \"\$repo\" \"\$pr\" \"\$sha\""
 fi
-exec bash "$here/../foundation/merge-gate.sh" "$@" ${extra[@]+"${extra[@]}"}
+exec bash "$here/../foundation/merge-gate.sh" "$@" --protected-review ${extra[@]+"${extra[@]}"}
