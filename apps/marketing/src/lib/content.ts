@@ -309,7 +309,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     hero: {
       h1: 'عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.',
-      sub: 'متجر يعرض السعر والمقاس وياخد الطلب. والذكاء الاصطناعي يكتب عنوان منتجك في جوجل، وإنت تراجعه.',
+      sub: 'بدل ما ترد على «بكام؟» طول اليوم، متجرك يعرض السعر والمقاس وياخد الطلب. والذكاء الاصطناعي يكتب عنوان منتجك في جوجل، وإنت تراجعه.',
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
@@ -688,7 +688,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     hero: {
       h1: 'Customers order for themselves. The AI works alongside you.',
-      sub: 'A store that shows the price and size and takes the order. The AI writes your product’s Google title, and you review it.',
+      sub: 'Instead of answering “how much?” all day, your store shows the price and size and takes the order. The AI writes your product’s Google title, and you review it.',
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },
