@@ -158,6 +158,37 @@ describe('StoreDO.moneyOp orders', () => {
     expect(coupon.map(a => (a.ok ? 'ok' : a.code))).toEqual(['ok', 'COUPON_USER_LIMIT', 'ok']);
   });
 
+  // M11 (register row 1083): the remaining cases of the Postgres coupon-per-customer-limit file
+  it('a coupon limited per customer: a different guest is allowed, a cancelled order frees the use, no contact at all is refused', async () => {
+    const store = 'ord-coupon-guest';
+    const stub = await seed(
+      store,
+      50,
+      `INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit_per_user, scope_product_ids, scope_category_ids) VALUES ('c1', '$S', 'ONCE', 'x', 'fixed', 100, 1, '[]', '[]')`
+    );
+    const place = (phone: string | undefined) =>
+      op(
+        stub,
+        store,
+        'createOrder',
+        order({
+          paymentMethod: 'cod',
+          couponCode: 'ONCE',
+          shippingAddress: phone ? { phone } : { name: 'A' },
+          holdCaps: { manual: 9 },
+        })
+      );
+    const first = await place('+201099998888');
+    expect(first.ok).toBe(true);
+    expect((await place('+201099998888')).ok).toBe(false); // the same guest is over the limit
+    expect((await place('+201011112222')).ok).toBe(true); // a different guest is not
+    const orderId = decodeRpc<{ orderId: string }>((first as { json: string }).json).orderId;
+    expect((await op(stub, store, 'cancel', { orderId })).ok).toBe(true);
+    expect((await place('+201099998888')).ok).toBe(true); // the cancelled order no longer counts
+    const none = await place(undefined);
+    expect(none.ok ? 'ok' : none.code).toBe('COUPON_NEEDS_CONTACT');
+  });
+
   it('20 concurrent calls with one key create one order; a cancel racing 20 cancels restores the stock once', async () => {
     const stub = await seed('ord-key', 10);
     const first = await Promise.all(
