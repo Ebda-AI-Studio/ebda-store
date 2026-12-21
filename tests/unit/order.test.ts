@@ -579,7 +579,8 @@ describe('OrderService', () => {
         mockSessionId,
         mockCustomerId,
         expect.objectContaining({ kind: 'anonymous' }),
-        { skipPricing: true }
+        // checkout never writes the customer onto the cart row it claims next (row 432 hang in the merge group)
+        { skipPricing: true, attachCustomer: false }
       );
     });
 
