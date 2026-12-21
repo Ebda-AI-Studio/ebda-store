@@ -326,7 +326,10 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
           </p>
         )}
         <p className="mt-4 text-sm text-muted-foreground">
-          {t('We will review your request and contact you shortly.', 'هنراجع طلبك ونكلّمك قريب.')}
+          {t(
+            'The shop will review your request and contact you.',
+            'المحل هيراجع طلبك ويتواصل معاك.'
+          )}
         </p>
         <button
           onClick={() => setSubmitResult(null)}
@@ -555,7 +558,7 @@ function ReturnsTail() {
           <Link href={storeUrl('/contact')} className="text-primary hover:underline">
             {kind === 'none'
               ? t('Contact the store', 'تواصل مع المتجر')
-              : t('Contact our support team', 'تواصل مع فريق الدعم')}
+              : t('Contact the shop', 'تواصل مع المحل')}
           </Link>
         </p>
       </div>
@@ -582,7 +585,6 @@ export default function ReturnsClient() {
 }
 
 function StandardReturns() {
-  const { email } = useStoreContact();
   const { store } = useStore();
   const { t, language } = useLanguage();
   // Days in the store's digits, the same as the PDP trust line (review M8).
@@ -608,11 +610,8 @@ function StandardReturns() {
           <h1 className="text-3xl font-bold text-foreground">
             {t('Returns & Refunds', 'المرتجعات واسترداد الأموال')}
           </h1>
-          {hasWindow && (
-            <p className="mt-2 text-muted-foreground">
-              {t('Our hassle-free return policy', 'سياسة إرجاع سهلة')}
-            </p>
-          )}
+          {/* Register row 3532: no "hassle-free" tagline. The shop chose a window, not that returns are easy, and the page itself
+              says what the customer pays and brings. */}
         </div>
 
         <div className="mt-12 space-y-8">
@@ -641,169 +640,24 @@ function StandardReturns() {
             <p className="mt-4 text-muted-foreground">{declared ? policy.body : statutoryBody}</p>
           </section>
 
+          {/* RETURNS-DEFAULT-1221: the page states only what the shop set (the window above). The packaging, tags, receipt and
+              original-shipping lines were never settings, so they are not shown; one neutral line says how to start. */}
           {hasWindow && (
-            <section className="rounded-xl border bg-card p-6 shadow-sm">
-              <h2 className="text-xl font-semibold text-foreground">
-                {t('Return Eligibility', 'أهلية الإرجاع')}
-              </h2>
-              <p className="mt-2 text-muted-foreground">
+            <div className="space-y-2 text-center text-muted-foreground">
+              <p data-testid="returns-contact-line">
                 {t(
-                  'To be eligible for a return, items must be:',
-                  'لكي تكون العناصر مؤهلة للإرجاع، يجب أن تكون:'
+                  'Send a return request below; the shop will contact you',
+                  'ابعت طلب الإرجاع من هنا والمحل هيتواصل معاك'
                 )}
               </p>
-              <ul className="mt-4 space-y-3">
-                <li className="flex items-start gap-3">
-                  <svg
-                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <span className="text-muted-foreground">
-                    {t('Unused and in original condition', 'غير مستخدمة وبحالتها الأصلية')}
-                  </span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <svg
-                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <span className="text-muted-foreground">
-                    {t(
-                      'In original packaging with all tags attached',
-                      'في العبوة الأصلية مع جميع البطاقات'
-                    )}
-                  </span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <svg
-                    className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                  <span className="text-muted-foreground">
-                    {t(
-                      'Accompanied by the original receipt or proof of purchase',
-                      'مرفقة بالإيصال الأصلي أو إثبات الشراء'
-                    )}
-                  </span>
-                </li>
-              </ul>
-            </section>
-          )}
-
-          {hasWindow && (
-            <section className="rounded-xl border bg-card p-6 shadow-sm">
-              <h2 className="text-xl font-semibold text-foreground">
-                {t('How to Return an Item', 'كيفية إرجاع منتج')}
-              </h2>
-              <div className="mt-4 space-y-4">
-                {[
-                  {
-                    step: '1',
-                    title: t('Contact Us', 'تواصل معنا'),
-                    desc: email
-                      ? t(
-                          `Email us at ${email} with your order number and reason for return.`,
-                          `راسلنا على ${email} مع رقم طلبك وسبب الإرجاع.`
-                        )
-                      : t(
-                          'Write to us from the Contact page with your order number and reason for return.',
-                          'راسلنا من صفحة اتصل بنا مع رقم طلبك وسبب الإرجاع.'
-                        ),
-                  },
-                  {
-                    step: '2',
-                    title: t('Agree on the Handover', 'الاتفاق على طريقة الاستلام'),
-                    desc: t(
-                      'The store reviews your request and agrees with you how to collect the item.',
-                      'يراجع المتجر طلبك ويتفق معك على طريقة استلام المنتج.'
-                    ),
-                  },
-                  {
-                    step: '3',
-                    title: t('Hand Over the Item', 'تسليم المنتج'),
-                    desc: t(
-                      'Pack the item securely and hand it over the way you agreed.',
-                      'يرجى تغليف المنتج بإحكام وتسليمه بالطريقة المتفق عليها.'
-                    ),
-                  },
-                  {
-                    step: '4',
-                    title: t('Receive Refund', 'استلام المبلغ المسترد'),
-                    desc: t(
-                      "Once we receive and inspect the item, we'll process your refund.",
-                      'بمجرد استلام المتجر للمنتج وفحصه، تتم معالجة استرداد المبلغ.'
-                    ),
-                  },
-                ].map(({ step, title, desc }) => (
-                  <div key={step} className="flex gap-4">
-                    <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-                      {step}
-                    </div>
-                    <div>
-                      <h3 className="font-medium text-foreground">{title}</h3>
-                      <p className="text-sm text-muted-foreground">{desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {hasWindow && (
-            <section className="rounded-xl border bg-card p-6 shadow-sm">
-              <h2 className="text-xl font-semibold text-foreground">
-                {t('Refund Information', 'معلومات الاسترداد')}
-              </h2>
-              <ul className="mt-4 space-y-2 text-muted-foreground">
-                <li>
-                  {t(
-                    'Online payments are normally refunded to the original payment method. For cash on delivery the shop chooses how you get your money back (cash, bank transfer or store credit)',
-                    'الدفع أونلاين بيرجع غالباً على نفس وسيلة الدفع. ولو الطلب كاش عند الاستلام، المتجر هو اللي بيحدد إزاي فلوسك بترجعلك (كاش أو تحويل بنكي أو رصيد في المتجر)'
-                  )}
-                </li>
-                <li>
-                  {t(
-                    'Refund timing depends on your payment method and bank',
-                    'يختلف موعد ظهور المبلغ المسترد حسب وسيلة الدفع والبنك'
-                  )}
-                </li>
-                {declared && (
-                  <li>
-                    {t(
-                      'Original shipping costs are non-refundable (unless the item was defective)',
-                      'تكاليف الشحن الأصلية غير قابلة للاسترداد (ما لم يكن المنتج معيباً)'
-                    )}
-                  </li>
+              {/* How the product works (a COD order has no card to refund), not a promise the shop made (row 3500, #1595). */}
+              <p data-testid="returns-cod-line">
+                {t(
+                  'Online payments are normally refunded to the original payment method. For cash on delivery the shop chooses how you get your money back (cash, bank transfer or store credit)',
+                  'الدفع أونلاين بيرجع غالباً على نفس وسيلة الدفع. ولو الطلب كاش عند الاستلام، المتجر هو اللي بيحدد إزاي فلوسك بترجعلك (كاش أو تحويل بنكي أو رصيد في المتجر)'
                 )}
-              </ul>
-            </section>
+              </p>
+            </div>
           )}
 
           {/* legal-register:end */}
