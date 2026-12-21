@@ -15,7 +15,8 @@
  *                                              [--baseline-ref origin/main] [--cpu-report-only]
  *
  * Two modes. ABSOLUTE (default, nightly/main on a quiet runner): startup CPU must stay under the
- * ceiling in the JSON. RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
+ * ceiling in the JSON, when it has one (the API has none since STARTUP-REAL-NUMBER-1221: its real number is read from
+ * Cloudflare after every deploy, scripts/ci/startup-time-gate.mjs). RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
  * profiled in the SAME job on the SAME runner, samples alternate PR/base, and the PR fails only
  * when the MEDIAN of its samples is slower than the base's median by more than `relative.ratio` plus `relative.slackMs`
  * (relativeEstimate; CI takes 15 pairs; docs/design/startup-budget-relative-estimator.md). A loaded
@@ -101,7 +102,9 @@ export function budgetProblems(measured, budget, { skipCpu = false } = {}) {
         `${label} ${Math.round(measured[key])}${unit} is over the budget of ${budget[key]}${unit}`
       );
   };
-  if (!skipCpu) check('startupCpuMs', 'startup CPU', ' ms');
+  // an app whose budget has no startupCpuMs (the API since STARTUP-REAL-NUMBER-1221) has no absolute CPU ceiling
+  if (!skipCpu && typeof budget.startupCpuMs === 'number')
+    check('startupCpuMs', 'startup CPU', ' ms');
   check('bundleBytes', 'bundle size', ' B');
   check('bundleGzipBytes', 'gzipped bundle size', ' B');
   return problems;
@@ -611,7 +614,7 @@ async function main() {
           baselineError = String(err);
           // Loud: the FULL error (annotation-escaped); the absolute ceiling is enforced instead (see cpuGate).
           console.warn(
-            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling (${budget.startupCpuMs} ms) is enforced instead.`
+            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling (${budget.startupCpuMs ?? 'none for this app'}) is enforced instead.`
           );
           console.error(`baseline ${baselineRef} did not build, full error:\n${baselineError}`);
         }
@@ -672,7 +675,7 @@ async function main() {
     if (process.env.GITHUB_STEP_SUMMARY) {
       writeFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
+        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs === undefined ? 'none (relative + deploy gate)' : `${budget.startupCpuMs} ms`} |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
         { flag: 'a' }
       );
     }

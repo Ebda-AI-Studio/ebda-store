@@ -85,9 +85,9 @@ const medianFails = (pr: number[], base: number[]) =>
   relativeProblems(relativeEstimate(pr), relativeEstimate(base), budget.relative).length > 0;
 
 describe('the thresholds the estimator change must not touch (Ruling STARTUP-HEADROOM-1216)', () => {
-  it('ratio 0.01, slackMs 2, the 125 ms ceiling and the byte ceilings are unchanged', () => {
+  it('ratio 0.01, slackMs 2 and the byte ceilings are unchanged; no absolute CPU ceiling (STARTUP-REAL-NUMBER-1221)', () => {
     expect(budget.relative).toEqual({ ratio: 0.01, slackMs: 2 });
-    expect(budget.startupCpuMs).toBe(125);
+    expect('startupCpuMs' in budget).toBe(false);
     expect(budget.bundleBytes).toBe(8_600_000);
     expect(budget.bundleGzipBytes).toBe(2_400_000);
   });
@@ -176,11 +176,15 @@ describe('samplesVerdict: the one place samples become a verdict (main() calls o
     const pr = [90, 100, 100, 100, 100];
     expect(run(pr, base).problems).toEqual([]);
   });
-  it('absolute arm (no baseline): the minimum against the 125 ms ceiling', () => {
+  it('absolute arm (no baseline): with no ceiling in the budget (STARTUP-REAL-NUMBER-1221) CPU is not gated, a budget WITH one judges the minimum', () => {
     const abs = { mode: 'absolute', skipAbsoluteCpu: false, reason: 'no baseline requested' };
-    expect(run([130, 124, 140, 150, 127], undefined, abs).problems).toEqual([]);
-    expect(run([130, 126, 140, 150, 127], undefined, abs).problems).toHaveLength(1);
+    expect(run([130, 126, 240, 250, 227], undefined, abs).problems).toEqual([]);
     expect(run([130, 126, 140, 150, 127], undefined, abs).relativeComparison).toBeUndefined();
+    const withCeiling = { ...budget, startupCpuMs: 125 };
+    const judged = (samples: number[]) =>
+      samplesVerdict({ samples, sizes, budget: withCeiling, gate: abs }).problems;
+    expect(judged([130, 124, 140, 150, 127])).toEqual([]);
+    expect(judged([130, 126, 140, 150, 127])).toHaveLength(1);
   });
 });
 

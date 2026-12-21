@@ -23,8 +23,11 @@ describe('API Worker startup budget verdict', () => {
   it('the recorded post-fix baseline passes', () => {
     expect(budgetProblems(ok, budget)).toEqual([]);
   });
-  it('the pre-fix startup CPU (164 ms) fails', () => {
-    expect(budgetProblems({ ...ok, startupCpuMs: 164 }, budget)).toHaveLength(1);
+  it("STARTUP-REAL-NUMBER-1221: the API has no absolute CPU ceiling (a local number is not Cloudflare's); the web budget still has one", () => {
+    expect(budgetProblems({ ...ok, startupCpuMs: 164 }, budget)).toEqual([]);
+    expect(
+      budgetProblems({ ...ok, startupCpuMs: webBudget.startupCpuMs + 1 }, webBudget)
+    ).toHaveLength(1);
   });
   it('each metric fails on its own', () => {
     expect(budgetProblems({ ...ok, bundleBytes: budget.bundleBytes + 1 }, budget)).toHaveLength(1);
@@ -32,8 +35,8 @@ describe('API Worker startup budget verdict', () => {
       budgetProblems({ ...ok, bundleGzipBytes: budget.bundleGzipBytes + 1 }, budget)
     ).toHaveLength(1);
   });
-  it('a missing measurement (NaN) never passes', () => {
-    expect(budgetProblems({ ...ok, startupCpuMs: NaN }, budget)).toHaveLength(1);
+  it('a missing measurement (NaN) never passes where a ceiling exists', () => {
+    expect(budgetProblems({ ...ok, startupCpuMs: NaN }, webBudget)).toHaveLength(1);
   });
   it('skipCpu leaves bundle gates in force but not the absolute CPU ceiling', () => {
     expect(budgetProblems({ ...ok, startupCpuMs: 189 }, budget, { skipCpu: true })).toEqual([]);
