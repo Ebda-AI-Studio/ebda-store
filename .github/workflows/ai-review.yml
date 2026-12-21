@@ -38,7 +38,7 @@ jobs:
   target:
     name: AI review target
     # fork-guard-exempt: forks are handled here (held for a maintainer); no secret, only default-branch code and API reads
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -67,7 +67,7 @@ jobs:
   classify:
     name: AI review classify
     needs: target
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     if: github.event.workflow_run.head_repository.full_name == github.repository && needs.target.outputs.mode == 'review'
     permissions:
@@ -115,7 +115,7 @@ jobs:
     name: AI review
     needs: [target, classify]
     # light (Ruling HOST-RUNNERS-3): one CLI install + one tool-less `claude -p`; no heavy lock, no database
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     # the only job with the secret: never for a fork (GitHub's own head_repository, not a value from the PR)
     if: github.event.workflow_run.head_repository.full_name == github.repository && needs.target.outputs.mode == 'review' && needs.classify.outputs.risky == 'true'
@@ -271,7 +271,7 @@ jobs:
     needs: [target, classify, review]
     # fork-guard-exempt: writes the red status a fork PR keeps until a maintainer labels it; no secret, no PR content
     if: always() && needs.target.result == 'success' && needs.target.outputs.mode != 'none'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
