@@ -1,9 +1,23 @@
 {
-  "$comment": "LAZY-LOAD-COST-STANDARD-1221 (ebda-foundation docs/standard/worker-startup-and-request-cost.md): the per-request-class cost budgets and the unit prices, in ONE place. A class is the first entry whose `match` (a route-template regex) and `methods` fit; budgets are the AVERAGE per request over a day. The budgets below are STARTER numbers (starter: true): set before any production measurement of rows and DO calls existed, to be tightened from two weeks of the ebda_request_budget dataset. Prices are not verified against the Cloudflare pricing page here (verified: false): Ahmad confirms them before the monthly estimate is trusted.",
+  "$comment": "LAZY-LOAD-COST-STANDARD-1221 (ebda-foundation docs/standard/worker-startup-and-request-cost.md): the per-request-class cost budgets and the unit prices, in ONE place. A class is the first entry whose `match` (a route-template regex) and `methods` fit; budgets are the AVERAGE per request over a day. The budgets below are STARTER numbers (starter: true): set before any production measurement of rows and DO calls existed, to be tightened from two weeks of the ebda_request_budget dataset. Prices and included monthly allowances were checked against the Cloudflare pricing pages listed in prices.sources on 2026-12-21. The cap per 100 stores per month is $10 (BILL-CAP-1221, Ahmad). The estimate is the MARGINAL bill: usage over the included allowances.",
   "minRequestsPerDay": 500,
-  "capPer100StoresMonthUsd": null,
+  "capPer100StoresMonthUsd": 10,
   "prices": {
-    "verified": false,
+    "verified": true,
+    "checkedOn": "2026-12-21",
+    "sources": [
+      "https://developers.cloudflare.com/workers/platform/pricing/",
+      "https://developers.cloudflare.com/durable-objects/platform/pricing/"
+    ],
+    "doDurationUsdPerMillionGbS": 12.5,
+    "doBilledMemoryGb": 0.125,
+    "included": {
+      "workerRequests": 10000000,
+      "d1RowsRead": 25000000000,
+      "d1RowsWritten": 50000000,
+      "doRequests": 1000000,
+      "doGbSeconds": 400000
+    },
     "usdPerMillion": {
       "workerRequests": 0.3,
       "d1RowsRead": 0.001,

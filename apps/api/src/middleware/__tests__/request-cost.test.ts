@@ -8,6 +8,33 @@ import { runRequestCostRollup } from '../../lib/request-cost-rollup';
 // LAZY-LOAD-COST-STANDARD-1221: D1 rows and DO calls per request are counted, travel in ONE data point, and a daily roll-up turns them
 // into class budgets, a cost per 100 stores per month and alerts.
 
+const USD_PER_MILLION = {
+  workerRequests: 0.3,
+  d1RowsRead: 0.001,
+  d1RowsWritten: 1,
+  doRequests: 0.15,
+};
+const NO_ALLOWANCE = {
+  doDurationUsdPerMillionGbS: 12.5,
+  included: {
+    workerRequests: 0,
+    d1RowsRead: 0,
+    d1RowsWritten: 0,
+    doRequests: 0,
+    doGbSeconds: 400_000,
+  },
+  usdPerMillion: USD_PER_MILLION,
+};
+const REAL_ALLOWANCE = {
+  ...NO_ALLOWANCE,
+  included: {
+    workerRequests: 10e6,
+    d1RowsRead: 25e9,
+    d1RowsWritten: 50e6,
+    doRequests: 1e6,
+    doGbSeconds: 400_000,
+  },
+};
 const settle = () => new Promise(r => setTimeout(r, 10));
 type Cfg = NonNullable<Parameters<typeof runRequestCostRollup>[5]>;
 type Alerted = NonNullable<Parameters<typeof runRequestCostRollup>[3]>;
@@ -110,7 +137,12 @@ describe('the daily roll-up', () => {
   });
   const run = async (
     rows: ReturnType<typeof row>[],
-    opts: { stores?: number | null; cfg?: Cfg; state?: Alerted } = {}
+    opts: {
+      stores?: number | null;
+      cfg?: Cfg;
+      state?: Alerted;
+      gbSecondsPerDay?: number | null;
+    } = {}
   ) => {
     const send = vi.fn(async () => 'sent' as const);
     const fetchImpl = vi.fn(
@@ -122,7 +154,8 @@ describe('the daily roll-up', () => {
       send as never,
       opts.state,
       async () => (opts.stores === undefined ? 10 : opts.stores),
-      opts.cfg
+      opts.cfg,
+      async () => opts.gbSecondsPerDay ?? null
     );
     return { out, send, fetchImpl };
   };
@@ -177,14 +210,7 @@ describe('the daily roll-up', () => {
     const cfg = {
       minRequestsPerDay: 500,
       capPer100StoresMonthUsd: null,
-      prices: {
-        usdPerMillion: {
-          workerRequests: 0.3,
-          d1RowsRead: 0.001,
-          d1RowsWritten: 1,
-          doRequests: 0.15,
-        },
-      },
+      prices: NO_ALLOWANCE,
       classes: [
         { id: 'other', match: '.*', budget: { d1RowsRead: 1e9, d1RowsWritten: 1e9, doCalls: 1e9 } },
       ],
@@ -197,18 +223,79 @@ describe('the daily roll-up', () => {
     expect(unknown.out.per100StoresUsd).toBeNull();
   });
 
+  const allowanceCfg = (cap: number | null) =>
+    ({
+      minRequestsPerDay: 500,
+      capPer100StoresMonthUsd: cap,
+      prices: REAL_ALLOWANCE,
+      classes: [
+        { id: 'other', match: '.*', budget: { d1RowsRead: 1e9, d1RowsWritten: 1e9, doCalls: 1e9 } },
+      ],
+    }) as Cfg;
+
+  it('the estimate is the marginal bill: usage inside the included allowances costs nothing', async () => {
+    // 100k requests a day = 3M a month, under the 10M included: free.
+    const free = await run([row('/x', 'GET', 100_000, 1_000_000, 100, 10_000)], {
+      cfg: allowanceCfg(null),
+      stores: 10,
+    });
+    expect(free.out.per100StoresUsd).toBe(0);
+  });
+
+  it('only the part over the allowance is billed, per meter, at the list price', async () => {
+    // 1M requests a day = 30M a month: 20M over 10M included at $0.30 per million = $6.00; the other meters stay inside.
+    const r = await run([row('/x', 'GET', 1_000_000, 1_000_000, 100, 10_000)], {
+      cfg: allowanceCfg(null),
+      stores: 10,
+    });
+    expect(r.out.per100StoresUsd).toBeCloseTo((6 / 10) * 100, 6);
+  });
+
+  it('DO duration over its allowance adds to the bill at the GB-s rate', async () => {
+    // 20,000 GB-s a day = 600,000 a month: 200,000 over 400,000 included at $12.50 per million = $2.50.
+    const r = await run([row('/x', 'GET', 1000, 0, 0, 0)], {
+      cfg: allowanceCfg(null),
+      stores: 10,
+      gbSecondsPerDay: 20_000,
+    });
+    expect(r.out.per100StoresUsd).toBeCloseTo((2.5 / 10) * 100, 6);
+  });
+
+  it('DO duration estimate near 400,000 GB-s a month is alerted once; an unknown duration never alerts', async () => {
+    const state = memory();
+    const rows = [row('/x', 'GET', 1000, 0, 0, 0)];
+    // 11,000 GB-s a day x 30 = 330,000 = 82% of the allowance (warns from 80%).
+    const near = await run(rows, { cfg: allowanceCfg(null), state, gbSecondsPerDay: 11_000 });
+    expect(near.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Durable Object duration is near its included monthly allowance',
+      })
+    );
+    expect(
+      (await run(rows, { cfg: allowanceCfg(null), state, gbSecondsPerDay: 11_000 })).out.alerted
+    ).toBe(0);
+    const low = await run(rows, { cfg: allowanceCfg(null), gbSecondsPerDay: 5_000 });
+    expect(low.send).not.toHaveBeenCalled();
+    const unknown = await run(rows, { cfg: allowanceCfg(null), gbSecondsPerDay: null });
+    expect(unknown.send).not.toHaveBeenCalled();
+  });
+
+  it('the shipped config carries verified prices, the cap and the allowances', async () => {
+    const shipped = (await import('../../lib/request-cost-budget.json')).default as {
+      capPer100StoresMonthUsd: number | null;
+      prices: { verified: boolean; sources: string[]; included: Record<string, number> };
+    };
+    expect(shipped.capPer100StoresMonthUsd).toBe(10);
+    expect(shipped.prices.verified).toBe(true);
+    expect(shipped.prices.sources).toHaveLength(2);
+    expect(shipped.prices.included.doGbSeconds).toBe(400_000);
+  });
+
   it('an estimate over the cap in the config is alerted once', async () => {
     const cfg = {
       minRequestsPerDay: 500,
       capPer100StoresMonthUsd: 0.01,
-      prices: {
-        usdPerMillion: {
-          workerRequests: 0.3,
-          d1RowsRead: 0.001,
-          d1RowsWritten: 1,
-          doRequests: 0.15,
-        },
-      },
+      prices: NO_ALLOWANCE,
       classes: [
         { id: 'other', match: '.*', budget: { d1RowsRead: 1e9, d1RowsWritten: 1e9, doCalls: 1e9 } },
       ],

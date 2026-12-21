@@ -19,6 +19,13 @@ import { kvAlertedStore, type AlertedStore } from './request-budget-alert';
 
 const DAYS_PER_MONTH = 30;
 const CAP_KEY = '__cost-cap__';
+const DO_DURATION_KEY = '__do-duration__';
+const DO_DURATION_WARN_SHARE = 0.8;
+
+/** Durable Object duration (GB-s per day): no per-request or Analytics Engine source exists, so it is NOT counted until a source is wired in. */
+async function noDoDuration(): Promise<number | null> {
+  return null;
+}
 
 interface ClassBudget {
   d1RowsRead: number;
@@ -35,6 +42,14 @@ interface CostConfig {
   minRequestsPerDay: number;
   capPer100StoresMonthUsd: number | null;
   prices: {
+    doDurationUsdPerMillionGbS: number;
+    included: {
+      workerRequests: number;
+      d1RowsRead: number;
+      d1RowsWritten: number;
+      doRequests: number;
+      doGbSeconds: number;
+    };
     usdPerMillion: {
       workerRequests: number;
       d1RowsRead: number;
@@ -114,22 +129,36 @@ function classStats(rows: RouteRow[], cfg: CostConfig = CONFIG): ClassStat[] {
     });
 }
 
-/** Monthly cost estimate (USD) from one day of rows, and per 100 stores. `null` per-100 when the store count is unknown or zero. */
+/**
+ * Monthly MARGINAL bill (USD) from one day of rows, and per 100 stores: each meter's monthly usage (day x 30) pays only above its included
+ * allowance. `gbSecondsPerDay` is the Durable Object duration estimate (null = not counted). `null` per-100 when the store count is unknown or zero.
+ */
 function costEstimate(
   rows: RouteRow[],
   activeStores: number | null,
-  cfg: CostConfig = CONFIG
+  cfg: CostConfig = CONFIG,
+  gbSecondsPerDay: number | null = null
 ): { monthlyUsd: number; per100StoresUsd: number | null } {
   const p = cfg.prices.usdPerMillion;
-  let day = 0;
-  for (const r of rows)
-    day +=
-      (r.requests * p.workerRequests +
-        r.rowsRead * p.d1RowsRead +
-        r.rowsWritten * p.d1RowsWritten +
-        r.doCalls * p.doRequests) /
-      1e6;
-  const monthlyUsd = day * DAYS_PER_MONTH;
+  const inc = cfg.prices.included;
+  const sum = { req: 0, read: 0, written: 0, doCalls: 0 };
+  for (const r of rows) {
+    sum.req += r.requests;
+    sum.read += r.rowsRead;
+    sum.written += r.rowsWritten;
+    sum.doCalls += r.doCalls;
+  }
+  const over = (dayUsage: number, included: number) =>
+    Math.max(0, dayUsage * DAYS_PER_MONTH - included);
+  let monthlyUsd =
+    (over(sum.req, inc.workerRequests) * p.workerRequests +
+      over(sum.read, inc.d1RowsRead) * p.d1RowsRead +
+      over(sum.written, inc.d1RowsWritten) * p.d1RowsWritten +
+      over(sum.doCalls, inc.doRequests) * p.doRequests) /
+    1e6;
+  if (gbSecondsPerDay !== null)
+    monthlyUsd +=
+      (over(gbSecondsPerDay, inc.doGbSeconds) * cfg.prices.doDurationUsdPerMillionGbS) / 1e6;
   return {
     monthlyUsd,
     per100StoresUsd: activeStores && activeStores > 0 ? (monthlyUsd / activeStores) * 100 : null,
@@ -165,7 +194,8 @@ export async function runRequestCostRollup(
   send: typeof sendAlert = sendAlert,
   state: AlertedStore | undefined = kvAlertedStore(undefined, 'request-cost-alerted'),
   stores: () => Promise<number | null> = countActiveStores,
-  cfg: CostConfig = CONFIG
+  cfg: CostConfig = CONFIG,
+  doGbSeconds: () => Promise<number | null> = noDoDuration
 ): Promise<{ skipped: boolean; alerted: number; per100StoresUsd: number | null }> {
   if (!env.accountId || !env.token) return { skipped: true, alerted: 0, per100StoresUsd: null };
   const res = await fetchImpl(
@@ -183,15 +213,20 @@ export async function runRequestCostRollup(
     doCalls: Number(r.do_calls),
   }));
   const stats = classStats(rows, cfg);
-  const est = costEstimate(rows, await stores(), cfg);
+  const gbDay = await doGbSeconds().catch(() => null);
+  const est = costEstimate(rows, await stores(), cfg, gbDay);
+  const gbMonth = gbDay === null ? null : gbDay * DAYS_PER_MONTH;
+  const overDuration =
+    gbMonth !== null && gbMonth >= cfg.prices.included.doGbSeconds * DO_DURATION_WARN_SHARE;
   logger.info(
     {
       event: 'request_cost_rollup',
       monthlyUsd: Number(est.monthlyUsd.toFixed(2)),
       per100StoresUsd: est.per100StoresUsd === null ? null : Number(est.per100StoresUsd.toFixed(2)),
       classes: stats.map(s => ({ id: s.id, requests: Math.round(s.requests), ...s.perRequest })),
-      pricesVerified: false,
-      note: 'rows are a floor: DO SQLite rows and D1 first()/raw() rows are not counted',
+      pricesVerified: true,
+      doGbSecondsMonth: gbMonth === null ? 'not counted' : Math.round(gbMonth),
+      note: 'rows are a floor: DO SQLite rows, D1 first()/raw() rows and Workers CPU ms are not counted; DO duration only when a source is wired',
     },
     'request_cost_rollup'
   );
@@ -199,7 +234,12 @@ export async function runRequestCostRollup(
   const cap = cfg.capPer100StoresMonthUsd;
   const overCap = cap !== null && est.per100StoresUsd !== null && est.per100StoresUsd > cap;
   if (overCap) breaching.add(CAP_KEY);
-  const seen = new Set<string>([...stats.map(s => s.id), CAP_KEY]);
+  if (overDuration) breaching.add(DO_DURATION_KEY);
+  const seen = new Set<string>([
+    ...stats.map(s => s.id),
+    CAP_KEY,
+    ...(gbMonth === null ? [] : [DO_DURATION_KEY]),
+  ]);
   const prev = new Set(state ? await state.get() : []);
   const next = new Set<string>([...prev].filter(r => breaching.has(r) || !seen.has(r)));
   let alerted = 0;
@@ -228,6 +268,12 @@ export async function runRequestCostRollup(
       CAP_KEY,
       'Estimated cost per 100 stores per month is over its cap',
       `About $${est.per100StoresUsd!.toFixed(2)} per 100 stores per month against a cap of $${cap}. Rows are a floor (DO SQLite rows are not counted).`
+    );
+  if (overDuration)
+    await fire(
+      DO_DURATION_KEY,
+      'Durable Object duration is near its included monthly allowance',
+      `About ${Math.round(gbMonth!)} GB-s per month (daily estimate x 30) against ${cfg.prices.included.doGbSeconds} included; beyond it duration bills at $${cfg.prices.doDurationUsdPerMillionGbS} per million GB-s (128 MB billed per active object).`
     );
   if (state)
     await state
