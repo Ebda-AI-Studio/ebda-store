@@ -1254,6 +1254,11 @@
         "defaultOptionName": "Variant",
         "parentSkuNote": "رقم SKU لكل متغير بيتعمل لوحده: رقم المنتج {sku} وبعده اسم المتغير.",
         "multiAxisLockNote": "أسماء المتغيرات متعددة المحاور مقفولة — تقدر تعدل السعر والمخزون والصورة بس.",
+        "removeImageDialog": {
+          "object": "صورة المتغيّر ده",
+          "consequence": "الصورة هتتشال من المتغيّر ده. تقدر ترفعها تاني.",
+          "confirmLabel": "شيل الصورة"
+        },
         "deleteDialog": {
           "object": "المتغير «{name}»",
           "consequence": "هيتمسح من المنتج ومش هتقدر ترجّعه.",
