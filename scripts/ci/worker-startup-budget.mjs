@@ -253,6 +253,93 @@ export const BANNED_BUNDLE_INPUTS = [
   },
 ];
 
+/**
+ * Report only: the biggest contributors to the bundle by package (and the biggest single files), from the esbuild metafile, so a
+ * bundle-size failure says where the bytes are instead of leaving a guess. Raw bytes in the output, not gzip.
+ */
+export function printBundleContributors(metafile, bundleName = 'worker.js', top = 30) {
+  const out = Object.entries(metafile?.outputs ?? {}).find(([k]) => k.endsWith(bundleName))?.[1];
+  if (!out?.inputs) return;
+  const byPkg = new Map();
+  const files = [];
+  for (const [file, v] of Object.entries(out.inputs)) {
+    const bytes = v.bytesInOutput ?? 0;
+    files.push([file, bytes]);
+    const m = file.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+    const pkg = m ? m[m.length - 1].replace(/^node_modules\/|\/$/g, '') : '(own code)';
+    byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + bytes);
+  }
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  const pkgs = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top);
+  const biggest = files.sort((a, b) => b[1] - a[1]).slice(0, top);
+  console.log(`bundle contributors by package (raw bytes in ${bundleName}):\n${fmt(pkgs)}`);
+  console.log(`bundle biggest single inputs:\n${fmt(biggest)}`);
+}
+
+/**
+ * The OpenNext handler is one prebundled, comment-free input, so the metafile cannot split it. The files it was built from sit on
+ * disk under the OpenNext output: size them by package (raw bytes) and list the biggest own files. Report only.
+ */
+export function printOnDiskContributors(dir, top = 40) {
+  const byPkg = new Map();
+  const files = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) {
+        const bytes = statSync(p).size;
+        const m = p.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+        if (m) {
+          const pkg = m[m.length - 1].replace(/^node_modules\/|\/$/g, '');
+          byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + bytes);
+        } else files.push([path.relative(dir, p), bytes]);
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    return;
+  }
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  console.log(
+    `on-disk packages under ${dir}:\n${fmt([...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top))}`
+  );
+  console.log(
+    `on-disk biggest own files:\n${fmt(files.sort((a, b) => b[1] - a[1]).slice(0, top))}`
+  );
+}
+
+/**
+ * Report only: which built server chunks mention a given module path, with a little context. A duplicated module (the same
+ * catalogue in two layers) shows up as several consumer chunks; the importer is then one grep away.
+ */
+export function printChunkConsumers(dir, needle, ctx = 140) {
+  const hits = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== 'node_modules') walk(p);
+      } else if (e.name.endsWith('.js') && p.includes('.next/server/chunks')) {
+        const text = readFileSync(p, 'utf8');
+        const at = text.indexOf(needle);
+        if (at >= 0 && !p.includes('_json_'))
+          hits.push(
+            `${path.relative(dir, p)}: ...${text.slice(Math.max(0, at - ctx), at + ctx).replace(/\s+/g, ' ')}...`
+          );
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    return;
+  }
+  console.log(`chunks that mention ${needle}:\n${hits.slice(0, 12).join('\n')}`);
+}
+
 /** Verdict on the esbuild metafile of the dry-run: one problem per banned input class present in worker.js. */
 export function bannedInputProblems(metafile, bundleName = 'worker.js') {
   const out = Object.entries(metafile?.outputs ?? {}).find(([k]) => k.endsWith(bundleName))?.[1];
@@ -485,6 +572,9 @@ async function main() {
       throw new Error(`wrangler dry-run failed:\n${built.stdout}\n${built.stderr}`);
     const bundle = path.join(outdir, BUNDLE_NAME);
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
+    printBundleContributors(metafile, BUNDLE_NAME);
+    printOnDiskContributors(path.join(API, '.open-next', 'server-functions'));
+    printChunkConsumers(path.join(API, '.open-next', 'server-functions'), 'messages/ar.json');
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
       ...standInImporterProblems(metafile),
