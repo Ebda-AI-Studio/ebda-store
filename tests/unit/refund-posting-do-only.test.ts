@@ -51,7 +51,7 @@ describe('postRefundJournal (row 885)', () => {
   it('the module no longer touches Prisma, the Postgres journal service or RLS helpers', () => {
     const src = readFileSync('apps/api/src/services/accounting/posting/refund-posting.ts', 'utf8');
     expect(src).not.toMatch(
-      /@prisma\/client|journal\.service|withRls|order-scope|\$queryRaw|reverseEntry/
+      /@prisma\/client|journal\.service|withRls|order-scope|[$]queryRaw|reverseEntry/
     );
   });
 });
