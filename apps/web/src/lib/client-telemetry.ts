@@ -31,7 +31,7 @@ function load(dsn: string): Promise<void> {
       detach();
       sdk.initSentry(dsn);
       sentry = sdk;
-      for (const use of queue.splice(0)) use(sdk);
+      for (const run of queue.splice(0)) run(sdk);
     },
     () => {
       // The chunk did not arrive (offline, a deploy in between): try again with the next report.
@@ -42,14 +42,14 @@ function load(dsn: string): Promise<void> {
 }
 
 /** Use Sentry now, or as soon as it has loaded. Asking for it loads it. */
-export function withSentry(use: (sdk: Sentry) => void): void {
+export function withSentry(run: (sdk: Sentry) => void): void {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN_WEB;
   if (!dsn) return;
   if (sentry) {
-    use(sentry);
+    run(sentry);
     return;
   }
-  if (queue.length < QUEUE_MAX) queue.push(use);
+  if (queue.length < QUEUE_MAX) queue.push(run);
   void load(dsn);
 }
 
