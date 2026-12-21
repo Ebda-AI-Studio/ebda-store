@@ -166,6 +166,9 @@ for (const path of [
   // money / auth already on that list
   'apps/api/src/services/accounting/posting/refund-posting.ts', 'packages/repo/src/do/payments.ts',
   'apps/api/src/middleware/auth.ts', 'apps/api/src/routes/auth.routes.ts',
+  // the WhatsApp bridge creates orders from chat, records COD outcomes and picks wallet payment (review round 5)
+  'apps/api/src/lib/wa/bridge/service.ts', 'apps/api/src/lib/wa/bridge/do-port.ts', 'apps/api/src/lib/wa/bridge/owner-tools.ts',
+  'apps/api/src/lib/wa/standing-state.ts', 'apps/api/src/lib/wa/store-events-consumer.ts',
   // what a shopper pays (review round 4): pricing, promotions, tax, cart, coupon, price resolver
   'packages/repo/src/do/pricing.ts', 'packages/repo/src/do/promotions.ts', 'packages/repo/src/do/tax.ts',
   'apps/api/src/lib/order-pricing.ts', 'apps/api/src/lib/cart-pricing.ts', 'apps/api/src/services/cart.service.ts',
@@ -402,7 +405,7 @@ const INCIDENTAL = [
   /^apps\/api\/src\/services\/(analytics|customer-aggregate|email|onesignal|store|onboarding|abandoned-cart|setup-guide|provisioning|shipping-carrier|ai|domain-claim|feature|gmail-alert-poller|lifecycle-emails|notification-dispatcher|pixels-capi|provider-verification|recommendation|socket|storage|trust-requests|usage-aggregates|attention)\.service\.ts$/,
   /^apps\/api\/src\/services\/(attention\.rules|webhook-events|webhook-payload)\.ts$/,
   /^apps\/api\/src\/services\/(answer-engine|platform)\//,
-  /^apps\/api\/src\/lib\/(ai|catalogue-feed|ci|jobs|wa)\//,
+  /^apps\/api\/src\/lib\/(ai|catalogue-feed|ci|jobs)\//,
   /^apps\/api\/src\/lib\/(abuse-config|ai-quota|b2b-invalidate|carrier-http|definer|edge-cache|effective-inventory-sql|order-timeline|owner-new-order-mail|product-feed|public-cache|query-params|repo-factory|wishlist-card)\.ts$/,
   /^apps\/api\/src\/lib\/store-[a-z-]+\.ts$/,
   /^apps\/api\/src\/lib\/inngest\/(client|webhook-offload\.guard)\.ts$/,
