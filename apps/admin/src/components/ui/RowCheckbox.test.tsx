@@ -19,7 +19,7 @@ describe('RowCheckbox (register 3352)', () => {
     const label = input.closest('label')!;
     expect(label.className).toContain('min-h-12');
     expect(label.className).toContain('min-w-12');
-    expect(label.className).toContain('-m-2.5');
+    expect(label.className).not.toMatch(/(?:^|\s)-m[xysetblr]?-/);
     expect(label.hasAttribute('data-tap48')).toBe(true);
     expect(input.className).toContain('h-5 w-5');
   });

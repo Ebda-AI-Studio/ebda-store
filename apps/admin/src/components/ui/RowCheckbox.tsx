@@ -26,11 +26,12 @@ export function RowCheckbox({
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = indeterminate;
   }, [indeterminate]);
+  // The one-handed orders toolbar scrolls; negative margins clip the target at its edges.
   return (
     <label
       data-row-stop
       data-tap48={oneHanded ? '' : undefined}
-      className={`inline-flex cursor-pointer items-center justify-center ${oneHanded ? '-m-2.5 min-h-12 min-w-12' : '-m-2 min-h-11 min-w-11'}`}
+      className={`inline-flex cursor-pointer items-center justify-center ${oneHanded ? 'min-h-12 min-w-12' : '-m-2 min-h-11 min-w-11'}`}
       onClick={stopPropagation ? e => e.stopPropagation() : undefined}
     >
       <input
