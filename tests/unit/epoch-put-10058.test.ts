@@ -1,6 +1,6 @@
 // Sentry EBDA-WEB-2: R2 refuses concurrent writes of one object (10058). A purge burst must coalesce, retry, and never
 // leave an epoch older than the purge (Ruling STORE-EDGE-1).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { EPOCH_PUT_BACKOFF_MS, bumpEpochs, type R2Like } from '../../apps/web/store-edge-cache';
 
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -142,6 +142,48 @@ describe('purge epoch writes under R2 10058', () => {
     const sent = r2.puts.map(p => Number(p.value));
     expect(sent).toEqual([...sent].sort((a, b) => a - b)); // never a smaller value after a larger one
     expect(sent.at(-1)).toBe(3500);
+  });
+
+  it('registers the shared write with waitUntil, once per burst', async () => {
+    const r2 = new FakeR2();
+    const registered: Promise<unknown>[] = [];
+    const wu = (p: Promise<unknown>) => void registered.push(p);
+    await Promise.all(
+      [1, 2, 3].map(t => bumpEpochs(fresh(r2), [`products:${ID}`], 100 + t, noSleep, 1000, wu))
+    );
+    expect(registered.length).toBe(1);
+    expect(r2.store.get(KEY)).toBe('103');
+  });
+
+  it('an entry left behind by a cancelled request is taken over after the stale age, never stuck', async () => {
+    const hangOnce = (r2: FakeR2): R2Like => {
+      let first = true;
+      return {
+        get: k => r2.get(k),
+        put: (k, v) => (first ? ((first = false), new Promise<void>(() => {})) : r2.put(k, v)),
+      };
+    };
+    const r2 = new FakeR2();
+    const t0 = Date.now();
+    // the first write never settles (its request was cancelled by the runtime); its caller gives up at the cap
+    await expect(bumpEpochs(hangOnce(r2), [`products:${ID}`], 7000, noSleep, 20)).rejects.toThrow(
+      /pending/
+    );
+    // inside the stale age the entry is still shared (joins it, waits, fails at its own cap)
+    await expect(bumpEpochs(fresh(r2), [`products:${ID}`], 7100, noSleep, 20)).rejects.toThrow(
+      /pending/
+    );
+    // after the stale age a fresh write starts and lands the newest value
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(t0 + 6000);
+    try {
+      await bumpEpochs(fresh(r2), [`products:${ID}`], 7200, noSleep, 500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(r2.store.get(KEY)).toBe('7200');
+    // and the key is clear again for normal use
+    await bumpEpochs(fresh(r2), [`products:${ID}`], 7300, noSleep);
+    expect(r2.store.get(KEY)).toBe('7300');
   });
 
   it('one caller waits at most the cap, then fails so the durable retry takes over', async () => {

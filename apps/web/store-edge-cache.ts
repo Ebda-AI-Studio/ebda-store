@@ -311,7 +311,13 @@ interface PutState {
   want: number;
   r2: R2Like;
   run: Promise<void>;
+  /** When the write started: an entry older than {@link EPOCH_PUT_STALE_MS} is taken over (its runtime may have cancelled it). */
+  startedAt: number;
+  /** Set when a newer entry took over: this writer sends nothing more. */
+  abandoned: boolean;
 }
+/** An in-flight entry this old is presumed dead (a cancelled request leaves it behind): a fresh write starts. */
+export const EPOCH_PUT_STALE_MS = 5_000;
 /** In-flight writes, ONE map per isolate keyed by the R2 object key: production builds a fresh R2 wrapper per request. */
 const putStates = new Map<string, PutState>();
 type Sleep = (ms: number) => Promise<void>;
@@ -322,6 +328,7 @@ export const EPOCH_PUT_MAX_WAIT_MS = 1_000;
 /** Retries a 10058; the value is re-read before EVERY attempt so a retry never re-sends a value older than the wanted max. */
 async function putWithRetry(state: PutState, key: string, sleep: Sleep): Promise<number> {
   for (let attempt = 0; ; attempt++) {
+    if (state.abandoned) return state.want;
     const v = state.want;
     try {
       await state.r2.put(epochObject(key), String(v));
@@ -346,22 +353,37 @@ function putCoalesced(
   value: number,
   mode: 'max' | 'latest',
   sleep: Sleep,
-  maxWait: number
+  maxWait: number,
+  waitUntil?: (p: Promise<unknown>) => void
 ): Promise<void> {
   let state = putStates.get(key);
-  if (state) {
+  const now = Date.now();
+  if (state && now - state.startedAt <= EPOCH_PUT_STALE_MS) {
     state.want = mode === 'max' ? Math.max(state.want, value) : value;
     state.r2 = r2;
   } else {
-    const fresh = { want: value, r2 } as PutState;
+    // No entry, or one so old its request was probably cancelled: start a fresh write that keeps the larger wanted value.
+    const old = state;
+    if (old) old.abandoned = true;
+    const fresh: PutState = {
+      want: old && mode === 'max' ? Math.max(old.want, value) : value,
+      r2,
+      startedAt: now,
+      abandoned: false,
+      run: Promise.resolve(),
+    };
     fresh.run = (async () => {
       try {
         for (let done = -1; done !== fresh.want; ) done = await putWithRetry(fresh, key, sleep);
       } finally {
-        putStates.delete(key);
+        // only our own entry: a takeover may already have replaced it
+        if (putStates.get(key) === fresh) putStates.delete(key);
       }
     })();
     putStates.set(key, (state = fresh));
+    // The write belongs to the isolate, not to the request that started it: the runtime keeps it alive after that request
+    // answers or hits its cap. Its failure reaches callers through `run`, never as an unhandled rejection.
+    waitUntil?.(fresh.run.catch(() => {}));
   }
   const run = state.run;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -377,7 +399,8 @@ export async function bumpEpochs(
   tags: string[],
   now: number,
   sleep: Sleep = realSleep,
-  maxWait = EPOCH_PUT_MAX_WAIT_MS
+  maxWait = EPOCH_PUT_MAX_WAIT_MS,
+  waitUntil?: (p: Promise<unknown>) => void
 ): Promise<void> {
   const boundaries: Array<[string, string]> = [];
   const plain: string[] = [];
@@ -391,7 +414,7 @@ export async function bumpEpochs(
     try {
       await Promise.all(
         boundaries.map(([id, ms]) =>
-          putCoalesced(r2, boundaryKey(id), Number(ms), 'latest', sleep, maxWait)
+          putCoalesced(r2, boundaryKey(id), Number(ms), 'latest', sleep, maxWait, waitUntil)
         )
       );
     } finally {
@@ -403,7 +426,9 @@ export async function bumpEpochs(
   // This isolate forgets before and after, so it never serves its own pre-purge copy.
   epochMemo.clear();
   try {
-    await Promise.all([...keys].map(k => putCoalesced(r2, k, now, 'max', sleep, maxWait)));
+    await Promise.all(
+      [...keys].map(k => putCoalesced(r2, k, now, 'max', sleep, maxWait, waitUntil))
+    );
   } finally {
     epochMemo.clear();
   }

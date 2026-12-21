@@ -234,7 +234,7 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
     const res = await origin(request);
     if (res.ok && tags.length > 0) {
       try {
-        await bumpEpochs(r2, tags, Date.now());
+        await bumpEpochs(r2, tags, Date.now(), undefined, undefined, p => waitCtx.waitUntil(p));
       } catch (e) {
         // Same outcome as before (the error reaches the caller as a failed purge: the API retries it and then queues the
         // durable job), but logged once with the store tags only: never the body, never the secret.
