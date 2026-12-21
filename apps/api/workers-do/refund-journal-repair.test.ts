@@ -378,17 +378,27 @@ describe('refund journal repair (workerd + StoreDO, uuid ids)', () => {
       `${ORD_TWO}:partial:`
     );
     expect(entries.map(e => e.source_id).sort()).toEqual(dry.stores[0]!.keys.sort());
-    // a partly-returned order does NOT list a store-credit return (it has no item-level entry to write)
+    // a partly-returned order: a store-credit return is listed AND booked (register row 3466: a 3,200 store-credit return sat without
+    // an entry), as a liability on 2160 (store credit owed), never as cash. The merchant's cash flag (a different set) stays 0.
     const ORD_ONE = '0fc04627-7777-4aaa-8bbb-000000000007';
     await seedOrder(ORD_ONE, 7);
     const c = await completedReturn(ORD_ONE, 7, 1);
     await sql(`UPDATE returns SET refund_method = 'store_credit' WHERE id = ?`, c);
     await sql(`UPDATE returns SET updated_at = ?`, now - 7_200_000);
     const dry2 = await repair(true);
-    expect(dry2.stores[0]!.keys).not.toContain(`${ORD_ONE}:partial:${c}`);
-    expect(dry2.totals.byReason.not_manual_partial_return).toBe(1);
-    // and the flag does not count it either
+    expect(dry2.stores[0]!.keys).toContain(`${ORD_ONE}:partial:${c}`);
+    expect(dry2.totals.byReason.not_manual_partial_return ?? 0).toBe(0);
     expect(val<{ returns: number }>(await op('booksRefundNotBooked', {})).returns).toBe(0);
+    const real2 = await repair(false);
+    expect(real2.totals.repaired).toBeGreaterThanOrEqual(1);
+    const storeCreditLine = await sql<{ credit: number }>(
+      `SELECT l.credit AS credit FROM journal_entries e JOIN journal_lines l ON l.entry_id = e.id JOIN accounts a ON a.id = l.account_id
+        WHERE e.source = 'order' AND e.source_id = ? AND e.status = 'posted' AND a.code = '2160'`,
+      `${ORD_ONE}:partial:${c}`
+    );
+    expect(storeCreditLine.reduce((n, r) => n + Number(r.credit), 0)).toBeGreaterThan(0);
+    // a rerun posts nothing twice
+    expect((await repair(false)).totals.candidates).toBe(0);
   });
   it('a clamped refund is recorded and alerted ONCE per refund, not again on every re-run (rule 19: record, clamp, alert)', async () => {
     const clamp = (source: string, wanted = 700, posted = 0) =>
