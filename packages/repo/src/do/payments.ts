@@ -2000,7 +2000,9 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     p.status === 'refunded' &&
     p.refunded_amount >= p.amount &&
     meta.refundSource === 'manual_record' &&
-    readAccountedRefundEventIds(meta).length === 0 &&
+    // (accounted ids may exist: an EARLIER late payout of this kind filed its id; every later distinct id is a further payout.
+    // A real provider refund we ever claimed has a claim event, which is excluded below.)
+    !readAccountedRefundEventIds(meta).includes(r.refundId) &&
     !events.some(e => e.eventType === REFUND_CLAIM_EVENT) &&
     typeof r.amount === 'number' &&
     Number.isSafeInteger(r.amount) &&
@@ -2036,7 +2038,10 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   // CLAMPED to what was charged, a P1 alert is raised, and the write is never aborted (an abort would lose the debit). One writer owns this clamp.
   const overMinor = raise ? Math.max(0, s.settledTotal - p.amount) : 0;
   const bookedTotal = raise ? Math.min(s.settledTotal, p.amount) : p.refunded_amount;
-  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next;
+  // each further late payout ADDS to the recorded surplus (the per-event amount stays on its own `refund_exceeds_charge` event)
+  const priorExcess =
+    lateSecondPayout && typeof meta.refundExcessMinor === 'number' ? meta.refundExcessMinor : 0;
+  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor + priorExcess } : next;
   db.run(
     'UPDATE payments SET metadata = ?, status = ?, refunded_amount = ?, updated_at = ? WHERE id = ?',
     [JSON.stringify(nextMeta), newStatus, bookedTotal, now, p.id]

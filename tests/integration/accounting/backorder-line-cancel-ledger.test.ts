@@ -20,7 +20,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import { prisma, runInTenantContext } from '@ebda/database';
 import { seedCoaForStore } from '../../../apps/api/src/services/accounting/account.service';
 import { postOrderPaymentJournal as postOrderPaymentJournalRaw } from '../../../apps/api/src/services/accounting/posting/order-posting';
-import { postRefundJournal as postRefundJournalRaw } from '../../../apps/api/src/services/accounting/posting/refund-posting';
+import { postRefundJournal as postRefundJournalRaw } from '../../helpers/postgres-refund-journal';
 import { postPartialReturnJournal as postPartialReturnJournalRaw } from '../../../apps/api/src/services/accounting/posting/partial-return-posting';
 import { cancelBackorder } from '../../../apps/api/src/services/accounting/backorder.service';
 import { OrderService } from '../../../apps/api/src/services/order.service';

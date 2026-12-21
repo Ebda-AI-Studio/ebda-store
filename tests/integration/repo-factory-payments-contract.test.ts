@@ -33,7 +33,7 @@ import {
 import { AppError } from '../../apps/api/src/middleware/error-handler';
 import { seedCoaForStore } from '../../apps/api/src/services/accounting/account.service';
 import { postOrderPaymentJournal } from '../../apps/api/src/services/accounting/posting/order-posting';
-import { postRefundJournal } from '../../apps/api/src/services/accounting/posting/refund-posting';
+import { postRefundJournal } from '../helpers/postgres-refund-journal';
 import { GoldRateService } from '../../apps/api/src/services/gold-rate/gold-rate.service';
 import { META, canon, insertSqlite, openSqlite } from '../../packages/repo/test/diff-harness';
 import { nodeSqlRunner } from '../../packages/repo/test/node-sql';

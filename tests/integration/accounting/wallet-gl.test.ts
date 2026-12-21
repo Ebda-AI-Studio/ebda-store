@@ -9,7 +9,7 @@ import { prisma, runInTenantContext, withRlsBypass } from '@ebda/database';
 
 import { seedCoaForStore } from '@api/services/accounting/account.service';
 import { postOrderPaymentJournal } from '@api/services/accounting/posting/order-posting';
-import { postRefundJournal } from '@api/services/accounting/posting/refund-posting';
+import { postRefundJournal } from '../../helpers/postgres-refund-journal';
 import { WalletService } from '@api/services/wallet.service';
 
 const hasDb =

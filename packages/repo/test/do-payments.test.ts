@@ -1522,6 +1522,30 @@ describe('refund beyond the charge (M13): record in full, clamp, alert, never ab
       }
     );
 
+    it('a SECOND distinct late payout is recorded and alerted too; the surplus adds up, the payment stays clamped', async () => {
+      const { f, p, charged } = await manualFull();
+      const first = await applyPaymentEvent(f.db, ev(p.ref, 'LATE1', charged));
+      const second = await applyPaymentEvent(f.db, ev(p.ref, 'LATE2', 700, NOW + 9000));
+      expect(first.alerts.filter(a => a.kind === 'refund_exceeds_charge')).toHaveLength(1);
+      expect(second.outcome).toBe('applied');
+      expect(second.alerts.find(a => a.kind === 'refund_exceeds_charge')?.context).toMatchObject({
+        severity: 'P1',
+        overMinor: 700,
+      });
+      const row = f.one('SELECT refunded_amount a, metadata m FROM payments');
+      expect(row.a).toBe(charged);
+      expect(JSON.parse(row.m as string).refundExcessMinor).toBe(charged + 700);
+      expect(
+        f.one(`SELECT count(*) n FROM payment_events WHERE event_type = 'refund_exceeds_charge'`).n
+      ).toBe(2);
+      // and a redelivery of the second changes nothing
+      const again = await applyPaymentEvent(f.db, ev(p.ref, 'LATE2', 700, NOW + 12000));
+      expect(again.alerts.some(a => a.kind === 'refund_exceeds_charge')).toBe(false);
+      expect(
+        f.one(`SELECT count(*) n FROM payment_events WHERE event_type = 'refund_exceeds_charge'`).n
+      ).toBe(2);
+    });
+
     it('REPLAY: the same late refund delivered twice records ONE excess and ONE alert', async () => {
       const { f, p, charged } = await manualFull();
       const first = await applyPaymentEvent(f.db, ev(p.ref, 'LATE1', charged));

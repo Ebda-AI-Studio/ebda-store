@@ -40,7 +40,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { prisma, withRlsBypass, runInTenantContext } from '@ebda/database';
 import { seedCoaForStore } from '../../../apps/api/src/services/accounting/account.service';
 import { postOrderPaymentJournal as postOrderPaymentJournalRaw } from '../../../apps/api/src/services/accounting/posting/order-posting';
-import { postRefundJournal as postRefundJournalRaw } from '../../../apps/api/src/services/accounting/posting/refund-posting';
+import { postRefundJournal as postRefundJournalRaw } from '../../helpers/postgres-refund-journal';
 import { postPartialReturnJournal as postPartialReturnJournalRaw } from '../../../apps/api/src/services/accounting/posting/partial-return-posting';
 import { generateTaxReport } from '../../../apps/api/src/services/accounting/tax-report.service';
 import { ReturnService } from '../../../apps/api/src/services/return.service';
