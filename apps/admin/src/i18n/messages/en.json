@@ -8205,7 +8205,8 @@
       "stock": "Stock after",
       "reason": "Reason",
       "reference": "Order or document",
-      "loadFailed": "Couldn't load the stock history. Try again.",
+      "loadFailed": "We can't load the stock history right now. Try again.",
+      "retry": "Try again",
       "emptyState": "No stock changes yet.",
       "more": "Show more",
       "types": {
