@@ -253,6 +253,29 @@ export const BANNED_BUNDLE_INPUTS = [
   },
 ];
 
+/**
+ * Report only: the biggest contributors to the bundle by package (and the biggest single files), from the esbuild metafile, so a
+ * bundle-size failure says where the bytes are instead of leaving a guess. Raw bytes in the output, not gzip.
+ */
+export function printBundleContributors(metafile, bundleName = 'worker.js', top = 30) {
+  const out = Object.entries(metafile?.outputs ?? {}).find(([k]) => k.endsWith(bundleName))?.[1];
+  if (!out?.inputs) return;
+  const byPkg = new Map();
+  const files = [];
+  for (const [file, v] of Object.entries(out.inputs)) {
+    const bytes = v.bytesInOutput ?? 0;
+    files.push([file, bytes]);
+    const m = file.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+    const pkg = m ? m[m.length - 1].replace(/^node_modules\/|\/$/g, '') : '(own code)';
+    byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + bytes);
+  }
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  const pkgs = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top);
+  const biggest = files.sort((a, b) => b[1] - a[1]).slice(0, top);
+  console.log(`bundle contributors by package (raw bytes in ${bundleName}):\n${fmt(pkgs)}`);
+  console.log(`bundle biggest single inputs:\n${fmt(biggest)}`);
+}
+
 /** Verdict on the esbuild metafile of the dry-run: one problem per banned input class present in worker.js. */
 export function bannedInputProblems(metafile, bundleName = 'worker.js') {
   const out = Object.entries(metafile?.outputs ?? {}).find(([k]) => k.endsWith(bundleName))?.[1];
@@ -485,6 +508,7 @@ async function main() {
       throw new Error(`wrangler dry-run failed:\n${built.stdout}\n${built.stderr}`);
     const bundle = path.join(outdir, BUNDLE_NAME);
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
+    printBundleContributors(metafile, BUNDLE_NAME);
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
       ...standInImporterProblems(metafile),
