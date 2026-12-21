@@ -29,7 +29,23 @@ describe('/features theme order follows the owner day', () => {
     expect(ids[ids.length - 1]).toBe('pricing');
   });
 
+  // cash/InstaPay and shipping are each named by ONE card (the payments card is cards and wallets only)
+  const CASH = /cash|instapay|كاش|إنستاباي|الدفع عند الاستلام/i;
+  const SHIPPING = /ship|deliver|carrier|شحن|الشحن|وصّل|توصّل/i;
+  const ALL_IDS = THEMES.flatMap(t => [...t.ids]);
   for (const l of ['ar', 'en'] as const) {
+    it(`${l}: only the cash and InstaPay card names cash or InstaPay`, () => {
+      const hits = ALL_IDS.filter(id =>
+        CASH.test(`${CAPABILITIES[l][id].t} ${CAPABILITIES[l][id].d}`)
+      );
+      expect(hits).toEqual(['cashinstapay']);
+    });
+    it(`${l}: only the shipping card is titled about shipping, and payment cards do not mention it`, () => {
+      expect(ALL_IDS.filter(id => SHIPPING.test(CAPABILITIES[l][id].t))).toEqual(['shipping']);
+      const payment = THEMES.find(t => t.id === 'payment')!;
+      for (const id of payment.ids)
+        expect(SHIPPING.test(`${CAPABILITIES[l][id].t} ${CAPABILITIES[l][id].d}`), id).toBe(false);
+    });
     it(`${l}: every theme has a title and a lead, and the cash card names cash and InstaPay`, () => {
       for (const t of THEMES) {
         expect(THEME_COPY[l][t.id].title.length).toBeGreaterThan(0);

@@ -168,8 +168,8 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       d: 'اربط شركات الشحن اللي بتخدم مصر بمتجرك، أو وصّل الطلبات بنفسك.',
     },
     payments: {
-      t: 'دفع وشحن زي ما السوق المصري متعود',
-      d: 'الدفع عند الاستلام وإنستاباي من أول يوم، والكارت والمحفظة بحسابك إنت في Paymob أو Kashier أو FawryPay. والشحن مع بوسطة وShipBlu ومايلرز وأرامكس، أو توصّل بنفسك.',
+      t: 'كارت ومحفظة بحسابك إنت',
+      d: 'الكارت والمحفظة بحسابك إنت في Paymob أو Kashier أو FawryPay.',
     },
     warehouse: {
       t: 'أكتر من مخزن وأوامر شراء',
@@ -249,8 +249,8 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       d: 'Connect carriers that serve Egypt to your store, or deliver orders yourself.',
     },
     payments: {
-      t: 'Payments and shipping the Egyptian market expects',
-      d: 'Cash on delivery and InstaPay from day one; card and wallet payments with your own Paymob, Kashier or FawryPay account. Shipping with Bosta, ShipBlu, Mylerz and Aramex, or deliver yourself.',
+      t: 'Cards and wallets on your own account',
+      d: 'Card and wallet payments with your own Paymob, Kashier or FawryPay account.',
     },
     warehouse: {
       t: 'Multiple warehouses and purchase orders',

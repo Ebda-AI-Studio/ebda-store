@@ -41,9 +41,9 @@ Cash and InstaPay from day one; cards and wallets on your own account.
 Shoppers can pay cash on delivery or with InstaPay from day one.
 Arabic: كاش وإنستاباي من أول يوم
 
-### Payments and shipping the Egyptian market expects
-Cash on delivery and InstaPay from day one; card and wallet payments with your own Paymob, Kashier or FawryPay account. Shipping with Bosta, ShipBlu, Mylerz and Aramex, or deliver yourself.
-Arabic: دفع وشحن زي ما السوق المصري متعود
+### Cards and wallets on your own account
+Card and wallet payments with your own Paymob, Kashier or FawryPay account.
+Arabic: كارت ومحفظة بحسابك إنت
 
 ## Delivering your orders
 Ship with carriers in Egypt, or deliver yourself.
