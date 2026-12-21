@@ -234,6 +234,16 @@ export function SimpleVariantsForm({
     setRows(prev => prev.map(r => (r.rowId === rowId ? { ...r, ...patch } : r)));
   }
 
+  /** Taking a picture off a variant asks first (it was one tap, and a slip lost the picture until the next reload). */
+  async function removeImage(rowId: string, field: 'imageUrl' | 'swatchImageUrl') {
+    const ok = await askConfirm({
+      object: t('removeImageDialog.object'),
+      consequence: t('removeImageDialog.consequence'),
+      confirmLabel: t('removeImageDialog.confirmLabel'),
+    });
+    if (ok) updateRow(rowId, { [field]: '' });
+  }
+
   async function removeRow(rowId: string) {
     const target = rows.find(r => r.rowId === rowId);
     if (!target) return;
@@ -570,7 +580,7 @@ export function SimpleVariantsForm({
                     <ImageUpload
                       value={row.swatchImageUrl || undefined}
                       onUpload={url => updateRow(row.rowId, { swatchImageUrl: url })}
-                      onRemove={() => updateRow(row.rowId, { swatchImageUrl: '' })}
+                      onRemove={() => void removeImage(row.rowId, 'swatchImageUrl')}
                       folder="products"
                       storeId={storeId}
                     />
@@ -693,7 +703,7 @@ export function SimpleVariantsForm({
                   <ImageUpload
                     value={row.imageUrl || undefined}
                     onUpload={url => updateRow(row.rowId, { imageUrl: url })}
-                    onRemove={() => updateRow(row.rowId, { imageUrl: '' })}
+                    onRemove={() => void removeImage(row.rowId, 'imageUrl')}
                     folder="products"
                     storeId={storeId}
                     recommendedSizeHint={recommendedSizeTextForTemplate(
