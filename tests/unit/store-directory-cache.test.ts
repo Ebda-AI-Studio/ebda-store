@@ -173,6 +173,8 @@ describe('write paths do not use the cache (Ruling NZ-D1)', () => {
       .sort();
     expect(out).toEqual([
       'apps/api/src/lib/store-directory.ts',
+      // read only: it keys the rate-limit bucket of an ANONYMOUS GET/HEAD public read (tenantOf runs only after isAnonymousPublicRead); it writes nothing
+      'apps/api/src/middleware/public-read-limit.ts',
       'apps/api/src/routes/public-store-layout.routes.ts',
       'apps/api/src/routes/public.routes.ts',
     ]);
