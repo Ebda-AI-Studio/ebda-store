@@ -111,25 +111,31 @@ describe('window of 0: returns are not accepted', () => {
   }
 });
 
-describe('window of 14 days: as before', () => {
+describe('window of 14 days: only what the shop set (RETURNS-DEFAULT-1221, rows 3532 and 3500)', () => {
   for (const l of ['en', 'ar'] as const) {
-    it(`${l}: eligibility, steps, refunds and the form, and no hassle-free tagline (row 3532)`, async () => {
+    it(`${l}: the set window renders; no condition the shop never set renders; one neutral line and the form`, async () => {
       const text = await show(l, 14, false);
-      expect(text).not.toMatch(HASSLE);
-      expect(text).toMatch(/Return Eligibility|أهلية الإرجاع/);
-      expect(text).toMatch(/How to Return an Item|كيفية إرجاع منتج/);
-      expect(text).toMatch(/Refund Information|معلومات الاسترداد/);
-      expect(text).toMatch(FORM);
+      // the one thing the shop set
       expect(text).toMatch(/14/);
-      // a cash-on-delivery order cannot be refunded "to the original method": the page says the shop chooses (row 3500)
-      expect(text).toMatch(
-        l === 'en' ? /cash on delivery the shop chooses/ : /كاش عند الاستلام، المتجر هو اللي بيحدد/
-      );
+      // nothing the shop did not set: no tagline, no eligibility / steps / refund blocks, no packaging, tags, receipt or shipping line
+      expect(text).not.toMatch(HASSLE);
+      expect(text).not.toMatch(BLOCKS);
       expect(text).not.toMatch(
-        /will be credited to your original|يُرَدّ المبلغ إلى وسيلة الدفع الأصلية/
+        /original packaging|tags attached|original receipt|proof of purchase|shipping costs are non-refundable|credited to your original|في العبوة الأصلية|بالإيصال الأصلي|الشحن الأصلية غير قابلة|يُرَدّ المبلغ إلى وسيلة الدفع الأصلية/
       );
+      // one neutral line says how to start, and the request form stays
+      expect(text).toContain(
+        l === 'en' ? 'Contact the shop to arrange a return.' : 'تواصل مع المحل علشان ترتّب الإرجاع'
+      );
+      expect(text).toMatch(FORM);
     });
   }
+  it('a window of 0 and an undeclared window show no contact line (nothing is accepted / nothing promised)', async () => {
+    for (const days of [0, undefined] as const) {
+      const text = await show('en', days, false);
+      expect(text).not.toContain('Contact the shop to arrange a return.');
+    }
+  });
 });
 
 describe('no window declared: nothing the shop did not choose', () => {
