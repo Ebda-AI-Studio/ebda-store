@@ -145,9 +145,9 @@ jobs:
         working-directory: apps/api
         # DO_COLO_ECHO (Ruling DO-COLO-ECHO-1): from the repo variable of the same name, `off` when unset (the route 404s unless it is `on`).
         run: |
-          export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs" # UTF-8 bundle, same as the CI dry-run and the smoke
           # STARTUP-REAL-NUMBER-1221: keep wrangler's output so a later step can read Cloudflare's own "Worker Startup Time" (tee; pipefail keeps wrangler's exit code)
           set -o pipefail
+          export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs" # UTF-8 bundle, same as the CI dry-run and the smoke
           npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}" --var "DO_COLO_ECHO:${{ vars.DO_COLO_ECHO || 'off' }}" 2>&1 | tee "$RUNNER_TEMP/wrangler-deploy.log"
       - name: Verify the live API, roll back automatically if it is unhealthy
         # M-007: `wrangler deploy` can upload the new version and still exit non-zero ("Some triggers failed to deploy"). The
