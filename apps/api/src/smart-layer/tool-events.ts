@@ -44,7 +44,7 @@ export function reportToolEvent(e: ToolEventLike, sinks: Sinks = live): void {
       store: e.storeId,
     };
     sinks.logger.warn(
-      { ...tags },
+      { tool: tags.tool, code: tags.code, stage: tags.stage, store: tags.store },
       e.kind === 'failed' ? '[assistant] tool failed' : '[assistant] tool not available'
     );
     sinks.captureMessage(
