@@ -67,7 +67,8 @@ describe('PostHogProvider on the sign-in pages', () => {
     await settled();
     expect(init).not.toHaveBeenCalled();
     // control: on a clean page the same wait does see the start, so it was long enough above
-    open('/en/products/x');
+    // (another path than every row: the provider only tries again when the pathname changes)
+    open('/en/cart');
     view.rerender(<PostHogProvider>x</PostHogProvider>);
     await settled();
     expect(init).toHaveBeenCalledTimes(1);
