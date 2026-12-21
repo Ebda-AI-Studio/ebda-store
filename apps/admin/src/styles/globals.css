@@ -262,6 +262,21 @@
     }
   }
 
+  /* Switches are 24px tall by design (categories, notifications, abandoned carts and the other hand-built ones). On a phone the
+     visible track stays as drawn and an invisible band above and below brings the hit area to 44px (register row 894), the same
+     trick ToggleSwitch already uses. Absolute/fixed ones keep their own positioning context. */
+  @media (max-width: 639px) {
+    button[role='switch']:not(.absolute):not(.fixed):not(.sticky) {
+      position: relative;
+    }
+    button[role='switch']::before {
+      content: '';
+      position: absolute;
+      inset-block: -0.625rem;
+      inset-inline: 0;
+    }
+  }
+
   /* Eliminate 300ms tap-zoom delay on touch devices */
   html {
     touch-action: manipulation;
