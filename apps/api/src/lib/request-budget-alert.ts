@@ -52,25 +52,26 @@ export function breaches(stats: RouteStat[]): Array<{ route: string; reason: str
 const ALERTED_KEY = 'request-budget-alerted';
 const ALERTED_TTL_S = 3 * 86_400;
 
-interface AlertedStore {
+export interface AlertedStore {
   get(): Promise<string[]>;
   put(routes: string[]): Promise<void>;
 }
 
-function kvAlertedStore(
-  kv: Pick<KVNamespaceLike, 'get' | 'put'> | undefined = cfBindings()?.KV_CACHE
+export function kvAlertedStore(
+  kv: Pick<KVNamespaceLike, 'get' | 'put'> | undefined = cfBindings()?.KV_CACHE,
+  key: string = ALERTED_KEY
 ): AlertedStore | undefined {
   if (!kv) return undefined;
   return {
     async get() {
       try {
-        const v = JSON.parse((await kv.get(ALERTED_KEY)) ?? '[]');
+        const v = JSON.parse((await kv.get(key)) ?? '[]');
         return Array.isArray(v) ? v.filter((r): r is string => typeof r === 'string') : [];
       } catch {
         return [];
       }
     },
-    put: routes => kv.put(ALERTED_KEY, JSON.stringify(routes), { expirationTtl: ALERTED_TTL_S }),
+    put: routes => kv.put(key, JSON.stringify(routes), { expirationTtl: ALERTED_TTL_S }),
   };
 }
 
