@@ -1,9 +1,10 @@
 // A dependency-free module on purpose: store.service imports it, and many tests mock lib/public-cache wholesale.
 /**
- * Cache key of a DEMO store's public layout response (`public-store-layout.routes.ts`). Cleared by `bustStoreCaches`
- * on every publish path (Ruling DEMO-LAYOUT-PURGE-1). v2: the value is `{ isDemo, body }` (a v1 entry held the bare
- * body), so the bump makes an old entry a clean miss.
+ * Cache key of a store's committed public layout response (`public-store-layout.routes.ts`), for EVERY store (DO-CALLS-ALL-1221; it was
+ * demo showrooms only). Cleared by `bustStoreCaches` on every writer of what the response reads (layout_settings, template, look, the
+ * published page revision): see `tests/unit/layout-cache-writers.test.ts`. v3: every store, not only showrooms (a v2 `layout-demo` entry
+ * is simply never read again and expires).
  */
-export function demoLayoutCacheKey(storeId: string): string {
-  return `public:layout-demo:v2:${storeId}`;
+export function layoutCacheKey(storeId: string): string {
+  return `public:layout:v3:${storeId}`;
 }
