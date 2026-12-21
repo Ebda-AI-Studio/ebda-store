@@ -785,7 +785,7 @@ function StandardReturns() {
                 <li>
                   {t(
                     'Online payments are normally refunded to the original payment method. For cash on delivery the shop chooses how you get your money back (cash, bank transfer or store credit)',
-                    'الدفع أونلاين بيرجع غالباً على نفس وسيلة الدفع. ولو الطلب كاش عند الاستلام، المتجر هو اللي بيحدد إزاي فلوسك هترجعلك (كاش أو تحويل بنكي أو رصيد في المتجر)'
+                    'الدفع أونلاين بيرجع غالباً على نفس وسيلة الدفع. ولو الطلب كاش عند الاستلام، المتجر هو اللي بيحدد إزاي فلوسك بترجعلك (كاش أو تحويل بنكي أو رصيد في المتجر)'
                   )}
                 </li>
                 <li>
