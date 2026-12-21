@@ -81,6 +81,19 @@ describe('selectTools against the live Store registry: a real merchant request k
     expect(offered(question)).not.toContain('inventory_adjust');
   });
 
+  // the stock phrases name the stock, so a PRICE request with the same verb goes to the price tool, never to the stock tool
+  it.each([
+    'make the price 500',
+    'raise the price to 500',
+    'increase the price of the gold ring',
+    'خلّي السعر 500',
+    'زوّد سعر المنتج',
+  ])('"%s" picks the price tool, not inventory_adjust', question => {
+    const out = offered(question);
+    expect(out).toContain('product_update_fields');
+    expect(out).not.toContain('inventory_adjust');
+  });
+
   it.each(REQUESTS)('%s -> %s', (question, expected) => {
     const out = offered(question);
     expect(out.length).toBeLessThanOrEqual(MAX_TOOLS);

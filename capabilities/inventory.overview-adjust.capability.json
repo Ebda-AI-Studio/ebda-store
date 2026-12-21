@@ -31,14 +31,14 @@
       "شوف تاريخ حركة المخزون",
       "زوّد مخزون المنتج",
       "نقّص مخزون المنتج",
-      "خلّي المخزون 10"
+      "كمية المخزون 10"
     ],
     "en": [
       "How do I update stock?",
       "Why is my stock negative?",
       "Raise the stock of a product by 1",
       "Increase or reduce a product's stock",
-      "Make a product's stock 10"
+      "Stock quantity of a product to 10"
     ]
   },
   "steps": ["Stock > Inventory."],
