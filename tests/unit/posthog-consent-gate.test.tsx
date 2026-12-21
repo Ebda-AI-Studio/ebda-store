@@ -56,10 +56,11 @@ describe('PostHogProvider consent gate', () => {
     render(<PostHogProvider>x</PostHogProvider>);
     expect(ph.init).not.toHaveBeenCalled();
   });
-  it('Accept: initialised once', () => {
+  it('Accept: initialised once', async () => {
     st.consent = { marketing: true, v: 1 };
     render(<PostHogProvider>x</PostHogProvider>);
-    expect(ph.init).toHaveBeenCalledTimes(1);
+    // the library is downloaded once the page is idle (SCALE-31 B)
+    await vi.waitFor(() => expect(ph.init).toHaveBeenCalledTimes(1));
     expect(document.cookie).toContain('ph_'); // not purged while consent stands
   });
 });

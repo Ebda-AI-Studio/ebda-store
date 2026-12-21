@@ -3,8 +3,8 @@
 import { purgePostHogStorage } from '../lib/posthog-purge';
 import { useEffect, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
-import posthog from 'posthog-js';
-import * as Sentry from '@sentry/nextjs';
+import type { PostHog } from 'posthog-js';
+import { afterLoadIdle, withSentry } from '../lib/client-telemetry';
 import { pageCarriesSigninCredential, scrubPostHogCapture } from '@ebda/shared';
 import { useConsent } from '../contexts/ConsentContext';
 
@@ -26,9 +26,70 @@ import { useConsent } from '../contexts/ConsentContext';
  *   5. Subsequent route changes auto-capture via posthog's
  *      browser-router hook.
  *
+ * SCALE-31 B: the library is downloaded only after consent, and only once the page has loaded and is idle. Events sent
+ * while it is on its way are kept and sent after init.
+ *
  * No-op when NEXT_PUBLIC_POSTHOG_KEY is missing (dev / preview /
  * pre-account-creation).
  */
+
+let client: PostHog | null = null;
+let loading = false;
+const waiting: Array<[string, Record<string, unknown> | undefined]> = [];
+const WAITING_MAX = 20;
+
+/** Runs once, when the library has arrived. */
+function startPostHog(posthog: PostHog, apiKey: string, apiHost: string): void {
+  // posthog-js is safe to init multiple times — internal guard,
+  // but we still skip the call when already initialised to avoid
+  // a console warning on hot reload.
+  if (posthog.__loaded) return;
+  if (pageBlocked()) return;
+
+  posthog.init(apiKey, {
+    api_host: apiHost,
+    // Don't capture IP — the EU/GCC PoV: IPs are PII under GDPR
+    // and applicable GCC data-protection law (see
+    // docs/privacy/data-map.md). Visitor identity comes from PostHog's
+    // distinct_id cookie (anonymous by default until we call
+    // posthog.identify(userId) at login).
+    ip: false,
+    // Capture pageviews automatically on route change (Next.js
+    // App Router doesn't fire window.history events the same way
+    // SPAs do; posthog has a config flag for this).
+    capture_pageview: 'history_change',
+    // Session recording off by default — we only want behavioural
+    // analytics, not session replay (which has bigger consent
+    // implications).
+    disable_session_recording: true,
+    // Error Tracking autocapture: emit a $exception event for every
+    // unhandled JS error + promise rejection. Was off — client-side
+    // errors were invisible in PostHog (0 $exception events ever).
+    capture_exceptions: true,
+    // Respect Do Not Track + Global Privacy Control.
+    respect_dnt: true,
+    // Persistence type: cookie + localStorage. Cookie alone won't
+    // survive Safari ITP 7-day cap; localStorage backs it up.
+    persistence: 'localStorage+cookie',
+    // Free-text query values (?q=, ?search=, ?email=, ?phone=) never leave in a capture:
+    // an old storefront search link was /search?q=<term>; the term now lives in history state (@ebda/shared sentry-url-scrub, Ruling SEARCH-URL-1).
+    // A capture made while the address is an emailed sign-in page (a later in-app route) is dropped, not just scrubbed.
+    before_send: capture => (pageBlocked() ? null : scrubPostHogCapture(capture)),
+  });
+  client = posthog;
+  for (const [name, properties] of waiting.splice(0)) posthog.capture(name, properties);
+  // Session-replay is deliberately off (see above), so link PostHog ↔ Sentry
+  // by distinct_id: a Sentry error then carries the id to look up that
+  // visitor's PostHog event stream, without recording their screen.
+  const distinctId = posthog.get_distinct_id?.();
+  if (distinctId) {
+    const sessionId = posthog.get_session_id?.();
+    withSentry(sentry => {
+      sentry.setTag('posthog_distinct_id', distinctId);
+      sentry.setContext('posthog', { distinct_id: distinctId, session_id: sessionId });
+    });
+  }
+}
 
 interface Props {
   children: ReactNode;
@@ -55,59 +116,25 @@ export function PostHogProvider({ children }: Props) {
 
   useEffect(() => {
     if (!apiKey || !marketingConsentGranted) return;
-    // posthog-js is safe to init multiple times — internal guard,
-    // but we still skip the call when already initialised to avoid
-    // a console warning on hot reload.
     if (typeof window === 'undefined') return;
-    if (posthog.__loaded) return;
+    if (client?.__loaded || loading) return;
     // Analytics reads the page address: stay off the emailed sign-in pages and any page whose address carries a credential.
     if (pageBlocked()) return;
 
-    posthog.init(apiKey, {
-      api_host: apiHost,
-      // Don't capture IP — the EU/GCC PoV: IPs are PII under GDPR
-      // and applicable GCC data-protection law (see
-      // docs/privacy/data-map.md). Visitor identity comes from PostHog's
-      // distinct_id cookie (anonymous by default until we call
-      // posthog.identify(userId) at login).
-      ip: false,
-      // Capture pageviews automatically on route change (Next.js
-      // App Router doesn't fire window.history events the same way
-      // SPAs do; posthog has a config flag for this).
-      capture_pageview: 'history_change',
-      // Session recording off by default — we only want behavioural
-      // analytics, not session replay (which has bigger consent
-      // implications).
-      disable_session_recording: true,
-      // Error Tracking autocapture: emit a $exception event for every
-      // unhandled JS error + promise rejection. Was off — client-side
-      // errors were invisible in PostHog (0 $exception events ever).
-      capture_exceptions: true,
-      // Respect Do Not Track + Global Privacy Control.
-      respect_dnt: true,
-      // Persistence type: cookie + localStorage. Cookie alone won't
-      // survive Safari ITP 7-day cap; localStorage backs it up.
-      persistence: 'localStorage+cookie',
-      // Free-text query values (?q=, ?search=, ?email=, ?phone=) never leave in a capture:
-      // an old storefront search link was /search?q=<term>; the term now lives in history state (@ebda/shared sentry-url-scrub, Ruling SEARCH-URL-1).
-      // A capture made while the address is an emailed sign-in page (a later in-app route) is dropped, not just scrubbed.
-      before_send: capture => (pageBlocked() ? null : scrubPostHogCapture(capture)),
-    });
-    // Session-replay is deliberately off (see above), so link PostHog ↔ Sentry
-    // by distinct_id: a Sentry error then carries the id to look up that
-    // visitor's PostHog event stream, without recording their screen.
-    try {
-      const distinctId = posthog.get_distinct_id?.();
-      if (distinctId) {
-        Sentry.setTag('posthog_distinct_id', distinctId);
-        Sentry.setContext('posthog', {
-          distinct_id: distinctId,
-          session_id: posthog.get_session_id?.(),
-        });
+    loading = true;
+    afterLoadIdle(() => {
+      // The visitor may have moved to a sign-in page while the page was still loading.
+      if (pageBlocked()) {
+        loading = false;
+        return;
       }
-    } catch {
-      // Sentry not initialised (DSN unset) — ignore.
-    }
+      import('posthog-js')
+        .then(({ default: posthog }) => startPostHog(posthog, apiKey, apiHost))
+        .catch(() => {})
+        .finally(() => {
+          loading = false;
+        });
+    });
   }, [apiKey, apiHost, marketingConsentGranted, pathname]);
 
   return <>{children}</>;
@@ -119,6 +146,6 @@ export function PostHogProvider({ children }: Props) {
  */
 export function captureEvent(eventName: string, properties?: Record<string, unknown>): void {
   if (typeof window === 'undefined') return;
-  if (!posthog.__loaded) return;
-  posthog.capture(eventName, properties);
+  if (client) client.capture(eventName, properties);
+  else if (loading && waiting.length < WAITING_MAX) waiting.push([eventName, properties]);
 }

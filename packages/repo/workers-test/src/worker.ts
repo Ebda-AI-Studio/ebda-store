@@ -31,6 +31,7 @@ import {
 import { cancelOrder, refundOrder } from '../../src/do/refund';
 import { MoneyError } from '../../src/do/sync-sql';
 import { splitSql } from '../../src/prisma-lite/split-sql';
+import { HOT_QUERIES, HOT_SEED } from './hot-queries';
 import type { Meta } from '../../src/prisma-lite/types';
 
 /** A StoreDO stand-in: the real schema, the real runner, prisma-lite on top. */
@@ -52,6 +53,39 @@ export class LiteDO extends DurableObject {
     this.lite = createPrismaLite(meta as unknown as Meta, doSqlRunner(ctx.storage), 'store-do', {
       storeId: 's1',
     });
+  }
+
+  /** EXPLAIN QUERY PLAN of every statement the hot reads send; `drop` removes an index first (proves the check can fail). */
+  async hotQueryPlans(drop?: string): Promise<Record<string, string[]>> {
+    const storage = this.ctx.storage;
+    for (const statement of HOT_SEED) storage.sql.exec(statement);
+    if (drop) storage.sql.exec(`DROP INDEX "${drop}"`);
+    const base = doSqlRunner(storage);
+    const seen: Array<{ query: string; params: unknown[] }> = [];
+    const lite = createPrismaLite(
+      meta as unknown as Meta,
+      {
+        ...base,
+        all: (query, params) => {
+          seen.push({ query, params });
+          return base.all(query, params);
+        },
+      },
+      'store-do',
+      { storeId: 's1' }
+    );
+    const plans: Record<string, string[]> = {};
+    for (const [name, run] of Object.entries(HOT_QUERIES)) {
+      seen.length = 0;
+      await run(lite);
+      plans[name] = seen.flatMap(({ query, params }) =>
+        storage.sql
+          .exec(`EXPLAIN QUERY PLAN ${query}`, ...(params as SqlStorageValue[]))
+          .toArray()
+          .map(row => String(row.detail))
+      );
+    }
+    return plans;
   }
 
   /** Money fixtures: one SKU with `stock` units, a coupon with `couponUses` uses, a wallet with `wallet` piastres. */
