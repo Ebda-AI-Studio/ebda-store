@@ -335,6 +335,14 @@ export async function purgeCredentials(
   await revokeAllForUser(db, userId, reason);
 }
 
+/** Remove every passkey (and any open challenge) of one user; MFA and sessions are left to the caller. Idempotent. */
+export async function purgePasskeys(db: D1Database, userId: string): Promise<void> {
+  await db.batch([
+    db.prepare(`DELETE FROM passkey_credentials WHERE user_id = ?1`).bind(userId),
+    db.prepare(`DELETE FROM challenges WHERE user_id = ?1`).bind(userId),
+  ]);
+}
+
 /** Single-use TOTP step: true only for the first acceptance of a step newer than the last one accepted. */
 export async function claimTotpStep(
   db: D1Database,

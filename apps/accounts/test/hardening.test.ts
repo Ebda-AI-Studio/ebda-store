@@ -140,7 +140,7 @@ describe('1. pre-hijacking: an unverified account is unusable and is stripped on
     ).toBe(1);
   });
 
-  it('a password reset of a VERIFIED account ends its sessions but keeps its passkeys and MFA (a mailbox alone must not bypass them)', async () => {
+  it('a password reset of a VERIFIED account ends its sessions and removes every passkey (PASSKEY-10-HOLDS-1222) but keeps its TOTP MFA', async () => {
     const u = await seedUser();
     const s = await login(u);
     await env.DB.prepare(
@@ -161,11 +161,11 @@ describe('1. pre-hijacking: an unverified account is unusable and is stripped on
       (await env.DB.prepare(`SELECT count(*) AS n FROM passkey_credentials WHERE user_id = ?1`)
         .bind(u.id)
         .first<{ n: number }>())!.n
-    ).toBe(1);
+    ).toBe(0); // PASSKEY-10: whoever can read the reset mail may not be who registered those keys
     expect(
       await env.DB.prepare(`SELECT mfa_enabled FROM users WHERE id = ?1`).bind(u.id).first()
     ).toMatchObject({ mfa_enabled: 1 });
-    // ...and the new password still meets the second factor
+    // ...and the new password still meets the second factor (TOTP stays: it needs the secret, not the address)
     const next = await call('/login', { json: { email: u.email, password: 'N3w!Passw0rdXY' } });
     expect(((await next.json()) as { data: { mfaRequired?: boolean } }).data.mfaRequired).toBe(
       true

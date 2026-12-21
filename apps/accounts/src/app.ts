@@ -15,6 +15,7 @@ import {
   type Resolved,
   claimTotpStep,
   purgeCredentials,
+  purgePasskeys,
   type UserRow,
 } from './data';
 import { AUDIENCE_SCOPES } from './client-scopes';
@@ -1468,10 +1469,14 @@ export function createApp() {
     )
       .bind(user.id, await hashPassword(body.newPassword), iso())
       .run();
-    // Every session dies. Factors are removed only when the account had never been verified (pre-hijacking): a reset needs
-    // only the mailbox, so stripping a verified owner's MFA/passkeys here would turn a mailbox compromise into an MFA bypass.
+    // Every session dies. A never-verified account loses every factor (pre-hijacking). A verified one loses every PASSKEY
+    // (Ruling PASSKEY-10, PASSKEY-10-HOLDS-1222: whoever can read the reset mail may not be who registered those keys) but
+    // keeps its TOTP: a reset needs only the mailbox, so stripping the MFA too would turn a mailbox compromise into an MFA bypass.
     if (wasUnverified) await purgeCredentials(c.env.DB, user.id, 'password-reset-unverified');
-    else await revokeAllForUser(c.env.DB, user.id, 'password-reset');
+    else {
+      await purgePasskeys(c.env.DB, user.id);
+      await revokeAllForUser(c.env.DB, user.id, 'password-reset');
+    }
     await attempt.succeeded();
     return c.json({ success: true, data: { reset: true } });
   });

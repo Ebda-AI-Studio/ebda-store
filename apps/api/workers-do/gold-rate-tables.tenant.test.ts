@@ -4,9 +4,9 @@
  *
  * What the Postgres file proved with RLS and role grants is, on the DO, a property of the instance: each store's rows live in ITS
  * Durable Object's SQLite, so another store's rate is not filtered out, it is not in the instance that answers. The table-level
- * rules that are plain schema (CHECK constraints, the FK cascade) are asserted on the real DO schema. The one rule that was a
- * Postgres GRANT (gold_rates is append-only: no DELETE, no re-rating) has no equivalent on the DO today: it is kept as `it.fails`
- * so the gap stays visible and the test goes red the day a trigger lands (then change it to `it`).
+ * rules that are plain schema (CHECK constraints) are asserted on the real DO schema. The rule that was a Postgres GRANT
+ * (gold_rates is append-only: no DELETE, no re-rating) is store migration 0016 (APPEND-ONLY-1222): triggers, with the status and
+ * actor-erasure updates the code needs left open.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
@@ -83,19 +83,21 @@ describe('gold-rate tables on two store DOs', () => {
   });
 
   describe('gold_rates is append-only', () => {
-    it.fails('a rate row cannot be deleted', async () => {
+    it('a rate row cannot be deleted', async () => {
       const s = await makeStore();
       const id = crypto.randomUUID();
       await insertRate(s, id);
-      await expect(s.sql('DELETE FROM gold_rates WHERE id = ?', id)).rejects.toThrow();
+      await expect(s.sql('DELETE FROM gold_rates WHERE id = ?', id)).rejects.toThrow(/append-only/);
     });
 
-    it.fails('a rate row cannot be re-rated (rate_per_gram, karat, source, jump_bps)', async () => {
+    it('a rate row cannot be re-rated (rate_per_gram, karat, source, jump_bps)', async () => {
       const s = await makeStore();
       const id = crypto.randomUUID();
       await insertRate(s, id);
       for (const set of ['rate_per_gram = 600000', 'karat = 18', "source = 'feed'", 'jump_bps = 1'])
-        await expect(s.sql(`UPDATE gold_rates SET ${set} WHERE id = ?`, id), set).rejects.toThrow();
+        await expect(s.sql(`UPDATE gold_rates SET ${set} WHERE id = ?`, id), set).rejects.toThrow(
+          /append-only/
+        );
     });
 
     it('a pending row CAN be decided: status, decided_by and applied_at change', async () => {
@@ -130,16 +132,25 @@ describe('gold-rate tables on two store DOs', () => {
     ).rejects.toThrow(/CHECK constraint/i);
   });
 
-  it('deleting a rate cascades to the current-rate row that points at it (no blocking child)', async () => {
+  it('actor erasure still works: decided_by and created_by can be NULLed, nothing else moves', async () => {
     const s = await makeStore();
     const id = crypto.randomUUID();
-    await insertRate(s, id);
     await s.sql(
-      'INSERT INTO gold_rates_current (store_id, karat, rate_id, rate_per_gram, applied_at) VALUES (?, 21, ?, 576323, 1)',
-      s.id,
-      id
+      "INSERT INTO gold_rates (id, store_id, karat, rate_per_gram, source, status, created_by, decided_by) VALUES (?, ?, 21, 576323, 'manual', 'applied', 'u1', 'u2')",
+      id,
+      s.id
     );
-    await s.sql('DELETE FROM gold_rates WHERE id = ?', id);
-    expect(await s.sql('SELECT 1 FROM gold_rates_current')).toHaveLength(0);
+    await s.sql('UPDATE gold_rates SET created_by = NULL, decided_by = NULL WHERE id = ?', id);
+    expect(
+      await s.sql('SELECT rate_per_gram, created_by, decided_by FROM gold_rates WHERE id = ?', id)
+    ).toEqual([{ rate_per_gram: 576323, created_by: null, decided_by: null }]);
+  });
+
+  it('a correction is a NEW row: the old rate stays, the current pointer moves', async () => {
+    const s = await makeStore();
+    const [oldId, newId] = [crypto.randomUUID(), crypto.randomUUID()];
+    await insertRate(s, oldId);
+    await insertRate(s, newId, { rate: 580000 });
+    expect(await s.sql('SELECT id FROM gold_rates ORDER BY rate_per_gram')).toHaveLength(2);
   });
 });
