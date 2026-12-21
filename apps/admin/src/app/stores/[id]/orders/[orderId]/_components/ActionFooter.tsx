@@ -71,7 +71,10 @@ export function ActionFooter({
   // cancelled order's only option is `refunded` (PR #770), so `cancelled` is
   // not final here; before #1947 it was, and this page offered no way to
   // record that refund. The page confirms a `refunded` pick before sending it.
-  const transitions = statusOptionsForRole(order, canRefund);
+  // Refunds belong to the store's own team, like shipping and the workflow: the API refuses a platform super-admin (FORBIDDEN), so the
+  // refund actions are not offered to one (a note says why).
+  const refundAllowed = canRefund && userRole !== 'super_admin';
+  const transitions = statusOptionsForRole(order, refundAllowed);
   // ORDER-MONEY-SUPERADMIN: the order workflow belongs to the store's own team (store_admin + staff); the API refuses
   // a super admin, so the workflow buttons are not offered to one.
   const canRunWorkflow = userRole !== 'super_admin';
@@ -275,9 +278,14 @@ export function ActionFooter({
                   onRecorded={onPaymentRefreshed}
                 />
               )}
+              {userRole === 'super_admin' &&
+                (order.paymentStatus === 'paid' ||
+                  order.paymentStatus === 'partially_refunded') && (
+                  <p className="px-2 text-sm text-muted-foreground">{t('refundTeamOnly')}</p>
+                )}
               {/* Partial refund (STORE-QA-76): chosen lines + quantities, per-line restock, any method. Delivered + paid orders;
                     the server re-checks everything (refundable balance, line quantities, permission per method). */}
-              {canRefund &&
+              {refundAllowed &&
                 order.status === 'delivered' &&
                 // A refund through a return leaves paymentStatus "paid": the recorded money says when nothing is left.
                 orderPaymentSummary(order).state !== 'refunded' &&
@@ -292,7 +300,7 @@ export function ActionFooter({
                     onRefunded={onPaymentRefreshed}
                   />
                 )}
-              {showRefundViaProvider && canRefund && (
+              {showRefundViaProvider && refundAllowed && (
                 <RefundButton
                   storeId={storeId}
                   orderId={order.id}
