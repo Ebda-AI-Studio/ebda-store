@@ -41,6 +41,7 @@ const T = {
     components: 'الخدمات',
     uptime: (p: string, d: number) => `نسبة التشغيل في آخر ${d} يوم: ${p}`,
     uptimeLong: (p: string, d: number) => `آخر ${d} يوم: ${p}`,
+    migrationWhy: 'شاملة نقل المنصة من 27 لـ 31 أكتوبر',
     migrationNote:
       'من 27 لـ 31 أكتوبر: لوحة التحكم والطلبات والـ API كانت شغّالة جزئيًا بس وإحنا بننقل المنصة. المشكلة اتحلّت.',
     noData: 'مفيش بيانات',
@@ -90,6 +91,7 @@ const T = {
     components: 'Services',
     uptime: (p: string, d: number) => `${d}-day uptime: ${p}`,
     uptimeLong: (p: string, d: number) => `${d}-day: ${p}`,
+    migrationWhy: 'includes the Oct 27-31 platform migration',
     migrationNote:
       'Oct 27-31: admin, orders and the API were partly unavailable during a platform migration; resolved.',
     noData: 'no data',
@@ -154,6 +156,10 @@ function component(c: ComponentSnapshot, lang: Lang): string {
   // STATUS-WINDOW-1: the LAST 30 DAYS is the headline; the 90-day figure stays visible beside it as the secondary number
   const up30 = c.uptime30d === null ? t.noData : `${c.uptime30d.toFixed(2)}%`;
   const up90 = c.uptime === null ? t.noData : `${c.uptime.toFixed(2)}%`;
+  // The October reason sits BESIDE the 90-day number (not only in the note on top) while the shown history still covers those days.
+  const why = coversMigration(c.days)
+    ? ` <span class="up90-why">(${esc(t.migrationWhy)})</span>`
+    : '';
   const checked = c.lastChecked
     ? ` · ${t.checked}: <time datetime="${new Date(c.lastChecked).toISOString()}">${fmt(c.lastChecked)}</time>`
     : '';
@@ -161,7 +167,7 @@ function component(c: ComponentSnapshot, lang: Lang): string {
   return `<li class="comp" id="c-${esc(c.id)}">
 <div class="comp-head"><h4>${esc(name)}</h4><span class="state ${c.status}"><span class="dot" aria-hidden="true"></span>${esc(t.status[c.status])}</span></div>
 ${bars(c, lang)}
-<p class="muted small"><strong class="up30">${esc(t.uptime(up30, HEADLINE_DAYS))}</strong> · <span class="up90">${esc(t.uptimeLong(up90, HISTORY_DAYS))}</span>${checked}${resp}</p>
+<p class="muted small"><strong class="up30">${esc(t.uptime(up30, HEADLINE_DAYS))}</strong> · <span class="up90">${esc(t.uptimeLong(up90, HISTORY_DAYS))}</span>${why}${checked}${resp}</p>
 </li>`;
 }
 
@@ -318,10 +324,13 @@ function socialHead(
 
 /** A resolved-incident note for the Oct 27-31 2026 platform migration, shown while the shown history (90 days) still covers any of those days. */
 const MIGRATION_DAYS = ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31'];
+const coversMigration = (days: Array<{ day: string }>): boolean => {
+  const shown = new Set(days.map(d => d.day));
+  return MIGRATION_DAYS.some(d => shown.has(d));
+};
 // pq-allow(unused-export): unit-tested directly (apps/status/test/uptime-window.test.ts)
 export function migrationNote(s: Snapshot, t: { migrationNote: string }): string {
-  const shown = new Set(s.components[0]?.days.map(d => d.day) ?? []);
-  return MIGRATION_DAYS.some(d => shown.has(d))
+  return coversMigration(s.components[0]?.days ?? [])
     ? `<p class="muted small note" id="migration-note">${esc(t.migrationNote)}</p>`
     : '';
 }
