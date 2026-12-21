@@ -15,6 +15,12 @@ vi.mock('../../apps/api/src/middleware/public-limiter-keys', () => ({
 vi.mock('../../apps/api/src/utils/store-helpers', () => ({
   resolvePublicStoreId: async (r: any) => r.__resolved,
 }));
+const directory = vi.hoisted(() => ({
+  lookupStoreCached: vi.fn(async (m: { id?: string }) =>
+    m.id === '481efb4b-b2d5-4644-a70a-129af63893a8' ? { id: m.id, status: 'active' } : null
+  ),
+}));
+vi.mock('../../apps/api/src/lib/store-directory', () => directory);
 import {
   publicReadLimit,
   isAnonymousPublicRead,
@@ -342,5 +348,49 @@ describe('DO-CALLS-ALL-1221: the committed layout read, cookies and authorizatio
     expect(isAnonymousPublicRead(req({ cookie: 'a=1' }))).toBe(false);
     expect(isAnonymousPublicRead(req({ authorization: 'Bearer x' }))).toBe(false);
     expect(isAnonymousPublicRead(req({}, { _layoutDraft: 'tok' }))).toBe(false);
+  });
+});
+
+describe('the committed layout asked by id with no store header uses the native limiters (row 3729, #1583 live check)', () => {
+  const id = '481efb4b-b2d5-4644-a70a-129af63893a8';
+  const layout = (path: string) => ({
+    method: 'GET',
+    path,
+    query: {},
+    __resolved: undefined,
+    ip: '1.1.1.1',
+    headers: {},
+  });
+  it('an active store id in the path is the tenant bucket: native limiters answer, the exact Durable Object limiters are never called', async () => {
+    const keys: string[] = [];
+    const tenant = {
+      limit: async ({ key }: { key: string }) => (keys.push(key), { success: true }),
+    };
+    setCfBindings({ PUBLIC_IP_LIMITER: counter(1000), PUBLIC_TENANT_LIMITER: tenant } as any);
+    const exact = vi.fn((_q: any, _r: any, n: any) => n());
+    const out = await call(publicReadLimit(exact as any), layout(`/stores/${id}/layout`));
+    expect(out.next).toBe(true);
+    expect(exact).not.toHaveBeenCalled();
+    expect(keys).toEqual([`t:${id}`]);
+  });
+  it('a store id the directory does not know keeps the exact limiters, native never consulted', async () => {
+    const native = { limit: vi.fn(async () => ({ success: true })) };
+    setCfBindings({ PUBLIC_IP_LIMITER: native, PUBLIC_TENANT_LIMITER: native } as any);
+    const exact = vi.fn((_q: any, _r: any, n: any) => n());
+    await call(
+      publicReadLimit(exact as any),
+      layout('/stores/00000000-0000-4000-8000-000000000000/layout')
+    );
+    expect(exact).toHaveBeenCalledTimes(1);
+    expect(native.limit).not.toHaveBeenCalled();
+  });
+  it('another route with no store header is not given a tenant from its path', async () => {
+    const native = { limit: vi.fn(async () => ({ success: true })) };
+    setCfBindings({ PUBLIC_IP_LIMITER: native, PUBLIC_TENANT_LIMITER: native } as any);
+    const exact = vi.fn((_q: any, _r: any, n: any) => n());
+    directory.lookupStoreCached.mockClear();
+    await call(publicReadLimit(exact as any), layout('/categories'));
+    expect(exact).toHaveBeenCalledTimes(1);
+    expect(directory.lookupStoreCached).not.toHaveBeenCalled();
   });
 });
