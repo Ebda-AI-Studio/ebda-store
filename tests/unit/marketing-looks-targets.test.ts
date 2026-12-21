@@ -18,8 +18,19 @@ describe('demo phone controls are 44 px', () => {
         small.add(m[1]!);
     }
     expect([...small].sort()).toEqual(['add', 'chip', 'qa']);
-    for (const c of small) expect(override).toMatch(new RegExp(`\\[id\\^='ph-'\\] \\.${c}\\b`));
-    expect(override.match(/44px !important/g)).toHaveLength(3);
+  });
+  it.each([
+    ['chip', ['min-height']],
+    ['qa', ['width', 'height']],
+    ['add', ['width', 'height']],
+  ])('%s is raised to 44 px by the rule that selects it', (control, props) => {
+    const rules = [...override.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)];
+    const own = rules.filter(([, selectors]) =>
+      selectors!.split(',').some(s => s.trim() === `[id^='ph-'] .${control}`)
+    );
+    const body = own.map(r => r[2]).join(';');
+    for (const prop of props)
+      expect(body).toMatch(new RegExp(`(?:^|[;\\s])${prop}:\\s*44px !important`));
   });
   it('is loaded with the showcase', () => {
     const showcase = readFileSync(path.join(root, 'src/components/LooksShowcase.tsx'), 'utf8');

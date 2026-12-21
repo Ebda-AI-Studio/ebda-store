@@ -24,7 +24,8 @@ The standard `RateLimit-*` headers (limit, remaining, reset) are sent on limited
 | Other writes on limited routes                       | 30 per minute                                         |
 | Payment attempts                                     | 10 per minute                                         |
 | Sign-in and other auth routes                        | 15 per 15 minutes per IP and email, plus per-IP caps  |
-| Password-reset emails                                | 3 per hour                                            |
+| Password-reset emails, shopper accounts              | 3 per hour                                            |
+| Password-reset emails, merchant accounts             | 3 per 15 minutes                                      |
 
 ## Account lockout
 
