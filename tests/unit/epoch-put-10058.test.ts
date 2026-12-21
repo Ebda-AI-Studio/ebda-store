@@ -112,4 +112,48 @@ describe('purge epoch writes under R2 10058', () => {
     expect(r2.store.get(KEY)).toBe('8000');
     expect(r2.store.get('html-epoch/host/shop-a.ebda.app')).toBe('8000');
   });
+
+  // Production builds a fresh R2 wrapper per request: coalescing must not depend on the handle.
+  const fresh = (r2: FakeR2): R2Like => ({
+    get: k => r2.get(k),
+    put: (k, v) => r2.put(k, v),
+  });
+
+  it('coalesces across a NEW handle per call, as production does', async () => {
+    const r2 = new FakeR2();
+    await Promise.all(
+      [1000, 1003, 1001, 1005, 1002, 1004].map(t =>
+        bumpEpochs(fresh(r2), [`products:${ID}`], t, noSleep)
+      )
+    );
+    expect(r2.puts.length).toBeLessThanOrEqual(2);
+    expect(r2.store.get(KEY)).toBe('1005');
+  });
+
+  it('a retried older write never lands after a newer one (new handle per call)', async () => {
+    const r2 = new FakeR2();
+    r2.failNext = [R2_10058()];
+    let second: Promise<void> | undefined;
+    await bumpEpochs(fresh(r2), [`products:${ID}`], 3000, async () => {
+      second = bumpEpochs(fresh(r2), [`products:${ID}`], 3500, noSleep);
+    });
+    await second;
+    expect(r2.store.get(KEY)).toBe('3500');
+    const sent = r2.puts.map(p => Number(p.value));
+    expect(sent).toEqual([...sent].sort((a, b) => a - b)); // never a smaller value after a larger one
+    expect(sent.at(-1)).toBe(3500);
+  });
+
+  it('one caller waits at most the cap, then fails so the durable retry takes over', async () => {
+    const r2 = new FakeR2();
+    r2.failNext = [R2_10058()];
+    const slow = () => new Promise<void>(r => setTimeout(r, 300));
+    const t0 = Date.now();
+    await expect(bumpEpochs(fresh(r2), [`products:${ID}`], 9000, slow, 50)).rejects.toThrow(
+      /pending/
+    );
+    expect(Date.now() - t0).toBeLessThan(250);
+    await new Promise(r => setTimeout(r, 400)); // the write itself still finishes, with the newest value
+    expect(r2.store.get(KEY)).toBe('9000');
+  });
 });
