@@ -114,6 +114,4 @@ All on the production runtime (workerd + D1; rule M11), money as integer piaster
 2. `billing_cycle_runs` keyed by (day, mode): yes; the only durable place for shadow output.
 3. Go live only when every pass has shown at least one non-zero "would do" (seed on staging/Amelia otherwise), after at least 3 daily runs.
 4. Dunning-exhausted P2: yes, with the InstaPay grace end as its own reason (`instapay_grace_ended`).
-5. Shadow has no side effect beyond its run row and one P3 summary (section 6, test 11); the gateway race test (14) is required before Kashier.
-
-(Note on numbering: tests 14 and 15 were added after 13, the config pin; the order in section 7 is by topic, not by number.)
+5. Shadow has no side effect beyond its run row and one P3 summary (section 6, test 11); the gateway race test (13) is required before Kashier.
