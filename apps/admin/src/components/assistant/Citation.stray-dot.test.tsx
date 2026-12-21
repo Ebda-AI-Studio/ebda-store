@@ -65,4 +65,14 @@ describe('Segments: stray punctuation after a chip', () => {
     expect(container.textContent).not.toContain('.');
     expect(container.textContent).not.toContain(')');
   });
+  it('keeps a lone dash between two chips so they do not run together', () => {
+    const { container } = render(
+      <Segments
+        segments={[chip, { kind: 'text', text: ' – ' }, chip]}
+        storeId="s1"
+        onNavigate={() => undefined}
+      />
+    );
+    expect(container.textContent).toContain('–');
+  });
 });
