@@ -123,7 +123,12 @@ export async function resolveRefresh(
     if (!rotatedRecently) await revokeSession(db, rt.sid, 'refresh-reuse');
     else {
       const ok = await liveSession(db, rt.sid, rt.user_id);
-      return ok ? { ...ok } : null;
+      if (!ok) return null;
+      // The caller still holds a rotated token: its renewal answer was lost, or a parallel tab raced the rotation. Hand it a live
+      // cookie of its own now. Without one it keeps this token, and the first use after GRACE_MS reads as theft and signs the
+      // merchant out (DO-CALLS group 2, row 3526).
+      const sibling = await issueSiblingToken(db, rt.user_id, rt.sid, now);
+      return sibling ? { ...ok, newRefreshToken: sibling } : { ...ok };
     }
     return null;
   }
@@ -154,7 +159,48 @@ export async function resolveRefresh(
       .bind(rt.sid, expiresAt),
   ]);
   const won = (res[0].meta.changes ?? 0) === 1;
-  return won ? { ...ok, newRefreshToken: next } : ok;
+  if (won) return { ...ok, newRefreshToken: next };
+  // Lost the race to a parallel refresh: the winner's cookie went to the other tab. This caller's token is now rotated, so give it
+  // its own live cookie too, or its next use after GRACE_MS would be treated as reuse.
+  const sibling = await issueSiblingToken(db, rt.user_id, rt.sid, now);
+  return sibling ? { ...ok, newRefreshToken: sibling } : ok;
+}
+
+/** At most this many live refresh tokens per session (one per tab that raced a rotation); beyond it a caller keeps what it has. */
+export const MAX_LIVE_TOKENS_PER_SESSION = 8;
+
+/**
+ * A second live refresh token for a session whose caller holds a token that was rotated away. It does NOT revoke the successor: the
+ * tab that holds the successor keeps a working cookie, and each token rotates on its own. A sibling is never "rotated away" by
+ * another tab's rotation, so reuse detection (a REVOKED token presented after the grace window) still fires only for a real replay.
+ * Null when the session already has the maximum of live tokens (the caller then keeps its rotated token for the grace window).
+ */
+async function issueSiblingToken(
+  db: D1Database,
+  userId: string,
+  sid: string,
+  now: number
+): Promise<string | null> {
+  const live = await db
+    .prepare(`SELECT COUNT(*) AS n FROM refresh_tokens WHERE sid = ?1 AND revoked_at IS NULL`)
+    .bind(sid)
+    .first<{ n: number }>();
+  if ((live?.n ?? 0) >= MAX_LIVE_TOKENS_PER_SESSION) return null;
+  const next = randomToken();
+  await db
+    .prepare(
+      `INSERT INTO refresh_tokens (id, token, user_id, sid, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
+    )
+    .bind(
+      crypto.randomUUID(),
+      await sha256Hex(next),
+      userId,
+      sid,
+      iso(now + SESSION_TTL_MS),
+      iso(now)
+    )
+    .run();
+  return next;
 }
 
 async function liveSession(

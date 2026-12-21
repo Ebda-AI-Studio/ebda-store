@@ -493,6 +493,17 @@ export class CartService {
       }
     }
 
+    // A cart the shopper started as a guest and carried through sign-in: attach the customer now (row 432). `customerId` used to be
+    // written only on create, so this cart stayed anonymous and the abandoned-cart job (which only picks carts WITH a customer) never
+    // saw it. Never overwrites another customer's cart: the update matches only a cart that has none.
+    if (customerId && !cart.customerId) {
+      const attached = await repo.writer.cart.updateMany({
+        where: { id: cart.id, storeId, customerId: null },
+        data: { customerId },
+      });
+      if (attached.count > 0) cart = { ...cart, customerId };
+    }
+
     return this.computeTotals(storeId, cart, buyer, opts);
   }
 
