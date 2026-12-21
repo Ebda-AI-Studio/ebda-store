@@ -1084,6 +1084,7 @@ export class OrderService {
     // thrown away (design review M-7).
     const cart = await CartService.getOrCreate(storeId, sessionId, customerId, ANONYMOUS_BUYER, {
       skipPricing: true,
+      attachCustomer: false, // checkout claims this cart on another connection next: never leave a write on its row (row 432 hang)
     });
     // Raw CartBundle rows ({ id, bundleId, quantity } — one per BOX type in
     // the cart). A cart holding ONLY bundles (no loose items) is valid, so
