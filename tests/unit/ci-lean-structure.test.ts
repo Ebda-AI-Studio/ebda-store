@@ -276,8 +276,10 @@ describe('ci.yml lanes', () => {
   });
 
   it('the nightly cron runs the full lane, the Sunday cron adds mutation, neither depends on EBDA_RUNS_ON', () => {
-    expect(runsOn('schedule', '17 1 * * 1-6')).toEqual(FULL_LANE);
-    expect(runsOn('schedule', '17 1 * * 0')).toEqual([...FULL_LANE, 'mutation'].sort());
+    // register row 902: the storefront tap-target guard also runs on both crons (not on a push, not on a manual dispatch)
+    const TAP = ['tap-targets', 'tap-targets-gate'];
+    expect(runsOn('schedule', '17 1 * * 1-6')).toEqual([...FULL_LANE, ...TAP].sort());
+    expect(runsOn('schedule', '17 1 * * 0')).toEqual([...FULL_LANE, ...TAP, 'mutation'].sort());
     expect(runsOn('workflow_dispatch')).toEqual(FULL_LANE);
     // Ruling CI-HOSTED-1's scheduled no-op is retired
     expect(raw).not.toMatch(/vars\.EBDA_RUNS_ON != ''/);
