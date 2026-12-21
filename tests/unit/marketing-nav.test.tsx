@@ -57,6 +57,8 @@ describe('header nav and footer links', () => {
     const anchorIds: Record<string, Set<string>> = {
       [pagePath(l, '').replace(/\/$/, '')]: ids(pages['']),
       [pagePath(l, 'whatsapp')]: ids(pages.whatsapp),
+      // the Templates link points at /features#looks (HOME-SHORTER-1221)
+      [pagePath(l, 'features').replace(/\/$/, '')]: ids(pages.features),
     };
     for (const [name, html] of Object.entries(pages)) {
       it(`${l} ${name || 'home (the Store page)'}: the studio bar, product bar and footer links all resolve`, () => {
