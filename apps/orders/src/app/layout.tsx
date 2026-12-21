@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { IBM_Plex_Sans_Arabic } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
 import { BRAND } from '@ebda/shared';
@@ -23,6 +24,14 @@ export const metadata: Metadata = {
   },
 };
 
+// DS-FONT-1 (D12-002): ONE family for every Ebda surface, Arabic and Latin from the same face. Same settings as apps/admin.
+const ibmPlexArabic = IBM_Plex_Sans_Arabic({
+  subsets: ['arabic', 'latin'],
+  variable: '--font-sans',
+  display: 'swap',
+  weight: ['400', '500', '600', '700'],
+});
+
 export const viewport: Viewport = {
   themeColor: BRAND.colors.night,
   width: 'device-width',
@@ -37,7 +46,7 @@ export const dynamic = 'force-dynamic';
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
-      <body className="min-h-dvh antialiased">
+      <body className={`${ibmPlexArabic.variable} min-h-dvh font-sans antialiased`}>
         <Providers>{children}</Providers>
       </body>
     </html>

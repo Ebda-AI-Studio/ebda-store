@@ -128,6 +128,38 @@ describe('the Oct 27-31 resolved note', () => {
     expect(migrationNote(snapWith([]), t)).toBe('');
     expect(migrationNote(snapWith(['2026-10-28']), t)).toContain('note &lt;b&gt;');
   });
+  it('the reason also sits BESIDE the 90-day number of each service while the history covers those days (row 3431)', () => {
+    const snapOn = (days: string[]): Snapshot =>
+      ({
+        components: [
+          {
+            id: COMPONENTS[0]!.id,
+            status: 'operational',
+            lastChecked: null,
+            latencyMs: null,
+            slow: false,
+            lastError: null,
+            uptime: 83.47,
+            uptime30d: 99.9,
+            days: days.map(d => ({ day: d, checks: 1, ok: 1 })),
+          },
+        ],
+        active: [],
+        recent: [],
+        overall: 'operational',
+        generatedAt: 0,
+      }) as unknown as Snapshot;
+    const en = renderStatusPage(snapOn(['2026-10-28']), 'en', 'https://status.ebda.app');
+    expect(en).toMatch(
+      /class="up90">[^<]*83\.47%[^<]*<\/span> <span class="up90-why">\(includes the Oct 27-31 platform migration\)/
+    );
+    const ar = renderStatusPage(snapOn(['2026-10-28']), 'ar', 'https://status.ebda.app');
+    expect(ar).toContain('<span class="up90-why">(شاملة نقل المنصة من 27 لـ 31 أكتوبر)</span>');
+    // once the history no longer covers those days, no reason beside the number
+    expect(renderStatusPage(snapOn(['2026-11-05']), 'en', 'https://status.ebda.app')).not.toContain(
+      'up90-why'
+    );
+  });
   it('is worded in Egyptian Arabic and English, naming admin, orders and the API', () => {
     const en = renderStatusPage(snapWith(['2026-10-28']), 'en', 'https://status.ebda.app');
     expect(en).toContain(
