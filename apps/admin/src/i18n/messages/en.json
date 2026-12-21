@@ -1785,7 +1785,8 @@
         "refund": "Refund",
         "toolbarLabel": "Order actions",
         "confirmInstapay": "Confirm the money arrived",
-        "refreshPaidLate": "Use this if the customer paid online after the order was cancelled."
+        "refreshPaidLate": "Use this if the customer paid online after the order was cancelled.",
+        "refundTeamOnly": "Only this store's own team can refund this order."
       },
       "loading": "Loading order…",
       "loadErrorTitle": "Couldn’t open this order",
