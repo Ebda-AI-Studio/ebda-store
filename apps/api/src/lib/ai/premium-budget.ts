@@ -49,6 +49,7 @@ const wholeTokens = (v: unknown): number | null =>
  * truncated call). Cached input is charged at the normal rate (an upper bound), the same stance as `ai_call_meter`. Rounded UP: the guard never
  * under-charges. Same formula as the reservation, with real token counts in place of the full context window.
  */
+// pq-allow(unused-export): the unit test asserts every doubtful usage shape against this pure function
 export function premiumBillableMilliNeurons(model: string, reply: unknown): number | null {
   const rate = NEURON_RATES[model];
   if (model !== PREMIUM_MODEL || !rate?.outPerM || !rate.inPerM) return null;
