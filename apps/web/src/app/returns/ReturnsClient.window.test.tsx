@@ -3,13 +3,15 @@
  * The returns page says only what the shop chose. Through the REAL CmsPageContent (fetch stubbed), for a window of
  * none (not declared), 0 and 14 days, in English and Arabic, with and without the shop's own returns text:
  *  - 0 days: one clear statement and how to reach the shop; no "hassle-free" line, no eligibility, steps or refund blocks
- *  - 14 days: the standard blocks as before
+ *  - 14 days: the standard blocks as before, without a "hassle-free" tagline (the shop chose a window, not that returns are easy)
  *  - not declared: nothing promised that the shop did not choose
  *  - an own text replaces the standard blocks (title + text), the request form stays for shops that accept returns
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, cleanup, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 let lang: 'ar' | 'en' = 'en';
 let returnWindowDays: number | null | undefined = undefined;
@@ -111,17 +113,29 @@ describe('window of 0: returns are not accepted', () => {
   }
 });
 
-describe('window of 14 days: as before', () => {
+describe('window of 14 days: only what the shop set (RETURNS-DEFAULT-1221, rows 3532 and 3500)', () => {
   for (const l of ['en', 'ar'] as const) {
-    it(`${l}: hassle-free line, eligibility, steps, refunds and the form`, async () => {
+    it(`${l}: the set window renders; no condition the shop never set renders; one neutral line and the form`, async () => {
       const text = await show(l, 14, false);
-      expect(text).toMatch(HASSLE);
-      expect(text).toMatch(/Return Eligibility|أهلية الإرجاع/);
-      expect(text).toMatch(/How to Return an Item|كيفية إرجاع منتج/);
-      expect(text).toMatch(/Refund Information|معلومات الاسترداد/);
-      expect(text).toMatch(FORM);
+      // the one thing the shop set
       expect(text).toMatch(/14/);
-      // a cash-on-delivery order cannot be refunded "to the original method": the page says the shop chooses (row 3500)
+      // nothing the shop did not set: no tagline, no eligibility / steps / refund blocks, no packaging, tags, receipt or shipping line
+      expect(text).not.toMatch(HASSLE);
+      expect(text).not.toMatch(BLOCKS);
+      expect(text).not.toMatch(
+        /original packaging|tags attached|original receipt|proof of purchase|shipping costs are non-refundable|credited to your original|في العبوة الأصلية|بالإيصال الأصلي|الشحن الأصلية غير قابلة|يُرَدّ المبلغ إلى وسيلة الدفع الأصلية/
+      );
+      // one neutral line above the form says how to start, and the request form stays
+      expect(text).toContain(
+        l === 'en'
+          ? 'Send a return request below; the shop will contact you'
+          : 'ابعت طلب الإرجاع من هنا والمحل هيتواصل معاك'
+      );
+      // the contact link names the shop, not a support team
+      expect(text).toContain(l === 'en' ? 'Contact the shop' : 'تواصل مع المحل');
+      expect(text).not.toMatch(/support team|فريق الدعم/);
+      expect(text).toMatch(FORM);
+      // the cash-on-delivery refund line stays as its own line: how the product works, not a merchant promise (#1595)
       expect(text).toMatch(
         l === 'en' ? /cash on delivery the shop chooses/ : /كاش عند الاستلام، المتجر هو اللي بيحدد/
       );
@@ -130,6 +144,20 @@ describe('window of 14 days: as before', () => {
       );
     });
   }
+  it('a window of 0 and an undeclared window show no contact line (nothing is accepted / nothing promised)', async () => {
+    for (const days of [0, undefined] as const) {
+      const text = await show('en', days, false);
+      expect(text).not.toContain('Send a return request below; the shop will contact you');
+    }
+  });
+  it('the success message promises no timing: the shop will review the request and contact the customer', () => {
+    for (const f of ['ReturnsClient.tsx', 'GuestReturnForm.tsx']) {
+      const src = readFileSync(path.join(__dirname, f), 'utf8');
+      expect(src).not.toMatch(/contact you shortly|نكلّمك قريب/);
+      expect(src).toContain('The shop will review your request and contact you.');
+      expect(src).toContain('المحل هيراجع طلبك ويتواصل معاك.');
+    }
+  });
 });
 
 describe('no window declared: nothing the shop did not choose', () => {

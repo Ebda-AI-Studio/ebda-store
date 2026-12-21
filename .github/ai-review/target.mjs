@@ -8,6 +8,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { decide as stampOn } from './size-stamp.mjs';
+import { protectedReview } from '../../scripts/ci/protected-review.mjs';
 
 export const PASS_LABEL = 'ai-review-passed';
 export const CONTEXT = 'AI review';
@@ -58,13 +59,34 @@ export function labelledByPerson(pr, issueEvents) {
  * earlier: verdict jobs of earlier runs of THIS workflow on this head, [{conclusion, completed_at}].
  * rerun: a person re-ran the request or the review, so an earlier verdict does not stand.
  */
-export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], earlier, rerun }) {
-  if (run.event !== 'pull_request') return { mode: 'none', reason: `not a pull request run (${run.event})` };
+const protectedStatusPrefix = 'Verified protected review: ';
+
+export function requestedHead(run, repositoryId) {
+  if (run.event === 'pull_request') return run;
+  if (run.event !== 'pull_request_review') return null;
+  const matches = (run.pull_requests ?? []).filter(
+    pr => pr.base?.repo?.id === repositoryId && pr.head?.repo?.id === run.head_repository?.id
+  );
+  const head = matches.length === 1 ? matches[0].head : null;
+  if (!head || !/^[a-f0-9]{40}$/.test(head.sha) || !head.ref) return null;
+  return { ...run, head_sha: head.sha, head_branch: head.ref };
+}
+
+export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], earlier, rerun, evidence }) {
+  if (!['pull_request', 'pull_request_review'].includes(run.event)) return { mode: 'none', reason: 'unrecognized review request' };
   if (!pr) return { mode: 'none', reason: 'no open pull request into the default branch has this head' };
   const fork = run.head_repository?.full_name !== repo;
   // the status belongs to the commit, so a commit that is also the head of our own PR gets its verdict from that PR alone
   const ours = openPulls.find(p => p.head.sha === run.head_sha && p.head.repo?.full_name === repo);
   if (fork && ours) return { mode: 'none', reason: `#${ours.number} of this repository has the same head and decides` };
+  if (!fork && !pr.draft) {
+    if (evidence?.ok) return { mode: 'protected', reason: evidence.reason };
+    const priorProtected = statuses.find(status => status.context === 'AI review')
+      ?.description?.startsWith(protectedStatusPrefix);
+    if (priorProtected || ['changes-requested', 'allowlisted-review-dismissed-or-changes-requested'].includes(evidence?.reason))
+      return { mode: 'fail', reason: 'Current independent protected review is required' };
+  }
+  if (run.event === 'pull_request_review') return { mode: 'none', reason: 'No matching protected review' };
   if (labelledByPerson(pr, issueEvents) && stampOn(statuses).pass)
     return { mode: 'pass', reason: 'a maintainer approved exactly this commit (controller stamp + ai-review-passed)' };
   if (fork)
@@ -88,6 +110,8 @@ export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], e
 /** The final state from the job results. Only the two complete, successful paths are a success. */
 export function verdict({ mode, reason, classify, risky, review }) {
   if (mode === 'pass') return { state: 'success', description: reason };
+  if (mode === 'protected' && classify === 'success')
+    return { state: 'success', description: protectedStatusPrefix + reason };
   if (mode === 'fail') return { state: 'failure', description: reason };
   if (mode === 'review' && classify === 'success') {
     if (risky === 'false' && review === 'skipped')
@@ -134,7 +158,11 @@ const setStatus = (sha, state, description) =>
   });
 
 async function target(event) {
-  const run = event.workflow_run;
+  const run = requestedHead(event.workflow_run, event.repository.id);
+  if (!run) {
+    appendFileSync(env.GITHUB_OUTPUT, 'mode=none\n');
+    return;
+  }
   const head = `${run.head_repository?.owner?.login}:${run.head_branch}`;
   const pulls = await pages(`/pulls?state=open&head=${encodeURIComponent(head)}`);
   const pr = findPr(run, pulls, event.repository.default_branch);
@@ -164,13 +192,16 @@ async function target(event) {
       );
   }
   const rerun = Number(env.GITHUB_RUN_ATTEMPT) > 1 || run.run_attempt > 1;
-  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, statuses, openPulls, earlier, rerun });
+  const evidence = pr && !pr.draft && run.head_repository?.full_name === env.GITHUB_REPOSITORY
+    ? await protectedReview(env.GITHUB_REPOSITORY, pr.number, run.head_sha, env.GITHUB_TOKEN)
+    : null;
+  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, statuses, openPulls, earlier, rerun, evidence });
   // pending at once: the merge gate waits for an unfinished status instead of not seeing one
   if (d.mode === 'review') await setStatus(run.head_sha, 'pending', 'review running');
   console.log(`${d.mode}: ${d.reason}${pr ? ` (#${pr.number})` : ''}`);
   appendFileSync(
     env.GITHUB_OUTPUT,
-    `mode=${d.mode}\nreason=${d.reason}\npr=${pr?.number ?? ''}\ndrop_label=${d.dropLabel === true}\n`
+    `mode=${d.mode}\nreason=${d.reason}\npr=${pr?.number ?? ''}\nhead=${run.head_sha}\ndrop_label=${d.dropLabel === true}\n`
   );
 }
 
@@ -178,14 +209,29 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (process.argv[2] === 'target') await target(event);
   else if (process.argv[2] === 'verdict') {
+    const head = env.HEAD ?? event.workflow_run?.head_sha;
+    if (!/^[a-f0-9]{40}$/.test(head ?? '')) throw new Error('Missing exact review head');
+    const evidence = env.MODE === 'protected'
+      ? await protectedReview(env.GITHUB_REPOSITORY, Number(env.PR), head, env.GITHUB_TOKEN)
+      : null;
     const v = verdict({
-      mode: env.MODE,
-      reason: env.REASON,
+      mode: evidence && !evidence.ok ? 'fail' : env.MODE,
+      reason: evidence?.ok ? evidence.reason : evidence ? 'Protected review is no longer valid' : env.REASON,
       classify: env.CLASSIFY,
       risky: env.RISKY,
       review: env.REVIEW,
     });
-    await setStatus(event.workflow_run.head_sha, v.state, v.description);
+    if (env.MODE === 'protected' && v.state === 'success' && env.RISKY === 'true') {
+      const current = await api('/pulls/' + Number(env.PR));
+      if (current.head?.sha !== head || current.state !== 'open' || current.draft) {
+        throw new Error('Protected review target changed before publishing');
+      }
+      await api('/issues/' + current.number + '/labels', {
+        method: 'POST',
+        body: JSON.stringify({ labels: [PASS_LABEL] })
+      });
+    }
+    await setStatus(head, v.state, v.description);
     console.log(`${v.state}: ${v.description}`);
     process.exit(v.state === 'success' ? 0 : 1);
   } else throw new Error('usage: target.mjs target|verdict');

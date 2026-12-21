@@ -34,16 +34,38 @@ test.afterAll(async () => {
 const button = (page: Page, key: string) =>
   page.getByRole('button', { name: ar(key), exact: true });
 
+/** The server's minimum fill time (SIGNUP_MIN_FILL_MS, default 3000 ms) counts from the form token it issued; the limit stays on here. */
+const MIN_FILL_MS = 3_200;
+/** The latest token the page fetched. The page may fetch it more than once (row 3676: the 400 came 2.8 s after the second fetch). */
+function trackSignupToken(page: Page): () => number {
+  let last = 0;
+  page.on('response', r => {
+    if (r.url().includes('/auth/merchant/signup-token')) last = Date.now();
+  });
+  return () => last;
+}
+
 async function signUp(page: Page, who: typeof owner) {
+  const lastToken = trackSignupToken(page);
   await page.goto(`${ADMIN}/signup`);
   await page.locator('#signup-name').fill(who.name);
   await page.locator('#signup-email').fill(who.email);
   await page.locator('#signup-phone').fill(who.phone);
   await page.locator('#signup-password').fill(who.password);
   await page.locator('#signup-legal').check();
-  // the server refuses a form sent faster than a person can fill it (3 s); the limit stays on here
-  await page.waitForTimeout(3_200);
+  // the server refuses a form sent faster than a person can fill it (3 s from its token): wait until that long after the LAST token
+  await expect
+    .poll(() => Date.now() - lastToken(), { timeout: 15_000, intervals: [100] })
+    .toBeGreaterThan(MIN_FILL_MS);
+  const sent = page.waitForResponse(
+    r =>
+      r.request().method() === 'POST' && /\/auth\/merchant\/signup$/.test(new URL(r.url()).pathname)
+  );
   await page.locator('form button[type=submit]').click();
+  const answer = await sent;
+  // a refusal says why in the run log (the queue ejected a PR on a bare "400 in 4 ms")
+  if (answer.status() >= 400)
+    throw new Error(`sign-up answered ${answer.status()}: ${await answer.text()}`);
   await expect(page.getByRole('status').filter({ hasText: who.email })).toBeVisible();
 }
 

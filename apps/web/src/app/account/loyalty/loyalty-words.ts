@@ -21,6 +21,7 @@ const TYPES: Record<string, { en: string; ar: string }> = {
   redeem_discount: { en: 'Used for a discount', ar: 'استبدال بخصم' },
   expire: { en: 'Expired', ar: 'انتهت صلاحيتها' },
   adjust: { en: 'Adjustment', ar: 'تعديل' },
+  tier_changed: { en: 'Tier changed', ar: 'المستوى اتغيّر' },
 };
 
 export function tierLabel(tier: string, lang: Lang): string {

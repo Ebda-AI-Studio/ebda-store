@@ -82,8 +82,8 @@ describe('default Returns text (G2)', () => {
     expect(text).toContain('7-Day Return Policy');
     expect(text).not.toContain('181 of 2018');
     expect(text).not.toMatch(/final sale/);
-    // the merchant's own policy keeps its conditions
-    expect(text).toContain('original packaging');
-    expect(text).toContain('non-refundable');
+    // RETURNS-DEFAULT-1221: the page shows only what the merchant set (the window); no invented conditions
+    expect(text).not.toContain('original packaging');
+    expect(text).not.toContain('non-refundable');
   });
 });

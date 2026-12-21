@@ -14,6 +14,12 @@ describe('points page words (register 3356)', () => {
     expect(typeLabel('something_new', 'en')).toBe('something new');
   });
 
+  it('names the tier-change row in both languages, never the raw English «tier changed» (register 3500)', () => {
+    expect(typeLabel('tier_changed', 'ar')).toBe('المستوى اتغيّر');
+    expect(typeLabel('tier_changed', 'ar')).not.toMatch(/[A-Za-z]/);
+    expect(typeLabel('tier_changed', 'en')).toBe('Tier changed');
+  });
+
   it('never shows the raw refund-revoke tag or an English stored sentence in Arabic', () => {
     expect(descriptionLabel('refund-revoke:abc-123', 'ar')).not.toMatch(/refund-revoke|abc-123/);
     expect(descriptionLabel('refund-revoke:abc-123', 'en')).not.toMatch(/abc-123/);

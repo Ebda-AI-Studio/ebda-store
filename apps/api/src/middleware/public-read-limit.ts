@@ -3,6 +3,7 @@ import { cfBindings } from '../cf/bindings';
 import { ssrWithinLocalBudget, publicIpKey, skipPublicLimiters } from './public-limiter-keys';
 import { resolvePublicStoreId } from '../utils/store-helpers';
 import { storeResolveIsNative } from './store-resolve-native';
+import { lookupStoreCached } from '../lib/store-directory';
 
 /**
  * Anonymous public READS are limited by the Workers Rate Limiting bindings (a local, in-colo
@@ -61,6 +62,23 @@ export function isAnonymousPublicRead(req: Request): boolean {
   );
 }
 
+/** The committed layout names its store in the path (`/stores/<id>/layout`), not in a header. */
+const LAYOUT_PATH = /^\/stores\/([A-Za-z0-9_-]{1,120})\/layout\/?$/;
+
+/**
+ * The store the request resolved to (headers, as before). The committed layout is also asked directly by its id with no store header
+ * (a browser, the live check of #1583 found `auth-state;desc=3`): with no tenant that request fell back to the exact Durable Object
+ * limiters, so the native path never applied. The path id counts only after the store directory confirms an ACTIVE store with that id
+ * (a KV-cached lookup, no Durable Object call); an unknown id still goes to the exact limiters.
+ */
+async function tenantOf(req: Request): Promise<string | undefined> {
+  const resolved = await resolvePublicStoreId(req);
+  if (resolved) return resolved;
+  const m = LAYOUT_PATH.exec(req.path ?? '');
+  if (!m) return undefined;
+  return (await lookupStoreCached({ id: m[1] }, ['active']))?.id;
+}
+
 const BODY = {
   success: false,
   error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
@@ -90,7 +108,7 @@ export function publicReadLimit(exactLimiters: RequestHandler): RequestHandler {
     const tenantLimiter = b.PUBLIC_TENANT_LIMITER;
     // The tenant bucket is the store the request RESOLVED to (memoised, no extra query), never a
     // raw header: an unresolved store goes to the exact limiters.
-    resolvePublicStoreId(req)
+    tenantOf(req)
       .then(storeId => {
         if (!storeId) return exactLimiters(req, res, next);
         return Promise.all([
