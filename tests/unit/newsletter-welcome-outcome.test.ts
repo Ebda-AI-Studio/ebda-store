@@ -17,6 +17,7 @@ vi.mock('@api/lib/logger', () => ({
 }));
 
 import { sendAndRecordNewsletterWelcome } from '@api/services/newsletter-welcome.service';
+import { EmailSendError } from '@api/services/mail-transport';
 
 beforeEach(() => {
   h.sendWelcome.mockReset();
@@ -44,6 +45,15 @@ describe('sendAndRecordNewsletterWelcome', () => {
       data: { welcomeEmailStatus: 'failed', welcomeEmailAt: expect.any(Date) },
     });
     expect(h.warn).toHaveBeenCalled();
+  });
+  it('a suppressed recipient (bounce / complaint list) is recorded as skipped, not sent and not failed (review of #1585)', async () => {
+    h.sendWelcome.mockRejectedValue(new EmailSendError('E_RECIPIENT_SUPPRESSED', 'suppressed'));
+    expect(await sendAndRecordNewsletterWelcome('s1', 'a@b.co', 'en')).toBe('skipped');
+    expect(h.updateMany).toHaveBeenCalledWith({
+      where: { storeId: 's1', email: 'a@b.co' },
+      data: { welcomeEmailStatus: 'skipped', welcomeEmailAt: expect.any(Date) },
+    });
+    expect(h.warn).not.toHaveBeenCalled(); // routine, not a failure
   });
   it('a failing record never throws and keeps the real outcome', async () => {
     h.sendWelcome.mockResolvedValue(undefined);

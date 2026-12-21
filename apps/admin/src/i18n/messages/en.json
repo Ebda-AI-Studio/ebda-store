@@ -4683,6 +4683,7 @@
       "welcomeEmail": "Welcome email",
       "welcomeSent": "Sent",
       "welcomeFailed": "Failed to send",
+      "welcomeSkipped": "Not sent (address blocked)",
       "active": "Active",
       "unsubscribed": "Unsubscribed"
     }

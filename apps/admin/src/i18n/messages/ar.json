@@ -4683,6 +4683,7 @@
       "welcomeEmail": "إيميل الترحيب",
       "welcomeSent": "اتبعت",
       "welcomeFailed": "ما اتبعتش",
+      "welcomeSkipped": "ما اتبعتش (العنوان محظور)",
       "active": "نشط",
       "unsubscribed": "ملغي الاشتراك"
     }

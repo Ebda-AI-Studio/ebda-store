@@ -1,8 +1,9 @@
 import logger from '../lib/logger';
 import { storeWriter } from '../lib/repo-factory';
 import { EmailService } from './email.service';
+import { isSuppressedRecipientError } from './mail-transport';
 
-export type WelcomeOutcome = 'sent' | 'failed';
+type WelcomeOutcome = 'sent' | 'failed' | 'skipped';
 
 /**
  * Row 3638: the signup welcome mail was fire-and-forget with only a log line on failure, so a lost mail was invisible to the merchant (and to
@@ -19,11 +20,17 @@ export async function sendAndRecordNewsletterWelcome(
   try {
     await EmailService.sendWelcome(storeId, { email, name: '' }, language);
   } catch (err) {
-    outcome = 'failed';
-    logger.warn(
-      { err: err instanceof Error ? err.message : 'unknown', storeId },
-      '[NEWSLETTER] welcome email failed'
-    );
+    if (isSuppressedRecipientError(err)) {
+      // The provider refused the address (bounce / complaint list): nothing was sent and nothing is wrong. Not 'sent', not 'failed'.
+      outcome = 'skipped';
+      logger.info({ storeId }, '[NEWSLETTER] welcome email skipped: recipient suppressed');
+    } else {
+      outcome = 'failed';
+      logger.warn(
+        { err: err instanceof Error ? err.message : 'unknown', storeId },
+        '[NEWSLETTER] welcome email failed'
+      );
+    }
   }
   try {
     const writer = await storeWriter(storeId);
