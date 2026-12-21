@@ -98,6 +98,17 @@ describe('claims without proof stay out', () => {
       expect(h).not.toMatch(/عروض للي وافق|عرضك يوصل للعملاء|Offers only to|Your offer goes to/);
     }
   });
+  it('COPY-3413: the sub under the headline names the buyer first, and no Google link repeats under the numbers', () => {
+    const ar = renderToStaticMarkup(<Home locale="ar" />);
+    const en = renderToStaticMarkup(<Home locale="en" />);
+    expect(ar).toMatch(/<p class="hero-sub">بدل ما ترد على «بكام؟» طول اليوم/);
+    expect(en).toMatch(/<p class="hero-sub">Instead of answering “how much\?” all day/);
+    for (const html of [ar, en]) {
+      const hero = html.match(/<section class="hero .*?<\/section>/s)![0];
+      const afterFacts = hero.slice(hero.indexOf('<dl class="facts"'));
+      expect(afterFacts).not.toMatch(/<a [^>]*href="[^"]*google/i);
+    }
+  });
   it('no page promises a place in Google or a link to an ad account', () => {
     const descriptions = LOCALES.map(l => FEATURES_PAGE[l].desc);
     const llms = readFileSync(path.join(ROOT, 'apps/marketing/public/llms-full.txt'), 'utf8');
