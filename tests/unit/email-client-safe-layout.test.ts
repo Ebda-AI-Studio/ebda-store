@@ -436,6 +436,13 @@ describe('transactional emails are safe in clients that strip <style>', () => {
     }
   });
 
+  // Store mail names us once, in "Powered by". Our own mail: tests/unit/mail-footer-one-brand.test.ts (row 3291).
+  it.each(cases)('%s: the footer names Ebda exactly once', (_n, r) => {
+    const footer = r.html.slice(r.html.indexOf('class="footer"')).replace(/<[^>]*>/g, ' ');
+    expect(footer).toContain('Demo Store');
+    expect(footer.match(/Ebda|ابدأ/g)).toHaveLength(1);
+  });
+
   it.each(cases)('%s: viewport + light-only colour scheme meta', (_n, r) => {
     expect(r.html).toContain(
       '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
