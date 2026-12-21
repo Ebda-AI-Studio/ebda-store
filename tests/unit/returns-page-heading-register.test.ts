@@ -32,7 +32,8 @@ describe('returns page: the policy heading is in the same register as the policy
     expect(fence).toBeGreaterThan(start);
     const intro = RETURNS.slice(start, fence);
     const arabic = intro.match(/'[^'\n]*[ء-ي][^'\n]*'/g) ?? [];
-    expect(arabic.length).toBeGreaterThanOrEqual(2);
+    // RETURNS-DEFAULT-1221 removed the tagline: the heading and the neutral line remain, so at least one Arabic string must be checked
+    expect(arabic.length).toBeGreaterThanOrEqual(1);
     expect(arabic.filter(s => EGYPTIAN_ONLY.test(s))).toEqual([]);
   });
 
