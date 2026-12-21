@@ -85,7 +85,7 @@ test('builder bot: GitHub-signed bot head plus exact-head human approval is acce
 });
 
 const sig = 'unattributable-head-signature';
-const noApproval = 'no-independent-exact-head-native-approval';
+const noApproval = 'builder-pr-needs-native-human-approval';
 const badPolicy = 'invalid-input-or-policy';
 for (const [name, alter, reason] of [
   ['bot not in builderBotIds', f => { f.policy.builderBotIds = [5]; }, sig],
@@ -129,19 +129,44 @@ test('builder bot: a human GitHub-signed head is still refused even when builder
   assert.equal(evaluate(f.snapshot, f.input).reason, sig);
 });
 
-test('builder bot: Codex receipt works for a bot PR and fails if it is the bot itself', () => {
-  const f = bot();
+const botReceipt = f => {
   f.policy.codexReviewerBotId = 42;
-  f.pull.reviews = collection();
   f.pull.comments = collection({ author: { __typename: 'Bot', databaseId: 42 },
     body: '<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ' +
       JSON.stringify({ code_review: { commit_sha: head, status: 'completed', has_any_findings: false, has_unresolved_findings: false } }) + ' -->' });
-  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-codex-receipt-observed' });
-  f.pull.author.databaseId = 42;
-  f.commit.author.user.databaseId = 42;
-  f.policy.builderBotIds = [42];
-  f.policy.codexReviewerBotId = 42;
-  assert.equal(evaluate(f.snapshot, f.input).ok, false);
+};
+
+test('builder bot: a clean Codex receipt alone is refused (no AI-only merge)', () => {
+  const f = bot();
+  f.pull.reviews = collection();
+  botReceipt(f);
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: noApproval });
+});
+
+test('builder bot: a clean Codex receipt does not rescue a stale human approval', () => {
+  const f = bot();
+  f.pull.reviews = collection(approve({ author: ahmad, commit: { oid: stale } }));
+  botReceipt(f);
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: false, reason: noApproval });
+});
+
+test('builder bot: Codex receipt plus exact-head human approval is accepted on native evidence', () => {
+  const f = bot();
+  botReceipt(f);
+  assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-native-evidence-observed' });
+});
+
+test('builder bot: probe never fetches Codex comments for a builder PR', async () => {
+  const f = bot();
+  f.pull.reviews = collection();
+  botReceipt(f);
+  const seen = [];
+  const result = await probe(f.input, 'fixture-token', async (_url, options) => {
+    seen.push(JSON.parse(options.body).variables.withCodex);
+    return { ok: true, json: async () => f.snapshot };
+  });
+  assert.deepEqual(seen, [false]);
+  assert.equal(result.reason, noApproval);
 });
 
 const receipt = (overrides = {}, actor = { __typename: 'Bot', databaseId: 42 }) => ({

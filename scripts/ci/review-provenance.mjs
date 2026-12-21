@@ -117,6 +117,10 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
   if (builder) {
     // Builder path: the PR and head commit are authored by a policy-listed GitHub App bot and the
     // head is a GitHub-signed (web-flow) commit with no human committer. Every condition is required.
+    // ASSUMPTION (open question, unverified live): the head author is bound to the PR author by
+    // commit.author.user.id === pull.author.id. GitHub derives commit.author.user from the author
+    // EMAIL, and we have not shown that no one can craft an email that resolves to the bot's user id.
+    // The pinned-human exact-head approval required below is the backstop for that gap.
     const bot = pull.author;
     const committed = commit.committer;
     if (!Array.isArray(policy.builderBotIds) || !positiveId(bot.databaseId) ||
@@ -127,7 +131,6 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
         !nodeId(signer))
       return deny('unattributable-head-signature');
     excluded = new Set([bot.id, author, signer]);
-    people = [commit.author.user, signature.signer, bot];
   } else {
     const committer = commit.committer?.user?.id;
     const pullAuthor = reviewerId(pull.author);
@@ -168,6 +171,9 @@ export function evaluate(snapshot, { repo, pr, head, policy }) {
     return deny('allowlisted-review-dismissed-or-changes-requested');
   if ([...latest.values()].some(review => review.head === head))
     return { ok: true, reason: 'exact-native-evidence-observed' };
+  // A builder-bot head is machine-authored AND machine-signed: the only acceptable evidence is a
+  // pinned human's exact-head native approval. Never fall back to an AI (Codex) receipt here.
+  if (builder) return deny('builder-pr-needs-native-human-approval');
   if (policy.codexReviewerBotId !== undefined)
     return codexReceipt(pull, people, head, policy.codexReviewerBotId);
   return deny('no-independent-exact-head-native-approval');
