@@ -16,6 +16,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { REFERENCE_WORK, machineScale } from './perf-scale';
 
 const API = `http://localhost:${process.env.MOCK_API_PORT || 4510}/api/v1`;
 const STORE_ID = '0a0b0c0d-0000-4000-8000-00000000e2e0';
@@ -138,8 +139,11 @@ async function openBuilder(page: Page, phone: boolean) {
   await page.goto(`/stores/${STORE_ID}/builder`);
   await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
   await selectCategories(page);
+  // measured BEFORE the phone profile's 4x CPU throttle: that throttle is already inside the 250 ms budget (row 3360)
+  const scale = machineScale(await page.evaluate(REFERENCE_WORK));
   const cdp = await page.context().newCDPSession(page);
   if (phone) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  return scale;
 }
 
 test('keystroke -> canvas paint stays inside the budget', async ({ page, browserName }) => {
@@ -147,14 +151,15 @@ test('keystroke -> canvas paint stays inside the budget', async ({ page, browser
   const phone = width() === 390;
   const laptop = width() === 1280;
   test.skip(!phone && !laptop, 'budgets are defined for the laptop and the 390 phone profile');
-  await openBuilder(page, phone);
+  // the budget follows this machine, measured in this job (row 3360)
+  const scale = await openBuilder(page, phone);
   const { p95s, n, value } = await measurePasses(page, SAMPLES, PASSES);
   console.log(
     `PERF keystroke-to-paint ${phone ? 'phone4x' : 'laptop'} n=${n} p95=${value.toFixed(1)}ms ` +
-      `(median of ${PASSES} passes: ${p95s.map(v => v.toFixed(1)).join(' / ')})`
+      `scale=${scale.toFixed(2)} (median of ${PASSES} passes: ${p95s.map(v => v.toFixed(1)).join(' / ')})`
   );
   expect(n).toBeGreaterThanOrEqual(30);
-  expect(value).toBeLessThan(phone ? 250 : 100);
+  expect(value).toBeLessThan((phone ? 250 : 100) * scale);
 });
 
 // Permanent mutation check: the same measuring path, with ~300 ms of synchronous work injected on every
