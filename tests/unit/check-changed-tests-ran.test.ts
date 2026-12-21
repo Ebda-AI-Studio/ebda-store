@@ -9,6 +9,7 @@ import {
   problems,
   readReports,
   tally,
+  warnings,
 } from '../../scripts/ci/check-changed-tests-ran.mjs';
 // @ts-expect-error plain .mjs script, no types
 import { loadScope } from '../../scripts/ci/unit-scope.mjs';
@@ -62,14 +63,32 @@ describe('check-changed-tests-ran (OPTIMIZE-1221 #3)', () => {
     ]);
   });
 
-  it('FAILS when a changed test ran 0 tests (empty or all skipped)', () => {
+  it('FAILS when a changed test collected 0 tests (an empty file)', () => {
     const empty = tally(['tests/unit/a.test.ts'], [{ json: report('tests/unit/a.test.ts', []) }]);
+    expect(problems(empty)[0]).toContain('collected 0 tests');
+    expect(warnings(empty)).toEqual([]);
+  });
+
+  it('a file whose every test is skipped (the prisma-lite suites skip by design in CI) is a WARNING, not a failure', () => {
     const skipped = tally(
       ['tests/unit/a.test.ts'],
       [{ json: report('tests/unit/a.test.ts', ['skipped', 'todo']) }]
     );
-    expect(problems(empty)[0]).toContain('ran 0 tests');
-    expect(problems(skipped)[0]).toContain('ran 0 tests');
+    expect(problems(skipped)).toEqual([]);
+    expect(warnings(skipped)).toEqual([expect.stringContaining('all 2 tests were skipped')]);
+    // a file with one executed test is neither
+    const ran = tally(
+      ['tests/unit/a.test.ts'],
+      [{ json: report('tests/unit/a.test.ts', ['passed', 'skipped']) }]
+    );
+    expect(warnings(ran)).toEqual([]);
+    // skipped tests do not hide a failure in the same file
+    const mixed = tally(
+      ['tests/unit/a.test.ts'],
+      [{ json: report('tests/unit/a.test.ts', ['skipped', 'failed']) }]
+    );
+    expect(problems(mixed)[0]).toContain('1 failed');
+    expect(warnings(mixed)).toEqual([]);
   });
 
   it('FAILS on any failed test, and on a file that failed to load (no assertions, status failed)', () => {

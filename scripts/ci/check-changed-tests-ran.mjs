@@ -6,8 +6,9 @@
  * proves nothing. The unit shards write a vitest JSON report each (`--reporter=json --outputFile.json=...`); this reads them all and fails when
  * a changed test file that the unit job is meant to run:
  *   - is missing from every shard report,
- *   - ran 0 tests (an empty file, or every test skipped / todo), or
+ *   - collected 0 tests (an empty file), or
  *   - has any failed test.
+ * A file whose every test is SKIPPED is only a warning annotation (some suites skip by design in CI, e.g. the prisma-lite ones).
  * Only files inside the unit scope count (scripts/ci/unit-scope.mjs: the roots of the full unit job minus the vitest excludes); Playwright, workerd
  * and integration tests are proven by their own jobs. Deleted files are not checked.
  *
@@ -59,7 +60,9 @@ export function readReports(dir) {
  * @returns {{file:string, found:boolean, executed:number, failed:number}[]}
  */
 export function tally(changed, reports) {
-  const rows = new Map(changed.map(f => [f, { file: f, found: false, executed: 0, failed: 0 }]));
+  const rows = new Map(
+    changed.map(f => [f, { file: f, found: false, collected: 0, executed: 0, failed: 0 }])
+  );
   for (const { json } of reports) {
     for (const tr of json.testResults ?? []) {
       const name = String(tr.name ?? '').replace(/\\/g, '/');
@@ -67,6 +70,7 @@ export function tally(changed, reports) {
         if (name !== row.file && !name.endsWith('/' + row.file)) continue;
         row.found = true;
         const asserts = tr.assertionResults ?? [];
+        row.collected += asserts.length;
         row.executed += asserts.filter(a => a.status === 'passed' || a.status === 'failed').length;
         row.failed += asserts.filter(a => a.status === 'failed').length;
         // a file that failed to load has no assertions but a failed status: that is a failure, not "0 tests"
@@ -86,9 +90,16 @@ export function problems(rows, unreadable = []) {
         `${r.file}: changed in this PR but missing from every unit shard report (it never ran)`
       );
     else if (r.failed > 0) out.push(`${r.file}: ${r.failed} failed`);
-    else if (r.executed === 0) out.push(`${r.file}: ran 0 tests (empty, or every test skipped)`);
+    else if (r.collected === 0) out.push(`${r.file}: collected 0 tests (an empty file)`);
   }
   return out;
+}
+
+/** Not failures: a file whose every test is skipped (some suites skip by design in CI, e.g. the prisma-lite ones). Shown as an annotation. */
+export function warnings(rows) {
+  return rows
+    .filter(r => r.found && r.failed === 0 && r.collected > 0 && r.executed === 0)
+    .map(r => `${r.file}: all ${r.collected} tests were skipped, none executed`);
 }
 
 function arg(name) {
@@ -123,6 +134,7 @@ function main() {
   const rows = tally(changed, reports);
   for (const r of rows)
     console.log(`  ${r.file}: found=${r.found} executed=${r.executed} failed=${r.failed}`);
+  for (const w of warnings(rows)) console.log(`::warning::${w}`);
   const bad = problems(rows, unreadable);
   if (bad.length) {
     for (const b of bad) console.log(`::error::${b}`);
