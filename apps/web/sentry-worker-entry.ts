@@ -53,6 +53,7 @@ import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
 import { withLocalized404 } from './localized-404-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
+import { isRecentDefinitiveMiss } from './resolve-miss-memo';
 import { edgeStatsCounter, type EdgeStatsDataset } from './edge-stats';
 import {
   bumpEpochs,
@@ -164,13 +165,24 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // A free store host on the OLD base domain (flag-gated, GET/HEAD, never machine paths): 301 to the canonical host before
   // any render or edge-cache read (Ruling DOMAINS-1).
   const legacyStatus = legacyStoreRedirectStatus(env as Record<string, string | undefined>);
-  const legacy = legacyStoreRedirectTarget({
+  const legacyCandidate = legacyStoreRedirectTarget({
     host: hostname,
     pathname,
     search,
     method: request.method,
     enabled: legacyStatus !== null,
   });
+  // The edge checks of a shop read the lookup the pages remember before they ask the API (Ruling RESOLVE-SWR-2).
+  const r2 = timedR2(env.NEXT_INC_CACHE_R2_BUCKET);
+  const lookup = rememberedResolve(r2);
+  // G8 / row 3303: a host nobody owns used to cost TWO round trips, a 302 to the new base and then the 404 there. Ask the
+  // resolver first: only a DEFINITIVE 404 ("no store owns this host") skips the redirect, and the request then renders the
+  // ordinary 404 right here. A found store, a 429/5xx, a timeout or any doubt keeps the redirect exactly as before.
+  let legacy = legacyCandidate;
+  if (legacy) {
+    await storeVerdict(hostname, DEMO_EDGE_API_URL, lookup).catch(() => undefined);
+    if (isRecentDefinitiveMiss(hostname)) legacy = null;
+  }
   if (legacy) {
     // 302 (`LEGACY_STORE_HOST_REDIRECT=temporary`, week one) is not cached by browsers; 301 (`true`) is permanent.
     return new Response(null, {
@@ -181,9 +193,6 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       },
     });
   }
-  // The edge checks of a shop read the lookup the pages remember before they ask the API (Ruling RESOLVE-SWR-2).
-  const r2 = timedR2(env.NEXT_INC_CACHE_R2_BUCKET);
-  const lookup = rememberedResolve(r2);
   // An old unprefixed URL of a locale-path store: an empty-body redirect here, never a render (Ruling
   // LOCALE-REDIRECT-EDGE-1). Null = undecidable, Next handles it exactly as before.
   const cacheApi = (globalThis as unknown as { caches?: { default?: RedirectCache } }).caches
