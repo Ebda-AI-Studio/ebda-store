@@ -654,10 +654,12 @@ jobs:
   # tests/tap-targets/part.ts; Playwright's --shard keeps a single file whole). The Mac runs one part: its parts would only queue on the heavy
   # lock. tests/unit/ci-tap-targets-on-pr.test.ts lists the real suite per part and fails when a case is in no part or in two.
   # `Storefront tap targets (44 px)` is the final job below (tap-targets-gate).
+  # Register row 902: it ALSO runs on the nightly schedule (both crons), against main, so a regression that reached main another way is seen;
+  # tap-targets-gate is in notify-failure's needs, so a red nightly pages and opens the ci-main-red issue. A push to main does not run it.
   tap-targets:
     name: ${{ format('Tap targets part {0}', matrix.part) }}
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true' || github.event_name == 'schedule')
     strategy:
       fail-fast: false
       matrix:
@@ -782,7 +784,7 @@ jobs:
   tap-targets-gate:
     name: Storefront tap targets (44 px)
     needs: [tested-tree, changes, tap-targets]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true'
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true' || github.event_name == 'schedule')
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:
@@ -2168,6 +2170,7 @@ jobs:
         api-workerd-smoke,
         workerd-integration,
         worker-dry-run,
+        tap-targets-gate,
         mutation,
       ]
     # Ruling CI-FULL-MAIN-1: a red full lane is LOUD. Runs after every non-PR run that was not cancelled (a superseded
