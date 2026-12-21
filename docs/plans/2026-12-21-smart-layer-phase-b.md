@@ -38,18 +38,20 @@ payment.instapay-merchant, product.3d, product.import-from-photos, store.typogra
   No capability needs to be moved: all 61 preview-tier ones are `reversible` (53), `compensating` (6, undo through a second tool, which is
   gated again) or `none` (1, `order.export`, a file download with no tool) or `unclassified` (1, `planned.ai-finance`, not live).
 
-## 3. The four gaps (to build, foundation first)
+## 3. The gaps (status after reading the foundation tests)
 
 1. **Production-runtime proof of the window (Store, workerd + real StoreDO).** `assistant-long-names.test.ts` runs apply then undo on the real
    StoreDO, but no test pins 23 h 59 m = undone, 24 h 01 m = `expired`, or that store B cannot undo store A's applied id (rule 17 two-store
    test). New `apps/api/workers-do/assistant-undo-window.test.ts`. Fails if the window check or the store key is removed.
 2. **Window vs retention drift guard.** `RETENTION_MS` (Store repo, 90 d) must stay above `UNDO_WINDOW_MS` (foundation, 24 h): one unit test that
    imports both, so a retention cut under 24 h cannot silently shorten undo. Fails when either constant is changed to break the ordering.
-3. **Undo-class honesty guard (Store).** A tool whose capability says `reversible` or `compensating` must journal a non-null inverse for a
-   representative call (today only "declares an `inverse` function" is checked): table-driven over all 48 tools with a fake store, fails when an
-   inverse returns `null` for a normal argument set.
-4. **Foundation storage contract.** `eval/storage-contract.ts` gains: `getApplied` of another store returns null, `markUndone` is claimed once
-   (second claim false), `unmarkUndone` only after a claim. Foundation release, then the Store vendor bump (the usual pattern).
+3. **DROPPED: undo-class honesty guard.** A generic table cannot build a representative argument set for 48 tools; each tool file already has
+   its own "inverse restores the before values" test (`assistant-tools-*.test.ts`, `assistant-kit-undo.test.ts`).
+4. **ALREADY COVERED: foundation storage contract.** `eval/storage-contract.ts` already pins `markUndone` once, `unmarkUndone` and other-store
+   isolation, and `smart-layer-storage.test.ts` runs it on the real StoreDO. No foundation PR is needed.
+
+Status: gaps 1 and 2 are built on this PR (`workers-do/smart-layer-storage.test.ts`, "24 h undo on the real StoreDO journal", and
+`tests/unit/smart-layer-undo-vs-retention.test.ts`).
 
 Not in this phase: Phase C confirm actions beyond what exists, D template writer, E full coverage of the remaining capabilities
 (one DEFERRED register row, per the decision).
@@ -62,5 +64,4 @@ rows present and masked; with more than 20 -> confirm card instead. Evidence int
 
 ## 5. Order
 
-fdn PR for gap 4 (+ changelog) -> Store PR for gaps 1-3 (+ bump when released). All tests run on GitHub CI, none on the Mac.
-Cost if wrong: gaps 1-3 are tests only; gap 4 touches the shared contract used by Chat too, so Chat's storage must pass it before release.
+One Store PR (this one), no foundation PR. All tests run on GitHub CI, none on the Mac. Cost if wrong: tests only.
