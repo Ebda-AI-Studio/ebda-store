@@ -56,6 +56,7 @@ const featureKeys = vi.hoisted(() => vi.fn());
 const storeFindFirst = vi.hoisted(() => vi.fn());
 const listPublic = vi.hoisted(() => vi.fn());
 const redisData = vi.hoisted(() => new Map<string, string>());
+const genReads = vi.hoisted(() => ({ n: 0, writes: 0 }));
 
 function matchesWhere(row: StoreRow, where: Record<string, unknown>): boolean {
   for (const [k, v] of Object.entries(where)) {
@@ -137,12 +138,18 @@ vi.mock('@api/lib/definer', () => ({
 vi.mock('@api/services/redis.service', () => ({
   redis: {
     get: async (key: string) => redisData.get(key) ?? null,
-    set: async (key: string, value: string) => void redisData.set(key, value),
+    set: async (key: string, value: string) => {
+      genReads.writes++;
+      redisData.set(key, value);
+    },
     delete: async (key: string) => void redisData.delete(key),
     deleteByPattern: async () => undefined,
     // FIX-001/002: healthy Redis with generations that never move.
     isAvailable: () => true,
-    getCacheGenerations: async (names: string[]) => names.map(() => null),
+    getCacheGenerations: async (names: string[]) => {
+      genReads.n++;
+      return names.map(() => null);
+    },
     bumpCacheGeneration: async () => undefined,
   },
 }));
@@ -247,6 +254,8 @@ const resolve = (host: string) =>
 
 beforeEach(async () => {
   redisData.clear();
+  genReads.n = 0;
+  genReads.writes = 0;
   rowRead.mockClear();
   featureKeys.mockReset().mockResolvedValue([]);
   // getCached also keeps a module-level in-memory layer: drop it so every test starts cold.
@@ -369,6 +378,25 @@ describe('GET /public/store/resolve — host → store', () => {
     }
   });
 
+  it('DO-CALLS-ALL-1221: a not-found host costs no generation read (a Durable Object call) and writes nothing; a store created next resolves at once', async () => {
+    for (let i = 0; i < 10; i++) {
+      expect((await resolve(`nobody-${i}.ebda.app`)).status).toBe(404);
+      expect((await resolve(`bot-${i}.example.com`)).status).toBe(404);
+    }
+    expect(genReads.n).toBe(0);
+    expect(genReads.writes).toBe(0);
+    expect(redisData.size).toBe(0);
+    world.stores = [
+      ...world.stores,
+      { ...STORE_A, id: 'store-new', slug: 'nobody-0', domain: null },
+    ];
+    const res = await resolve('nobody-0.ebda.app');
+    expect(res.status).toBe(200);
+    expect(res.body.data.store.id).toBe('store-new');
+    // control: a real store does run the guarded fill
+    expect(genReads.n).toBeGreaterThan(0);
+  });
+
   it('a missing x-store-domain header is a 400, not a default store', async () => {
     const res = await request(app).get('/public/store/resolve');
     expect(res.status).toBe(400);
@@ -392,8 +420,8 @@ describe('cache isolation (Review Focus 1)', () => {
     expect(b.body.data.store.id).toBe('store-b');
     expect(again.body.data.store.id).toBe('store-a');
     expect(bAgain.body.data.store.id).toBe('store-b');
-    // ...and the repeat really was a cache hit (one DB read per host).
-    expect(storeFindFirst).toHaveBeenCalledTimes(2);
+    // ...and the repeat really was a cache hit: the first read of a host costs two directory reads (probe + guarded fill), a repeat none.
+    expect(storeFindFirst).toHaveBeenCalledTimes(4);
   });
 
   it('a custom domain and the same store’s subdomain are independent keys, each correct', async () => {
@@ -401,7 +429,7 @@ describe('cache isolation (Review Focus 1)', () => {
     const viaSub = await resolve('amelia.ebda.app');
     expect(viaCustom.body.data.store.id).toBe('store-a');
     expect(viaSub.body.data.store.id).toBe('store-a');
-    expect(storeFindFirst).toHaveBeenCalledTimes(2);
+    expect(storeFindFirst).toHaveBeenCalledTimes(4); // two hosts x (probe + guarded fill)
   });
 
   it('an unknown host asked AFTER a known one is a 404 — no stale store', async () => {
@@ -478,7 +506,7 @@ describe('GET /public/stores/:slugOrId', () => {
     const upper = await request(app).get('/public/stores/AMELIA');
     expect(lower.body.data.store.id).toBe('store-a');
     expect(upper.body.data.store.id).toBe('store-a');
-    expect(storeFindFirst).toHaveBeenCalledTimes(1);
+    expect(storeFindFirst).toHaveBeenCalledTimes(2); // probe + guarded fill, once; the second spelling is a cache hit
   });
 
   it.each(['app', 'api', 'www', 'orders', 'store', 'admin'])(

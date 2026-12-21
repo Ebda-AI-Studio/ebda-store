@@ -2,8 +2,8 @@
  * Cached store-directory READS (NEON-SCALE-1 rule 1, Rulings NZ-D1, NEON-ZERO-3).
  *
  * `lookupStoreCached` answers slug / verified custom domain / id -> `{ id, status }` from the shared public cache
- * (`getCached`: KV_CACHE behind the strongly consistent generation counters), filling from D1 only on a miss. An unknown
- * key is cached too (`{ none: true }`), so a bot walking random slugs costs one D1 read per key per minute, not one per request.
+ * (`getCached`: KV_CACHE behind the strongly consistent generation counters), filling from D1 only on a miss. An UNKNOWN
+ * key is NEVER cached (DO-CALLS-ALL-1221): a probe costs one indexed D1 read, no KV write and no Durable Object call, and a store created a moment later resolves at once.
  *
  * The cached entry is status-AGNOSTIC (every live status, soft-deleted excluded); the caller's `statuses` filter is applied
  * on the way out, so one entry serves the public (active, suspended) and preview (+ inactive) views.
@@ -75,21 +75,30 @@ export async function lookupStoreCached(
     fill = { domain };
   }
 
-  const entry = await getCached<Entry>(
-    directoryCacheKey(kind, value),
+  const key = directoryCacheKey(kind, value);
+  const asEntry = (hit: { id: string; status: string; isDemo?: boolean }): Entry => ({
+    id: hit.id,
+    status: hit.status as StoreStatusName,
+    ...(typeof hit.isDemo === 'boolean' ? { isDemo: hit.isDemo } : {}),
+  });
+  // An UNKNOWN key is NEVER cached anywhere (DO-CALLS-ALL-1221): bot hostnames are unbounded, a cache write per attacker-chosen key costs
+  // more than the reads it saves, and a store created a moment later must resolve at once. On a miss `beforeFill` asks D1 directly; a
+  // negative costs one indexed D1 read, no generation read (a Durable Object round trip) and no write. Only a real store runs the guarded
+  // fill (which needs its own D1 read AFTER the generation read, so a race with a write cannot cache the old row).
+  const entry = await getCached<Entry | null>(
+    key,
     DIRECTORY_TTL_SECONDS,
     async () => {
       const hit = await lookupStore(fill, ALL_LIVE);
-      return hit
-        ? {
-            id: hit.id,
-            status: hit.status as StoreStatusName,
-            ...(typeof hit.isDemo === 'boolean' ? { isDemo: hit.isDemo } : {}),
-          }
-        : { none: true };
+      return hit ? asEntry(hit) : null;
+    },
+    {
+      cacheIf: e => e !== null,
+      beforeFill: async () => ((await lookupStore(fill, ALL_LIVE)) ? undefined : { value: null }),
     }
   );
-  if ('none' in entry) return null;
+  // an older `{ none: true }` entry (written before negatives stopped being cached) expires within the 60 s TTL: it answers "not found"
+  if (!entry || 'none' in entry) return null;
   return statuses.includes(entry.status) ? entry : null;
 }
 

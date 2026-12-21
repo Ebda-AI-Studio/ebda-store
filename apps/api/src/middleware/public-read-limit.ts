@@ -36,6 +36,9 @@ const ALLOWED: Array<{ path: RegExp; query: ReadonlySet<string> }> = [
   { path: /^\/products\/?$/, query: PAGING_KEYS },
   { path: /^\/products\/[A-Za-z0-9_-]{1,120}\/?$/, query: new Set() },
   { path: /^\/size-charts\/?$/, query: new Set() },
+  // DO-CALLS-ALL-1221: the committed layout is an anonymous read answered from the KV cache. A draft preview (`_layoutDraft`) carries a
+  // query key outside this empty set, so it stays on the exact limiters, as does any cookie or Authorization header.
+  { path: /^\/stores\/[A-Za-z0-9_-]{1,120}\/layout\/?$/, query: new Set() },
   { path: /^\/redirects\/resolve\/?$/, query: new Set(['type', 'slug']) },
 ];
 

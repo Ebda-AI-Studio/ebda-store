@@ -21,7 +21,7 @@ import {
 import { testimonialAuthorName } from '../lib/testimonial-author';
 import { getCached } from '../lib/public-cache';
 import { retryTransientRead } from '../lib/db-retry';
-import { demoLayoutCacheKey } from '../lib/demo-layout-cache-key';
+import { layoutCacheKey } from '../lib/demo-layout-cache-key';
 
 const router = Router();
 
@@ -73,16 +73,12 @@ router.get('/stores/:storeId/layout', async (req: Request, res: Response, next: 
     }
     const storeId = hit.id;
 
-    // DEMO-STORE-ONLY response cache (look-switch speed): the showroom's layout (3 DB reads, 1.4-3.5 s
-    // measured cold on prod) is re-read on every look/template switch. CACHE CLASS: page content a merchant (or the
-    // demo seed) just published, so EVENT-invalidated: every publish / rollback / layout PUT / look apply ends in
-    // `bustStoreCaches`, which clears `demoLayoutCacheKey` (Ruling DEMO-LAYOUT-PURGE-1; it used to sit out its 120 s
-    // TTL, the seed's publish showed old hero images for up to 2 min). The fill goes through `getCached`, so a read that
-    // raced a publish cannot write the old layout back (generation guard). Residual: KV deletes reach other data centres
-    // within <= 60 s (NZ-D1), so a visitor elsewhere may see the previous layout for up to that long; TTL 120 s is only
-    // the outer bound. Only `stores.is_demo` rows are ever stored (`cacheIf`), so a real merchant store can never be
-    // served from, or populate, this key. Draft previews bypass it.
-    const demoKey = demoLayoutCacheKey(storeId);
+    // RESPONSE CACHE for EVERY store (DO-CALLS-ALL-1221; showrooms only before). The response reads layout_settings, template, look and the
+    // published page revision, nothing else. CACHE CLASS: EVENT-invalidated: every writer of those ends in `bustStoreCaches`, which clears
+    // `layoutCacheKey` (pinned writer by writer in tests/unit/layout-cache-writers.test.ts). The fill goes through `getCached`, so a read
+    // that raced a write cannot store the old layout (generation guard + post-set recheck). Residual: KV deletes reach other data centres
+    // within <= 60 s (NZ-D1); TTL 120 s is only the outer bound. Draft previews bypass the cache.
+    const layoutKey = layoutCacheKey(storeId);
     const wantsDraft =
       typeof req.query._layoutDraft === 'string' && req.query._layoutDraft.length > 0;
     if (!wantsDraft) {
@@ -91,14 +87,13 @@ router.get('/stores/:storeId/layout', async (req: Request, res: Response, next: 
         if (!store) return null;
         return { isDemo: store.isDemo === true, body: await committedBody(storeId, store) };
       };
-      // Confirmed merchant stores cannot populate the showroom-only cache. Skip its lookup and
-      // otherwise wasted pre-fill generation read. Older directory entries and the Node fallback
-      // may not have the hint; they retain the old guarded path. The writer still checks the
-      // StoreDO row, not the directory hint, before caching a showroom response.
-      const committed =
-        hit.isDemo === false
-          ? await retryTransientRead(readCommitted, { label: 'public:merchant-layout' })
-          : await getCached(demoKey, 120, readCommitted, { cacheIf: v => v?.isDemo === true });
+      // A missing store row (null) is never cached.
+      const committed = await getCached(
+        layoutKey,
+        120,
+        () => retryTransientRead(readCommitted, { label: 'public:layout' }),
+        { cacheIf: v => v !== null }
+      );
       if (!committed) {
         res.status(404).json({
           success: false,

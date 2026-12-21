@@ -149,6 +149,12 @@ export async function getCached<T>(
      * from the map falls back to the full read.
      */
     prefixGens?: ReadonlyMap<string, string>;
+    /**
+     * Runs on a MISS, before the fill's generation reads (each a Durable Object round trip). Returning `{ value }` answers the
+     * caller with that value and stores nothing, no generation read, no write: a confirmed "there is nothing to cache" (an unknown
+     * store host) costs no Durable Object call. Returning `undefined` carries on with the normal guarded fill.
+     */
+    beforeFill?: () => Promise<{ value: T } | undefined>;
   } = {}
 ): Promise<T> {
   // FIX-002: the in-memory layer is a fallback for a DOWN Redis only. While
@@ -184,6 +190,10 @@ export async function getCached<T>(
   const leaderTimeouts: string[] = [];
   const fill = async (): Promise<T> => {
     try {
+      if (opts.beforeFill) {
+        const early = await opts.beforeFill();
+        if (early) return early.value;
+      }
       const genNames = generationNamesFor(key);
       const localBefore = readLocalGens(genNames);
       const prefixNames = opts.prefixGens ? genNames.slice(0, -1) : undefined;

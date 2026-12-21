@@ -85,6 +85,7 @@ describe('explicit allowlist: only KV-cached catalogue reads take the native pat
     ['/products/linen-abaya', {}],
     ['/size-charts', {}],
     ['/redirects/resolve', { type: 'product', slug: 'old-slug' }],
+    ['/stores/481efb4b-b2d5-4644-a70a-129af63893a8/layout', {}],
   ])('%s %j is on the allowlist', (path, query) => {
     expect(isAnonymousPublicRead({ method: 'GET', headers: H, path, query } as any)).toBe(true);
   });
@@ -105,6 +106,10 @@ describe('explicit allowlist: only KV-cached catalogue reads take the native pat
     ['/orders/track', {}],
     ['/store/resolve', {}],
     ['/stores/some-slug', {}],
+    ['/stores/481efb4b-b2d5-4644-a70a-129af63893a8/layout', { _layoutDraft: 'tok' }],
+    ['/stores/481efb4b-b2d5-4644-a70a-129af63893a8/layout', { page: '1' }],
+    ['/stores/481efb4b-b2d5-4644-a70a-129af63893a8/pages/product', {}],
+    ['/stores/a/b/layout', {}],
     ['/abc/search/suggest', { q: 'ab' }],
     ['/search', {}],
     ['/reviews/can-submit', {}],
@@ -325,5 +330,17 @@ describe('skipsRequestTransaction (Ruling LAZY-TX-1): exactly /categories and /t
     [{ ...base, path: '/store/resolve' }, false],
   ])('%j -> %s', (req, want) => {
     expect(skipsRequestTransaction(req as any)).toBe(want);
+  });
+});
+
+describe('DO-CALLS-ALL-1221: the committed layout read, cookies and authorization stay on the exact limiters', () => {
+  const path = '/stores/481efb4b-b2d5-4644-a70a-129af63893a8/layout';
+  it('a cookie or an Authorization header disqualifies it; a draft token is a query key outside the allowlist', () => {
+    const req = (headers: Record<string, string>, query: Record<string, string> = {}) =>
+      ({ method: 'GET', headers, path, query }) as any;
+    expect(isAnonymousPublicRead(req({}))).toBe(true);
+    expect(isAnonymousPublicRead(req({ cookie: 'a=1' }))).toBe(false);
+    expect(isAnonymousPublicRead(req({ authorization: 'Bearer x' }))).toBe(false);
+    expect(isAnonymousPublicRead(req({}, { _layoutDraft: 'tok' }))).toBe(false);
   });
 });
