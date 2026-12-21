@@ -69,8 +69,10 @@ describe('tap-targets job', () => {
   );
 
   it('splits only on hosted runners; the Mac keeps one part (one heavy lock)', () => {
-    expect(job.strategy.matrix.part).toContain("contains(vars.EBDA_RUNS_ON, 'ubuntu') && '[");
-    expect(matrices.map(m => m.length)).toEqual([4, 1]);
+    expect(job.strategy.matrix.part).toContain("contains(vars.EBDA_RUNS_ON, 'ubuntu') && (");
+    // CI-SPEED-1: a PULL REQUEST runs 2 parts (halved spin-up); the queue and the nightly keep 4; the Mac keeps 1
+    expect(job.strategy.matrix.part).toContain("github.event_name == 'pull_request' && '[\"1/2\"");
+    expect(matrices.map(m => m.length)).toEqual([2, 4, 1]);
     expect(job.strategy['fail-fast']).toBe(false);
     const run = job.steps.find((s: { run?: string }) => /playwright test/.test(s.run ?? ''));
     expect(run.env.TAP_PART).toBe('${{ matrix.part }}');

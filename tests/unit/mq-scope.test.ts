@@ -294,15 +294,15 @@ describe('ci.yml wiring', () => {
       expect(j, id).not.toContain('download-artifact');
     }
   });
-  it('CRITICAL-PATH-1: the two longest jobs run as 2 shards that together cover everything', () => {
+  it('CRITICAL-PATH-1: the two longest jobs run as shards that together cover everything', () => {
     const integ = job('test-integration');
     expect(integ).toContain('shard: [1, 2]');
     expect(integ).toContain("SHARDS: '2'");
     expect(integ).toContain('--shard="$SHARD/$SHARDS"'); // the parallel pass
     expect(integ).toContain('scripts/ci/shard-lines.sh "$SHARD" "$SHARDS"'); // the serial planner lane
     const builder = job('builder-e2e');
-    expect(builder).toContain('shard: [1, 2]');
-    expect(builder).toContain('--shard=${{ matrix.shard }}/2');
+    expect(builder).toContain('shard: [1, 2, 3, 4]'); // CI-SPEED-1: Builder E2E is 4 shards, Integration stays 2
+    expect(builder).toContain('--shard=${{ matrix.shard }}/4');
   });
   it('the workerd dry-run is skipped by a STRICT docs-only scope only, and the gate is told', () => {
     const j = job('worker-dry-run');

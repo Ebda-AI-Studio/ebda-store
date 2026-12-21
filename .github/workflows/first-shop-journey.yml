@@ -22,6 +22,13 @@ on:
       - '.github/actions/npm-ci/**'
       - '.github/workflows/cf-web-deploy.yml'
       - '.github/workflows/first-shop-journey.yml'
+      # CI-SPEED-1: docs and unit-test-only diffs cannot move a shop journey (a negation after the includes drops a file only when it matches;
+      # a diff that also touches a real source file still runs). The journey's own suite is *.e2e.ts, so it is never excluded here.
+      - '!**/*.md'
+      - '!**/*.test.ts'
+      - '!**/*.test.tsx'
+      - '!**/__tests__/**'
+      - '!docs/**'
   workflow_dispatch:
 
 permissions:

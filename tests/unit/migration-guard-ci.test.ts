@@ -90,7 +90,12 @@ describe('migration guard workflow wiring', () => {
   it('runs the vendored script on every pull request, re-runs on a label change, and has no job-level if', () => {
     expect(wf).toMatch(/scripts\/foundation\/migration-guard\.mjs --base "\$BASE_SHA"/);
     expect(wf).toMatch(/types: \[opened, synchronize, reopened, labeled, unlabeled\]/);
-    expect(wf).not.toMatch(/^\s+if:/m);
+    // CI-SPEED-1: a STEP-level scope may skip the work (the job still reports success); a JOB-level `if` would drop the required check
+    expect(wf).not.toMatch(/^ {4}if:/m);
+    expect(wf).toContain('id: scope');
+    const guarded = wf.match(/^ {8}if: steps\.scope\.outputs\.run == 'true'$/gm) ?? [];
+    expect(guarded.length).toBe(4); // checkout, setup-node, negative control, scan
+    expect(wf).toContain('else run=true; fi'); // an API failure or an empty list runs the guard
     expect(wf).not.toMatch(/paths(-ignore)?:/);
     expect(wf).toMatch(
       /PR_LABELS: \$\{\{ toJSON\(github\.event\.pull_request\.labels\.\*\.name\) \}\}/

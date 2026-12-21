@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read # CI-SPEED-1: the scope step lists the PR's files through the API (no checkout needed to decide)
 
 concurrency:
   group: migration-guard-${{ github.event.pull_request.number }}
@@ -23,13 +24,32 @@ jobs:
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     steps:
+      # CI-SPEED-1: the job still runs and reports SUCCESS on every pull request (it is a required check: never a trigger path filter), but a
+      # diff with no migration, guard, fixture or workflow file skips the full-history checkout, Node and both guard runs (~1 of ~1.5 billed minutes).
+      # Any doubt (API error, empty list) runs the guard. Same path rule the guard itself uses (`--dir migrations`).
+      - name: Scope (does this PR touch a migration, the guard, its fixtures or this workflow?)
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -u
+          if files="$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null)" && [ -n "$files" ]; then
+            if grep -Eq '(^|/)migrations/|^scripts/foundation/migration-guard\.mjs$|^tests/fixtures/migration-guard/|^\.github/workflows/migration-guard\.yml$' <<<"$files"; then run=true; else run=false; fi
+          else run=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "migration guard needed: $run"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.scope.outputs.run == 'true'
         with:
           fetch-depth: 0 # the guard diffs merge-base..HEAD
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: '22'
       - name: Negative control (the guard must refuse a destructive migration and pass an expand-only one)
+        if: steps.scope.outputs.run == 'true'
         # A guard that silently passes everything would read green forever: prove on every run that it still fails on the fixture.
         run: |
           if node scripts/foundation/migration-guard.mjs --files tests/fixtures/migration-guard/destructive.sql >/dev/null 2>&1; then
@@ -37,6 +57,7 @@ jobs:
           fi
           node scripts/foundation/migration-guard.mjs --files tests/fixtures/migration-guard/expand-only.sql
       - name: Scan the migrations this PR adds
+        if: steps.scope.outputs.run == 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}

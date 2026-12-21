@@ -574,7 +574,7 @@ jobs:
   # the editor paths (BUILDER_E2E_PATHS). Run it locally before a PR with
   # `npx playwright test -c playwright.builder.config.ts`.
   builder-e2e:
-    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/2', matrix.shard) }}
+    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/4', matrix.shard) }}
     # CRITICAL-PATH-1: it does not wait for Build (the job installs and builds what it needs itself, no artifact comes from Build), so it starts with the
     # unit shards instead of after an 11 min Build; 2 shards of the 192 tests (Playwright --shard) halve its 18.5 min. The job id stays for the
     # `Merge queue gate`; the check names are not branch-ruleset requirements (only Repo guards, API Worker boots on workerd and the gate are).
@@ -585,7 +585,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4] # CI-SPEED-1: 4, not 2 (15 to 17 min per shard was the merge-queue critical path)
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 35, not 25: the green run 42827770627 took 20m03s for 192 tests on one worker (hosted 2 vCPU), 80% of the old
     # cap; a slow runner would cancel a passing suite.
@@ -621,7 +621,7 @@ jobs:
       - name: Run builder E2E
         # on a PR that only matched the router-proof paths the builder suite has nothing to prove
         if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
-        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
+        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/4
         env:
           CI: 'true'
       # ROUTER-PROOF-1: the emailed one-time links against Next's real app router (scripts/ci-affected.mjs ROUTER_PROOF_PATHS). Pull request
@@ -665,7 +665,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && (github.event_name == 'pull_request' && '["1/2","2/2"]' || '["1/4","2/4","3/4","4/4"]') || '["1/1"]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:

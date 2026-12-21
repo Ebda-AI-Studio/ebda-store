@@ -35,7 +35,7 @@
  * package.json / wrangler / next / open-next config (and its Worker entry), the web budget json (a budget change must run its own check), or
  * the root manifest/lockfile and the cf-* scripts (which hit every Worker app).
  * Ordinary source changes are covered by lint/typecheck/unit; the deploy path
- * dry-runs the Worker itself.
+ * dry-runs the Worker itself. CI-SPEED-1 exception: apps/admin also dry-runs when the diff reaches it (adminReached).
  * Exception: apps/marketing (a static export, no OpenNext build) dry-runs on any
  * change to its src/public/scripts or the page-weight budget, so its budget gate
  * runs on the PR that moves it.
@@ -242,6 +242,8 @@ const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.edit
 const OWN_JOB_INTEGRATION = new Set([]);
 /** More affected test files than this and the whole tier runs (a list that long is "everything" anyway). */
 const INTEGRATION_ALL_ABOVE = 40;
+/** Import targets (extensionless, root-relative) of the mounted router table. */
+const ROUTER_TABLE = new Set(['apps/api/src/routes/index', 'apps/api/src/routes']);
 const SRC_EXT = ['.ts', '.tsx', '.mts', '/index.ts'];
 
 function walkTests(dir, out = []) {
@@ -304,6 +306,15 @@ export function integrationPlan(files, root = ROOT) {
         if (!target) continue;
         // a bare directory import resolves to its index
         if (srcChanged.has(target) || srcChanged.has(`${target}/index`)) {
+          run.add(tr);
+          break;
+        }
+        // CI-SPEED-1: a test that mounts the REAL router table (apps/api/src/routes/index) reaches every route and middleware file by import
+        // chain, which this one-hop scan cannot see (export-response-lifecycle ejected five queue runs after a route-only PR passed its lane).
+        if (
+          ROUTER_TABLE.has(target) &&
+          [...srcChanged].some(c => /^apps\/api\/src\/(routes|middleware)\//.test(c))
+        ) {
           run.add(tr);
           break;
         }
@@ -423,11 +434,20 @@ export function classify(files, workspaces) {
     statusTests: all || direct.has('apps/status'),
     accountsTests: all || direct.has('apps/accounts'),
     workers: workspaces
-      .filter(w => workerTouched.has(w.dir) && w.hasWrangler)
+      .filter(w => (workerTouched.has(w.dir) || adminReached(w.dir, ws)) && w.hasWrangler)
       .map(w => w.dir.slice(5)),
     buildApps: ws.filter(w => BUILD_APPS.includes(w.dir)).map(w => w.dir.slice(5)),
     changedFiles: codeFiles,
   };
+}
+
+/**
+ * CI-SPEED-1: the merchant-admin Worker dry-run also runs on a PR whose diff reaches apps/admin (its own source, or a package it imports).
+ * The merge queue already ran it for exactly that diff (mq-scope webAdminNeeded) and 12 of 23 red queue runs were its startup-CPU / size
+ * budget, found 25 minutes after the PR went green. Web is NOT added here (it would add ~9 billed minutes to most PRs); admin only.
+ */
+function adminReached(dir, ws) {
+  return dir === 'apps/admin' && ws.some(w => w.dir === 'apps/admin');
 }
 
 function git(...args) {
