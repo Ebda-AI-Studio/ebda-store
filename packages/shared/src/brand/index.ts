@@ -1027,8 +1027,8 @@ export function productBar(
     return {
       chip: mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       links: [
-        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/#story'),
-        mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/#looks'),
+        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/#journey'),
+        mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/features/#looks'),
         mlink(lang, 'features', L(lang, 'المميزات', 'Features'), '/features/'),
         mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/#pricing'),
         mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/#faq'),
@@ -1137,7 +1137,11 @@ export function siteFooter(
           storeProduct,
           m('store-features', L(lang, 'مميزات ابدأ ستور', 'Ebda Store features'), '/features/'),
           m('store-pricing', L(lang, 'أسعار ابدأ ستور', 'Ebda Store pricing'), '/#pricing'),
-          m('store-templates', L(lang, 'قوالب ابدأ ستور', 'Ebda Store templates'), '/#looks'),
+          m(
+            'store-templates',
+            L(lang, 'قوالب ابدأ ستور', 'Ebda Store templates'),
+            '/features/#looks'
+          ),
           chatProduct,
           m('chat-pricing', L(lang, 'أسعار ابدأ شات', 'Ebda Chat pricing'), '/whatsapp/#pricing'),
         ],

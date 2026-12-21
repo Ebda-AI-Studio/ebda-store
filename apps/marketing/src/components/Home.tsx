@@ -22,12 +22,10 @@ import { JsonLd } from './JsonLd';
 import { Reveal, ScrollFx } from './Motion';
 import { Notice } from './Notice';
 import { StickyCta } from './StickyCta';
-import { StoryPlay } from './StoryPlay';
-import { LooksShowcase } from './LooksShowcase';
+import { Journey } from './Journey';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
-import { initialLooksFragment } from '../lib/looks-initial';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
@@ -82,7 +80,6 @@ function Section({
 
 export function Home({ locale }: { locale: Locale }) {
   const c = COPY[locale];
-  const rtl = locale === 'ar';
   // yearly saving across the plans (annual total vs 12 monthly payments), shown on the yearly toggle; 0 when pricing is unpublished
   const yearlySaving = PRICING_PUBLISHED
     ? Math.min(
@@ -92,11 +89,9 @@ export function Home({ locale }: { locale: Locale }) {
       )
     : 0;
   const renderers: Record<SectionId, () => React.ReactNode> = {
-    story: () => <StoryPlay copy={c.story} sampleNote={c.hero.sampleNote} />,
-    looks: () => (
-      <Section id="looks" title={c.looks.title} className="looks">
-        <p className="lead">{c.looks.lead}</p>
-        <LooksShowcase copy={c.looks} rtl={rtl} initialHtml={initialLooksFragment()} />
+    journey: () => (
+      <Section id="journey" title={c.journey.title}>
+        <Journey steps={c.journey.steps} label={c.journey.label} />
       </Section>
     ),
     features: () => (

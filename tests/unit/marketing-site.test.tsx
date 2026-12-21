@@ -9,6 +9,7 @@ import path from 'node:path';
 import { BRAND, productBar } from '../../packages/shared/src/brand';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
+import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import { pageMetadata, jsonLd } from '../../apps/marketing/src/lib/seo';
 import { PLANS, PRICING_PUBLISHED } from '../../apps/marketing/src/lib/plans';
@@ -67,22 +68,25 @@ describe('marketing nav', () => {
     // drops the slash outside a Next build (trailingSlash is a build flag), so compare without it and pin the data separately.
     const bare = (h: string) => h.replace(/\/(#|$)/, '$1');
     expect(links.map(m => bare(m[1]))).toEqual([
-      '/en#story',
-      '/en#looks',
+      '/en#journey',
+      '/en/features#looks',
       '/en/features',
       '/en#pricing',
       '/en#faq',
     ]);
     expect(productBar('store', 'en').links.map(l => l.path)).toEqual([
-      '/en/#story',
-      '/en/#looks',
+      '/en/#journey',
+      '/en/features/#looks',
       '/en/features/',
       '/en/#pricing',
       '/en/#faq',
     ]);
     // every anchor target exists on the page, in the same order as the sections
     const at = (id: string) => en.indexOf(`<section id="${id}"`);
-    const pos = links.filter(m => m[1].includes('#')).map(m => at(m[1].split('#')[1]));
+    // the Templates link points at /features#looks (HOME-SHORTER-1221), so only the anchors on this page are checked here
+    const pos = links
+      .filter(m => m[1].includes('#') && !m[1].includes('/features'))
+      .map(m => at(m[1].split('#')[1]));
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
@@ -195,8 +199,14 @@ describe('marketing hero and structure', () => {
       expect(html).not.toMatch(
         /id="breakout"|id="about"|id="how"|bo-ring|steps4|story-strip|story-bar/
       );
-      expect(html).toContain('id="story"');
-      for (const n of [1, 2, 3, 4]) expect(html).toContain(`/devices/dahab-story-${n}-900.webp`);
+      expect(html).not.toContain('id="story"');
+    }
+    // HOME-SHORTER-1221: the iPhone story and the template picker moved to /features
+    for (const l of ['ar', 'en'] as const) {
+      const f = renderToStaticMarkup(<FeaturesPage locale={l} />);
+      expect(f).toContain('id="story"');
+      expect(f).toContain('id="looks"');
+      for (const n of [1, 2, 3, 4]) expect(f).toContain(`/devices/dahab-story-${n}-900.webp`);
     }
     const dev = path.resolve(__dirname, '../../apps/marketing/public/devices');
     for (const n of [1, 2, 3, 4])
@@ -226,7 +236,9 @@ describe('marketing hero and structure', () => {
       [ar, 'مثال توضيحي', 'ar'],
       [en, 'Example only, Arabic store', 'en'],
     ] as const) {
-      const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
+      expect(html).not.toContain('id="looks"');
+      const f = renderToStaticMarkup(<FeaturesPage locale={lang} />);
+      const s = f.match(/<section id="looks".*?<section[^>]*data-theme/s)![0];
       expect(s.match(/role="tab"/g)).toHaveLength(5);
       expect(s).toContain('role="tablist"');
       expect(s).toMatch(
@@ -252,7 +264,7 @@ describe('marketing hero and structure', () => {
   });
   it('renders sections in the exact required order', () => {
     // approved audit S3: how it works (story), templates, everything to sell, AI, 3D, pricing, FAQ, close; payments are the strip under the hero
-    const expected = ['story', 'looks', 'features', 'ainative', 'pricing', 'faq', 'start'];
+    const expected = ['journey', 'features', 'ainative', 'pricing', 'faq', 'start'];
     expect([...SECTION_ORDER]).toEqual(expected);
     for (const html of [ar, en]) {
       const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="(?:section|story)[" ]/g)].map(
@@ -260,6 +272,19 @@ describe('marketing hero and structure', () => {
       );
       expect(ids).toEqual(expected);
     }
+  });
+  it('the home journey is boxless v2.2 (DESIGN-V22-1): 4 text steps, one gold line, no border, fill or shadow on a step', () => {
+    for (const html of [ar, en]) {
+      const ol = html.match(/<ol class="jr"[^>]*>.*?<\/ol>/s)![0];
+      expect(ol.match(/<li /g)).toHaveLength(4);
+      expect(ol.match(/class="jr-line"/g)).toHaveLength(3);
+    }
+    const css = readFileSync(
+      path.resolve(__dirname, '../../apps/marketing/src/app/globals.css'),
+      'utf8'
+    );
+    const rule = css.match(/\n\.jr > li \{[^}]*\}/)![0];
+    expect(rule).not.toMatch(/border|background|box-shadow|padding:/);
   });
   it('has landmarks: one h1, one main, header, footer, nav', () => {
     for (const html of [ar, en]) {
@@ -410,10 +435,11 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the story stays on the home; the 3D band lives on /features only (book audit, row 13); the Chat band is not here', () => {
+  it('the story moved to /features (HOME-SHORTER-1221); the 3D band lives on /features only (book audit, row 13); the Chat band is not here', () => {
     for (const html of [ar, en]) {
       expect(html).not.toMatch(/id="model3d"/);
-      expect(html).toContain('id="story"');
+      expect(html).toContain('id="journey"');
+      expect(html).not.toContain('id="story"');
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });

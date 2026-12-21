@@ -30,6 +30,12 @@ interface StoryStep {
   d: string;
 }
 
+export interface JourneyStepCopy {
+  icon: 'chat' | 'spark' | 'bag' | 'check' | 'box' | 'card' | 'search' | 'truck';
+  text: string;
+  state: string;
+}
+
 export interface StoryCopy {
   title: string;
   /** The four steps in order: what you do, and the one line that says how. */
@@ -230,7 +236,13 @@ export interface Copy {
     form: ContactFormCopy;
     otherH: string;
   };
-  /** The Dahab store coming together inside a phone, one complete screen per step (StoryPlay.tsx). */
+  /** The home's "how it works" in the v2.2 boxless system journey (Journey.tsx): 4 steps of the merchant's own path on Ebda Store. */
+  journey: {
+    title: string;
+    label: string;
+    steps: [JourneyStepCopy, JourneyStepCopy, JourneyStepCopy, JourneyStepCopy];
+  };
+  /** The Dahab store coming together inside a phone, one complete screen per step (StoryPlay.tsx), on /features. */
   story: StoryCopy;
   /** The product page running a real 3D model (the same viewer merchants get), per vertical. */
   model3d: Model3dCopy;
@@ -398,6 +410,16 @@ export const COPY: Record<Locale, Copy> = {
           variants: { 'yellow-gold': 'دهب أصفر', 'rose-gold': 'دهب روز', 'white-gold': 'دهب أبيض' },
         },
       },
+    },
+    journey: {
+      title: 'من الفكرة لأول أوردر',
+      label: 'خطوات فتح متجرك على ابدأ ستور',
+      steps: [
+        { icon: 'bag', text: 'اختار اسم متجرك واللينك', state: 'ابدأ' },
+        { icon: 'search', text: 'نزّل منتجاتك بالصور والأسعار', state: 'منتجاتك' },
+        { icon: 'spark', text: 'ظبّط شكل متجرك والذكاء الاصطناعي يشتغل معاك', state: 'شكل المتجر' },
+        { icon: 'check', text: 'أول أوردر يوصلك وتتابع الدفع والشحن من موبايلك', state: 'أوردر' },
+      ],
     },
     story: {
       title: 'متجرك بيتبني قدامك.',
@@ -781,6 +803,24 @@ export const COPY: Record<Locale, Copy> = {
           },
         },
       },
+    },
+    journey: {
+      title: 'From idea to first order',
+      label: 'The steps to open your store on Ebda Store',
+      steps: [
+        { icon: 'bag', text: 'Pick your store’s name and link', state: 'Start' },
+        { icon: 'search', text: 'Add your products with photos and prices', state: 'Products' },
+        {
+          icon: 'spark',
+          text: 'Tune your store’s look, with AI working beside you',
+          state: 'Look',
+        },
+        {
+          icon: 'check',
+          text: 'The first order arrives; follow payment and shipping from your phone',
+          state: 'Order',
+        },
+      ],
     },
     story: {
       title: 'Watch your store come together.',

@@ -143,7 +143,8 @@ describe('claims without proof stay out', () => {
   });
   it.each(LOCALES)('every group of sample order notices has its label (%s)', l => {
     const home = renderToStaticMarkup(<Home locale={l} />);
-    const story = home.match(/<section id="story".*?<\/section>/s)?.[0] ?? '';
+    const features = renderToStaticMarkup(<FeaturesPage locale={l} />);
+    const story = features.match(/<section id="story".*?<\/section>/s)?.[0] ?? '';
     const hero = home.match(/<section class="hero .*?<\/section>/s)?.[0] ?? '';
     for (const part of [hero, story])
       expect(part).toMatch(/data-sample-label="">(مثال توضيحي|Example only)/);
