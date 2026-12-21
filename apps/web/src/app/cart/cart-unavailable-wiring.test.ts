@@ -21,6 +21,9 @@ describe('#1766 cart page wiring', () => {
     expect(cart).toContain('disabled={item.unavailable || item.quantity <= 1}');
     expect(cart).toContain('disabled={item.unavailable || item.quantity >= 10}');
   });
+  it('says no item count when only unavailable lines are left (not "0 items")', () => {
+    expect(cart).toMatch(/\{cartCount > 0 && \(\s*<p[^>]*>\s*\{countText\(/);
+  });
   it('names the unavailable lines in a page-level alert', () => {
     expect(cart).toContain('data-cart-unavailable-banner');
     expect(cart).toMatch(/productUnavailableCopy\(\s*t,\s*unavailableItems\.length/);
