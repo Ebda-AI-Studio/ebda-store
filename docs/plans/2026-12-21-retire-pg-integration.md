@@ -173,3 +173,11 @@ Still to do in accounting: expense-ocr, profit-anomaly, profit-anomaly-revenue-f
 | profit-anomaly-revenue-floor | 3     | same file, "revenue_drop": thin store does not page, real drop pages p0, baseline is the three weeks before the current one (journal entries posted through the DO ledger `postJournalEntry`)                                                                                                                                                                       |
 
 Still to do in accounting: reports, PO/stock, owner-money-decisions, accounting-sale.
+
+### ACCOUNTING-4 (builder1, same PR): GL reports, 1 Postgres file, 12 cases ported
+
+| deleted file      | cases | where each went                                                                                                                                                                                                                                                                                     |
+| ----------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| financial-reports | 12    | `workers-do/accounting-reports.test.ts`: profitAndLoss (5), trialBalance (3), balanceSheet (3), cashflowTrend (1). Same fixture (Jan-Mar 2026 entries, a Feb sale refunded in March) posted through the DO ledger; the March mirror's posted_at is set in SQL as the Postgres file did with Prisma. |
+
+Still to do in accounting: analytics-rollup, tax-report, ledger-order-state, rfm-guest-key (need orders and customers in the DO), then PO/stock, owner-money-decisions, accounting-sale.
