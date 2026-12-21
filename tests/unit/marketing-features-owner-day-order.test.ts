@@ -32,6 +32,8 @@ describe('/features theme order follows the owner day', () => {
   // cash/InstaPay and shipping are each named by ONE card (the payments card is cards and wallets only)
   const CASH = /cash|instapay|كاش|إنستاباي|الدفع عند الاستلام/i;
   const SHIPPING = /ship|deliver|carrier|شحن|الشحن|وصّل|توصّل/i;
+  // "delivery" is not a shipping word here: the cash card says "cash on delivery" (approved copy, FEATURES-COPY-1624-1221)
+  const SHIPPING_ONLY = /ship|carrier|شحن|الشحن/i;
   const ALL_IDS = THEMES.flatMap(t => [...t.ids]);
   for (const l of ['ar', 'en'] as const) {
     it(`${l}: only the cash and InstaPay card names cash or InstaPay`, () => {
@@ -44,7 +46,9 @@ describe('/features theme order follows the owner day', () => {
       expect(ALL_IDS.filter(id => SHIPPING.test(CAPABILITIES[l][id].t))).toEqual(['shipping']);
       const payment = THEMES.find(t => t.id === 'payment')!;
       for (const id of payment.ids)
-        expect(SHIPPING.test(`${CAPABILITIES[l][id].t} ${CAPABILITIES[l][id].d}`), id).toBe(false);
+        expect(SHIPPING_ONLY.test(`${CAPABILITIES[l][id].t} ${CAPABILITIES[l][id].d}`), id).toBe(
+          false
+        );
     });
     it(`${l}: every theme has a title and a lead, and the cash card names cash and InstaPay`, () => {
       for (const t of THEMES) {
