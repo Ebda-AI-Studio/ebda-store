@@ -28,7 +28,7 @@ vi.mock('@api/services/encryption.service', () => ({
 
 import { seedCoaForStore } from '@api/services/accounting/account.service';
 import { postOrderPaymentJournal as postOrderPaymentJournalRaw } from '@api/services/accounting/posting/order-posting';
-import { postRefundJournal as postRefundJournalRaw } from '@api/services/accounting/posting/refund-posting';
+import { postRefundJournal as postRefundJournalRaw } from '../../helpers/postgres-refund-journal';
 import {
   postAmountOnlyRefundJournal,
   postPartialReturnJournal,

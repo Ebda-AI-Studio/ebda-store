@@ -340,7 +340,12 @@ export default function StoreOrdersPage() {
         );
         setRefreshKey(k => k + 1);
       } else {
-        showError(t('toast.errorTitle'), apiError.message || t('errors.markPaid'));
+        showError(
+          t('toast.errorTitle'),
+          apiError.code === 'COD_NO_PENDING_PAYMENT'
+            ? t('errors.markPaidNoPendingCod')
+            : apiError.message || t('errors.markPaid')
+        );
       }
     } catch {
       showError(t('toast.errorTitle'), t('errors.connection'));

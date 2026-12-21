@@ -569,8 +569,12 @@ export function codMarkPaidOp(
       }
       // only an order still waiting for its cash is flipped: a refunded / partially refunded / failed payment state is never
       // turned back into paid by a mark-paid
+      // COD-MARKPAID-1221 (Ahmad, register row 892): and only when a COD row is still waiting for its cash (`cod_pending`), the
+      // same rule delivery (order-status.ts) and the courier statement (stock-books.ts) already apply. An order whose COD rows
+      // are all cancelled / expired / failed is left alone: completing a dead row would book cash nobody is owed.
       if (
         !p ||
+        p.status !== 'cod_pending' ||
         (o.payment_status !== 'unpaid' &&
           !(o.payment_status === 'failed' && p.status === 'cod_pending'))
       )

@@ -909,7 +909,10 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
   ignored_late_refund: { mode: 'driven', test: 'a closed-by-cash-switch notice' },
   refund_notice_full: { mode: 'driven', test: 'provider refund notice that brings' },
   refund_notice_partial: { mode: 'driven', test: 'provider refund notice, partial' },
-  refund_notice_recorded: { mode: 'driven', test: 'already refunded' },
+  refund_notice_recorded: {
+    mode: 'careful',
+    why: 'a completed notice after a full manual refund now books the late second payout (row 3692), so no scenario leaves it unmoved',
+  },
   refund_notice_matched: { mode: 'driven', test: 'refund notice that matches a refund we sent' },
   refund_notice_held_open_claim: {
     mode: 'driven',
@@ -970,6 +973,6 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
   refund_unknown: { mode: 'driven', test: 'partial refund requested, refused' },
   refund_review: { mode: 'careful', why: 'no scenario drives the review events' },
   refund_absorbed: { mode: 'driven', test: 'refund notice that matches a refund we sent' },
-  refund_over: { mode: 'careful', why: 'no scenario drives the over-refund events' },
+  refund_over: { mode: 'driven', test: 'already refunded by hand' },
   unknown: { mode: 'careful', why: 'by design nothing writes it' },
 };

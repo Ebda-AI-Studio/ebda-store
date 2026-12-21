@@ -1988,7 +1988,36 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
   });
   // only a COMPLETED refund is accounted: a pending / failed notice must not file its id (that would make the real, later
   // completed refund look already counted and it would never be added)
-  const s = completed ? s0 : { ...s0, accountedThisEvent: false };
+  // Row 3692 (M13: record, clamp, alert, never abort). The merchant paid the WHOLE charge back by hand (`recordManualRefund`: status
+  // refunded, refunded_amount = amount, source manual_record, no provider refund id, no claim of ours ever) and now the provider
+  // reports a refund of its own with an id nothing has counted. Nothing of ours is in flight, so it cannot be the settle notice of
+  // a claim: it is a SECOND payout. The shared settlement rule cannot see that (it reads "an amount that equals the whole payment" and
+  // "provenance unknown" as no evidence), so it is counted here: the whole reported amount is surplus over the charge, which the
+  // clamp, the `refund_exceeds_charge` event and the P1 alert below then record. An event with no amount cannot be quantified and
+  // keeps the old hold.
+  const lateSecondPayout =
+    completed &&
+    p.status === 'refunded' &&
+    p.refunded_amount >= p.amount &&
+    meta.refundSource === 'manual_record' &&
+    // (accounted ids may exist: an EARLIER late payout of this kind filed its id; every later distinct id is a further payout.
+    // A real provider refund we ever claimed has a claim event, which is excluded below.)
+    !readAccountedRefundEventIds(meta).includes(r.refundId) &&
+    !events.some(e => e.eventType === REFUND_CLAIM_EVENT) &&
+    typeof r.amount === 'number' &&
+    Number.isSafeInteger(r.amount) &&
+    r.amount > 0 &&
+    !answered;
+  const s = lateSecondPayout
+    ? {
+        ...s0,
+        settledTotal: p.refunded_amount + (r.amount as number),
+        isFullRefund: true,
+        accountedThisEvent: true,
+      }
+    : completed
+      ? s0
+      : { ...s0, accountedThisEvent: false };
   // #659 review B1: raise and record the provider's amount on the payment FIRST, in this same section, so the order
   // reversal below (its wallet give-back reads the order's one refundable balance) sees the money that already left.
   const next = {
@@ -2002,14 +2031,17 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     refundReference: r.refundReference ?? (meta.refundReference as string | undefined) ?? null,
     refundStatusUpdatedAt: new Date(now).toISOString(),
   };
-  const raise = completed && (p.status !== 'refunded' || correction !== 0);
+  const raise = completed && (p.status !== 'refunded' || correction !== 0 || lateSecondPayout);
   const newStatus = raise ? (s.isFullRefund ? 'refunded' : 'partially_refunded') : p.status;
   // M13 / MONEY-FACT-1: a provider refund or chargeback that exceeds the charge is an external money fact. It is recorded IN FULL (the
   // payment event and `metadata.refundExcessMinor` carry the provider's amount and the overshoot), the `refunded_amount` bookkeeping column is
   // CLAMPED to what was charged, a P1 alert is raised, and the write is never aborted (an abort would lose the debit). One writer owns this clamp.
   const overMinor = raise ? Math.max(0, s.settledTotal - p.amount) : 0;
   const bookedTotal = raise ? Math.min(s.settledTotal, p.amount) : p.refunded_amount;
-  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor } : next;
+  // each further late payout ADDS to the recorded surplus (the per-event amount stays on its own `refund_exceeds_charge` event)
+  const priorExcess =
+    lateSecondPayout && typeof meta.refundExcessMinor === 'number' ? meta.refundExcessMinor : 0;
+  const nextMeta = overMinor > 0 ? { ...next, refundExcessMinor: overMinor + priorExcess } : next;
   db.run(
     'UPDATE payments SET metadata = ?, status = ?, refunded_amount = ?, updated_at = ? WHERE id = ?',
     [JSON.stringify(nextMeta), newStatus, bookedTotal, now, p.id]
@@ -2084,6 +2116,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     completed &&
     !orderAlreadyReversed &&
     !answered &&
+    !lateSecondPayout && // the surplus of a second payout is not a sale reversal: nothing is booked on the order for it
     (s.accountedThisEvent || s.isFullRefund) &&
     s.settledTotal - p.refunded_amount > 0
   ) {
