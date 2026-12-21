@@ -16,6 +16,7 @@ vi.mock('@api/lib/logger', () => ({ default: { warn: vi.fn(), error: vi.fn(), in
 
 import {
   analyticsDashboardPrefix,
+  NON_REVENUE_MONEY_OPS,
   invalidateStoreRevenueCaches,
   moneyOpMayChangeRevenue,
 } from '@api/lib/revenue-cache';
@@ -65,10 +66,30 @@ describe('moneyOpMayChangeRevenue: classification over the real op list', () => 
     expect(moneyOpMayChangeRevenue('doMetricReset')).toBe(true); // the exact name only, never a prefix
   });
 
-  it('a page view (viewRecord) drops neither the dashboard nor the customers cache; writes that change a customer still do', () => {
-    expect(MONEY_OP_NAMES).toContain('viewRecord');
-    expect(moneyOpMayChangeRevenue('viewRecord')).toBe(false);
-    for (const op of ['confirmPayment', 'cancel', 'orderStatus', 'createAdminOrder'])
+  // one test per op class: a non-revenue write is a registered money op and drops neither the dashboard nor the customers cache
+  it.each(Object.entries(NON_REVENUE_MONEY_OPS))(
+    'non-revenue class %s never invalidates the revenue caches',
+    (_class, ops) => {
+      for (const op of ops) {
+        expect(MONEY_OP_NAMES, op).toContain(op);
+        expect(moneyOpMayChangeRevenue(op), op).toBe(false);
+      }
+    }
+  );
+
+  it('writes that change an order, a payment, a refund or a customer still invalidate', () => {
+    for (const op of [
+      'confirmPayment',
+      'cancel',
+      'orderStatus',
+      'createAdminOrder',
+      'refundComplete',
+      'returnFinish',
+      'codMarkPaid',
+      'walletEntry',
+      'orderAnonymize',
+      'eraseShopper',
+    ])
       expect(moneyOpMayChangeRevenue(op), op).toBe(true);
   });
 
@@ -79,11 +100,13 @@ describe('moneyOpMayChangeRevenue: classification over the real op list', () => 
   it('every op that is neither a read nor createOrder invalidates (a new write op is covered by default)', () => {
     const silent = MONEY_OP_NAMES.filter(op => !moneyOpMayChangeRevenue(op));
     // the ONLY silent ops are reads and the documented createOrder: a new op name must not slip into this list unreviewed
+    const listed = new Set<string>(Object.values(NON_REVENUE_MONEY_OPS).flat());
     for (const op of silent)
       expect(
-        /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|doMetric$|createOrder$|viewRecord$)/.test(
-          op
-        ),
+        listed.has(op) ||
+          /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|doMetric$|createOrder$)/.test(
+            op
+          ),
         op
       ).toBe(true);
   });
