@@ -5,16 +5,26 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { open, PRODUCTS, SHOP, test } from './phone';
 
-/** Keeps the notice away until `appearUnder` lets it in: the fonts never report ready and its 1.2 s fallback is held. */
+/**
+ * Keeps the notice away until `appearUnder` lets it in: the fonts never report ready and its 1.2 s fallback is held. The 500 ms
+ * timer that arms it afterwards is held too, so a slow runner still taps inside that window.
+ */
 async function holdNotice(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as { letNoticeIn: () => void };
     const real = window.setTimeout.bind(window);
     const held: Array<() => void> = [];
-    window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) =>
-      ms === 1200 ? (held.push(fn), 0) : real(fn, ms, ...rest)) as typeof window.setTimeout;
+    let letIn = false;
+    window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      if (ms === 1200) return (held.push(fn), 0);
+      if (ms === 500 && letIn) return 0; // never arms
+      return real(fn, ms, ...rest);
+    }) as typeof window.setTimeout;
     Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) });
-    w.letNoticeIn = () => held.splice(0).forEach(fn => fn());
+    w.letNoticeIn = () => {
+      letIn = true;
+      held.splice(0).forEach(fn => fn());
+    };
   });
 }
 
