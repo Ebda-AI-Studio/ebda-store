@@ -46,7 +46,7 @@ jobs:
     name: Alert (deduped)
     # Never on a fork. A forged `result` can only open an issue or page the owner, nothing else is reachable from here.
     if: github.repository_owner == 'Ebda-AI-Studio'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 3
     # One alert at a time per watched workflow: two overlapping runs (a re-run beside the scheduled one) would both see "no open issue" and
     # open two issues and page twice (row 722). Queued, never cancelled: a page must not be dropped.
