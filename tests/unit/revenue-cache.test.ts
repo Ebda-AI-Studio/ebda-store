@@ -65,6 +65,13 @@ describe('moneyOpMayChangeRevenue: classification over the real op list', () => 
     expect(moneyOpMayChangeRevenue('doMetricReset')).toBe(true); // the exact name only, never a prefix
   });
 
+  it('a page view (viewRecord) drops neither the dashboard nor the customers cache; writes that change a customer still do', () => {
+    expect(MONEY_OP_NAMES).toContain('viewRecord');
+    expect(moneyOpMayChangeRevenue('viewRecord')).toBe(false);
+    for (const op of ['confirmPayment', 'cancel', 'orderStatus', 'createAdminOrder'])
+      expect(moneyOpMayChangeRevenue(op), op).toBe(true);
+  });
+
   it('the guest checkout hot path is the one documented bounded-stale write', () => {
     expect(moneyOpMayChangeRevenue('createOrder')).toBe(false);
   });
@@ -74,7 +81,7 @@ describe('moneyOpMayChangeRevenue: classification over the real op list', () => 
     // the ONLY silent ops are reads and the documented createOrder: a new op name must not slip into this list unreviewed
     for (const op of silent)
       expect(
-        /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|doMetric$|createOrder$)/.test(
+        /^(analytics|search|loyalty(CustomerPoints|History|Members|Stats|StoreTransactions|ImportState)$|receipt(Get|List)$|trialBalance$|periodGlCredits$|accountTotals$|stockValue$|quoteOrder$|paymentIndexCheck$|doMetric$|createOrder$|viewRecord$)/.test(
           op
         ),
         op

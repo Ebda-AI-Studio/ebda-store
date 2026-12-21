@@ -30,9 +30,22 @@ const READ_ONLY_MONEY_OP =
  */
 const BOUNDED_STALE_MONEY_OP = new Set(['createOrder']);
 
+/**
+ * `viewRecord` (a storefront page-view beacon, one per shopper page view) runs through the money-op transport but changes no
+ * order, payment or customer figure. Neither cache it used to drop reads a live view: the dashboard payload takes its views only
+ * from the nightly `funnel_snapshots` rollup (`AnalyticsService.getViewsConversion`), never from `product_daily_views`, and the
+ * customers snapshot (`customer-aggregate.service.ts`) reads orders and customers only. Dropping both on every view cost 2
+ * AuthState calls (cache-generation bumps) plus KV list/get/delete per view, the dominant cost of `POST /public/:storeId/views`.
+ */
+const NEVER_REVENUE_MONEY_OP = new Set(['viewRecord']);
+
 /** True when a money op (a Durable Object `moneyOp` name) can change what the revenue figures read. */
 export function moneyOpMayChangeRevenue(op: string): boolean {
-  return !READ_ONLY_MONEY_OP.test(op) && !BOUNDED_STALE_MONEY_OP.has(op);
+  return (
+    !READ_ONLY_MONEY_OP.test(op) &&
+    !BOUNDED_STALE_MONEY_OP.has(op) &&
+    !NEVER_REVENUE_MONEY_OP.has(op)
+  );
 }
 
 /**
