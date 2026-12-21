@@ -6,6 +6,7 @@
  */
 import { z } from 'zod/v3';
 import { isFreshQuoteTime, type FetchLike } from './gold-api';
+import { fetchFailure, rejectQuote, type ReportFeedFailure } from './failure';
 
 /** This source publishes once a day, so its own tolerance is wider than a spot quote's (Ruling B5-36). */
 export const MAX_FX_AGE_MS = 36 * 60 * 60 * 1000;
@@ -33,19 +34,24 @@ export function resetUsdEgpMemo(): void {
 export async function fetchUsdEgpMicro(
   fetchImpl: FetchLike,
   signal: AbortSignal,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  report: ReportFeedFailure = () => {}
 ): Promise<{ micro: number; atMs: number } | null> {
   if (memo && nowMs < memo.reuseUntilMs && isFreshQuoteTime(memo.atMs, nowMs, MAX_FX_AGE_MS))
     return { micro: memo.micro, atMs: memo.atMs };
+  let readingBody = false;
   try {
     const res = await fetchImpl(USD_RATES_URL, { signal, headers: { Accept: 'application/json' } });
-    if (!res.ok) return null; // a 429 is NOT retried within the run; the next source / run handles it
+    if (!res.ok) return rejectQuote(report, { code: 'http', status: res.status }); // a 429 is NOT retried within the run; the next source / run handles it
+    readingBody = true;
     const parsed = bodySchema.safeParse(await res.json());
-    if (!parsed.success) return null;
+    if (!parsed.success) return rejectQuote(report, { code: 'schema' });
     const micro = Math.round(parsed.data.rates.EGP * 1_000_000);
-    if (!Number.isSafeInteger(micro) || micro <= 0) return null;
+    if (!Number.isSafeInteger(micro) || micro <= 0)
+      return rejectQuote(report, { code: 'quote-range' });
     const atMs = parsed.data.time_last_update_unix * 1000;
-    if (!isFreshQuoteTime(atMs, nowMs, MAX_FX_AGE_MS)) return null;
+    if (!isFreshQuoteTime(atMs, nowMs, MAX_FX_AGE_MS))
+      return rejectQuote(report, { code: 'quote-time' });
     const next = parsed.data.time_next_update_unix;
     memo = {
       micro,
@@ -53,7 +59,7 @@ export async function fetchUsdEgpMicro(
       reuseUntilMs: next ? Math.max(nowMs, next * 1000) : nowMs + DEFAULT_REUSE_MS,
     };
     return { micro, atMs };
-  } catch {
-    return null;
+  } catch (error) {
+    return rejectQuote(report, fetchFailure(signal, readingBody, error));
   }
 }

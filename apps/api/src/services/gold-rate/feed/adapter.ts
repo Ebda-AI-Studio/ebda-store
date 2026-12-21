@@ -13,6 +13,7 @@ import { GOLD_KARATS, goldRateJumpBps, type GoldKarat } from '@ebda/shared';
 import { fetchXauUsdMicro, type FetchLike } from './gold-api';
 import { fetchUsdEgpMicro } from './er-api';
 import { fetchEgpPerXau } from './currency-api';
+import type { FeedFailure } from './failure';
 
 /** Troy ounce in grams x 10^7 (31.1034768 g). */
 const OZ_GRAMS_E7 = BigInt(311034768);
@@ -67,10 +68,13 @@ export interface GoldFeedQuote {
   };
 }
 
+type FeedSource = 'spot' | 'fx' | 'currency-cdn' | 'currency-mirror' | 'primary' | 'fallback';
+type SourceFailures = Partial<Record<FeedSource, FeedFailure>>;
+
 export type GoldFeedResult =
   | { kind: 'ok'; quote: GoldFeedQuote }
   | { kind: 'disagree'; primary: GoldFeedQuote; fallback: GoldFeedQuote; diffBps: number }
-  | { kind: 'down' };
+  | { kind: 'down'; failures?: SourceFailures };
 
 export interface GoldFeedAdapter {
   fetch(signal: AbortSignal): Promise<GoldFeedResult>;
@@ -110,40 +114,55 @@ export function goldFeed(deps: FeedDeps = {}): GoldFeedAdapter {
   return {
     async fetch(signal: AbortSignal): Promise<GoldFeedResult> {
       const now = nowFn();
+      const failures: SourceFailures = {};
+      const record = (source: FeedSource, failure: FeedFailure) => {
+        failures[source] = failure;
+      };
       const [xau, usdEgp, fb] = await Promise.all([
-        fetchXauUsdMicro(fetchImpl, signal, now.getTime()),
-        fetchUsdEgpMicro(fetchImpl, signal, now.getTime()),
-        fetchEgpPerXau(fetchImpl, signal, now.getTime()),
+        fetchXauUsdMicro(fetchImpl, signal, now.getTime(), reason => record('spot', reason)),
+        fetchUsdEgpMicro(fetchImpl, signal, now.getTime(), reason => record('fx', reason)),
+        fetchEgpPerXau(fetchImpl, signal, now.getTime(), record),
       ]);
-      const spike = (q: GoldFeedQuote | null) =>
-        q &&
-        deps.previous24k &&
-        (q.per24kGramPiastres > deps.previous24k * 10 ||
-          q.per24kGramPiastres * 10 < deps.previous24k)
-          ? null
-          : q;
+      const validate = (source: GoldFeedQuote['source'], q: GoldFeedQuote | null) => {
+        if (!q) {
+          record(source, { code: 'quote-range' });
+          return null;
+        }
+        const previous = deps.previous24k;
+        if (
+          previous &&
+          (q.per24kGramPiastres > previous * 10 || q.per24kGramPiastres * 10 < previous)
+        ) {
+          record(source, { code: 'spike' });
+          return null;
+        }
+        return q;
+      };
 
       // XAUUSD(micro) x USDEGP(micro) / 10^12 = EGP per oz ; x 100 piastres / 31.1034768
       //   = xau x egp x 100 x 10^7 / (10^12 x 311034768) = xau x egp / (311034768 x 10^3)
-      const primary = spike(
+      const primary =
         xau && usdEgp
-          ? quoteFrom(
+          ? validate(
               'primary',
-              B(xau.micro) * B(usdEgp.micro),
-              OZ_GRAMS_E7 * B(1000),
-              {
-                xauUsdMicro: xau.micro,
-                usdEgpMicro: usdEgp.micro,
-                quotedAt: new Date(Math.min(xau.atMs, usdEgp.atMs)).toISOString(),
-              },
-              now
+              quoteFrom(
+                'primary',
+                B(xau.micro) * B(usdEgp.micro),
+                OZ_GRAMS_E7 * B(1000),
+                {
+                  xauUsdMicro: xau.micro,
+                  usdEgpMicro: usdEgp.micro,
+                  quotedAt: new Date(Math.min(xau.atMs, usdEgp.atMs)).toISOString(),
+                },
+                now
+              )
             )
-          : null
-      );
+          : null;
       // egpPerXau = egpMicro / 10^6 / (xauFrac / 10^12) = egpMicro x 10^6 / xauFrac ; piastres/g = that x 100 x 10^7 / 311034768
-      const fallback = spike(
-        fb
-          ? quoteFrom(
+      const fallback = fb
+        ? validate(
+            'fallback',
+            quoteFrom(
               'fallback',
               B(fb.egpMicro) * B(1_000_000) * B(100) * B(10_000_000),
               B(fb.xauFrac) * OZ_GRAMS_E7,
@@ -154,8 +173,8 @@ export function goldFeed(deps: FeedDeps = {}): GoldFeedAdapter {
               },
               now
             )
-          : null
-      );
+          )
+        : null;
 
       if (primary && fallback) {
         const diffBps = goldRateJumpBps(primary.per24kGramPiastres, fallback.per24kGramPiastres);
@@ -167,7 +186,7 @@ export function goldFeed(deps: FeedDeps = {}): GoldFeedAdapter {
       }
       if (primary) return { kind: 'ok', quote: primary };
       if (fallback) return { kind: 'ok', quote: fallback };
-      return { kind: 'down' };
+      return { kind: 'down', failures };
     },
   };
 }

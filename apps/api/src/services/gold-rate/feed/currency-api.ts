@@ -5,6 +5,7 @@
  */
 import { z } from 'zod/v3';
 import { MAX_QUOTE_AGE_MS, isFreshQuoteTime, type FetchLike } from './gold-api';
+import { fetchFailure, type FeedFailure } from './failure';
 
 export const FALLBACK_URLS = [
   'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
@@ -28,22 +29,34 @@ const bodySchema = z.object({
 export async function fetchEgpPerXau(
   fetchImpl: FetchLike,
   signal: AbortSignal,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  report: (mirror: 'currency-cdn' | 'currency-mirror', reason: FeedFailure) => void = () => {}
 ): Promise<{ egpMicro: number; xauFrac: number; atMs: number } | null> {
-  for (const url of FALLBACK_URLS) {
+  for (const [i, url] of FALLBACK_URLS.entries()) {
+    const mirror = i === 0 ? 'currency-cdn' : 'currency-mirror';
+    let readingBody = false;
     try {
       const res = await fetchImpl(url, { signal, headers: { Accept: 'application/json' } });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        report(mirror, { code: 'http', status: res.status });
+        continue;
+      }
+      readingBody = true;
       const parsed = bodySchema.safeParse(await res.json());
-      if (!parsed.success) continue;
+      if (!parsed.success) {
+        report(mirror, { code: 'schema' });
+        continue;
+      }
       // today's file counts as "now" (its day has not ended); a past day counts from its last second
       const startMs = Date.parse(`${parsed.data.date}T00:00:00Z`);
       const atMs = Math.min(Date.parse(`${parsed.data.date}T23:59:59Z`), nowMs);
       if (
         !Number.isFinite(startMs) ||
         !isFreshQuoteTime(startMs <= nowMs ? atMs : startMs, nowMs, MAX_QUOTE_AGE_MS)
-      )
+      ) {
+        report(mirror, { code: 'quote-time' });
         continue; // try the other mirror: it may be newer
+      }
       const egpMicro = Math.round(parsed.data.usd.egp * 1_000_000);
       // 12 decimals: xau is about 2.4e-4, so 12 places keep 8 significant digits
       const xauFrac = Math.round(parsed.data.usd.xau * 1_000_000_000_000);
@@ -54,8 +67,9 @@ export async function fetchEgpPerXau(
         xauFrac > 0
       )
         return { egpMicro, xauFrac, atMs };
-    } catch {
-      // try the next mirror
+      report(mirror, { code: 'quote-range' });
+    } catch (error) {
+      report(mirror, fetchFailure(signal, readingBody, error));
     }
   }
   return null;

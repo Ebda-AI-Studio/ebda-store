@@ -76,7 +76,7 @@ export async function handleGoldRateFeedFetch(
           source: 'cron.gold-rate-feed',
           title: 'Gold rate feed: every source is down',
           body: `${stores.length} store(s) use the automatic rate and none was updated this run.`,
-          context: { stores: stores.length },
+          context: { stores: stores.length, failures: result.failures ?? {} },
         })
       );
       return { stores: stores.length, outcome: 'down' };
