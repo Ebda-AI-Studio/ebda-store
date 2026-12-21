@@ -37,7 +37,7 @@ jobs:
   publish:
     name: Upload hashed demo media (add-only) and verify every URL
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 30
     environment: production
     env:
@@ -72,7 +72,7 @@ jobs:
     name: Repoint dry run (prints the diff for the five demo stores, writes nothing)
     needs: [publish]
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 40
     environment: production
     env:
@@ -125,7 +125,7 @@ jobs:
     name: Repoint the demo stores at the hashed files (manual, apply=true only)
     needs: [publish]
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.apply == true
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 40
     # A separate environment on purpose: add required reviewers to `demo-repoint` to gate every live repoint.
     environment: demo-repoint
@@ -154,7 +154,7 @@ jobs:
     name: Notify on failure
     needs: [publish, repoint-dry, repoint-apply]
     if: always() && (needs.publish.result == 'failure' || needs.repoint-dry.result == 'failure' || needs.repoint-apply.result == 'failure')
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:
       - name: Send Telegram alert

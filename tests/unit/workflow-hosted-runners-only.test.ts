@@ -1,9 +1,4 @@
-/**
- * The repo's runner-policy guard. Every `runs-on` is a repo variable with a fallback for the day the variable is missing, never a bare label:
- * - a workflow that runs on `pull_request` falls back to the hosted `["ubuntu-24.04"]`, because it runs code of people outside, and that may
- *   not land on our own machine (Ruling PR-FALLBACK-HOSTED-1; this repo is public, hosted minutes are free);
- * - every other workflow falls back to a Mac label: heavy `["self-hosted","ebda-mac"]`, light `["ebda-mac-light"]` (Ruling NO-HOSTED-RUNNERS-1).
- */
+/** Every Store workflow job must have a GitHub-hosted fallback, including scheduled and deploy jobs. */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,61 +35,31 @@ function runsOnValues(): Array<{ file: string; line: number; value: string }> {
   );
 }
 
-/** Does this workflow run on a pull request, so on code of people outside? */
-function runsOnPr(source: string): boolean {
-  const on = (yaml.load(source) as { on?: unknown }).on ?? {};
-  const events = typeof on === 'string' ? [on] : Array.isArray(on) ? on : Object.keys(on);
-  return events.some(e => /^pull_request(_target)?$/.test(String(e)));
-}
-
-describe('every workflow job has the fallback of its kind', () => {
-  it('actually reads the workflows (the walk is not silently empty)', () => {
+describe('every workflow job falls back to a GitHub-hosted runner', () => {
+  it('reads the workflow jobs, including scheduled, deploy and pull request jobs', () => {
     expect(workflowFiles).toEqual(
-      expect.arrayContaining(['ci.yml', 'gitleaks.yml', 'semgrep.yml', 'blast-radius.yml'])
+      expect.arrayContaining(['ci.yml', 'gitleaks.yml', 'semgrep.yml', 'cf-api-deploy.yml'])
     );
     expect(runsOnValues().length).toBeGreaterThan(10);
   });
 
-  // Heavy jobs read EBDA_RUNS_ON; light ones EBDA_LIGHT_RUNS_ON first (Ruling HOST-RUNNERS-2).
-  const heavy = (fallback: string) => `\${{ fromJSON(vars.EBDA_RUNS_ON || '${fallback}') }}`;
-  const light = (fallback: string) =>
-    `\${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '${fallback}') }}`;
-  const HOSTED = '["ubuntu-24.04"]';
-  const PR_FORMS = [heavy(HOSTED), light(HOSTED)];
-  const OTHER_FORMS = [heavy('["self-hosted","ebda-mac"]'), light('["ebda-mac-light"]')];
-
-  /** Runs on a pull request and still has the Mac fallback: its file is being changed in PR #1390. Goes with that line, never grows. */
-  const STILL_MAC = ['first-shop-journey.yml'];
-
-  const onPr = new Set(
-    workflowFiles.filter(f => runsOnPr(fs.readFileSync(path.join(WORKFLOWS, f), 'utf8')))
-  );
-  const wrong = (values: ReturnType<typeof runsOnValues>, forms: string[]) =>
-    values.filter(r => !forms.includes(r.value));
-  const show = (values: ReturnType<typeof runsOnValues>) =>
-    values.map(r => `${r.file}:${r.line} -> ${r.value}`);
-
-  it('knows which workflows run on a pull request', () => {
-    expect([...onPr]).toEqual(expect.arrayContaining(['ci.yml', 'gitleaks.yml', 'pr-quality.yml']));
-    for (const f of ['cf-api-deploy.yml', 'semgrep.yml', 'ai-review.yml'])
-      expect(onPr.has(f), f).toBe(false);
-    expect(runsOnPr('on: pull_request')).toBe(true);
-    expect(runsOnPr('on: [push, pull_request_target]')).toBe(true);
-    expect(runsOnPr('on: [push]')).toBe(false);
-  });
-  it('a workflow that runs on a pull request falls back to the hosted machine', () => {
-    const bad = wrong(
-      runsOnValues().filter(r => onPr.has(r.file)),
-      PR_FORMS
-    );
-    expect(show(bad.filter(r => !STILL_MAC.includes(r.file)))).toEqual([]);
-    expect([...new Set(bad.map(r => r.file))], 'STILL_MAC holds a file that is right now').toEqual(
-      STILL_MAC
-    );
-  });
-  it('every other workflow falls back to a Mac label and names no hosted image', () => {
-    const values = runsOnValues().filter(r => !onPr.has(r.file));
-    expect(show(wrong(values, OTHER_FORMS))).toEqual([]);
+  it('accepts only the heavy or light Ubuntu fallback, never a self-hosted label or group', () => {
+    // Parse YAML rather than grepping lines: block lists, inline maps and quoted keys must count.
+    const hosted = new Set<unknown>([
+      `\${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}`,
+      `\${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}`,
+    ]);
+    const invalid = workflowFiles.flatMap(file => {
+      const workflow = yaml.load(fs.readFileSync(path.join(WORKFLOWS, file), 'utf8')) as {
+        jobs: Record<string, { uses?: string; 'runs-on'?: unknown }>;
+      };
+      return Object.entries(workflow.jobs).flatMap(([job, config]) => {
+        if (config.uses && !Object.hasOwn(config, 'runs-on')) return [];
+        if (hosted.has(config['runs-on'])) return [];
+        return [`${file}:${job} -> ${JSON.stringify(config['runs-on'])}`];
+      });
+    });
+    expect(invalid).toEqual([]);
   });
 });
 
@@ -140,8 +105,6 @@ describe('nothing under .github mentions a self-hosted runner or its switches', 
       .join('\n');
     const exempt = EXEMPT[_rel.split(path.sep).join('/')];
     if (exempt) code = code.replace(exempt, '');
-    // Ruling NO-HOSTED-RUNNERS-1: the heavy Mac fallback label set is the other allowed self-hosted mention in code (exact string).
-    code = code.split(`'["self-hosted","ebda-mac"]'`).join('');
     for (const re of FORBIDDEN) {
       expect(code, `${_rel} matches ${re}`).not.toMatch(re);
     }

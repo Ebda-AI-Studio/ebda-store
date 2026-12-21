@@ -22,7 +22,7 @@ jobs:
   masters:
     name: Render the masters and upload them as an artifact
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 240
     environment: production
     env:

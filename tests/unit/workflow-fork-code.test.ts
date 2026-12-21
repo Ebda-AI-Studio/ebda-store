@@ -41,9 +41,6 @@ function open(source: string): string[] {
     .map(([name]) => name);
 }
 
-/** Open jobs per workflow, may only go down (35 when this guard came). The last file is being changed in PR #1390. */
-const KNOWN: Record<string, number> = { 'first-shop-journey.yml': 1 };
-
 describe('code of a fork and our own machine', () => {
   const found = Object.fromEntries(
     readdirSync(DIR)
@@ -51,15 +48,8 @@ describe('code of a fork and our own machine', () => {
       .map(f => [f, open(readFileSync(path.join(DIR, f), 'utf8'))] as const)
       .filter(([, jobs]) => jobs.length)
   );
-  it('no workflow has more open jobs than listed', () => {
-    const more = Object.entries(found).filter(([f, jobs]) => jobs.length > (KNOWN[f] ?? 0));
-    expect(Object.fromEntries(more)).toEqual({});
-  });
-  it('the list holds no number that is too high', () => {
-    expect(
-      Object.entries(KNOWN).filter(([f, n]) => (found[f]?.length ?? 0) < n),
-      'lower these numbers'
-    ).toEqual([]);
+  it('no workflow lets a fork job run on a named self-hosted runner', () => {
+    expect(found).toEqual({});
   });
   it('the guard sees a job of ci.yml that gets the Mac fallback back', () => {
     const source = readFileSync(path.join(DIR, 'ci.yml'), 'utf8');

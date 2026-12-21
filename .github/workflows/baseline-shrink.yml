@@ -26,7 +26,7 @@ env:
 jobs:
   shrink:
     name: Shrink baselines
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 40
     # fork-guard-exempt: schedule / manual dispatch on main only; nothing from a fork runs here
     if: github.ref == 'refs/heads/main'
