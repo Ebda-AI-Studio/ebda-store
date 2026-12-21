@@ -64,3 +64,16 @@ describe('sendAndRecordNewsletterWelcome', () => {
     expect(await sendAndRecordNewsletterWelcome('s1', 'a@b.co', 'en')).toBe('failed');
   });
 });
+
+describe('a placeholder address (.invalid) is skipped, never sent (review of #1585)', () => {
+  it('records skipped and does not even call the mailer', async () => {
+    expect(await sendAndRecordNewsletterWelcome('s1', 'guest@wa.placeholder.invalid', 'en')).toBe(
+      'skipped'
+    );
+    expect(h.sendWelcome).not.toHaveBeenCalled();
+    expect(h.updateMany).toHaveBeenCalledWith({
+      where: { storeId: 's1', email: 'guest@wa.placeholder.invalid' },
+      data: { welcomeEmailStatus: 'skipped', welcomeEmailAt: expect.any(Date) },
+    });
+  });
+});

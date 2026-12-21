@@ -2,6 +2,7 @@ import logger from '../lib/logger';
 import { storeWriter } from '../lib/repo-factory';
 import { EmailService } from './email.service';
 import { isSuppressedRecipientError } from './mail-transport';
+import { isUndeliverableAddress } from '../lib/undeliverable-email';
 
 type WelcomeOutcome = 'sent' | 'failed' | 'skipped';
 
@@ -16,9 +17,9 @@ export async function sendAndRecordNewsletterWelcome(
   email: string,
   language: 'en' | 'ar' | undefined
 ): Promise<WelcomeOutcome> {
-  let outcome: WelcomeOutcome = 'sent';
+  let outcome: WelcomeOutcome = isUndeliverableAddress(email) ? 'skipped' : 'sent'; // a `.invalid` placeholder can never receive mail: nothing is sent, so it is not 'sent'
   try {
-    await EmailService.sendWelcome(storeId, { email, name: '' }, language);
+    if (outcome === 'sent') await EmailService.sendWelcome(storeId, { email, name: '' }, language);
   } catch (err) {
     if (isSuppressedRecipientError(err)) {
       // The provider refused the address (bounce / complaint list): nothing was sent and nothing is wrong. Not 'sent', not 'failed'.

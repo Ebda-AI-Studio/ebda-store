@@ -15,7 +15,11 @@ export const META = JSON.parse(
   fs.readFileSync(path.join(here, '../../cf-schema/generated/prisma-meta.json'), 'utf8')
 ) as Meta;
 // 0001 plus the columns added after it (an order insert names them)
-const STORE_SQL = ['0001_init.sql', '0013_order_delivery_unset.sql']
+const STORE_SQL = [
+  '0001_init.sql',
+  '0013_order_delivery_unset.sql',
+  '0015_newsletter_welcome_email_status.sql',
+]
   .map(f => fs.readFileSync(path.join(here, '../../cf-schema/migrations/store', f), 'utf8'))
   .join('\n');
 
