@@ -151,3 +151,15 @@ Order and owners (controller 2026-12-21):
 - C (79 files) stays out until A and B land.
 - Postgres leaves ci.yml (three services: tap-targets, test-integration, test-e2e) only in the PR that lands the last group. B4's #1642 lock logging is not touched here.
 - builder1 owns **accounting** (every `accounting/*` file of B and C) EXCEPT `accounting-refund` and `accounting-partial-return` (parked with the refund set, builder2) and `accounting/wallet-gl` (wallet, builder6). Plan and case mapping: `docs/plans/2026-12-22-retire-pg-accounting-1.md` (PR 1673: coa-seed, journal-service, sequence-service, accounting-idempotency). Rule for every accounting PR: each case is ported before its Postgres file is deleted; a Postgres-only mechanism is deleted with a mapping line (PG-NO-PORT-1222).
+
+### ACCOUNTING-2 (builder1, folded into this PR per GROUPS-1222): 5 Postgres files, 15 cases, ported to workerd
+
+| deleted file                 | cases | where each went                                                                                                                                                                                                 |
+| ---------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| accounting-stock-adjustment  | 5     | `workers-do/accounting-books-ops.test.ts` "stock adjustment posting per type": damage/theft/write_off/found/return_to_supplier -> counterpart account, balanced, 20000 impact, side by sign, idempotent re-book |
+| accounting-expense-lifecycle | 3     | same file, "expense lifecycle": happy path (numbered, approve, post, DR 5200 / CR 1000), reject path, never-approved cannot post; plus the paid-from guard (INVALID_PAID_FROM)                                  |
+| bank-reconcile-difference    | 2     | same file, "bank ledger side" (`bankLedgerSideOp`): no period start resolves; period start filters                                                                                                              |
+| supplier-service             | 1     | `workers-do/accounting-suppliers.test.ts` "supplier service" (+ a two-store isolation case the Postgres file never had)                                                                                         |
+| supplier-route-clear         | 3     | same file, "an emptied optional field clears the column": the route's own `updateSchema` + `updateSupplier` on the DO. The supertest wiring mocked auth out and proved nothing about the DO                     |
+
+Still to do in accounting: expense-ocr, profit-anomaly, profit-anomaly-revenue-floor, then reports, PO/stock, owner-money-decisions, accounting-sale. Ledger core (coa-seed, journal-service, sequence-service, accounting-idempotency) is in PR 1673 for the consolidator to fold.
