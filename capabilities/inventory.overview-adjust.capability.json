@@ -28,9 +28,17 @@
       "ازاي اغير كمية المخزون؟",
       "خلص المنتج وانا معايا 5",
       "مخزوني بيسالب",
-      "شوف تاريخ حركة المخزون"
+      "شوف تاريخ حركة المخزون",
+      "زوّد مخزون المنتج",
+      "نقّص مخزون المنتج"
     ],
-    "en": ["How do I update stock?", "Why is my stock negative?"]
+    "en": [
+      "How do I update stock?",
+      "Why is my stock negative?",
+      "Raise the stock of a product by 1",
+      "Increase or reduce a product's stock",
+      "Set a product's stock to 10"
+    ]
   },
   "steps": ["Stock > Inventory."],
   "edgeCases": [
