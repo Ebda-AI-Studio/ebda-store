@@ -3,8 +3,8 @@
  * fill time, disposable-domain block, per-email-domain daily cap, and the
  * per-IP / per-/24 velocity limiters. Allowed vs blocked for each.
  *
- * Lives in tests/integration: the one-use token claim and per-domain counter need Redis (CI's
- * integration job has it; the unit job does not).
+ * Moved from tests/integration (M11, register row 1083): it never touched Postgres, it only needed Redis. The one-use
+ * token claim (SET NX) and the per-domain counter (INCR + EXPIRE) now run against an in-memory client.
  *
  * The shared limiters are skipped under vitest, so velocity is driven through
  * the limiter factories with the skip turned off (same approach as
@@ -18,7 +18,7 @@
  *   3. signup-abuse.service.ts: drop the `age < signupMinFillMs` check ->
  *      "refuses a submit faster than the minimum fill time" fails.
  */
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import crypto from 'crypto';
@@ -75,22 +75,33 @@ function body(email: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-// The one-use token claim and the per-domain counter live in Redis (REDIS_URL).
-beforeAll(async () => {
-  await redis.connect();
-  expect(redis.isAvailable()).toBe(true);
-});
-afterAll(async () => {
-  await redis.disconnect();
-});
+// The one-use token claim and the per-domain counter live in Redis: here the three commands they use, in memory.
+const store = new Map<string, number | string>();
+const fakeClient = {
+  set: async (k: string, v: string) => {
+    if (store.has(k)) return null; // NX
+    store.set(k, v);
+    return 'OK';
+  },
+  incr: async (k: string) => {
+    const n = Number(store.get(k) ?? 0) + 1;
+    store.set(k, n);
+    return n;
+  },
+  expire: async () => 1,
+};
 
 beforeEach(() => {
+  store.clear();
+  vi.spyOn(redis, 'getClient').mockReturnValue(fakeClient as never);
+  vi.spyOn(redis, 'isAvailable').mockReturnValue(true);
   signupMock.mockReset();
   signupMock.mockResolvedValue({ emailVerificationSent: true });
   delete process.env.SIGNUP_MIN_FILL_MS;
   delete process.env.SIGNUP_EMAIL_DOMAIN_DAILY_CAP;
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   delete process.env.SIGNUP_MIN_FILL_MS;
   delete process.env.SIGNUP_EMAIL_DOMAIN_DAILY_CAP;
 });
@@ -310,6 +321,9 @@ describe('GET /signup-token', () => {
 });
 
 describe('signup velocity limiters', () => {
+  beforeEach(() => {
+    vi.spyOn(redis, 'isAvailable').mockReturnValue(false); // the in-process store, as in a Redis-less run
+  });
   function limited(kind: 'ip' | 'net', max: number, ip: string) {
     const a = express();
     a.set('trust proxy', true);
