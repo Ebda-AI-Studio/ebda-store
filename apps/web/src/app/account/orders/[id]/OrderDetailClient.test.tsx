@@ -22,7 +22,9 @@ vi.mock('../../../../components/StoreLink', () => ({ default: () => null }));
 vi.mock('../../../../components/commerce/ReorderOrderButton', () => ({
   ReorderOrderButton: () => null,
 }));
-vi.mock('../../../../templates/shared/WaMeButtons', () => ({ WaMeOrderQuestionButton: () => null }));
+vi.mock('../../../../templates/shared/WaMeButtons', () => ({
+  WaMeOrderQuestionButton: () => null,
+}));
 
 afterEach(cleanup);
 

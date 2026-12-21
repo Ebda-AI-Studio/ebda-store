@@ -366,7 +366,10 @@ export default function OrderDetailClient() {
     }
     const { product, productName } = row.item;
     const displayName = pickLocalizedName(
-      { name: (language === 'ar' ? productName : product?.name) || productName, nameAr: product?.nameAr },
+      {
+        name: (language === 'ar' ? productName : product?.name) || productName,
+        nameAr: product?.nameAr,
+      },
       language === 'ar'
     );
     return { ...row, displayName: displayName ?? t('Product', 'منتج') };
@@ -823,13 +826,9 @@ export default function OrderDetailClient() {
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-foreground">
-                          {providerLabel}
-                        </span>
+                        <span className="font-medium text-foreground">{providerLabel}</span>
                         {methodLabel && methodLabel !== providerLabel && (
-                          <span className="text-muted-foreground">
-                            ({methodLabel})
-                          </span>
+                          <span className="text-muted-foreground">({methodLabel})</span>
                         )}
                         <span
                           className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -861,7 +860,9 @@ export default function OrderDetailClient() {
                         </p>
                       )}
                     </div>
-                    <span className="font-medium text-foreground">{formatPrice(payment.amount)}</span>
+                    <span className="font-medium text-foreground">
+                      {formatPrice(payment.amount)}
+                    </span>
                   </div>
                 );
               })}
