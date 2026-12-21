@@ -640,9 +640,18 @@ function StandardReturns() {
           {/* RETURNS-DEFAULT-1221: the page states only what the shop set (the window above). The packaging, tags, receipt and
               original-shipping lines were never settings, so they are not shown; one neutral line says how to start. */}
           {hasWindow && (
-            <p data-testid="returns-contact-line" className="text-center text-muted-foreground">
-              {t('Contact the shop to arrange a return.', 'تواصل مع المحل علشان ترتّب الإرجاع')}
-            </p>
+            <div className="space-y-2 text-center text-muted-foreground">
+              <p data-testid="returns-contact-line">
+                {t('Contact the shop to arrange a return.', 'تواصل مع المحل علشان ترتّب الإرجاع')}
+              </p>
+              {/* How the product works (a COD order has no card to refund), not a promise the shop made (row 3500, #1595). */}
+              <p data-testid="returns-cod-line">
+                {t(
+                  'Online payments are normally refunded to the original payment method. For cash on delivery the shop chooses how you get your money back (cash, bank transfer or store credit)',
+                  'الدفع أونلاين بيرجع غالباً على نفس وسيلة الدفع. ولو الطلب كاش عند الاستلام، المتجر هو اللي بيحدد إزاي فلوسك بترجعلك (كاش أو تحويل بنكي أو رصيد في المتجر)'
+                )}
+              </p>
+            </div>
           )}
 
           {/* legal-register:end */}

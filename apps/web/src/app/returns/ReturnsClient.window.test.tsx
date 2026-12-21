@@ -128,6 +128,13 @@ describe('window of 14 days: only what the shop set (RETURNS-DEFAULT-1221, rows 
         l === 'en' ? 'Contact the shop to arrange a return.' : 'تواصل مع المحل علشان ترتّب الإرجاع'
       );
       expect(text).toMatch(FORM);
+      // the cash-on-delivery refund line stays as its own line: how the product works, not a merchant promise (#1595)
+      expect(text).toMatch(
+        l === 'en' ? /cash on delivery the shop chooses/ : /كاش عند الاستلام، المتجر هو اللي بيحدد/
+      );
+      expect(text).not.toMatch(
+        /will be credited to your original|يُرَدّ المبلغ إلى وسيلة الدفع الأصلية/
+      );
     });
   }
   it('a window of 0 and an undeclared window show no contact line (nothing is accepted / nothing promised)', async () => {
