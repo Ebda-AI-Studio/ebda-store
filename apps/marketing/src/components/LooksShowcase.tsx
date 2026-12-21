@@ -6,6 +6,7 @@ import { ensureLookFont, parseFragment, type Frag } from '../lib/looks-frag';
 import { SiteLink } from './SiteLink';
 import { mountPhones } from '../lib/phone-store-dom';
 import { DEMO_STORES, demoLookUrl, isDemoTemplate, SIGNUP_URL } from '../lib/site';
+import '../app/looks-targets.css';
 
 const LETTERS = ['A', 'B', 'C'] as const;
 

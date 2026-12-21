@@ -5,7 +5,7 @@ section: Concepts
 order: 5
 ---
 
-Every monetary amount in the API is an **integer count of piastres** (the minor unit of the Egyptian pound; 100 piastres = 1 EGP). There are no floating-point prices anywhere in requests or responses.
+Every monetary amount in the API is an **integer count of piastres** (the minor unit of the Egyptian pound; 100 piastres = 1 EGP). There are no floating-point prices in JSON API requests or responses. (The [product feeds](/storefront-api/) are different: the formats they follow write prices in EGP, such as `125.00 EGP`.)
 
 | You mean     | You send or read |
 | ------------ | ---------------- |

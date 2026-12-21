@@ -58,12 +58,14 @@ export function PublicShell({
   const isAr = useLocale() === 'ar';
   usePinnedLightTheme();
   return (
-    // The docked cookie bar (`#ebda-consent`) publishes its height as --ebda-consent-h (0 once answered): the page keeps that much
-    // room at the bottom, so the bar never sits on a form action or the footer links (same contract as AuthShell). A setup step also
-    // fixes its 56 px button row above the bar on phones (StepFrame, `data-step-footer`): room for that too.
+    // The docked cookie bar (`#ebda-consent`) publishes its height as --ebda-consent-h (0 once answered): the page is as tall as the
+    // viewport minus the bar and scrolls inside, so the bar never sits on a form action or the footer links, at rest or scrolled
+    // (same contract as AuthShell). A setup step also fixes its 56 px button row above the bar on phones (StepFrame,
+    // `data-step-footer`): room for that too.
     <main
       id="admin-main-content"
-      className="min-h-dvh bg-background px-4 pt-5 pb-[calc(1.25rem+var(--ebda-consent-h,0px))] max-sm:has-[[data-step-footer]]:pb-[calc(4.75rem+env(safe-area-inset-bottom)+var(--ebda-consent-h,0px))] sm:px-6"
+      data-testid="public-shell"
+      className="h-[calc(100dvh-var(--ebda-consent-h,0px))] overflow-y-auto bg-background px-4 pt-5 pb-5 max-sm:has-[[data-step-footer]]:pb-[calc(4.75rem+env(safe-area-inset-bottom))] sm:px-6"
     >
       <DocumentTitle title={title} />
       {/* This surface has no AdminLayout, so it hosts the confirm dialog itself: the unsaved-changes warning (Back, links)

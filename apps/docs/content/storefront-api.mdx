@@ -17,7 +17,7 @@ Base: `https://api.ebda.app/api/v1/public`. Name the store with the `x-store-dom
 | `GET`  | `/categories`         | Category tree                                                                                                                                                                                                                                                                                                                     |
 | `GET`  | `/feed/products.json` | AI product feed (needs the `agent_feed` feature, paid plans)                                                                                                                                                                                                                                                                      |
 | `GET`  | `/feed/google.xml`    | Product feed for Google Merchant Center (RSS 2.0, needs `product_feeds`, paid plans). Query: `lang` (`ar` or `en`), `part`. Also `/feed/meta.xml` and `/feed/tiktok.csv`                                                                                                                                                          |
-| `GET`  | `/redirects/resolve`  | Resolve a renamed store slug                                                                                                                                                                                                                                                                                                      |
+| `GET`  | `/redirects/resolve`  | Resolve a renamed product, category, page or blog slug in the store. Query: `type` (`product`, `category`, `page`, `blog`), `slug`                                                                                                                                                                                                |
 | `GET`  | `/stores`             | Active stores, paginated (`page`, `limit` up to 100)                                                                                                                                                                                                                                                                              |
 | `GET`  | `/stores/:slugOrId`   | Public store profile. Reserved slugs return `404 STORE_NOT_FOUND`                                                                                                                                                                                                                                                                 |
 
@@ -40,7 +40,7 @@ curl "https://api.ebda.app/api/v1/public/products?limit=5&sort=newest" \
 ```
 
 <Callout title="Machine-readable reference">
-  Only part of this surface carries OpenAPI annotations today. The [generated
+  Most of this surface carries no OpenAPI annotations today. The [generated
   reference](/api-reference/) lists exactly what is annotated and is rebuilt from the source on
   every docs build.
 </Callout>

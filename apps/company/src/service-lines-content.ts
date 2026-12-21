@@ -2,18 +2,16 @@
  * The copy of the Marketing page (STUDIO-SERVICES-1: the studio offers software, AI and marketing; Design and Events left this site).
  * ONE place for the list: `MARKETING.items` feeds the marketing page, the services index and the About page. Ahmad may still change the
  * list (2026-12-07 working list: a plan; content; paid ads; replying to customers), so edit it here and nothing else.
- * NO prices, guarantees, client names or numbers we cannot prove. Examples are of work we could do, never of a past client.
+ * NO prices, guarantees, client names or numbers we cannot prove. No invented examples.
  * Arabic (Egyptian) first, then English, same shape.
  */
 export type LineId = 'marketing';
-type Item = { t: string; d: string; ex: string };
+type Item = { t: string; d: string };
 type Step = { t: string; d: string };
 type LineCopy = {
   /** what the Services index shows under the name, and the serviceType in structured data */
   summary: string;
   hero: { h1: string; lead: string };
-  /** "For example:" */
-  example: string;
   items: Item[];
   how: { h: string; steps: Step[] };
   faq: { q: string; a: string }[];
@@ -41,27 +39,22 @@ export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
         h1: 'تسويق تعرف هو جاب إيه.',
         lead: 'خطة، ومحتوى، وإعلانات، وردّ على كل عميل بيسأل. كله عند فريق واحد.',
       },
-      example: 'مثلًا:',
       items: [
         {
           t: 'خطة تسويق',
           d: 'تعرف هتصرف فين وليه، وإيه الرقم اللي هتقيس بيه إن الخطة نفعت.',
-          ex: 'محل ملابس يقرر يركّز الشهر ده على إنستجرام، ويعرف هيقيس نجاحه بإيه.',
         },
         {
           t: 'محتوى: صور وفيديو وبوستات',
           d: 'كل اللي بينزل باسمك شكله وكلامه واحد، وانت توافق عليه قبل ما ينزل.',
-          ex: 'مطعم نصوّر أكله ونكتب له بوستات الأسبوع.',
         },
         {
           t: 'إعلانات مدفوعة',
           d: 'فلوس الإعلان تتصرف في المكان اللي بيجيب نتيجة، وتشوف الأرقام من غير لف ودوران.',
-          ex: 'محل أثاث بيعلن عن مجموعة واحدة، ويعرف كام واحد سأل عنها.',
         },
         {
           t: 'الرد على العملاء',
           d: 'كل عميل بيسأل على واتساب يلاقي رد، وأي حد جاهز يشتري يتحوّل لفريقك.',
-          ex: 'عميل بيسأل عن المقاسات على واتساب ويلاقي رد، من غير ما حد عندك يسيب شغله.',
         },
       ],
       how: {
@@ -112,27 +105,22 @@ export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
         h1: 'Marketing where you can see what it brought in.',
         lead: 'A plan, content, ads, and a reply for every customer who asks. One team does all of it.',
       },
-      example: 'For example:',
       items: [
         {
           t: 'A marketing plan',
           d: 'You know where the money goes and why, and which number tells you the plan worked.',
-          ex: 'a clothes shop decides to focus on Instagram this month, and knows what it will measure.',
         },
         {
           t: 'Content: photos, video and posts',
           d: 'Everything that goes out in your name looks and sounds like you, and you approve it first.',
-          ex: 'we photograph a restaurant’s food and write its posts for the week.',
         },
         {
           t: 'Paid ads',
           d: 'Ad money goes where it brings results, and you see the numbers plainly.',
-          ex: 'a furniture shop advertises one range and sees how many people asked about it.',
         },
         {
           t: 'Replying to customers',
           d: 'Every customer who asks on WhatsApp gets a reply, and anyone ready to buy is passed to your team.',
-          ex: 'a customer asks about sizes on WhatsApp and gets an answer, without anyone on your team dropping their work.',
         },
       ],
       how: {

@@ -148,6 +148,9 @@ export function OnboardingFlow() {
   useEffect(() => {
     if (!ready) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    // the setup shell scrolls inside itself (PublicShell), above the cookie bar
+    const shell = document.getElementById('admin-main-content');
+    if (shell) shell.scrollTop = 0;
     document.querySelector<HTMLElement>('[data-step-heading]')?.focus({ preventScroll: true });
   }, [step, ready, store?.id]);
 

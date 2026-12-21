@@ -1,6 +1,6 @@
 ---
 title: 'Ebda Store assistant: ask how to do anything'
-description: Ask the assistant how to do something in your store and it shows you the screen. It can also prepare a change as a preview that you apply and undo yourself.
+description: Ask the assistant how to do something in your store and it shows you the screen. It can also prepare some changes as a preview that you apply and undo yourself.
 section: AI
 order: 20
 appPath: /stores
@@ -28,17 +28,19 @@ The Ebda Store assistant answers your questions about your store in plain langua
 - It cannot see other stores. It works on your store only.
 
 ## When it prepares a change
-- Ask in your own words, for example "make the announcement bar say free shipping this week". The assistant prepares a **preview** with the old and the new value side by side. Nothing changes yet.
+- It can prepare only these changes: products (add, edit, set status, categories, tags, a product question, a size's price, SKU or availability), the stock and low-stock level of products, coupons (create, edit, switch on or off), promotions (create, switch on or off), shipping prices, branches (add, edit) and blog drafts. For any other change it says it does not make it from the chat and links the screen.
+- Ask in your own words, for example "make a 10% coupon for Eid". The assistant prepares a **preview** with the old and the new value side by side. Nothing changes yet.
 - In suggestion mode you see the preview only. In action mode you press **Apply change** and it is done with exactly your permissions: a team member can only do what that role may do.
 - After it is applied you can press **Undo** for 24 hours. If you edited the same thing by hand in between, the assistant shows you the new situation instead of overwriting your edit.
-- Prices, money, deleting, messages to customers, more than 20 items at once and anything customers see at checkout always wait for your explicit confirmation.
+- Price changes, changes to more than 20 items at once and anything customers see at checkout always wait for your explicit confirmation.
+- It does not refund or move money, delete or erase, change an order's status, or send messages to your customers.
 - It never overwrites text you wrote yourself unless you asked it to in that conversation.
 
 ## Privacy and limits
 - Phone numbers, e-mails and card numbers are masked before any text is stored or sent to the model.
 - Conversations are kept masked for 90 days and are deleted with the store if it is closed.
 - The assistant is free up to 150 messages per store per day. When you reach the limit it tells you and you can continue the next day.
-- If you turn off **AI features** in AI tools, the assistant turns off too.
+- If you turn off **Use AI features** in AI tools, the assistant turns off too.
 
 ## If you do not see the assistant
 The assistant is on by default. If the button is missing, check that **Use AI features** is on in **AI tools**: when you turn it off, the assistant turns off with it. To turn the assistant off yourself, switch **Use AI features** off there; you can turn it back on any time.

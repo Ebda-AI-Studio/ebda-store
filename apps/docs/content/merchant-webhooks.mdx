@@ -28,7 +28,7 @@ Webhooks are included in the **Growth** and **Business** plans. Manage endpoints
 | `product.created`      | A product is added                                                                                        |
 | `product.updated`      | A product is edited (`changedFields` lists what changed)                                                  |
 | `product.deleted`      | A product is deleted                                                                                      |
-| `inventory.low`        | A product crosses its low-stock threshold (stores with stock alerts on; at most once per product per day) |
+| `inventory.low`        | An in-stock product is at or below its low-stock threshold (stores with stock alerts on; not repeated daily) |
 | `webhook.test`         | You pressed **Send test event**                                                                           |
 
 A cash-on-delivery order is paid later; follow it with `order.status_changed`.
@@ -86,7 +86,7 @@ Amounts are in **piastres** (1 EGP = 100). `apiVersion` changes only for a break
 
 ### Personal data
 
-Payloads carry no customer details by default. If you turn on **Include customer name, email and phone** for an endpoint, order events gain `data.customer = { name, email, phone }` for that endpoint only. You are then the controller of that copy; Ebda Store keeps the delivery log for 30 days.
+Payloads carry no customer details by default. If you turn on **Include customer name, email and phone in order events** for an endpoint, order events gain `data.customer = { name, email, phone }` for that endpoint only. You are then the controller of that copy; Ebda Store keeps the delivery log for 30 days.
 
 ## Verify the signature
 

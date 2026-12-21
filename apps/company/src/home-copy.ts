@@ -50,35 +50,30 @@ export const HOME = {
       software: 'عايز برنامج مخصوص لشغلك؟',
       tell: 'احكيلنا',
     },
-    example: 'مثلًا:',
-    // one entry per service the site really offers (OFFER_IDS in render.ts); examples are of work we could do, never of a past client
+    // one entry per service the site really offers (OFFER_IDS in render.ts). No invented examples: only our own work is shown
     offer: {
       store: {
         t: 'متجر أونلاين',
         d: 'العميل يتفرّج ويطلب في أي وقت، حتى وانت قافل.',
-        ex: 'محل هدوم يعرض المقاسات والألوان، والعميل يطلب من البيت.',
       },
       software: {
         t: 'برنامج لشركتك',
         d: 'خطوات شغلك كلها قدامك، على الموبايل والكمبيوتر.',
-        ex: 'مصنع يعرف كل طلبية وصلت لفين من غير ما يتصل بحد.',
       },
       ai: {
         t: 'ذكاء اصطناعي',
         d: 'الكتابة والردود والترتيب اللي بيتكرروا كل يوم ياخدوا وقت أقل.',
-        ex: 'شركة تجارة بتوصلها رسايل كتير، فتترتّب ويتجهّز ردها قبل ما الموظف يفتحها.',
       },
       training: {
         t: 'تدريب واستشارات',
         d: 'فريقك يستخدم الذكاء الاصطناعي بنفسه، وتاخد رأي تقني قبل ما تشتري.',
-        ex: 'ورشة لموظفين خدمة العملاء على كتابة الردود بالذكاء الاصطناعي.',
       },
       marketing: {
         t: 'تسويق',
         d: 'ناس أكتر تعرفك، وانت عارف كل إعلان جاب إيه.',
-        ex: 'مطعم نصوّر أكله ونعمل إعلاناته، ونوريك النتيجة بالأرقام.',
       },
     },
+    workH: 'ده شغلنا: منتجين إحنا اللي بنيناهم.',
     storeH: `${STORE.nameAr}: متجر باسمك.`,
     storeP: 'العميل يختار ويطلب منه، وانت تتابع الطلبات من موبايلك.',
     storeLink: `تفاصيل ${STORE.nameAr}`,
@@ -154,34 +149,29 @@ export const HOME = {
       software: 'Need custom software?',
       tell: 'Tell us',
     },
-    example: 'For example:',
     offer: {
       store: {
         t: 'An online store',
         d: 'Customers browse and order at any hour, even when you are closed.',
-        ex: 'a clothes shop shows its sizes and colours, and customers order from home.',
       },
       software: {
         t: 'Software for your company',
         d: 'Every step of your work in front of you, on phone and computer.',
-        ex: 'a factory sees where each order has got to without phoning anyone.',
       },
       ai: {
         t: 'Artificial intelligence',
         d: 'The writing, replying and sorting you repeat every day takes less time.',
-        ex: 'a trading company gets its incoming messages sorted, with a reply ready before anyone opens them.',
       },
       training: {
         t: 'Training and advice',
         d: 'Your team learns to use AI itself, and you get a technical opinion before you buy.',
-        ex: 'a workshop for customer service staff on writing replies with AI.',
       },
       marketing: {
         t: 'Marketing',
         d: 'More people know you, and you know what each ad brought in.',
-        ex: 'we photograph a restaurant’s food, make its ads and show the results in numbers.',
       },
     },
+    workH: 'Our own work: two products we built.',
     storeH: `${STORE.nameEn}: a shop in your name.`,
     storeP: 'Customers choose and order there. You follow the orders from your phone.',
     storeLink: `More about ${STORE.nameEn}`,

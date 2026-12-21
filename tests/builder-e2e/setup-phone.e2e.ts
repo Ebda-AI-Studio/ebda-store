@@ -106,14 +106,11 @@ test.describe('setup on a phone', () => {
 
         const button = page.locator('[data-testid="step-footer"] button').last();
         for (const at of ['top', 'bottom'] as const) {
-          await page.evaluate(
-            y =>
-              window.scrollTo({
-                top: y === 'top' ? 0 : document.documentElement.scrollHeight,
-                behavior: 'instant',
-              }),
-            at
-          );
+          // the setup shell scrolls inside itself (PublicShell), above the cookie bar
+          await page.evaluate(y => {
+            const shell = document.querySelector<HTMLElement>('[data-testid="public-shell"]')!;
+            shell.scrollTop = y === 'top' ? 0 : shell.scrollHeight;
+          }, at);
           await expect
             .poll(
               async () => {

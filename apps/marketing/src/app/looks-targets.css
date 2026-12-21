@@ -1,0 +1,10 @@
+/* D12-016 (register row 3486): the controls inside the demo phones are real buttons, so they get 44 px like every other target.
+   The look files set 40 px with an id selector, hence !important. */
+[id^='ph-'] .chip {
+  min-height: 44px !important;
+}
+[id^='ph-'] .qa,
+[id^='ph-'] .add {
+  width: 44px !important;
+  height: 44px !important;
+}

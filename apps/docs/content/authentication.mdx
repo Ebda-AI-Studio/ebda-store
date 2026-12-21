@@ -15,15 +15,15 @@ Ebda Store has three ways of identifying a caller. Which one applies depends on 
 
 ## Access tokens
 
-`POST /api/v1/auth/login` signs a user in. The access token is a short-lived JWT (about 30 minutes) set as an HTTP-only cookie; send it back either way:
+Merchants, staff and platform accounts sign in through the Ebda AI Studio account service (`accounts.ebda.app`), not through `POST /api/v1/auth/login`, which answers them `409 USE_IDENTITY_SERVICE`. That endpoint signs in a **shopper** account of one store (name the store as described below). The shopper's access token is a short-lived JWT set as an HTTP-only cookie; send it back either way:
 
 ```text
 Authorization: Bearer <access-token>
 ```
 
-`POST /api/v1/auth/refresh` exchanges the refresh cookie for a new access token. Browsers handle this transparently. A call with no refresh token at all (no cookie, no body) answers `401` with `code: "NO_REFRESH_TOKEN"`. Sign-in is rate limited and an account is locked for 15 minutes after 5 failed attempts (see [Rate limits](/rate-limits/)).
+`POST /api/v1/auth/refresh` exchanges the refresh cookie for a new access token. Browsers handle this transparently. A call with no refresh token at all (no cookie, no body) answers `401` with `code: "NO_REFRESH_TOKEN"`. Sign-in is rate limited and repeated failures are blocked (see [Rate limits](/rate-limits/)).
 
-Multi-factor authentication (TOTP) is optional for merchants and enforced for platform super-admin accounts, which get `403 MFA_SETUP_REQUIRED` on protected routes until they enrol.
+Two-step sign-in (TOTP) is optional for merchants. It is required for platform super-admin accounts, which get `403 MFA_SETUP_REQUIRED` on protected routes until they enrol.
 
 ## How public endpoints find the store
 
@@ -49,11 +49,12 @@ A merchant API key authenticates **one store's admin MCP endpoint**, `POST /api/
 | `merchant:destructive` | Deleting records              |
 
 - A store may hold at most 20 active keys. A key can have an expiry of 1 to 730 days.
-- The surface is off by default (`merchant_mcp` feature flag). A missing store, a disabled feature and a wrong or revoked key all return the same `404 NOT_FOUND`, so a prober learns nothing.
+- The surface is part of the **Growth** and **Business** plans (`merchant_mcp` feature) and is off for other stores. Writing also needs the store's write switch to be on.
+- A missing store, a disabled feature and a wrong or revoked key all return the same `404 NOT_FOUND`, so a prober learns nothing.
 
 ### Managing keys
 
-Keys are managed by a signed-in store admin (or platform admin) with access to the store:
+Keys are managed by a signed-in store admin (or platform admin) with access to the store, normally from the dashboard. Creating and revoking a key needs a recent sign-in.
 
 | Method   | Path                                                   | Purpose                                                                                      |
 | -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |

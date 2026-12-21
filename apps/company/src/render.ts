@@ -266,10 +266,11 @@ export function home(l: Locale, media: HeroMedia = HERO_MEDIA): Page {
 <ul class="ebda-rules">${(Object.keys(offerUrl) as (keyof typeof offerUrl)[])
     .map(k => {
       const o = h.offer[k];
-      return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p><p class="ebda-rules-ex">${esc(h.example)} ${esc(o.ex)}</p></div></li>`;
+      return `<li><h3><a href="${offerUrl[k]}">${esc(o.t)}</a></h3><div><p>${esc(o.d)}</p>${k === 'store' ? `<p class="ebda-rules-ex"><a href="${DEMO_STORE_URL[l]}" target="_blank" rel="noopener">${esc(h.demo)}</a></p>` : ''}</div></li>`;
     })
     .join('')}</ul></div></section>
 <section class="products night ebda-sec-large ebda-tech" id="products">
+<div class="wrap product-say"><p>${esc(h.workH)}</p></div>
 <article class="product"><div class="wrap product-say"><h2>${esc(h.storeH)}</h2><p>${esc(h.storeP)}</p><p><a class="link-arrow" href="${storePageUrl(l)}">${esc(h.storeLink)}</a></p></div>${demoShow}${ringShow}</article>
 <article class="product" id="chat"><div class="wrap product-say"><h2>${esc(h.chatH)}</h2><p>${esc(h.chatP)}</p></div>
 <figure class="show"><figcaption><span>${esc(h.chatCap)}</span></figcaption>${chatVisual(l)}</figure>
@@ -362,7 +363,7 @@ function linePage(l: Locale, id: LineId): Page {
   const main = `<section class="hero-home hero-night ebda-hero-type"><div class="wrap"><h1>${esc(c.hero.h1)}</h1>
 <div class="hero-say"><p>${esc(c.hero.lead)}</p></div></div></section>
 <section class="offer"><div class="wrap"><h2>${u.whatH}</h2>
-<ul class="ebda-rules">${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p><p class="ebda-rules-ex">${esc(c.example)} ${esc(i.ex)}</p></div></li>`).join('')}</ul></div></section>
+<ul class="ebda-rules">${c.items.map(i => `<li><h3>${esc(i.t)}</h3><div><p>${esc(i.d)}</p></div></li>`).join('')}</ul></div></section>
 <section class="steps-home ebda-sec-large"><div class="wrap"><h2>${esc(c.how.h)}</h2>
 <ol class="ebda-rules">${c.how.steps.map(s => `<li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('')}</ol></div></section>
 <section class="sec"><div class="wrap faq"><div><h2>${u.faqH}</h2></div><div>${c.faq.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}</div></div></section>

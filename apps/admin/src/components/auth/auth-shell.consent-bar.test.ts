@@ -20,9 +20,15 @@ describe('auth shell gives the cookie bar real space', () => {
     expect(shell).toContain('h-[calc(100dvh-var(--ebda-consent-h,0px))]');
     expect(shell).toMatch(/data-testid="auth-form-column"\s+className="[^"]*overflow-y-auto/);
   });
-  it('the setup and gate pages (onboarding, verify-email, accept-invite) keep the same room at the bottom', () => {
+  it('the setup and gate pages (onboarding, verify-email, accept-invite) end above the bar and scroll inside', () => {
     const shell = read('../onboarding/PublicShell.tsx');
-    expect(shell).toContain('pb-[calc(1.25rem+var(--ebda-consent-h,0px))]');
+    expect(shell).toMatch(
+      /data-testid="public-shell"\s+className="h-\[calc\(100dvh-var\(--ebda-consent-h,0px\)\)\] overflow-y-auto/
+    );
     expect(shell).toContain('min-h-[calc(100dvh-2.5rem-var(--ebda-consent-h,0px))]');
+    // the onboarding steps open at the top of that scroller, not only of the window
+    expect(read('../../app/onboarding/_components/OnboardingFlow.tsx')).toContain(
+      "getElementById('admin-main-content')"
+    );
   });
 });
