@@ -48,6 +48,7 @@ import { dropStrayPointer, tidyDanglingLeadIn } from '../smart-layer/tidy-segmen
 import { cfWaitUntil } from '../cf/bindings';
 import { storeAdapter, type StoreAdapterDeps } from '../smart-layer/adapter';
 import { withOffChangeNote } from '../smart-layer/off-change-note';
+import { reportToolEvent } from '../smart-layer/tool-events';
 import { loadStoreRegistry } from '../smart-layer/registry';
 import {
   capSegments,
@@ -316,6 +317,7 @@ assistantRoutes.post(
         { text: turn.text },
         {
           onApprovalToken: t => approvals.push(t),
+          onToolEvent: reportToolEvent,
           stageHook: name => {
             const now = Date.now();
             stages.push([current, now - mark]);
