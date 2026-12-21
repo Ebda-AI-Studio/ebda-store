@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cartTotals } from '../../contexts/cart-lines';
 
 const cart = readFileSync(join(__dirname, 'CartClient.tsx'), 'utf8');
 const checkout = readFileSync(join(__dirname, '../checkout/CheckoutClient.tsx'), 'utf8');
@@ -21,7 +22,10 @@ describe('#1766 cart page wiring', () => {
     expect(cart).toContain('disabled={item.unavailable || item.quantity <= 1}');
     expect(cart).toContain('disabled={item.unavailable || item.quantity >= 10}');
   });
+  // Live, register «Cart header says 0 items»: the cart's one line was archived, so the line showed under "0 items in your cart".
   it('says no item count when only unavailable lines are left (not "0 items")', () => {
+    expect(cartTotals([{ price: 1000, quantity: 1, unavailable: true }], []).itemCount).toBe(0);
+    expect(cart).toContain('const cartCount = itemCount;');
     expect(cart).toMatch(/\{cartCount > 0 && \(\s*<p[^>]*>\s*\{countText\(/);
   });
   it('names the unavailable lines in a page-level alert', () => {
