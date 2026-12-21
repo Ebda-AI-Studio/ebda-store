@@ -54,4 +54,15 @@ describe('Segments: stray punctuation after a chip', () => {
     );
     expect(container.textContent).toBe('.');
   });
+  it('drops a bracketed full stop and a dot between two chips (register 3673)', () => {
+    const { container } = render(
+      <Segments
+        segments={[chip, { kind: 'text', text: ').' }, chip, { kind: 'text', text: '\n.' }]}
+        storeId="s1"
+        onNavigate={() => undefined}
+      />
+    );
+    expect(container.textContent).not.toContain('.');
+    expect(container.textContent).not.toContain(')');
+  });
 });

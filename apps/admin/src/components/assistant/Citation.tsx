@@ -17,15 +17,14 @@ export function Segments({
   onNavigate: () => void;
 }) {
   const t = useT('assistant');
-  // A text piece that is only punctuation right after a chip (the model's closing ".") renders as a stray line under it
-  // (register 3513): left out.
+  // A text piece that is only punctuation or brackets (the model's closing ".", ")." or a lone quote) is left out wherever it sits next to a
+  // chip or another piece: it rendered as a stray line (registers 3513, 3673). A reply that is ONLY such a piece keeps it.
   const shown = segments.filter(
-    (s, i) =>
+    s =>
       !(
         s.kind === 'text' &&
-        i > 0 &&
-        segments[i - 1]!.kind !== 'text' &&
-        /^[\s.,;:!?·…،؛؟]*$/.test(plainText(s.text))
+        segments.length > 1 &&
+        /^[\s.,;:!?·…،؛؟()\[\]«»"'’“”\-–—]*$/.test(plainText(s.text))
       )
   );
   return (
