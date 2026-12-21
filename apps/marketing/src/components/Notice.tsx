@@ -1,4 +1,7 @@
 import type { CSSProperties } from 'react';
+// The look travels with the component: a page that shows a notice without the home's imports (/features) rendered it unstyled.
+import '../../../../packages/shared/src/foundation/tokens.css';
+import '../../../../packages/shared/src/foundation/tech.css';
 
 /** The ONE notification of the site (foundation `.ebda-notice`, Ruling NOTICE-ONE-LOOK-1): the real app icon, app name and "now", title, one line. */
 export function Notice({
