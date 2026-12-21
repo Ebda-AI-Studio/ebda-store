@@ -845,15 +845,18 @@ export async function publishDraft(args: {
   const { storeId, pageKey, baseRev } = args;
   const store = await loadStore(storeId);
   if (!store) return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Store not found' };
-  const { draft, head } = await loadRows(storeId, pageKey);
+  const { draft, published, head } = await loadRows(storeId, pageKey);
   if (head !== baseRev)
     return conflict(
       storeId,
       pageKey,
       `The page changed (now rev ${head}); reload before publishing.`
     );
-  if (!draft)
+  if (!draft) {
+    const healed = await finishHalfPublished(storeId, pageKey, baseRev, store, published);
+    if (healed) return healed;
     return { ok: false, status: 409, code: 'NO_DRAFT', message: 'There is no draft to publish.' };
+  }
   const v = await validateForWrite(storeId, draft.document);
   if (!v.ok || !v.definition)
     return {
@@ -900,6 +903,74 @@ export async function publishDraft(args: {
     );
   const layout = await applyPublishedLayout(storeId, store, v.definition);
   return { ok: true, value: { rev: baseRev, layout }, warnings: v.warnings };
+}
+
+/**
+ * A press with no draft to publish. Promoting the revision and writing the live layout are two separate writes on a
+ * Durable Object store (the layout goes to D1 and then to the DO over its own call, so they cannot share one storage
+ * transaction). If the second one failed, the revision is already published and the draft is gone, so the next press
+ * would answer NO_DRAFT (which the editor reads as done) while the shop still shows the old layout.
+ *
+ * So: when the head revision is the published one and the live layout does not agree with it, write that revision's layout
+ * again (same write as a publish, idempotent: two presses write the same values). It acts only for the head revision, and
+ * re-checks the head afterwards: a newer revision that landed meanwhile has its layout written again, so an older revision
+ * never stays on top. Returns null when there is nothing to finish (the answer stays NO_DRAFT).
+ */
+async function finishHalfPublished(
+  storeId: string,
+  pageKey: string,
+  baseRev: number,
+  store: LiveStoreForPublish,
+  published: RevisionRow | null
+): Promise<{ ok: true; value: { rev: number; layout: StoreLayoutSettings } } | null> {
+  let row = published;
+  let live: LiveStoreForPublish | null = store;
+  let result: { rev: number; layout: StoreLayoutSettings } | null = null;
+  const done = () => (result ? ({ ok: true, value: result } as const) : null);
+  for (let round = 0; round < 3; round++) {
+    // only the head revision may be written; an older published row is not
+    if (!row || row.rev !== baseRev) return done();
+    const v = await validateForWrite(storeId, row.document);
+    if (!v.ok || !v.definition) return done();
+    if (!live || !publishedLayoutBehind(pageKey, row.document, v.definition, live)) return done();
+    result = { rev: row.rev, layout: await applyPublishedLayout(storeId, live, v.definition) };
+    // a newer revision published while this ran: its own layout write may have landed before ours, so look again
+    const after = await loadRows(storeId, pageKey);
+    if (after.head === row.rev) return done();
+    baseRev = after.head;
+    row = after.published;
+    live = await loadStore(storeId);
+  }
+  return done();
+}
+
+type LiveStoreForPublish = NonNullable<Awaited<ReturnType<typeof loadStore>>>;
+
+function publishedLayoutBehind(
+  pageKey: string,
+  document: unknown,
+  definition: PageDefinition,
+  store: LiveStoreForPublish
+): boolean {
+  const json = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? {}));
+  if (isSectionPageKind(pageKey)) {
+    const live = json(store.layoutSettings) as Record<string, unknown>;
+    return !isDeepStrictEqual(
+      json(pickOwnedSettings(pageKey, definition.siteSettings as Record<string, unknown>)),
+      json(pickOwnedSettings(pageKey, live))
+    );
+  }
+  try {
+    const templateId = store.template ? normalizeLegacyTemplate(store.template) : undefined;
+    return !publishedDocumentAgrees(
+      document as PageDefinition,
+      resolveLayoutSettings(store.layoutSettings ?? {}, templateId, store.look),
+      templateId,
+      store.look
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

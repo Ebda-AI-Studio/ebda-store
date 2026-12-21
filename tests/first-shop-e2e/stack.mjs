@@ -216,6 +216,9 @@ function worker(app) {
   if (app === 'accounts') delete o.assets;
   else if (o.assets) o.assets = { ...o.assets, directory: path.join(OUT, `${app}-assets`) };
   if (app === 'api') {
+    // The sign-up form-timestamp gate (default 3000 ms, abuse-config.ts) refuses a sign-up posted too soon after the form loaded:
+    // a fast CI runner trips it and the journey flakes (register row 3676). The unit and integration configs set it to 0 too.
+    o.bindings = { ...o.bindings, SIGNUP_MIN_FILL_MS: '0' };
     o.serviceBindings = {
       ...o.serviceBindings,
       EMAIL: { name: 'mailbox', entrypoint: 'Mailbox' },
