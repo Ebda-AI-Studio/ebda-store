@@ -38,6 +38,7 @@ const BOUNDED_STALE_MONEY_OP = new Set(['createOrder']);
  * per shopper page view and was the dominant cost of `POST /public/:storeId/views`). Anything NOT listed here keeps invalidating
  * (a new write op is covered by default); an op joins a class only after its implementation was read for what it writes.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/revenue-cache.test.ts (one test per class)
 export const NON_REVENUE_MONEY_OPS = {
   /** Shopper tracking counters: their own tables (`product_daily_views`, QR scans, the search log), never an order or customer. */
   tracking: ['viewRecord', 'qrScanRecord', 'searchLogRecord', 'searchLogPurge'],
