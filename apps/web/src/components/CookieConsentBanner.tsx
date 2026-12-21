@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from './StoreLink';
 import { useConsent } from '../contexts/ConsentContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -26,6 +26,12 @@ import { CONSENT_UI } from '@ebda/shared/tracking';
  */
 const CONSENT_BTN =
   'inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:text-sm md:flex-none md:px-5';
+
+/**
+ * How long the bar lets pointers through after it appears: seeing something new and stopping a tap takes about a quarter of a
+ * second, and the tap itself is already moving. Reading the sentence and choosing takes longer, so a real answer is not slowed.
+ */
+const ARM_MS = 500;
 
 export function CookieConsentBanner() {
   const { hasDecided, setConsent, openPreferences } = useConsent();
@@ -64,10 +70,67 @@ export function CookieConsentBanner() {
     };
   }, []);
 
+  // The bar mounts late, so it can appear under a finger that is already aimed at, or down on, "Sign in" or a product: the
+  // tap then lands on "Reject" or "Accept". A pointer click counts on the bar only if its press STARTED on the bar, and for
+  // the first moment (ARM_MS below) the bar lets pointers through to the page. Listening starts here, before the bar mounts.
+  // A keyboard or screen-reader click has detail 0 and counts from the start.
+  useEffect(() => {
+    let began = false;
+    const down = (e: Event) => {
+      began = !(e.target instanceof Element && e.target.closest('[data-cookie-banner]'));
+    };
+    const cancel = () => {
+      began = false;
+    };
+    const click = (e: MouseEvent) => {
+      const stale = began && e.detail > 0;
+      began = false;
+      if (stale && e.target instanceof Element && e.target.closest('[data-cookie-banner]')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('pointercancel', cancel, true);
+    document.addEventListener('click', click, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('pointercancel', cancel, true);
+      document.removeEventListener('click', click, true);
+    };
+  }, []);
+
   // The bar covers part of the screen: the buy and checkout bars measure the free area again when it comes and goes.
   const shown = !hasDecided && !inPreviewFrame && fontsReady;
   useEffect(() => {
     window.dispatchEvent(new Event('resize'));
+  }, [shown]);
+
+  // A tap already on its way when the bar appears reaches the page instead (see the click rule above).
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!shown) return setArmed(false);
+    const timer = setTimeout(() => setArmed(true), ARM_MS);
+    return () => clearTimeout(timer);
+  }, [shown]);
+
+  // While it is unanswered the bar must not be the end of the page: the same room is added below the content
+  // (globals.css), so the last button of a page can always be scrolled above it.
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current;
+    if (!shown || !el) return;
+    const root = document.documentElement;
+    const measure = () => root.style.setProperty('--cookie-bar-h', `${el.offsetHeight}px`);
+    measure();
+    root.setAttribute('data-cookie-bar', '');
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    sizes?.observe(el);
+    return () => {
+      sizes?.disconnect();
+      root.removeAttribute('data-cookie-bar');
+      root.style.removeProperty('--cookie-bar-h');
+    };
   }, [shown]);
 
   // Don't render once the user has decided. The footer "Cookie preferences"
@@ -93,12 +156,13 @@ export function CookieConsentBanner() {
   // is the roomy bar across the page.
   return (
     <div
+      ref={bar}
       role="dialog"
       data-cookie-banner
       aria-modal="false"
       aria-label={c.label}
       aria-describedby="cookie-banner-body"
-      className="fixed bottom-[calc(var(--bottom-tab-h)+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-[100] border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 shadow-lg"
+      className={`fixed bottom-[calc(var(--bottom-tab-h)+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-[100] border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 shadow-lg${armed ? '' : ' pointer-events-none'}`}
       dir={isRtl ? 'rtl' : 'ltr'}
     >
       <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 md:py-4 lg:px-8">

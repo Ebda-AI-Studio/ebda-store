@@ -2083,3 +2083,12 @@ html[lang='en'] [data-look] .font-display {
     max-height: var(--look-hero-maxh, 45vh);
   }
 }
+
+/* An unanswered cookie bar is fixed over the end of the page: the same room is added below the content, so the last button of a
+ * short page (sign in, sign up, checkout) can be scrolled above it. CookieConsentBanner sets both while the bar shows. */
+html[data-cookie-bar] body::after {
+  content: '';
+  display: block;
+  flex-shrink: 0;
+  height: var(--cookie-bar-h, 0px);
+}
