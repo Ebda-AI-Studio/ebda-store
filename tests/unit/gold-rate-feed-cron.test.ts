@@ -110,10 +110,14 @@ vi.mock('@ebda/database', async importOriginal => {
 
 const { handleGoldRateFeedFetch } =
   await import('../../apps/api/src/lib/inngest/functions/gold-rate-feed-fetch');
-import type {
-  GoldFeedQuote,
-  GoldFeedResult,
+import {
+  goldFeed,
+  type GoldFeedQuote,
+  type GoldFeedResult,
 } from '../../apps/api/src/services/gold-rate/feed/adapter';
+import { FALLBACK_URLS } from '../../apps/api/src/services/gold-rate/feed/currency-api';
+import { resetUsdEgpMemo, USD_RATES_URL } from '../../apps/api/src/services/gold-rate/feed/er-api';
+import { GOLD_SPOT_URL } from '../../apps/api/src/services/gold-rate/feed/gold-api';
 
 let steps = 0;
 const step = {
@@ -166,6 +170,43 @@ describe('gold-rate feed cron', () => {
     expect(h.applied).toEqual([]);
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({ level: 'p1', source: 'cron.gold-rate-feed' });
+  });
+
+  it('reports each failed source without leaking provider URLs, bodies or thrown messages', async () => {
+    h.stores = [{ storeId: 'a', premiumBps: 0 }];
+    resetUsdEgpMemo();
+    const adapter = goldFeed({
+      fetchImpl: async (url, init) => {
+        if (url === GOLD_SPOT_URL) return new Response(null, { status: 503 });
+        if (url === USD_RATES_URL) return Response.json({ detail: 'private-provider-payload' });
+        if (url === FALLBACK_URLS[0]) throw new Error('https://example.test/?token=fake-secret');
+        if (url === FALLBACK_URLS[1]) {
+          expect(init?.signal).toBeInstanceOf(AbortSignal);
+          throw new DOMException('Request timed out', 'TimeoutError');
+        }
+        throw new Error('Unexpected feed endpoint');
+      },
+    });
+
+    expect(await handleGoldRateFeedFetch({ step }, adapter)).toEqual({
+      stores: 1,
+      outcome: 'down',
+    });
+    expect(h.applied).toEqual([]);
+    expect(h.alerts).toHaveLength(1);
+    expect(h.alerts[0]).toMatchObject({
+      level: 'p1',
+      context: {
+        stores: 1,
+        failures: {
+          spot: { code: 'http', status: 503 },
+          fx: { code: 'schema' },
+          'currency-cdn': { code: 'network' },
+          'currency-mirror': { code: 'timeout' },
+        },
+      },
+    });
+    expect(JSON.stringify(h.alerts)).not.toMatch(/https?:|fake-secret|private-provider-payload/);
   });
 
   it("an ok quote is applied to each store as the feed actor, with that store's own premium", async () => {

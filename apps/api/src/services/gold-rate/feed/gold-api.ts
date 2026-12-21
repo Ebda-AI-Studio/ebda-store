@@ -4,6 +4,7 @@
  * in feed/) that may name the provider: the provider-name gate fails anywhere else.
  */
 import { z } from 'zod/v3';
+import { fetchFailure, rejectQuote, type ReportFeedFailure } from './failure';
 
 export const GOLD_SPOT_URL = 'https://api.gold-api.com/price/XAU';
 
@@ -39,18 +40,24 @@ export type FetchLike = (
 export async function fetchXauUsdMicro(
   fetchImpl: FetchLike,
   signal: AbortSignal,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  report: ReportFeedFailure = () => {}
 ): Promise<{ micro: number; atMs: number } | null> {
+  let readingBody = false;
   try {
     const res = await fetchImpl(GOLD_SPOT_URL, { signal, headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
+    if (!res.ok) return rejectQuote(report, { code: 'http', status: res.status });
+    readingBody = true;
     const parsed = bodySchema.safeParse(await res.json());
-    if (!parsed.success) return null;
+    if (!parsed.success) return rejectQuote(report, { code: 'schema' });
     const atMs = Date.parse(parsed.data.updatedAt);
-    if (!isFreshQuoteTime(atMs, nowMs, MAX_QUOTE_AGE_MS)) return null;
+    if (!isFreshQuoteTime(atMs, nowMs, MAX_QUOTE_AGE_MS))
+      return rejectQuote(report, { code: 'quote-time' });
     const micro = Math.round(parsed.data.price * 1_000_000);
-    return Number.isSafeInteger(micro) && micro > 0 ? { micro, atMs } : null;
-  } catch {
-    return null;
+    return Number.isSafeInteger(micro) && micro > 0
+      ? { micro, atMs }
+      : rejectQuote(report, { code: 'quote-range' });
+  } catch (error) {
+    return rejectQuote(report, fetchFailure(signal, readingBody, error));
   }
 }
