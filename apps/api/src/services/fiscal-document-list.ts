@@ -371,16 +371,22 @@ interface FiscalStoreSummary {
   etaEnvironment: string | null;
 }
 
-const CAIRO_PARTS = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Cairo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hourCycle: 'h23',
-});
+// LAZY-LOAD-COST-STANDARD-1221: built on first use, never at import. A time-zone Intl.DateTimeFormat is the dearest thing a
+// module can do in the Worker's global scope (it loads the ICU zone data: ~20 ms measured at startup).
+let cairoPartsFormat: Intl.DateTimeFormat | undefined;
+const CAIRO_PARTS = {
+  formatToParts: (d: Date) =>
+    (cairoPartsFormat ??= new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })).formatToParts(d),
+};
 /** Cairo wall clock minus UTC at an instant, in ms (+2 h winter, +3 h summer time). */
 function cairoOffsetMs(at: number): number {
   const p = Object.fromEntries(CAIRO_PARTS.formatToParts(new Date(at)).map(x => [x.type, x.value]));
