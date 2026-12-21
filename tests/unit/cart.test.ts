@@ -203,6 +203,17 @@ describe('CartService', () => {
       expect(result.customerId).toBe(mockCustomerId);
     });
 
+    it('row 432: checkout (attachCustomer: false) writes nothing onto the cart row it is about to claim', async () => {
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({ ...mockCart, customerId: null } as any);
+
+      await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId, undefined, {
+        skipPricing: true,
+        attachCustomer: false,
+      });
+
+      expect(prisma.cart.updateMany).not.toHaveBeenCalled();
+    });
+
     it('row 432: a cart that already belongs to a customer is never re-assigned, and a guest call writes nothing', async () => {
       vi.mocked(prisma.cart.findFirst).mockResolvedValue({
         ...mockCart,

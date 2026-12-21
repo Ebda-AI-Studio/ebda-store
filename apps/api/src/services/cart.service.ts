@@ -416,8 +416,11 @@ export class CartService {
     /**
      * `skipPricing`: return the cart lines WITHOUT running the resolver. For a caller that prices the lines itself with
      * the real buyer (OrderService.create), so no throw-away anonymous pricing pass (tier + feature queries) is run.
+     * `attachCustomer: false`: do not write the customer onto a guest cart here. Checkout must not: it claims the cart on
+     * another connection right after, and a cart row this request just wrote (uncommitted) holds that claim until the
+     * 30 s test/request timeout (merge-group runs of #1584: orders and payments/create hung). The order carries the customer itself.
      */
-    opts: { skipPricing?: boolean } = {}
+    opts: { skipPricing?: boolean; attachCustomer?: boolean } = {}
   ) {
     // Try to find an existing cart for this session (or customer).
     //
@@ -496,7 +499,7 @@ export class CartService {
     // A cart the shopper started as a guest and carried through sign-in: attach the customer now (row 432). `customerId` used to be
     // written only on create, so this cart stayed anonymous and the abandoned-cart job (which only picks carts WITH a customer) never
     // saw it. Never overwrites another customer's cart: the update matches only a cart that has none.
-    if (customerId && !cart.customerId) {
+    if (customerId && !cart.customerId && opts.attachCustomer !== false) {
       const attached = await repo.writer.cart.updateMany({
         where: { id: cart.id, storeId, customerId: null },
         data: { customerId },
