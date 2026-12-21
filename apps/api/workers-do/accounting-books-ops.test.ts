@@ -217,7 +217,7 @@ describe('expense lifecycle: draft -> approve -> post -> journal (accounting-exp
     });
     expect(
       await run(stub, db =>
-        Number(db.all("SELECT COUNT(*) n FROM journal_entries WHERE source = 'expense'")[0].n)
+        Number(db.all("SELECT COUNT(*) n FROM journal_entries WHERE source = 'expense'", [])[0].n)
       )
     ).toBe(0);
   });

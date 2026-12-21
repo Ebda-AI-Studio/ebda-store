@@ -46,7 +46,7 @@ describe('chart of accounts (accounting-coa-seed)', () => {
     const store = S(1);
     const stub = stubFor(store);
     await stub.stockOp(store, 'seedCoa', encodeRpc({ accounts: coaRows() }));
-    const count = () => run(stub, db => Number(db.all('SELECT COUNT(*) n FROM accounts')[0].n));
+    const count = () => run(stub, db => Number(db.all('SELECT COUNT(*) n FROM accounts', [])[0].n));
     expect(await count()).toBe(COA_TEMPLATE.length); // never a literal: the template grows
     const codes = new Set(COA_TEMPLATE.map(r => r.code));
     for (const c of ['2170', '5810', '2180', '1300']) expect(codes.has(c), c).toBe(true);
@@ -61,12 +61,12 @@ describe('chart of accounts (accounting-coa-seed)', () => {
     expect(cash).toMatchObject({ name_en: 'Cash Online', name_ar: 'كاش مدفوعات إلكترونية' });
     expect(
       await run(stub, db =>
-        Number(db.all('SELECT COUNT(*) n FROM accounts WHERE is_system = 0')[0].n)
+        Number(db.all('SELECT COUNT(*) n FROM accounts WHERE is_system = 0', [])[0].n)
       )
     ).toBe(0);
     expect(
       await run(stub, db =>
-        Number(db.all("SELECT COUNT(*) n FROM accounts WHERE type = 'expense'")[0].n)
+        Number(db.all("SELECT COUNT(*) n FROM accounts WHERE type = 'expense'", [])[0].n)
       )
     ).toBeGreaterThan(10);
   });
@@ -113,7 +113,7 @@ describe('journal entries (journal-service)', () => {
     });
     expect(outcome).toBe('JOURNAL_UNBALANCED');
     expect(
-      await run(stub, db => Number(db.all('SELECT COUNT(*) n FROM journal_entries')[0].n))
+      await run(stub, db => Number(db.all('SELECT COUNT(*) n FROM journal_entries', [])[0].n))
     ).toBe(0);
   });
 
@@ -218,7 +218,9 @@ describe('journal numbers (sequence-service)', () => {
     );
     expect(r.entry.entryNumber).toBe(`JE-${YEAR}-000001`);
     expect(
-      await run(stub, db => Number(db.all("SELECT next FROM sequences WHERE kind = 'po'")[0].next))
+      await run(stub, db =>
+        Number(db.all("SELECT next FROM sequences WHERE kind = 'po'", [])[0].next)
+      )
     ).toBe(7);
   });
 
@@ -257,7 +259,8 @@ describe('the sale journal is posted once (accounting-idempotency)', () => {
         [store]
       );
       db.run(
-        `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES ('i1', 'o1', 'p1', 'Idempotency Product', 1, 1000, 1000, 500)`
+        `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total, cost_price) VALUES ('i1', 'o1', 'p1', 'Idempotency Product', 1, 1000, 1000, 500)`,
+        []
       );
       db.run(
         `INSERT INTO payments (id, order_id, provider, status, amount, paid_at) VALUES ('pay1', 'o1', 'paymob', 'completed', 1000, ?)`,
@@ -270,7 +273,9 @@ describe('the sale journal is posted once (accounting-idempotency)', () => {
       )
     );
     const entries = await run(stub, db =>
-      db.all("SELECT source_id FROM journal_entries WHERE source = 'order'").map(r => r.source_id)
+      db
+        .all("SELECT source_id FROM journal_entries WHERE source = 'order'", [])
+        .map(r => r.source_id)
     );
     expect(entries.sort()).toEqual(['o1', 'o1:cogs']);
   });

@@ -154,15 +154,34 @@ function runOne(entry) {
     : { verdict: 'KILLED', detail: after.summary };
 }
 
+/** Which vitest config runs a guarding test: the test's own lane, by path. A lane that excludes the file finds "no test files". */
+function laneFor(entry) {
+  // the real StoreDO + D1 on workerd: its config lives in apps/api and the root config excludes the folder on purpose
+  const workerd = 'apps/api/workers-do/';
+  if (entry.test.startsWith(workerd))
+    return {
+      config: 'vitest.workers-do.config.mts',
+      cwd: path.join(ROOT, 'apps/api'),
+      test: entry.test.slice('apps/api/'.length),
+    };
+  // a package's own suite (no database): vitest.stryker.config.ts includes tests/unit only
+  const root = entry.tier === 'integration' || entry.test.startsWith('packages/');
+  return {
+    config: root ? 'vitest.config.ts' : 'vitest.stryker.config.ts',
+    cwd: ROOT,
+    test: entry.test,
+  };
+}
+
 function runTest(entry) {
-  const config = entry.tier === 'integration' ? 'vitest.config.ts' : 'vitest.stryker.config.ts';
+  const lane = laneFor(entry);
   // The repo-local binary, never `npx vitest` — with no node_modules present
   // npx silently downloads a DIFFERENT vitest into its cache, which then fails
   // to resolve the config's own vite and reports every defence as ERROR.
   const res = spawnSync(
     path.join(ROOT, 'node_modules/.bin/vitest'),
-    ['run', '--config', config, '--reporter=dot', entry.test],
-    { cwd: ROOT, encoding: 'utf8', timeout: 600_000, env: { ...process.env, CI: '1' } }
+    ['run', '--config', lane.config, '--reporter=dot', lane.test],
+    { cwd: lane.cwd, encoding: 'utf8', timeout: 600_000, env: { ...process.env, CI: '1' } }
   );
   const out = `${res.stdout ?? ''}${res.stderr ?? ''}`;
   const counts = out.match(/Tests\s+(.+)/)?.[1]?.trim() ?? '';

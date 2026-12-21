@@ -1355,10 +1355,10 @@
       "id": "money-wallet-row-lock",
       "domain": "money / payment / refund",
       "tier": "integration",
-      "why": "the wallet row is read without FOR UPDATE, so two concurrent debits both pass the balance check and the customer spends the same credit twice",
-      "source": "apps/api/src/services/wallet.service.ts",
-      "find": "        WHERE store_id = ${storeId} AND customer_id = ${customerId}\n        FOR UPDATE`;",
-      "replace": "        WHERE store_id = ${storeId} AND customer_id = ${customerId}`;",
+      "why": "the wallet debit in the StoreDO no longer checks the balance in the same statement that moves it, so the second of two concurrent debits is not refused with INSUFFICIENT_WALLET_BALANCE (a Durable Object store has no row lock: this one conditional UPDATE is the rule)",
+      "source": "packages/repo/src/do/refund.ts",
+      "find": " AND customer_id = ?3 AND balance + ?1 >= 0 RETURNING id, balance`",
+      "replace": " AND customer_id = ?3 RETURNING id, balance`",
       "test": "apps/api/workers-do/customer-wallet.money.test.ts"
     },
     {
@@ -1524,12 +1524,12 @@
     {
       "id": "money-loyalty-reversal-index",
       "domain": "money / payment / refund",
-      "tier": "integration",
-      "why": "the loyalty reversal partial unique index stops being unique, so the refund-revoke / redeem-recredit P2002 handlers become dead code and one order can be reversed twice (#1462)",
-      "source": "packages/database/prisma/migrations/20260903130000_loyalty_reversal_tag_unique/migration.sql",
+      "tier": "unit",
+      "why": "the loyalty reversal partial unique index of the StoreDO stops being unique, so nothing in the store database refuses a second refund-revoke / redeem-recredit of one order (#1462)",
+      "source": "packages/cf-schema/migrations/store/0001_init.sql",
       "find": "CREATE UNIQUE INDEX IF NOT EXISTS \"loyalty_transactions_reversal_tag_unique\"",
       "replace": "CREATE INDEX IF NOT EXISTS \"loyalty_transactions_reversal_tag_unique\"",
-      "test": "tests/integration/partial-unique-indexes.test.ts"
+      "test": "packages/cf-schema/test/raw-index-parity.test.ts"
     },
     {
       "id": "money-return-gateway-refund-needs-orders-refund",
@@ -2104,12 +2104,12 @@
     {
       "id": "demo-store-refuses-orders",
       "domain": "money / payment / refund",
-      "tier": "integration",
+      "tier": "unit",
       "why": "the demo showroom (stores.is_demo) takes a real order: checkout or an admin/phone order writes an order row and moves stock on a store nobody runs (Ruling B1-13, MKT-3)",
       "source": "apps/api/src/services/plan-limit.service.ts",
       "find": "  if (row.isDemo) {\n    throw new AppError(403, 'DEMO_STORE', 'This is a demo store; orders are disabled', {",
       "replace": "  if (false) {\n    throw new AppError(403, 'DEMO_STORE', 'This is a demo store; orders are disabled', {",
-      "test": "tests/integration/demo-store.test.ts"
+      "test": "tests/unit/order-plan-grace.test.ts"
     },
     {
       "id": "demo-store-every-order-path-gated",
@@ -2124,12 +2124,12 @@
     {
       "id": "demo-store-collects-no-visitor-pii",
       "domain": "consent",
-      "tier": "integration",
+      "tier": "unit",
       "why": "the demo showroom collects visitor PII nobody will ever act on: customer register, newsletter subscribe, contact form, affiliate apply and push subscribe all succeed on a store nobody runs (Ruling B1-13, C13)",
       "source": "apps/api/src/services/plan-limit.service.ts",
       "find": "  if (row?.isDemo) {",
       "replace": "  if (false) {",
-      "test": "tests/integration/demo-store.test.ts"
+      "test": "tests/unit/order-plan-grace.test.ts"
     },
     {
       "id": "demo-owner-never-mailed",

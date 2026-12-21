@@ -2,14 +2,15 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { bootstrapMerchant, call, type Merchant, type Res } from './merchant-fixture';
-import { doCreate, doRead } from './do-read';
+import { doRead } from './do-read';
 
 // M11 (register row 1083): merchant price tiers, group pricing and product moq / audience (B2B Task 4), ported from
 // tests/integration/b2b-price-tier-api.test.ts (Postgres) onto the Worker + StoreDO + D1: every validation code, cross-store
 // ownership, the plan gate (writes need b2b.wholesale, clearing never does) and stale-tier flagging, all over HTTP.
-// Cache invalidation after each write is not asserted here (it is a spy on an in-process call; the HTTP edge is covered in
-// tests/unit/b2b-price-tier-routes.test.ts). The Postgres CHECK on the group discount is a Postgres mechanism: the same range
-// (0..9000 bps) is refused at the edge, asserted below.
+// Cache invalidation: the Postgres test spied on `invalidateB2bPricing`. Here a tier create / update / delete must be visible in the
+// cached PUBLIC product payload, which is what the spy stood for. The group writes keep only the static guard
+// (tests/unit/b2b-invalidate-callsites.test.ts): no cached public payload carries a group price, so HTTP cannot show it.
+// The Postgres CHECK on the group discount is a Postgres mechanism: the same range (0..9000 bps) is refused at the edge, below.
 const e = env as unknown as {
   PLATFORM_DB: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
 };
@@ -43,18 +44,32 @@ const wipe = async (p: string) => {
   for (const t of (await listTiers(p)).json?.data?.tiers ?? [])
     await call(`${tiers(p)}/${t.id}`, { method: 'DELETE', token: s.token });
 };
-const variant = async (storeId: string, productId: string, title: string, price?: number) => {
-  const vid = crypto.randomUUID();
-  await doCreate(storeId, 'ProductVariant', {
-    id: vid,
-    productId,
-    title,
-    ...(price ? { price } : {}),
-    inventory: 5,
-    isActive: true,
+/** A variant through the merchant's own routes: stock has one writer in the StoreDO, so a generic `ProductVariant` create is refused. */
+const variant = async (m: Merchant, productId: string, title: string, price?: number) => {
+  const base = `/stores/${m.storeId}/products/${productId}`;
+  const opt = await call(`${base}/options`, {
+    method: 'POST',
+    token: m.token,
+    body: { name: 'Size', values: [{ value: title }] },
   });
-  return vid;
+  expect(opt.status, opt.text).toBe(201);
+  const r = await call(`${base}/variants`, {
+    method: 'POST',
+    token: m.token,
+    body: {
+      ...(price ? { price } : {}),
+      inventory: 5,
+      optionValueIds: [opt.json.data.option.values[0].id],
+    },
+  });
+  expect(r.status, r.text).toBe(201);
+  return r.json.data.variant.id as string;
 };
+/** The tier prices a shopper is shown (the cached public payload every tier write must invalidate). */
+const publicTierPrices = async (p: string) =>
+  (
+    await call(`/public/products/${p}`, { headers: { 'x-store-id': s.storeId } })
+  ).json.data.product.priceTiers.map((t: { priceMinor: number }) => t.priceMinor);
 const group = async (m: Merchant, name: string, extra: Record<string, unknown> = {}) => {
   const r = await call(`/stores/${m.storeId}/customer-groups`, {
     method: 'POST',
@@ -73,15 +88,16 @@ describe('B2B Task 4 on the Worker: tiers, group pricing, product moq / audience
     id.p = await product(s, 'P', 10_000);
     id.p2 = await product(s, 'P2', 3_000);
     id.op = await product(o, 'OP', 5_000);
-    id.v = await variant(s.storeId, id.p, 'XL', 12_000);
-    id.v2 = await variant(s.storeId, id.p2, 'other-product-variant');
-    id.ov = await variant(o.storeId, id.op, 'OV');
+    id.v = await variant(s, id.p, 'XL', 12_000);
+    id.v2 = await variant(s, id.p2, 'other-product-variant');
+    id.ov = await variant(o, id.op, 'OV');
     id.g = (await group(s, 'Wholesale')).json?.data?.group?.id;
     id.og = (await group(o, 'Wholesale')).json?.data?.group?.id;
     expect(id.g && id.og).toBeTruthy();
   }, 180_000);
 
-  it('create / list / update / delete lifecycle', async () => {
+  it('create / list / update / delete lifecycle, each write reaches the cached public payload', async () => {
+    expect(await publicTierPrices(id.p)).toEqual([]); // fills the cache: a write that did not invalidate would keep this answer
     const c = await createTier(id.p, { minQty: 10, priceMinor: 9_000 });
     expect(c.status, c.text).toBe(201);
     expect(c.json.data.tier).toMatchObject({
@@ -90,6 +106,8 @@ describe('B2B Task 4 on the Worker: tiers, group pricing, product moq / audience
       variantId: null,
       groupId: null,
     });
+    // the invalidation runs after the response (deferAfterTenantCommit), so poll briefly; the cache itself lives far longer
+    await expect.poll(() => publicTierPrices(id.p), { timeout: 5_000 }).toEqual([9_000]);
     const u = await call(`${tiers(id.p)}/${c.json.data.tier.id}`, {
       method: 'PUT',
       token: s.token,
@@ -97,6 +115,7 @@ describe('B2B Task 4 on the Worker: tiers, group pricing, product moq / audience
     });
     expect(u.status, u.text).toBe(200);
     expect(u.json.data.tier.priceMinor).toBe(8_500);
+    await expect.poll(() => publicTierPrices(id.p), { timeout: 5_000 }).toEqual([8_500]);
     expect(
       (await listTiers(id.p)).json.data.tiers.map((t: { priceMinor: number }) => t.priceMinor)
     ).toEqual([8_500]);
@@ -106,6 +125,7 @@ describe('B2B Task 4 on the Worker: tiers, group pricing, product moq / audience
     });
     expect(d.status, d.text).toBe(200);
     expect((await listTiers(id.p)).json.data.tiers).toEqual([]);
+    await expect.poll(() => publicTierPrices(id.p), { timeout: 5_000 }).toEqual([]);
   });
 
   it('refuses with the right code and writes nothing: ABOVE_BASE, NOT_MONOTONE, DUPLICATE, VARIANT_ABOVE_PRODUCT, LIMIT', async () => {

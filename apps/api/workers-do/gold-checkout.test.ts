@@ -76,10 +76,11 @@ const place = (stub: Stub, store: string, lines: object[], over: object = {}) =>
   op(stub, store, 'createOrder', {
     lines,
     shippingAddress: { name: 'A' },
-    paymentMethod: 'cod',
+    paymentMethod: 'paymob', // gold is prepaid online (Ruling SHARIA-GOLD-1); the COD refusal has its own case below
     goldRequireQuote: false,
     ...over,
   });
+const result = (a: Answer) => (a.ok ? 'ok' : a.code);
 const orders = (stub: Stub) => num(stub, `SELECT count(*) AS n FROM orders`);
 const stockOf = (stub: Stub, id: string) =>
   num(stub, `SELECT inventory AS n FROM products WHERE id = '${id}'`);
@@ -92,7 +93,7 @@ describe('gold checkout on the StoreDO', () => {
     const a = await place(stub, store, [
       { productId: 'g1', quantity: 2, price: 1, unitPrice: 1, quotedUnitPrice: AT_576 },
     ]);
-    expect(a.ok).toBe(true);
+    expect(result(a)).toBe('ok');
     expect(await num(stub, `SELECT price AS n FROM order_items WHERE product_id = 'g1'`)).toBe(
       AT_576
     );
@@ -146,7 +147,7 @@ describe('gold checkout on the StoreDO', () => {
       [{ productId: 'g1', quantity: 1, quotedUnitPrice: AT_580 }],
       { goldRequireQuote: true }
     );
-    expect(ok.ok).toBe(true);
+    expect(result(ok)).toBe('ok');
     expect(await num(stub, `SELECT price AS n FROM order_items WHERE product_id = 'g1'`)).toBe(
       AT_580
     );
@@ -165,22 +166,41 @@ describe('gold checkout on the StoreDO', () => {
     await backdate(1561); // past the 26 h default max age
     const stale = await place(stub, store, [{ productId: 'g1', quantity: 1 }]);
     expect(stale.ok ? 'ok' : stale.code).toBe('GOLD_RATE_STALE');
-    expect((await place(stub, store, [{ productId: 'f1', quantity: 1 }])).ok).toBe(true);
+    expect(result(await place(stub, store, [{ productId: 'f1', quantity: 1 }]))).toBe('ok');
     await backdate(1559);
-    expect((await place(stub, store, [{ productId: 'g1', quantity: 1 }])).ok).toBe(true);
+    expect(result(await place(stub, store, [{ productId: 'g1', quantity: 1 }]))).toBe('ok');
+  });
+
+  it('cash on delivery is refused for a gold cart (GOLD_PREPAID_ONLY) and writes nothing; a fixed-price cart may pay cash', async () => {
+    const store = 'gco-cod';
+    const stub = await seed(store);
+    const cod = (productId: string) =>
+      place(stub, store, [{ productId, quantity: 1 }], { paymentMethod: 'cod' });
+    expect(result(await cod('g1'))).toBe('GOLD_PREPAID_ONLY');
+    expect(await orders(stub)).toBe(0);
+    expect(await stockOf(stub, 'g1')).toBe(50);
+    expect(result(await cod('f1'))).toBe('ok');
   });
 
   it('a corrupted stored price is GOLD_PRICE_DRIFT and never charged; the repricer heals it and the same cart orders', async () => {
     const store = 'gco-drift';
     const stub = await seed(store);
+    // the price guard trigger refuses a plain write, so the corruption raises the repricer's own flag, exactly as the Postgres case did
     await runInDurableObject(stub, (_i, s) => {
+      const flag = (value: number) =>
+        s.storage.sql.exec(
+          `INSERT INTO do_flags (name, value) VALUES ('gold_reprice', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`,
+          value
+        );
+      flag(1);
       s.storage.sql.exec(`UPDATE products SET price = price + 100 WHERE id = 'g1'`);
+      flag(0);
     });
     const drift = await place(stub, store, [{ productId: 'g1', quantity: 1 }]);
     expect(drift.ok ? 'ok' : drift.code).toBe('GOLD_PRICE_DRIFT');
     expect(await orders(stub)).toBe(0);
     await setRate(stub, store, 576_323); // the repricer rewrites the row from the rate
-    expect((await place(stub, store, [{ productId: 'g1', quantity: 1 }])).ok).toBe(true);
+    expect(result(await place(stub, store, [{ productId: 'g1', quantity: 1 }]))).toBe('ok');
     expect(await num(stub, `SELECT price AS n FROM order_items WHERE product_id = 'g1'`)).toBe(
       AT_576
     );

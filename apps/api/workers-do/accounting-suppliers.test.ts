@@ -12,14 +12,12 @@ import {
   softDeleteSupplier,
   updateSupplier,
 } from '../src/services/accounting/supplier.service';
-import { updateSchema } from '../src/routes/suppliers.routes';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 
 // RETIRE-PG (row 1083, group ACCOUNTING-2): the supplier service on the PRODUCTION runtime (real StoreDO + D1 directory; a Prisma call is
 // POSTGRES_REMOVED). Ports, case by case:
 //   accounting/supplier-service.test.ts      (1) -> "supplier service"
-//   accounting/supplier-route-clear.test.ts  (3) -> "an emptied optional field clears the column" (the route's own body schema + the service;
-//                                                  the Express wiring was a supertest with auth mocked out, which proves nothing about the DO)
+//   accounting/supplier-route-clear.test.ts  (3) -> workers-test/supplier-route-clear.test.ts (over HTTP, through the real PATCH handler)
 // plus the two-store check (D09-033) that the Postgres file never had.
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -31,11 +29,6 @@ const inStore = <T>(id: string, fn: () => Promise<T>) =>
   runWithRequestDb(
     () => createPostgresRemovedClient(() => undefined),
     () => runInStoreScope(id, fn)
-  );
-const sql = <T = Record<string, unknown>>(store: string, text: string, ...p: unknown[]) =>
-  runInDurableObject(
-    stubFor(store),
-    (_i, s) => s.storage.sql.exec(text, ...p).toArray() as unknown as T[]
   );
 
 async function liveStore(id: string) {
@@ -105,72 +98,5 @@ describe('supplier service (supplier-service)', () => {
       code: 'SUPPLIER_NOT_FOUND',
     });
     expect((await inStore(a, () => getSupplier(a, mine.id)))?.name).toBe('Only A');
-  });
-});
-
-describe('an emptied optional field clears the column (supplier-route-clear, issue 1576)', () => {
-  const FILLED = {
-    nameAr: 'المطلق للتجارة',
-    contactName: 'Fahad',
-    phone: '+96550000000',
-    email: 'sales@almutlaq.example',
-    notes: 'Delivers Sundays',
-    notesAr: 'يوصل الأحد',
-  } as const;
-  const CLEARABLE = Object.keys(FILLED) as (keyof typeof FILLED)[];
-  const column = (f: string) => f.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
-  const row = async (store: string, id: string) =>
-    (await sql<Record<string, unknown>>(store, 'SELECT * FROM suppliers WHERE id = ?', id))[0];
-
-  it("the edit form's payload with every optional field emptied: every column becomes NULL", async () => {
-    const store = S(4);
-    await liveStore(store);
-    const s = await inStore(store, () =>
-      createSupplier({ storeId: store, name: 'Al-Mutlaq Trading', ...FILLED })
-    );
-    const body = updateSchema.safeParse({
-      name: 'Al-Mutlaq Trading',
-      nameAr: null,
-      contactName: null,
-      phone: null,
-      email: null,
-      paymentTerms: 'net30',
-      leadTimeDays: 14,
-      notes: null,
-      notesAr: null,
-    });
-    expect(body.success).toBe(true);
-    await inStore(store, () => updateSupplier(store, s.id, (body as { data: never }).data));
-    const r = await row(store, s.id);
-    for (const f of CLEARABLE) expect(r[column(f)], f).toBeNull();
-    expect(r.lead_time_days).toBe(14);
-    expect(r.name).toBe('Al-Mutlaq Trading');
-  });
-
-  it('an omitted key leaves the stored value untouched', async () => {
-    const store = S(5);
-    await liveStore(store);
-    const s = await inStore(store, () =>
-      createSupplier({ storeId: store, name: 'Keep Me', ...FILLED })
-    );
-    const body = updateSchema.safeParse({ notes: null });
-    expect(body.success).toBe(true);
-    await inStore(store, () => updateSupplier(store, s.id, (body as { data: never }).data));
-    const r = await row(store, s.id);
-    expect(r.notes).toBeNull();
-    expect(r.name_ar).toBe(FILLED.nameAr);
-    expect(r.email).toBe(FILLED.email);
-  });
-
-  it('null on the required name is still rejected by the body schema and nothing is written', async () => {
-    const store = S(6);
-    await liveStore(store);
-    const s = await inStore(store, () =>
-      createSupplier({ storeId: store, name: 'Required Name', ...FILLED })
-    );
-    expect(updateSchema.safeParse({ name: null, notes: null }).success).toBe(false);
-    const r = await row(store, s.id);
-    expect(r.name).toBe('Required Name');
-    expect(r.notes).toBe(FILLED.notes);
   });
 });

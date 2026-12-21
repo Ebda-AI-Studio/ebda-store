@@ -84,6 +84,55 @@ describe('gold price guard (Ruling B5-13)', () => {
       /GOLD_PRICE_MANAGED/
     );
   });
+
+  // The remaining cases of tests/integration/gold-price-guard-trigger.test.ts, on the same triggers in SQLite.
+  const flag = (value: number) =>
+    db
+      .prepare(
+        `INSERT INTO do_flags (name, value) VALUES ('gold_reprice', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`
+      )
+      .run(value);
+  const fixed = (id: string) =>
+    db
+      .prepare(
+        `INSERT INTO products (id, store_id, name, slug, price) VALUES (?, 's1', 'n', ?, 100)`
+      )
+      .run(id, id);
+
+  it('switching a product INTO gold is refused outside the repricer; switching gold -> fixed is not guarded', () => {
+    fixed('sw');
+    const toGold = `UPDATE products SET pricing_mode = 'gold_rate', gold_karat = 21, gold_weight_mg = 5000, making_charge_type = 'fixed', making_charge_value = 0, gold_margin_bps = 0 WHERE id = 'sw'`;
+    expectThrows(() => db.prepare(toGold).run(), /GOLD_PRICE_MANAGED/);
+    flag(1);
+    db.prepare(toGold).run();
+    flag(0);
+    db.prepare(`UPDATE products SET pricing_mode = 'fixed' WHERE id = 'sw'`).run(); // the service freezes the last price
+    db.prepare(`UPDATE products SET price = 101 WHERE id = 'sw'`).run();
+  });
+
+  it('a gold product cannot carry a compare-at price, even inside the repricer (Ruling B5-19)', () => {
+    flag(1);
+    db.prepare(gold).run('cmp', 'cmp');
+    expectThrows(
+      () => db.prepare(`UPDATE products SET compare_at_price = 200 WHERE id = 'cmp'`).run(),
+      /products_gold_no_compare_check/
+    );
+  });
+
+  it("a variant's own mode wins: 'fixed' under a gold product is free, a plain one under a fixed product is free, 'gold_rate' is guarded", () => {
+    flag(1);
+    db.prepare(gold).run('g3', 'g3');
+    fixed('fx3');
+    const add = db.prepare(
+      `INSERT INTO product_variants (id, product_id, title, price, pricing_mode) VALUES (?, ?, 't', 50, ?)`
+    );
+    flag(0);
+    add.run('v-fixed', 'g3', 'fixed');
+    db.prepare(`UPDATE product_variants SET price = 60 WHERE id = 'v-fixed'`).run();
+    add.run('v-plain', 'fx3', null);
+    db.prepare(`UPDATE product_variants SET price = 60 WHERE id = 'v-plain'`).run();
+    expectThrows(() => add.run('v-gold', 'fx3', 'gold_rate'), /GOLD_PRICE_MANAGED/);
+  });
 });
 
 describe('commerce_outcomes is append-only (CI-1)', () => {

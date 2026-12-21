@@ -109,4 +109,28 @@ describe('partial unique behaviour', () => {
     g.run('g3', 'sA', 'g3', 0);
     expectThrows(() => g.run('g4', 'sA', 'g4', 1), /UNIQUE/);
   });
+
+  // Ported from tests/integration/partial-unique-indexes.test.ts (#1462): the two loyalty guards, by what they refuse. The definition
+  // check above skips a WHERE with LIKE, so a narrowed predicate would leave one reversal kind unguarded without these.
+  const points = (id: string, type: string, description: string | null, order: string | null) =>
+    db
+      .prepare(
+        `INSERT INTO loyalty_transactions (id, store_id, customer_id, order_id, type, points, description) VALUES (?, 's1', 'c1', ?, ?, 10, ?)`
+      )
+      .run(id, order, type, description);
+
+  it('loyalty: one refund-revoke and one redeem-recredit per order; other adjustments stay free', () => {
+    for (const tag of ['refund-revoke:', 'redeem-recredit:']) {
+      points(`${tag}1`, 'adjust', `${tag}o1`, 'o1');
+      expectThrows(() => points(`${tag}2`, 'adjust', `${tag}o1`, 'o1'), /UNIQUE/);
+      points(`${tag}3`, 'adjust', `${tag}o1`, 'o2'); // another order has its own reversal
+    }
+    points('manual-1', 'adjust', 'goodwill', 'o1');
+    points('manual-2', 'adjust', 'goodwill', 'o1');
+  });
+  it('loyalty: one purchase award per order', () => {
+    points('earn-1', 'earn_purchase', 'first', 'o1');
+    expectThrows(() => points('earn-2', 'earn_purchase', 'second', 'o1'), /UNIQUE/);
+    points('earn-3', 'earn_purchase', 'first', 'o2');
+  });
 });

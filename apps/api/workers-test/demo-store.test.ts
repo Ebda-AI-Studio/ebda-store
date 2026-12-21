@@ -224,10 +224,12 @@ describe('demo store on the Worker', () => {
       expect(byDomain.json.error.code).toBe('DEMO_STORE');
       const originOnly = await call('/public/contact', {
         method: 'POST',
-        headers: { Origin: `https://${host}` },
+        // lowercase on purpose: it REPLACES the fixture's own `origin`; `Origin` was sent beside it and CORS refused the joined value
+        headers: { origin: `https://${host}` },
         body,
       });
       expect(originOnly.status, originOnly.text).toBe(400);
+      expect(originOnly.json.error.code).toBe('STORE_NOT_RESOLVED');
     });
 
     it('affiliate apply on the demo: 403 DEMO_STORE (before the feature gate), no affiliate row', async () => {

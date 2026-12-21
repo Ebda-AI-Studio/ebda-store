@@ -290,33 +290,27 @@ describe('StoreDO.moneyOp orders', () => {
     const stockIn = (stub: ReturnType<typeof stubFor>) =>
       num(stub, `SELECT inventory AS n FROM products`);
 
-    it('a retry of the SAME key whose request CHANGED is IDEMPOTENCY_CONFLICT, not the first order; the identical request is a clean replay', async () => {
+    // The checkout key travels INSIDE the order arguments, as OrderService.createOnDo sends it. The op-level key of `moneyOp` is a
+    // different marker (IDEMPOTENCY_KEY_REUSED) that the checkout never uses, so it must not stand in for it here.
+    const keyed = (store: string, stub: ReturnType<typeof stubFor>, quantity: number) =>
+      op(
+        stub,
+        store,
+        'createOrder',
+        order({ lines: [{ productId: 'p1', quantity }], idempotencyKey: KEY })
+      );
+    const placedOf = (a: Answer) => {
+      if (!a.ok) throw new Error(`refused ${a.code}`);
+      return decodeRpc<{ orderId: string; replayed?: boolean }>(a.json);
+    };
+
+    it('a retry of the SAME key whose LINES changed is IDEMPOTENCY_CONFLICT, not the first order; the identical request is a clean replay', async () => {
       const stub = await seed('idem-changed', 50);
-      const first = await op(
-        stub,
-        'idem-changed',
-        'createOrder',
-        order({ lines: [{ productId: 'p1', quantity: 1 }] }),
-        KEY
-      );
-      expect(first.ok).toBe(true);
-      const changed = await op(
-        stub,
-        'idem-changed',
-        'createOrder',
-        order({ lines: [{ productId: 'p1', quantity: 2 }] }),
-        KEY
-      );
+      const first = placedOf(await keyed('idem-changed', stub, 1));
+      const changed = await keyed('idem-changed', stub, 2);
       expect(changed.ok ? 'ok' : changed.code).toBe('IDEMPOTENCY_CONFLICT');
-      const replay = await op(
-        stub,
-        'idem-changed',
-        'createOrder',
-        order({ lines: [{ productId: 'p1', quantity: 1 }] }),
-        KEY
-      );
-      expect(replay.ok).toBe(true);
-      expect((replay as { json: string }).json).toBe((first as { json: string }).json);
+      const replay = placedOf(await keyed('idem-changed', stub, 1));
+      expect(replay).toMatchObject({ orderId: first.orderId, replayed: true });
       expect(await ordersIn(stub)).toBe(1);
       expect(await stockIn(stub)).toBe(49);
     });
@@ -324,14 +318,32 @@ describe('StoreDO.moneyOp orders', () => {
     it('a later retry with the same key, after the cart was claimed, returns the first order and changes nothing', async () => {
       const stub = await seed('idem-later', 50, cartSql(1));
       const place = () =>
-        op(stub, 'idem-later', 'createOrder', order({ cart: { id: 'cart-1' } }), KEY);
-      const first = await place();
-      expect(first.ok).toBe(true);
-      const again = await place(); // the cart is empty now: the key answers, not CART_CHANGED
-      expect(again.ok).toBe(true);
-      expect(decodeRpc<{ orderId: string }>((again as { json: string }).json).orderId).toBe(
-        decodeRpc<{ orderId: string }>((first as { json: string }).json).orderId
+        op(
+          stub,
+          'idem-later',
+          'createOrder',
+          order({ cart: { id: 'cart-1' }, idempotencyKey: KEY })
+        );
+      const first = placedOf(await place());
+      const again = placedOf(await place()); // the cart is empty now: the key answers, not CART_CHANGED
+      expect(again).toMatchObject({ orderId: first.orderId, replayed: true });
+      expect(await ordersIn(stub)).toBe(1);
+      expect(await stockIn(stub)).toBe(49);
+    });
+
+    it('concurrent submits of one cart with the SAME key all get the SAME order; one decrement', async () => {
+      const stub = await seed('idem-together', 50, cartSql(1));
+      const answers = await Promise.all(
+        Array.from({ length: 3 }, () =>
+          op(
+            stub,
+            'idem-together',
+            'createOrder',
+            order({ cart: { id: 'cart-1' }, idempotencyKey: KEY })
+          )
+        )
       );
+      expect(new Set(answers.map(a => placedOf(a).orderId)).size).toBe(1);
       expect(await ordersIn(stub)).toBe(1);
       expect(await stockIn(stub)).toBe(49);
     });

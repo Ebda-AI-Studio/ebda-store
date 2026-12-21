@@ -66,4 +66,50 @@ describe('checkout Idempotency-Key on the Worker', () => {
     expect(orderIdOf(a)).toBeTruthy();
     expect(orderIdOf(b)).not.toBe(orderIdOf(a));
   });
+
+  describe('a retry in the SAME session after the order was placed (the answer was lost, so the page sends the key again)', () => {
+    type Attempt = { sessionId: string; key: string; phone: string };
+    const submit = (a: Attempt, address1 = ADDRESS.address1) =>
+      call('/public/orders', {
+        method: 'POST',
+        headers: {
+          'x-store-id': shop.storeId,
+          'x-session-id': a.sessionId,
+          'idempotency-key': a.key,
+        },
+        body: { paymentMethod: 'cod', shippingAddress: { ...ADDRESS, address1, phone: a.phone } },
+      });
+    const placed = async () => {
+      const sessionId = `sess-${tag()}`;
+      const key = `retry-key-${tag()}`;
+      const phone = `+2010${String(3_000_000 + n++).padStart(8, '0')}`; // its own phone: the open-order cap is per phone
+      const add = await call('/public/cart/items', {
+        method: 'POST',
+        headers: { 'x-store-id': shop.storeId, 'x-session-id': sessionId },
+        body: { productId, quantity: 1 },
+      });
+      expect(add.status, add.text).toBeLessThan(300);
+      const attempt: Attempt = { sessionId, key, phone };
+      const first = await submit(attempt);
+      expect(first.status, first.text).toBeLessThan(300);
+      return { attempt, orderId: orderIdOf(first) };
+    };
+
+    it('the identical request returns the first order', async () => {
+      const p = await placed();
+      const again = await submit(p.attempt);
+      expect(again.status, again.text).toBeLessThan(300);
+      expect(orderIdOf(again)).toBe(p.orderId);
+    });
+
+    // GAP (a real product fault, found porting the Postgres case "a retry of the SAME key whose request CHANGED (other address)"):
+    // on a StoreDO shop the replay compares the customer and the lines only, so a changed ADDRESS answers with the FIRST order
+    // instead of 409 IDEMPOTENCY_CONFLICT (the rule `checkoutRequestHash` states). `it.fails` turns red when the checkout is fixed:
+    // make it a plain `it` then.
+    it.fails('a changed address is 409 IDEMPOTENCY_CONFLICT, not the first order', async () => {
+      const p = await placed();
+      const again = await submit(p.attempt, '2 Other St');
+      expect([again.status, again.json?.error?.code]).toEqual([409, 'IDEMPOTENCY_CONFLICT']);
+    });
+  });
 });

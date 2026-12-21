@@ -2,17 +2,18 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { env } from 'cloudflare:workers';
 import { bootstrapMerchant, call, type Merchant, type Res } from './merchant-fixture';
-import { doCreate } from './do-read';
+import { doCreate, doRead } from './do-read';
 import { accessToken, authState } from './helpers';
 
 // M11 (register row 1083): B2B Task 6 storefront visibility, ported from tests/integration/b2b-storefront-visibility.test.ts
 // (Postgres) onto the Worker + StoreDO + D1, over HTTP: wholesale-only products are invisible to every anonymous surface and to
 // signed-in non-members (404, no existence oracle) and reachable only by approved members through no-store routes; the public
 // payload carries the MOQ and PUBLIC tiers only; the buyer price endpoint is session-only, strict and private.
-// Not ported (Postgres-only mechanism): the raw-SQL search definers. The D1 search is covered by packages/repo/test/do-search.test.ts
-// and tests/unit/b2b-raw-product-sql-visibility.test.ts, which keep wholesale-only products out before the limit.
+// The Postgres search definers are gone; what they promised is asserted here over HTTP (search, suggestions, filters, and hidden
+// products never taking a slot before the limit). packages/repo/test/do-search.test.ts checks the same rule on the index itself.
 const e = env as unknown as {
   PLATFORM_DB: { prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } } };
+  KV_CACHE: { delete(k: string): Promise<void> };
   STORE_DO: {
     idFromName(n: string): unknown;
     get(id: unknown): {
@@ -20,18 +21,24 @@ const e = env as unknown as {
     };
   };
 };
-const feature = (storeId: string, on: boolean) =>
-  e.PLATFORM_DB.prepare(
+/** The override row, then the cached feature map dropped, as every product write of a feature does (FeatureService.invalidateCache). */
+const feature = async (storeId: string, on: boolean) => {
+  await e.PLATFORM_DB.prepare(
     'INSERT OR REPLACE INTO store_features (id, store_id, feature_key, enabled, enabled_at) VALUES (?1, ?2, ?3, ?4, ?5)'
   )
     .bind(`b2bsf-${storeId}`, storeId, 'b2b.wholesale', on ? 1 : 0, Date.now())
     .run();
+  await e.KV_CACHE.delete(`cache:features:store:v3:${storeId}`);
+};
 
 let m: Merchant;
 const id: Record<string, string> = {};
 const tok: Record<string, string> = {};
 let n = 0;
+const TAG = `tea${Date.now().toString(36)}`; // one word shared by both names, so every search below matches both products
 
+const admin = (path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST') =>
+  call(`/stores/${m.storeId}${path}`, { method, token: m.token, body });
 const H = (extra: Record<string, string> = {}) => ({ 'x-store-id': m.storeId, ...extra });
 const pub = (path: string, token?: string, extra: Record<string, string> = {}) =>
   call(`/public${path}`, { token, headers: H(extra) });
@@ -91,8 +98,8 @@ const code = (r: Res) => r.json?.error?.code as string | undefined;
 describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer price endpoint', () => {
   beforeAll(async () => {
     m = await bootstrapMerchant('b2bsf', { afterCreate: sid => feature(sid, true).then(() => {}) });
-    const pubP = await product(`Tea public ${Date.now()}`, 10_000);
-    const wsP = await product(`Tea wholesale ${Date.now()}`, 8_000);
+    const pubP = await product(`${TAG} public`, 10_000);
+    const wsP = await product(`${TAG} wholesale`, 8_000);
     id.pub = pubP.id;
     id.pubSlug = pubP.slug;
     id.ws = wsP.id;
@@ -115,33 +122,27 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
       discountBps: 1_000,
     });
     const dormantGroup = await mkGroup({ name: 'Dormant', isWholesale: true });
-    expect(
-      (
-        await call(`/stores/${m.storeId}/customer-groups/${dormantGroup}`, {
-          method: 'PUT',
-          token: m.token,
-          body: { isActive: false },
-        })
-      ).status
-    ).toBe(200);
     const member = await shopper('member');
     const plain = await shopper('plain');
     const dormant = await shopper('dormant');
     Object.assign(id, { member: member.userId, plain: plain.userId, dormant: dormant.userId });
     Object.assign(tok, { member: member.token, plain: plain.token, dormant: dormant.token });
-    for (const [s, groupId] of [
-      [member, g],
-      [dormant, dormantGroup],
-      [plain, null],
-    ] as const)
-      await doCreate(m.storeId, 'Customer', {
-        storeId: m.storeId,
-        email: s.email,
-        firstName: 'C',
-        lastName: 'T',
-        userId: s.userId,
-        ...(groupId ? { groupId } : {}),
-      });
+    // the merchant's own route: `customers` has no generic writer in the StoreDO
+    const assign = async (s: { userId: string }, groupId: string | null) => {
+      const r = await admin(
+        '/customers/group-assignment',
+        { userId: s.userId, firstName: 'C', lastName: 'T', groupId },
+        'PUT'
+      );
+      expect(r.status, r.text).toBe(200);
+    };
+    await assign(member, g);
+    await assign(dormant, dormantGroup);
+    await assign(plain, g); // makes the linked row ...
+    await assign(plain, null); // ... that belongs to no group
+    // closed only now: a shopper who was a member of a group the merchant has since switched off
+    const closed = await admin(`/customer-groups/${dormantGroup}`, { isActive: false }, 'PUT');
+    expect(closed.status, closed.text).toBe(200);
     // tiers seeded straight into the DO: the 12000 stale tier (above the 10000 base) cannot be created through the API
     for (const t of [
       { minQty: 10, priceMinor: 9_000 },
@@ -166,6 +167,59 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
     expect((await pub(`/products/${id.pubSlug}`)).status).toBe(200);
   });
 
+  it('RF9: search, suggestions and filters never contain a wholesale-only product', async () => {
+    const ids = (r: Res) => (r.json.data.products as Array<{ id: string }>).map(p => p.id);
+    const storefront = await pub(`/products?search=${TAG}&limit=50`);
+    expect(storefront.status, storefront.text).toBe(200);
+    expect(ids(storefront)).toEqual([id.pub]);
+    const advanced = await admin(`/products/search?q=${TAG}`);
+    expect(advanced.status, advanced.text).toBe(200);
+    expect(ids(advanced)).toEqual([id.pub]);
+    for (const r of [
+      await admin(`/products/suggestions?q=${TAG}`),
+      await pub(`/${m.storeId}/search/suggest?q=${TAG}`),
+    ]) {
+      expect(r.status, r.text).toBe(200);
+      expect(r.text).toContain(id.pub); // a positive control: an empty answer would prove nothing
+      expect(r.text).not.toContain(id.ws);
+    }
+    const filters = await admin('/products/filters');
+    expect(filters.status, filters.text).toBe(200);
+    expect(filters.json.data.filters.priceRange.min).toBeGreaterThan(8_000); // 8000 is the hidden product's price
+  });
+
+  it('search excludes wholesale-only BEFORE the limit (15 hidden among 12 public still returns 12 public)', async () => {
+    const tag = `srch${Date.now().toString(36)}`;
+    const make = async (i: number, name: string, audience: string) => {
+      const pid = crypto.randomUUID();
+      await doCreate(m.storeId, 'Product', {
+        id: pid,
+        storeId: m.storeId,
+        name,
+        slug: `${tag}-${audience === 'public' ? 'pub' : 'ws'}-${i}`,
+        price: 20_000,
+        status: 'active',
+        audience,
+      });
+      return pid;
+    };
+    for (let i = 0; i < 12; i++) await make(i, `${tag} widget ${i}`, 'public');
+    const hidden: string[] = [];
+    // the shorter name ranks ABOVE the public rows, so only the visibility rule keeps them out of the 12 slots
+    for (let i = 0; i < 15; i++) hidden.push(await make(i, `${tag} hidden`, 'wholesale_only'));
+    const search = async (r: Promise<Res>) => {
+      const res = await r;
+      expect(res.status, res.text).toBe(200);
+      return (res.json.data.products as Array<{ id: string }>).map(p => p.id);
+    };
+    const shown = await search(pub(`/products?search=${tag}&limit=12`));
+    expect(shown).toHaveLength(12);
+    expect(shown.filter(x => hidden.includes(x))).toEqual([]);
+    expect(await search(pub(`/products?search=${tag}%20hidden&limit=12`))).toEqual([]);
+    const merchant = await search(admin(`/products?search=${tag}&limit=50`));
+    expect(hidden.filter(h => !merchant.includes(h))).toEqual([]); // the merchant still finds every one
+  });
+
   it('a signed-in non-member and a dormant-group member get the same 404 as an unknown product', async () => {
     const unknown = await pub(`/products/${crypto.randomUUID()}`);
     for (const t of [undefined, tok.plain, tok.dormant]) {
@@ -176,13 +230,16 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
   });
 
   it('the public product payload carries the MOQ and PUBLIC tiers only: no group tier, no stale tier; tiers vanish with the plan, the MOQ stays (B2B-1b)', async () => {
-    const read = async () => (await pub(`/products/${id.pubSlug}`)).json.data.product;
-    const p = await read();
+    // The Worker under test caches (NODE_ENV is not `test`): the slug and the id are two cache keys of one payload, so the read
+    // with the plan off is a fresh one. That a tier write drops the cached payload is asserted in price-tier-api.test.ts.
+    const read = async (key: string) => (await pub(`/products/${key}`)).json.data.product;
+    const p = await read(id.pubSlug);
     expect(p.moq).toBe(3);
     expect(p.priceTiers).toEqual([{ variantId: null, minQty: 10, priceMinor: 9_000 }]); // 7000 is the group's; 12000 is stale
     await feature(m.storeId, false);
     try {
-      const off = await read();
+      const off = await read(id.pub);
+      expect(off.id).toBe(p.id);
       expect(off.priceTiers).toEqual([]);
       expect(off.moq).toBe(3);
     } finally {
@@ -191,25 +248,31 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
   });
 
   it("final review minor 2: a VARIANT tier at or above that variant's own price is stale and not shown; one below it is", async () => {
-    const variantId = crypto.randomUUID();
-    await doCreate(m.storeId, 'ProductVariant', {
-      id: variantId,
-      productId: id.pub,
-      title: 'Big',
+    // its own product: a variant left on `id.pub` would change every later cart case
+    const cup = await product('Sized cup', 10_000);
+    const option = await admin(`/products/${cup.id}/options`, {
+      name: 'Size',
+      values: [{ value: 'Big' }],
+    });
+    expect(option.status, option.text).toBe(201);
+    const made = await admin(`/products/${cup.id}/variants`, {
       price: 9_500,
       inventory: 5,
-      isActive: true,
+      optionValueIds: [option.json.data.option.values[0].id],
     });
+    expect(made.status, made.text).toBe(201);
+    const variantId = made.json.data.variant.id as string;
     for (const t of [
+      { minQty: 10, priceMinor: 9_000 },
       { variantId, minQty: 5, priceMinor: 9_600 }, // above the variant's 9500: never applied
       { variantId, minQty: 20, priceMinor: 9_400 }, // a real break for this variant
     ])
       await doCreate(m.storeId, 'ProductPriceTier', {
         storeId: m.storeId,
-        productId: id.pub,
+        productId: cup.id,
         ...t,
       });
-    const p = (await pub(`/products/${id.pubSlug}`)).json.data.product;
+    const p = (await pub(`/products/${cup.slug}`)).json.data.product;
     expect(p.priceTiers).toHaveLength(2);
     expect(p.priceTiers).toEqual(
       expect.arrayContaining([
@@ -238,6 +301,14 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
     const items = ok.json.data.cart.items as Array<{ productId: string; unitPrice: number }>;
     expect(items.map(i => i.productId)).toEqual([id.ws]);
     expect(items[0]!.unitPrice).toBe(7_200); // 10% off 8000
+    // the bulk add (cart sync after sign-in) skips it for a guest, exactly like an unknown product
+    const bulk = await call('/public/cart/sync', {
+      method: 'POST',
+      headers: H({ 'x-session-id': `sf-b-${Date.now()}` }),
+      body: { items: [{ productId: id.ws, quantity: 1 }] },
+    });
+    expect(bulk.status, bulk.text).toBe(200);
+    expect(bulk.json.data.cart.items).toEqual([]);
   });
 
   it('the cart line reports the highest price break on offer so the stepper can reach it (anonymous: the public break only)', async () => {
@@ -283,6 +354,9 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
     });
     const ok = await order(s1, tok.member!);
     expect(ok.status, ok.text).toBeLessThan(300);
+    const placed = (ok.json.data.order ?? ok.json.data) as { id: string };
+    const lines = await doRead(m.storeId, 'OrderItem', { where: { orderId: placed.id } });
+    expect(lines.map(l => l.productId)).toEqual([id.ws]);
     const s2 = sessionOf();
     await call('/public/cart/items', {
       method: 'POST',
@@ -354,7 +428,9 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
       expect(list.headers.get('cache-control')).toContain('no-store');
       const ids = (list.json.data.products as Array<{ id: string }>).map(p => p.id);
       expect(ids).toContain(id.ws);
-      expect(ids).not.toContain(id.pub); // only wholesale-only products
+      expect(ids).not.toContain(id.pub);
+      const rows = await doRead(m.storeId, 'Product', { where: { id: { in: ids } } });
+      expect([...new Set(rows.map(r => r.audience))]).toEqual(['wholesale_only']); // nothing else is listed
       const one = await pub(`/wholesale/products/${id.wsSlug}`, tok.member);
       expect(one.status, one.text).toBe(200);
       expect(one.json.data.product.id).toBe(id.ws);
