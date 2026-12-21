@@ -48,6 +48,43 @@ jobs:
           export CHANGED_FILES
           node .github/pr-quality/pr-body-check.mjs
 
+  # Canon M06 (register rows 1106, 1069): a PR touching a visual path (.github/pr-quality/visual-paths.json) needs `Direction: <id>` and
+  # `Side-by-side: <https link>` in its body. Copy of ebda-foundation's `visual-direction` job (foundation #216). WARN-ONLY until the repo
+  # variable EBDA_VISUAL_GATE_ENFORCE is "true" (flipping it makes every visual PR without both lines red, so it is a decision, not a default).
+  # The script comes from the BASE branch: while it is not on the base yet (the PR that adds it) the step says so and passes.
+  visual-direction:
+    name: Visual direction
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 5
+    # fork-guard-exempt: forks must be checked too (a skipped check is a pass); only the base branch's script runs, the PR body is data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: A PR touching a visual path needs Direction and Side-by-side in its body (canon M06)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR: ${{ github.event.pull_request.number }}
+          ENFORCE: ${{ vars.EBDA_VISUAL_GATE_ENFORCE }}
+        run: |
+          set -uo pipefail
+          if [ ! -f .github/pr-quality/visual-gate.mjs ]; then
+            echo "::notice::visual-gate.mjs is not on the base branch yet (the PR that adds it); nothing to check"
+            exit 0
+          fi
+          # filename AND previous_filename: a file renamed OUT of a visual path still counts
+          CHANGED_FILES="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')" || { echo "::error::could not list the changed files"; exit 1; }
+          export CHANGED_FILES
+          DIRS=()
+          if [ -f .github/pr-quality/directions.json ]; then DIRS=(--directions .github/pr-quality/directions.json); fi
+          if node .github/pr-quality/visual-gate.mjs --config .github/pr-quality/visual-paths.json ${DIRS[@]+"${DIRS[@]}"}; then exit 0; fi
+          if [ "${ENFORCE:-}" = "true" ]; then exit 1; fi
+          echo "::warning::visual direction missing (warn-only: set the repo variable EBDA_VISUAL_GATE_ENFORCE=true to make this red)"
+
   slop-baselines:
     name: Slop baselines
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
