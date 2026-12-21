@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluate, probe } from './review-provenance.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { evaluate, probe, touchesProtectedPath } from './review-provenance.mjs';
 
 const repo = 'Example/store';
 const head = 'a'.repeat(40);
@@ -136,8 +139,8 @@ const botReceipt = f => {
       JSON.stringify({ code_review: { commit_sha: head, status: 'completed', has_any_findings: false, has_unresolved_findings: false } }) + ' -->' });
 };
 
-// AI-APPROVE-1221 (round 3): the AI receipt counts for a builder PR ONLY when every changed file is in the safe ALLOWLIST (markdown
-// outside .github/, docs/ assets, newly ADDED tests: .github/ai-review/risky-paths.mjs isSafe). Anything else needs the human.
+// AI-SCOPE-BOT-1221: the AI receipt counts for a builder PR unless a changed path is in the money / auth / deploy list
+// (scripts/ci/deploy-change-paths.json) or a file is renamed, copied or type-changed. Those need the pinned human.
 const files = (...paths) => ({ totalCount: paths.length, pageInfo: { hasNextPage: false },
   nodes: paths.map(p => (typeof p === 'string' ? { path: p, changeType: 'MODIFIED' } : p)) });
 const moneyNeedsHuman = 'builder-pr-money-needs-native-human-approval';
@@ -146,11 +149,12 @@ const botDocsOnly = f => {
   botReceipt(f);
 };
 
-test('builder bot: AI receipt + only safe paths (docs, markdown, a NEW test) + no native approval is accepted', () => {
+test('builder bot: AI receipt + non-money paths (docs, a NEW test, admin UI, a modified test) + no native approval is accepted', () => {
   const f = bot();
   botDocsOnly(f);
   f.pull.files = files('docs/readme.md', 'README.md', 'docs/img/a.png',
-    { path: 'tests/unit/new-thing.test.ts', changeType: 'ADDED' }, { path: 'docs/old.md', changeType: 'DELETED' });
+    { path: 'tests/unit/new-thing.test.ts', changeType: 'ADDED' }, { path: 'docs/old.md', changeType: 'DELETED' },
+    'apps/admin/src/app/page.tsx', 'tests/unit/claude-md-cap.test.ts', 'package.json', 'scripts/ci/merge-gate.sh');
   assert.deepEqual(evaluate(f.snapshot, f.input), { ok: true, reason: 'exact-codex-receipt-observed' });
 });
 
@@ -162,11 +166,12 @@ for (const path of [
   // money / auth already on that list
   'apps/api/src/services/accounting/posting/refund-posting.ts', 'packages/repo/src/do/payments.ts',
   'apps/api/src/middleware/auth.ts', 'apps/api/src/routes/auth.routes.ts',
-  // destructive / infra / CI / any other code or config
-  'apps/api/migrations/0042_drop_x.sql', 'apps/api/wrangler.jsonc', '.github/workflows/ci.yml',
-  '.github/ai-review/prompt.md', 'apps/admin/src/app/page.tsx', 'package.json', 'scripts/ci/merge-gate.sh',
+  'packages/repo/src/do/cod-fee.ts', 'packages/repo/src/do/fiscal-lines.ts', 'apps/api/src/services/wallet.service.ts',
+  'apps/api/src/services/accounting/journal.service.ts', 'apps/api/src/services/carriers/booking-cash.ts',
+  // destructive / infra
+  'apps/api/migrations/0042_drop_x.sql', 'apps/api/wrangler.jsonc', '.github/workflows/cf-api-deploy.yml',
 ]) {
-  test('builder bot: AI receipt + ' + path + ' is not in the safe set and needs the human', () => {
+  test('builder bot: AI receipt + ' + path + ' is on the money / auth / deploy list and needs the human', () => {
     const f = bot();
     botDocsOnly(f);
     f.pull.files = files('docs/readme.md', path);
@@ -187,10 +192,8 @@ for (const changeType of ['RENAMED', 'COPIED', 'CHANGED']) {
   });
 }
 
-test('builder bot: a MODIFIED or DELETED existing test, and unknown change types, are not safe', () => {
+test('builder bot: unknown change types and empty paths are protected', () => {
   for (const node of [
-    { path: 'tests/unit/claude-md-cap.test.ts', changeType: 'MODIFIED' },
-    { path: 'tests/unit/claude-md-cap.test.ts', changeType: 'DELETED' },
     { path: 'tests/unit/new.test.ts', changeType: 'ADDED_X' },
     { path: 'tests/unit/new.test.ts' },
     { path: '', changeType: 'ADDED' },
@@ -202,7 +205,7 @@ test('builder bot: a MODIFIED or DELETED existing test, and unknown change types
   }
 });
 
-test('builder bot: an empty file list is not safe', () => {
+test('builder bot: an empty file list is protected', () => {
   const f = bot();
   botDocsOnly(f);
   f.pull.files = files();
@@ -378,4 +381,35 @@ test('API failure and missing token cannot produce a passing verdict', async () 
   const f = fixture();
   assert.equal((await probe(f.input, '', () => assert.fail('request made'))).reason, 'github-read-token-missing');
   assert.equal((await probe(f.input, 'fixture-token', async () => ({ ok: false }))).reason, 'github-snapshot-unavailable');
+});
+
+// GUARD (AI-SCOPE-BOT-1221): the money list is a hand-kept regex list, so a NEW money module must not slip past it. Every non-test source
+// file under the money dirs that talks about piasters / refunds / payouts / ledger / journals / COD (6+ mentions) must be on the list,
+// unless it is in the reviewed INCIDENTAL set below (reports, mail, push, analytics: they only mention money). Adding a file to
+// INCIDENTAL is a conscious "this is not money code" call that shows up in review.
+const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const INCIDENTAL = new Set([
+  'packages/repo/src/do/do-metrics.ts', 'packages/repo/src/do/smart-layer.ts', 'packages/repo/src/do/analytics-ops.ts',
+  'packages/repo/src/do/analytics-reads.ts', 'apps/api/src/services/analytics.service.ts',
+  'apps/api/src/services/customer-aggregate.service.ts', 'apps/api/src/services/email.service.ts',
+  'apps/api/src/services/onesignal.service.ts', 'apps/api/src/services/store.service.ts',
+  'apps/api/src/services/onboarding.service.ts', 'apps/api/src/services/webhook-events.ts',
+  'apps/api/src/services/attention.service.ts', 'apps/api/src/services/attention.rules.ts',
+  'apps/api/src/services/abandoned-cart.service.ts', 'apps/api/src/services/setup-guide.service.ts',
+  'apps/api/src/services/revenue.service.ts', 'apps/api/src/services/provisioning.service.ts',
+  'apps/api/src/services/shipping.service.ts', 'apps/api/src/services/shipping-carrier.service.ts',
+  'apps/api/src/services/platform/billing-d1.ts',
+]);
+const sourceFiles = (dir, deep) => readdirSync(path.join(repoRoot, dir), { withFileTypes: true }).flatMap(e => {
+  const rel = dir + '/' + e.name;
+  if (e.isDirectory()) return deep && !/^(__tests__|email-templates)$/.test(e.name) ? sourceFiles(rel, deep) : [];
+  return /\.ts$/.test(e.name) && !/\.(test|spec)\.ts$/.test(e.name) ? [rel] : [];
+});
+test('guard: every money-looking module under packages/repo/src/do and apps/api/src/services is on the money / auth list', () => {
+  const missing = [...sourceFiles('packages/repo/src/do', false), ...sourceFiles('apps/api/src/services', true)].filter(file => {
+    const hits = (readFileSync(path.join(repoRoot, file), 'utf8').match(/piaster|refund|payout|ledger|journal|\bcod\b/gi) ?? []).length;
+    if (hits < 6 || INCIDENTAL.has(file) || /(^|\/)billing\//.test(file)) return false;
+    return !touchesProtectedPath({ totalCount: 1, pageInfo: { hasNextPage: false }, nodes: [{ path: file, changeType: 'MODIFIED' }] });
+  });
+  assert.deepEqual(missing, [], 'add these to scripts/ci/deploy-change-paths.json (money) or, if only mentioning money, to INCIDENTAL');
 });
