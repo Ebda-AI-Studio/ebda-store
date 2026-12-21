@@ -386,3 +386,4 @@ tests/unit/ai-neuron-report.test.ts
 tests/unit/payment-event-insert-sites.test.ts
 tests/unit/layout-cache-writers.test.ts
 tests/unit/webkit-pin-matches-playwright.test.ts
+tests/unit/zone-probe-adoption.test.ts
