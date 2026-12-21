@@ -11,8 +11,11 @@ import { assertValidTransition, OrderService } from '../services/order.service';
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 /** Why an order cannot be cancelled with the cancel tool, or null when it can (the same two checks as the tool's preview). */
+// pq-allow(unused-export): pinned against the real order_cancel tool by tests/unit/assistant-cancel-chip.test.ts
 export function cancelBlock(o: { status: string; paymentStatus: string }): 'paid' | 'state' | null {
   if (o.paymentStatus === 'paid' || o.paymentStatus === 'disputed') return 'paid';
+  // the tool's state check lets a same-status "move" through; a chip that offers to cancel an already cancelled order is noise
+  if (o.status === 'cancelled') return 'state';
   try {
     assertValidTransition(o.status as never, 'cancelled');
   } catch {

@@ -24,7 +24,7 @@ function sameWord(a: string, b: string): boolean {
   return short.length >= MIN_PREFIX && long.length - short.length <= 1 && long.startsWith(short);
 }
 
-export interface RankableCap {
+interface RankableCap {
   id: string;
   title: { ar: string; en: string };
   examples: readonly string[];

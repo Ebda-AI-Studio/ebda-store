@@ -4,7 +4,7 @@
  * Paid or disputed, delivered/cancelled/refunded, another store's order, no order and several orders all get no cancel chip.
  * Also pins which path the wrong «Backorders» chip came from: the off-change note maps a cancel request to the cancel screen, never to Backorders.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Segment, TurnCtx, ToolSpec } from '@ebda/shared/smart-layer';
 
 const m = vi.hoisted(() => ({
@@ -59,6 +59,7 @@ await loadStoreRegistry();
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const ID2 = '22222222-2222-4222-8222-222222222222';
+beforeEach(() => m.orders.clear()); // one test's seeded order must never answer another's
 const seed = (storeId: string, id: string, status: string, paymentStatus: string) =>
   m.orders.set(`${storeId}/${id}`, { id, status, paymentStatus });
 
@@ -120,24 +121,28 @@ describe('the check matches the real cancel tool for every status and payment st
   const PAYMENTS = ['unpaid', 'paid', 'disputed', 'refunded', 'failed'];
   it.each(STATUSES.flatMap(s => PAYMENTS.map(p => [s, p] as const)))(
     '%s / %s',
-    (status, paymentStatus) => {
+    async (status, paymentStatus) => {
       let tool = true;
+      m.orders.set(`S1/${ID}`, {
+        id: ID,
+        orderNumber: 'ORD-1',
+        status,
+        paymentStatus,
+        total: 100,
+        payments: [],
+      });
       try {
-        cancel.describe(
-          { storeId: 'S1', locale: 'en' } as TurnCtx,
-          { orderId: ID },
-          {
-            orderNumber: 'ORD-1',
-            status,
-            paymentStatus,
-            total: 100,
-            parcelCarrier: null,
-          }
+        await cancel.preview!(
+          { storeId: 'S1', locale: 'en', role: 'store_admin', userId: 'U1' } as TurnCtx,
+          { orderId: ID }
         );
       } catch {
         tool = false;
       }
-      expect(cancelBlock({ status, paymentStatus }) === null).toBe(tool);
+      // an already cancelled order passes the tool's own state check (same status = no move), but offering to cancel it again is noise: no chip
+      expect(cancelBlock({ status, paymentStatus }) === null).toBe(
+        status === 'cancelled' ? false : tool
+      );
     }
   );
 });
