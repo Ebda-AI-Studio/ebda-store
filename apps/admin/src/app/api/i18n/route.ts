@@ -29,10 +29,11 @@ async function readAsset(locale: 'ar' | 'en'): Promise<Response> {
       new Request(`https://assets.local${path}`)
     );
   } catch (err) {
-    // `next dev` has no Worker bindings: read the same generated copy from disk. Never in production.
+    // `next dev` has no Worker bindings: read the SOURCE catalogue the build copy is made from (so a dev server started without
+    // the `predev` emit, e.g. `npx next dev` in the builder E2E, still has texts). Never in production.
     if (process.env.NODE_ENV !== 'development') throw err;
     const { readFile } = await import('node:fs/promises');
-    return new Response(await readFile(`${process.cwd()}/public${path}`));
+    return new Response(await readFile(`${process.cwd()}/src/i18n/messages/${locale}.json`));
   }
 }
 function catalogue(locale: 'ar' | 'en'): Promise<Record<string, unknown>> {

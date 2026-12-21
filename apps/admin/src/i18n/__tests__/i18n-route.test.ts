@@ -13,34 +13,72 @@ const call = (qs: string, host = 'store.test') =>
 const assetRequests: string[] = [];
 const networkFetches: string[] = [];
 let assetsUp = true;
+let noWorker = false; // `next dev`: there is no Worker context
 vi.mock('@opennextjs/cloudflare', () => ({
-  getCloudflareContext: () => ({
-    env: {
-      ASSETS: {
-        fetch: async (req: Request) => {
-          const u = new URL(req.url);
-          assetRequests.push(`${u.host}${u.pathname}`);
-          const m = /^\/i18n\/(ar|en)\.json$/.exec(u.pathname);
-          if (!assetsUp || !m) return new Response('not found', { status: 404 });
-          return new Response(readFileSync(path.join(__dirname, `../messages/${m[1]}.json`)), {
-            headers: { 'content-type': 'application/json' },
-          });
+  getCloudflareContext: () => {
+    if (noWorker) throw new Error('no cloudflare context in next dev');
+    return {
+      env: {
+        ASSETS: {
+          fetch: async (req: Request) => {
+            const u = new URL(req.url);
+            assetRequests.push(`${u.host}${u.pathname}`);
+            const m = /^\/i18n\/(ar|en)\.json$/.exec(u.pathname);
+            if (!assetsUp || !m) return new Response('not found', { status: 404 });
+            return new Response(readFileSync(path.join(__dirname, `../messages/${m[1]}.json`)), {
+              headers: { 'content-type': 'application/json' },
+            });
+          },
         },
       },
-    },
-  }),
+    };
+  },
 }));
 beforeEach(() => {
   assetRequests.length = 0;
   networkFetches.length = 0;
   assetsUp = true;
+  noWorker = false;
   // Any network fetch from the route is a bug: record it (and fail it) so a test can assert there was none.
   vi.stubGlobal('fetch', async (input: unknown) => {
     networkFetches.push(String(input));
     throw new Error('the i18n route must not use the network');
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('GET /api/i18n under `next dev` (no Worker bindings, no emitted public/i18n copy)', () => {
+  it('serves the real texts from the source catalogue, so a dev server started without predev still has them', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    noWorker = true;
+    const prev = process.cwd();
+    process.chdir(path.join(__dirname, '../../..')); // next dev runs with cwd = apps/admin
+    try {
+      vi.resetModules();
+      const fresh = (await import('@/app/api/i18n/route')).GET;
+      const res = await fresh(
+        new Request('https://store.test/api/i18n?l=ar&n=nav&v=' + I18N_VERSION)
+      );
+      expect(res.status).toBe(200);
+    } finally {
+      process.chdir(prev);
+    }
+  });
+
+  it('outside development a missing Worker context is a 503, never a disk read', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    noWorker = true;
+    vi.resetModules();
+    const fresh = (await import('@/app/api/i18n/route')).GET;
+    const res = await fresh(
+      new Request('https://store.test/api/i18n?l=ar&n=nav&v=' + I18N_VERSION)
+    );
+    expect(res.status).toBe(503);
+  });
+});
 
 describe('GET /api/i18n', () => {
   it('reads the catalogue through the ASSETS binding on a fixed host, not from a bundled import', async () => {
