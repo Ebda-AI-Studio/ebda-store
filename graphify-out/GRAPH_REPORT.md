@@ -6511,7 +6511,7 @@ Nodes (7): 1. api — Express.js (Railway), 2. admin — Next.js (Cloudflare Wor
 
 ### Community 1146 - "Community 1146"
 Cohesion: 0.25
-Nodes (7): code:block1 (DATABASE_URL=postgresql://test:test@localhost:5432/ebda_amel), code:block2 (csv format: shopify   total rows: 33   created: 13   variant), code:block3 (curl -H 'x-store-domain: amelia.ebda.app' localhost:4000/api), Defect found on the way, Public API by host, Seed, SP4 task 8: Amelia Aurum local run
+Nodes (7): code:block1 (DATABASE_URL=postgresql://localhost:5432/ebda_amel), code:block2 (csv format: shopify   total rows: 33   created: 13   variant), code:block3 (curl -H 'x-store-domain: amelia.ebda.app' localhost:4000/api), Defect found on the way, Public API by host, Seed, SP4 task 8: Amelia Aurum local run
 
 ### Community 1147 - "Community 1147"
 Cohesion: 0.25
@@ -8639,7 +8639,7 @@ Nodes (4): code:typescript (import { requireFeature } from '../middleware/featur
 
 ### Community 1726 - "Community 1726"
 Cohesion: 0.5
-Nodes (4): code:bash (git log --since="6 hours ago" --name-only -- packages/databa), code:bash (git config user.email   # expect: ahmed0montaser@gmail.com), code:bash (bash scripts/backup-db.sh), Pre-flight
+Nodes (4): code:bash (git log --since="6 hours ago" --name-only -- packages/databa), code:bash (git config user.email   # expect: your configured author address), code:bash (bash scripts/backup-db.sh), Pre-flight
 
 ### Community 1727 - "Community 1727"
 Cohesion: 0.5
