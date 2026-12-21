@@ -784,8 +784,8 @@ function StandardReturns() {
               <ul className="mt-4 space-y-2 text-muted-foreground">
                 <li>
                   {t(
-                    'Refunds will be credited to your original payment method',
-                    'يُرَدّ المبلغ إلى وسيلة الدفع الأصلية'
+                    'Online payments are normally refunded to the original payment method. For cash on delivery the shop chooses how you get your money back (cash, bank transfer or store credit)',
+                    'الدفع أونلاين بيرجع غالباً على نفس وسيلة الدفع. ولو الطلب كاش عند الاستلام، المتجر هو اللي بيحدد إزاي فلوسك هترجعلك (كاش أو تحويل بنكي أو رصيد في المتجر)'
                   )}
                 </li>
                 <li>
