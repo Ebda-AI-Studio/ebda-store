@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import OrderDetailClient from './OrderDetailClient';
+
+const { getOrder } = vi.hoisted(() => ({ getOrder: vi.fn() }));
+vi.mock('@/lib/api', () => ({ api: { getOrder }, API_URL: '' }));
+vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'o1' }) }));
+vi.mock('next/image', () => ({ default: () => null }));
+vi.mock('../../../../contexts/LanguageContext', () => ({
+  useLanguage: () => ({ language: 'ar', t: (_en: string, ar: string) => ar }),
+  translations: {},
+}));
+vi.mock('../../../../contexts/StoreContext', () => ({
+  useStoreUrl: () => (path: string) => path,
+  useStore: () => ({ store: { id: 'store-1', timezone: 'Africa/Cairo', theme: {} } }),
+}));
+vi.mock('../../../../hooks/useLocalePrice', () => ({
+  useLocalePrice: () => (amount: number) => `EGP ${amount}`,
+}));
+vi.mock('../../../../components/StoreLink', () => ({ default: () => null }));
+vi.mock('../../../../components/commerce/ReorderOrderButton', () => ({
+  ReorderOrderButton: () => null,
+}));
+vi.mock('../../../../templates/shared/WaMeButtons', () => ({ WaMeOrderQuestionButton: () => null }));
+
+afterEach(cleanup);
+
+const order = {
+  id: 'o1',
+  storeId: 'store-1',
+  orderNumber: '1',
+  status: 'pending',
+  paymentStatus: 'unpaid',
+  shippingAddress: {},
+  createdAt: '2026-12-21T10:00:00Z',
+  subtotal: 173,
+  total: 173,
+  shipping: 0,
+  tax: 0,
+  discount: 0,
+  couponDiscount: 0,
+  items: [],
+  payments: [],
+};
+
+it('shows the COD method once while keeping pending status and distinct gateway details', async () => {
+  getOrder.mockResolvedValue({
+    success: true,
+    data: {
+      order: {
+        ...order,
+        payments: [
+          { id: 'p1', provider: 'cod', method: 'cod', status: 'cod_pending', amount: 173 },
+          { id: 'p2', provider: 'paymob', method: 'card', status: 'failed', amount: 173 },
+        ],
+      },
+    },
+  });
+  render(<OrderDetailClient />);
+  const heading = await screen.findByRole('heading', { name: 'معلومات الدفع' });
+  const text = heading.parentElement?.parentElement?.textContent ?? '';
+  expect(text.match(/الدفع عند الاستلام/g)).toHaveLength(1);
+  expect(text).toContain('قيد الانتظار');
+  expect(text).toContain('باي موب');
+  expect(text).toContain('بطاقة');
+  expect(text).toContain('فشل');
+});
+
+it('uses the Arabic catalog name or the purchased name in both layouts without repricing', async () => {
+  getOrder.mockResolvedValue({
+    success: true,
+    data: {
+      order: {
+        ...order,
+        items: [
+          {
+            id: 'i1',
+            productId: 'product-1',
+            productName: 'Purchased Bracelet',
+            quantity: 2,
+            price: 73,
+            product: { name: 'Renamed Bracelet', nameAr: 'إسورة هادية', price: 900, images: [] },
+          },
+          {
+            id: 'i2',
+            productId: 'product-2',
+            productName: 'Purchased Necklace',
+            quantity: 1,
+            price: 27,
+            product: { name: 'Renamed Necklace', nameAr: '   ', images: [] },
+          },
+          {
+            id: 'i3',
+            productId: 'product-3',
+            productName: 'Purchased Ring',
+            quantity: 1,
+            price: 10,
+            product: null,
+          },
+        ],
+      },
+    },
+  });
+  render(<OrderDetailClient />);
+  expect(await screen.findAllByText('إسورة هادية')).toHaveLength(2);
+  expect(screen.getAllByText('Purchased Necklace')).toHaveLength(2);
+  expect(screen.getAllByText('Purchased Ring')).toHaveLength(2);
+  expect(screen.queryByText('Renamed Necklace')).toBeNull();
+  expect(screen.getByText('EGP 73')).toBeTruthy();
+  expect(screen.getByText('EGP 73 x 2')).toBeTruthy();
+  expect(screen.getAllByText('EGP 146')).toHaveLength(2);
+  expect(screen.queryByText(/EGP 900/)).toBeNull();
+});
