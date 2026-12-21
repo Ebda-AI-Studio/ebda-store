@@ -39,6 +39,7 @@ import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
 import { ReorderOrderButton } from '../../../../components/commerce/ReorderOrderButton';
 import { OrderRefundLine, shopperPaymentLabel } from './OrderRefund';
+import { pickLocalizedName } from '../../../../templates/shared/display-helpers';
 
 interface OrderDetail {
   id: string;
@@ -110,10 +111,12 @@ interface OrderDetail {
     productId: string;
     quantity: number;
     price: number;
+    productName: string;
     product?: {
       name: string;
+      nameAr?: string | null;
       images: Array<{ id: string; url: string; alt?: string }>;
-    };
+    } | null;
     /** Set when this line is a bundle component (Task 6) — see
      *  `groupOrderLinesForDisplay`. Snapshotted at order time; render
      *  as-is, never re-fetch from the (possibly renamed/deleted) bundle. */
@@ -357,7 +360,20 @@ export default function OrderDetailClient() {
   // Bundle boxes collapse to ONE row each (see groupOrderLinesForDisplay) —
   // a customer must never see the per-component allocated prices that fund
   // that one price. Two boxes of the same bundle render as TWO rows.
-  const displayRows = groupOrderLinesForDisplay(order.items);
+  const displayRows = groupOrderLinesForDisplay(order.items).map(row => {
+    if (row.kind === 'bundle') {
+      return { ...row, displayName: language === 'ar' && row.nameAr ? row.nameAr : row.name };
+    }
+    const { product, productName } = row.item;
+    const displayName = pickLocalizedName(
+      {
+        name: (language === 'ar' ? productName : product?.name) || productName,
+        nameAr: product?.nameAr,
+      },
+      language === 'ar'
+    );
+    return { ...row, displayName: displayName ?? t('Product', 'منتج') };
+  });
 
   const shippingAddr = order.shippingAddress;
   const taxPlacement = orderTaxPlacement(order);
@@ -478,12 +494,7 @@ export default function OrderDetailClient() {
                 // order time), no per-unit price column (the box has no
                 // single "each" price a customer should see), and the
                 // group's total. Never render `row.lines` here.
-                const name =
-                  row.kind === 'bundle'
-                    ? language === 'ar' && row.nameAr
-                      ? row.nameAr
-                      : row.name
-                    : row.item.product?.name || 'Product';
+                const name = row.displayName;
                 const image = row.kind === 'item' ? row.item.product?.images?.[0]?.url : undefined;
                 const quantity = row.kind === 'bundle' ? row.quantity : row.item.quantity;
                 const total =
@@ -559,12 +570,7 @@ export default function OrderDetailClient() {
         {/* Mobile items */}
         <div className="sm:hidden divide-y">
           {displayRows.map(row => {
-            const name =
-              row.kind === 'bundle'
-                ? language === 'ar' && row.nameAr
-                  ? row.nameAr
-                  : row.name
-                : row.item.product?.name || 'Product';
+            const name = row.displayName;
             const image = row.kind === 'item' ? row.item.product?.images?.[0]?.url : undefined;
             const quantity = row.kind === 'bundle' ? row.quantity : row.item.quantity;
             const total = row.kind === 'bundle' ? row.total : row.item.price * row.item.quantity;
@@ -808,54 +814,58 @@ export default function OrderDetailClient() {
           </div>
           <div className="p-4">
             <div className="space-y-4">
-              {order.payments.map(payment => (
-                <div
-                  key={payment.id}
-                  className="flex flex-wrap items-start justify-between gap-4 text-sm"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground">
-                        {paymentProviderLabel(payment.provider, language)}
-                      </span>
-                      {payment.method && (
-                        <span className="text-muted-foreground">
-                          ({paymentMethodLabel(payment.method, language)})
+              {order.payments.map(payment => {
+                const providerLabel = paymentProviderLabel(payment.provider, language);
+                const methodLabel = payment.method && paymentMethodLabel(payment.method, language);
+                // For COD the provider already names the method; the badge should say whether it's pending.
+                const status = payment.status === 'cod_pending' ? 'pending' : payment.status;
+                return (
+                  <div
+                    key={payment.id}
+                    className="flex flex-wrap items-start justify-between gap-4 text-sm"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-foreground">{providerLabel}</span>
+                        {methodLabel && methodLabel !== providerLabel && (
+                          <span className="text-muted-foreground">({methodLabel})</span>
+                        )}
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                            payment.status === 'completed' || payment.status === 'paid'
+                              ? 'bg-success/20 text-success-ink'
+                              : status === 'pending'
+                                ? 'bg-warning/20 text-warning-ink'
+                                : 'bg-destructive/20 text-destructive-ink'
+                          }`}
+                        >
+                          {paymentStatusLabel(status, language)}
                         </span>
+                      </div>
+                      {payment.transactionId && (
+                        <p className="text-muted-foreground">
+                          {t('Transaction ID', 'رقم المعاملة')}:{' '}
+                          <span className="font-mono text-foreground">{payment.transactionId}</span>
+                        </p>
                       )}
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                          payment.status === 'completed' || payment.status === 'paid'
-                            ? 'bg-success/20 text-success-ink'
-                            : payment.status === 'pending'
-                              ? 'bg-warning/20 text-warning-ink'
-                              : 'bg-destructive/20 text-destructive-ink'
-                        }`}
-                      >
-                        {paymentStatusLabel(payment.status, language)}
-                      </span>
+                      {payment.invoiceId && (
+                        <p className="text-muted-foreground">
+                          {t('Invoice ID', 'رقم الفاتورة')}:{' '}
+                          <span className="font-mono text-foreground">{payment.invoiceId}</span>
+                        </p>
+                      )}
+                      {payment.paidAt && (
+                        <p className="text-muted-foreground">
+                          {t('Paid on', 'اتدفع في')} {formatDateTime(payment.paidAt)}
+                        </p>
+                      )}
                     </div>
-                    {payment.transactionId && (
-                      <p className="text-muted-foreground">
-                        {t('Transaction ID', 'رقم المعاملة')}:{' '}
-                        <span className="font-mono text-foreground">{payment.transactionId}</span>
-                      </p>
-                    )}
-                    {payment.invoiceId && (
-                      <p className="text-muted-foreground">
-                        {t('Invoice ID', 'رقم الفاتورة')}:{' '}
-                        <span className="font-mono text-foreground">{payment.invoiceId}</span>
-                      </p>
-                    )}
-                    {payment.paidAt && (
-                      <p className="text-muted-foreground">
-                        {t('Paid on', 'اتدفع في')} {formatDateTime(payment.paidAt)}
-                      </p>
-                    )}
+                    <span className="font-medium text-foreground">
+                      {formatPrice(payment.amount)}
+                    </span>
                   </div>
-                  <span className="font-medium text-foreground">{formatPrice(payment.amount)}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
