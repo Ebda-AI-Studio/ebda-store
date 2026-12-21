@@ -71,6 +71,16 @@ describe('selectTools against the live Store registry: a real merchant request k
     expect(REQUESTS.map(([, t]) => t).filter(t => !names.has(t))).toEqual([]);
   });
 
+  // a question that merely CONTAINS "set" as the start of a longer word ("settings", "setup") must not pull the stock tool in
+  it.each([
+    'payment settings',
+    'set up my store',
+    'how do I change my notification settings',
+    'إعدادات الدفع',
+  ])('"%s" does not offer inventory_adjust', question => {
+    expect(offered(question)).not.toContain('inventory_adjust');
+  });
+
   it.each(REQUESTS)('%s -> %s', (question, expected) => {
     const out = offered(question);
     expect(out.length).toBeLessThanOrEqual(MAX_TOOLS);

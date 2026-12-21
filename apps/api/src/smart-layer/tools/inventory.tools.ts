@@ -49,7 +49,7 @@ const adjust = change<AdjustArgs>({
   description:
     'Change the stock of ONE simple product: `delta` is a signed whole number (+10 adds, -3 removes) or `setTo` is the counted total. Exactly one of them. ' +
     'Products with variants keep stock on the variants and are refused. Always give a short reason. ' +
-    'Say: "raise the stock by 1", "increase stock", "reduce stock", "set the stock to 10", "زوّد المخزون", "نقّص المخزون".',
+    'Say: "raise the stock by 1", "increase stock", "reduce stock", "make the stock 10", "زوّد المخزون", "نقّص المخزون", "خلّي المخزون 10".',
   schema: shape<AdjustArgs>(
     {
       productId: f.id(
