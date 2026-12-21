@@ -29,6 +29,7 @@ vi.mock('@ebda/database', () => ({
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       delete: vi.fn(),
       findUnique: vi.fn(),
     },
@@ -188,6 +189,41 @@ describe('CartService', () => {
           }),
         })
       );
+    });
+
+    it('row 432: a guest cart found by session is attached to the customer who signs in, so the abandoned-cart job can see it', async () => {
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({ ...mockCart, customerId: null } as any);
+
+      const result = await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId);
+
+      expect(prisma.cart.updateMany).toHaveBeenCalledWith({
+        where: { id: 'cart-123', storeId: mockStoreId, customerId: null },
+        data: { customerId: mockCustomerId },
+      });
+      expect(result.customerId).toBe(mockCustomerId);
+    });
+
+    it('row 432: checkout (attachCustomer: false) writes nothing onto the cart row it is about to claim', async () => {
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({ ...mockCart, customerId: null } as any);
+
+      await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId, undefined, {
+        skipPricing: true,
+        attachCustomer: false,
+      });
+
+      expect(prisma.cart.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('row 432: a cart that already belongs to a customer is never re-assigned, and a guest call writes nothing', async () => {
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({
+        ...mockCart,
+        customerId: 'someone-else',
+      } as any);
+      await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId);
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({ ...mockCart, customerId: null } as any);
+      await CartService.getOrCreate(mockStoreId, mockSessionId);
+
+      expect(prisma.cart.updateMany).not.toHaveBeenCalled();
     });
 
     it('should calculate subtotal correctly with multiple items', async () => {

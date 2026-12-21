@@ -15,8 +15,13 @@ export interface UsagePage {
 }
 export type ListPage = (cursor: string | undefined) => Promise<UsagePage>;
 
-/** 50 pages x 1000 keys. Past this the store is reported as AT LEAST that much (never under-counted to zero). */
-export const USAGE_MAX_PAGES = 50;
+/**
+ * Keys per listing page. A 1000-key ListObjectsV2 answer is an XML body of roughly 0.5-1 MB for a store with many image variants, which
+ * Sentry flags as a large HTTP payload (EBDA-API-2S, GET /stores/*\/billing); 500 keeps each answer well under that.
+ * The cap stays 50,000 keys (100 pages x 500): past it the store is reported as AT LEAST that much (never under-counted to zero).
+ */
+export const USAGE_PAGE_KEYS = 500;
+export const USAGE_MAX_PAGES = 100;
 export const USAGE_TTL_MS = 60_000;
 
 export async function sumStoreBytes(list: ListPage, maxPages = USAGE_MAX_PAGES): Promise<number> {

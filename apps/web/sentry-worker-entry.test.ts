@@ -201,3 +201,31 @@ describe('Server-Timing on storefront HTML (Ruling WEB-TTFB-TIMING-1)', () => {
     expect(value).not.toContain('data;');
   });
 });
+
+// G8 / row 3303: an unknown host on the old base used to cost two trips (302, then a 404 on the new base).
+describe('legacy host redirect asks the resolver first (G8)', () => {
+  const seenHosts = () => resolver.mock.calls.length;
+
+  it('a host the resolver answers 404 for gets the ordinary answer here: no redirect hop', async () => {
+    resolver.mockImplementationOnce(async () => new Response('no store', { status: 404 }));
+    const res = await ask('https://ghost-g8-a.ebda.app/');
+    expect(res.status).not.toBe(302);
+    expect(res.headers.get('location')).toBeNull();
+    expect(next.seen).toEqual(['https://ghost-g8-a.ebda.app/']); // Next renders its 404 on this very request
+  });
+
+  it('a host that resolves to a store is still redirected to the new base (OLD-SHOP-REDIRECT-1 unchanged)', async () => {
+    const res = await ask('https://real-g8-b.ebda.app/products/x?q=1');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`https://real-g8-b.${ZONE}/products/x?q=1`);
+    expect(next.seen).toEqual([]);
+    expect(seenHosts()).toBeGreaterThan(0);
+  });
+
+  it('a resolver that cannot answer (5xx) keeps the redirect: only a definitive 404 skips it', async () => {
+    resolver.mockImplementationOnce(async () => new Response('boom', { status: 503 }));
+    const res = await ask('https://flaky-g8-c.ebda.app/');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`https://flaky-g8-c.${ZONE}/`);
+  });
+});

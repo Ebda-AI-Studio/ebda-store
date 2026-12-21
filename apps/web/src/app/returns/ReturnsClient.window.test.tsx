@@ -121,6 +121,13 @@ describe('window of 14 days: as before', () => {
       expect(text).toMatch(/Refund Information|معلومات الاسترداد/);
       expect(text).toMatch(FORM);
       expect(text).toMatch(/14/);
+      // a cash-on-delivery order cannot be refunded "to the original method": the page says the shop chooses (row 3500)
+      expect(text).toMatch(
+        l === 'en' ? /cash on delivery the shop chooses/ : /كاش عند الاستلام، المتجر هو اللي بيحدد/
+      );
+      expect(text).not.toMatch(
+        /will be credited to your original|يُرَدّ المبلغ إلى وسيلة الدفع الأصلية/
+      );
     });
   }
 });

@@ -6,6 +6,7 @@ const f = vi.hoisted(() => ({
   row: vi.fn(),
   published: vi.fn(),
   kvRead: vi.fn(),
+  kvSet: vi.fn(),
   generationRead: vi.fn(),
 }));
 
@@ -28,7 +29,7 @@ vi.mock('@api/services/redis.service', () => ({
   redis: {
     isAvailable: () => true,
     get: f.kvRead,
-    set: vi.fn(),
+    set: f.kvSet,
     getCacheGenerations: f.generationRead,
   },
 }));
@@ -57,32 +58,42 @@ beforeEach(() => {
 });
 
 describe('committed merchant layout cache budget', () => {
-  it('same merchant layout makes one fewer generation read when the directory hint is known', async () => {
-    f.directory.mockResolvedValue({ id: storeId, status: 'active' });
-    const previous = await read(); // rolling-deploy shape retains previous non-cacheable fill
-    expect(f.generationRead).toHaveBeenCalledTimes(1);
-    expect(f.kvRead).toHaveBeenCalledTimes(1);
-    expect(f.row).toHaveBeenCalledTimes(1);
-    f.generationRead.mockClear();
-    f.kvRead.mockClear();
-    f.row.mockClear();
+  it('a merchant layout is cached: a miss costs one KV read + the guarded fill, a hit costs only the KV read', async () => {
     f.directory.mockResolvedValue({ id: storeId, status: 'active', isDemo: false });
-    const optimized = await read();
-    expect(optimized.json.mock.calls).toEqual(previous.json.mock.calls);
-    expect(optimized.setHeader.mock.calls).toEqual(previous.setHeader.mock.calls);
-    expect(f.generationRead).not.toHaveBeenCalled();
-    expect(f.kvRead).not.toHaveBeenCalled();
+    const miss = await read();
+    expect(f.kvRead).toHaveBeenCalledWith(`public:layout:v3:${storeId}`);
+    expect(f.generationRead).toHaveBeenCalled(); // the guarded fill: generation read before the data read
     expect(f.row).toHaveBeenCalledTimes(1);
+    expect(miss.json).toHaveBeenCalledTimes(1);
+    const body = miss.json.mock.calls[0][0];
+    // the same entry now answers: no store row, no page-revision read, no generation read
+    f.generationRead.mockClear();
+    f.row.mockClear();
+    f.published.mockClear();
+    f.kvRead.mockResolvedValue({ isDemo: false, body });
+    const hit = await read();
+    expect(hit.json).toHaveBeenCalledWith(body);
+    expect(f.row).not.toHaveBeenCalled();
+    expect(f.published).not.toHaveBeenCalled();
+    expect(f.generationRead).not.toHaveBeenCalled();
   });
 
-  it('leaves the existing per-store cache in place for known showroom rows', async () => {
+  it('a showroom row uses the same key and the same cache', async () => {
     f.directory.mockResolvedValue({ id: storeId, status: 'active', isDemo: true });
     const cached = { success: true, data: { rev: 4 } };
     f.kvRead.mockResolvedValue({ isDemo: true, body: cached });
     expect((await read()).json).toHaveBeenCalledWith(cached);
-    expect(f.kvRead).toHaveBeenCalledWith(`public:layout-demo:v2:${storeId}`);
+    expect(f.kvRead).toHaveBeenCalledWith(`public:layout:v3:${storeId}`);
     expect(f.row).not.toHaveBeenCalled();
     expect(f.generationRead).not.toHaveBeenCalled();
+  });
+
+  it('a missing store row is a 404 and is never written to the cache', async () => {
+    f.directory.mockResolvedValue({ id: storeId, status: 'active' });
+    f.row.mockResolvedValue(null);
+    const res = await read();
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(f.kvSet).not.toHaveBeenCalled();
   });
 
   it('draft reads keep the existing store-bound key and private response for either demo hint', async () => {
