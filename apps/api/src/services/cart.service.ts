@@ -250,20 +250,16 @@ export class CartService {
     buyer: BuyerIdentity = ANONYMOUS_BUYER,
     opts: { skipPricing?: boolean } = {}
   ) {
-    // #1766 — a line whose product the merchant soft-deleted is flagged
-    // `unavailable` and priced OUT of the subtotal. `OrderService.create`
-    // refuses the whole order while any such line remains
-    // (PRODUCT_NO_LONGER_AVAILABLE, the same `deletedAt: null` test), so the
-    // cart must neither show it as a normal line nor promise a total that
-    // includes something that can never be bought. The raw `deletedAt` stays
-    // inside this service; the public payload carries only the boolean.
+    // #1766 / row 3691: keep soft-deleted and archived products visible for
+    // removal, but exclude them from the subtotal. Checkout already refuses
+    // these products. The raw `deletedAt` stays inside this service.
     const items = cart.items.map(item => {
       const { deletedAt, ...product } = item.product;
-      return { ...item, product, unavailable: deletedAt != null };
+      return { ...item, product, unavailable: deletedAt != null || product.status === 'archived' };
     });
 
     // Every available loose line is priced by the ONE resolver for this buyer (Ruling B3b/B4): the variant price (or the
-    // product's), then tiers / the buyer's group price / MOQ. Unavailable (soft-deleted) lines are NOT handed to the resolver,
+    // product's), then tiers / the buyer's group price / MOQ. Unavailable lines are NOT handed to the resolver,
     // so they cannot carry a cart over a tier (review I4); bundles are priced separately below and never count (B8b).
     // The cart stores quantity only; this price is derived on every read, so a tier edit or a revoked approval shows at once.
     const resolver = opts.skipPricing ? null : await PriceResolver.forBuyer(storeId, buyer);

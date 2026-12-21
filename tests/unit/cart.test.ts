@@ -275,6 +275,32 @@ describe('CartService', () => {
       expect(result.items).toHaveLength(2);
     });
 
+    it('row 3691: keeps an archived line removable but flags it and excludes it from the cart subtotal', async () => {
+      const active = mockCartWithItems.items[0]!;
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({
+        ...mockCartWithItems,
+        items: [
+          active,
+          {
+            ...active,
+            id: 'item-archived',
+            productId: 'prod-archived',
+            product: { ...mockProduct, id: 'prod-archived', status: 'archived', deletedAt: null },
+          },
+        ],
+      } as any);
+
+      const result = await CartService.view(mockStoreId, mockSessionId);
+
+      expect(result?.items).toMatchObject([
+        { id: active.id, unavailable: false },
+        { id: 'item-archived', unavailable: true },
+      ]);
+      expect(result?.subtotal).toBe(10000);
+      const args = vi.mocked(prisma.cart.findFirst).mock.calls[0][0] as any;
+      expect(args.include.items.include.product.select.status).toBe(true);
+    });
+
     it('#1766 — the cart read selects deletedAt so the flag can be derived', async () => {
       vi.mocked(prisma.cart.findFirst).mockResolvedValue(mockCart as any);
       await CartService.getOrCreate(mockStoreId, mockSessionId);
