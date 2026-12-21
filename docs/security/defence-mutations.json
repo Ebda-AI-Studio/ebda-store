@@ -1359,7 +1359,7 @@
       "source": "apps/api/src/services/wallet.service.ts",
       "find": "        WHERE store_id = ${storeId} AND customer_id = ${customerId}\n        FOR UPDATE`;",
       "replace": "        WHERE store_id = ${storeId} AND customer_id = ${customerId}`;",
-      "test": "tests/integration/customer-wallet.test.ts"
+      "test": "apps/api/workers-do/customer-wallet.money.test.ts"
     },
     {
       "id": "csrf-admin-router-not-mounted-at-public",

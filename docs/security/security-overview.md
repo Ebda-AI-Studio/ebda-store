@@ -151,7 +151,7 @@ survives its mutation, i.e. if a test would pass with the control deleted.
 at the `unit` tier. Six `integration`-tier entries run against a real,
 migrated Postgres in the same CI job: `password-reset-bumps-token-version`
 (`tests/integration/refresh-token-rotation.test.ts`), `money-wallet-row-lock`
-(`tests/integration/customer-wallet.test.ts`),
+(`apps/api/workers-do/customer-wallet.money.test.ts`),
 `money-loyalty-reversal-index` (`tests/integration/partial-unique-indexes.test.ts`)
 and the three admin/manual-order coupon controls — `money-admin-coupon-rules-enforced`,
 `money-admin-coupon-override-role-gate` and `money-admin-coupon-atomic-reservation`
