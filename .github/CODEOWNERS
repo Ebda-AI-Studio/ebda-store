@@ -75,3 +75,11 @@ wrangler.jsonc                      @voidengineer-911
 /apps/api/src/services/mfa.service.ts               @voidengineer-911
 /apps/api/src/services/passkey.service.ts           @voidengineer-911
 /packages/shared/src/tax*                           @voidengineer-911
+
+# AI-SCOPE-BOT-1221: scripts/ci/deploy-change-paths.json now lists money by directory and by file-name word across these four source roots
+# (pricing, promotions, tax, cart, coupon, orders, returns, COD, accounting, carriers, WhatsApp bridge, shared commerce). The owner is the same
+# single owner as the * catch-all, so naming the roots changes nobody's review rights; it keeps tests/unit/codeowners.test.ts (the two lists cannot drift) true.
+/apps/api/src/services/                             @voidengineer-911
+/apps/api/src/lib/                                  @voidengineer-911
+/packages/shared/src/                               @voidengineer-911
+/packages/repo/src/do/                              @voidengineer-911
