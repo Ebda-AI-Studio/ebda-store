@@ -51,7 +51,7 @@ describe('live check', () => {
       'https://ameliaaurum.com',
     ]);
   });
-  it.each(['web', 'admin', 'accounts'])(
+  it.each(['web', 'admin', 'accounts', 'api', 'company'])(
     'cf-%s-deploy.yml runs it right after the verify step, without the deploy key, and the alarm says what is live',
     app => {
       const wf = yaml.load(
@@ -60,7 +60,12 @@ describe('live check', () => {
       const steps = wf.jobs.deploy.steps;
       const at = steps.findIndex((s: any) => s.id === 'live');
       const step = steps[at];
-      expect(String(steps[at - 1].name)).toContain('roll back automatically');
+      // company: its own www-redirect probe sits between the guarded verify and the live check
+      const verifyAt = steps.findIndex((s: any) =>
+        String(s.name).includes('roll back automatically')
+      );
+      expect(verifyAt).toBeGreaterThan(-1);
+      expect(at - verifyAt).toBe(app === 'company' ? 2 : 1);
       // only the storefront has a step after it (warming), and a red check does not skip that one
       expect(steps.slice(at + 1).map((s: any) => s.if)).toEqual(
         app === 'web' ? ["${{ !cancelled() && steps.live.conclusion != 'skipped' }}"] : []
@@ -74,4 +79,64 @@ describe('live check', () => {
       );
     }
   );
+});
+
+/** What the two live addresses really answer (curl -I, 2026-12-21). The api class and the company class must accept them. */
+const LIVE_API = {
+  'content-security-policy':
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+const LIVE_COMPANY = {
+  'content-security-policy':
+    "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; script-src-attr 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.ebda.app https://cloudflareinsights.com; form-action 'self' https://api.ebda.app; base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+const probe = (app: string, headers: Record<string, string>, commit = SHA) =>
+  liveProblems({
+    app,
+    sha: SHA,
+    policy,
+    fetchImpl: async (url: string) =>
+      String(url).endsWith('/health')
+        ? Response.json({ commit }, { headers })
+        : new Response('ok', { status: 200, headers }),
+  }) as Promise<string[]>;
+
+describe('live check: api and company (register rows 1075, 1097)', () => {
+  it('the api is probed at api.ebda.app/health and must serve this commit', async () => {
+    expect(addresses('api').map((a: { origin: string }) => a.origin)).toEqual([
+      'https://api.ebda.app',
+    ]);
+    expect(await probe('api', LIVE_API)).toEqual([]);
+    expect((await probe('api', LIVE_API, 'c'.repeat(40))).join()).toContain('commit ccc');
+  });
+  it('the api must keep its CSP and HSTS', async () => {
+    const { 'content-security-policy': _csp, ...noCsp } = LIVE_API;
+    expect((await probe('api', noCsp)).join()).toContain('Content-Security-Policy');
+    const { 'strict-transport-security': _h, ...noHsts } = LIVE_API;
+    expect((await probe('api', noHsts)).join()).toContain('Strict-Transport-Security');
+  });
+  it('the company site is probed on its apex page (no /health commit exists) and must keep its headers', async () => {
+    expect(addresses('company')).toEqual([
+      { cls: 'company', origin: 'https://ebdaaistudio.com', path: '/', noCommit: true },
+    ]);
+    expect(await probe('company', LIVE_COMPANY)).toEqual([]);
+    const { 'content-security-policy': _csp, ...noCsp } = LIVE_COMPANY;
+    expect((await probe('company', noCsp)).join()).toContain('Content-Security-Policy');
+  });
+  it('a company CSP that blocks its listed third party (Cloudflare Web Analytics) is a problem', async () => {
+    const blocked = {
+      ...LIVE_COMPANY,
+      'content-security-policy': LIVE_COMPANY['content-security-policy'].replace(
+        ' https://static.cloudflareinsights.com',
+        ''
+      ),
+    };
+    expect((await probe('company', blocked)).join()).toContain('cloudflare-insights');
+  });
 });

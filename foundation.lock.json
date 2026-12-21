@@ -127,6 +127,7 @@
     "scripts/foundation/tenant-isolation.mjs": "73776792be81c633aaa3d17d7d036bc3bac77a02afb0f223c655da428cd14e2e",
     "scripts/foundation/two-store.mjs": "2d5ed4d5904c4ca4c7206bdd37aba3ea4277e09ac824a5b74c81a76930c02ef0",
     "scripts/foundation/runtime-tests-guard.mjs": "8958797a84eccfc6847ca1422c67b0b23199576215adb50c1b82332b96953b4e",
+    "scripts/foundation/zone-probe.mjs": "4968321ae661d5d7533aa41e007f2d4bbe4f98c80c27d8c62bc81a4b37356c7e",
     "tests/unit/foundation-parity.test.ts": "6172e3526f37e75f763aeb24e65de0195eabd93fafa85979ca4e2fd7536bc290"
   },
   "managed": []
