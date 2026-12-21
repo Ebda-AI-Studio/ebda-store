@@ -130,6 +130,10 @@ export const DO_RUNTIME_TABLES = {
     erasure: 'ttl',
     why: 'PremiumAiBudget isolated shard attempt IDs, cleared by the UTC midnight alarm or next-day rollover, never copied by StoreDO cutover.',
   },
+  premium_ai_budget_reservations: {
+    erasure: 'ttl',
+    why: 'PremiumAiBudget settle-down reservations (claim id, store id, reserved cost), deleted on settle expiry, by the UTC midnight alarm or next-day rollover, never copied by StoreDO cutover.',
+  },
 };
 /**
  * DO runtime tables that DO carry data across the cutover: they have no generated plan table, but a Postgres source.
