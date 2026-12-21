@@ -124,3 +124,29 @@ warehouse/stock-race  warehouse/sync-aggregate-store-scope  warehouse-crud  wish
 ```
 
 (each name is `<name>.test.ts`)
+
+## Status and ownership (2026-12-21, controller decision: delete twins, then port B in groups of 10-15 files per PR)
+
+Case-title diff of the 12 "twins" (by it() titles, not by name). A name match is NOT a twin:
+
+| file                                                                  | verdict                                                                                                                                                   |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| repo-factory-erase-shopper-contract                                   | DELETED in PR 1649 (Postgres-vs-D1 parity; D1 side has the money/tenant cases)                                                                            |
+| repo-factory-payments-contract                                        | DELETED in PR 1649 (same; gold repricing is in workers-do/gold-pricing)                                                                                   |
+| admin-order-coupon-rules                                              | NOT a twin: the D1 file tests phone-order concurrency, not coupon scope/group/first-order/dates/override. Moves to port, group orders                     |
+| demo-store                                                            | near twin; missing "contact with no resolvable store" and "contact on the demo HOST"; the two RLS-role cases are Postgres-only and drop                   |
+| instapay-receipt-retention                                            | partial; missing viewer 410 after approval, erasure scrub of receipts                                                                                     |
+| instapay-receipts                                                     | partial (23 vs 3): upload/pre-fill, 48h expiry exemption, reject/hold, refund, subscription approve/void, authorisation cases. Port, group wallet/billing |
+| billing-grants                                                        | partial (18 vs 8): referral timing, pending grants, sweep, upgrade carry, refund takes back, append-only ledger. Port, group billing                      |
+| mcp/agent-checkout                                                    | partial (22 vs 15)                                                                                                                                        |
+| merchant-signup-abuse                                                 | partial (18 vs 1)                                                                                                                                         |
+| repo-factory-instapay-receipts-contract, notification-config-contract | parity files; delete once the subject file above is ported                                                                                                |
+| storefront-contact-routing                                            | partial (8 vs 5)                                                                                                                                          |
+
+Order and owners (controller 2026-12-21):
+
+- PR 1649: the two parity deletions above (builder2).
+- builder2 owns groups **refund + returns** and **orders + checkout** (including admin-order-coupon-rules).
+- builder6 owns **wallet + loyalty**, **billing** (including instapay-receipts, billing-grants) and **tenant/RLS**.
+- C (79 files) stays out until A and B land.
+- Postgres leaves ci.yml (three services: tap-targets, test-integration, test-e2e) only in the PR that lands the last group. B4's #1642 lock logging is not touched here.
