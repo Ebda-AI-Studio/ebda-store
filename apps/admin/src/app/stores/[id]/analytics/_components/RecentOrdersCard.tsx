@@ -31,7 +31,9 @@ export function RecentOrdersCard({ orders }: RecentOrdersCardProps) {
                     ? `${order.customer.firstName} ${order.customer.lastName}`
                     : t('guest')}
                 </p>
-                <p className="text-xs text-muted-foreground">#{order.orderNumber}</p>
+                <p className="text-xs text-muted-foreground">
+                  <bdi dir="ltr">#{order.orderNumber}</bdi>
+                </p>
               </div>
               <div className="text-end">
                 <p className="text-sm font-semibold text-foreground">
