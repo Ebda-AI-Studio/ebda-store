@@ -276,6 +276,34 @@ export function printBundleContributors(metafile, bundleName = 'worker.js', top 
   console.log(`bundle biggest single inputs:\n${fmt(biggest)}`);
 }
 
+/**
+ * The OpenNext handler is one prebundled input to esbuild, so the metafile cannot split it. esbuild leaves a `// <path>` banner
+ * above every module it inlined: sizing the text between banners, grouped by package, shows what is inside. Report only.
+ */
+export function printPrebundledContributors(source, label, top = 40) {
+  const byPkg = new Map();
+  const mods = [];
+  let current = '(preamble)';
+  let start = 0;
+  const close = end => {
+    const bytes = end - start;
+    mods.push([current, bytes]);
+    const m = current.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+    const pkg = m ? m[m.length - 1].replace(/^node_modules\/|\/$/g, '') : '(own code)';
+    byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + bytes);
+  };
+  for (const hit of source.matchAll(/^\/\/ ([^\n]+)$/gm)) {
+    if (!/[/.]/.test(hit[1]) || hit[1].includes(' ')) continue;
+    close(hit.index);
+    current = hit[1];
+    start = hit.index;
+  }
+  close(source.length);
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  console.log(`${label} by package:\n${fmt([...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top))}`);
+  console.log(`${label} biggest modules:\n${fmt(mods.sort((a, b) => b[1] - a[1]).slice(0, top))}`);
+}
+
 /** Verdict on the esbuild metafile of the dry-run: one problem per banned input class present in worker.js. */
 export function bannedInputProblems(metafile, bundleName = 'worker.js') {
   const out = Object.entries(metafile?.outputs ?? {}).find(([k]) => k.endsWith(bundleName))?.[1];
@@ -509,6 +537,10 @@ async function main() {
     const bundle = path.join(outdir, BUNDLE_NAME);
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
     printBundleContributors(metafile, BUNDLE_NAME);
+    const bundleOut = Object.entries(metafile.outputs).find(([k]) => k.endsWith(BUNDLE_NAME))?.[1];
+    for (const f of Object.keys(bundleOut?.inputs ?? {}))
+      if (/\.open-next\/server-functions\/.*handler\.mjs$/.test(f))
+        printPrebundledContributors(readFileSync(path.join(API, f), 'utf8'), f);
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
       ...standInImporterProblems(metafile),
