@@ -2,6 +2,7 @@ import {
   orderAddressLines,
   orderLineVariantTitle,
   orderTaxPlacement,
+  shopperVariantTitle,
   taxInvoiceInfo,
   variantTitleSegments,
 } from '@ebda/shared';
@@ -16,7 +17,8 @@ import type { OrderEmailData } from '../email.service';
  * under the item name, escaped.
  */
 function itemDetail(item: OrderEmailData['items'][number], locale: 'en' | 'ar'): string {
-  const title = orderLineVariantTitle(item, locale === 'ar');
+  const ar = locale === 'ar';
+  const title = shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
   const variant = title
     ? `<br><span style="font-size: 12px; color: #64748b;">${variantTitleSegments(title)
         .map(v => `<bdi>${escapeHtml(v)}</bdi>`)
