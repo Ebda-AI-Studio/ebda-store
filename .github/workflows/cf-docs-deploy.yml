@@ -29,7 +29,7 @@ jobs:
   plan:
     name: Does this push change docs?
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15 # a full-history clone on a slow link took >5 min (Ruling DEPLOY-PLAN-CLONE-1)
     outputs:
       deploy: ${{ steps.plan.outputs.deploy }}
@@ -49,7 +49,7 @@ jobs:
   deploy:
     needs: [plan]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     environment: production
     env:
@@ -100,7 +100,7 @@ jobs:
     name: Notify on deploy failure
     needs: [deploy]
     if: always() && needs.deploy.result == 'failure'
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ebda-mac-light"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:
       - name: Send Telegram alert
