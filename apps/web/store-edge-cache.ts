@@ -297,8 +297,78 @@ const epochMemo = new Map<string, { v: number; until: number }>();
 const BOUNDARY_TAG = /^bundle-boundary:([\w-]{8,64}):(\d{10,15})$/;
 const boundaryKey = (storeId: string) => `boundary/${storeId}`;
 
+/**
+ * R2 refuses a second write to the SAME object while one is in flight (error 10058, "Reduce your concurrent request rate
+ * for the same object"). A burst of purges for one store writes the same epoch keys at once (Sentry EBDA-WEB-2, 13 events
+ * in one hour), so writes are coalesced per key inside an isolate and a 10058 is retried a few times with jitter.
+ */
+export const EPOCH_PUT_BACKOFF_MS = [100, 250, 450];
+const isRateLimited = (e: unknown): boolean =>
+  /\(10058\)|concurrent request rate for the same object/i.test(
+    e instanceof Error ? e.message : String(e)
+  );
+interface PutState {
+  want: number;
+  done: number;
+  run: Promise<void> | null;
+}
+const putStates = new WeakMap<object, Map<string, PutState>>();
+type Sleep = (ms: number) => Promise<void>;
+const realSleep: Sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function putWithRetry(r2: R2Like, key: string, value: number, sleep: Sleep): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await r2.put(epochObject(key), String(value));
+      return;
+    } catch (e) {
+      const wait = EPOCH_PUT_BACKOFF_MS[attempt];
+      if (!isRateLimited(e) || wait === undefined) throw e;
+      await sleep(wait / 2 + Math.random() * (wait / 2));
+    }
+  }
+}
+
+/**
+ * One in-flight write per key. Callers during a write only raise (`max`) or replace (`latest`) the wanted value; the running
+ * writer loops until what it stored covers the largest wanted value, so a caller's own value is always stored (or a
+ * larger one) when its promise resolves, and an epoch never goes backwards within an isolate. A failure rejects every caller
+ * that was waiting, so each purge still reports that it did not land.
+ */
+function putCoalesced(
+  r2: R2Like,
+  key: string,
+  value: number,
+  mode: 'max' | 'latest',
+  sleep: Sleep
+): Promise<void> {
+  let keys = putStates.get(r2);
+  if (!keys) putStates.set(r2, (keys = new Map()));
+  let s = keys.get(key);
+  if (s) s.want = mode === 'max' ? Math.max(s.want, value) : value;
+  else keys.set(key, (s = { want: value, done: -1, run: null }));
+  const state = s;
+  state.run ??= (async () => {
+    try {
+      while (state.done !== state.want) {
+        const v = state.want;
+        await putWithRetry(r2, key, v, sleep);
+        state.done = v;
+      }
+    } finally {
+      keys.delete(key);
+    }
+  })();
+  return state.run;
+}
+
 /** Record a purge: after this, no page rendered before `now` is served for these tags' stores. */
-export async function bumpEpochs(r2: R2Like, tags: string[], now: number): Promise<void> {
+export async function bumpEpochs(
+  r2: R2Like,
+  tags: string[],
+  now: number,
+  sleep: Sleep = realSleep
+): Promise<void> {
   const boundaries: Array<[string, string]> = [];
   const plain: string[] = [];
   for (const t of tags) {
@@ -309,7 +379,9 @@ export async function bumpEpochs(r2: R2Like, tags: string[], now: number): Promi
   if (boundaries.length) {
     epochMemo.clear();
     try {
-      await Promise.all(boundaries.map(([id, ms]) => r2.put(epochObject(boundaryKey(id)), ms)));
+      await Promise.all(
+        boundaries.map(([id, ms]) => putCoalesced(r2, boundaryKey(id), Number(ms), 'latest', sleep))
+      );
     } finally {
       epochMemo.clear();
     }
@@ -319,7 +391,7 @@ export async function bumpEpochs(r2: R2Like, tags: string[], now: number): Promi
   // This isolate forgets before and after, so it never serves its own pre-purge copy.
   epochMemo.clear();
   try {
-    await Promise.all([...keys].map(k => r2.put(epochObject(k), String(now))));
+    await Promise.all([...keys].map(k => putCoalesced(r2, k, now, 'max', sleep)));
   } finally {
     epochMemo.clear();
   }

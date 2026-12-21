@@ -232,7 +232,24 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
       // not a purge we understand: Next answers it (400); nothing to record
     }
     const res = await origin(request);
-    if (res.ok && tags.length > 0) await bumpEpochs(r2, tags, Date.now());
+    if (res.ok && tags.length > 0) {
+      try {
+        await bumpEpochs(r2, tags, Date.now());
+      } catch (e) {
+        // Same outcome as before (the error reaches the caller as a failed purge: the API retries it and then queues the
+        // durable job), but logged once with the store tags only: never the body, never the secret.
+        console.error(
+          '[revalidate] epoch bump failed',
+          tags
+            .filter(t =>
+              /^(store-slug|store-domain|products|categories|bundles|layout|pwa|blog):/.test(t)
+            )
+            .slice(0, 4),
+          e instanceof Error ? e.message : 'error'
+        );
+        throw e;
+      }
+    }
     return res;
   }
   const edgeCache = (
