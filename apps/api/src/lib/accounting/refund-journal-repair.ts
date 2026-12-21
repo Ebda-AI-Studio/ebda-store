@@ -10,7 +10,7 @@
  *    `<orderId>:partial:<returnId>` entry (or its `:cogs` twin).
  *    One difference from the detector's method filter: an order with EVERY unit back is booked whole by `journalRefund`, which writes an entry for each of its
  *    unbooked returns whatever the method, so for such an order the dry run lists them all (a trial that showed one entry while
- *    the real run wrote two was the BOOKS finding of 2026-12-08). A partly-returned order lists only manual returns.
+ *    the real run wrote two was the BOOKS finding of 2026-12-08). A partly-returned order lists manual returns and store-credit returns.
  *  - ROUTING mirrors accounting-post-refund-journal: every unit of the order back => the whole-order op `journalRefund` (books each
  *    unjournaled return with its own amount, clamped to the sale's headroom); some unit still out => the item-level
  *    `journalPartialReturn` keyed on the return id. Both are idempotent per refund key, so a rerun posts nothing twice.
@@ -251,11 +251,13 @@ async function repairStore(
             continue;
           }
           // ONE routing decision for the dry run and the real run: every unit back => the whole-order op books this return
-          // (any method); otherwise only a manual return has an item-level entry to write.
+          // (any method); otherwise a manual return, or one paid as store credit (booked to 2160 by the same partial-return op,
+          // register row 3466: a 3,200 store-credit return sat without an entry), has an item-level entry to write.
           const wholeOrder = await allUnitsBack(repo, storeId, orderId);
           if (
             !wholeOrder &&
-            !(MANUAL_RETURN_METHODS as readonly string[]).includes(String(r.refundMethod))
+            !(MANUAL_RETURN_METHODS as readonly string[]).includes(String(r.refundMethod)) &&
+            r.refundMethod !== 'store_credit'
           ) {
             bump(report.reasons, 'not_manual_partial_return');
             continue;
