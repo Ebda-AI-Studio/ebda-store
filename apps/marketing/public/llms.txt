@@ -49,12 +49,16 @@ Besides its two products, Ebda AI Studio offers services in three categories: so
 ### Your store and its design
 - Templates, ready-made looks and a page builder
 - A free address and your own domain
-### Run the store
-- Payments and shipping the Egyptian market expects
-- Multiple warehouses and purchase orders (Business plan)
+### Your orders
 - Order barcodes and a packing slip
+- Multiple warehouses and purchase orders (Business plan)
 - Wholesale selling (Business plan)
 - Connect your store to your other tools (Growth and Business plans)
+### Payment, the way shoppers pay in Egypt
+- Cash and InstaPay from day one
+- Payments and shipping the Egyptian market expects
+### Delivering your orders
+- Ship with carriers in Egypt, or deliver yourself
 ### Sell and market
 - Abandoned-cart recovery (Growth and Business plans)
 - Order emails that send themselves

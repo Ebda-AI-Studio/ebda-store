@@ -64,9 +64,17 @@ export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
       title: 'بيع وسوّق',
       lead: 'رجّع العميل اللي مشي، وكلّمه بعد الشراء، وكافئه عشان يرجع تاني.',
     },
-    ops: {
-      title: 'تشغيل المتجر',
-      lead: 'دفع وشحن للسوق المصري، ومخازن وباركود، وأدوات تانية تربطها بمتجرك.',
+    orders: {
+      title: 'طلباتك',
+      lead: 'باركود لكل طلب، ومخازن، وبيع بالجملة، وربط متجرك بأدواتك.',
+    },
+    payment: {
+      title: 'الدفع زي ما عميلك متعود',
+      lead: 'كاش وإنستاباي من أول يوم، والكارت والمحفظة بحسابك إنت.',
+    },
+    delivery: {
+      title: 'توصيل طلباتك',
+      lead: 'اشحن مع شركات الشحن في مصر، أو وصّل بنفسك.',
     },
     pricing: {
       title: 'سعر من غير مفاجآت',
@@ -86,9 +94,17 @@ export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
       title: 'Sell and market',
       lead: 'Win back shoppers who left, talk to them after they buy, and reward them for coming back.',
     },
-    ops: {
-      title: 'Run the store',
-      lead: 'Payments and shipping for Egypt, warehouses and barcodes, and the other tools you connect.',
+    orders: {
+      title: 'Your orders',
+      lead: 'A barcode on every order, warehouses, wholesale, and your store connected to your tools.',
+    },
+    payment: {
+      title: 'Payment, the way shoppers pay in Egypt',
+      lead: 'Cash and InstaPay from day one; cards and wallets on your own account.',
+    },
+    delivery: {
+      title: 'Delivering your orders',
+      lead: 'Ship with carriers in Egypt, or deliver yourself.',
     },
     pricing: {
       title: 'Pricing with no surprises',
@@ -142,6 +158,14 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     reviews: {
       t: 'تقييمات العملاء',
       d: 'العميل بيقيّم المنتج بعد ما يستلمه، وإنت بتراجع التقييمات قبل ما تظهر في المتجر.',
+    },
+    cashinstapay: {
+      t: 'كاش وإنستاباي من أول يوم',
+      d: 'عميلك يختار الدفع عند الاستلام أو إنستاباي من أول يوم.',
+    },
+    shipping: {
+      t: 'اشحن مع شركات في مصر أو وصّل بنفسك',
+      d: 'اربط شركات الشحن اللي بتخدم مصر بمتجرك، أو وصّل الطلبات بنفسك.',
     },
     payments: {
       t: 'دفع وشحن زي ما السوق المصري متعود',
@@ -215,6 +239,14 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     reviews: {
       t: 'Customer reviews',
       d: 'Customers review a product after it arrives, and you moderate reviews before they appear on your store.',
+    },
+    cashinstapay: {
+      t: 'Cash and InstaPay from day one',
+      d: 'Shoppers can pay cash on delivery or with InstaPay from day one.',
+    },
+    shipping: {
+      t: 'Ship with carriers in Egypt, or deliver yourself',
+      d: 'Connect carriers that serve Egypt to your store, or deliver orders yourself.',
     },
     payments: {
       t: 'Payments and shipping the Egyptian market expects',
