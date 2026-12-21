@@ -896,9 +896,13 @@ export interface MoneyClient {
       external?: boolean;
       keepPaymentStatus?: boolean;
       refuseIfNothingLeft?: boolean;
+      /** REFUND-LIKE-SHOPIFY-1221: the delivery-fee part, the method (for the books) and the amount the loyalty clawback follows */
+      shipping?: number;
+      method?: string;
+      loyaltyAmount?: number;
     },
     key?: string
-  ): Promise<CancelResult & { walletCredited: number; review?: string }>;
+  ): Promise<CancelResult & { walletCredited: number; review?: string; replayed?: boolean }>;
   journalSale(
     a: { orderId: string; deferCodApply?: boolean },
     key?: string

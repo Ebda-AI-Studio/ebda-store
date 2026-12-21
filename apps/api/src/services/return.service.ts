@@ -19,7 +19,13 @@ import {
   splitByPaymentMix,
   type AllocationLine,
 } from './accounting/posting/partial-return-allocation';
-import { GATEWAY_REFUND_METHODS, REFUND_METHODS } from '../lib/refund-methods';
+import {
+  GATEWAY_REFUND_METHODS,
+  REFUND_METHODS,
+  isGatewayRefundMethod,
+} from '../lib/refund-methods';
+import { lookupRefundTarget, refundThroughProvider } from './order-provider-refund.service';
+import { sizeRefund } from '../lib/refund-sizing';
 import {
   loadBackorderCancelledQty,
   loadPriorReversedQty,
@@ -725,13 +731,38 @@ export class ReturnService {
       reason: string;
       refundMethod: string;
       items: Array<{ orderItemId: string; quantity: number; restock?: boolean }>;
+      /** REFUND-LIKE-SHOPIFY-1221: the TOTAL to pay back (piastres); a request, the server clamps it */
+      amount?: number;
+      /** REFUND-LIKE-SHOPIFY-1221: delivery fee: all that is left, or a typed amount (a request, clamped) */
+      shipping?: { mode: 'full' } | { mode: 'amount'; amount: number };
     },
     idempotencyKey: string
-  ) {
+  ): Promise<any> {
     const money = await storeMoney(storeId);
     if (!money)
       throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Returns for this store are not available');
-    const quote = await money.analyticsRefundQuote({ orderId: data.orderId, items: data.items });
+    const quote = await money.analyticsRefundQuote({
+      orderId: data.orderId,
+      items: data.items.length > 0 ? data.items : undefined,
+    });
+    // REFUND-LIKE-SHOPIFY-1221: the figure this refund really pays back. The ticked lines' value is the starting point; the merchant
+    // may lower it (never raise it above what is refundable) and may add the delivery fee. The SERVER decides every number.
+    const size = sizeRefund({
+      goods: data.items.length > 0 ? (quote.estimate ?? 0) : 0,
+      hasLines: data.items.length > 0,
+      shippingLeft: quote.shippingRefundable,
+      shipping: data.shipping,
+      amount: data.amount,
+      refundable: quote.refundable,
+    });
+    // nothing changed from the lines' own value and no delivery fee: the unchanged returns path below (return document, restock)
+    if (!size.linesAtFullValue)
+      return ReturnService.adminAmountRefund(storeId, userId, money, quote, data, {
+        final: size.final,
+        requested: size.requested,
+        shipping: size.shipping,
+        idempotencyKey,
+      });
     // Ruling REFUND-GATE-1: refunding MONEY is never plan-gated, the returns WORKFLOW (restock) is. Decided on the SERVER from
     // the order's own lines, never from what the client sent: only a TRACKED-inventory line can restock (an untracked one -
     // digital / service - never does, whatever its flag says or whether the key is missing). Without the `returns` feature an
@@ -845,6 +876,94 @@ export class ReturnService {
       );
       throw err;
     }
+  }
+
+  /**
+   * REFUND-LIKE-SHOPIFY-1221: a refund the merchant sized by AMOUNT (lowered, goodwill with no lines, or with the delivery fee). One
+   * DO section books it (`refundBook`: the ceilings, the wallet credit, the loyalty clawback in proportion to the amount, the
+   * shipping part on its event); the credit note and the books follow from the `order/refunded` event (`amountOnly`, ONE fiscal
+   * document keyed on `refundKey`). It restocks nothing: put goods back on the shelf by refunding the lines at their full value.
+   * A refund to the original payment goes through the provider (its own booking), then the same effects.
+   */
+  private static async adminAmountRefund(
+    storeId: string,
+    userId: string,
+    money: MoneyClient,
+    quote: import('@ebda-src/repo').OrderRefundQuote,
+    data: { orderId: string; reason: string; refundMethod: string },
+    f: { final: number; requested: number; shipping: number; idempotencyKey: string }
+  ) {
+    if (f.final < 1 || quote.refundable <= 0)
+      throw new AppError(409, 'NOTHING_REFUNDABLE', 'This order has nothing left to refund.');
+    const method = data.refundMethod;
+    const refundKey = `refund:adm-${f.idempotencyKey.slice(0, 100)}`;
+    const body = (extra: object) => ({
+      amountPath: true as const,
+      refundKey,
+      refundAmount: f.final,
+      requestedAmount: f.requested,
+      clamped: f.final < f.requested,
+      shippingRefunded: f.shipping,
+      goodsRefunded: f.final - f.shipping,
+      walletAmount: method === 'store_credit' ? f.final : 0,
+      ...extra,
+    });
+    if (isGatewayRefundMethod(method)) {
+      const target = await lookupRefundTarget(storeId, data.orderId);
+      if (target.kind !== 'ok')
+        throw new AppError(
+          409,
+          'NO_REFUNDABLE_PAYMENT',
+          'This order has no online payment to refund. Pick cash, bank transfer or store credit.'
+        );
+      const done = await refundThroughProvider({
+        storeId,
+        orderId: data.orderId,
+        orderNumber: target.order.orderNumber,
+        payment: target.payment,
+        amount: f.final,
+        reason: data.reason,
+        idempotencyKey: f.idempotencyKey,
+      });
+      return body({ provider: true, providerRefundId: done.refundId, shippingRefunded: 0 });
+    }
+    if (method === 'store_credit') {
+      if (!quote.customerId)
+        throw new AppError(
+          409,
+          'GUEST_STORE_CREDIT',
+          'This order was placed as a guest and has no wallet, so it cannot be refunded as store credit. Choose cash or bank transfer.'
+        );
+      if (!(await featureService.isFeatureEnabled(storeId, 'customer_wallet')))
+        throw new AppError(
+          409,
+          'STORE_CREDIT_OFF',
+          'Store credit (the customer wallet) is not on for this store.'
+        );
+    }
+    const booked = await money.refundBook(
+      {
+        orderId: data.orderId,
+        refundKey,
+        method,
+        ...(method === 'store_credit' ? { walletCredit: f.final } : { amount: f.final }),
+        ...(f.shipping > 0 ? { shipping: f.shipping } : {}),
+      },
+      opKey('admin-amount-refund', f.idempotencyKey)
+    );
+    if (!booked.replayed) {
+      await OrderService.applyRefundEffects(storeId, data.orderId, {
+        restoreInventory: false,
+        fireRefundNotification: false,
+        reverseWallet: false,
+        partial: { items: [], refundKey, refundAmount: f.final, amountOnly: true },
+      });
+    }
+    logger.info(
+      { storeId, orderId: data.orderId, userId, refundKey, final: f.final, method },
+      '[ReturnService] amount refund booked'
+    );
+    return body({ replayed: booked.replayed === true });
   }
 
   static async create(storeId: string, data: CreateReturnData) {

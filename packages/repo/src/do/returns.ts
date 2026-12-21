@@ -8,7 +8,13 @@ import {
   type TierLadderSnapshot,
 } from './return-adjustment';
 import { settleFiscalOnReversal } from './fiscal';
-import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } from './refund';
+import {
+  applyWalletEntry,
+  refundOrder,
+  reverseOrderEffects,
+  shippingRefunded,
+  walletSpendLeft,
+} from './refund';
 import {
   assertRefundable,
   assertWithinPaid,
@@ -1745,6 +1751,11 @@ export function finishReturn(
           refundKey: a.returnId,
           external: true,
           skipRestock: new Set(plan.noRestockItemIds),
+          // REFUND-LIKE-SHOPIFY-1221: the loyalty clawback follows the money this return pays back, not the lines' gross value
+          loyaltyAmount:
+            (plan.walletCreditAmount ?? plan.allocatedAmount ?? 0) > 0
+              ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? undefined)
+              : undefined,
           now,
         });
         // arm THIS return for the stuck-reversal sweep (OrderService.applyRefundEffects' partial arm)
@@ -2154,19 +2165,32 @@ export function postAmountOnlyRefundJournal(
     // never the wallet account of a wallet-paid sale (see refundCashAccountId)
     // an item-less manual return is booked here under its own id: its refund method decides the account; a provider refund has
     // a key that matches no return, so it keeps the sale's tender (the card clearing account)
+    // REFUND-LIKE-SHOPIFY-1221: a refund booked from the admin dialog has no return row; its own order event holds the method
+    const eventMethod = db.all(
+      `SELECT json_extract(metadata, '$.method') AS m FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status = 'partial_refund_recorded'
+          AND json_extract(metadata, '$.refundKey') = ?3 LIMIT 1`,
+      [storeId, orderId, refundKey]
+    )[0]?.m as string | null | undefined;
     const refundMethod =
       (db.all(
         'SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2 AND order_id = ?3',
         [refundKey, storeId, orderId]
-      )[0]?.refund_method as string | null | undefined) ?? null;
-    const cashAccountId = refundCashAccountId(
-      db,
-      storeId,
-      orderId,
-      sale.id as string,
-      refundMethod,
-      a.now ?? Date.now()
-    );
+      )[0]?.refund_method as string | null | undefined) ??
+      eventMethod ??
+      null;
+    // store credit: the cash never left, the customer is now owed it (2150, the wallet liability the wallet row mirrors)
+    const cashAccountId =
+      eventMethod === 'store_credit' && refundMethod === 'store_credit'
+        ? healableAccountId(db, storeId, '2150', a.now ?? Date.now())
+        : refundCashAccountId(
+            db,
+            storeId,
+            orderId,
+            sale.id as string,
+            refundMethod,
+            a.now ?? Date.now()
+          );
     //the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
     // clamp, record and alert, never abort the refund
     const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
@@ -2266,6 +2290,7 @@ export function replayRefundJournals(
     const m = JSON.parse(String(e.metadata ?? '{}')) as {
       refundKey?: unknown;
       amount?: unknown;
+      walletCredit?: unknown;
       external?: unknown;
       items?: Array<{ orderItemId: string; quantity: number }>;
     } | null;
@@ -2279,13 +2304,17 @@ export function replayRefundJournals(
           items: m.items,
           now,
         });
-    } else if (num(m.amount) > 0 && !onlyReportedByProvider(db, storeId, orderId, m))
-      // the event holds the provider's refund id; the live job books it as `refund:<id>`
+    } else if (
+      num(m.amount) + num(m.walletCredit) > 0 &&
+      !onlyReportedByProvider(db, storeId, orderId, m)
+    )
+      // the event holds the provider's refund id; the live job books it as `refund:<id>` (a store credit given from the admin
+      // dialog holds only `walletCredit`, REFUND-LIKE-SHOPIFY-1221)
       postAmountOnlyRefundJournal(db, {
         storeId,
         orderId,
         refundKey: m.refundKey.startsWith('refund:') ? m.refundKey : `refund:${m.refundKey}`,
-        amount: num(m.amount),
+        amount: num(m.amount) || num(m.walletCredit),
         now,
       });
   }
@@ -2343,6 +2372,8 @@ export interface OrderRefundQuote {
   }>;
   /** the delivery fee the customer paid (piastres, 0 = none): never part of `estimate`; the dialog says so instead of leaving it unsaid */
   shipping: number;
+  /** REFUND-LIKE-SHOPIFY-1221: the part of `shipping` not yet paid back by an earlier refund (piastres, never below 0) */
+  shippingRefundable: number;
   /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
   /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
@@ -2475,6 +2506,7 @@ export function quoteOrderRefund(
       bundleGroupId: l.bundleGroupId,
     })),
     shipping: Math.max(0, order.shipping),
+    shippingRefundable: Math.max(0, order.shipping - shippingRefunded(db, storeId, orderId)),
     estimate,
     figures,
     coversWholeOrder,

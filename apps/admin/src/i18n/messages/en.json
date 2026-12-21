@@ -2001,14 +2001,32 @@
           "original_payment": "Original payment method",
           "cash": "Cash",
           "bank_transfer": "Bank transfer",
+          "store_credit": "Store credit (customer wallet)",
           "manual": "Already refunded - record only"
         },
         "methodHint": {
           "original_payment": "The refund is sent to the payment provider for this amount.",
           "cash": "You hand the money back yourself. The store records it.",
           "bank_transfer": "You send the money yourself. The store records it.",
+          "store_credit": "The amount goes into the customer's wallet. They can spend it in your store, and the books show it as money you owe them.",
           "manual": "The money already went back some other way. The store only records it."
         },
+        "storeCreditUnavailable": {
+          "guest": "Store credit needs a registered customer. This order was placed as a guest.",
+          "wallet_off": "Store credit needs the customer wallet, which is off for this store."
+        },
+        "amountLabel": "Refund amount ({currency})",
+        "amountHint": "Up to {max} {currency} can still be refunded. You can type a lower amount.",
+        "amountOverCap": "That is more than can still be refunded, so {max} {currency} will be refunded.",
+        "amountInvalid": "Type the amount as a number, for example 150 or 150.50.",
+        "amountReset": "Use the amount worked out from the lines",
+        "shippingLabel": "Delivery fee",
+        "shippingNone": "Do not refund the delivery fee",
+        "shippingFull": "Refund the delivery fee left ({amount} {currency})",
+        "shippingCustom": "Refund part of the delivery fee",
+        "shippingAmountLabel": "Delivery fee to refund ({currency}, up to {max})",
+        "shippingNoneLeft": "The delivery fee was already refunded.",
+        "restockNote": "A refund with a changed amount or a delivery fee does not put goods back on the shelf. To restock, refund the lines at their full value on their own.",
         "reasonLabel": "Reason (required)",
         "reasonPlaceholder": "Damaged in transit, wrong size, customer request…",
         "pickLines": "Tick the lines you are refunding.",
@@ -2034,6 +2052,10 @@
           "PROVIDER_REFUND_INDETERMINATE": "The refund reached the payment provider but could not be finished here. Do NOT refund again. Check the provider dashboard first.",
           "PROVIDER_REFUND_FAILED": "The payment provider refused the refund. Nothing was refunded. Try again or pick another method.",
           "IDEMPOTENCY_IN_PROGRESS": "This refund is already being processed. Check the order before trying again.",
+          "SHIPPING_EXCEEDS_PAID": "That is more delivery fee than is left to refund on this order. Nothing was refunded. Reopen this window and try again.",
+          "GUEST_STORE_CREDIT": "This order was placed as a guest and has no wallet, so it cannot be refunded as store credit. Pick cash or bank transfer.",
+          "STORE_CREDIT_OFF": "Store credit needs the customer wallet, which is off for this store. Pick another method.",
+          "NO_REFUNDABLE_PAYMENT": "This order has no online payment to refund. Pick cash, bank transfer or store credit.",
           "FORBIDDEN": "Your role cannot refund to the original payment. Pick cash, bank transfer or record-only.",
           "UNKNOWN": "The refund did not go through. Nothing was refunded. Try again."
         }

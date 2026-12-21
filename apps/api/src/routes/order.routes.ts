@@ -2184,11 +2184,26 @@ const partialRefundItemsSchema = z
   .refine(a => new Set(a.map(i => i.orderItemId)).size === a.length, 'a line is listed twice');
 const partialRefundSchema = z
   .object({
-    items: partialRefundItemsSchema,
+    // REFUND-LIKE-SHOPIFY-1221: lines are optional (a goodwill refund has none); the amount and the delivery fee are REQUESTS the
+    // server clamps to what is refundable (integer piastres)
+    items: partialRefundItemsSchema.or(z.array(z.never()).max(0)).default([]),
+    amount: z.number().int().min(1).max(1_000_000_000).optional(),
+    shipping: z
+      .discriminatedUnion('mode', [
+        z.object({ mode: z.literal('full') }).strict(),
+        z
+          .object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) })
+          .strict(),
+      ])
+      .optional(),
     reason: z.string().trim().min(1).max(500),
     refundMethod: z.enum(REFUND_METHODS),
   })
-  .strict();
+  .strict()
+  .refine(
+    d => d.items.length > 0 || d.amount !== undefined || d.shipping !== undefined,
+    'choose lines, an amount or the delivery fee'
+  );
 
 router.get(
   '/:orderId/refund-quote',
@@ -2221,6 +2236,13 @@ router.get(
         data: {
           quote: {
             ...quote,
+            // REFUND-LIKE-SHOPIFY-1221: store credit needs a registered customer and the wallet feature
+            storeCreditAvailable: walletFeature && !!quote.customerId,
+            storeCreditUnavailableReason: !quote.customerId
+              ? 'guest'
+              : walletFeature
+                ? null
+                : 'wallet_off',
             // the gateway leg is `orders:refund` only (staff lack it, like the return completion)
             canRefundToOriginal: hasPermission(req.user!.role as Role, 'orders:refund'),
             // REFUND-GATE-1: money refunds are never plan-gated; the restock choice (the returns workflow) is
@@ -2269,6 +2291,33 @@ router.post(
         refundMayHaveExecuted,
         { required: true }
       );
+      // REFUND-LIKE-SHOPIFY-1221: a refund sized by amount answers with its own figures (no return row)
+      const amountOut = out.value as {
+        amountPath?: true;
+        refundKey?: string;
+        refundAmount?: number;
+      };
+      if (amountOut.amountPath) {
+        await auditLog({
+          action: 'order.partial_refund',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: {
+            refundKey: amountOut.refundKey,
+            refundMethod: data.refundMethod,
+            refundAmount: amountOut.refundAmount,
+            requestedAmount: data.amount ?? null,
+            shipping: data.shipping ?? null,
+            items: data.items,
+            reason: data.reason,
+          },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        res.json({ success: true, data: { ...amountOut, replayed: out.replayed } });
+        return;
+      }
       const ret = out.value as PartialRefundResult;
       await auditLog({
         action: 'order.partial_refund',

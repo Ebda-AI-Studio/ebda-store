@@ -33,6 +33,11 @@ export interface RefundQuote {
   }>;
   /** the delivery fee the customer paid (piastres): not in `estimate`. Absent: an older API. */
   shipping?: number;
+  /** REFUND-LIKE-SHOPIFY-1221: the delivery fee not yet refunded (piastres). Absent: an older API. */
+  shippingRefundable?: number;
+  /** REFUND-LIKE-SHOPIFY-1221: store credit needs a registered customer and the wallet feature. Absent: an older API (no store credit). */
+  storeCreditAvailable?: boolean;
+  storeCreditUnavailableReason?: 'guest' | 'wallet_off' | null;
   estimate: number | null;
   /** per way of paying back: what goes outside the customer wallet and what goes to it. Absent: an older API. */
   figures?: Record<

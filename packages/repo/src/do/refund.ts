@@ -188,6 +188,17 @@ export function applyWalletEntry(
   });
 }
 
+/** Delivery fee already paid back by merchant-booked refunds (the `shipping` of their order events), piastres (REFUND-LIKE-SHOPIFY-1221). */
+export function shippingRefunded(db: SyncSql, storeId: string, orderId: string): number {
+  return Number(
+    db.all(
+      `SELECT COALESCE(SUM(json_extract(metadata, '$.shipping')), 0) AS s FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status IN (?3, ?4)`,
+      [storeId, orderId, PARTIAL_RESTORE_MARKER, PARTIAL_REFUND_MARKER]
+    )[0]?.s ?? 0
+  );
+}
+
 /** What the order spent from the customer wallet at checkout and has not given back to it yet (piastres, never negative). */
 export function walletSpendLeft(db: SyncSql, storeId: string, orderId: string): number {
   const r = db.all(
@@ -759,6 +770,12 @@ export function refundOrder(
     refuseIfNothingLeft?: boolean;
     /** partial `lines` only: order items whose goods are NOT going back on the shelf (the merchant's per-line choice, STORE-QA-76). */
     skipRestock?: ReadonlySet<string>;
+    /** REFUND-LIKE-SHOPIFY-1221: the part of this refund that is the delivery fee (piastres); bounded by what is left of the shipping paid. */
+    shipping?: number;
+    /** REFUND-LIKE-SHOPIFY-1221: how the merchant paid it back (cash, bank_transfer, manual, store_credit); the books pick the account from it. */
+    method?: string;
+    /** REFUND-LIKE-SHOPIFY-1221: the loyalty clawback is proportional to THIS amount (piastres) instead of the lines' gross value. */
+    loyaltyAmount?: number;
     now?: number;
   }
 ): RefundResult {
@@ -844,6 +861,13 @@ export function refundOrder(
     a.walletCredit === undefined ? undefined : amountOk(a.walletCredit, 'walletCredit');
   if (a.lines === undefined && amount === undefined && walletCredit === undefined)
     throw new MoneyError('BAD_REFUND', 'nothing to refund', 400);
+  const shipping = a.shipping === undefined ? undefined : amountOk(a.shipping, 'shipping');
+  if (shipping !== undefined && shipping > (amount ?? 0) + (walletCredit ?? 0))
+    throw new MoneyError(
+      'BAD_SHIPPING',
+      'the shipping part cannot be more than the refund itself',
+      400
+    );
 
   return db.transactionSync(() => {
     const o = loadOrder(db, a.storeId, a.orderId);
@@ -887,6 +911,22 @@ export function refundOrder(
         ? o.total
         : (o.wallet_amount ?? 0);
     const bal = refundableBalance(db, a.storeId, a.orderId);
+    if (shipping !== undefined && !a.external) {
+      const paid = Number(
+        db.all('SELECT shipping FROM orders WHERE id = ?1 AND store_id = ?2', [
+          a.orderId,
+          a.storeId,
+        ])[0]?.shipping ?? 0
+      );
+      const left = Math.max(0, paid - shippingRefunded(db, a.storeId, a.orderId));
+      if (shipping > left)
+        throw new MoneyError(
+          'SHIPPING_EXCEEDS_PAID',
+          'more shipping than is left to refund on this order',
+          409,
+          { shippingLeft: left }
+        );
+    }
     // an EXTERNAL amount is already mirrored on payments.refunded_amount (counted in `bal`); a merchant-booked one is not
     const adds = (a.external ? 0 : (amount ?? 0)) + (walletCredit ?? 0);
     if (priorAmount + (amount ?? 0) > captured || adds > bal.refundable || bal.refundable < 0) {
@@ -1013,6 +1053,8 @@ export function refundOrder(
           : {}),
         ...(amount !== undefined ? { amount } : {}),
         ...(walletCredit !== undefined ? { walletCredit } : {}),
+        ...(shipping !== undefined ? { shipping } : {}),
+        ...(typeof a.method === 'string' && a.method.length <= 40 ? { method: a.method } : {}),
         // mirrored on payments.refunded_amount: refundableBalance must not count this amount a second time
         ...(a.external ? { external: true } : {}),
         ...(review ? { review } : {}),
@@ -1034,12 +1076,16 @@ export function refundOrder(
             value += Math.floor((Number(it.total) * refundedQty) / Number(it.quantity));
         }
       } else value = amount ?? walletCredit ?? 0;
+      // REFUND-LIKE-SHOPIFY-1221: proportional to the money refunded, unless this refund takes every last unit (then what is left of the earn goes)
+      const byAmount = a.lines === undefined || (a.loyaltyAmount !== undefined && !everythingBack);
+      if (a.lines !== undefined && a.loyaltyAmount !== undefined && !everythingBack)
+        value = a.loyaltyAmount;
       const e = reverseEarnedPointsPartial(db, {
         storeId: a.storeId,
         orderId: o.id,
         refundKey: key,
         value,
-        kind: a.lines !== undefined ? 'lines' : 'amount',
+        kind: byAmount ? 'amount' : 'lines',
         everythingBack,
         now,
       });
