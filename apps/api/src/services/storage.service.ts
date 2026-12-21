@@ -6,6 +6,7 @@ import path from 'path';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
 import { isBarcodeObjectKey } from '../lib/barcode-png/key';
+import { USAGE_PAGE_KEYS } from '../lib/storage-usage';
 
 // ==========================================
 // Storage Service
@@ -560,7 +561,7 @@ export class StorageService {
     };
   }
 
-  /** S3-X8: every object under `stores/<storeId>/` (originals and variants), sizes only, 1000 keys a page. */
+  /** S3-X8: every object under `stores/<storeId>/` (originals and variants), sizes only, USAGE_PAGE_KEYS keys a page. */
   static async listStoreSizes(
     storeId: string,
     cursor?: string
@@ -574,7 +575,7 @@ export class StorageService {
         Bucket: config.storageBucket,
         Prefix: `stores/${storeId}/`,
         ContinuationToken: cursor,
-        MaxKeys: 1000,
+        MaxKeys: USAGE_PAGE_KEYS,
       })
     );
     return {

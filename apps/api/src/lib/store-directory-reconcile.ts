@@ -218,6 +218,8 @@ export const repairDoMirror: MirrorRepair = async (id, fields) => {
   }
 };
 
+const DO_READ_CONCURRENCY = 8;
+
 /** D1 vs each live `do` store's own DO (the only reconciliation possible without Postgres). */
 async function reconcileDoSide(
   d1: D1Like,
@@ -228,12 +230,34 @@ async function reconcileDoSide(
   /** In the Postgres tick the status of a `do` row is already reconciled against Postgres: the DO side only checks the mirror. */
   mirrorOnly = false
 ): Promise<void> {
+  // Sentry EBDA-API-1M (N+1 in the hourly cron): every `do` store is its OWN database, so its record cannot join one query; but one
+  // read per store ran back to back (~160 ms each, seconds of cron). Read them with bounded concurrency FIRST; the decisions below
+  // stay sequential and in row order, so the report is unchanged. The fresh re-read before a repair stays a live read.
+  const todo = rows.filter(r => r.backend === 'do' && !r.deleted);
+  const records = new Map<string, { rec: Awaited<ReturnType<DoRecord>> } | { err: unknown }>();
+  let nextRead = 0;
+  const readWorker = async (): Promise<void> => {
+    for (;;) {
+      const row = todo[nextRead++];
+      if (!row) return;
+      try {
+        records.set(row.id, { rec: await doRecord(row.id) });
+      } catch (err) {
+        records.set(row.id, { err });
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(DO_READ_CONCURRENCY, todo.length || 1) }, readWorker)
+  );
   for (const row of rows) {
     if (row.backend !== 'do' || row.deleted) continue;
     if (!mirrorOnly) report.checked++;
     let rec: Awaited<ReturnType<DoRecord>>;
     try {
-      rec = await doRecord(row.id);
+      const got = records.get(row.id)!;
+      if ('err' in got) throw got.err;
+      rec = got.rec;
     } catch (err) {
       report.alertOnly.push({
         id: row.id,
