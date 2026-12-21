@@ -1,0 +1,145 @@
+/**
+ * Gold-rate tables (Ruling B5-13) on workerd with two real StoreDOs, ported from tests/integration/gold-rate-rls.test.ts
+ * (Postgres retired, rule M11).
+ *
+ * What the Postgres file proved with RLS and role grants is, on the DO, a property of the instance: each store's rows live in ITS
+ * Durable Object's SQLite, so another store's rate is not filtered out, it is not in the instance that answers. The table-level
+ * rules that are plain schema (CHECK constraints, the FK cascade) are asserted on the real DO schema. The one rule that was a
+ * Postgres GRANT (gold_rates is append-only: no DELETE, no re-rating) has no equivalent on the DO today: it is kept as `it.fails`
+ * so the gap stays visible and the test goes red the day a trigger lands (then change it to `it`).
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
+import { encodeRpc } from '@ebda-src/repo';
+import type { StoreDO } from '../src/cf/store-do/store-do';
+
+const e = env as unknown as {
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+};
+
+beforeAll(async () => {
+  await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+});
+
+async function makeStore() {
+  const id = crypto.randomUUID();
+  await e.PLATFORM_DB.prepare(
+    "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status) VALUES (?1, ?1, ?1, 'owner', 'do', 'active')"
+  )
+    .bind(id)
+    .run();
+  const stub = e.STORE_DO.get(e.STORE_DO.idFromName(id));
+  await stub.moneyOp(id, 'cancel', encodeRpc({ orderId: 'nope' })); // binds the store
+  const sql = <T = Record<string, unknown>>(q: string, ...b: unknown[]) =>
+    runInDurableObject(stub, (_i, s) => s.storage.sql.exec(q, ...b).toArray() as T[]);
+  return { id, stub, sql };
+}
+
+const insertRate = (
+  s: Awaited<ReturnType<typeof makeStore>>,
+  id: string,
+  over: { karat?: number; rate?: number; source?: string; status?: string } = {}
+) =>
+  s.sql(
+    'INSERT INTO gold_rates (id, store_id, karat, rate_per_gram, source, status) VALUES (?, ?, ?, ?, ?, ?)',
+    id,
+    s.id,
+    over.karat ?? 21,
+    over.rate ?? 576323,
+    over.source ?? 'manual',
+    over.status ?? 'applied'
+  );
+
+describe('gold-rate tables on two store DOs', () => {
+  it('store A sees its own rates and none of store B; a fresh store sees none', async () => {
+    const [a, b, fresh] = [await makeStore(), await makeStore(), await makeStore()];
+    const ra = crypto.randomUUID();
+    const rb = crypto.randomUUID();
+    await insertRate(a, ra);
+    await insertRate(b, rb, { rate: 600000 });
+    for (const [s, mine, theirs] of [
+      [a, ra, rb],
+      [b, rb, ra],
+    ] as const) {
+      const rows = await s.sql<{ id: string }>('SELECT id FROM gold_rates');
+      expect(rows.map(r => r.id)).toEqual([mine]);
+      expect(rows.some(r => r.id === theirs)).toBe(false);
+    }
+    expect(await fresh.sql('SELECT 1 FROM gold_rates')).toHaveLength(0);
+    for (const t of ['gold_rates_current', 'gold_rate_settings'])
+      expect(await fresh.sql(`SELECT 1 FROM ${t}`), t).toHaveLength(0);
+  });
+
+  it('settings and the current rate of one store are untouched by the other store writing its own', async () => {
+    const [a, b] = [await makeStore(), await makeStore()];
+    await a.sql('INSERT INTO gold_rate_settings (store_id, enabled) VALUES (?, 0)', a.id);
+    await b.sql('INSERT INTO gold_rate_settings (store_id, enabled) VALUES (?, 1)', b.id);
+    // "store A updates settings" can only reach A's own instance
+    await a.sql('UPDATE gold_rate_settings SET enabled = 1');
+    await a.sql('DELETE FROM gold_rate_settings');
+    expect(await b.sql('SELECT enabled FROM gold_rate_settings')).toEqual([{ enabled: 1 }]);
+  });
+
+  describe('gold_rates is append-only', () => {
+    it.fails('a rate row cannot be deleted', async () => {
+      const s = await makeStore();
+      const id = crypto.randomUUID();
+      await insertRate(s, id);
+      await expect(s.sql('DELETE FROM gold_rates WHERE id = ?', id)).rejects.toThrow();
+    });
+
+    it.fails('a rate row cannot be re-rated (rate_per_gram, karat, source, jump_bps)', async () => {
+      const s = await makeStore();
+      const id = crypto.randomUUID();
+      await insertRate(s, id);
+      for (const set of ['rate_per_gram = 600000', 'karat = 18', "source = 'feed'", 'jump_bps = 1'])
+        await expect(s.sql(`UPDATE gold_rates SET ${set} WHERE id = ?`, id), set).rejects.toThrow();
+    });
+
+    it('a pending row CAN be decided: status, decided_by and applied_at change', async () => {
+      const s = await makeStore();
+      const id = crypto.randomUUID();
+      await insertRate(s, id, { rate: 800000, source: 'feed', status: 'pending' });
+      await s.sql(
+        "UPDATE gold_rates SET status = 'applied', decided_by = 'u1', applied_at = 1 WHERE id = ?",
+        id
+      );
+      expect(await s.sql('SELECT status, decided_by FROM gold_rates WHERE id = ?', id)).toEqual([
+        { status: 'applied', decided_by: 'u1' },
+      ]);
+    });
+  });
+
+  it('the CHECK constraints hold: bad karat, rate, source and status are refused', async () => {
+    const s = await makeStore();
+    for (const over of [
+      { karat: 22 },
+      { rate: 9999 },
+      { rate: 10_000_001 },
+      { source: 'scraper' },
+      { status: 'weird' },
+    ])
+      await expect(insertRate(s, crypto.randomUUID(), over), JSON.stringify(over)).rejects.toThrow(
+        /CHECK constraint/i
+      );
+    expect(await s.sql('SELECT 1 FROM gold_rates')).toHaveLength(0);
+    await expect(
+      s.sql('INSERT INTO gold_rate_settings (store_id, rounding_step) VALUES (?, 7)', s.id)
+    ).rejects.toThrow(/CHECK constraint/i);
+  });
+
+  it('deleting a rate cascades to the current-rate row that points at it (no blocking child)', async () => {
+    const s = await makeStore();
+    const id = crypto.randomUUID();
+    await insertRate(s, id);
+    await s.sql(
+      'INSERT INTO gold_rates_current (store_id, karat, rate_id, rate_per_gram, applied_at) VALUES (?, 21, ?, 576323, 1)',
+      s.id,
+      id
+    );
+    await s.sql('DELETE FROM gold_rates WHERE id = ?', id);
+    expect(await s.sql('SELECT 1 FROM gold_rates_current')).toHaveLength(0);
+  });
+});
