@@ -47,23 +47,10 @@ jobs:
           CHANGED_FILES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
           export CHANGED_FILES
           node .github/pr-quality/pr-body-check.mjs
-
-  # Canon M06 (register rows 1106, 1069): a PR touching a visual path (.github/pr-quality/visual-paths.json) needs `Direction: <id>` and
-  # `Side-by-side: <https link>` in its body. Copy of ebda-foundation's `visual-direction` job (foundation #216). WARN-ONLY until the repo
-  # variable EBDA_VISUAL_GATE_ENFORCE is "true" (flipping it makes every visual PR without both lines red, so it is a decision, not a default).
-  # The script comes from the BASE branch: while it is not on the base yet (the PR that adds it) the step says so and passes.
-  visual-direction:
-    name: Visual direction
-    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    timeout-minutes: 5
-    # fork-guard-exempt: forks must be checked too (a skipped check is a pass); only the base branch's script runs, the PR body is data
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.base_ref }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
+      # Canon M06 (register rows 1106, 1069): a PR touching a visual path (.github/pr-quality/visual-paths.json) needs `Direction: <id>` and
+      # `Side-by-side: <https link>` in its body (foundation #216). A step of this job, not a job of its own, so the merge gate's required
+      # checks stay the same. WARN-ONLY until the repo variable EBDA_VISUAL_GATE_ENFORCE is "true" (flipping it makes every visual PR without
+      # both lines red, so it is a decision, not a default). The script comes from the BASE branch: until it is there the step passes.
       - name: A PR touching a visual path needs Direction and Side-by-side in its body (canon M06)
         env:
           GITHUB_TOKEN: ${{ github.token }}

@@ -1,7 +1,7 @@
 name: Storefront tap targets (nightly on main)
 # Register row 902 (store#1227): the tap-target guard (tests/tap-targets) runs in ci.yml on a PULL REQUEST that changes how a storefront looks, and
 # only then, so a regression that reached main by another path (a merge-queue group, a change the path list missed) was never seen. This runs the
-# SAME suite against main every night on hosted runners (the repo is public, hosted minutes are free), in the same four parts, and a red run
+# SAME suite against main every night on the repo runner variable (EBDA_RUNS_ON, as ci.yml), in the same four parts, and a red run
 # pages the owner through notify-scheduled-failure.yml (tests/unit/ci-scheduled-notify.test.ts). Steps mirror the `tap-targets` job of ci.yml.
 on:
   schedule:
@@ -27,12 +27,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/4', '2/4', '3/4', '4/4']
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["self-hosted","ebda-mac"]') }}
+    timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }}
     services:
       postgres:
-        image: pgvector/pgvector:0.8.0-pg17
+        image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'pgvector/pgvector:0.8.0-pg17' || '' }}
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -47,7 +47,7 @@ jobs:
           --health-retries 10
           --health-start-period 30s
       redis:
-        image: redis:7-alpine
+        image: ${{ !contains(vars.EBDA_RUNS_ON, 'ebda-mac') && 'redis:7-alpine' || '' }}
         ports:
           - 6379
         options: >-
@@ -64,7 +64,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
           echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
-      - name: Test database + Redis (service containers)
+      - name: Heavy-job host lock (Mac runner only; one heavy test job at a time, Ruling CI-MAC-RUNNER-1)
+        run: bash scripts/ci/heavy-lock.sh acquire
+      - name: Test database + Redis (service containers on Linux; a per-job database on the Mac)
         env:
           CI_PG_PORT: ${{ job.services.postgres.ports['5432'] }}
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
@@ -139,6 +141,9 @@ jobs:
       - name: Test database + Redis teardown
         if: always()
         run: bash scripts/ci/ci-services.sh down
+      - name: Release the heavy-job host lock
+        if: always()
+        run: bash scripts/ci/heavy-lock.sh release
 
   notify-failure:
     name: Notify on scheduled failure
