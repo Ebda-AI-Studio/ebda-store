@@ -17,4 +17,15 @@ describe('product filters at phone width', () => {
     expect(src).toContain('[&>select]:min-w-0');
     expect((src.match(/className=\{FIELD_CLASSES\}/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
+  it('every product status radio has a 44 px minimum width and height', () => {
+    const pills = readFileSync(
+      new URL('../../../../../components/StatusFilterPills.tsx', import.meta.url),
+      'utf8'
+    );
+    expect(src).toMatch(/<StatusFilterPills\s/);
+    const radio = /role="radio"[\s\S]*?className=\{`([^`]+)`\}/.exec(pills)?.[1] ?? '';
+    expect(radio.split(/\s+/)).toContain('min-w-11');
+    expect(pills).toMatch(/pillClassName = '[^']*\bmin-h-11\b/);
+    expect(radio).toContain('${pillClassName}');
+  });
 });
