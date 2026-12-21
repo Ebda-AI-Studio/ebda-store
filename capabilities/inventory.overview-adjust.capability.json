@@ -30,15 +30,12 @@
       "مخزوني بيسالب",
       "شوف تاريخ حركة المخزون",
       "زوّد مخزون المنتج",
-      "نقّص مخزون المنتج",
-      "كمية المخزون 10"
+      "نقّص مخزون المنتج وكمية المخزون 10"
     ],
     "en": [
       "How do I update stock?",
       "Why is my stock negative?",
-      "Raise the stock of a product by 1",
-      "Increase or reduce a product's stock",
-      "Stock quantity of a product to 10"
+      "Raise or increase a product's stock by 1, reduce it, or set the stock quantity to 10"
     ]
   },
   "steps": ["Stock > Inventory."],
