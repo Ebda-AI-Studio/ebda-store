@@ -302,7 +302,7 @@ const boundaryKey = (storeId: string) => `boundary/${storeId}`;
  * for the same object"). A burst of purges for one store writes the same epoch keys at once (Sentry EBDA-WEB-2, 13 events
  * in one hour), so writes are coalesced per key inside an isolate and a 10058 is retried a few times with jitter.
  */
-export const EPOCH_PUT_BACKOFF_MS = [100, 250, 450];
+const EPOCH_PUT_BACKOFF_MS = [100, 250, 450];
 const isRateLimited = (e: unknown): boolean =>
   /\(10058\)|concurrent request rate for the same object/i.test(
     e instanceof Error ? e.message : String(e)
@@ -317,13 +317,13 @@ interface PutState {
   abandoned: boolean;
 }
 /** An in-flight entry this old is presumed dead (a cancelled request leaves it behind): a fresh write starts. */
-export const EPOCH_PUT_STALE_MS = 5_000;
+const EPOCH_PUT_STALE_MS = 5_000;
 /** In-flight writes, ONE map per isolate keyed by the R2 object key: production builds a fresh R2 wrapper per request. */
 const putStates = new Map<string, PutState>();
 type Sleep = (ms: number) => Promise<void>;
 const realSleep: Sleep = ms => new Promise(r => setTimeout(r, ms));
 /** The longest one caller waits for its epoch to land; after that it fails and the API's durable purge retry takes over. */
-export const EPOCH_PUT_MAX_WAIT_MS = 1_000;
+const EPOCH_PUT_MAX_WAIT_MS = 1_000;
 
 /** Retries a 10058; the value is re-read before EVERY attempt so a retry never re-sends a value older than the wanted max. */
 async function putWithRetry(state: PutState, key: string, sleep: Sleep): Promise<number> {

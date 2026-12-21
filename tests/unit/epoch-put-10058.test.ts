@@ -1,7 +1,7 @@
 // Sentry EBDA-WEB-2: R2 refuses concurrent writes of one object (10058). A purge burst must coalesce, retry, and never
 // leave an epoch older than the purge (Ruling STORE-EDGE-1).
 import { describe, it, expect, vi } from 'vitest';
-import { EPOCH_PUT_BACKOFF_MS, bumpEpochs, type R2Like } from '../../apps/web/store-edge-cache';
+import { bumpEpochs, type R2Like } from '../../apps/web/store-edge-cache';
 
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const KEY = `html-epoch/id/${ID}`;
@@ -78,7 +78,7 @@ describe('purge epoch writes under R2 10058', () => {
     await expect(
       bumpEpochs(r2, [`products:${ID}`], 5000, async ms => void waits.push(ms))
     ).rejects.toThrow(/10058/);
-    expect(r2.puts.length).toBe(EPOCH_PUT_BACKOFF_MS.length + 1);
+    expect(r2.puts.length).toBe(3 + 1);
     expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1000);
     r2.failNext = []; // the failed key is not stuck: the next purge writes normally
     await bumpEpochs(r2, [`products:${ID}`], 5100, noSleep);
