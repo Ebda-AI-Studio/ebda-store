@@ -178,6 +178,7 @@ async function countActiveStores(): Promise<number | null> {
       ?.PLATFORM_DB?.prepare(
         "SELECT COUNT(*) AS n FROM stores WHERE status = 'active' AND deleted_at IS NULL"
       )
+      .bind()
       .first<{ n: number }>();
     return row ? Number(row.n) : null;
   } catch {
