@@ -311,6 +311,35 @@ export function printOnDiskContributors(dir, top = 40) {
   );
 }
 
+/**
+ * Report only: which built server chunks mention a given module path, with a little context. A duplicated module (the same
+ * catalogue in two layers) shows up as several consumer chunks; the importer is then one grep away.
+ */
+export function printChunkConsumers(dir, needle, ctx = 140) {
+  const hits = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== 'node_modules') walk(p);
+      } else if (e.name.endsWith('.js') && p.includes('.next/server/chunks')) {
+        const text = readFileSync(p, 'utf8');
+        const at = text.indexOf(needle);
+        if (at >= 0 && !p.includes('_json_'))
+          hits.push(
+            `${path.relative(dir, p)}: ...${text.slice(Math.max(0, at - ctx), at + ctx).replace(/\s+/g, ' ')}...`
+          );
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    return;
+  }
+  console.log(`chunks that mention ${needle}:\n${hits.slice(0, 12).join('\n')}`);
+}
+
 /** Verdict on the esbuild metafile of the dry-run: one problem per banned input class present in worker.js. */
 export function bannedInputProblems(metafile, bundleName = 'worker.js') {
   const out = Object.entries(metafile?.outputs ?? {}).find(([k]) => k.endsWith(bundleName))?.[1];
@@ -545,6 +574,7 @@ async function main() {
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
     printBundleContributors(metafile, BUNDLE_NAME);
     printOnDiskContributors(path.join(API, '.open-next', 'server-functions'));
+    printChunkConsumers(path.join(API, '.open-next', 'server-functions'), 'messages/ar.json');
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
       ...standInImporterProblems(metafile),
