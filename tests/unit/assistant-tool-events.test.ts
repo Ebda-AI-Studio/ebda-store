@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@sentry/cloudflare', () => ({ captureMessage: vi.fn() }));
 vi.mock('@api/lib/logger', () => ({ default: { debug: vi.fn(), warn: vi.fn() } }));
 
-import { OFFERED_SAMPLE, reportToolEvent } from '@api/smart-layer/tool-events';
+import { reportToolEvent } from '@api/smart-layer/tool-events';
 
 const sinks = (random = 0.5) => ({
   logger: { debug: vi.fn(), warn: vi.fn() },
@@ -44,11 +44,11 @@ describe('assistant tool events', () => {
     });
   });
 
-  it('the offered list goes to the debug log only, one turn in OFFERED_SAMPLE, and never to Sentry', () => {
+  it('the offered list goes to the debug log only, one turn in 20, and never to Sentry', () => {
     const kept = sinks(0);
     reportToolEvent({ kind: 'offered', storeId: 'st_1', tools: ['help_search'] }, kept as never);
     expect(kept.logger.debug).toHaveBeenCalledTimes(1);
-    const skipped = sinks(1 / OFFERED_SAMPLE + 0.001);
+    const skipped = sinks(1 / 20 + 0.001);
     reportToolEvent({ kind: 'offered', storeId: 'st_1', tools: ['help_search'] }, skipped as never);
     expect(skipped.logger.debug).not.toHaveBeenCalled();
     expect(kept.captureMessage).not.toHaveBeenCalled();

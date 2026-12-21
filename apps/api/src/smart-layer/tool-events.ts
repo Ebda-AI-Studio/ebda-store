@@ -8,7 +8,7 @@ import * as Sentry from '@sentry/cloudflare';
 import logger from '../lib/logger';
 
 /** One turn in this many writes its offered-tool list to the debug log. */
-export const OFFERED_SAMPLE = 20;
+const OFFERED_SAMPLE = 20;
 
 type ToolEventLike =
   | { kind: 'offered'; storeId: string; tools: readonly string[] }
