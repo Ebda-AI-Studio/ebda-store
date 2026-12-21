@@ -1254,6 +1254,11 @@
         "defaultOptionName": "Variant",
         "parentSkuNote": "Per-variant SKUs are made for you: “{sku}-” and then the variant name.",
         "multiAxisLockNote": "Multi-axis names are locked — edit price, stock, or image only.",
+        "removeImageDialog": {
+          "object": "this variant picture",
+          "consequence": "The picture is taken off this variant. You can upload it again.",
+          "confirmLabel": "Remove picture"
+        },
         "deleteDialog": {
           "object": "Variant “{name}”",
           "consequence": "It will be removed from the product and cannot be restored.",
