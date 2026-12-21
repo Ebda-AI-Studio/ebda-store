@@ -183,6 +183,35 @@ describe('COD statement import posts ONE balanced entry (shape B)', () => {
     expect(r.bal('s1', '1020')).toBe(0);
   });
 
+  it('HELD FOR REVIEW (row 3299): a line is held when it is a suspected duplicate OR any of its cash went to 2170; fully matched lines are not', () => {
+    const r = rig();
+    r.sale('s1', 'o3'); // o3 paid by COD: receivable 4000
+    const out = r.op('s1', {
+      carrier: 'bosta',
+      rows: [
+        row('T1', 'L1', 5000, 100), // matches the unpaid delivered o1 in full: NOT held
+        row('T2', 'L2', 3000, 50), // matches o2 in full: NOT held
+        row('T3', 'L3', 4600, 0), // bigger than o3's open 4000: 600 to 2170: HELD
+        row('T4', 'L4', 2000, 40), // a cancelled order: nothing to match, all to 2170: HELD
+        row('T9', 'L9', 700, 20), // no such tracking number: all to 2170: HELD
+      ],
+    });
+    expect(out.journal).toMatchObject({
+      posted: true,
+      applied: 5000 + 3000 + 4000,
+      unapplied: 600 + 2000 + 700,
+    });
+    // the count is exactly the lines with something unapplied (the old rule counted only suspected duplicates: 0 here)
+    expect(out.journal.heldForReview).toBe(3);
+    expect(out.heldDuplicates).toEqual([]);
+    // property: whatever the rows, held = lines with unapplied > 0 (no duplicates in this batch)
+    const heldByLedger = r.q(
+      `SELECT count(DISTINCT l.ref_id) AS n FROM journal_lines l JOIN accounts a ON a.id = l.account_id
+        WHERE l.ref_table = 'cod_remittances' AND a.code = '2170'`
+    )[0].n;
+    expect(heldByLedger).toBe(out.journal.heldForReview);
+  });
+
   it('a suspected duplicate is posted as unapplied cash (a real deposit reaches 1030), listed as held, matched or not', () => {
     const r = rig();
     r.op('s1', { carrier: 'bosta', rows: [row('T1', 'L1', 5000, 100), row('T9', 'L9', 700, 20)] });

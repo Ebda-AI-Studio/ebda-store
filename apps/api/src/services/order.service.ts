@@ -4367,7 +4367,10 @@ export class OrderService {
     });
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
 
-    const codPayment = order.payments.find(p => p.provider === 'cod');
+    // the row still waiting for its cash first (same pick as the Durable Object op), else any COD row
+    const codPayment =
+      order.payments.find(p => p.provider === 'cod' && p.status === 'cod_pending') ??
+      order.payments.find(p => p.provider === 'cod');
     if (!codPayment)
       throw new AppError(400, 'NOT_COD', 'This order is not a Cash on Delivery order');
     if (order.paymentStatus === 'paid')
@@ -4385,6 +4388,14 @@ export class OrderService {
     // refunded / partially refunded / disputed never flip.
     if (order.paymentStatus === 'failed' && codPayment.status !== 'cod_pending')
       throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
+    // COD-MARKPAID-1221: a COD row must still be waiting for its cash. With only a cancelled / expired / failed row nothing is
+    // owed, so say so plainly (the admin shows the EN / AR text for this code) instead of booking cash on a dead row.
+    if (codPayment.status !== 'cod_pending')
+      throw new AppError(
+        409,
+        'COD_NO_PENDING_PAYMENT',
+        'This order has no cash-on-delivery payment waiting for cash (it was cancelled or expired), so it cannot be marked paid.'
+      );
 
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.

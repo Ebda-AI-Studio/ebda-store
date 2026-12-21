@@ -15,6 +15,7 @@ import {
   markRefundIndeterminate,
   matchRefundToClaim,
   recordInstapayRefund,
+  recordManualRefund,
   releaseRefund,
   type PaymentWebhookInput,
 } from '../src/do/payments';
@@ -1463,6 +1464,75 @@ describe('refund beyond the charge (M13): record in full, clamp, alert, never ab
     });
     const alert = r.alerts.find(a => a.kind === 'refund_exceeds_charge');
     expect(alert?.context).toMatchObject({ severity: 'P1', overMinor: over });
+  });
+
+  // Row 3692: the merchant already paid the WHOLE payment back by hand (status refunded, refunded_amount = charge) and the provider
+  // refunds it too later. That second payout is an external money fact: recorded in full, clamped, alerted P1, never aborted.
+  describe('a provider refund after the payment is already fully refunded by hand (row 3692)', () => {
+    const manualFull = async () => {
+      const f = fx();
+      const p = await f.paid(5);
+      const charged = f.one('SELECT amount a FROM payments').a as number;
+      // the real merchant action: "I gave the money back by hand" (recordManualRefund), not a hand-edited row
+      const out = recordManualRefund(f.db, {
+        storeId: 's1',
+        orderId: p.orderId,
+        method: 'cash',
+        reference: null,
+        actorUserId: 'merchant',
+        now: NOW,
+      });
+      expect(out.recorded).toBe(charged);
+      expect(f.one('SELECT status s, refunded_amount a FROM payments')).toMatchObject({
+        s: 'refunded',
+        a: charged,
+      });
+      return { f, p, charged };
+    };
+
+    it.each([
+      ['the whole charge again', (c: number) => c],
+      ['part of the charge', (c: number) => Math.floor(c / 2)],
+      ['more than the charge', (c: number) => c + 300],
+    ])(
+      '%s: applied (not aborted), over recorded in full, clamped, P1 alert',
+      async (_n, amountOf) => {
+        const { f, p, charged } = await manualFull();
+        const amount = amountOf(charged);
+        const r = await applyPaymentEvent(f.db, ev(p.ref, 'LATE1', amount));
+        expect(r.outcome).toBe('applied');
+        const row = f.one('SELECT refunded_amount a, status s, metadata m FROM payments');
+        expect(row.a).toBe(charged); // clamped: never above what was charged
+        expect(row.s).toBe('refunded');
+        expect(JSON.parse(row.m as string).refundExcessMinor).toBe(amount); // the whole second payout is surplus
+        const evt = f.one(
+          `SELECT details d FROM payment_events WHERE event_type = 'refund_exceeds_charge'`
+        );
+        expect(JSON.parse(evt.d as string)).toMatchObject({
+          refundId: 'LATE1',
+          eventMinor: amount,
+          settledMinor: charged + amount,
+          chargedMinor: charged,
+          overMinor: amount,
+        });
+        expect(r.alerts.find(a => a.kind === 'refund_exceeds_charge')?.context).toMatchObject({
+          severity: 'P1',
+          overMinor: amount,
+        });
+      }
+    );
+
+    it('REPLAY: the same late refund delivered twice records ONE excess and ONE alert', async () => {
+      const { f, p, charged } = await manualFull();
+      const first = await applyPaymentEvent(f.db, ev(p.ref, 'LATE1', charged));
+      expect(first.alerts.filter(a => a.kind === 'refund_exceeds_charge')).toHaveLength(1);
+      const again = await applyPaymentEvent(f.db, ev(p.ref, 'LATE1', charged, NOW + 5000));
+      expect(again.alerts.some(a => a.kind === 'refund_exceeds_charge')).toBe(false);
+      expect(
+        f.one(`SELECT count(*) n FROM payment_events WHERE event_type = 'refund_exceeds_charge'`).n
+      ).toBe(1);
+      expect(f.one('SELECT refunded_amount a FROM payments').a).toBe(charged);
+    });
   });
 
   it('a first event larger than the charge is also recorded in full and clamped', async () => {

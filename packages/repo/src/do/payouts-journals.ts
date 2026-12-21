@@ -293,7 +293,12 @@ export function journalCodRemittanceImport(
   const now = a.now ?? Date.now();
   const lines = a.lines;
   if (lines.length === 0) return none('no_new_lines');
-  const held = lines.filter(l => l.suspectedDuplicate).length;
+  // HELD FOR REVIEW (register row 3299): a courier line the merchant must look at. THE RULE: a line is held when it is a suspected
+  // duplicate, OR any part of its gross could not be matched to an order's open 1020 balance and went to 2170 Unapplied
+  // Settlement (unmatched tracking, a cancelled / refunded / already-paid order, a sale that never reached the ledger, or a
+  // remittance bigger than the open receivable). Until the plan below is known only the suspected duplicates can be counted
+  // (accounting off, or the posting failed before a plan existed).
+  let held = lines.filter(l => l.suspectedDuplicate).length;
   const cfg = db.all('SELECT accounting_enabled FROM store_config WHERE store_id = ?', [
     storeId,
   ])[0];
@@ -318,6 +323,7 @@ export function journalCodRemittanceImport(
       }
       return { remittanceId: l.remittanceId, gross: l.gross, fee: l.fee, net: l.net, applied };
     });
+    held = lines.filter((l, i) => l.suspectedDuplicate || planLines[i].applied < l.gross).length;
     const plan = buildCodRemittanceEntry(planLines);
     if (!plan.ok)
       return none(plan.reason === 'no_lines' ? 'no_new_lines' : plan.reason, lines.length, held);

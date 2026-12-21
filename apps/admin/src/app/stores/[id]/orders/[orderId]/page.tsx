@@ -200,7 +200,12 @@ export default function OrderDetailPage() {
         {}
       );
       if (apiError) {
-        toastError(tList('errors.markPaid'), apiError.message ?? '');
+        toastError(
+          tList('errors.markPaid'),
+          apiError.code === 'COD_NO_PENDING_PAYMENT'
+            ? tList('errors.markPaidNoPendingCod')
+            : (apiError.message ?? '')
+        );
       } else {
         toastSuccess(tList('toast.markedPaidTitle'));
         // The mark-paid endpoint also advances `status` (pending →

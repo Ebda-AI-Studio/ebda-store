@@ -1600,6 +1600,7 @@
         "connection": "Unable to connect to the server. Please check your connection and try again.",
         "statusUpdate": "Failed to update status",
         "markPaid": "Failed to mark as paid",
+        "markPaidNoPendingCod": "This order has no cash-on-delivery payment waiting for cash (it was cancelled or expired), so it can't be marked as paid.",
         "bulkMarkPaid": "Failed to bulk mark as paid",
         "retry": "Retry",
         "confirmInstapay": "Could not confirm the InstaPay payment",
