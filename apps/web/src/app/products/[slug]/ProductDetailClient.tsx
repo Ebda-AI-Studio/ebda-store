@@ -33,7 +33,7 @@ import {
   withPageSettings,
 } from '../../../builder/render/PageDocument';
 import { useLanguage, translations } from '../../../contexts/LanguageContext';
-import { trackViewContent, trackAddToCart } from '../../../components/MarketingPixels';
+import { trackViewContent } from '../../../components/MarketingPixels';
 import { recordFocusProduct, getLastListing } from '@/lib/last-listing';
 import { VariantSelector } from '../../../components/VariantSelector';
 import { autoSelectVariant, variantWithoutPicker } from '@/lib/single-variant';
@@ -58,7 +58,7 @@ import { Model3dToggle, ProductModel3dPanel } from '../../../components/ProductM
 import { Model3dViewport } from '../../../components/Model3dViewport';
 import { captureEvent } from '../../../components/PostHogProvider';
 import { DahabProductDetail } from '../../../templates/dahab/ProductDetail';
-import { REGION, catalogueItemId } from '@ebda/shared';
+import { REGION } from '@ebda/shared';
 import { FactsTable } from '../../../components/commerce/FactsTable';
 import { DeliveryChip } from '../../../components/commerce/DeliveryChip';
 import { DeliveryPriceLine } from '../../../components/commerce/DeliveryPriceLine';
@@ -560,19 +560,10 @@ export default function ProductDetailClient({
     );
     setIsAdding(false);
 
-    // addItem toasts success/failure centrally. Only after a CONFIRMED add do we
-    // fire the AddToCart pixel (else a failed add reports a false conversion) and
-    // record the focus target for "Continue Shopping".
+    // addItem toasts success/failure centrally and fires the AddToCart pixel itself
+    // (CartContext, once, after a CONFIRMED add). Only after that do we record the
+    // focus target for "Continue Shopping".
     if (!added) return;
-
-    trackAddToCart({
-      // THE catalogue item id: the chosen variant's id, else the product's - what the Google/Meta/TikTok feed `id` is
-      contentId: catalogueItemId({ productId: product.id, variantId: selectedVariant?.id }),
-      contentName: product.name,
-      quantity,
-      value: fromMinor(selectedVariant ? selectedVariant.price : product.price),
-      currency: REGION.currency,
-    });
 
     // Record the focus target so "Continue Shopping" lands the shopper
     // ON this product's card in the PLP and highlights it briefly.

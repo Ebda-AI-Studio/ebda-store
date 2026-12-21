@@ -7,6 +7,7 @@ import Link from '../../../../components/StoreLink';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { api, API_URL } from '@/lib/api';
+import { trackConfirmedAdd } from '@/lib/track-cart-add';
 import { MinimalChrome } from '../../../../components';
 import { useStore, useStoreUrl } from '../../../../contexts/StoreContext';
 import { useLanguage } from '../../../../contexts/LanguageContext';
@@ -97,6 +98,8 @@ export default function SharedWishlistClient({ userId }: Props) {
     try {
       const response = await api.addToCart(productId, 1);
       if (response.success) {
+        const p = items.find(i => i.product.id === productId)?.product;
+        if (p) trackConfirmedAdd({ productId, name: p.name, priceMinor: p.price, quantity: 1 });
         router.push(storeUrl('/cart'));
       } else if (
         response.error?.code === 'PERSONALISATION_REQUIRED' ||
