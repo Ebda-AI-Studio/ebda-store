@@ -280,6 +280,95 @@ describe('StoreDO.moneyOp orders', () => {
     expect(again.ok).toBe(true); // a refilled cart is a new purchase
   });
 
+  // M11 (register row 1083): the remaining cases of the Postgres order-checkout-idempotency file, on the DO
+  describe('checkout idempotency and the cart claim', () => {
+    const cartSql = (qty: number) =>
+      `INSERT INTO carts (id, store_id, session_id) VALUES ('cart-1', '$S', 'sess');;INSERT INTO cart_items (id, cart_id, product_id, quantity) VALUES ('ci1', 'cart-1', 'p1', ${qty})`;
+    const KEY = 'order:key-idem-0001';
+    const ordersIn = (stub: ReturnType<typeof stubFor>) =>
+      num(stub, `SELECT count(*) AS n FROM orders`);
+    const stockIn = (stub: ReturnType<typeof stubFor>) =>
+      num(stub, `SELECT inventory AS n FROM products`);
+
+    it('a retry of the SAME key whose request CHANGED is IDEMPOTENCY_CONFLICT, not the first order; the identical request is a clean replay', async () => {
+      const stub = await seed('idem-changed', 50);
+      const first = await op(
+        stub,
+        'idem-changed',
+        'createOrder',
+        order({ lines: [{ productId: 'p1', quantity: 1 }] }),
+        KEY
+      );
+      expect(first.ok).toBe(true);
+      const changed = await op(
+        stub,
+        'idem-changed',
+        'createOrder',
+        order({ lines: [{ productId: 'p1', quantity: 2 }] }),
+        KEY
+      );
+      expect(changed.ok ? 'ok' : changed.code).toBe('IDEMPOTENCY_CONFLICT');
+      const replay = await op(
+        stub,
+        'idem-changed',
+        'createOrder',
+        order({ lines: [{ productId: 'p1', quantity: 1 }] }),
+        KEY
+      );
+      expect(replay.ok).toBe(true);
+      expect((replay as { json: string }).json).toBe((first as { json: string }).json);
+      expect(await ordersIn(stub)).toBe(1);
+      expect(await stockIn(stub)).toBe(49);
+    });
+
+    it('a later retry with the same key, after the cart was claimed, returns the first order and changes nothing', async () => {
+      const stub = await seed('idem-later', 50, cartSql(1));
+      const place = () =>
+        op(stub, 'idem-later', 'createOrder', order({ cart: { id: 'cart-1' } }), KEY);
+      const first = await place();
+      expect(first.ok).toBe(true);
+      const again = await place(); // the cart is empty now: the key answers, not CART_CHANGED
+      expect(again.ok).toBe(true);
+      expect(decodeRpc<{ orderId: string }>((again as { json: string }).json).orderId).toBe(
+        decodeRpc<{ orderId: string }>((first as { json: string }).json).orderId
+      );
+      expect(await ordersIn(stub)).toBe(1);
+      expect(await stockIn(stub)).toBe(49);
+    });
+
+    it('a cart whose LINES changed under the same count (x1 became x5) is CART_CHANGED: nothing created, nothing eaten', async () => {
+      const stub = await seed('idem-lines', 50, cartSql(5));
+      const stale = await op(
+        stub,
+        'idem-lines',
+        'createOrder',
+        order({ cart: { id: 'cart-1' }, lines: [{ productId: 'p1', quantity: 1 }] })
+      );
+      expect(stale.ok ? 'ok' : stale.code).toBe('CART_CHANGED');
+      expect(await ordersIn(stub)).toBe(0);
+      expect(await stockIn(stub)).toBe(50);
+      expect(await num(stub, `SELECT count(*) AS n FROM cart_items`)).toBe(1);
+    });
+
+    it('a request that FAILED leaves the cart claimable: nothing was lost, a retry with a fitting quantity succeeds', async () => {
+      const stub = await seed('idem-failed', 100, cartSql(500));
+      const failed = await op(
+        stub,
+        'idem-failed',
+        'createOrder',
+        order({ cart: { id: 'cart-1' }, lines: [{ productId: 'p1', quantity: 500 }] })
+      );
+      expect(failed.ok).toBe(false);
+      expect(await num(stub, `SELECT count(*) AS n FROM cart_items`)).toBe(1);
+      expect(await ordersIn(stub)).toBe(0);
+      await runInDurableObject(stub, (_i, s) => {
+        s.storage.sql.exec(`UPDATE cart_items SET quantity = 1 WHERE cart_id = 'cart-1'`);
+      });
+      const ok = await op(stub, 'idem-failed', 'createOrder', order({ cart: { id: 'cart-1' } }));
+      expect(ok.ok).toBe(true);
+    });
+  });
+
   // PR R2 (Ruling CF-R2-1): GAPLESS fiscal numbering
   it('80 concurrent orders get 80 consecutive receipt numbers: no gap, no duplicate, the failed ones burn none', async () => {
     const stub = await seed('fiscal-gapless', 60);
