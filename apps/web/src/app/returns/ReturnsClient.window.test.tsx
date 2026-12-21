@@ -3,7 +3,7 @@
  * The returns page says only what the shop chose. Through the REAL CmsPageContent (fetch stubbed), for a window of
  * none (not declared), 0 and 14 days, in English and Arabic, with and without the shop's own returns text:
  *  - 0 days: one clear statement and how to reach the shop; no "hassle-free" line, no eligibility, steps or refund blocks
- *  - 14 days: the standard blocks as before
+ *  - 14 days: the standard blocks as before, without a "hassle-free" tagline (the shop chose a window, not that returns are easy)
  *  - not declared: nothing promised that the shop did not choose
  *  - an own text replaces the standard blocks (title + text), the request form stays for shops that accept returns
  */
@@ -113,9 +113,9 @@ describe('window of 0: returns are not accepted', () => {
 
 describe('window of 14 days: as before', () => {
   for (const l of ['en', 'ar'] as const) {
-    it(`${l}: hassle-free line, eligibility, steps, refunds and the form`, async () => {
+    it(`${l}: eligibility, steps, refunds and the form, and no hassle-free tagline (row 3532)`, async () => {
       const text = await show(l, 14, false);
-      expect(text).toMatch(HASSLE);
+      expect(text).not.toMatch(HASSLE);
       expect(text).toMatch(/Return Eligibility|أهلية الإرجاع/);
       expect(text).toMatch(/How to Return an Item|كيفية إرجاع منتج/);
       expect(text).toMatch(/Refund Information|معلومات الاسترداد/);

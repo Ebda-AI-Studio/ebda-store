@@ -608,11 +608,8 @@ function StandardReturns() {
           <h1 className="text-3xl font-bold text-foreground">
             {t('Returns & Refunds', 'المرتجعات واسترداد الأموال')}
           </h1>
-          {hasWindow && (
-            <p className="mt-2 text-muted-foreground">
-              {t('Our hassle-free return policy', 'سياسة إرجاع سهلة')}
-            </p>
-          )}
+          {/* Register row 3532: no "hassle-free" tagline. The shop chose a window, not that returns are easy, and the page itself
+              says what the customer pays and brings. */}
         </div>
 
         <div className="mt-12 space-y-8">
