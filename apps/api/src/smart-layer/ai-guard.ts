@@ -717,6 +717,8 @@ export function guardAssistantAi(
         }),
       ]);
       meterCall(model, 'ok', out);
+      // Give back the unused part of the premium reservation (only with trusted same-attempt usage; failed and timed-out calls never reach here).
+      admission.settle?.(out);
       if (meter) {
         let tokens = 0;
         try {

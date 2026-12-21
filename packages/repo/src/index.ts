@@ -128,4 +128,6 @@ export {
   debitPremiumBudget,
   ensurePremiumBudgetStorage,
   expirePremiumBudgetIdentifiers,
+  settlePremiumBudget,
+  type PremiumSettleStatus,
 } from './do/premium-ai-budget';

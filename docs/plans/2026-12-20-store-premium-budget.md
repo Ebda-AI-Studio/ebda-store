@@ -42,8 +42,18 @@ it can dispatch in enforce mode.
   completion bound rather than relying on provider defaults.
 - Every admitted provider attempt consumes its upper bound for the UTC
   admission day, including retries. Duplicate claim IDs never reauthorize.
-  There are deliberately no refunds in this first slice. Timeouts, missing
-  usage, failed calls and response loss never re-open the allowance.
+  The only give-back is the settle-down below. Timeouts, missing usage,
+  failed calls and response loss never re-open the allowance.
+- **Settle-down (shipped after the first slice).** After a successful
+  premium call whose reply carries whole-number `prompt_tokens` and
+  `completion_tokens` (both at least 1, no error marker), the claim is
+  settled to the real usage in integer milli-neurons (cached input at the
+  normal rate, rounded up). Store and shard counters drop by the same
+  `reserved - actual`, once per claim id (first settle wins), never below
+  zero, never by more than the reservation. Usage above the reservation is
+  clamped (nothing returned) and logged as `store_premium_ai_over_reservation`
+  at error level. A settle from another UTC day, or after the shard's day
+  closed, is ignored. Same in shadow and enforce lanes.
 - The existing reporting meter is independent. The full-context reservation costs about
   134,000 neurons for a 1,200-token completion cap, not an expected bill.
   Adopting a useful enforcement budget requires calibration and a more
