@@ -1,5 +1,3 @@
-import { orderLineVariantTitle } from '@ebda/shared';
-
 const legacySizeLabels = new Map([
   ['small', 'صغير'],
   ['medium', 'متوسط'],
@@ -8,11 +6,11 @@ const legacySizeLabels = new Map([
 
 /** Translate a standalone legacy size on the shopper's order page, not a merchant's custom title. */
 export function shopperVariantTitle(
-  item: Parameters<typeof orderLineVariantTitle>[0],
-  ar: boolean
+  title: string | null,
+  ar: boolean,
+  variantNameAr?: string | null
 ): string | null {
-  const title = orderLineVariantTitle(item, ar);
-  return ar && title && !item.variantNameAr
+  return ar && title && !variantNameAr
     ? (legacySizeLabels.get(title.trim().toLowerCase()) ?? title)
     : title;
 }

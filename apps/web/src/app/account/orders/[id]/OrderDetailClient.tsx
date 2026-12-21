@@ -24,6 +24,7 @@ import {
   orderTaxPlacement,
   storeNumerals,
   intlLocale,
+  orderLineVariantTitle,
 } from '@ebda/shared';
 import {
   orderStatusLabel,
@@ -171,6 +172,16 @@ function GoldLine({
       {line}
     </p>
   ) : null;
+}
+
+function ShopperVariantLabel({ item, ar }: { item: OrderDetail['items'][number]; ar: boolean }) {
+  const title = shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
+  if (!title) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      <VariantText title={title} />
+    </p>
+  );
 }
 
 export default function OrderDetailClient() {
@@ -529,14 +540,9 @@ export default function OrderDetailClient() {
                               </span>
                             )}
                           </span>
-                          {row.kind === 'item' &&
-                            shopperVariantTitle(row.item, language === 'ar') && (
-                              <p className="text-xs text-muted-foreground">
-                                <VariantText
-                                  title={shopperVariantTitle(row.item, language === 'ar')!}
-                                />
-                              </p>
-                            )}
+                          {row.kind === 'item' && (
+                            <ShopperVariantLabel item={row.item} ar={language === 'ar'} />
+                          )}
                           {row.kind === 'item' && <GoldLine item={row.item} />}
                           {row.kind === 'item' && <CartLineNote note={row.item.personalisation} />}
                         </div>
@@ -607,10 +613,8 @@ export default function OrderDetailClient() {
                       </span>
                     )}
                   </p>
-                  {row.kind === 'item' && shopperVariantTitle(row.item, language === 'ar') && (
-                    <p className="text-xs text-muted-foreground">
-                      <VariantText title={shopperVariantTitle(row.item, language === 'ar')!} />
-                    </p>
+                  {row.kind === 'item' && (
+                    <ShopperVariantLabel item={row.item} ar={language === 'ar'} />
                   )}
                   {row.kind === 'item' && <GoldLine item={row.item} />}
                   {row.kind === 'item' && <CartLineNote note={row.item.personalisation} />}
