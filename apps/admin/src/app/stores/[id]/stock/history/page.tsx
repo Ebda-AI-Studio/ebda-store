@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { useLocale } from 'next-intl';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { EmptyState } from '@/components/EmptyState';
@@ -36,13 +37,16 @@ export default function StockHistoryPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [failed, setFailed] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const ar = useLocale() === 'ar';
 
   const load = useCallback(
     async (p: number) => {
       const { data, error } = await apiGet<Page>(
         `/api/v1/stores/${storeId}/inventory/history?page=${p}&limit=30`
       );
-      if (error || !data) return setFailed(true);
+      if (error || !data) return p > 1 ? setMoreFailed(true) : setFailed(true);
+      setMoreFailed(false);
       setFailed(false);
       setPage(p);
       setTotalPages(data.pagination.totalPages);
@@ -60,7 +64,11 @@ export default function StockHistoryPage() {
       header: t('product'),
       primaryOnMobile: true,
       cell: r => (
-        <span dir="auto">{r.product?.nameAr || r.product?.name || r.product?.sku || '-'}</span>
+        <span dir="auto">
+          {(ar ? r.product?.nameAr || r.product?.name : r.product?.name || r.product?.nameAr) ||
+            r.product?.sku ||
+            '-'}
+        </span>
       ),
     },
     {
@@ -117,9 +125,14 @@ export default function StockHistoryPage() {
             rowKey={r => r.id}
             emptyState={<EmptyState card icon="M4 7h16M4 12h16M4 17h10" title={t('emptyState')} />}
           />
+          {moreFailed && (
+            <p role="alert" className="text-sm text-destructive-ink">
+              {t('loadFailed')}
+            </p>
+          )}
           {page < totalPages && (
             <Button variant="outline" onClick={() => void load(page + 1)}>
-              {t('more')}
+              {moreFailed ? t('retry') : t('more')}
             </Button>
           )}
         </div>
