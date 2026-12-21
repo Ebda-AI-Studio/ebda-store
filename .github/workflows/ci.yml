@@ -581,7 +581,7 @@ jobs:
     # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
     # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && (needs.changes.outputs.builder_e2e == 'true' || needs.changes.outputs.router_proof == 'true')) || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.router_proof == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
     strategy:
       fail-fast: false
       matrix:
@@ -619,8 +619,8 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         run: bash scripts/ci/install-chromium.sh
       - name: Run builder E2E
-        # on a PR that only matched the router-proof paths the builder suite has nothing to prove
-        if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
+        # CI-SPEED-2 (D06-005): the builder suite runs on merge_group, main and dispatch only; a PR that matched the router-proof paths runs just the router proof below
+        if: github.event_name != 'pull_request'
         run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/4
         env:
           CI: 'true'
@@ -661,11 +661,11 @@ jobs:
   tap-targets:
     name: ${{ format('Tap targets part {0}', matrix.part) }}
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && (github.event_name == 'pull_request' && '["1/2","2/2"]' || '["1/4","2/4","3/4","4/4"]') || '["1/1"]') }}
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:
@@ -786,7 +786,7 @@ jobs:
   tap-targets-gate:
     name: Storefront tap targets (44 px)
     needs: [tested-tree, changes, tap-targets]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:

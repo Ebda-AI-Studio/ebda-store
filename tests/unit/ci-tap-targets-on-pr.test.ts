@@ -16,18 +16,18 @@ const ci = parse(fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'u
 const job = ci.jobs['tap-targets'];
 
 describe('tap-targets job', () => {
-  it('exists, needs tested-tree + changes, and runs only on a pull request whose diff is on the path list', () => {
+  it('exists, needs tested-tree + changes, and never runs on a pull request (CI-SPEED-2, D06-005)', () => {
     expect(job).toBeTruthy();
     expect(job.needs).toEqual(['tested-tree', 'changes']);
     const cond = String(job.if);
-    expect(cond).toContain("github.event_name == 'pull_request'");
-    expect(cond).toContain("needs.changes.outputs.tap_targets == 'true'");
+    expect(cond).not.toContain("github.event_name == 'pull_request'");
+    expect(cond).toContain("github.event_name == 'workflow_dispatch'");
     expect(ci.jobs.changes.outputs.tap_targets).toContain('steps.affected.outputs.tap_targets');
   });
 
   it('also runs on the nightly schedule, and a red one reaches the failure notice (register row 902)', () => {
-    expect(String(job.if)).toContain("|| github.event_name == 'schedule'");
-    expect(String(ci.jobs['tap-targets-gate'].if)).toContain("|| github.event_name == 'schedule'");
+    expect(String(job.if)).toContain("github.event_name == 'schedule' ||");
+    expect(String(ci.jobs['tap-targets-gate'].if)).toContain("github.event_name == 'schedule' ||");
     expect(ci.jobs['notify-failure'].needs).toContain('tap-targets-gate');
   });
 
@@ -69,10 +69,9 @@ describe('tap-targets job', () => {
   );
 
   it('splits only on hosted runners; the Mac keeps one part (one heavy lock)', () => {
-    expect(job.strategy.matrix.part).toContain("contains(vars.EBDA_RUNS_ON, 'ubuntu') && (");
-    // CI-SPEED-1: a PULL REQUEST runs 2 parts (halved spin-up); the queue and the nightly keep 4; the Mac keeps 1
-    expect(job.strategy.matrix.part).toContain("github.event_name == 'pull_request' && '[\"1/2\"");
-    expect(matrices.map(m => m.length)).toEqual([2, 4, 1]);
+    expect(job.strategy.matrix.part).toContain("contains(vars.EBDA_RUNS_ON, 'ubuntu') && '");
+    // CI-SPEED-2: no pull request runs it; the queue, the nightly and a dispatch use 4 parts; the Mac keeps 1
+    expect(matrices.map(m => m.length)).toEqual([4, 1]);
     expect(job.strategy['fail-fast']).toBe(false);
     const run = job.steps.find((s: { run?: string }) => /playwright test/.test(s.run ?? ''));
     expect(run.env.TAP_PART).toBe('${{ matrix.part }}');

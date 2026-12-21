@@ -12,6 +12,10 @@ import { decide as stampOn } from './size-stamp.mjs';
 export const PASS_LABEL = 'ai-review-passed';
 export const CONTEXT = 'AI review';
 export const VERDICT_JOB = 'AI review verdict';
+// CI-SPEED-2 (D05-002, Ahmad CANON-NOW-1221): the bot reviews a PR once (when it is ready), then again only on the `re-review` label, or on every
+// new head while a money/auth label is on the PR. Any other push carries the earlier verdict forward (no `claude` run, no classify).
+export const RE_REVIEW_LABEL = 're-review';
+export const ALWAYS_REVIEW_LABELS = ['needs-ahmad', 'money', 'auth'];
 
 /** The one open PR into the default branch whose head is exactly the commit (and repository) GitHub says was pushed; null if none. */
 export function findPr(run, pulls, defaultBranch) {
@@ -56,9 +60,10 @@ export function labelledByPerson(pr, issueEvents) {
 /**
  * statuses: the commit statuses of exactly run.head_sha. openPulls: open PRs into the default branch (read for a fork only).
  * earlier: verdict jobs of earlier runs of THIS workflow on this head, [{conclusion, completed_at}].
+ * prior: verdict jobs of runs of this workflow on OTHER heads of the same PR (CI-SPEED-2), same shape.
  * rerun: a person re-ran the request or the review, so an earlier verdict does not stand.
  */
-export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], earlier, rerun }) {
+export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], earlier, prior = [], rerun }) {
   if (run.event !== 'pull_request') return { mode: 'none', reason: `not a pull request run (${run.event})` };
   if (!pr) return { mode: 'none', reason: 'no open pull request into the default branch has this head' };
   const fork = run.head_repository?.full_name !== repo;
@@ -78,10 +83,39 @@ export function decide({ run, repo, pr, issueEvents, statuses, openPulls = [], e
     .filter(j => j.conclusion === 'success' || j.conclusion === 'failure')
     .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at))
     .at(-1);
+  const done = j => j.conclusion === 'success' || j.conclusion === 'failure';
+  const newest = [...earlier, ...prior]
+    .filter(done)
+    .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at))
+    .at(-1);
+  // `re-review` labelled after the newest verdict of this PR: review again, once per labelling (take it off and put it back to ask again)
+  if (
+    newest &&
+    issueEvents.some(
+      e => e.event === 'labeled' && e.label?.name === RE_REVIEW_LABEL && Date.parse(e.created_at) > Date.parse(newest.completed_at)
+    )
+  )
+    return { mode: 'review', reason: 'the re-review label was set after the last verdict' };
   if (last && !rerun)
     return last.conclusion === 'success'
       ? { mode: 'pass', reason: 'this head already passed the review' }
       : { mode: 'fail', reason: 'this head already failed the review; push a fix or re-run the review' };
+  // a NEW head of a PR that was reviewed before: money/auth PRs are reviewed on every head, the rest carry the earlier verdict
+  const sensitive = pr.labels.some(l => ALWAYS_REVIEW_LABELS.includes(l.name));
+  const lastPrior = prior
+    .filter(done)
+    .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at))
+    .at(-1);
+  if (lastPrior && !sensitive && !rerun)
+    return lastPrior.conclusion === 'success'
+      ? {
+          mode: 'pass',
+          reason: 'an earlier head passed the review; a push alone is not re-reviewed (label re-review, or needs-ahmad/money/auth, to review this head)',
+        }
+      : {
+          mode: 'fail',
+          reason: 'an earlier head failed the review; label re-review to review this head (or needs-ahmad/money/auth for a review of every head)',
+        };
   return { mode: 'review', reason: 'review this head' };
 }
 
@@ -142,13 +176,16 @@ async function target(event) {
   let statuses = [];
   let openPulls = [];
   const earlier = [];
+  const prior = [];
   if (pr) {
     issueEvents = await pages(`/issues/${pr.number}/events`);
     statuses = await pages(`/commits/${run.head_sha}/statuses`);
     if (run.head_repository?.full_name !== env.GITHUB_REPOSITORY)
       openPulls = await pages(`/pulls?state=open&base=${encodeURIComponent(event.repository.default_branch)}`);
     const runs = await pages(`/actions/runs?event=pull_request&head_sha=${run.head_sha}`, x => x.workflow_runs);
-    const since = new Date(headFirstSeen(run, runs)).toISOString().slice(0, 19) + 'Z';
+    // every head this PR has had (CI-SPEED-2: a verdict of an earlier head is carried to a new one); runs are looked up from the PR's creation
+    const shas = new Set((await pages(`/pulls/${pr.number}/commits`)).map(c => c.sha));
+    const since = new Date(Math.min(headFirstSeen(run, runs), Date.parse(pr.created_at) || Infinity)).toISOString().slice(0, 19) + 'Z';
     // run-name of ai-review.yml is written by the default branch's file, so a PR cannot produce a run that matches here
     const own = await pages(
       `/actions/workflows/ai-review.yml/runs?event=workflow_run&created=${encodeURIComponent(`>=${since}`)}`,
@@ -162,9 +199,18 @@ async function target(event) {
       earlier.push(
         ...(await pages(`/actions/runs/${r.id}/jobs`, x => x.jobs)).filter(j => j.name === VERDICT_JOB)
       );
+    for (const r of own.filter(
+      r =>
+        r.display_title !== `AI review ${run.head_repository?.full_name} ${run.head_sha}` &&
+        [...shas].some(s => r.display_title === `AI review ${run.head_repository?.full_name} ${s}`) &&
+        String(r.id) !== env.GITHUB_RUN_ID
+    ))
+      prior.push(
+        ...(await pages(`/actions/runs/${r.id}/jobs`, x => x.jobs)).filter(j => j.name === VERDICT_JOB)
+      );
   }
   const rerun = Number(env.GITHUB_RUN_ATTEMPT) > 1 || run.run_attempt > 1;
-  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, statuses, openPulls, earlier, rerun });
+  const d = decide({ run, repo: env.GITHUB_REPOSITORY, pr, issueEvents, statuses, openPulls, earlier, prior, rerun });
   // pending at once: the merge gate waits for an unfinished status instead of not seeing one
   if (d.mode === 'review') await setStatus(run.head_sha, 'pending', 'review running');
   console.log(`${d.mode}: ${d.reason}${pr ? ` (#${pr.number})` : ''}`);

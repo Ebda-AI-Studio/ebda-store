@@ -173,6 +173,78 @@ const stamp = (over = {}) => ({
   ...over,
 });
 
+// CI-SPEED-2 (D05-002): reviewed once, then only on `re-review` or on a PR labelled needs-ahmad / money / auth
+describe('a new head of a PR that was reviewed before', () => {
+  const job = (conclusion: string, at: string) => ({ conclusion, completed_at: at });
+  const NEW = {
+    run: run({ head_sha: 'c'.repeat(40) }),
+    pr: pull({ head: { sha: 'c'.repeat(40), repo: { full_name: REPO } } }),
+  };
+  const withLabels = (...names: string[]) => ({
+    pr: { ...NEW.pr, labels: names.map(name => ({ name })) },
+  });
+  const passed = [job('success', '2026-12-08T10:05:00Z')];
+  const failed = [job('failure', '2026-12-08T10:05:00Z')];
+  const reLabel = (at: string) => ({
+    event: 'labeled',
+    created_at: at,
+    label: { name: 're-review' },
+    actor: { type: 'User' },
+  });
+  it('the first review of a PR (no verdict on any head) is a review', () => {
+    expect(mode({ ...NEW })).toBe('review');
+  });
+  it('a push alone carries the earlier verdict, pass or fail, with no review', () => {
+    expect(mode({ ...NEW, prior: passed })).toBe('pass');
+    expect(mode({ ...NEW, prior: failed })).toBe('fail');
+  });
+  it.each(['needs-ahmad', 'money', 'auth'])('a PR labelled %s is reviewed on every head', name => {
+    expect(mode({ ...NEW, ...withLabels(name), prior: passed })).toBe('review');
+  });
+  it('a label that is not one of those three does not make a push reviewed', () => {
+    expect(mode({ ...NEW, ...withLabels('risky-path', 'ai-review-passed'), prior: passed })).toBe(
+      'pass'
+    );
+  });
+  it('the re-review label asks for one review, on a new head and on a head that already has a verdict', () => {
+    expect(mode({ ...NEW, prior: passed, issueEvents: [reLabel('2026-12-08T10:30:00Z')] })).toBe(
+      'review'
+    );
+    expect(mode({ ...NEW, prior: failed, issueEvents: [reLabel('2026-12-08T10:30:00Z')] })).toBe(
+      'review'
+    );
+    // same head, verdict already given, label set after it
+    expect(mode({ earlier: passed, issueEvents: [reLabel('2026-12-08T10:30:00Z')] })).toBe(
+      'review'
+    );
+    // a label older than the newest verdict has been used up
+    expect(mode({ ...NEW, prior: passed, issueEvents: [reLabel('2026-12-08T10:01:00Z')] })).toBe(
+      'pass'
+    );
+    expect(mode({ earlier: passed, issueEvents: [reLabel('2026-12-08T10:01:00Z')] })).toBe('pass');
+  });
+  it('a re-run reviews again, and a draft or a fork is unchanged', () => {
+    expect(mode({ ...NEW, prior: passed, rerun: true })).toBe('review');
+    expect(mode({ ...NEW, pr: { ...NEW.pr, draft: true }, prior: passed })).toBe('none');
+    const fork = { full_name: 'fork/r' };
+    expect(
+      mode({
+        run: run({ head_repository: fork }),
+        pr: pull({ head: { sha: SHA, repo: fork } }),
+        prior: passed,
+      })
+    ).toBe('fail');
+  });
+});
+
+describe('the review request stays unconditional (CI-SPEED-2)', () => {
+  // scripts/foundation/merge-gate-required.mjs derives the REQUIRED check `AI review request` from this job only while it has no job-level `if`;
+  // the saving (no `claude` run per push) lives in target.mjs decide(), not in skipping the announcement.
+  it('has no job-level if, so the merge gate keeps requiring it', () => {
+    expect(load('ai-review-request.yml').jobs.request.if).toBeUndefined();
+  });
+});
+
 describe('a maintainer label', () => {
   const after = '2026-12-08T10:30:00Z';
   const statuses = [stamp()];
