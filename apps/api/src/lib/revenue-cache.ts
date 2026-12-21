@@ -30,9 +30,46 @@ const READ_ONLY_MONEY_OP =
  */
 const BOUNDED_STALE_MONEY_OP = new Set(['createOrder']);
 
+/**
+ * Write ops that run through the money-op transport (the Durable Object `moneyOp`) but change nothing the revenue caches read.
+ * The two caches read: the analytics dashboard (orders, payments, refunds, returns, customer and product COUNTS, and views only
+ * from the nightly `funnel_snapshots` rollup, never `product_daily_views`) and the customers snapshot (orders and customers).
+ * Dropping both on such a write cost 2 AuthState cache-generation bumps plus KV list/get/delete each time (`viewRecord` fires once
+ * per shopper page view and was the dominant cost of `POST /public/:storeId/views`). Anything NOT listed here keeps invalidating
+ * (a new write op is covered by default); an op joins a class only after its implementation was read for what it writes.
+ */
+// pq-allow(unused-export): test seam, imported by tests/unit/revenue-cache.test.ts (one test per class)
+export const NON_REVENUE_MONEY_OPS = {
+  /** Shopper tracking counters: their own tables (`product_daily_views`, QR scans, the search log), never an order or customer. */
+  tracking: ['viewRecord', 'qrScanRecord', 'searchLogRecord', 'searchLogPurge'],
+  /** The semantic-search vector index of products (job-ops-b.ts `vectorPlanOp` / `vectorCommitOp`): an index, not the catalogue. */
+  vectorIndex: ['vectorPlan', 'vectorCommit'],
+  /**
+   * Notification bookkeeping on an order (job-ops.ts, `fanoutDisarm`): claim / completion timestamps and `order_events` markers.
+   * No status, total, payment or customer field moves.
+   */
+  notificationMarkers: [
+    'orderNotifyClaim',
+    'statusFanoutClaim',
+    'statusFanoutComplete',
+    'markerClaim',
+    'markerRelease',
+    'refundNotifyClaim',
+    'refundNotifyRelease',
+    'fanoutDisarm',
+  ],
+} as const;
+const NEVER_REVENUE_MONEY_OP: ReadonlySet<string> = new Set(
+  Object.values(NON_REVENUE_MONEY_OPS).flat()
+);
+
 /** True when a money op (a Durable Object `moneyOp` name) can change what the revenue figures read. */
 export function moneyOpMayChangeRevenue(op: string): boolean {
-  return !READ_ONLY_MONEY_OP.test(op) && !BOUNDED_STALE_MONEY_OP.has(op);
+  return (
+    !READ_ONLY_MONEY_OP.test(op) &&
+    !BOUNDED_STALE_MONEY_OP.has(op) &&
+    !NEVER_REVENUE_MONEY_OP.has(op)
+  );
 }
 
 /**
