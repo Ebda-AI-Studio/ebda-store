@@ -33,6 +33,10 @@ vi.mock('next-intl', () => ({
   useLocale: () => m.locale,
   useTranslations: (ns: string) => (key: string) => lookup(ns, key),
 }));
+// the manifest reads the locale cookie itself (no next-intl/server, which would pull the whole catalogue into its bundle)
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => ({ value: m.locale }) }),
+}));
 vi.mock('next-intl/server', () => ({
   getLocale: async () => m.locale,
   getTranslations: async (ns: string) => (key: string) => lookup(ns, key),
