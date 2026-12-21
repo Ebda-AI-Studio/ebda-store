@@ -98,7 +98,7 @@ export function StatusFilterPills<T extends string = string>({
             tabIndex={tabbable ? 0 : -1}
             onClick={() => onChange(option.value)}
             onKeyDown={e => handleKeyDown(e, index)}
-            className={`${pillClassName} ${isActive ? activeClassName : inactiveClassName}`}
+            className={`min-w-11 justify-center ${pillClassName} ${isActive ? activeClassName : inactiveClassName}`}
           >
             {option.label}
           </button>
