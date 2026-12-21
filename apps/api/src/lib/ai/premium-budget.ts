@@ -44,13 +44,20 @@ const wholeTokens = (v: unknown): number | null =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= MAX_TOKENS_SANE ? v : null;
 
 /**
- * Integer milli-neurons the reply's own usage bills, or null when it cannot be trusted (then NOTHING is given back).
+ * Integer milli-neurons to settle a claim at, or null when usage cannot be trusted (then NOTHING is given back).
+ * INPUT is the real `prompt_tokens`; OUTPUT is ALWAYS the reserved completion cap, never `completion_tokens`: the docs do not say whether that count
+ * includes reasoning tokens (GLM reasons at max effort), so only unused INPUT is refunded (reviewer P1, #1579). The provider enforces the completion
+ * bound, so the cap is a true upper bound either way.
  * Trusted = a reply with no error marker, carrying whole-number `prompt_tokens` and `completion_tokens`, both >= 1 (zero is ambiguous: a failed or
  * truncated call). Cached input is charged at the normal rate (an upper bound), the same stance as `ai_call_meter`. Rounded UP: the guard never
  * under-charges. Same formula as the reservation, with real token counts in place of the full context window.
  */
 // pq-allow(unused-export): the unit test asserts every doubtful usage shape against this pure function
-export function premiumBillableMilliNeurons(model: string, reply: unknown): number | null {
+export function premiumBillableMilliNeurons(
+  model: string,
+  reply: unknown,
+  reservedOutputCap: number
+): number | null {
   const rate = NEURON_RATES[model];
   if (model !== PREMIUM_MODEL || !rate?.outPerM || !rate.inPerM) return null;
   const r = reply as {
@@ -64,8 +71,8 @@ export function premiumBillableMilliNeurons(model: string, reply: unknown): numb
   if (!u || typeof u !== 'object') return null;
   const input = wholeTokens(u.prompt_tokens ?? u.input_tokens);
   const output = wholeTokens(u.completion_tokens ?? u.output_tokens);
-  if (input === null || output === null) return null;
-  return Math.ceil((input * rate.inPerM + output * rate.outPerM) / 1_000);
+  if (input === null || output === null || wholeTokens(reservedOutputCap) === null) return null;
+  return Math.ceil((input * rate.inPerM + reservedOutputCap * rate.outPerM) / 1_000);
 }
 
 export function premiumShard(storeId: string): number {
@@ -108,6 +115,7 @@ function quote(model: string, inputs: Record<string, unknown>) {
   if (output === null || !rate?.outPerM || !rate.inPerM) return null;
   const { max_tokens: _legacy, ...rest } = inputs;
   return {
+    output,
     cost: Math.ceil((CONTEXT_TOKENS * rate.inPerM + output * rate.outPerM) / 1_000),
     inputs: { ...rest, max_completion_tokens: output },
   };
@@ -223,7 +231,7 @@ export async function admitPremiumAttempt(
     (reply: unknown): void => {
       try {
         if (!c) return;
-        const actual = premiumBillableMilliNeurons(model, reply);
+        const actual = premiumBillableMilliNeurons(model, reply, q?.output ?? 0);
         if (actual === null) return; // missing or ambiguous usage: the reservation stays whole
         cfWaitUntil(settleClaim(c, lane, claimed, actual));
       } catch {

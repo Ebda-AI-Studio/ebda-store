@@ -47,8 +47,10 @@ it can dispatch in enforce mode.
 - **Settle-down (shipped after the first slice).** After a successful
   premium call whose reply carries whole-number `prompt_tokens` and
   `completion_tokens` (both at least 1, no error marker), the claim is
-  settled to the real usage in integer milli-neurons (cached input at the
-  normal rate, rounded up). Store and shard counters drop by the same
+  settled in integer milli-neurons at the real input tokens (cached input
+  at the normal rate) plus the reserved completion cap, rounded up. Output
+  is never refunded: the docs do not say whether `completion_tokens`
+  includes reasoning tokens, so only unused input is given back. Store and shard counters drop by the same
   `reserved - actual`, once per claim id (first settle wins), never below
   zero, never by more than the reservation. Usage above the reservation is
   clamped (nothing returned) and logged as `store_premium_ai_over_reservation`
