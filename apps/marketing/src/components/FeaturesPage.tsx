@@ -1,3 +1,4 @@
+import '@/app/notice.css';
 import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { featuresFaq, FEATURES_PAGE, MORE, THEMES, THEME_COPY } from '../lib/capabilities';
