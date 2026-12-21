@@ -4,10 +4,13 @@ import { describe, expect, it } from 'vitest';
 // REFUND-LIKE-SHOPIFY-1221: the dialog sends REQUESTS (an amount in piastres, a delivery-fee choice) and the server clamps them; store
 // credit is disabled with a reason for a guest; every control is 48 px; ar and en carry the same new keys.
 const src = readFileSync(new URL('./PartialRefundButton.tsx', import.meta.url), 'utf8');
-const messages = (lang: 'en' | 'ar') =>
+// the catalogue is read as plain JSON; its nested objects are checked key by key below
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Catalogue = Record<string, any>;
+const messages = (lang: 'en' | 'ar'): Catalogue =>
   JSON.parse(
     readFileSync(new URL(`../../../../../../i18n/messages/${lang}.json`, import.meta.url), 'utf8')
-  ).orders.detail.partialRefund as Record<string, unknown>;
+  ).orders.detail.partialRefund;
 
 describe('partial refund dialog: amount, delivery fee, store credit', () => {
   it('sends the typed amount in piastres only when the merchant typed one, and the delivery fee as a mode', () => {
