@@ -1,3 +1,4 @@
+import type { RequestHandler } from 'express';
 // Heavy dependencies loaded at first use instead of at module load (SP4 Stage 2).
 //
 // On Workers every module a bundle evaluates at boot stays in the isolate's 128 MB heap whether
@@ -14,6 +15,20 @@ export const loadExcelJS = async () => {
   const spec = nav?.userAgent === 'Cloudflare-Workers' ? './cf/modules/exceljs.cjs' : 'exceljs';
   return ((await import(/* @vite-ignore */ spec)) as { default: typeof import('exceljs') }).default;
 };
+/**
+ * LAZY-LOAD-COST-STANDARD-1221: mount a router whose module (and everything only it imports) is evaluated on its first request, not at
+ * Worker boot. The router is called from inside the outer mount, so the stripped path and `req.params` (mergeParams) are what it
+ * would have seen mounted directly. A failed load is not cached: the next request retries, this one gets the error.
+ */
+export function lazyRouter(load: () => Promise<RequestHandler>): RequestHandler {
+  let router: RequestHandler | undefined;
+  return (req, res, next) => {
+    (async () => {
+      router ??= await load();
+      await router(req, res, next);
+    })().catch(next);
+  };
+}
 export const loadS3 = () => import('./s3-bundle.js');
 export const loadS3Presigner = loadS3;
 // WebAuthn verification pulls in the @peculiar X.509/ASN.1 stack (attestation formats): only the passkey

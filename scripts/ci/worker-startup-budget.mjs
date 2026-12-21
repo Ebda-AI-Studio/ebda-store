@@ -352,6 +352,46 @@ export function bannedInputProblems(metafile, bundleName = 'worker.js') {
 }
 
 /**
+ * LAZY-LOAD-COST-STANDARD-1221: modules the API Worker must NOT evaluate in its global scope. Each is reached only through a dynamic
+ * import(), so its evaluation (measured in the startup CPU profile) is paid by the first request that needs it, not by every cold start.
+ * `staticStartupProblems` walks the esbuild metafile along STATIC imports only (`import-statement`, `require-call`) from the Worker entry.
+ */
+export const LAZY_AT_STARTUP = [
+  {
+    re: /packages\/shared\/src\/smart-layer-kit\.ts$/,
+    why: 'the Smart Layer engine loads on assistant requests and its two crons only (routes/index.ts lazyRouter, cf/cron.ts dynamic import)',
+  },
+];
+
+/** One problem per LAZY_AT_STARTUP module that a static import chain from the entry reaches, with the chain. */
+export function staticStartupProblems(
+  metafile,
+  entrySuffix = 'src/worker.ts',
+  lazy = LAZY_AT_STARTUP
+) {
+  const inputs = metafile?.inputs ?? {};
+  const entry = Object.keys(inputs).find(k => k.endsWith(entrySuffix));
+  if (!entry) return [`bundle metafile has no ${entrySuffix} input`];
+  const prev = new Map([[entry, null]]);
+  const queue = [entry];
+  while (queue.length) {
+    const f = queue.shift();
+    for (const im of inputs[f]?.imports ?? []) {
+      if (im.external || im.kind === 'dynamic-import' || prev.has(im.path)) continue;
+      prev.set(im.path, f);
+      queue.push(im.path);
+    }
+  }
+  return lazy.flatMap(({ re, why }) => {
+    const hit = [...prev.keys()].find(f => re.test(f));
+    if (!hit) return [];
+    const chain = [];
+    for (let n = hit; n; n = prev.get(n)) chain.unshift(n);
+    return [`${hit} is imported statically at startup (${why}): ${chain.join(' -> ')}`];
+  });
+}
+
+/**
  * Stand-ins (the alias block of apps/api/wrangler.jsonc) that were checked against ONE known caller each. The metafile says who
  * imports them; a new importer would get a stand-in instead of the real package and nobody would know. Plan
  * docs/plans/2026-12-17-api-bundle-headroom.md; guard tests tests/unit/ops/api-bundle-{ajv,semver}-stub.test.ts.
@@ -578,6 +618,7 @@ async function main() {
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
       ...standInImporterProblems(metafile),
+      ...(APP_NAME === 'api' ? staticStartupProblems(metafile) : []),
     ];
     // web, admin and api must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~300-550 KB bigger escaped bundle.
     {
