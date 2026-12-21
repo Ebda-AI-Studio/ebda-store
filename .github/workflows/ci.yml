@@ -1622,6 +1622,7 @@ jobs:
         env:
           CI_PG_PORT: ${{ job.services.postgres.ports['5432'] }}
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+          CI_PG_LOCK_LOG: '1' # QUEUE-RED-ROOTS: log_lock_waits + deadlock_timeout=1s; the failure step below prints who waited
         run: bash scripts/ci/ci-services.sh up
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1808,6 +1809,13 @@ jobs:
             echo '--- api server log tail ---'
             tail -100 "$RUNNER_TEMP"/api-server.log
           fi
+      # QUEUE-RED-ROOTS: who held the lock a 30 s order-create transaction waited on (log_lock_waits is on, see ci-services.sh).
+      - name: Postgres lock waits and deadlocks (service container log)
+        if: failure()
+        run: |
+          cid="$(docker ps -q --filter 'ancestor=pgvector/pgvector:0.8.0-pg17' | head -1)"
+          [ -n "$cid" ] || { echo "no postgres service container on this runner"; exit 0; }
+          docker logs "$cid" 2>&1 | grep -E -B1 -A6 'still waiting|deadlock detected|acquired .*Lock after' | tail -300 || true
       - name: Drop the per-job test database (Mac runner)
         if: always()
         run: bash scripts/ci/ci-services.sh down
