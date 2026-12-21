@@ -12217,6 +12217,7 @@
     "status": {
       "loading": "Loading…",
       "saved": "Draft saved",
+      "savedHint": "Saved as a draft. Your store shows it only after you press Publish.",
       "dirty": "Unsaved changes",
       "saving": "Saving…",
       "error": "Not saved — fix the highlighted fields",
