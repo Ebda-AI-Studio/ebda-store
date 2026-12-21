@@ -33,7 +33,7 @@ export function StoreOwnerCard({ owner }: StoreOwnerCardProps) {
         </div>
         <div className="mt-6 space-y-2">
           <Link href={`/users/${owner.id}`}>
-            <Button variant="outline" size="sm" className="w-full">
+            <Button variant="outline" className="w-full">
               {t('viewProfile')}
             </Button>
           </Link>

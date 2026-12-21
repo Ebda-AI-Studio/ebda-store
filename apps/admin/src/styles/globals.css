@@ -262,6 +262,29 @@
     }
   }
 
+  /* Switches are 24px tall by design (categories, notifications, abandoned carts and the other hand-built ones). On a phone or
+     any touch screen the visible track stays as drawn and an invisible band above and below brings the hit area to 44px
+     (register row 894), the same trick ToggleSwitch already uses. Two shapes exist and both are covered:
+       - a button or span with role="switch" (marketing pixels, area shipping rates, ...): the band;
+       - a native checkbox with role="switch" hidden inside a label (payment gateway connect, payment methods, shipping
+         carriers, PWA): the label is the target, so the label is 44px tall. Absolute/fixed ones keep their own positioning. */
+  @media (max-width: 639px), (pointer: coarse) {
+    [role='switch']:not(input):not(.absolute):not(.fixed):not(.sticky) {
+      position: relative;
+    }
+    [role='switch']:not(input)::before {
+      content: '';
+      position: absolute;
+      inset-block: -0.625rem;
+      inset-inline: 0;
+    }
+    label:has(input[role='switch']) {
+      display: inline-flex;
+      min-height: 2.75rem;
+      align-items: center;
+    }
+  }
+
   /* Eliminate 300ms tap-zoom delay on touch devices */
   html {
     touch-action: manipulation;
