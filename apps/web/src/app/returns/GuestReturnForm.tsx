@@ -97,7 +97,10 @@ export default function GuestReturnForm() {
           </p>
         )}
         <p className="mt-2 text-sm text-muted-foreground">
-          {t('We will review your request and contact you shortly.', 'هنراجع طلبك ونكلّمك قريب.')}
+          {t(
+            'The shop will review your request and contact you.',
+            'المحل هيراجع طلبك ويتواصل معاك.'
+          )}
         </p>
       </div>
     );

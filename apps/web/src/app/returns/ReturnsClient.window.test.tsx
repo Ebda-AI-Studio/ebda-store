@@ -10,6 +10,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, cleanup, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 let lang: 'ar' | 'en' = 'en';
 let returnWindowDays: number | null | undefined = undefined;
@@ -123,10 +125,15 @@ describe('window of 14 days: only what the shop set (RETURNS-DEFAULT-1221, rows 
       expect(text).not.toMatch(
         /original packaging|tags attached|original receipt|proof of purchase|shipping costs are non-refundable|credited to your original|في العبوة الأصلية|بالإيصال الأصلي|الشحن الأصلية غير قابلة|يُرَدّ المبلغ إلى وسيلة الدفع الأصلية/
       );
-      // one neutral line says how to start, and the request form stays
+      // one neutral line above the form says how to start, and the request form stays
       expect(text).toContain(
-        l === 'en' ? 'Contact the shop to arrange a return.' : 'تواصل مع المحل علشان ترتّب الإرجاع'
+        l === 'en'
+          ? 'Send a return request below; the shop will contact you'
+          : 'ابعت طلب الإرجاع من هنا والمحل هيتواصل معاك'
       );
+      // the contact link names the shop, not a support team
+      expect(text).toContain(l === 'en' ? 'Contact the shop' : 'تواصل مع المحل');
+      expect(text).not.toMatch(/support team|فريق الدعم/);
       expect(text).toMatch(FORM);
       // the cash-on-delivery refund line stays as its own line: how the product works, not a merchant promise (#1595)
       expect(text).toMatch(
@@ -140,7 +147,15 @@ describe('window of 14 days: only what the shop set (RETURNS-DEFAULT-1221, rows 
   it('a window of 0 and an undeclared window show no contact line (nothing is accepted / nothing promised)', async () => {
     for (const days of [0, undefined] as const) {
       const text = await show('en', days, false);
-      expect(text).not.toContain('Contact the shop to arrange a return.');
+      expect(text).not.toContain('Send a return request below; the shop will contact you');
+    }
+  });
+  it('the success message promises no timing: the shop will review the request and contact the customer', () => {
+    for (const f of ['ReturnsClient.tsx', 'GuestReturnForm.tsx']) {
+      const src = readFileSync(path.join(__dirname, f), 'utf8');
+      expect(src).not.toMatch(/contact you shortly|نكلّمك قريب/);
+      expect(src).toContain('The shop will review your request and contact you.');
+      expect(src).toContain('المحل هيراجع طلبك ويتواصل معاك.');
     }
   });
 });

@@ -326,7 +326,10 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
           </p>
         )}
         <p className="mt-4 text-sm text-muted-foreground">
-          {t('We will review your request and contact you shortly.', 'هنراجع طلبك ونكلّمك قريب.')}
+          {t(
+            'The shop will review your request and contact you.',
+            'المحل هيراجع طلبك ويتواصل معاك.'
+          )}
         </p>
         <button
           onClick={() => setSubmitResult(null)}
@@ -555,7 +558,7 @@ function ReturnsTail() {
           <Link href={storeUrl('/contact')} className="text-primary hover:underline">
             {kind === 'none'
               ? t('Contact the store', 'تواصل مع المتجر')
-              : t('Contact our support team', 'تواصل مع فريق الدعم')}
+              : t('Contact the shop', 'تواصل مع المحل')}
           </Link>
         </p>
       </div>
@@ -642,7 +645,10 @@ function StandardReturns() {
           {hasWindow && (
             <div className="space-y-2 text-center text-muted-foreground">
               <p data-testid="returns-contact-line">
-                {t('Contact the shop to arrange a return.', 'تواصل مع المحل علشان ترتّب الإرجاع')}
+                {t(
+                  'Send a return request below; the shop will contact you',
+                  'ابعت طلب الإرجاع من هنا والمحل هيتواصل معاك'
+                )}
               </p>
               {/* How the product works (a COD order has no card to refund), not a promise the shop made (row 3500, #1595). */}
               <p data-testid="returns-cod-line">
