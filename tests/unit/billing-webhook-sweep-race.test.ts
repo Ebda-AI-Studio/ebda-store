@@ -7,7 +7,7 @@
  * together and the webhook is released after 0..6 awaits, in both orders, so every interleaving point of the D1 calls is exercised.
  *  - settlement: a pending renewal whose answer was lost; `sweepStuckCharges` asks the gateway (succeeded) while the signed
  *    `charge.succeeded` webhook for the same charge is applied. One ledger row, succeeded, the period moved ONE interval, one
- *    `subscription_paid` effect.
+ *    `payment_recorded` effect (a renewal's success effect).
  *  - reversal: a refund the gateway made outside Ebda; `reconcileGatewayReversals` finds it on the gateway record while the
  *    `refund.succeeded` webhook for the same gateway id arrives. One refund row, the charge refunded once, the plan revoked once.
  */
@@ -194,7 +194,7 @@ describe('a late charge.succeeded webhook racing the stuck-charge sweep settles 
           }
         ).e;
         expect(new Date(end).toISOString()).toBe(addInterval(DUE, 'monthly').toISOString()); // one interval, not two
-        expect(effects('subscription_paid')).toHaveLength(1);
+        expect(effects('payment_recorded')).toHaveLength(1);
         // and a third, later delivery of the same webhook changes nothing
         await hook();
         expect(
@@ -204,7 +204,7 @@ describe('a late charge.succeeded webhook racing the stuck-charge sweep settles 
               .get() as { e: number }
           ).e
         ).toBe(end);
-        expect(effects('subscription_paid')).toHaveLength(1);
+        expect(effects('payment_recorded')).toHaveLength(1);
       });
 });
 
