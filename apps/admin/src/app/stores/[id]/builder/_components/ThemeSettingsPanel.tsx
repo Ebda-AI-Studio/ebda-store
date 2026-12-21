@@ -12,7 +12,7 @@
  * Theme colours are stored as HSL triplets; the colour field speaks hex.
  */
 import { Button } from '@/components/ui/Button';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   DEFAULT_THEME,
@@ -66,7 +66,10 @@ export function ThemeSettingsPanel({
   onTypography,
   onApplyPalette,
   storeTemplate,
+  onPendingChange,
 }: {
+  /** True while this panel holds an edit that is not in the draft yet, so the editor's top bar can say "Unsaved changes". */
+  onPendingChange?: (pending: boolean) => void;
   theme: StoreTheme | undefined;
   storeId?: string;
   /** The store's look; null/absent = legacy skin, no override tracking. */
@@ -126,6 +129,15 @@ export function ThemeSettingsPanel({
     setPatch(p => ({ ...p, ...edit }));
     setState('idle');
   };
+  // The panel's typed-but-not-saved edits (`patch`) are not in the draft document, so the editor's own status would still read "Draft saved".
+  // Tell it; and when the panel closes, tell it nothing is pending any more.
+  const pendingCount = Object.keys(patch).length;
+  const reportPending = useRef(onPendingChange);
+  reportPending.current = onPendingChange;
+  useEffect(() => {
+    reportPending.current?.(pendingCount > 0);
+  }, [pendingCount]);
+  useEffect(() => () => reportPending.current?.(false), []);
   const save = async () => {
     setState('saving');
     const ok = await onSave(patch);
@@ -152,6 +164,17 @@ export function ThemeSettingsPanel({
     const ok = await onSave(merged);
     if (call !== applySeq.current) return; // a newer choice is on its way (or done): it reports the state
     setState(ok ? 'saved' : 'error');
+  };
+
+  /**
+   * A switch or choice in Effects (Snow, its density, phones) is a one-click choice like a preset or density: it goes straight into the draft
+   * document (one Undo step, autosave, the top bar shows "Unsaved changes" then "Draft saved"), instead of waiting in the panel for
+   * "Save to draft". Every other typed control keeps the panel's Save.
+   */
+  const put = (key: keyof StoreTheme, value: unknown) => {
+    if (placementOf(String(key)) === 'effects')
+      void applyNow({ [key]: value } as Partial<StoreTheme>);
+    else set(key, value);
   };
 
   // Only the controls a renderer of this store's template reads (Ruling EP-1); a group left empty is not drawn.
@@ -228,7 +251,7 @@ export function ThemeSettingsPanel({
           <span className="mb-1 block text-xs font-semibold">{label}</span>
           <select
             value={shown}
-            onChange={e => set(s.id, e.target.value)}
+            onChange={e => put(s.id, e.target.value)}
             className={fieldControlClasses()}
           >
             {shown === '' &&
@@ -254,7 +277,7 @@ export function ThemeSettingsPanel({
             <span>{label}</span>
             <Toggle
               checked={typeof v === 'boolean' ? v : s.default === true}
-              onChange={on => set(s.id, on)}
+              onChange={on => put(s.id, on)}
               label={label}
             />
           </label>

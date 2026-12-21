@@ -200,6 +200,7 @@ export function BuilderEditor({
   const aiBusy = useRef(false);
   const aiSeq = useRef(0);
   const [tab, setTab] = useState<StartTab>('sections');
+  const [themePending, setThemePending] = useState(false);
   const [drawer, setDrawer] = useState<'start' | 'end' | null>(null);
   const [reloadKey, setReloadKey] = useState(1);
   // Changing the look (Task 9): the pane is open, a proposal is being shown in the canvas, a call is in flight.
@@ -708,6 +709,8 @@ export function BuilderEditor({
     );
 
   const storeName = locale === 'ar' && store.nameAr ? store.nameAr : store.name;
+  // An edit typed in the theme panel and not yet saved to the draft is not in the document, so the document alone would still say "Draft saved".
+  const shownSaveState = b.saveState === 'saved' && themePending ? 'dirty' : b.saveState;
   const statusText: Record<string, string> = {
     loading: t('status.loading'),
     saved: t('status.saved'),
@@ -807,6 +810,7 @@ export function BuilderEditor({
         )}
         {isHome && tab === 'theme' && (
           <ThemeSettingsPanel
+            onPendingChange={setThemePending}
             storeId={storeId}
             look={getLook(store.look) ?? null}
             storeTemplate={store.template ? normalizeLegacyTemplate(store.template) : undefined}
@@ -1086,9 +1090,10 @@ export function BuilderEditor({
           role="status"
           className="hidden w-24 text-xs text-muted-foreground md:inline"
           data-testid="save-status"
-          data-state={b.saveState}
+          data-state={shownSaveState}
+          title={shownSaveState === 'saved' ? t('status.savedHint') : undefined}
         >
-          {statusText[b.saveState]}
+          {statusText[shownSaveState]}
         </span>
         {isHome && (
           <Button
