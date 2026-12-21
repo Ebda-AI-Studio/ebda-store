@@ -111,13 +111,6 @@
   .ebda-hero-night .hero-sample {
     grid-column: 2;
   }
-  /* local until foundation tech.css has it: a notice never leaves the visual's own column, it lies over the phone's edge instead (it was cut at the window edge and touched the facts) */
-  .ebda-hero-night .ebda-events li[data-side='l'] {
-    left: max(0px, calc(50% - var(--ebda-pw) / 2 - var(--ebda-gap) - 206px));
-  }
-  .ebda-hero-night .ebda-events li[data-side='r'] {
-    left: min(calc(100% - 206px), calc(50% + var(--ebda-pw) / 2 + var(--ebda-gap)));
-  }
 }
 
 /* ---------- the AI section: the product's own screen, rebuilt (AiProductScreen.tsx) ----------

@@ -35,6 +35,7 @@ import {
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
+import { productPhotoGuidance } from '@/lib/product-photo-guidance';
 
 type DiscountTypeUI = 'none' | 'percentage' | 'fixed';
 import Link from 'next/link';
@@ -1289,7 +1290,8 @@ export default function EditProductPage() {
               undefined,
               <>
                 <p className="mb-4 text-sm text-muted-foreground">
-                  {tFields('mediaSizeHint', productPhotoHintValues())}
+                  {tFields('mediaSizeHint', productPhotoHintValues())}{' '}
+                  {productPhotoGuidance(locale)}
                 </p>
                 <MultiImageUpload
                   values={images}

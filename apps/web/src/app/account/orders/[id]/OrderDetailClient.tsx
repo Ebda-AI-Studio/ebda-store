@@ -24,7 +24,6 @@ import {
   orderTaxPlacement,
   storeNumerals,
   intlLocale,
-  orderLineVariantTitle,
 } from '@ebda/shared';
 import {
   orderStatusLabel,
@@ -34,6 +33,7 @@ import {
 } from '@/lib/order-labels';
 import { shopperStatusChange } from '@/lib/shopper-order-status';
 import { useOrderTimeline } from './useOrderTimeline';
+import { shopperVariantTitle } from './shopper-variant-title';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -530,10 +530,10 @@ export default function OrderDetailClient() {
                             )}
                           </span>
                           {row.kind === 'item' &&
-                            orderLineVariantTitle(row.item, language === 'ar') && (
+                            shopperVariantTitle(row.item, language === 'ar') && (
                               <p className="text-xs text-muted-foreground">
                                 <VariantText
-                                  title={orderLineVariantTitle(row.item, language === 'ar')!}
+                                  title={shopperVariantTitle(row.item, language === 'ar')!}
                                 />
                               </p>
                             )}
@@ -607,9 +607,9 @@ export default function OrderDetailClient() {
                       </span>
                     )}
                   </p>
-                  {row.kind === 'item' && orderLineVariantTitle(row.item, language === 'ar') && (
+                  {row.kind === 'item' && shopperVariantTitle(row.item, language === 'ar') && (
                     <p className="text-xs text-muted-foreground">
-                      <VariantText title={orderLineVariantTitle(row.item, language === 'ar')!} />
+                      <VariantText title={shopperVariantTitle(row.item, language === 'ar')!} />
                     </p>
                   )}
                   {row.kind === 'item' && <GoldLine item={row.item} />}
