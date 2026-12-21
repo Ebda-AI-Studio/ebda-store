@@ -31,6 +31,7 @@ import {
   type Gate,
 } from './gate';
 import { getJob } from './registry';
+import { withSweepScope } from '../sweep-scope';
 import { durableStep, isNonRetriable, type WorkflowStepLike } from './step-adapter';
 import type { JobParams } from './start';
 
@@ -155,7 +156,8 @@ export async function runJobWorkflow(a: RunWorkflowArgs): Promise<void> {
 
   const jstep = durableStep(step, {
     retries: def.options.retries ?? 4,
-    withContext: fn => a.withContext(() => guardedRun(def, event, fn)),
+    // One sweep scope per STEP (lib/sweep-scope.ts): a store-looping step reads the backend flags once, not one D1 read per store (Sentry EBDA-API-14).
+    withContext: fn => a.withContext(() => withSweepScope(() => guardedRun(def, event, fn))),
     beforeStepWait: waitUnfrozen,
     dispatch: p => dispatchEventsToAll(p),
     NonRetryable: a.NonRetryable,

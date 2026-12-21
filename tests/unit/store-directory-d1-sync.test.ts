@@ -713,3 +713,39 @@ describe('D1 stores vs DO store_profile mirror (template / look / name / nameAr,
     expect(r.alertOnly[0].why).toMatch(/could not be repaired/);
   });
 });
+
+describe('the DO side reads the store records with bounded concurrency (Sentry EBDA-API-1M, hourly cron N+1)', () => {
+  it('12 do stores: reads overlap (max 8 at once), each store is read once, and the report keeps row order', async () => {
+    for (let i = 0; i < 12; i++)
+      sqlite
+        .prepare(
+          `INSERT INTO stores (id, name, slug, owner_id, storage_backend) VALUES ('do-${String(i).padStart(2, '0')}','n','s-${i}','o','do')`
+        )
+        .run();
+    let live = 0;
+    let peak = 0;
+    const seen: string[] = [];
+    const down = async () => {
+      throw new Error('connect ECONNREFUSED');
+    };
+    const r = await reconcileStoreDirectory({
+      pgAll: down,
+      pgLive: down,
+      doRecord: async id => {
+        seen.push(id);
+        live++;
+        peak = Math.max(peak, live);
+        await new Promise(res => setTimeout(res, 5));
+        live--;
+        return id === 'do-03' ? null : { slug: `s-${Number(id.slice(3))}`, status: 'active' };
+      },
+      alert: () => undefined,
+    });
+    expect(peak).toBeGreaterThan(1); // old code: 1 (one read after the other)
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(seen.sort()).toEqual(
+      Array.from({ length: 12 }, (_, i) => `do-${String(i).padStart(2, '0')}`)
+    );
+    expect(r.alertOnly.map(a => a.id)).toEqual(['do-03']); // a missing record is reported exactly once
+  });
+});
