@@ -30,7 +30,8 @@ interest` (fraud prevention, security, service operation).
   `GET /stores/:storeId/customers/:customerId/export` (merchant), both
   backed by `AuthService.exportAccount`. Exactly one implementation of
   each; the two routes differ only in who's allowed to call them and for
-  which shopper. `propagated` = additionally pushed to the third party by the
+  which shopper. After a customer-initiated erasure the merchant gets a
+  notice that names nobody (Ruling ERASE-NOTICE-1221). `propagated` = additionally pushed to the third party by the
   `account/erased` Inngest event (see "Third-party erasure propagation"
   below). `never collected if declined` = consent-gated, so a customer who
   never opts in never generates the row in the first place. `not deletable

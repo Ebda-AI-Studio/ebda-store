@@ -96,6 +96,7 @@ import { legalNoticeTemplate } from '@api/services/email-templates/legal-notice'
 import { passkeyNoticeTemplate } from '@api/services/email-templates/passkey-notice';
 import { wholesaleNotice } from '@api/services/email-templates/wholesale';
 import { cartRecoveryTemplate } from '@api/services/email-templates/cart-recovery';
+import { customerSelfErasedTemplate } from '@api/services/email-templates/customer-self-erased';
 
 type Locale = 'en' | 'ar';
 
@@ -266,6 +267,7 @@ const TEMPLATES: Record<string, Tpl> = {
         )
         .join(''),
   },
+  customerSelfErased: customerSelfErasedTemplate,
   planLimitReached: planLimitReachedTemplate,
   webhookDisabled: webhookDisabledTemplate,
   subscriptionBilling: subscriptionBillingTemplate,

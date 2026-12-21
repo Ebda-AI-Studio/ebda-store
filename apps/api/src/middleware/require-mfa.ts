@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { withUser } from '@ebda/database';
 import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
+import { invalidateAccountState } from '../lib/identity-live-cache';
 import { AppError } from './error-handler';
 import { liveIdentityMemo } from './auth';
 import { STEP_UP_MAX_AGE_SECONDS, isLoginRecent } from '../lib/step-up';
@@ -35,9 +36,14 @@ export async function requireMfaEnrolled(
     const userId = req.user.userId;
     let mfaEnabled: boolean | undefined;
     const known = liveIdentityMemo(req).value?.account;
-    if (known) mfaEnabled = known.mfaEnabled;
-    else if (cfBindings()?.ACCOUNTS) mfaEnabled = (await getAccountState(userId))?.mfaEnabled;
-    else {
+    if (known?.mfaEnabled) mfaEnabled = true;
+    else if (cfBindings()?.ACCOUNTS) {
+      // A kept "not enrolled" can be 30 s old: asked again before refusing, like assertStaffSecondFactor below (row 3499).
+      mfaEnabled = (await getAccountState(userId))?.mfaEnabled;
+      if (known && mfaEnabled) invalidateAccountState(userId);
+    } else if (known) {
+      mfaEnabled = false;
+    } else {
       // `users` is RLS-scoped to the user itself: read as them.
       const u = await withUser(userId, tx =>
         tx.user.findUnique({ where: { id: userId }, select: { mfaEnabled: true } })
@@ -102,8 +108,9 @@ export function assertRecentLogin(req: Request): void {
  * branch only; owners and super admins are unchanged (their own gates, above). Enrolment itself needs no new endpoint: the
  * identity service's `/mfa/enroll*` and `/passkey/register*` already take a staff token behind the password step-up and the
  * SECOND_FACTOR throttle. Reads the identity service (the account authority), reusing the answer `authenticate` already fetched
- * this request; fails CLOSED (an unreadable account is a 503 from the client, never a pass). Not cached across requests beyond
- * the identity layer's own 30 s positive cache, so a fresh enrolment takes effect within that window.
+ * this request; fails CLOSED (an unreadable account is a 503 from the client, never a pass). That answer can come from the 30 s
+ * account cache, so a "no factor" in it is asked again before anyone is refused: a colleague who has just enrolled was sent back
+ * to the security page from every screen for up to 30 s (row 3499). A "has a factor" is used as it is, like before.
  */
 export async function assertStaffSecondFactor(
   req: Request | undefined,
@@ -111,10 +118,14 @@ export async function assertStaffSecondFactor(
 ): Promise<void> {
   const known = req ? liveIdentityMemo(req).value?.account : undefined;
   let enrolled: boolean;
-  if (known) enrolled = known.mfaEnabled || known.hasPasskey === true;
+  if (known && (known.mfaEnabled || known.hasPasskey === true)) enrolled = true;
   else if (cfBindings()?.ACCOUNTS) {
     const a = await getAccountState(userId);
     enrolled = !!a && (a.mfaEnabled || a.hasPasskey === true);
+    // The cached copy is behind the account: drop it, so the next requests do not each ask again.
+    if (known && enrolled) invalidateAccountState(userId);
+  } else if (known) {
+    enrolled = false;
   } else {
     // Node / local dev (no identity binding): the Postgres rows, read as the user.
     enrolled = await withUser(userId, async tx => {

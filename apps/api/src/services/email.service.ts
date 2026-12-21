@@ -69,6 +69,7 @@ import {
   planLimitReachedTemplate,
   type PlanLimitReachedData,
 } from './email-templates/plan-limit-reached';
+import { customerSelfErasedTemplate } from './email-templates/customer-self-erased';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
 import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
@@ -1304,6 +1305,23 @@ export class EmailService {
       content: planLimitReachedTemplate[lang](data),
       language: lang,
     });
+  }
+
+  /** Merchant notice: a shopper erased their own account (ERASE-NOTICE-1221). Says nothing about who it was. */
+  static async sendCustomerSelfErased(
+    storeId: string,
+    data: { to: string; storeName: string; language: 'en' | 'ar' }
+  ): Promise<void> {
+    await this.sendMerchantNotice(
+      storeId,
+      {
+        to: data.to,
+        subject: customerSelfErasedTemplate.subject[data.language](data.storeName),
+        content: customerSelfErasedTemplate[data.language](),
+        language: data.language,
+      },
+      { queue: true }
+    );
   }
 
   /** Merchant notice: a webhook endpoint was switched off after repeated failures. */

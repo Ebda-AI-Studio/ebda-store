@@ -38,6 +38,7 @@ describe('owner fields asked of a store read', () => {
 
   it('every present use is listed', () => {
     expect(Object.keys(found).sort()).toEqual([
+      'lib/customer-self-erased-notify.ts',
       'lib/inngest/functions/gold-rate-feed-fetch.ts',
       'lib/inngest/functions/gold-rate-staleness-watch.ts',
       'lib/inngest/functions/webhook-delivery.ts',
