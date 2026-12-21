@@ -109,8 +109,7 @@ describe('store tombstone (never a DELETE of the stores row)', () => {
   it('the tombstone keeps every billing / payment-proof / subscription row and removes the people and credentials', () => {
     const db = platform();
     seed(db);
-    run(db);
-    for (const t of [
+    const kept = [
       'billing_events',
       'instapay_receipts',
       'manual_payment_claims',
@@ -118,10 +117,13 @@ describe('store tombstone (never a DELETE of the stores row)', () => {
       'billing_reminders',
       'trust_requests',
       'ai_usage',
-    ])
-      expect(count(db, `SELECT count(*) n FROM "${t}" WHERE store_id = ?`, S), t).toBe(1);
-    for (const t of ['store_staff', 'merchant_api_keys', 'staff_invites'])
-      expect(count(db, `SELECT count(*) n FROM "${t}" WHERE store_id = ?`, S), t).toBe(0);
+    ];
+    const deleted = ['store_staff', 'merchant_api_keys', 'staff_invites'];
+    const rows = (t: string) => count(db, `SELECT count(*) n FROM "${t}" WHERE store_id = ?`, S);
+    for (const t of [...kept, ...deleted]) expect(rows(t), `${t} before tombstone`).toBe(1);
+    run(db);
+    for (const t of kept) expect(rows(t), `${t} after tombstone`).toBe(1);
+    for (const t of deleted) expect(rows(t), `${t} after tombstone`).toBe(0);
   });
 
   it('the stores row stays, anonymised, soft-deleted, with the slug and domain released', () => {
@@ -235,19 +237,20 @@ describe('no personal identifier survives on a kept platform table (drift guard 
         deleted_at: 1,
         storage_backend: 'do',
       });
-      insert(db, table, {
+      const fixture = {
         store_id: S,
         ...Object.fromEntries(piiCols.map(c => [c, SEED[`${table}.${c}`] ?? `PII-${c}`])),
-      });
+      };
+      insert(db, table, fixture);
+      const lookup = db.prepare(`SELECT * FROM "${table}" WHERE store_id = ?`);
+      expect(lookup.get(S), `${table} before tombstone`).toMatchObject(fixture);
       for (const st of tombstoneStatements(S, 9_000))
         db.prepare(st.sql).run(...(st.params as never[]));
-      const row = db.prepare(`SELECT * FROM "${table}" WHERE store_id = ?`).get(S) as
-        | Record<string, unknown>
-        | undefined;
-      if (!row) continue;
+      const row = lookup.get(S);
+      expect(row, `${table} after tombstone`).toBeDefined();
       for (const c of piiCols) {
         if (`${table}.${c}` in KEPT_ON_PURPOSE) continue;
-        const v = row[c];
+        const v = row![c];
         if (typeof v === 'string' && (v.startsWith('PII-') || v === '4242' || v.includes('PII-')))
           survivors.push(`${table}.${c}`);
       }
