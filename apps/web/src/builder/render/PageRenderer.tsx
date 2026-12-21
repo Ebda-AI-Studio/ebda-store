@@ -12,6 +12,7 @@ import { HomeBlogCarousel } from '../../templates/shared/HomeBlogCarousel';
 import { SectionDivider, resolveSlotDividerSettings } from '../../templates/shared/SectionDivider';
 import { toTemplateProduct, toTemplateCategory } from '../../templates/adapters';
 import { getHomepageTemplate } from '../../lib/serverTemplate';
+import { SampleReviewsBadge } from './SampleReviewsBadge';
 import { ImageShapesProvider, resolveImageShapes } from '../../templates/shared/image-shapes';
 import {
   heroAspectCss,
@@ -1314,6 +1315,7 @@ export function PageRenderer({
                 className={`bg-[hsl(var(--bg-section-alt))] ${sectionSpacingClasses(layout.testimonials, store.look).wrapperClass}`}
                 style={sectionBgStyle(layout.testimonials.bgColor, store.theme)}
               >
+                <SampleReviewsBadge isDemo={store.isDemo === true} isRtl={isRtl} />
                 <T.TestimonialRow
                   testimonials={testimonials}
                   title={testimonialsTitle}
