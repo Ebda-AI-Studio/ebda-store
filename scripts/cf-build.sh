@@ -75,5 +75,12 @@ if [ "$APP" = web ] || [ "$APP" = admin ]; then
   node "$ROOT/scripts/ci/assert-utf8-bundle.mjs" "${UTF8_FILES[@]}"
 fi
 if [ "$APP" = web ]; then node "$ROOT/scripts/ci/assert-web-middleware.mjs" "$APP_DIR"; fi
+if [ "$APP" = admin ]; then
+  # GET /api/i18n reads the text catalogues from these static assets (apps/admin/scripts/emit-i18n-assets.mjs, run by `prebuild`);
+  # without them every soft navigation in the admin would 503. Fail closed here, not in production.
+  for l in ar en; do
+    [ -s "$APP_DIR/.open-next/assets/i18n/$l.json" ] || { echo "cf-build: apps/admin/.open-next/assets/i18n/$l.json is missing (prebuild did not emit the text catalogues)" >&2; exit 1; }
+  done
+fi
 echo "cf-build: ✓ apps/$APP built -> apps/$APP/.open-next/worker.js"
 echo "cf-build: deploy with -> (cd apps/$APP && npx wrangler deploy)"

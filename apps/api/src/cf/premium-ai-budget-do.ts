@@ -3,8 +3,15 @@ import {
   debitPremiumBudget,
   ensurePremiumBudgetStorage,
   expirePremiumBudgetIdentifiers,
+  settlePremiumBudget,
 } from '@ebda-src/repo';
-import { premiumShard, premiumShardCap, type PremiumClaim } from '../lib/ai/premium-budget';
+import {
+  premiumShard,
+  premiumShardCap,
+  type PremiumClaim,
+  type PremiumSettle,
+  type PremiumSettleResult,
+} from '../lib/ai/premium-budget';
 
 const DAY_MS = 86_400_000;
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0;
@@ -37,6 +44,16 @@ export class PremiumAiBudget extends DurableObject {
     if (Math.floor(Date.now() / DAY_MS) !== day) return false;
     return this.ctx.storage.transactionSync(() =>
       debitPremiumBudget(this.ctx.storage.sql, c, day, premiumShardCap(c.platformCap, c.shard))
+    );
+  }
+
+  /** Settle one claim down to real usage. Only ever lowers counters; any doubt (day, shard, shape) leaves the reservation whole. */
+  async settle(s: PremiumSettle): Promise<PremiumSettleResult> {
+    const day = Math.floor(Date.now() / DAY_MS);
+    if (s.day !== day || !s.storeId || !s.attemptId || s.shard !== premiumShard(s.storeId))
+      return { status: 'stale', refund: 0, reserved: 0 };
+    return this.ctx.storage.transactionSync(() =>
+      settlePremiumBudget(this.ctx.storage.sql, s, day)
     );
   }
 

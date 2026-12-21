@@ -11,10 +11,24 @@ export const dynamic = 'force-dynamic';
 
 const MAX_NAMESPACES = 60;
 
-const catalogues = {
-  ar: () => import('@/i18n/messages/ar.json').then(m => m.default as Record<string, unknown>),
-  en: () => import('@/i18n/messages/en.json').then(m => m.default as Record<string, unknown>),
-} as const;
+/**
+ * The catalogues are read from the static asset `/i18n/<locale>.json` (a byte-for-byte copy of src/i18n/messages/<locale>.json made by
+ * scripts/emit-i18n-assets.mjs at build time), NOT imported: importing them here put a second copy of both in the Worker bundle
+ * (the route handlers and the page tree are separate bundles), about 250 KB gzip. Parsed once per isolate; a failure is not cached.
+ */
+const loaded = new Map<string, Promise<Record<string, unknown>>>();
+function catalogue(locale: 'ar' | 'en', origin: string): Promise<Record<string, unknown>> {
+  const hit = loaded.get(locale);
+  if (hit) return hit;
+  const p = (async () => {
+    const res = await fetch(new URL(`/i18n/${locale}.json`, origin));
+    if (!res.ok) throw new Error(`i18n catalogue asset ${locale}: HTTP ${res.status}`);
+    return (await res.json()) as Record<string, unknown>;
+  })();
+  loaded.set(locale, p);
+  p.catch(() => loaded.delete(locale));
+  return p;
+}
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -24,7 +38,15 @@ export async function GET(request: Request) {
     return Response.json({ error: 'bad request' }, { status: 400 });
   }
   // Explicit branch, not a lookup keyed by the query value.
-  const all = await (locale === 'ar' ? catalogues.ar() : catalogues.en());
+  let all: Record<string, unknown>;
+  try {
+    all = await catalogue(locale === 'ar' ? 'ar' : 'en', url.origin);
+  } catch {
+    return Response.json(
+      { error: 'catalogue unavailable' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
   // Own keys only: `constructor` / `__proto__` are "in" every object.
   const unknown = names.filter(n => !Object.prototype.hasOwnProperty.call(all, n));
   if (unknown.length > 0) return Response.json({ error: 'unknown namespace' }, { status: 404 });
