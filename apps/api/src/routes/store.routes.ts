@@ -65,6 +65,7 @@ import { preserveMaskedPixelSecrets } from '../lib/marketing-pixels-secrets';
 import { floatingWidgetLinkIssues } from '../lib/floating-widget-links';
 import { themeSchema } from '../lib/theme-schema';
 import { storeDb, storeWriter } from '../lib/repo-factory';
+import { purgeStorefrontAfterWrite } from '../lib/purge-on-write';
 import { StoreFaqService } from '../services/store-faq.service';
 import { closeClaimsOnSlugGrant } from '../services/trust-grants';
 import {
@@ -75,6 +76,9 @@ import {
 } from '../services/trust-requests.service';
 
 const router = Router();
+// register row 3517 (a): FAQ and how-to texts are on cached storefront pages; drop them after any write
+router.use('/:id/faqs', purgeStorefrontAfterWrite('id'));
+router.use('/:id/howtos', purgeStorefrontAfterWrite('id'));
 
 // Every `/:id` route acts on THAT store, and `/stores` is mounted with no request
 // transaction (index.ts: the domain handlers make slow third-party calls). Scope each
