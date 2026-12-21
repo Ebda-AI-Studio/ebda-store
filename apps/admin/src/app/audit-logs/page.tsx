@@ -201,7 +201,7 @@ export default function AuditLogsPage() {
           ) : logs.length > 0 ? (
             logs.map(log => (
               <div key={log.id} className="p-4">
-                <div className="flex items-start gap-4">
+                <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,9rem)_auto]">
                   {/* Entity Icon */}
                   <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
                     <svg
@@ -228,14 +228,6 @@ export default function AuditLogsPage() {
                       <span className="text-sm text-muted-foreground">
                         {auditEntityLabel(log.resourceType, t)}
                       </span>
-                      {log.store && (
-                        <Link
-                          href={`/stores/${log.store.id}`}
-                          className="text-sm text-primary hover:underline"
-                        >
-                          {log.store.name}
-                        </Link>
-                      )}
                     </div>
                     <p className="mt-1 text-sm text-foreground">
                       {log.user ? (
@@ -283,6 +275,22 @@ export default function AuditLogsPage() {
                       </pre>
                     )}
                   </div>
+
+                  <dl className="col-start-2 row-start-2 min-w-0 text-sm sm:col-start-3 sm:row-start-1">
+                    <dt className="text-muted-foreground">{t('storeLabel')}</dt>
+                    <dd>
+                      {log.store ? (
+                        <Link
+                          href={`/stores/${log.store.id}`}
+                          className="inline-flex min-h-11 items-center break-words text-primary hover:underline"
+                        >
+                          <bdi className="min-w-0">{log.store.name}</bdi>
+                        </Link>
+                      ) : (
+                        <span>{log.storeId ? t('storeUnavailable') : t('noStore')}</span>
+                      )}
+                    </dd>
+                  </dl>
 
                   {/* Timestamp: beside the text from sm up, inside it on a phone (it took half the width there) */}
                   <p className="hidden flex-shrink-0 text-end text-sm text-muted-foreground sm:block">

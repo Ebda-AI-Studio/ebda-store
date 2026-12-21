@@ -2712,6 +2712,7 @@ router.get(
             const sid = targetStoreId(l);
             return {
               ...l,
+              storeId: sid,
               store:
                 sid && storeNames.has(sid) ? { id: sid, name: storeNames.get(sid)! } : undefined,
             };
