@@ -17,7 +17,9 @@ async function holdNotice(page: Page) {
     const arm: Array<() => void> = [];
     let letIn = false;
     window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
-      if (ms === 1200) return (mount.push(fn), 0);
+      // `load` does not mean the notice has set its timer yet (React runs its effects later). Set after the release, it runs
+      // at once; holding it then left the notice waiting for a release that had already happened.
+      if (ms === 1200) return letIn ? real(fn, 0) : (mount.push(fn), 0);
       if (ms === 500 && letIn) return (arm.push(fn), 0);
       return real(fn, ms, ...rest);
     }) as typeof window.setTimeout;
