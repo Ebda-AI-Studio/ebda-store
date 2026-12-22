@@ -282,9 +282,13 @@ describe('fan-out', () => {
       );
       return fanoutWebhookEvent('s1', e!);
     };
-    expect(await ship('2026-12-01T10:00:00.000Z')).toHaveLength(1);
-    expect(await ship('2026-12-01T10:00:00.000Z')).toEqual([]);
+    const first = await ship('2026-12-01T10:00:00.000Z');
+    expect(first).toHaveLength(1);
+    // sent again while still queued: the same row is handed back for re-queueing, no second one
+    expect(await ship('2026-12-01T10:00:00.000Z')).toEqual(first);
+    expect(db.deliveries).toHaveLength(1);
     expect(await ship('2026-12-02T09:00:00.000Z')).toHaveLength(1);
+    expect(db.deliveries).toHaveLength(2);
     // the receiver tells them apart by the event id, in the row and in the signed envelope
     const [a, b] = db.deliveries;
     expect(a!.eventId).not.toBe(b!.eventId);
