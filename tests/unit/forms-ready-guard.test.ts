@@ -23,12 +23,13 @@ const PLAIN_FORMS: Record<'searchOrFilter' | 'noNamedField' | 'signedInAdmin', R
     /^apps\/web\/src\/components\/(StoreNotFoundBody|ui\/Sheet)\.tsx$/,
     /^apps\/web\/src\/templates\/(base|dahab)\/Header\.tsx$/,
   ],
-  // Their fields have no `name`, so a browser has nothing to send. The second test keeps it that way.
+  // Their fields have no `name`, so a browser has nothing to send. The second test keeps it that way. None is in the server's
+  // HTML: the account pages show a loading state first, the returns form needs a signed-in shopper, the product review form
+  // opens on a tap, and the password confirm and passkeys boxes sit inside the account pages. A form that IS in the server's
+  // HTML must be a ReadyForm, or an early send reloads the page, loses what was typed and drops the link's own token.
   noNamedField: [
     /^apps\/web\/src\/app\/account\/(addresses\/AddressesClient|profile\/ProfileClient|settings\/SettingsClient|wholesale\/WholesaleClient)\.tsx$/,
-    /^apps\/web\/src\/app\/returns\/(GuestReturnForm|ReturnsClient)\.tsx$/,
-    /^apps\/web\/src\/app\/review\/\[orderId\]\/\[productId\]\/ReviewForm\.tsx$/,
-    /^apps\/web\/src\/builder\/sections\/NewsletterSection\.tsx$/,
+    /^apps\/web\/src\/app\/returns\/ReturnsClient\.tsx$/,
     /^apps\/web\/src\/components\/(ConfirmPassword|PasskeysCard|ReviewSection)\.tsx$/,
   ],
   // Drawn by the script after the session is known (tests/builder-e2e/forms-ready.e2e.ts checks the server's HTML).
