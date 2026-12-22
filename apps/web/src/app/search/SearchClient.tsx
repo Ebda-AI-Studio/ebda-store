@@ -26,6 +26,8 @@ import {
 
 /** Pause before the one second ask after an empty degraded answer: the model has been woken by the first. */
 const DEGRADED_RETRY_MS = 600;
+/** The second ask's own limit. Public searches measured 1.9-3.3 s end to end (5 live requests, 2026-12-22). */
+const DEGRADED_SECOND_ASK_MS = 8000;
 
 // Layout effect so a legacy `?q=` address is rewritten before any ad pixel can read it.
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -140,12 +142,23 @@ function SearchContent() {
       ) {
         await new Promise(r => setTimeout(r, DEGRADED_RETRY_MS));
         if (!isCurrent()) return; // a newer search started while waiting: its answer is the one to show
-        // However long it takes (the client's own request timeout bounds it), the page stays "searching": an empty
-        // degraded list is not an answer. A failure here is shown as an error, never as "no results" (row 3827).
-        response = await api.getProducts(params);
+        // Only an answer counts: a second ask that fails or takes too long is an error with "Retry", never "no results"
+        // (row 3827). Until then the page stays "searching".
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const second = await Promise.race([
+          api.getProducts(params),
+          new Promise<null>(r => {
+            timer = setTimeout(() => r(null), DEGRADED_SECOND_ASK_MS);
+          }),
+        ]).finally(() => clearTimeout(timer));
+        if (!second?.success) throw new Error('second search ask failed or timed out');
+        response = second;
       }
       if (!isCurrent()) return;
-      if (response.success && response.data) {
+      // Still half a search and nothing found (both asks): that is not "no results" either.
+      const unanswered =
+        response.data?.meta?.degraded === true && (response.data.products?.length ?? 0) === 0;
+      if (response.success && response.data && !unanswered) {
         setAllProducts(response.data.products || []);
         setRanked(response.data.meta?.ranked === true);
       } else {

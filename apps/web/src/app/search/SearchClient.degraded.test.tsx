@@ -118,11 +118,34 @@ describe('an empty degraded search answer is asked again once', () => {
     expect(listCalls).toBe(1);
   });
 
-  it('still degraded on the second answer: shown as is, no endless loop', async () => {
+  it('still degraded and empty on the second answer: "try again", not "no results", no third ask', async () => {
     answers = [{ products: [], meta: { total: 0, degraded: true } }];
-    render(<SearchClient />);
+    const view = render(<SearchClient />);
     await flush(8000);
     expect(listCalls).toBe(2);
+    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(view.container.textContent).not.toContain('No results');
+  });
+
+  it('a real empty second answer is shown as "no results", without an error', async () => {
+    answers = [
+      { products: [], meta: { total: 0, degraded: true } },
+      { products: [], meta: { total: 0, ranked: true } },
+    ];
+    const view = render(<SearchClient />);
+    await flush(8000);
+    expect(view.container.textContent).toContain('No results');
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a first answer with results is kept: it is not asked again, so nothing can replace it', async () => {
+    const item = { id: 'a', name: 'a', nameAr: 'a', slug: 'a', price: 1, images: [] };
+    answers = [{ products: [{ ...item, categories: [] }], meta: { total: 1, degraded: true } }];
+    const view = render(<SearchClient />);
+    await flush(30_000);
+    expect(listCalls).toBe(1);
+    expect(view.container.textContent).toContain('1 result');
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
@@ -165,35 +188,56 @@ describe('an empty degraded answer is never shown as "no results" before the sec
     expect(list).toHaveBeenCalledTimes(2);
     await flush(4000);
     expect(isBusy(view.container)).toBe(true);
+    expect(view.container.textContent).not.toContain('No results');
     await flush(3000);
     expect(isBusy(view.container)).toBe(false);
     expect(list).toHaveBeenCalledTimes(2); // never a third
   });
 
-  it('a second ask that fails is an error, not "no results"', async () => {
-    let n = 0;
+  const alertOf = (c: HTMLElement) => c.querySelector('[role="alert"]');
+
+  it('a second ask that never answers ends at 8 seconds with "try again", not "no results"', async () => {
+    down([400, 60_000]);
+    const view = render(<SearchClient />);
+    await flush(8500);
+    expect(isBusy(view.container)).toBe(true);
+    await flush(800);
+    expect(isBusy(view.container)).toBe(false);
+    expect(alertOf(view.container)).not.toBeNull();
+    expect(view.container.textContent).not.toContain('No results');
+  });
+
+  /** List ask `n` (from 1) fails when `fails(n)`; the others answer empty and degraded. */
+  const failing = (fails: (n: number) => boolean) => {
+    let asks = 0;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
         const isList = String(url).includes('/public/products');
-        const failed = isList && n++ > 0;
+        if (isList && fails(++asks)) throw new TypeError('Failed to fetch');
         const data = { products: [], facets: [], suggestions: [], categories: [] };
-        const body = failed
-          ? { success: false, error: { code: 'INTERNAL_ERROR', message: 'search broke' } }
-          : { success: true, data: { ...data, meta: isList ? { total: 0, degraded: true } : {} } };
+        const meta = isList ? { total: 0, degraded: true } : {};
         return {
-          ok: !failed,
-          status: failed ? 500 : 200,
-          json: async () => body,
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: { ...data, meta } }),
           clone() {
             return this;
           },
         };
       })
     );
+  };
+
+  it.each([
+    ['second', (n: number) => n > 1],
+    ['first', () => true],
+  ])('a %s ask that fails shows "try again", not "no results"', async (_, fails) => {
+    failing(fails);
     const view = render(<SearchClient />);
-    await flush(8000);
-    expect(view.container.textContent).toContain('search broke');
+    await flush(30_000);
+    expect(alertOf(view.container)).not.toBeNull();
+    expect(view.container.textContent).not.toContain('No results');
   });
 });
 
