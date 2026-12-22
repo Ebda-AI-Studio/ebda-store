@@ -83,6 +83,43 @@ describe('failed coupon (P1-N1)', () => {
   });
 });
 
+describe('removing an applied coupon', () => {
+  it('the button has a name and a 44 px tap area', () => {
+    const onRemoveCoupon = vi.fn();
+    const { getByRole } = render(
+      <OrderSummary
+        {...base}
+        appliedCoupon={{ code: 'SAVE10', type: 'percentage', value: 10 } as never}
+        onRemoveCoupon={onRemoveCoupon}
+      />
+    );
+    const button = getByRole('button', { name: 'إزالة كود الخصم' });
+    // jsdom has no layout: the size is held by the classes (h-11 w-11 = 44 px).
+    expect(button.className).toMatch(/\bh-11\b/);
+    expect(button.className).toMatch(/\bw-11\b/);
+    fireEvent.click(button);
+    expect(onRemoveCoupon).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('applied coupon in Arabic', () => {
+  // jsdom lays out no text: what keeps "SAVE10" and "10%" from reading "SAVE1010%" is that each is its own <bdi>.
+  const applied = (coupon: Record<string, unknown>) =>
+    render(<OrderSummary {...base} appliedCoupon={coupon as never} />).container;
+  const isolated = (box: HTMLElement) => [...box.querySelectorAll('[data-zone="cta"] bdi')];
+
+  it('the code and the percentage are isolated from each other', () => {
+    const parts = isolated(applied({ code: 'SAVE10', type: 'percentage', value: 10 }));
+    expect(parts.map(p => p.textContent)).toEqual(['SAVE10', '10%']);
+    expect(parts[1]!.getAttribute('dir')).toBe('ltr');
+  });
+  it('a fixed amount is isolated and keeps its own currency order', () => {
+    const parts = isolated(applied({ code: 'SAVE55', type: 'fixed', value: 55 }));
+    expect(parts.map(p => p.textContent)).toEqual(['SAVE55', '55 ج.م']);
+    expect(parts[1]!.getAttribute('dir')).toBeNull();
+  });
+});
+
 describe('shipping line (QA-C3/C4)', () => {
   const ship = (over: Record<string, unknown>) =>
     render(React.createElement(OrderSummary, { ...base, ...over } as never)).container
