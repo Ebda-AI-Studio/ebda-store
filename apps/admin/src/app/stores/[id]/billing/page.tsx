@@ -690,7 +690,7 @@ export default function StoreBillingPage() {
       <p className="mb-4 text-sm">
         <Link
           href={`/stores/${storeId}/billing/addons`}
-          className="font-medium underline"
+          className="inline-flex min-h-11 items-center font-medium underline"
           data-testid="billing-addons-link"
         >
           {t('addonsLink')}
@@ -720,7 +720,7 @@ export default function StoreBillingPage() {
               </p>
               <Link
                 href={`/stores/${payOnOtherStore}/billing`}
-                className="mt-2 inline-block font-medium underline"
+                className="mt-2 inline-flex min-h-11 items-center font-medium underline"
               >
                 {t('payOnStoreLink')}
               </Link>
@@ -740,7 +740,10 @@ export default function StoreBillingPage() {
               {noticeCopy.body && <p className="mt-1">{noticeCopy.body}</p>}
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                 {notice === 'overStoreLimit' && (
-                  <a href="#plans" className="font-medium underline">
+                  <a
+                    href="#plans"
+                    className="inline-flex min-h-11 items-center font-medium underline"
+                  >
                     {tNotice('seePlans')}
                   </a>
                 )}
@@ -812,7 +815,10 @@ export default function StoreBillingPage() {
                 })}
               </p>
               {!payOnOtherStore && (
-                <a href="#plans" className="mt-2 inline-block font-medium underline">
+                <a
+                  href="#plans"
+                  className="mt-2 inline-flex min-h-11 items-center font-medium underline"
+                >
                   {tNotice('seePlans')}
                 </a>
               )}
@@ -1233,7 +1239,7 @@ export default function StoreBillingPage() {
                         {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
-                            className="mt-1 inline-block text-sm font-medium text-primary-ink underline"
+                            className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary-ink underline"
                           >
                             {t('claims.uploadRight')}
                           </a>
