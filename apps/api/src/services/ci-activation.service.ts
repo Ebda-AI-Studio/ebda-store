@@ -10,6 +10,8 @@ import { storeDirectory } from '@ebda/database';
 import { cfBindings } from '../cf/bindings';
 import type { CiBucket } from '../lib/ci/erase';
 import { ciStoreActivationKey } from '../lib/ci/layout';
+import { platformDb } from '../lib/platform-directory';
+import logger from '../lib/logger';
 import {
   funnelOf,
   viewOf,
@@ -26,6 +28,28 @@ const READ_CHUNK = 100;
 
 const bucket = (): CiBucket | undefined =>
   cfBindings()?.CI_BUCKET as unknown as CiBucket | undefined;
+
+/**
+ * The directory the two views walk: every store except the demo showrooms (`is_demo`), which have no owner to activate. ONE
+ * directory query, not one read per store (the funnel is bounded by the Worker's subrequest limit). A failed read shows
+ * every store: an extra showroom row is better than an empty page.
+ */
+async function realStores() {
+  const all = await storeDirectory();
+  const d1 = platformDb();
+  if (!d1) return all;
+  try {
+    const res = await d1
+      .prepare('SELECT id FROM stores WHERE is_demo = 1')
+      .bind()
+      .all<{ id: string }>();
+    const demo = new Set((res.results ?? []).map(r => r.id));
+    return all.filter(s => !demo.has(s.id));
+  } catch (err) {
+    logger.warn({ err }, 'activation: demo store lookup failed, showing every store');
+    return all;
+  }
+}
 
 async function readFile(ci: CiBucket, storeId: string): Promise<ActivationFile | null> {
   const obj = await ci.get(ciStoreActivationKey(storeId));
@@ -50,7 +74,7 @@ export async function listActivation(
 ): Promise<{ available: boolean; rows: ActivationRow[]; nextCursor: string | null }> {
   if (!ci) return { available: false, rows: [], nextCursor: null };
   const limit = Math.min(Math.max(q.limit ?? ACTIVATION_PAGE_DEFAULT, 1), ACTIVATION_PAGE_MAX);
-  const all = (await storeDirectory()).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const all = (await realStores()).sort((a, b) => (a.id < b.id ? -1 : 1));
   const after = q.cursor ? all.findIndex(s => s.id > q.cursor!) : 0;
   const page = after < 0 ? [] : all.slice(after, after + limit);
   const rows = await Promise.all(
@@ -70,7 +94,7 @@ export async function activationFunnel(
   ci: CiBucket | undefined = bucket()
 ): Promise<{ available: boolean; rows: FunnelRow[]; stores: number; truncated: boolean }> {
   if (!ci) return { available: false, rows: [], stores: 0, truncated: false };
-  const all = (await storeDirectory()).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const all = (await realStores()).sort((a, b) => (a.id < b.id ? -1 : 1));
   const ids = all.slice(0, FUNNEL_STORE_CAP).map(s => s.id);
   const views: StoreActivationView[] = [];
   for (let i = 0; i < ids.length; i += READ_CHUNK) {

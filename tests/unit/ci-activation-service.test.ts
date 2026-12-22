@@ -5,6 +5,19 @@ const { dir } = vi.hoisted(() => ({
   dir: { v: [] as Array<{ id: string; slug: string; name: string; status: string }> },
 }));
 vi.mock('@ebda/database', () => ({ storeDirectory: async () => dir.v }));
+const { demo } = vi.hoisted(() => ({ demo: { ids: [] as string[], fail: false } }));
+vi.mock('../../apps/api/src/lib/platform-directory', () => ({
+  platformDb: () => ({
+    prepare: () => ({
+      bind: () => ({
+        all: async () => {
+          if (demo.fail) throw new Error('d1 down');
+          return { results: demo.ids.map(i => ({ id: i })) };
+        },
+      }),
+    }),
+  }),
+}));
 
 import {
   activationFunnel,
@@ -92,5 +105,18 @@ describe('activation service', () => {
       status: 'active',
     }));
     expect((await activationFunnel({ fromMs: 0, toMs: 1 }, bucket({}))).truncated).toBe(true);
+  });
+
+  it('leaves demo showrooms out of the list and the funnel, and shows all stores when that read fails', async () => {
+    dir.v = [1, 2].map(n => ({ id: id(n), slug: 's', name: 'n', status: 'active' }));
+    const ci = bucket({ [id(1)]: file(1, [60]), [id(2)]: file(2, [60]) });
+    const range = { fromMs: SIGNUP - 1000, toMs: SIGNUP + 1000 };
+    demo.ids = [id(2)];
+    expect((await listActivation({}, ci)).rows.map(r => r.storeId)).toEqual([id(1)]);
+    expect((await activationFunnel(range, ci)).stores).toBe(1);
+    demo.fail = true;
+    expect((await listActivation({}, ci)).rows).toHaveLength(2);
+    demo.ids = [];
+    demo.fail = false;
   });
 });
