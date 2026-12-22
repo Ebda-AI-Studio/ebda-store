@@ -138,7 +138,7 @@ export function NeedsAction({ storeId }: { storeId: string }) {
               className="flex min-h-20 flex-col items-start justify-center gap-1 rounded-md border border-destructive/30 bg-destructive/5 p-4"
             >
               <span className="text-sm text-destructive-ink">{t('loadFailed')}</span>
-              <Button variant="outline" size="sm" className="min-h-11" onClick={retry}>
+              <Button variant="outline" size="sm" onClick={retry}>
                 {t('retry')}
               </Button>
             </div>
