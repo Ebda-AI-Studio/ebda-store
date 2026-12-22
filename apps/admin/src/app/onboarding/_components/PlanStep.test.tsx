@@ -86,6 +86,14 @@ describe('PlanStep', () => {
     expect(card('basic').textContent).toContain('onboarding.flow.plan.perYear');
   });
 
+  it('cards sit side by side only where each one can hold its price: not in the narrow column from lg up', () => {
+    setup();
+    // From lg the setup card is about 420px wide: three columns leave 95px for a price of up to 125px.
+    const group = screen.getByRole('radiogroup');
+    expect(group.className).toContain('md:grid-cols-3');
+    expect(group.className).toContain('lg:grid-cols-1');
+  });
+
   it('prices are whole pounds without ".00" and never break over two lines or touch the card edge', () => {
     setup();
     for (const code of ['basic', 'growth', 'business']) {
