@@ -3651,10 +3651,10 @@ export class OrderService {
     });
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     assertValidTransition(before.status, 'refunded');
-    if (
-      (before.status === 'pending' || before.status === 'cancelled') &&
-      !hasCapturedPayment(before)
-    )
+    // A caller that has just recorded the money back (InstaPay) already flipped the payment to `refunded`, so the row read
+    // here no longer says it was captured. It was: without this the customer is never told about the refund.
+    const paid = moneyJustRecorded ? { ...before, paymentStatus: 'paid' } : before;
+    if ((paid.status === 'pending' || paid.status === 'cancelled') && !hasCapturedPayment(paid))
       throw new AppError(
         400,
         'ORDER_NOT_PAID',
@@ -3673,9 +3673,9 @@ export class OrderService {
         });
       });
     if (!r.replayed) {
-      const hadCapturedPayment = hasCapturedPayment(before);
+      const hadCapturedPayment = hasCapturedPayment(paid);
       await OrderService.applyRefundEffects(storeId, orderId, {
-        fireRefundNotification: shouldApplyRefundEffects('refunded', before),
+        fireRefundNotification: shouldApplyRefundEffects('refunded', paid),
       });
       await invalidateCustomersCache(storeId).catch(err =>
         logger.warn({ err, storeId, orderId }, '[order.updateStatus] cache invalidation failed')
