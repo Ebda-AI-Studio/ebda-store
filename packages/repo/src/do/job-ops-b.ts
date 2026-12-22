@@ -1,7 +1,9 @@
 // Store-side statements for the non-money background jobs (INFRA-CF-1, Ruling CF-JOBS-4). Same rules as job-ops.ts: each is
 // scoped by the `store_id` the DO holds, never by the caller.
+import { ANONYMIZED_ADDRESS, scrubOrderCopies } from './erase-shopper';
 import { issueCodReceiptTolerant, type CodReceiptResult } from './fiscal';
 import { MoneyError, type SyncSql } from './sync-sql';
+import { refreshCustomerIndex } from './search-customers';
 import { orderNetRevenueSql, refundJoinsSql, revenueOrderPredicateSql } from '../revenue';
 import {
   DEFAULT_DAILY_CAP,
@@ -49,8 +51,9 @@ const intArg = (v: unknown, what: string, min: number, max: number): number => {
 
 /**
  * Retention at 5 years (`order-anonymize-5y-monthly`): strip the personal snapshots of up to `limit` orders created before
- * `cutoffMs` whose address is not already `{"anonymized":true}`, oldest first. One statement, so a double run finds nothing
- * left to do (the marker makes a scrubbed order stop matching). The order row itself stays: it is the financial record.
+ * `cutoffMs` whose address is not already `{"anonymized":true}`, oldest first, together with the copies on their shipments and
+ * returns. One transaction, so a double run finds nothing left to do (the marker makes a scrubbed order stop matching). The
+ * order row itself stays: it is the financial record.
  */
 export function orderAnonymizeOp(
   db: SyncSql,
@@ -59,17 +62,27 @@ export function orderAnonymizeOp(
 ): { anonymized: number } {
   const cutoffMs = intArg(a.cutoffMs, 'cutoffMs', 0, Number.MAX_SAFE_INTEGER);
   const limit = intArg(a.limit, 'limit', 1, 5000);
-  const r = db.run(
-    `UPDATE orders SET customer_id = NULL, shipping_address = '{"anonymized":true}', billing_address = '{"anonymized":true}',
-       customer_notes = NULL, buyer_key = NULL, area_key = NULL, checkout_request_hash = NULL
-     WHERE id IN (
-       SELECT id FROM orders WHERE store_id = ?1 AND created_at < ?2
-         AND COALESCE(json_extract(shipping_address, '$.anonymized'), 0) != 1
-       ORDER BY created_at ASC LIMIT ?3)
-     AND store_id = ?1`,
-    [storeId, cutoffMs, limit]
-  );
-  return { anonymized: r.changes };
+  return db.transactionSync(() => {
+    const ids = db
+      .all(
+        `SELECT id FROM orders WHERE store_id = ? AND created_at < ?
+           AND COALESCE(json_extract(shipping_address, '$.anonymized'), 0) != 1
+         ORDER BY created_at ASC LIMIT ?`,
+        [storeId, cutoffMs, limit]
+      )
+      .map(r => r.id as string);
+    if (ids.length === 0) return { anonymized: 0 };
+    scrubOrderCopies(db, storeId, ids);
+    db.run(
+      `UPDATE orders SET customer_id = NULL, shipping_address = ?, billing_address = ?,
+         customer_notes = NULL, buyer_key = NULL, area_key = NULL, checkout_ip = NULL,
+         checkout_request_hash = NULL
+       WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      [ANONYMIZED_ADDRESS, ANONYMIZED_ADDRESS, storeId, JSON.stringify(ids)]
+    );
+    refreshCustomerIndex(db, { orderIds: ids });
+    return { anonymized: ids.length };
+  });
 }
 
 /**
