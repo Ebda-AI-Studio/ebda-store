@@ -3,9 +3,9 @@ name: Live security headers per host class
 # nowhere. Every 6 hours, and on demand, it probes the live hosts with read-only GETs: an ENFORCED strict CSP, HSTS, frame-ancestors, the
 # required headers, and that the CSP blocks none of the third parties the class uses. The probe needs no secret (only the notifier is
 # handed its two), and nothing here runs from a PR (tests/unit/deploy-secrets-never-on-pr.test.ts). A red run reaches the owner through the shared scheduled-failure notifier.
-# Host classes wired now: admin (store.ebda.app) and myebda (a storefront on the storefront zone). NOT wired yet, listed in the PR: the
-# slug-host class (the old <slug>.ebda.app now 302/301-redirects to myebda), accounts, custom-domain and embed hosts (no stable probe
-# address is recorded), and the 'unsafe-inline' removal on ebda.app (a separate change).
+# Host classes wired now: admin (store.ebda.app) and slug-host (a storefront on the storefront zone, which the editor preview may frame,
+# as in scripts/ci/live-check.mjs; not the policy's stricter `myebda` class). NOT wired yet, listed in the PR: accounts, custom-domain and
+# embed hosts (no stable probe address is recorded), and the 'unsafe-inline' removal on ebda.app (a separate change).
 on:
   schedule:
     - cron: '41 */6 * * *'
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   probe:
-    name: Live headers (admin, myebda)
+    name: Live headers (admin, slug-host)
     if: github.repository == 'Ebda-AI-Studio/ebda-store'
     # short-job: two GETs (RUNNER-ANY-1)
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
@@ -32,7 +32,7 @@ jobs:
           node scripts/foundation/headers-live.mjs
           --policy scripts/foundation/headers-live.policy.json
           --url admin=https://store.ebda.app/
-          --url myebda=https://storedemo.myebda.com/
+          --url slug-host=https://storedemo.myebda.com/
 
   notify-failure:
     name: Notify on scheduled failure
