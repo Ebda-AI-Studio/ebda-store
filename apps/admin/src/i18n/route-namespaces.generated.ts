@@ -45,6 +45,7 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
     'settings',
   ],
   '/ci-insights': ['assistant', 'attention', 'ciInsights', 'launchChip', 'nav', 'settings'],
+  '/closed-stores': ['assistant', 'attention', 'closedStores', 'launchChip', 'nav', 'settings'],
   '/dev-preview/order-alerts': ['assistant', 'attention', 'launchChip', 'nav', 'settings'],
   '/email-queue': ['assistant', 'attention', 'emailQueue', 'launchChip', 'nav', 'settings'],
   '/forgot-password': ['assistant', 'attention', 'launchChip', 'nav', 'onboarding', 'settings'],

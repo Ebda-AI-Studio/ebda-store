@@ -7215,6 +7215,7 @@
       "navPlatformPlans": "Plans (platform)",
       "navPlatformBillingEvents": "Billing ledger (platform)",
       "navPlatformTaxVerification": "VAT verification (platform)",
+      "navPlatformClosedStores": "Closed stores (platform)",
       "navPlatformTaxArchive": "Tax archive (platform)",
       "navPlatformPolicyUpdates": "Policy updates",
       "navPlatformSettings": "Platform settings",
@@ -12041,6 +12042,33 @@
     "searchPlaceholder": "Search by document or order number",
     "dateFrom": "From",
     "dateTo": "To"
+  },
+  "closedStores": {
+    "title": "Closed stores",
+    "subtitle": "Closed by their owners",
+    "columns": {
+      "store": "Store",
+      "plan": "Plan",
+      "created": "Created",
+      "closed": "Closed",
+      "owner": "Owner",
+      "contact": "Contact",
+      "purge": "Earliest purge"
+    },
+    "ownerGone": "Owner account erased",
+    "ownerUnavailable": "Owner lookup unavailable, try again",
+    "noPhone": "No phone on file",
+    "purgeDue": "{date} (due now)",
+    "purgeNotYetDue": "Not yet due",
+    "purgeUnknown": "Could not be read",
+    "purgeHint": "Contact the owner before the data is purged. Purge is 90 days after closure, or 7 years after the last tax record when there is one. The owner is told 30 days before.",
+    "empty": "No closed stores. A store its owner closes appears here until it is purged.",
+    "loading": "Loading…",
+    "loadFailed": "Could not load closed stores.",
+    "retry": "Try again",
+    "previous": "Previous",
+    "next": "Next",
+    "paginationShowing": "Showing {from} to {to} of {total} stores"
   },
   "taxReview": {
     "title": "VAT verification",

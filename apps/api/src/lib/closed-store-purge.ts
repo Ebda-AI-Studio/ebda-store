@@ -25,6 +25,12 @@ export const PURGE_NOTICE_DAYS = 30;
 /** First 30 days after Ruling NZ-D15B (2026-11-24): dry run only, whatever the flag says. */
 export const PURGE_DRY_RUN_UNTIL = Date.UTC(2026, 11, 24);
 
+/**
+ * The ONE definition of "a closed store the purge still owns" (platform D1 `stores`): soft-deleted, a Durable Object store, not yet
+ * tombstoned. The purge job's listClosed and the super-admin closed-stores view both read it, so they can never disagree.
+ */
+export const CLOSED_STORES_WHERE_SQL = `"deleted_at" IS NOT NULL AND "storage_backend" = 'do' AND "slug" NOT LIKE '~purged~%'`;
+
 export interface ClosedStore {
   storeId: string;
   /** epoch ms the store was deleted/closed */
