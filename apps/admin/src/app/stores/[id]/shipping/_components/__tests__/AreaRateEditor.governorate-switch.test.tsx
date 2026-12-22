@@ -109,6 +109,26 @@ describe('new areas to price (EGYPT-CITIES-PRICE-1)', () => {
   });
 });
 
+describe('a reload that fails after an edit', () => {
+  it('leaves nothing to save: the discarded edit is neither offered nor written', async () => {
+    api.apiGet.mockResolvedValue({ data: { rates: [rate('Maadi', {})] }, error: null });
+    const ref = createRef<AreaRateEditorHandle>();
+    const onDirtyChange = vi.fn();
+    render(<AreaRateEditor ref={ref} storeId="s1" onDirtyChange={onDirtyChange} />);
+    fireEvent.click(await screen.findByText('Cairo'));
+    fireEvent.click(screen.getByRole('switch', { name: 'allAreas' }));
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    api.apiGet.mockResolvedValue({ data: null, error: { message: 'boom' } });
+    await act(async () => ref.current!.reset());
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    await act(async () => {
+      expect(await ref.current!.save()).toBe(false);
+    });
+    expect(api.apiPut).not.toHaveBeenCalled();
+  });
+});
+
 describe('one switch per governorate', () => {
   it('off turns every area off and keeps the typed prices', async () => {
     const ref = await open([rate('Maadi', {}), rate('Zamalek', { deliveryFee: 4000 })]);

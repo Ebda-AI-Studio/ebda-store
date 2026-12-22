@@ -296,6 +296,8 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         `/api/v1/stores/${storeId}/shipping/area-rates`
       );
       if (error) {
+        // No baseline = nothing to save: edits made before this read are hidden now, and must not be written unseen.
+        setBaseline(null);
         setLoadError(error.message);
         return;
       }
@@ -346,6 +348,7 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       setChargedNow((data?.rates ?? []).filter(hasIgnoredFreeOver));
       setBaseline(JSON.stringify({ areaState: map, customRows: custom }));
     } catch {
+      setBaseline(null);
       setLoadError(t('fetchFailed'));
     } finally {
       setLoading(false);
@@ -722,7 +725,10 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  useImperativeHandle(ref, () => ({ save: () => handleSave(), reset: () => void fetchRates() }));
+  useImperativeHandle(ref, () => ({
+    save: () => (baseline === null ? Promise.resolve(false) : handleSave()),
+    reset: () => void fetchRates(),
+  }));
 
   // Nothing priced yet and nothing typed: the merchant's first useful click is one price for all of Egypt.
   const hasAnyRate =

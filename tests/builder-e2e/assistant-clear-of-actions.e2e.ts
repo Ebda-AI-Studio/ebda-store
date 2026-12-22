@@ -115,6 +115,8 @@ async function open(page: Page, path: string, lang: string, baseURL: string) {
       return r.fulfill(json({ orders, meta: { page: 1, limit: 20, total: 12, totalPages: 1 } }));
     if (path === `/products/${PRODUCT}`) return r.fulfill(json({ product }));
     if (path === '/categories') return r.fallback();
+    // the shipping screen shows its error box, not the price form, when this read is refused
+    if (path === '/shipping/area-rates') return r.fulfill(json({ rates: [] }));
     return r.fulfill(refused);
   });
   await page.goto(path);
