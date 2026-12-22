@@ -1,0 +1,3 @@
+# PASSKEY-2ND-1222
+
+Ruling PASSKEY-2ND-1222 (default taken, awaits Ahmad's merge approval): in `apps/accounts`, a second step is asked for every enrolled factor. With a passkey and no authenticator app `POST /login` makes no session (`secondFactorRequired`), and removing a passkey needs a fresh passkey session. Merges only after the lost-device reset (PR 1674) is live. Accounts with an authenticator app are unchanged. The e-mailed sign-in code (store owners, decision 46) is unchanged: it needs the mailbox, not the password. Evidence: `apps/accounts/test/passkey-second-step.test.ts`. Cost if wrong: a person who lost the device cannot sign in with the password (a store owner uses the e-mailed code; a staff member waits for the lost-device reset).

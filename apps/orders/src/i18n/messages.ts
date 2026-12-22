@@ -27,6 +27,7 @@ export interface Messages {
     invalidCode: string;
     serverError: string;
     signInBusy: string;
+    passkeyRequired: string;
     signInAgain: string;
     adminOnly: string;
     rememberMe: string;
@@ -313,6 +314,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       serverError: 'Something went wrong on our side. Try again in a moment.',
       signInBusy:
         'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
+      passkeyRequired:
+        'This account has a passkey, and this app cannot use it yet. Add an authenticator app from your account on store.ebda.app, then sign in here with your password and its code.',
       signInAgain: 'Please sign in again to continue.',
       adminOnly: 'This app is for store staff. Customer accounts cannot sign in here.',
       rememberMe: 'Remember me',
@@ -638,6 +641,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       invalidCode: 'الكود غلط أو خلص وقته. جرّب تاني.',
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
       signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
+      passkeyRequired:
+        'الحساب ده عليه مفتاح مرور، والتطبيق ده لسه مش بيدعمه. ضيف تطبيق مصادقة من حسابك على store.ebda.app، وبعدين ادخل هنا بكلمة السر والكود بتاعه.',
       signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',

@@ -132,7 +132,7 @@ const MESSAGES = {
     loginFailed: 'معرفناش ندخّلك. جرّب تاني.',
     mfaVerifyFailed: 'معرفناش نتحقق من الكود. جرّب تاني.',
     adminNeedsSecondFactor:
-      'مسؤولو المنصة بيدخلوا بمفتاح مرور أو كود من تطبيق المصادقة. استخدم مفتاح المرور عشان تكمّل.',
+      'الحساب ده عليه مفتاح مرور، فكلمة السر لوحدها مش كفاية. استخدم «ادخل بمفتاح المرور». الجهاز ضاع؟ صاحب المتجر يقدر يدخل بكود على الإيميل من صفحة دخول المتجر.',
     signingIn: 'بندخّلك…',
     verifying: 'بنتحقق من الكود…',
   },
@@ -145,7 +145,7 @@ const MESSAGES = {
     loginFailed: 'We could not sign you in. Try again.',
     mfaVerifyFailed: 'We could not verify the code. Try again.',
     adminNeedsSecondFactor:
-      'Platform admins sign in with a passkey or an authenticator code. Use your passkey to continue.',
+      'This account has a passkey, so the password alone does not sign in. Use “Sign in with a passkey”. Lost that device? A store owner can sign in with an emailed code on the store sign-in page.',
     signingIn: 'Signing you in…',
     verifying: 'Checking the code…',
   },
