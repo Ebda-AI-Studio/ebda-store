@@ -1,6 +1,6 @@
 /**
- * Register row 839: scripts/foundation/headers-live.mjs must run on a schedule against the live host classes, read-only, with no secret,
- * and a red run must reach the owner. Reads the workflow from disk (tests/repo-wide-guards.txt).
+ * Register row 839: scripts/foundation/headers-live.mjs must run on a schedule against the live host classes, read-only, the probe with
+ * no secret, and a red run must reach the owner. Reads the workflow from disk (tests/repo-wide-guards.txt).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -26,8 +26,14 @@ describe('headers-live is wired as a scheduled check', () => {
     for (const m of urls) expect(Object.keys(policy.classes)).toContain(m[1]);
   });
 
-  it('uses no secret and is read-only', () => {
-    expect(code).not.toContain('secrets.');
+  it('the probe uses no secret, only the notifier is handed its two, and it is read-only', () => {
+    const [probe, notifier = ''] = code.split(/^ {2}notify-failure:\s*$/m);
+    expect(probe).not.toContain('secrets');
+    expect([...notifier.matchAll(/secrets\.(\w+)/g)].map(m => m[1])).toEqual([
+      'TELEGRAM_BOT_TOKEN',
+      'TELEGRAM_ALERT_CHAT_ID',
+    ]);
+    expect(notifier).not.toContain('secrets: inherit');
     expect(code).toMatch(/permissions:\s*\n\s+contents: read\n/);
     expect(code).not.toMatch(/contents: write/);
   });
