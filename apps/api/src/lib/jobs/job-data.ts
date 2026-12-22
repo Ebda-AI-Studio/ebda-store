@@ -48,6 +48,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'ci-erasure-second-pass',
   // the store's public contact address + its owner (stores / users: platform rows) and the mail provider
   'contact-form-send',
+  // the shop's name and language (platform `stores` row) and the owner's address from the identity service; no store table
+  'plan-limit-owner-mail',
   // custom-domain claims live on the `stores` row and at the domain provider
   'domain-claim-sweep',
   // closed-store purge: platform D1 directory + the private bucket + StoreDO RPC by id; opens no store table through withStore (Ruling NZ-D15B)

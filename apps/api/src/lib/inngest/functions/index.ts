@@ -63,6 +63,7 @@ import { aiAutofillSweep } from './ai-autofill-sweep';
 import { searchProductIndex, searchIndexBackstop } from './search-product-index';
 import { orderCapiConversion } from './order-capi-conversion';
 import { ownerNewOrderMail } from './owner-new-order-mail';
+import { planLimitOwnerMail } from './plan-limit-owner-mail';
 import { newStoreOpsAlert } from './new-store-ops-alert';
 import { ebdaAdsConversion } from './ebda-ads-conversion';
 import { etaReceiptEnqueue, etaReceiptRedrive, etaReceiptSubmit } from './eta-receipt';
@@ -196,6 +197,7 @@ const allInngestFunctions: JobDef[] = [
   orderCapiConversion,
   // "Email me every new order": one durable run per order, to the shop owner
   ownerNewOrderMail,
+  planLimitOwnerMail,
   newStoreOpsAlert,
   // Ebda's OWN acquisition funnel: Meta CAPI for registration / store created / first paid sub.
   ebdaAdsConversion,

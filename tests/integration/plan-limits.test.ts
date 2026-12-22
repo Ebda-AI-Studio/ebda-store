@@ -32,7 +32,7 @@ import { BulkService } from '../../apps/api/src/services/bulk.service';
 import { StoreService } from '../../apps/api/src/services/store.service';
 import { featureService } from '../../apps/api/src/services/feature.service';
 import { socketService } from '../../apps/api/src/services/socket.service';
-import { EmailService } from '../../apps/api/src/services/email.service';
+import { inngest } from '../../apps/api/src/lib/inngest/client';
 
 const hasDb =
   !!process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost:5432/test_db');
@@ -268,7 +268,8 @@ describe.skipIf(!hasDb)(
     it('flags the subscription once over the cap and notifies the merchant exactly once', async () => {
       const { storeId } = await makeStore(TINY);
       const notify = vi.spyOn(socketService, 'notifyStore').mockImplementation(() => undefined);
-      const email = vi.spyOn(EmailService, 'sendPlanLimitReached').mockResolvedValue(undefined);
+      // the mail is a job's (tests/unit/over-limit-mail-not-lost.test.ts): the order only hands it over
+      const handOver = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
       try {
         await addOrder(storeId);
         await addOrder(storeId);
@@ -282,12 +283,17 @@ describe.skipIf(!hasDb)(
         expect(e?.ordersOverLimitMonth).toBeInstanceOf(Date);
         expect(notify).toHaveBeenCalledTimes(1);
         expect(notify.mock.calls[0][1]).toMatchObject({ type: 'plan_limit' });
-        expect(email).toHaveBeenCalledTimes(1);
+        // both over-limit orders hand over the same notice: one run
+        const notices = handOver.mock.calls.map(
+          c => (c[0] as { data: { noticeId: string } }).data.noticeId
+        );
+        expect(notices).toHaveLength(2);
+        expect(new Set(notices).size).toBe(1);
         // The order itself was never rejected: all four rows exist.
         expect(await prisma.order.count({ where: { storeId } })).toBe(4);
       } finally {
         notify.mockRestore();
-        email.mockRestore();
+        handOver.mockRestore();
       }
     });
 

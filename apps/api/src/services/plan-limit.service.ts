@@ -65,6 +65,8 @@ import { config } from '../config';
 import { ownerStores } from '../lib/store-create-do';
 import logger from '../lib/logger';
 import { sendAlert } from './alerts.service';
+import { inngest } from '../lib/inngest/client';
+import { getAccountState } from '../lib/identity-client';
 
 type Tx = Prisma.TransactionClient;
 
@@ -386,8 +388,9 @@ export async function assertOrderAllowed(storeId: string): Promise<void> {
   ) {
     throw limitError(e, 'maxOrdersPerMonth', limit, used, 1);
   }
-  // Recover a missed post-commit notification; its atomic claim starts grace once.
-  if (sub?.ordersOverLimitMonth?.getTime() !== monthKey.getTime()) await noteOrderCreated(storeId);
+  // Recover a missed post-commit notification; its atomic claim starts grace once. Also for a marked month: a mail whose
+  // hand-over was lost is handed over again by the next order, whoever else calls noteOrderCreated.
+  await noteOrderCreated(storeId);
 }
 
 /**
@@ -414,7 +417,10 @@ export async function assertNotDemoStore(storeId: string): Promise<void> {
   }
 }
 
-/** Records first over-limit time and notifies the merchant once per month. */
+/** How long after the month is marked a later order still hands the mail over (the job system keeps a run id for 30 days). */
+const HAND_OVER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Records first over-limit time (which starts the seven days) and notifies the merchant once per month. */
 export async function noteOrderCreated(storeId: string): Promise<{ over: boolean }> {
   try {
     const e = await getEntitlements(storeId);
@@ -425,24 +431,47 @@ export async function noteOrderCreated(storeId: string): Promise<{ over: boolean
 
     const ym = regionYearMonth(new Date());
     const monthKey = new Date(`${ym}-01T00:00:00.000Z`);
-    const claimed = await withStore(storeId, async tx => {
+    const claim = await withStore(storeId, async tx => {
       // Atomic claim: exactly one order per month wins the right to notify.
       const sub = await tx.storeSubscription.upsert({
         where: { storeId },
         create: { storeId, planCode: e.subscribedPlanCode, status: 'active' },
         update: {},
       });
-      if (sub.ordersOverLimitMonth?.getTime() === monthKey.getTime()) return false;
+      if (sub.ordersOverLimitMonth?.getTime() === monthKey.getTime())
+        return { won: false, at: sub.ordersOverLimitNotifiedAt };
+      const at = new Date();
       const r = await tx.storeSubscription.updateMany({
         where: {
           storeId,
           OR: [{ ordersOverLimitMonth: null }, { ordersOverLimitMonth: { not: monthKey } }],
         },
-        data: { ordersOverLimitMonth: monthKey, ordersOverLimitNotifiedAt: new Date() },
+        data: { ordersOverLimitMonth: monthKey, ordersOverLimitNotifiedAt: at },
       });
-      return r.count === 1;
+      // The time is read back for the winner too: every order must build the run id from the value as STORED.
+      const marked = await tx.storeSubscription.findUnique({ where: { storeId } });
+      return { won: r.count === 1, at: marked?.ordersOverLimitNotifiedAt };
     });
-    if (claimed) await notifyMerchantOverOrderLimit(storeId, e, used, limit);
+    // Every over-limit order hands the mail over for a while, not only the winner: a run that stopped after the mark, or a
+    // hand-over that failed, is done by the next one. The id is the mark's own time, so all of them make ONE run.
+    if (claim.at && Date.now() - claim.at.getTime() < HAND_OVER_MS)
+      // Not awaited: an order never waits on the job system (the client keeps the start alive past the response).
+      void inngest
+        .send({
+          name: 'plan/order-limit.passed',
+          data: {
+            storeId,
+            noticeId: `${storeId}:${claim.at.getTime()}`,
+            limit,
+            used,
+            planNameEn: e.planNameEn,
+            planNameAr: e.planNameAr,
+          },
+        })
+        .catch(err =>
+          logger.error({ err, storeId }, '[plan-limit] over-limit mail not handed over')
+        );
+    if (claim.won) await notifyMerchantOverOrderLimit(storeId, used, limit);
     return { over: true };
   } catch (err) {
     logger.error({ err, storeId }, '[plan-limit] noteOrderCreated failed (order is unaffected)');
@@ -450,22 +479,62 @@ export async function noteOrderCreated(storeId: string): Promise<{ over: boolean
   }
 }
 
+const billingPath = (storeId: string) => `/stores/${storeId}/billing`;
+const shopLanguage = (settings: unknown): 'en' | 'ar' =>
+  (settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'ar' ? 'ar' : 'en';
+
+/**
+ * The over-limit mail itself, run by its job (lib/inngest/functions/plan-limit-owner-mail.ts), never by an order. Every read
+ * or send that fails THROWS, so the job runs it again and pages when it gives up.
+ */
+export async function sendOverLimitMail(notice: {
+  storeId: string;
+  limit: number;
+  used: number;
+  planNameEn: string;
+  planNameAr: string;
+}): Promise<{ sent: boolean }> {
+  const { storeId, limit, used } = notice;
+  const store = await withStore(storeId, tx =>
+    tx.store.findUnique({
+      where: { id: storeId },
+      select: { name: true, settings: true, ownerId: true },
+    })
+  );
+  if (!store) return { sent: false };
+  // The address lives in the identity service: a job cannot rely on the store record's `owner` relation.
+  const to = (await getAccountState(store.ownerId))?.email;
+  if (!to) {
+    logger.error({ storeId }, '[plan-limit] over-limit mail: the owner has no address');
+    return { sent: false };
+  }
+  const lang = shopLanguage(store.settings);
+  await EmailService.sendPlanLimitReached(
+    storeId,
+    {
+      to,
+      storeName: store.name,
+      planName: lang === 'ar' ? notice.planNameAr : notice.planNameEn,
+      limit,
+      used,
+      billingUrl: `${config.adminUrl ?? ''}${billingPath(storeId)}`,
+    },
+    lang
+  );
+  return { sent: true };
+}
+
 async function notifyMerchantOverOrderLimit(
   storeId: string,
-  e: Entitlements,
   used: number,
   limit: number
 ): Promise<void> {
   const store = await withStore(storeId, tx =>
-    tx.store.findUnique({
-      where: { id: storeId },
-      select: { name: true, settings: true, owner: { select: { email: true } } },
-    })
+    tx.store.findUnique({ where: { id: storeId }, select: { settings: true } })
   );
   if (!store) return;
-  const lang: 'en' | 'ar' =
-    (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'ar' ? 'ar' : 'en';
-  const url = `/stores/${storeId}/billing`;
+  const lang = shopLanguage(store.settings);
+  const url = billingPath(storeId);
   const messageEn = planLimitMessage('maxOrdersPerMonth', limit, 'en');
   const messageAr = planLimitMessage('maxOrdersPerMonth', limit, 'ar');
   try {
@@ -478,20 +547,6 @@ async function notifyMerchantOverOrderLimit(
     });
   } catch (err) {
     logger.warn({ err, storeId }, '[plan-limit] in-app notification failed');
-  }
-  if (store.owner?.email) {
-    await EmailService.sendPlanLimitReached(
-      storeId,
-      {
-        to: store.owner.email,
-        storeName: store.name,
-        planName: lang === 'ar' ? e.planNameAr : e.planNameEn,
-        limit,
-        used,
-        billingUrl: `${config.adminUrl ?? ''}${url}`,
-      },
-      lang
-    ).catch(err => logger.warn({ err, storeId }, '[plan-limit] over-limit email failed'));
   }
 }
 

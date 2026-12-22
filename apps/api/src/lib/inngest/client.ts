@@ -26,6 +26,19 @@ type OrderCreatedEvent = EventPayload & {
   };
 };
 
+/** A shop passed its plan's monthly order limit: one mail to its owner per marked month (`noticeId`). */
+type PlanOrderLimitPassedEvent = EventPayload & {
+  name: 'plan/order-limit.passed';
+  data: {
+    storeId: string;
+    noticeId: string;
+    limit: number;
+    used: number;
+    planNameEn: string;
+    planNameAr: string;
+  };
+};
+
 /** An order the owner has to act on (InstaPay waiting for its transfer, or found by the hourly check): starts only the owner's mail. */
 type OrderPlacedEvent = EventPayload & {
   name: 'order/placed';
@@ -452,6 +465,7 @@ type NewStoreJoinedEvent = EventPayload & {
 export type AppEvent =
   | OrderCreatedEvent
   | OrderPlacedEvent
+  | PlanOrderLimitPassedEvent
   | BulkImportStartedEvent
   | InvoiceEmailRequestedEvent
   | BulkAiTranslateEvent
