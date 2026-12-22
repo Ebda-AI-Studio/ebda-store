@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { apiGet } from '../../lib/api';
+import { readAgainIfItFails } from '../../lib/retry-read';
 import { useT } from '../../i18n/useT';
 import { billingNotice, noticeText } from './notice';
 import { SupportLink } from './SupportLink';
@@ -32,8 +33,12 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
   useEffect(() => {
     if (!storeId || onBillingPage) return;
     let cancelled = false;
-    void apiGet<{ billing?: BillingInfo; storeStatus?: string | null }>(
-      `/api/v1/stores/${storeId}/billing`
+    void readAgainIfItFails(
+      () =>
+        apiGet<{ billing?: BillingInfo; storeStatus?: string | null }>(
+          `/api/v1/stores/${storeId}/billing`
+        ),
+      () => cancelled
     ).then(({ data }) => {
       if (!cancelled && data?.billing) {
         setBilling({ storeId, info: data.billing, storeStatus: data.storeStatus ?? null });
