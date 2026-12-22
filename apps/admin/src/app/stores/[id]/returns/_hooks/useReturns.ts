@@ -27,6 +27,7 @@ interface UseReturnsArgs {
         refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
         /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'). */
         deliveryFee?: 'returned' | 'kept';
+        seenAtProvider?: boolean;
       }
     | null
   >;
@@ -43,6 +44,14 @@ export const COMPLETE_ERROR_CODES = new Set([
   'RETURN_ALREADY_COMPLETING',
   // Another return of the same order is being completed right now (the StoreDO claim refuses a sibling, Ruling CF-RETURNS-1).
   'RETURN_ORDER_BUSY',
+  // "record only" was confirmed for a card refund that is no longer waiting
+  'RECORD_ONLY_STALE',
+  // the payment company has not answered about the card refund: it may not be recorded yet
+  'REFUND_RECORD_TOO_EARLY',
+  // a card refund of this return is not recorded yet: no other way to pay it
+  'REFUND_AWAITING_RECORD',
+  // staff without refund rights: the return routes refuse the money steps
+  'REFUND_PERMISSION_REQUIRED',
   'PARTIAL_REFUND_EXCEEDS_PAYMENT',
   'PARTIAL_REFUND_NOTHING_TO_REFUND',
   // A guest return (GUEST-RET-1) has no wallet: store credit is refused.
@@ -267,6 +276,10 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
           `/api/v1/stores/${storeId}/returns/admin/${returnId}/complete`,
           {
             refundMethod,
+            // the merchant saying they saw a refund already sent: the dialog sets it only when it showed that case
+            ...(typeof choice !== 'string' && choice.seenAtProvider
+              ? { seenAtProvider: true }
+              : {}),
             ...(refundOverrides ? { refundOverrides } : {}),
             ...(deliveryFee ? { deliveryFee } : {}),
           }

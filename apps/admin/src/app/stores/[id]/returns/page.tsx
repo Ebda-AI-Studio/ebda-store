@@ -13,7 +13,12 @@ import {
 /** The method alone, or the method plus the merchant's per-item refund overrides (B2B 8b) and/or delivery fee choice (D8). */
 type RefundChoice =
   | string
-  | { refundMethod: string; refundOverrides?: RefundOverrides; deliveryFee?: DeliveryFeeChoice };
+  | {
+      refundMethod: string;
+      refundOverrides?: RefundOverrides;
+      deliveryFee?: DeliveryFeeChoice;
+      seenAtProvider?: boolean;
+    };
 import { RejectReasonModal } from './_components/RejectReasonModal';
 import { NewReturnModal } from './_components/NewReturnModal';
 import { ReturnDetailsDrawer } from './_components/ReturnDetailsDrawer';
@@ -86,15 +91,17 @@ export default function ReturnsPage() {
   const handleRefundConfirm = (
     method: string,
     refundOverrides?: RefundOverrides,
-    deliveryFee?: DeliveryFeeChoice
+    deliveryFee?: DeliveryFeeChoice,
+    seenAtProvider?: boolean
   ) => {
     setRefundOpen(false);
     refundResolverRef.current?.(
-      refundOverrides || deliveryFee
+      refundOverrides || deliveryFee || seenAtProvider
         ? {
             refundMethod: method,
             ...(refundOverrides ? { refundOverrides } : {}),
             ...(deliveryFee ? { deliveryFee } : {}),
+            ...(seenAtProvider ? { seenAtProvider } : {}),
           }
         : method
     );

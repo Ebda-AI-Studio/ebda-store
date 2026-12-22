@@ -866,7 +866,12 @@ export function releaseRefund(
       "SELECT 1 AS x FROM payment_events WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ?",
       [p.id, REFUND_ABSORBED_EVENT, a.claimId]
     )[0];
-    if (absorbed) {
+    // the merchant already recorded it as seen at the provider: the claim stands, and a person settles the disagreement
+    const byHand = db.all(
+      "SELECT 1 AS x FROM payment_events WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ? AND json_extract(details, '$.seenAtProvider') = 1",
+      [p.id, REFUND_RECONCILED_EVENT, a.claimId]
+    )[0];
+    if (absorbed || byHand) {
       addPaymentEvent(db, {
         storeId: a.storeId,
         paymentId: p.id,
@@ -875,11 +880,14 @@ export function releaseRefund(
         provider: p.provider,
         details: {
           claimId: a.claimId,
-          reason: 'claim_released_after_webhook_reported_it_completed',
+          reason: byHand
+            ? 'failed_after_recorded_by_hand'
+            : 'claim_released_after_webhook_reported_it_completed',
           error: a.error ?? null,
         },
         now,
       });
+      if (byHand) queueMoneyAlert(failedAfterRecorded(p.order_id, claim.amount));
       return { released: false, review: true };
     }
     if (releasedClaims(db, p.id).has(a.claimId)) return { released: false, review: false }; // replay
@@ -912,6 +920,13 @@ export function releaseRefund(
     return { released: true, review: false };
   });
 }
+/** The provider says a refund did not go out after the merchant recorded that it did: nothing is undone, a person checks. */
+const failedAfterRecorded = (orderId: string, amount: number) => ({
+  kind: 'refund_failed_after_recorded',
+  orderId,
+  body: `A refund of ${amount} piastres was recorded by hand as paid, and the payment company now says it failed. Check in the provider dashboard before paying again.`,
+  context: { severity: 'P1' },
+});
 const claimPrior = (db: SyncSql, paymentId: string, claimId: string): string | null =>
   (db.all(
     "SELECT json_extract(details, '$.priorStatus') AS s FROM payment_events WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ?",
@@ -938,6 +953,13 @@ function completeFromConfirmation(
   now: number
 ): LateRefund | null {
   const claim = findClaim(db, storeId, late.claimId);
+  // A return owns this refund and its completion failed with the call, so it stays open until a person records it.
+  const returnOpen =
+    !!claim.refundKey &&
+    !db.all(
+      `SELECT 1 FROM payment_events WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ?`,
+      [p.id, REFUND_RECONCILED_EVENT, late.claimId]
+    )[0];
   addPaymentEvent(db, {
     storeId,
     paymentId: p.id,
@@ -945,10 +967,30 @@ function completeFromConfirmation(
     eventType: REFUND_EXECUTED_EVENT,
     to: claim.claimedStatus,
     provider: p.provider,
-    details: { ...late, providerStatus: 'completed', via: VIA_CONFIRMATION },
+    // `returnOpen` keeps the stuck-claim sweep reminding until the return is recorded: one alert can be lost.
+    // No `refundKey` here: with one, recording the return would read this event as the outcome and write no `refund_reconciled`.
+    details: {
+      ...late,
+      providerStatus: 'completed',
+      via: VIA_CONFIRMATION,
+      ...(returnOpen ? { returnOpen } : {}),
+    },
     now,
   });
-  if (claim.refundKey || loadOrder(db, storeId, p.order_id).status === 'refunded') return null;
+  const order = loadOrder(db, storeId, p.order_id);
+  if (claim.refundKey) {
+    // Whether the confirmation reversed the whole order or (for some lines) booked nothing. Silent only when already recorded.
+    if (returnOpen)
+      queueMoneyAlert({
+        kind: 'return_refund_not_recorded',
+        orderId: p.order_id,
+        body: `Order ${order.order_number}: the provider confirmed refund ${late.refundId} of ${late.amount} piastres for a return that is still open. ${order.status === 'refunded' ? 'The order already reads refunded.' : 'No receipt or books entry exists for it.'} Complete the return with "Already refunded, record only". Do not refund it again.`,
+        context: { refundKey: claim.refundKey },
+      });
+    return null;
+  }
+  // an order already reversed has nothing left to book: booking it again would issue a second receipt and entry
+  if (order.status === 'refunded') return null;
   try {
     refundOrder(db, {
       storeId,
@@ -2083,6 +2125,36 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       body: `Order ${o.order_number}: a refund of ${answered.amount} piastres got no answer from ${input.provider}, which now reports refund ${r.refundId} of ${reported} piastres. ${reported} is counted. Check in the provider dashboard that it is the same refund.`,
       context: { claimId: answered.claimId, refundId: r.refundId, claimed: answered.amount },
     });
+  if (r.status === 'failed') {
+    // a claim the merchant recorded by hand, matched by the refund id we were given, else by the amount
+    const hit = events.find(e => {
+      if (e.eventType !== REFUND_RECONCILED_EVENT || e.details.seenAtProvider !== true)
+        return false;
+      const known = events.find(
+        x => x.eventType === REFUND_EXECUTED_EVENT && x.details.claimId === e.details.claimId
+      )?.details.refundId;
+      return known ? known === r.refundId : !r.amount || r.amount === e.details.amount;
+    });
+    if (hit) {
+      addPaymentEvent(db, {
+        storeId: input.storeId,
+        paymentId: p.id,
+        orderId: p.order_id,
+        eventType: REFUND_REVIEW_EVENT,
+        provider: input.provider,
+        details: {
+          claimId: hit.details.claimId,
+          refundId: r.refundId,
+          reason: 'failed_after_recorded_by_hand',
+        },
+        now,
+      });
+      alerts.push({
+        ...failedAfterRecorded(p.order_id, hit.details.amount as number),
+        paymentId: p.id,
+      });
+    }
+  }
   const orderAlreadyReversed = o.status === 'refunded';
   // A confirmation of a refund WE sent settles against what we booked, never against its amount: a line return that uses up what
   // is left on the card is not "the whole order". Ours: the claim this event is matched to, or the one carrying its refund id.

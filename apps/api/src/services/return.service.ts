@@ -829,7 +829,7 @@ export class ReturnService {
         throw new AppError(
           502,
           'PROVIDER_REFUND_INDETERMINATE',
-          'The refund was recorded but this return could not be finished. Do NOT refund it again: check the provider dashboard, then complete this return with "Already refunded - record only".'
+          'The refund was recorded but this return could not be finished. Do NOT refund it again: check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded - record only". With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
         );
       }
       await ReturnService.updateStatusOnDo(
@@ -1324,7 +1324,9 @@ export class ReturnService {
     /** B2B Task 8b: per return item id, the refund the merchant chose instead of the computed one (with a reason). */
     refundOverrides: RefundOverrides = {},
     /** D8: whether the delivery fee goes back on a refund of every line paid outside the provider; absent = the method's default. */
-    deliveryFee?: 'returned' | 'kept'
+    deliveryFee?: 'returned' | 'kept',
+    /** "record only" of a card refund already sent: the merchant saw it at the payment company. */
+    seenAtProvider?: boolean
   ) {
     const returnRequest = await this.getById(storeId, returnId);
 
@@ -1337,7 +1339,8 @@ export class ReturnService {
         _userId,
         refundMethod,
         refundOverrides,
-        deliveryFee
+        deliveryFee,
+        seenAtProvider
       );
 
     if (returnRequest.status !== 'received' && returnRequest.status !== 'inspecting') {
@@ -1568,7 +1571,7 @@ export class ReturnService {
             throw new AppError(
               502,
               'PROVIDER_REFUND_INDETERMINATE',
-              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard, then complete this return with "Already refunded — record only" so it is recorded without a second refund.'
+              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded — record only" so it is recorded without a second refund. With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
             );
           }
           // Refused before anything was sent (a refund already issued for this
@@ -1795,7 +1798,8 @@ export class ReturnService {
     userId: string,
     refundMethod: string,
     refundOverrides: RefundOverrides,
-    deliveryFee?: 'returned' | 'kept'
+    deliveryFee?: 'returned' | 'kept',
+    seenAtProvider?: boolean
   ) {
     const walletFeature =
       refundMethod === 'store_credit' &&
@@ -1806,9 +1810,11 @@ export class ReturnService {
       refundOverrides,
       walletFeature,
       ...(deliveryFee ? { deliveryFee } : {}),
+      ...(seenAtProvider ? { seenAtProvider } : {}),
     };
     const plan = await money.returnClaim(claimArgs);
-    let providerRefundExecuted = false;
+    // "record only" of money the card was already sent keeps the claim whatever fails: released, it could be paid again
+    let providerRefundExecuted = plan.recordsSentCard === true;
     try {
       let gatewayRanFullEffects = false;
       let gatewayAmount: number | undefined;
@@ -1848,7 +1854,7 @@ export class ReturnService {
             throw new AppError(
               502,
               'PROVIDER_REFUND_INDETERMINATE',
-              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard, then complete this return with "Already refunded — record only" so it is recorded without a second refund.'
+              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded — record only" so it is recorded without a second refund. With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
             );
           if (err instanceof AppError && err.statusCode < 500) throw err;
           throw new AppError(
@@ -1859,10 +1865,19 @@ export class ReturnService {
         }
       }
       const done = await money.returnFinish(
-        { ...claimArgs, userId, gatewayAmount, gatewayRanFullEffects },
-        `return-finish:${returnId}`
+        {
+          ...claimArgs,
+          userId,
+          gatewayAmount,
+          gatewayRanFullEffects,
+          ...(plan.recordsSentCard ? { recordingSent: true } : {}),
+        },
+        // no marker key when recording: a second click must be answered "replayed", not the first answer again
+        plan.recordsSentCard ? undefined : `return-finish:${returnId}`
       );
-      if (plan.isInventoryRestoring && plan.orderId && !gatewayRanFullEffects) {
+      // recording a sent card refund: a second click, and an order that refund already reversed, run no effects again
+      const effectsDone = plan.recordsSentCard && (done.replayed || done.alreadyReversed);
+      if (plan.isInventoryRestoring && plan.orderId && !gatewayRanFullEffects && !effectsDone) {
         if (plan.isFullReturn) {
           await OrderService.applyRefundEffects(storeId, plan.orderId);
         } else {
@@ -1883,7 +1898,8 @@ export class ReturnService {
       const [shown] = await withRefundMoney(storeId, [row!]);
       return { ...shown, tierCarryWaived: done.tierCarryWaived };
     } catch (err) {
-      if (providerRefundExecuted) {
+      // the one case where a recording claim is released: the card claim itself was given back, so nothing was paid
+      if (providerRefundExecuted && (err as { code?: string }).code !== 'CARD_REFUND_RELEASED') {
         logger.error(
           { storeId, returnId },
           '[ReturnService] completion failed AFTER the provider refund executed — claim not released so a retry cannot refund twice; reconcile manually'
@@ -2106,6 +2122,9 @@ export class ReturnService {
       }
     }
 
+    // too early to record a card refund the company has not answered about
+    if (figures?.recordFrom !== undefined) gateway.alreadyPaidToCustomer = false;
+
     if (gateway.available && figures?.original)
       gateway = {
         ...gateway,
@@ -2119,6 +2138,14 @@ export class ReturnService {
       type: returnRequest.type,
       isFullReturn,
       recordedAmount: figures?.outside?.outside ?? recordedAmount,
+      /** "Record only" after the card was sent records this, not `recordedAmount`; absent when nothing was sent. */
+      ...(figures?.sentToCard !== undefined ? { sentToCard: figures.sentToCard } : {}),
+      /** what that same step gives back to the customer's wallet */
+      ...(figures?.recordWallet !== undefined ? { recordWallet: figures.recordWallet } : {}),
+      /** the company has not answered: "record only" is offered from this moment, not before */
+      ...(figures?.recordFrom !== undefined
+        ? { recordFrom: new Date(figures.recordFrom).toISOString() }
+        : {}),
       /** Cash, bank, record only, credit the shop keeps: what the customer wallet gets back first, on top of `recordedAmount`. */
       walletBack: figures?.outside?.wallet ?? 0,
       storeCreditToWallet:
@@ -2445,7 +2472,7 @@ export class ReturnService {
       throw new AppError(
         409,
         'REFUND_ALREADY_ISSUED',
-        'A refund for this return was already sent to the payment provider. Check the provider dashboard, then complete this return with "Already refunded — record only" so it is recorded without refunding again.'
+        'A refund for this return was already sent to the payment provider. Check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded — record only" so it is recorded without refunding again. With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
       );
     }
   }
