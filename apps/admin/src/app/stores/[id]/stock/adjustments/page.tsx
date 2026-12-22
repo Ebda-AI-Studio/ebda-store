@@ -8,7 +8,11 @@ import { DateRangePicker } from '@/components/DateRangePicker';
 import { SearchInput } from '@/components/SearchInput';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
-import { apiGet } from '@/lib/api';
+import { apiGet, apiPost } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { productLabel } from '@/lib/product-label';
+import { useLocale } from 'next-intl';
+import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ErrorState';
 import type { Period, ResolvedDateRange } from '../../analytics/_components/types';
@@ -26,6 +30,13 @@ interface AdjustmentRow {
   status: 'draft' | 'posted';
   createdAt: string;
   totalValueImpact: number;
+  items?: Array<{
+    id: string;
+    deltaQty: number;
+    unitCost?: number;
+    product?: { name: string; nameAr?: string | null } | null;
+    variant?: { sku: string | null; title?: string | null; titleAr?: string | null } | null;
+  }>;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -36,6 +47,12 @@ export default function StockAdjustmentsPage() {
   const router = useRouter();
   const t = useT('stock.adjustments');
   const tc = useT('common');
+  const locale = useLocale();
+  const { user } = useAuth();
+  // the server takes approval from a store admin only
+  const canApprove = user?.role === 'store_admin' || user?.role === 'super_admin';
+  const { success: toastSuccess, error: toastError } = useToast();
+  const [approving, setApproving] = useState<string | null>(null);
 
   const [period, setPeriod] = useState<Period>('last_30');
   const [customRange, setCustomRange] = useState<ResolvedDateRange | undefined>(undefined);
@@ -61,6 +78,19 @@ export default function StockAdjustmentsPage() {
       })
       .catch(() => setError(t('loadFailed')));
   }, [storeId, period, customRange, retryKey]);
+
+  // One press: the button is off while the request runs, and the server posts a draft once (a second post is refused).
+  async function approve(adj: AdjustmentRow) {
+    setApproving(adj.id);
+    const { error: apiError } = await apiPost(
+      `/api/v1/stores/${storeId}/stock-adjustments/${adj.id}/post`,
+      {}
+    );
+    if (apiError) toastError(t('approveFailed'), apiError.message);
+    else toastSuccess(t('approved', { number: adj.adjustmentNumber }));
+    setApproving(null);
+    setRetryKey(k => k + 1);
+  }
 
   // Client-side filter: match adjustment number or type (case-insensitive).
   const filteredAdjustments = useMemo(() => {
@@ -103,7 +133,7 @@ export default function StockAdjustmentsPage() {
               isDraft ? 'bg-warning/10 text-warning-ink' : 'bg-success/10 text-success-ink'
             }`}
           >
-            {adj.status}
+            {t(`statuses.${adj.status}`)}
           </span>
         );
       },
@@ -117,10 +147,17 @@ export default function StockAdjustmentsPage() {
       header: t('impact'),
       alignEnd: true,
       cell: adj => {
+        // a line with no cost price makes the total unknown; a green 0.00 would say nothing was lost
+        if (adj.items?.some(item => item.deltaQty !== 0 && item.unitCost === 0))
+          return <span className="text-muted-foreground">—</span>;
         return (
           <span
             className={`font-mono text-xs font-semibold ${
-              adj.totalValueImpact < 0 ? 'text-destructive-ink' : 'text-success-ink'
+              adj.totalValueImpact < 0
+                ? 'text-destructive-ink'
+                : adj.totalValueImpact > 0
+                  ? 'text-success-ink'
+                  : 'text-muted-foreground'
             }`}
           >
             <SignedNumber
@@ -131,6 +168,36 @@ export default function StockAdjustmentsPage() {
           </span>
         );
       },
+    },
+    {
+      header: '',
+      alignEnd: true,
+      mobileActions: true,
+      cell: adj =>
+        adj.status === 'draft' && canApprove ? (
+          <div className="flex flex-col items-start gap-1 md:items-end">
+            {/* what approving changes, read before the press */}
+            <ul className="text-xs text-muted-foreground">
+              {(adj.items ?? []).map(item => (
+                <li key={item.id}>
+                  {item.product ? productLabel(item.product, locale) : ''}
+                  {item.variant
+                    ? ` (${(locale === 'ar' && item.variant.titleAr) || item.variant.title || item.variant.sku || ''})`
+                    : ''}{' '}
+                  <SignedNumber value={item.deltaQty} plus format={abs => String(abs)} />
+                </li>
+              ))}
+            </ul>
+            <Button
+              type="button"
+              size="sm"
+              disabled={approving !== null}
+              onClick={() => void approve(adj)}
+            >
+              {t('approve')}
+            </Button>
+          </div>
+        ) : null,
     },
   ];
 

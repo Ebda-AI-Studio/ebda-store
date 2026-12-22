@@ -94,7 +94,7 @@
       }
     },
     "inventory": {
-      "backorderObject": "الطلب الآجل على {count} منتج",
+      "backorderObject": "الطلب الآجل على كل المنتجات النشطة",
       "backorderEnableConsequence": "الزباين هيقدروا يطلبوا المنتجات حتى لو خلصت من المخزون.",
       "backorderDisableConsequence": "المنتجات اللي خلصت من المخزون مش هينفع تتطلب.",
       "backorderEnableFailed": "معرفناش نفعّل الطلب الآجل. جرّب تاني.",
