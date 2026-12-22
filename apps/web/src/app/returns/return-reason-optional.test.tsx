@@ -38,7 +38,7 @@ vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ isAuthenticated: signedIn, isLoading: false }),
 }));
 vi.mock('../../hooks/useNumerals', () => ({ useNumerals: () => ({ localize: String }) }));
-vi.mock('../../lib/api', () => ({ api: { post: apiPost } }));
+vi.mock('../../lib/api', () => ({ API_URL: '/api/v1', api: { post: apiPost } }));
 
 import ReturnsClient from './ReturnsClient';
 import GuestReturnForm from './GuestReturnForm';
