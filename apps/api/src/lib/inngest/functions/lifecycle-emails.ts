@@ -71,7 +71,10 @@ function schedule(
 /** Reasons that mean "stop the whole sequence for this store". */
 const STOP = new Set(['opted_out', 'store_not_active']);
 
-/** While the platform switch cannot be read: ask again every 3 hours, for a day. After that the mail is too late anyway. */
+/**
+ * While the platform switch cannot be read, or the mail cannot be queued: ask again every 3 hours, for a day. After that the
+ * mail is too late anyway.
+ */
 const AGAIN_MS = 3 * 60 * 60 * 1000;
 const AGAIN_MAX = 8;
 
@@ -81,7 +84,7 @@ async function sendOrAskAgain(
   send: () => Promise<LifecycleResult>
 ): Promise<LifecycleResult> {
   let r = await step.run(id, send);
-  for (let n = 1; r.status === 'later' && n <= AGAIN_MAX; n++) {
+  for (let n = 1; (r.status === 'later' || r.status === 'failed') && n <= AGAIN_MAX; n++) {
     await step.sleep(`${id}-wait-${n}`, AGAIN_MS);
     r = await step.run(`${id}-again-${n}`, send);
   }

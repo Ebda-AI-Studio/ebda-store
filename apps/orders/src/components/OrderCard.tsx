@@ -3,7 +3,14 @@
 import Link from 'next/link';
 import type { Order } from '@/lib/orders';
 import { StatusBadge } from './StatusBadge';
-import { formatMoney, formatDateTime, customerName } from '@/lib/format';
+import {
+  formatMoney,
+  formatDateTime,
+  deletedCustomer,
+  isErasedAddress,
+  personName,
+  shownEmail,
+} from '@/lib/format';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { ConfirmInstapayButton } from './ConfirmInstapayButton';
 
@@ -33,8 +40,13 @@ export function OrderCard({
   // entered in the shipping address (then their email) so the card always shows
   // a real name, not just the order ref.
   const addr = order.shippingAddress;
-  const guestName = addr ? `${addr.firstName ?? ''} ${addr.lastName ?? ''}`.trim() : '';
-  const name = customerName(order.customer, '') || guestName || addr?.email || '';
+  const guestName = isErasedAddress(addr)
+    ? deletedCustomer(locale)
+    : personName(addr?.firstName, addr?.lastName, locale);
+  const name =
+    personName(order.customer?.firstName, order.customer?.lastName, locale) ||
+    guestName ||
+    shownEmail(addr?.email);
   const primaryLine = name || orderRef;
   const secondaryRef = name ? orderRef : null;
 

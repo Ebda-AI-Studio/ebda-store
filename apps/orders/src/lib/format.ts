@@ -78,6 +78,13 @@ export function formatAddressLines(
 ): string[] {
   if (!addr) return [];
   const isAr = locale === 'ar';
+  // The merchant reads a sentence, never the raw marker: nothing else is left to show (the admin's words, register row 3316).
+  if (isErasedAddress(addr))
+    return [
+      isAr
+        ? 'بيانات العميل اتمسحت بناءً على طلبه.'
+        : "This customer's data was erased at their request.",
+    ];
   const a = addr as ExtendedAddressJson;
   const lines: string[] = [];
 
@@ -168,11 +175,26 @@ export function formatAddressLines(
   return lines;
 }
 
-export function customerName(
-  customer: { firstName?: string; lastName?: string } | null | undefined,
-  fallback = '—'
+// What an erasure writes into the name (packages/repo customer-auth, apps/api auth.service).
+const ERASED_NAMES = new Set(['Deleted User', 'Erased User']);
+
+/** An erased customer's order keeps only `{ anonymized: true }` as its address (packages/repo erase-shopper, job-ops-b). */
+export const isErasedAddress = (address: object | null | undefined): boolean =>
+  (address as { anonymized?: unknown } | null | undefined)?.anonymized === true;
+
+/** The e-mail to show: none for the placeholder an erasure writes on an account. */
+export const shownEmail = (email: string | null | undefined): string =>
+  email && !email.endsWith('@anonymized.local') ? email : '';
+
+/** A person's full name as the merchant reads it, empty when there is none: an erased account is said in the screen's language. */
+export function personName(
+  first: string | null | undefined,
+  last: string | null | undefined,
+  locale: string
 ): string {
-  if (!customer) return fallback;
-  const name = `${customer.firstName ?? ''} ${customer.lastName ?? ''}`.trim();
-  return name || fallback;
+  const name = [first, last].filter(Boolean).join(' ').trim();
+  return ERASED_NAMES.has(name) ? deletedCustomer(locale) : name;
 }
+
+export const deletedCustomer = (locale: string): string =>
+  locale.startsWith('ar') ? 'عميل محذوف' : 'Deleted customer';

@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   trialMail: vi.fn(),
   /** how often the platform switch is still unreadable */
   unreadable: 0,
+  /** how often the mail still fails to queue */
+  queueDown: 0,
   order: [] as string[],
   handlers: {} as Record<string, (ctx: unknown) => Promise<unknown>>,
 }));
@@ -25,6 +27,10 @@ vi.mock('@api/services/lifecycle-emails.service', () => ({
     if (h.unreadable > 0) {
       h.unreadable--;
       return { status: 'later' };
+    }
+    if (h.queueDown > 0) {
+      h.queueDown--;
+      return { status: 'failed', reason: 'ENQUEUE_FAILED' };
     }
     h.sent.push({ kind, at: h.now, dueAt: o.dueAt?.getTime() });
     return { status: 'sent' };
@@ -91,6 +97,7 @@ beforeEach(() => {
   h.trialEndsAt = new Date(CREATED + 14 * DAY).toISOString();
   h.order = [];
   h.unreadable = 0;
+  h.queueDown = 0;
   h.trialMail.mockReset();
 });
 
@@ -197,7 +204,32 @@ describe('the platform switch cannot be read', () => {
   });
 });
 
+describe('a mail that fails to queue (row 3996)', () => {
+  it('is asked for again 3 hours later instead of being lost', async () => {
+    h.queueDown = 1;
+    expect(days(await run(0))).toEqual({
+      add_products: 1.125,
+      payment_shipping: 3,
+      test_order: 5,
+      share_link: 7,
+    });
+  });
+});
+
 describe('the trial mail in the daily billing run', () => {
+  it('one that failed to queue is asked for again an hour later (row 3996)', async () => {
+    let down = true;
+    h.trialMail.mockImplementation(async (id: string) => {
+      if (id === 't1' && down) {
+        down = false;
+        return 'failed';
+      }
+      return 'sent';
+    });
+    expect(await h.handlers['billing-renewal-daily']!({ step })).toMatchObject({ trialMails: 2 });
+    expect(h.trialMail).toHaveBeenCalledTimes(3);
+  });
+
   it('comes after the renewals, and one that fails stops neither the run nor the next one', async () => {
     h.trialMail.mockImplementation(async (id: string) => {
       h.order.push(id);

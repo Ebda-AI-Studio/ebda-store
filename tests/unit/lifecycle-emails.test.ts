@@ -101,12 +101,16 @@ vi.mock('@ebda/database', () => ({
           where,
           data,
         }: {
-          where: { storeId: string; kind: string };
-          data: { status: string; reason: string };
+          where: { storeId: string; kind: string; status?: string; reason?: string };
+          data: { status: string; reason: string | null };
         }) => {
+          let count = 0;
           for (const r of db.rows)
-            if (r.storeId === where.storeId && r.kind === where.kind) Object.assign(r, data);
-          return { count: 1 };
+            if (Object.entries(where).every(([k, v]) => (r as Record<string, unknown>)[k] === v)) {
+              Object.assign(r, data);
+              count++;
+            }
+          return { count };
         },
         findMany: async () => db.rows,
       },
@@ -408,6 +412,15 @@ describe('processLifecycleEmail', () => {
     expect(db.rows[0]).toMatchObject({ kind: 'share_link', status: 'failed' });
     const log = await listLifecycleLog(STORE);
     expect(log.entries.find(e => e.kind === 'share_link')?.status).toBe('failed');
+  });
+
+  it('a mail that failed to queue is sent by the next try, once (row 3996)', async () => {
+    sendMock.mockRejectedValueOnce(new Error('queue down'));
+    await processLifecycleEmail(STORE, 'share_link');
+    expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({ status: 'sent' });
+    expect(db.rows[0]).toMatchObject({ kind: 'share_link', status: 'sent', reason: null });
+    expect(await processLifecycleEmail(STORE, 'share_link')).toEqual({ status: 'duplicate' });
+    expect(sendMock).toHaveBeenCalledTimes(2);
   });
 
   it('trial_recap carries the recovered-cart count and skips a store that is no longer trialing', async () => {

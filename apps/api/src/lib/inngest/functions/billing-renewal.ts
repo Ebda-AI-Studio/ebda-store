@@ -90,7 +90,8 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       findTrialMailCandidates(new Date(nowIso))
     );
     let trialMails = 0;
-    // 'later' = the platform switch of these mails could not be read: asked again an hour later, 3 times, all on this day.
+    // 'later' = the platform switch of these mails could not be read, 'failed' = the mail could not be queued: both are asked
+    // again an hour later, 3 times, all on this day.
     for (let round = 0; trialIds.length > 0 && round <= 3; round++) {
       if (round > 0) await step.sleep(`trial-mail-wait-${round}`, '1h');
       const again = round > 0 ? `-again-${round}` : '';
@@ -101,7 +102,7 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
             sendTrialMail(id, new Date(nowIso))
           );
           if (r === 'sent') trialMails++;
-          if (r === 'later') later.push(id);
+          if (r === 'later' || r === 'failed') later.push(id);
         } catch (err) {
           logger.error({ err, subscriptionId: id }, '[billing] trial mail failed');
         }

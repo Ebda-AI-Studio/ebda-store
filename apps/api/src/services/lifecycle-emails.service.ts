@@ -376,8 +376,17 @@ export async function processLifecycleEmail(
   }
   if (!seriesOn) return skip('series_off');
 
-  // Win the row first; only the winner sends.
-  if (!(await record_('sent', null))) return { status: 'duplicate' };
+  // Win the row first; only the winner sends. A row left by a mail that never reached the queue can be won again (one winner,
+  // by the status in the WHERE), or that mail would never go out.
+  if (!(await record_('sent', null))) {
+    const { count } = await withStore(storeId, tx =>
+      tx.storeLifecycleEmail.updateMany({
+        where: { storeId, kind, status: 'failed', reason: 'ENQUEUE_FAILED' },
+        data: { status: 'sent', reason: null },
+      })
+    );
+    if (count !== 1) return { status: 'duplicate' };
+  }
 
   const lang: 'ar' | 'en' =
     (store.settings as { defaultLanguage?: string } | null)?.defaultLanguage === 'en' ? 'en' : 'ar';
