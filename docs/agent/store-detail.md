@@ -161,3 +161,5 @@ Knowledge graph at `graphify-out/`. ALWAYS read `graphify-out/GRAPH_REPORT.md` b
 ## Cross-project standing rules
 
 The global `~/.claude/CLAUDE.md` and its memory pointers govern here too, and win wherever this file disagrees (ONE-TRUTH-1222). They are intentionally not restated in this file.
+
+Still in force here: documentation parity (`os/standard/docs-parity.md` in ebda-foundation) and the 15 code-quality gates (their text is in the global memory file `reference-claude-md-detail`).
