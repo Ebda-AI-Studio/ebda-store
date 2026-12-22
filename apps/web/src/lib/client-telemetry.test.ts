@@ -29,7 +29,12 @@ describe('client telemetry before Sentry loads', () => {
     expect(sdk.initSentry.mock.invocationCallOrder[0]!).toBeLessThan(
       sdk.captureException.mock.invocationCallOrder[0]!
     );
+    // ours is off, so the test listens itself: an error event nobody listens to fails the whole run as uncaught
+    const own = vi.fn();
+    window.addEventListener('error', own);
     window.dispatchEvent(new ErrorEvent('error', { error: new Error('late'), message: 'late' }));
+    window.removeEventListener('error', own);
+    expect(own).toHaveBeenCalledTimes(1);
     expect(sdk.captureException).toHaveBeenCalledTimes(1);
   });
 
