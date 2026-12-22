@@ -661,29 +661,31 @@ export default function NewOrderPage() {
             </div>
           )}
 
-          {/* Manual shipping override */}
-          <div className="mt-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">{t('shippingSection.overrideLabel')}</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder={t('shippingSection.overridePlaceholder')}
-                value={shippingOverrideMajor}
-                onChange={e => setShippingOverrideMajor(e.target.value)}
-                dir="ltr"
-                className={`${FIELD_CLASSES} w-48`}
-              />
-              {typeof shippingOverrideFils === 'number' && (
-                <p className="text-xs text-primary">
-                  {t('shippingSection.overrideActive', {
-                    price: formatPrice(shippingOverrideFils),
-                  })}
-                </p>
-              )}
-            </label>
-          </div>
+          {/* Manual shipping override: the server takes it from a store admin only, and refuses the whole order otherwise */}
+          {canOverrideCoupon && (
+            <div className="mt-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">{t('shippingSection.overrideLabel')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder={t('shippingSection.overridePlaceholder')}
+                  value={shippingOverrideMajor}
+                  onChange={e => setShippingOverrideMajor(e.target.value)}
+                  dir="ltr"
+                  className={`${FIELD_CLASSES} w-48`}
+                />
+                {typeof shippingOverrideFils === 'number' && (
+                  <p className="text-xs text-primary">
+                    {t('shippingSection.overrideActive', {
+                      price: formatPrice(shippingOverrideFils),
+                    })}
+                  </p>
+                )}
+              </label>
+            </div>
+          )}
         </section>
 
         {/* Products */}
