@@ -325,13 +325,15 @@ declare module '@ebda-src/repo' {
     d1: unknown,
     fromDay: string,
     toDay: string,
-    limit: number
+    limit: number,
+    storeId?: string
   ): Promise<AiCallMeterStoreMonthRow[]>;
   export function meterRawStoreModels(
     d1: unknown,
     from: number,
     to: number,
-    limit: number
+    limit: number,
+    storeId?: string
   ): Promise<AiCallMeterStoreMonthRow[]>;
   /** platform/billing-cas.ts: guarded one-statement billing writes on the platform D1; each returns the rows it changed. */
   export function updatePendingClaim(

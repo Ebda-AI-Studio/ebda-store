@@ -47,7 +47,12 @@ import { autoReadOf } from '../payment-providers/instapay-receipt.service';
 import { instapayHandle } from './manual-config';
 import { chargeFor } from './charge-amount';
 import { isInterval, type BillingInterval } from './period';
-import { reconcileStoreAccess, recordManualPayment, recordManualRefund } from './account.service';
+import {
+  claimTerms,
+  reconcileStoreAccess,
+  recordManualPayment,
+  recordManualRefund,
+} from './account.service';
 import { manualPaymentKey } from './receipt-hold';
 import {
   getAutoMode,
@@ -394,7 +399,30 @@ async function decideAndActivateLocked(args: {
       ? plan.priceYearlyMinor
       : plan.priceMonthlyMinor
     : null;
-  const expectedAmountMinor = listPrice ? (await chargeFor(listPrice)).totalMinor : 0;
+  let expectedAmountMinor = listPrice ? (await chargeFor(listPrice)).totalMinor : 0;
+  // PLAN-AI-1: a claim for less than the full price may be the difference for the days left. The amount required is then the
+  // one we quoted, from the terms the approval itself uses (`claimTerms`); anything else still waits for a person.
+  if (listPrice && claim.amountMinor < expectedAmountMinor) {
+    const sub = await withStore(storeId, tx =>
+      tx.storeSubscription.findUnique({ where: { storeId } })
+    );
+    const terms = sub
+      ? await claimTerms({
+          storeId,
+          sub,
+          planCode: claim.planCode,
+          interval,
+          newPriceMinor: listPrice,
+          now: new Date(now),
+          claim,
+        }).catch(err => {
+          // fail closed: the full price stays required, so the claim waits for a person
+          logger.error({ err, claimId }, '[instapay-auto] claim terms could not be read');
+          return null;
+        })
+      : null;
+    if (terms) expectedAmountMinor = terms.quotedMinor;
+  }
   const monthlyAmount = plan?.priceMonthlyMinor
     ? (await chargeFor(plan.priceMonthlyMinor)).totalMinor
     : null;
