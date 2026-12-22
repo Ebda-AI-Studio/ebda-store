@@ -2875,10 +2875,7 @@ export default function CheckoutClient() {
                           !shippingSettled
                         }
                       >
-                        {t(
-                          'Continue to payment',
-                          '\u0627\u0644\u0645\u062a\u0627\u0628\u0639\u0629 \u0644\u0644\u062f\u0641\u0639'
-                        )}
+                        {t('Continue to payment', 'كمّل للدفع')}
                       </Button>
                     </div>
                   </div>

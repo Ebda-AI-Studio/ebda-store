@@ -240,7 +240,11 @@ export function VariantSelector({
               {selectedDisplay && (
                 <span className="text-sm text-muted-foreground">{selectedDisplay}</span>
               )}
-              {option.name === sizeGuideOption && <span className="-my-3 ms-2">{sizeGuide}</span>}
+              {/* 44 px to tap without moving the label: the box sits 4 px higher (the buttons below paint
+                  over anything that reaches them) and the padding puts the text back. */}
+              {option.name === sizeGuideOption && (
+                <span className="relative z-10 -mt-4 -mb-2 ms-2 [&>button]:pt-2">{sizeGuide}</span>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               {option.values.map(({ value, valueAr, swatchHex, swatchImageUrl }) => {

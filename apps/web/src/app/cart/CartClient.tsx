@@ -551,7 +551,8 @@ export default function CartClient() {
             >
               {t('Shopping cart', '\u0633\u0644\u0629 \u0627\u0644\u062a\u0633\u0648\u0642')}
             </h1>
-            {(cartItems.length > 0 || cartBundles.length > 0) && (
+            {/* The count leaves unavailable lines out: with only those left, say nothing, not "0 items". */}
+            {cartCount > 0 && (
               <p className="mt-2 text-muted-foreground" style={cartZoneStyle(cartLabelZone)}>
                 {countText(lang, cartCount, ITEMS, localize(cartCount))}{' '}
                 {t('in your cart', 'في سلتك')}
