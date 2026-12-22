@@ -28,7 +28,7 @@ const CONSENT_BTN =
   'inline-flex min-h-11 flex-1 items-center justify-center rounded-lg px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:text-sm md:flex-none md:px-5';
 
 /**
- * How long the bar lets pointers through after it appears: seeing something new and stopping a tap takes about a quarter of a
+ * How long the bar ignores pointers after it appears: seeing something new and stopping a tap takes about a quarter of a
  * second, and the tap itself is already moving. Reading the sentence and choosing takes longer, so a real answer is not slowed.
  */
 const ARM_MS = 500;
@@ -72,7 +72,7 @@ export function CookieConsentBanner() {
 
   // The bar mounts late, so it can appear under a finger that is already aimed at, or down on, "Sign in" or a product: the
   // tap then lands on "Reject" or "Accept". A pointer click counts on the bar only if its press STARTED on the bar, and for
-  // the first moment (ARM_MS below) the bar lets pointers through to the page. Listening starts here, before the bar mounts.
+  // the first moment (ARM_MS below) a cover over the bar takes the pointers. Listening starts here, before the bar mounts.
   // A keyboard or screen-reader click has detail 0 and counts from the start.
   useEffect(() => {
     let began = false;
@@ -106,7 +106,8 @@ export function CookieConsentBanner() {
     window.dispatchEvent(new Event('resize'));
   }, [shown]);
 
-  // A tap already on its way when the bar appears reaches the page instead (see the click rule above).
+  // A tap already on its way when the bar appears does nothing. It is NOT passed on to the page: behind the bar can be the
+  // button that places the order (checkout/PaymentStep.tsx), and nobody aimed at that either.
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!shown) return setArmed(false);
@@ -162,9 +163,10 @@ export function CookieConsentBanner() {
       aria-modal="false"
       aria-label={c.label}
       aria-describedby="cookie-banner-body"
-      className={`fixed bottom-[calc(var(--bottom-tab-h)+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-[100] border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 shadow-lg${armed ? '' : ' pointer-events-none'}`}
+      className="fixed bottom-[calc(var(--bottom-tab-h)+env(safe-area-inset-bottom))] md:bottom-0 left-0 right-0 z-[100] border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 shadow-lg"
       dir={isRtl ? 'rtl' : 'ltr'}
     >
+      {!armed && <div aria-hidden="true" data-cookie-arming className="absolute inset-0 z-10" />}
       <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 md:py-4 lg:px-8">
         <div className="flex flex-col gap-0.5 md:flex-row md:items-center md:justify-between md:gap-6">
           <p

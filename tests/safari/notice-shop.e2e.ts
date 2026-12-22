@@ -1,83 +1,92 @@
 /**
- * The cookie notice mounts late. A tap aimed at the page at the moment it appears must reach the page, and must never answer
- * the notice (seen on a phone: "Sign in" became "Reject all"). Matched by the shopper project (`shop.e2e.ts`).
+ * The cookie notice mounts late. A tap aimed at the page at the moment it appears must never answer it (seen on a phone:
+ * "Sign in" became "Reject all"), and must not fall through to what is behind it. Matched by the shopper project (`shop.e2e.ts`).
+ * Nothing here depends on the runner's speed: the notice's two timers are held and released by the test.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
 import { open, PRODUCTS, SHOP, test } from './phone';
 
-/**
- * Keeps the notice away until `appearUnder` lets it in: the fonts never report ready and its 1.2 s fallback is held. The 500 ms
- * timer that arms it afterwards is held too, so a slow runner still taps inside that window.
- */
+type Held = { letNoticeIn: () => void; armNotice: () => void; clicked: number };
+
+/** The notice waits for `letNoticeIn` (fonts never ready, 1.2 s fallback held) and stays unarmed until `armNotice`. */
 async function holdNotice(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as { letNoticeIn: () => void };
+    const w = window as unknown as Held;
     const real = window.setTimeout.bind(window);
-    const held: Array<() => void> = [];
+    const mount: Array<() => void> = [];
+    const arm: Array<() => void> = [];
     let letIn = false;
     window.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
-      if (ms === 1200) return (held.push(fn), 0);
-      if (ms === 500 && letIn) return 0; // never arms
+      if (ms === 1200) return (mount.push(fn), 0);
+      if (ms === 500 && letIn) return (arm.push(fn), 0);
       return real(fn, ms, ...rest);
     }) as typeof window.setTimeout;
     Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) });
     w.letNoticeIn = () => {
       letIn = true;
-      held.splice(0).forEach(fn => fn());
+      mount.splice(0).forEach(fn => fn());
     };
+    w.armNotice = () => arm.splice(0).forEach(fn => fn());
   });
 }
 
-/** Lets the notice in, puts the middle of `target` under it, and returns that point. The page remembers what a tap clicks. */
-async function appearUnder(target: Locator) {
+/**
+ * Lets the notice in, scrolls `target` behind its "Reject" button and returns that button's middle: the worst place for a tap
+ * that was already on its way. `behind` says the target really is at that height. Clicks outside the notice are counted.
+ */
+async function appearOver(target: Locator) {
   return target.evaluate(async el => {
-    const w = window as unknown as { letNoticeIn: () => void; tapped?: boolean };
-    w.tapped = undefined;
+    const w = window as unknown as Held;
+    w.clicked = 0;
     document.addEventListener(
       'click',
       e => {
-        w.tapped = el.contains(e.target as Node);
+        if (!(e.target as Element).closest('[data-cookie-banner]')) w.clicked += 1;
         e.preventDefault();
       },
-      { capture: true, once: true }
+      true
     );
     w.letNoticeIn();
-    let bar: Element | null = null;
-    while (!(bar = document.querySelector('[data-cookie-banner]')))
+    let reject: Element | null = null;
+    while (!(reject = document.querySelector('[data-consent="reject"]')))
       await new Promise(requestAnimationFrame);
-    const under = bar.getBoundingClientRect();
+    const r = reject.getBoundingClientRect();
+    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
     const before = el.getBoundingClientRect();
-    window.scrollBy({
-      top: before.y + before.height / 2 - (under.y + under.height / 2),
-      behavior: 'instant',
-    });
-    const r = el.getBoundingClientRect();
-    const x = r.x + r.width / 2;
-    const y = r.y + r.height / 2;
-    return { x, y, covered: y > under.top && y < under.bottom };
+    window.scrollBy({ top: before.y + before.height / 2 - y, behavior: 'instant' });
+    const after = el.getBoundingClientRect();
+    return { x, y, behind: y > after.top && y < after.bottom };
   });
 }
 
+const consent = async (page: Page) =>
+  (await page.context().cookies()).filter(c => c.name.includes('consent'));
+
 async function tapAsItAppears(page: Page, target: Locator) {
-  const at = await appearUnder(target);
-  expect(at.covered, 'the notice lies over the middle of the target').toBe(true);
+  const at = await appearOver(target);
+  expect(at.behind, 'the target is behind the notice').toBe(true);
+  await expect(page.locator('[data-cookie-arming]')).toHaveCount(1);
   await page.touchscreen.tap(at.x, at.y);
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { tapped?: boolean }).tapped))
-    .toBe(true);
-  const answered = (await page.context().cookies()).filter(c => c.name.includes('consent'));
-  expect(answered, 'the tap did not answer the notice').toEqual([]);
+  expect(await consent(page), 'the tap did not answer the notice').toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as Held).clicked), 'nor reach the page').toBe(
+    0
+  );
   await expect(page.locator('[data-cookie-banner]')).toBeVisible();
+
+  // armed, the same tap is a real answer
+  await page.evaluate(() => (window as unknown as Held).armNotice());
+  await expect(page.locator('[data-cookie-arming]')).toHaveCount(0);
+  await page.locator('[data-consent="reject"]').tap();
+  await expect(page.locator('[data-cookie-banner]')).toHaveCount(0);
 }
 
-test('sign-in: a tap as the notice appears reaches the button', async ({ page }) => {
+test('sign-in: a tap as the notice appears does not answer it', async ({ page }) => {
   await holdNotice(page);
   await open(page, `${SHOP.origin}/auth/login`);
-  const signIn = page.getByRole('button', { name: 'تسجيل الدخول', exact: true });
-  await tapAsItAppears(page, signIn);
+  await tapAsItAppears(page, page.getByRole('button', { name: 'تسجيل الدخول', exact: true }));
 });
 
-test('a product card: a tap as the notice appears reaches the card', async ({ page }) => {
+test('a product card: a tap as the notice appears does not answer it', async ({ page }) => {
   await holdNotice(page);
   await open(page, `${SHOP.origin}/products`);
   const card = page
@@ -96,7 +105,7 @@ test('the main button of sign-in and sign-up can be scrolled above an unanswered
   ] as const) {
     await open(page, `${SHOP.origin}${path}`);
     const bar = page.locator('[data-cookie-banner]');
-    await expect(bar).toBeVisible();
+    await expect(page.locator('html[data-cookie-bar]')).toHaveCount(1);
     const button = page.getByRole('button', { name, exact: true });
     await page.evaluate(() =>
       window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' })

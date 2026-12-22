@@ -59,16 +59,16 @@ describe('a press that began before the cookie bar appeared', () => {
     expect(setConsent).toHaveBeenCalledWith({ marketing: false });
   });
 
-  it('lets pointers through for half a second after it appears', async () => {
+  it('is covered against pointers for half a second after it appears', async () => {
     vi.useFakeTimers();
     render(<CookieConsentBanner />);
     await show();
-    const bar = screen.getByRole('dialog');
-    expect(bar.className).toContain('pointer-events-none');
+    const cover = () => document.querySelector('[data-cookie-arming]');
+    expect(cover()).not.toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(499));
-    expect(bar.className).toContain('pointer-events-none');
+    expect(cover()).not.toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(1));
-    expect(bar.className).not.toContain('pointer-events-none');
+    expect(cover()).toBeNull();
     vi.useRealTimers();
   });
 
