@@ -8,6 +8,7 @@ import {
   HUB_FANOUT_CONCURRENCY,
   hubFanout,
   hubFanoutStoreIds,
+  hubStoreIdsAfter,
   hubStorePage,
 } from '../src/lib/platform-hub';
 import { ALL_STORES } from '../src/lib/store-owner';
@@ -147,6 +148,25 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
     expect((await hubStorePage({ ownerId: ALL_STORES, skip: 0, take: 1 })).total).toBe(
       ids.length + extra
     );
+  });
+
+  it('hubStoreIdsAfter walks past the cap: every live store once, newest first', async () => {
+    // two stores of the same moment, one on each side of a page end, are both seen
+    await insertStore('tie-b', 'owner-tie', T0 + 100_000 + 5);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await hubStoreIdsAfter(cursor);
+      expect(page.ids.length).toBeLessThanOrEqual(HUB_FANOUT_CAP);
+      seen.push(...page.ids);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor && ++pages < 10);
+    const total = (await hubStorePage({ skip: 0, take: 1 })).total;
+    expect(seen.length).toBe(total);
+    expect(new Set(seen).size).toBe(total);
+    expect(seen).toContain('hub-store-0');
+    expect(seen).not.toContain('hub-store-deleted');
   });
 
   it('searches the full live directory by Arabic name or slug without restoring deleted rows', async () => {

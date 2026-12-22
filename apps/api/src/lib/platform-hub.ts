@@ -154,6 +154,27 @@ export async function hubFanoutStoreIds(
   };
 }
 
+/**
+ * The same ids, but all of them: one page of at most `HUB_FANOUT_CAP` after `cursor` (`<created_at>_<id>`), so one request stays
+ * bounded and a caller that must not miss a store asks again until `nextCursor` is null.
+ */
+export async function hubStoreIdsAfter(
+  cursor?: string
+): Promise<{ ids: string[]; nextCursor: string | null }> {
+  const cut = cursor?.indexOf('_') ?? -1;
+  const after = cursor ? [Number(cursor.slice(0, cut)), cursor.slice(cut + 1)] : [];
+  const rows = await d1All<{ id: string; created_at: number }>(
+    `SELECT id, created_at FROM stores WHERE deleted_at IS NULL ${after.length ? 'AND (created_at < ?1 OR (created_at = ?1 AND id > ?2))' : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}`,
+    ...after
+  );
+  const page = rows.slice(0, HUB_FANOUT_CAP);
+  const last = page[page.length - 1];
+  return {
+    ids: page.map(r => r.id),
+    nextCursor: last && rows.length > HUB_FANOUT_CAP ? `${last.created_at}_${last.id}` : null,
+  };
+}
+
 /** `fn` for each id with at most `HUB_FANOUT_CONCURRENCY` in flight; a failing store is skipped and reported, never fatal. */
 export async function hubFanout<T>(
   ids: string[],
