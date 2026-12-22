@@ -10,7 +10,8 @@ import {
   type SalesGranularity,
 } from './types';
 import { Button } from '@/components/ui/Button';
-import { chartGapClass, chartLabelStep } from '@/components/chart-columns';
+import { ChartAxis } from '@/components/ChartAxis';
+import { chartGapClass } from '@/components/chart-columns';
 
 interface SimpleBarChartProps {
   data: SalesData[];
@@ -58,7 +59,7 @@ export function SimpleBarChart({
             <div
               key={i}
               data-chart-column
-              className="min-w-0 flex-1 h-full flex flex-col justify-end items-center gap-1 group"
+              className="min-w-0 flex-1 h-full flex flex-col justify-end group"
             >
               <div
                 data-chart-bar
@@ -66,17 +67,11 @@ export function SimpleBarChart({
                 style={{ height: `${Math.max(height, 2)}%` }}
                 title={`${formatDate(item.date, granularity)}: ${dataKey === 'revenue' ? formatCurrency(item[dataKey]) : item[dataKey]}`}
               />
-              {i % chartLabelStep(data.length) === 0 ? (
-                <span className="text-xs text-muted-foreground -rotate-45 origin-top-left rtl:origin-top-right whitespace-nowrap">
-                  {formatDate(item.date, granularity)}
-                </span>
-              ) : (
-                <span aria-hidden="true" className="h-4 shrink-0" />
-              )}
             </div>
           );
         })}
       </div>
+      <ChartAxis labels={data.map(d => formatDate(d.date, granularity))} />
     </div>
   );
 }
