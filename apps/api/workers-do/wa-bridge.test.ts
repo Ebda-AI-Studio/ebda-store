@@ -49,6 +49,9 @@ import { buyerKeyFor, EGYPT_GOVERNORATES } from '@ebda/shared';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
 import { createBridge } from '../src/lib/wa/bridge/service';
 import { redeemWaCheckout } from '../src/lib/wa/bridge/redeem';
+import { CartService } from '../src/services/cart.service';
+import { restoreCartIntoSession } from '../src/services/cart-email-optin.service';
+import { signCartRestoreToken } from '../src/lib/cart-restore-token';
 import { createDoPort, refusalOf } from '../src/lib/wa/bridge/do-port';
 
 const e = env as unknown as {
@@ -415,6 +418,91 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       unavailable: 1,
       personalise: [{ name: 'Engraved', nameAr: null }],
     });
+  });
+
+  it('checkout link: two openings at the same moment leave the asked quantity', async () => {
+    const link = await bridge().createCheckoutLink(B, {
+      items: [{ variantId: 'shop-b-p1', quantity: 1 }],
+      buyer,
+    });
+    const token = new URL(
+      (link as { value: { checkoutUrl: string } }).value.checkoutUrl
+    ).searchParams.get('t')!;
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(B, 'sess-twice'));
+    await Promise.all([
+      run(() => redeemWaCheckout(B, token, 'sess-twice')),
+      run(() => redeemWaCheckout(B, token, 'sess-twice')),
+    ]);
+    expect(
+      await num(
+        B,
+        "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-twice')"
+      )
+    ).toBe(1);
+  });
+
+  it('email cart link: two openings at the same moment leave the asked quantity', async () => {
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    await run(() =>
+      CartService.addItems(B, 'sess-mail-source', [{ productId: 'shop-b-p1', quantity: 1 }])
+    );
+    const [source] = await sql<{ id: string }>(
+      B,
+      "SELECT id FROM carts WHERE session_id='sess-mail-source'"
+    );
+    const token = signCartRestoreToken(B, source!.id);
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(B, 'sess-mail-twice'));
+    await Promise.all([
+      run(() => restoreCartIntoSession(B, token, 'sess-mail-twice')),
+      run(() => restoreCartIntoSession(B, token, 'sess-mail-twice')),
+    ]);
+    expect(
+      await num(
+        B,
+        "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-mail-twice')"
+      )
+    ).toBe(1);
+  });
+
+  it('a cart link leaves a hand-added line as it is, and adds it again once it was removed', async () => {
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    const link = await bridge().createCheckoutLink(B, {
+      items: [{ variantId: 'shop-b-p1', quantity: 1 }],
+      buyer,
+    });
+    const token = new URL(
+      (link as { value: { checkoutUrl: string } }).value.checkoutUrl
+    ).searchParams.get('t')!;
+    const [source] = await sql<{ id: string }>(
+      B,
+      "SELECT id FROM carts WHERE session_id='sess-mail-source'"
+    );
+    const mail = signCartRestoreToken(B, source!.id);
+    const mine = "cart_id IN (SELECT id FROM carts WHERE session_id='sess-hand')";
+    const qty = () => num(B, `SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE ${mine}`);
+
+    // two by hand stay two
+    await run(() => CartService.addItem(B, 'sess-hand', 'shop-b-p1', 1));
+    await run(() => CartService.addItem(B, 'sess-hand', 'shop-b-p1', 1));
+    expect(await qty()).toBe(2);
+    await run(() => redeemWaCheckout(B, token, 'sess-hand'));
+    await run(() => restoreCartIntoSession(B, mail, 'sess-hand'));
+    expect(await qty()).toBe(2);
+
+    for (const open of [
+      () => redeemWaCheckout(B, token, 'sess-hand'),
+      () => restoreCartIntoSession(B, mail, 'sess-hand'),
+    ]) {
+      await sql(B, `DELETE FROM cart_items WHERE ${mine}`);
+      await run<unknown>(open);
+      expect(await qty()).toBe(1);
+    }
   });
 });
 

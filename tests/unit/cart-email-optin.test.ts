@@ -247,9 +247,13 @@ describe('restoreCartIntoSession', () => {
       STORE_A,
       'sess_new',
       [{ productId: 'p1', variantId: undefined, quantity: 2, note: null }],
-      undefined
+      undefined,
+      undefined,
+      { onlyIfMissing: true }
     );
-    expect(h.addBundle).toHaveBeenCalledWith(STORE_A, 'sess_new', 'b1', 1, undefined);
+    expect(h.addBundle).toHaveBeenCalledWith(STORE_A, 'sess_new', 'b1', 1, undefined, undefined, {
+      onlyIfMissing: true,
+    });
   });
 
   it('does not count a line the cart skipped', async () => {

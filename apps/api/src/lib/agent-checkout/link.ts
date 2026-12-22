@@ -342,20 +342,16 @@ async function addLinkLines(
   let skipped: typeof missing = [];
   if (missing.length > 0) {
     try {
-      const cart = await CartService.addItems(storeId, sessionId, missing, customerId);
+      const cart = await CartService.addItems(storeId, sessionId, missing, customerId, undefined, {
+        onlyIfMissing: true,
+      });
       skipped = skippedLines(cart, missing);
       added = missing.length - skipped.length;
       unavailable += skipped.length;
     } catch {
-      // one line over stock must not drop the others: add line by line. The bulk add can fail after saving some lines,
-      // so the cart is read again and the lines it saved are skipped. This covers a failed bulk add only, not two
-      // openings of one link at the same moment.
-      const saved = await linesInCart();
+      // one line over stock must not drop the others: add line by line. The bulk add can fail after saving some lines;
+      // `onlyIfMissing` leaves those as they are.
       for (const m of missing) {
-        if (saved.has(`${m.productId}:${m.variantId ?? ''}`)) {
-          added += 1;
-          continue;
-        }
         try {
           await CartService.addItem(
             storeId,
@@ -363,7 +359,10 @@ async function addLinkLines(
             m.productId,
             m.quantity,
             customerId,
-            m.variantId
+            m.variantId,
+            undefined,
+            undefined,
+            { onlyIfMissing: true }
           );
           added += 1;
         } catch {
