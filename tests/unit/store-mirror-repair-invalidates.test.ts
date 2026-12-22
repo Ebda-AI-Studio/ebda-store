@@ -92,7 +92,7 @@ describe('a store the reconciler closes (Ruling RESOLVE-SWR-2)', () => {
   const run = () =>
     reconcileStoreDirectory({
       d1,
-      doRecord: async () => ({ slug: 'alpha', status: 'suspended' }) as never,
+      doRecord: async () => ({ slug: 'alpha', status: 'inactive' }) as never,
       alert: () => undefined,
     });
 

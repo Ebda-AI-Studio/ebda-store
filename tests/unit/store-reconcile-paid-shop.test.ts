@@ -48,7 +48,27 @@ function platformDb() {
     }),
   };
   const status = () => sqlite.prepare('SELECT status FROM stores WHERE id = ?').get(ID);
-  return { d1, status };
+  return { d1, status, sqlite };
+}
+
+/** One tick without Postgres against one StoreDO copy. */
+function repairWith(
+  d1: ReturnType<typeof platformDb>['d1'],
+  pushed: Array<Record<string, unknown>>,
+  copy: { status: string; billingSuspendedReason: string | null },
+  alerts: string[] = []
+) {
+  const noPostgres = async () => {
+    throw new Error('no Postgres');
+  };
+  return reconcileStoreDirectory({
+    d1,
+    pgAll: noPostgres,
+    pgLive: noPostgres,
+    doRecord: async () => ({ slug: 'alpha', ...copy }),
+    repairMirror: async (_id, fields) => void pushed.push(fields),
+    alert: title => void alerts.push(title),
+  });
 }
 
 describe('hourly store-directory repair after a payment', () => {
@@ -67,5 +87,85 @@ describe('hourly store-directory repair after a payment', () => {
       alert: () => undefined,
     });
     expect(status()).toMatchObject({ status: 'active' });
+  });
+
+  it('never empties the billing reason of a copy that is still suspended', async () => {
+    const { d1 } = platformDb();
+    const pushed: Array<Record<string, unknown>> = [];
+    const copy = { status: 'suspended', billingSuspendedReason: 'unpaid' };
+    const alerts: string[] = [];
+    const report = await repairWith(d1, pushed, copy, alerts);
+    expect(pushed).toEqual([]);
+    expect(report.alertOnly.map(c => c.id)).toEqual([ID]);
+    // and again on the next tick: in the tick without Postgres a copy stricter than the directory does not go silent
+    await repairWith(d1, pushed, copy, alerts);
+    expect(alerts).toHaveLength(2);
+  });
+
+  it('a shop the directory says is suspended stays suspended when the copy says open', async () => {
+    const { d1, status, sqlite } = platformDb();
+    sqlite
+      .prepare(
+        "UPDATE stores SET status = 'suspended', billing_suspended_reason = 'unpaid' WHERE id = ?"
+      )
+      .run(ID);
+    const pushed: Array<Record<string, unknown>> = [];
+    const report = await repairWith(d1, pushed, {
+      status: 'active',
+      billingSuspendedReason: null,
+    });
+    expect(report.keptRestrictive.map(c => c.id)).toEqual([ID]);
+    expect(status()).toMatchObject({ status: 'suspended' });
+    for (const fields of pushed) expect(fields).not.toHaveProperty('status');
+  });
+
+  it('still closes a shop Postgres has both suspended and deleted', async () => {
+    const { d1, sqlite } = platformDb();
+    await reconcileStoreDirectory({
+      d1,
+      pgAll: async () => [
+        {
+          id: ID,
+          slug: 'alpha',
+          status: 'suspended',
+          plan: 'starter',
+          hasDomain: false,
+          hasPendingDomain: false,
+        },
+      ],
+      pgLive: async () => [],
+      doRecord: async () => ({ slug: 'alpha', status: 'active' }),
+      alert: () => undefined,
+    });
+    const row = sqlite.prepare('SELECT deleted_at FROM stores WHERE id = ?').get(ID);
+    expect(row).not.toMatchObject({ deleted_at: null });
+  });
+
+  it('keeps a suspension that lands during the tick while the copy says inactive', async () => {
+    const { d1, status, sqlite } = platformDb();
+    const noPostgres = async () => {
+      throw new Error('no Postgres');
+    };
+    await reconcileStoreDirectory({
+      d1,
+      pgAll: noPostgres,
+      pgLive: noPostgres,
+      // the copy is read after the directory: the suspension lands in between
+      doRecord: async () => {
+        sqlite.prepare("UPDATE stores SET status = 'suspended' WHERE id = ?").run(ID);
+        return { slug: 'alpha', status: 'inactive' };
+      },
+      alert: () => undefined,
+    });
+    expect(status()).toMatchObject({ status: 'suspended' });
+  });
+
+  it('a shop we suspended ourselves never opens through the repair', async () => {
+    const { d1, status, sqlite } = platformDb();
+    sqlite.prepare("UPDATE stores SET status = 'suspended' WHERE id = ?").run(ID);
+    const pushed: Array<Record<string, unknown>> = [];
+    await repairWith(d1, pushed, { status: 'inactive', billingSuspendedReason: 'unpaid' });
+    expect(status()).toMatchObject({ status: 'suspended' });
+    for (const fields of pushed) expect(fields).not.toHaveProperty('status');
   });
 });

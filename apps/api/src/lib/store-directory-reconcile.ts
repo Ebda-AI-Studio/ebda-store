@@ -8,8 +8,9 @@
  *   - in Postgres, missing from D1            -> sync it in (corrected)
  *   - in D1, gone from Postgres               -> delete the D1 row (corrected)
  *   - `storage_backend = 'do'` rows (Ruling NZ-D14): D1 + the DO own them and Postgres is stale by design, so Postgres NEVER overwrites
- *       one, but the RESTRICTIVE direction is always applied: a Postgres row that is suspended / inactive / deleted closes the D1 row
- *       (status and deleted_at only) and alerts. A Postgres row that is ABSENT for a `do` store is alert-only, never a delete
+ *       one, but the RESTRICTIVE direction is applied: a Postgres row that is inactive / deleted closes the D1 row (status and
+ *       deleted_at only) and alerts. `suspended` is the exception (PAY-REOPENS-NOW-1222): a copy may be older than a payment, so it
+ *       is never written to D1; it is alerted. A Postgres row that is ABSENT for a `do` store is alert-only, never a delete
  *   - differs in slug / status / plan / has-domain / has-pending-domain / deleted:
  *       D1 LESS restrictive than Postgres (e.g. D1 active, Postgres suspended or deleted) -> sync from Postgres (corrected)
  *       D1 MORE restrictive than Postgres (D1 suspended or deleted, Postgres active)    -> KEEP D1 (a store is never
@@ -19,6 +20,7 @@
  * NEON-ZERO (Ruling NZ-C-10): with no Postgres (no Postgres binding, or the directory read fails) the Postgres side is SKIPPED, never
  * thrown: the tick reconciles D1 against each `do` store's own StoreDO instead (slug and status of the DO record vs the D1 row). The
  * same restrictive rule applies: a DO that is stricter than D1 closes the D1 row (status only), anything else is alert-only. A DO
+ * that says `suspended` for a store D1 does not is alert-only too, and its billing reason is never emptied. A DO
  * that cannot be read is alert-only. The report says `postgresSkipped`. Cost if wrong: a Postgres outage silences the Postgres
  * drift repair for that tick (it runs again the next hour).
  */
@@ -72,14 +74,14 @@ async function closeDoRow(
   pgDeleted: boolean,
   report: ReconcileReport
 ): Promise<void> {
-  // never loosen: a deleted Postgres row can still say `active`, which must not overwrite a suspended D1 status (NZ-D21)
-  const status = (RANK[pgStatus] ?? 99) >= (RANK[row.status] ?? 99) ? pgStatus : row.status;
+  // The statement decides on the status D1 holds NOW, not the one read at the start of the tick: the only status a repair writes is
+  // `inactive` over `active`. So it never suspends a store (a payment may be newer than the copy) and never loosens one.
   const deletedAt = pgDeleted && !row.deleted ? Date.now() : null;
   await d1
     .prepare(
-      `UPDATE "stores" SET "status" = ?, "deleted_at" = COALESCE("deleted_at", ?) WHERE "id" = ? AND "storage_backend" = 'do'`
+      `UPDATE "stores" SET "status" = CASE WHEN ? = 'inactive' AND "status" = 'active' THEN 'inactive' ELSE "status" END, "deleted_at" = COALESCE("deleted_at", ?) WHERE "id" = ? AND "storage_backend" = 'do'`
     )
-    .bind(status, deletedAt, row.id)
+    .bind(pgStatus, deletedAt, row.id)
     .run();
   await purgeRepaired(row, report);
 }
@@ -278,16 +280,30 @@ async function reconcileDoSide(
         const freshRec = await doRecord(row.id);
         const { results: fresh } = await d1
           .prepare(
-            'SELECT name, name_ar, template, look, plan, billing_suspended_reason FROM stores WHERE id = ? AND deleted_at IS NULL'
+            'SELECT name, name_ar, template, look, plan, status, billing_suspended_reason FROM stores WHERE id = ? AND deleted_at IS NULL'
           )
           .bind(row.id)
           .all<
             Pick<
               D1Row,
-              'name' | 'name_ar' | 'template' | 'look' | 'plan' | 'billing_suspended_reason'
+              | 'name'
+              | 'name_ar'
+              | 'template'
+              | 'look'
+              | 'plan'
+              | 'status'
+              | 'billing_suspended_reason'
             >
           >();
         drift = fresh?.[0] && freshRec ? mirrorDrift(fresh[0], freshRec) : {};
+        // A copy still `suspended` for a store D1 is not suspending keeps its billing reason: with none it would read as our
+        // own suspension.
+        if (
+          freshRec?.status === 'suspended' &&
+          fresh?.[0]?.status !== 'suspended' &&
+          drift.billingSuspendedReason === null
+        )
+          delete drift.billingSuspendedReason;
         if (Object.keys(drift).length > 0) {
           await repair(row.id, drift);
           report.corrected.push({
@@ -307,7 +323,12 @@ async function reconcileDoSide(
       report.alertOnly.push({ id: row.id, why: `slug differs (D1 ${row.slug}, DO ${rec.slug})` });
     }
     if (rec.status !== row.status) {
-      if (restrictiveness(rec.status, false) > restrictiveness(row.status, false)) {
+      if (rec.status === 'suspended') {
+        report.alertOnly.push({
+          id: row.id,
+          why: `the DO says suspended, D1 says ${row.status}: left as it is (a copy never suspends a store)`,
+        });
+      } else if (restrictiveness(rec.status, false) > restrictiveness(row.status, false)) {
         await closeDoRow(d1, row, rec.status, false, report);
         report.corrected.push({ id: row.id, why: `D1 closed to match the DO (${rec.status})` });
       } else {
@@ -423,6 +444,13 @@ export async function reconcileStoreDirectory(
     if (row?.backend === 'do') {
       // D1 + the DO own it (plan N-22): never overwritten from Postgres, but a stricter Postgres state is applied (NZ-D14).
       if (restrictiveness(s.status, pgDeleted) > restrictiveness(row.status, !!row.deleted)) {
+        if (s.status === 'suspended' && !pgDeleted) {
+          report.alertOnly.push({
+            id: s.id,
+            why: `Postgres says suspended, D1 says ${row.status}: left as it is (a copy never suspends a store)`,
+          });
+          continue;
+        }
         await closeDoRow(d1, row, s.status, pgDeleted, report);
         report.corrected.push({
           id: s.id,
