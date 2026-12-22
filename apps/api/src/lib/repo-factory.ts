@@ -34,6 +34,7 @@
  */
 import { invalidateStoreRevenueCaches, moneyOpMayChangeRevenue } from './revenue-cache';
 import { platformFamilyOnD1 } from '../services/platform/cutover';
+import { cfWaitUntil } from '../cf/bindings';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 import {
@@ -1200,7 +1201,13 @@ export interface MoneyClient {
     walletFeature?: boolean;
     /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'); absent = each method's default. */
     deliveryFee?: 'returned' | 'kept';
-  }): Promise<import('@ebda-src/repo').RefundFigures>;
+  }): Promise<
+    import('@ebda-src/repo').RefundFigures & {
+      sentToCard?: number;
+      recordWallet?: number;
+      recordFrom?: number;
+    }
+  >;
   /** What these returns (or an order's completed ones) gave or will give back, and how much of it to the customer wallet. A read. */
   analyticsReturnMoney(a: { returnIds?: string[]; orderId?: string }): Promise<{
     returns: Record<string, import('@ebda-src/repo').ReturnMoney>;
@@ -1581,6 +1588,7 @@ export interface MoneyClient {
       userId: string;
       gatewayAmount?: number;
       gatewayRanFullEffects?: boolean;
+      recordingSent?: boolean;
     },
     key?: string
   ): Promise<{
@@ -1590,6 +1598,7 @@ export interface MoneyClient {
     tierCarryWaived: number;
     walletCredited: number;
     walletShareCredited: number;
+    alreadyReversed?: boolean;
   }>;
   returnRelease(a: { returnId: string }, key?: string): Promise<{ released: boolean }>;
   journalPartialReturn(
@@ -1613,6 +1622,8 @@ export interface ReturnCompleteArgs {
   walletFeature?: boolean;
   /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's default. */
   deliveryFee?: 'returned' | 'kept';
+  /** "record only" of a card refund already sent: the merchant saw it at the payment company. */
+  seenAtProvider?: boolean;
 }
 export interface DoReturnPlan {
   returnId: string;
@@ -1636,6 +1647,8 @@ export interface DoReturnPlan {
   skipProvider: boolean;
   items: Array<{ orderItemId: string; quantity: number }>;
   outstandingClaims: string[];
+  /** "record only" of money the card was already sent: the claim on the return is never released */
+  recordsSentCard?: boolean;
 }
 
 export interface OrderQuoteAnswer {
@@ -2427,7 +2440,7 @@ async function doClients(storeId: string): Promise<{
     const out = decodeRpc<unknown>(r.json);
     const alerts = (out as { moneyAlerts?: unknown } | null)?.moneyAlerts;
     if (Array.isArray(alerts) && alerts.length > 0)
-      void sendMoneyAlerts(storeId, op, alerts as Parameters<typeof sendMoneyAlerts>[2]);
+      cfWaitUntil(sendMoneyAlerts(storeId, op, alerts as Parameters<typeof sendMoneyAlerts>[2]));
     return out;
   };
   const callSmartLayer: SmartLayerClient = async (op, args) => {
@@ -2595,8 +2608,9 @@ export async function sendMoneyAlerts(
             : a.kind === 'instapay_receipt_pending'
               ? 'Confirmed InstaPay order has no receipt number'
               : `Refund needs review: ${a.kind}`,
-        // one throttle bucket per ORDER: a second order's alert in the same store within the 5 minutes is not swallowed
-        throttleBy: a.orderId,
+        // one throttle bucket per ORDER, and per return on it: neither a second order's nor a second return's alert within the
+        // 5 minutes is swallowed
+        throttleBy: a.context?.refundKey ? `${a.orderId}:${a.context.refundKey}` : a.orderId,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);
