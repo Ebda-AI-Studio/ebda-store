@@ -1,24 +1,17 @@
 /** Ruling ACT-1: the super-admin read side. Keyset-paged store list (one R2 get per store on the page) and the date-range funnel. */
-import { describe, expect, it, vi } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PLATFORM_MIGRATION_SQL } from '../helpers/platform-migrations';
 
 const { dir } = vi.hoisted(() => ({
   dir: { v: [] as Array<{ id: string; slug: string; name: string; status: string }> },
 }));
-vi.mock('@ebda/database', () => ({ storeDirectory: async () => dir.v }));
-const { demo } = vi.hoisted(() => ({ demo: { ids: [] as string[], fail: false } }));
-vi.mock('../../apps/api/src/lib/platform-directory', () => ({
-  platformDb: () => ({
-    prepare: () => ({
-      bind: () => ({
-        all: async () => {
-          if (demo.fail) throw new Error('d1 down');
-          return { results: demo.ids.map(i => ({ id: i })) };
-        },
-      }),
-    }),
-  }),
+vi.mock('@ebda/database', async importOriginal => ({
+  ...(await importOriginal<typeof import('@ebda/database')>()),
+  storeDirectory: async () => dir.v,
 }));
 
+import { clearCfBindings, setCfBindings } from '../../apps/api/src/cf/bindings';
 import {
   activationFunnel,
   listActivation,
@@ -51,6 +44,8 @@ function bucket(files: Record<string, ActivationFile>) {
 }
 
 describe('activation service', () => {
+  afterEach(() => clearCfBindings());
+
   it('pages with a keyset cursor on id and reads one file per store on the page', async () => {
     dir.v = [3, 1, 2].map(n => ({
       id: id(n),
@@ -107,16 +102,46 @@ describe('activation service', () => {
     expect((await activationFunnel({ fromMs: 0, toMs: 1 }, bucket({}))).truncated).toBe(true);
   });
 
-  it('leaves demo showrooms out of the list and the funnel, and shows all stores when that read fails', async () => {
+  it('on D1, leaves demo showrooms out of the list and the funnel and keeps real shops', async () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(PLATFORM_MIGRATION_SQL);
+    for (const [n, isDemo] of [
+      [1, 0],
+      [2, 1],
+      [3, 0],
+    ] as const)
+      db.prepare(
+        `INSERT INTO stores (id, name, slug, owner_id, status, is_demo) VALUES (?, ?, ?, 'o', 'active', ?)`
+      ).run(id(n), `Store ${n}`, `s${n}`, isDemo);
+    setCfBindings({
+      PLATFORM_DB: {
+        prepare: (sql: string) => ({
+          bind: (...v: unknown[]) => ({
+            all: async () => ({
+              results: db.prepare(sql).all(...(v as never[])),
+              meta: { changes: 0 },
+            }),
+          }),
+        }),
+      },
+    } as never);
+    dir.v = [1, 2, 3].map(n => ({ id: id(n), slug: `s${n}`, name: 'n', status: 'active' }));
+    const ci = bucket({ [id(1)]: file(1, [60]), [id(2)]: file(2, [60]), [id(3)]: file(3, [60]) });
+    expect((await listActivation({}, ci)).rows.map(r => r.storeId)).toEqual([id(1), id(3)]);
+    expect(
+      (await activationFunnel({ fromMs: SIGNUP - 1000, toMs: SIGNUP + 1000 }, ci)).stores
+    ).toBe(2);
+  });
+
+  it('shows every store when the demo read fails', async () => {
+    setCfBindings({
+      PLATFORM_DB: {
+        prepare: () => {
+          throw new Error('d1 down');
+        },
+      },
+    } as never);
     dir.v = [1, 2].map(n => ({ id: id(n), slug: 's', name: 'n', status: 'active' }));
-    const ci = bucket({ [id(1)]: file(1, [60]), [id(2)]: file(2, [60]) });
-    const range = { fromMs: SIGNUP - 1000, toMs: SIGNUP + 1000 };
-    demo.ids = [id(2)];
-    expect((await listActivation({}, ci)).rows.map(r => r.storeId)).toEqual([id(1)]);
-    expect((await activationFunnel(range, ci)).stores).toBe(1);
-    demo.fail = true;
-    expect((await listActivation({}, ci)).rows).toHaveLength(2);
-    demo.ids = [];
-    demo.fail = false;
+    expect((await listActivation({}, bucket({}))).rows).toHaveLength(2);
   });
 });

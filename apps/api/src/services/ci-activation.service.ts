@@ -10,7 +10,7 @@ import { storeDirectory } from '@ebda/database';
 import { cfBindings } from '../cf/bindings';
 import type { CiBucket } from '../lib/ci/erase';
 import { ciStoreActivationKey } from '../lib/ci/layout';
-import { platformDb } from '../lib/platform-directory';
+import { platformDb } from '../lib/platform-db';
 import logger from '../lib/logger';
 import {
   funnelOf,
@@ -36,14 +36,15 @@ const bucket = (): CiBucket | undefined =>
  */
 async function realStores() {
   const all = await storeDirectory();
-  const d1 = platformDb();
-  if (!d1) return all;
   try {
-    const res = await d1
-      .prepare('SELECT id FROM stores WHERE is_demo = 1')
-      .bind()
-      .all<{ id: string }>();
-    const demo = new Set((res.results ?? []).map(r => r.id));
+    const d1 = await platformDb();
+    if (!d1) return all;
+    // Across stores on purpose: the platform `stores` table, ids only, for a super-admin view.
+    const rows = (await d1.store.findMany({
+      where: { isDemo: true },
+      select: { id: true },
+    })) as Array<{ id: string }>;
+    const demo = new Set(rows.map(r => r.id));
     return all.filter(s => !demo.has(s.id));
   } catch (err) {
     logger.warn({ err }, 'activation: demo store lookup failed, showing every store');
