@@ -16,6 +16,8 @@ interface ActionFooterProps {
   isUpdating: boolean;
   /** False for staff (no orders:refund): no Refund button and no "Refunded" status. */
   canRefund: boolean;
+  /** True for a platform super-admin: the API refuses marking a store's order paid. */
+  hideMarkPaid?: boolean;
   onStatusChange: (newStatus: string) => void;
   onMarkPaid: () => void;
   onRefetch: () => void;
@@ -36,6 +38,7 @@ export function ActionFooter({
   storeId,
   isUpdating,
   canRefund,
+  hideMarkPaid,
   onStatusChange,
   onMarkPaid,
   onRefetch,
@@ -59,11 +62,12 @@ export function ActionFooter({
   const {
     showMarkPaid,
     showPaymentLink,
-    showManualMarkPaid,
+    showManualMarkPaid: orderTakesMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
     showRefreshRefundStatus,
   } = orderActionVisibility(order);
+  const showManualMarkPaid = !hideMarkPaid && orderTakesMarkPaid;
 
   const existingPaymentUrl =
     [...(order.payments ?? [])]

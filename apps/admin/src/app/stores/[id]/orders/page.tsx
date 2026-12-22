@@ -58,6 +58,8 @@ export default function StoreOrdersPage() {
   // Staff cannot record a refund (the API needs orders:refund): hide the option, not just fail it.
   const { user } = useAuth();
   const canRefund = !!user && user.role !== 'staff';
+  // Marking paid is the store team's: the API refuses a platform super-admin.
+  const hideMarkPaid = user?.role === 'super_admin';
   // The API answers 403 to staff (customers:export is owner-only), so do not offer the button.
   const canExport = !!user && user.role !== 'staff';
 
@@ -515,6 +517,7 @@ export default function StoreOrdersPage() {
         selectedIds={Array.from(selectedOrders)}
         selectedCount={selectedOrders.size}
         isProcessing={isBulkProcessing}
+        hideMarkPaid={hideMarkPaid}
         onMarkPaid={handleBulkMarkPaid}
         onClearSelection={() => setSelectedOrders(new Set())}
       />
@@ -527,6 +530,7 @@ export default function StoreOrdersPage() {
           updatingId={updatingId}
           selectedOrders={selectedOrders}
           canRefund={canRefund}
+          hideMarkPaid={hideMarkPaid}
           onStatusChange={handleStatusChange}
           onMarkPaid={handleMarkPaid}
           onOpenInvoice={openInvoice}

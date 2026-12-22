@@ -100,11 +100,13 @@ export function ActionFooter({
   const {
     showMarkPaid,
     showPaymentLink,
-    showManualMarkPaid,
+    showManualMarkPaid: orderTakesMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
     showRefreshRefundStatus,
   } = orderActionVisibility(order);
+  // Marking paid is the store team's: the API refuses a platform super-admin.
+  const showManualMarkPaid = canRunWorkflow && orderTakesMarkPaid;
   // InstaPay refund RECORD: the store owner only, for a paid InstaPay payment.
   const instapayPayment = (order.payments ?? []).find(
     p =>

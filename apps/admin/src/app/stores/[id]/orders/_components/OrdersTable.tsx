@@ -19,6 +19,8 @@ interface OrdersTableProps {
   selectedOrders: Set<string>;
   /** False for staff: the "Refunded" status needs orders:refund, so it is not offered. */
   canRefund: boolean;
+  /** True for a platform super-admin: the API refuses marking a store's order paid. */
+  hideMarkPaid?: boolean;
   onStatusChange: (order: Order, newStatus: string) => void;
   onMarkPaid: (orderId: string) => void;
   onOpenInvoice: (orderId: string) => void;
@@ -81,6 +83,7 @@ export function OrdersTable({
   updatingId,
   selectedOrders,
   canRefund,
+  hideMarkPaid,
   onStatusChange,
   onMarkPaid,
   onOpenInvoice,
@@ -261,17 +264,19 @@ export function OrdersTable({
                   checked={selectedOrders.has(order.id)}
                   onChange={next => onToggleSelected(order.id, next)}
                 />
-                <Button
-                  type="button"
-                  onClick={() => onMarkPaid(order.id)}
-                  disabled={isUpdating}
-                  title={t('actions.markPaidTitle')}
-                  variant="outline"
-                  size="sm"
-                  className="gap-1"
-                >
-                  {t('actions.markPaid')}
-                </Button>
+                {!hideMarkPaid && (
+                  <Button
+                    type="button"
+                    onClick={() => onMarkPaid(order.id)}
+                    disabled={isUpdating}
+                    title={t('actions.markPaidTitle')}
+                    variant="outline"
+                    size="sm"
+                    className="gap-1"
+                  >
+                    {t('actions.markPaid')}
+                  </Button>
+                )}
               </div>
             )}
             <Button
