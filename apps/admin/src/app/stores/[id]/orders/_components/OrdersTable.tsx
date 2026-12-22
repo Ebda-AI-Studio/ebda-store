@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { orderActionKey } from './order-action';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -92,6 +93,7 @@ export function OrdersTable({
   const t = useT('orders.list');
   const tAction = useT('orders.action');
   const tStatus = useT('orders.status');
+  const customerName = useCustomerName();
   const locale = useLocale();
   const params = useParams();
   const router = useRouter();
@@ -149,11 +151,10 @@ export function OrdersTable({
         // Guest orders have no `customer` row — fall back to the name/email the
         // shopper entered in the shipping address so the cell is never blank.
         const addr = order.shippingAddress;
-        const custName =
-          `${order.customer?.firstName ?? ''} ${order.customer?.lastName ?? ''}`.trim();
+        const custName = customerName(order.customer);
         const guestName = `${addr?.firstName ?? ''} ${addr?.lastName ?? ''}`.trim();
         const displayName = custName || guestName || '—';
-        const displayEmail = order.customer?.email || addr?.email || '';
+        const displayEmail = shownEmail(order.customer?.email || addr?.email);
         return (
           <div>
             <p className="font-medium text-foreground">{displayName}</p>

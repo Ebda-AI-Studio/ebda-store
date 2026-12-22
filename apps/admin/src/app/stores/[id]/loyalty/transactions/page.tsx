@@ -9,6 +9,7 @@ import { useRequireFeature } from '../../../../../hooks/useRequireFeature';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { localDayRange, reportRangeParams, withNumerals } from '@ebda/shared';
 import { intlLocaleForUi } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
@@ -94,6 +95,7 @@ function PointsCell({ points }: { points: number }) {
 export default function LoyaltyTransactionsPage() {
   const { gate } = useRequireFeature('loyalty');
   const t = useT('loyalty.transactions');
+  const customerName = useCustomerName();
 
   const params = useParams();
   const storeId = params?.id as string;
@@ -170,9 +172,9 @@ export default function LoyaltyTransactionsPage() {
       cell: tx => (
         <div>
           <div className="text-sm font-medium text-foreground">
-            {[tx.customer.firstName, tx.customer.lastName].filter(Boolean).join(' ') || '—'}
+            {customerName(tx.customer) || '—'}
           </div>
-          <div className="text-xs text-muted-foreground">{tx.customer.email ?? ''}</div>
+          <div className="text-xs text-muted-foreground">{shownEmail(tx.customer.email)}</div>
         </div>
       ),
     },

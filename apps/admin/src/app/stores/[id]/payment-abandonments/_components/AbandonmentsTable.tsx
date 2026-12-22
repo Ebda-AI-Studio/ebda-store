@@ -10,6 +10,7 @@ import { formatPrice } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { useCustomerName } from '@/lib/people';
 
 /** Converts piastres (integer) to an EGP display string (2 decimals). */
 const formatMajor = formatPrice;
@@ -53,11 +54,12 @@ export function AbandonmentsTable({
   onPageChange,
 }: AbandonmentsTableProps) {
   const t = useT('paymentAbandonments.page');
+  const personName = useCustomerName();
 
   function customerName(record: AbandonmentRecord): string {
     const src = record.customer ?? record.guestContact;
     if (!src) return t('guest');
-    const name = `${src.firstName ?? ''} ${src.lastName ?? ''}`.trim();
+    const name = personName(src);
     return name || t('guest');
   }
 

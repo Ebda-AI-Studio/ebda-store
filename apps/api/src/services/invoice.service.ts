@@ -10,6 +10,7 @@ import {
   REGION,
   taxInvoiceInfo,
   localizeVariantTitle,
+  gatewayTransactionId,
 } from '@ebda/shared';
 import { emailMoney } from './email-templates/_util';
 import { orderBarcodeBlock } from './order-barcode';
@@ -820,7 +821,7 @@ export class InvoiceService {
       <div class="payment-row">
         <strong>${escapeHtml(labels.payment)}:</strong>
         ${label}
-        ${payment.transactionId ? ` &middot; ${escapeHtml(payment.transactionId)}` : ''}
+        ${gatewayTransactionId(payment.transactionId) ? ` &middot; ${escapeHtml(payment.transactionId!)}` : ''}
       </div>`;
             })()
           : ''
@@ -1065,7 +1066,7 @@ export function renderInvoiceEmailContent(
     const text = showMethod
       ? `${escapeHtml(provider)} (${escapeHtml(method)})`
       : escapeHtml(provider) || 'N/A';
-    paymentHtml = `<p style="margin:6px 0 0;padding:10px 14px;background-color:#e0f2fe;color:#075985;border-radius:10px;font-size:13px;line-height:20px;text-align:${start};"><strong>${escapeHtml(labels.payment)}:</strong> ${text}${payment.transactionId ? ` &middot; ${escapeHtml(payment.transactionId)}` : ''}</p>`;
+    paymentHtml = `<p style="margin:6px 0 0;padding:10px 14px;background-color:#e0f2fe;color:#075985;border-radius:10px;font-size:13px;line-height:20px;text-align:${start};"><strong>${escapeHtml(labels.payment)}:</strong> ${text}${gatewayTransactionId(payment.transactionId) ? ` &middot; ${escapeHtml(payment.transactionId!)}` : ''}</p>`;
   }
 
   // --- Items: thumb | name, sku, qty × unit | line total ---

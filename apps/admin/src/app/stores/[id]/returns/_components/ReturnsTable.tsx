@@ -9,6 +9,7 @@ import type { ListMeta, ReturnRecord } from './types';
 import { formatDate } from '@/lib/format';
 
 import { formatPrice } from '@/lib/format';
+import { useCustomerName } from '@/lib/people';
 import { formatPhoneDisplay, normalizePhone } from '@ebda/shared/contact-enquiry';
 function formatCurrency(amount: number) {
   return formatPrice(amount);
@@ -50,6 +51,7 @@ export function ReturnsTable({
   const t = useT('returns.list');
   const tDetails = useT('returns.details');
   const tType = useT('returns.type');
+  const customerName = useCustomerName();
 
   return (
     <div className="rounded-md border bg-card shadow-sm">
@@ -75,9 +77,7 @@ export function ReturnsTable({
                   <p className="text-sm text-muted-foreground mb-2">
                     <span className="font-medium">{t('orderLabel')}:</span> #{ret.order.orderNumber}{' '}
                     |<span className="font-medium ms-2">{t('customerLabel')}:</span>{' '}
-                    {ret.customer
-                      ? `${ret.customer.firstName} ${ret.customer.lastName}`.trim()
-                      : '-'}
+                    {ret.customer ? customerName(ret.customer) : '-'}
                     {ret.customer?.phone ? (
                       <>
                         {' · '}

@@ -12,6 +12,7 @@ import { PasswordRules } from '@/components/auth/PasswordRules';
 import { isStrongPassword, passwordRefusalKey } from '../../../lib/onboarding-validation';
 import { apiGet, apiPut, apiDelete } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { initials, useAccountName } from '@/lib/people';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { LegalAcceptancesPanel } from '../../../components/legal/LegalAcceptancesPanel';
 import { intlLocaleForUi } from '@/lib/format';
@@ -39,6 +40,7 @@ const isKnownRole = (r: unknown): r is (typeof KNOWN_ROLES)[number] =>
 export default function UserDetailPage() {
   const t = useT('users.detail');
   const tCommon = useT('common');
+  const accountName = useAccountName();
   const params = useParams();
   const userId = params?.id as string;
 
@@ -238,7 +240,7 @@ export default function UserDetailPage() {
 
   return (
     <AdminLayout
-      title={`${user.firstName} ${user.lastName}`}
+      title={accountName(user)}
       subtitle={user.email}
       actions={
         <Link href="/users">
@@ -257,14 +259,9 @@ export default function UserDetailPage() {
             </div>
             <div className="p-6 text-center">
               <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-primary-ink">
-                <span className="text-2xl font-bold">
-                  {user.firstName[0]}
-                  {user.lastName[0]}
-                </span>
+                <span className="text-2xl font-bold">{initials(user)}</span>
               </div>
-              <h3 className="mt-4 text-lg font-semibold text-foreground">
-                {user.firstName} {user.lastName}
-              </h3>
+              <h3 className="mt-4 text-lg font-semibold text-foreground">{accountName(user)}</h3>
               <p className="text-sm text-muted-foreground">{user.email}</p>
 
               <div className="mt-4 flex justify-center">
@@ -554,7 +551,7 @@ export default function UserDetailPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               {t.rich('deleteConfirmBody', {
                 b: chunks => <strong>{chunks}</strong>,
-                name: `${user.firstName} ${user.lastName}`,
+                name: accountName(user),
                 email: user.email,
               })}
             </p>

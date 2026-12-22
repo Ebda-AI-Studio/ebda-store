@@ -3,6 +3,7 @@
 import { useLocale } from 'next-intl';
 import { orderPaymentSummary } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { gatewayTransactionId } from '@/lib/people';
 import { PaymentEventsTimeline } from '../../../../../../components/payment-events/PaymentEventsTimeline';
 import { formatMoney } from './format';
 import type { OrderDetail } from './types';
@@ -39,6 +40,7 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     )[0] ??
     null;
+  const transactionId = gatewayTransactionId(detailPayment?.transactionId);
   const providerLabel = (() => {
     if (!detailPayment) return null;
     const provider = detailPayment.provider?.trim();
@@ -183,11 +185,11 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
                 <dt className="text-muted-foreground">{t('paymentMethod')}</dt>
                 <dd className="font-medium text-foreground">{providerLabel}</dd>
               </div>
-              {detailPayment?.transactionId && (
+              {transactionId && (
                 <div className="flex items-baseline justify-between gap-3 flex-wrap">
                   <dt className="text-muted-foreground">{t('paymentTransactionId')}</dt>
                   <dd className="font-mono text-sm text-foreground break-all text-end">
-                    {detailPayment.transactionId}
+                    {transactionId}
                   </dd>
                 </div>
               )}

@@ -107,6 +107,7 @@ interface OrderRow {
 import { formatDate, formatPrice } from '../../../../../lib/format';
 import { ERASURE_REVIEW_PARAM } from '../_components/customerSegments';
 import { useT } from '../../../../../i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 function formatMajor(piastres: number): string {
@@ -160,6 +161,7 @@ export default function CustomerDetailPage() {
   const [isErasing, setIsErasing] = useState(false);
   const [showEraseModal, setShowEraseModal] = useState(false);
   const t = useT('customers.detail');
+  const personName = useCustomerName();
   const tPrivacy = useT('customers.detail.privacy');
   const { user } = useAuth();
   const { success: toastSuccess, error: toastError, addToast } = useToast();
@@ -348,8 +350,8 @@ export default function CustomerDetailPage() {
 
   const displayName =
     customer && (customer.firstName || customer.lastName)
-      ? `${customer.firstName} ${customer.lastName}`.trim()
-      : customer?.email || customer?.phone || t('displayFallback');
+      ? personName(customer)
+      : shownEmail(customer?.email) || customer?.phone || t('displayFallback');
 
   // Inactive groups are hidden from the picker (schema convention) — but if
   // this customer is already in one, keep it selectable so it still displays.
@@ -515,7 +517,7 @@ export default function CustomerDetailPage() {
                     <div className="flex items-baseline justify-between gap-4">
                       <dt className="text-muted-foreground">{t('fieldName')}</dt>
                       <dd className="font-medium text-foreground text-end">
-                        {customer.firstName} {customer.lastName}
+                        {personName(customer)}
                         {customer.isGuest && (
                           <span className="ms-2 inline-flex items-center rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                             {t('guestBadge')}
@@ -526,7 +528,7 @@ export default function CustomerDetailPage() {
                     <div className="flex items-baseline justify-between gap-4">
                       <dt className="text-muted-foreground">{t('fieldEmail')}</dt>
                       <dd className="font-medium text-foreground text-end" dir="ltr">
-                        {customer.email ? (
+                        {shownEmail(customer.email) ? (
                           <a href={`mailto:${customer.email}`} className="hover:underline">
                             {customer.email}
                           </a>
@@ -819,7 +821,7 @@ export default function CustomerDetailPage() {
       {customer && (
         <EraseCustomerModal
           isOpen={showEraseModal}
-          confirmValue={customer.email || customer.phone || customer.id}
+          confirmValue={shownEmail(customer.email) || customer.phone || customer.id}
           isErasing={isErasing}
           onClose={() => setShowEraseModal(false)}
           onConfirm={handleEraseConfirm}

@@ -22,6 +22,7 @@ import { isVariantProduct } from '../../../../../lib/variant-product';
 import { useAuth } from '../../../../../lib/auth';
 import { formatPrice } from '@/lib/format';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { effectiveVariantPrice } from '@/lib/variant-price';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -107,6 +108,7 @@ export default function NewOrderPage() {
   const { user } = useAuth();
   const canOverrideCoupon = user?.role === 'store_admin' || user?.role === 'super_admin';
   const tCommon = useT('common');
+  const customerName = useCustomerName();
 
   // Customer state — either an existing User.id (selected from search)
   // or guest info typed into the form.
@@ -348,12 +350,12 @@ export default function NewOrderPage() {
     setSelectedCustomerId(c.isGuest ? null : c.id);
     setFirstName(c.firstName);
     setLastName(c.lastName);
-    setEmail(c.email);
+    setEmail(shownEmail(c.email));
     setPhone(c.phone ?? '');
     setCustomerSearch(
       c.isGuest
-        ? `${c.firstName} ${c.lastName} <${c.email || c.phone}> (guest)`
-        : `${c.firstName} ${c.lastName} <${c.email}>`
+        ? `${customerName(c)} <${shownEmail(c.email) || c.phone}> (guest)`
+        : `${customerName(c)} <${shownEmail(c.email)}>`
     );
   };
 
@@ -547,10 +549,10 @@ export default function NewOrderPage() {
                 placeholder={t('customerSection.searchPlaceholder')}
                 renderOption={(c, hl) => (
                   <>
-                    <span className="font-medium">
-                      {hl(`${c.firstName} ${c.lastName || ''}`.trim())}
-                    </span>
-                    {c.email && <span className="ms-2 text-muted-foreground">{hl(c.email)}</span>}
+                    <span className="font-medium">{hl(customerName(c))}</span>
+                    {shownEmail(c.email) && (
+                      <span className="ms-2 text-muted-foreground">{hl(c.email)}</span>
+                    )}
                     {c.phone && (
                       <span className="ms-2 text-muted-foreground" dir="ltr">
                         {hl(c.phone)}

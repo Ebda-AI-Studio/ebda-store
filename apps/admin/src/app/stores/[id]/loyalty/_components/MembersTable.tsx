@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { TIER_COLORS, TIER_KEYS, type LoyaltyMember, type TierKey } from './types';
 import { withNumerals } from '@ebda/shared';
@@ -29,6 +30,7 @@ export function MembersTable({
 }: MembersTableProps) {
   const t = useT('loyalty.members');
   const tTiers = useT('loyalty.tiers');
+  const customerName = useCustomerName();
 
   const tierLabel = (key: string) => {
     if (key === 'all') return t('all');
@@ -41,10 +43,8 @@ export function MembersTable({
       primaryOnMobile: true,
       cell: member => (
         <div>
-          <div className="font-medium text-foreground">
-            {member.customer.firstName} {member.customer.lastName}
-          </div>
-          <div className="text-sm text-muted-foreground">{member.customer.email}</div>
+          <div className="font-medium text-foreground">{customerName(member.customer)}</div>
+          <div className="text-sm text-muted-foreground">{shownEmail(member.customer.email)}</div>
         </div>
       ),
     },

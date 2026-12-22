@@ -2,6 +2,7 @@
 
 import { minorToDecimalString } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { currencyLabel, localName } from '@/lib/format';
 import type { RefundQuote, Selection } from './useOrderRefundQuote';
 
 interface Props {
@@ -48,9 +49,14 @@ export function RefundLinesPicker({ idPrefix, quote, currency, value, onChange, 
                   onChange={e => set(l.orderItemId, { checked: e.target.checked })}
                 />
                 <label htmlFor={checkId} className="min-w-0 flex-1 cursor-pointer text-sm">
-                  <span className="block font-medium text-foreground">{l.name}</span>
+                  <span className="block font-medium text-foreground">
+                    {localName(l.name, l.nameAr)}
+                  </span>
                   <span className="block text-muted-foreground">
-                    {t('unitPrice', { price: minorToDecimalString(l.unitPrice), currency })}
+                    {t('unitPrice', {
+                      price: minorToDecimalString(l.unitPrice),
+                      currency: currencyLabel(currency),
+                    })}
                     {' · '}
                     {none
                       ? t('nothingLeft')

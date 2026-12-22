@@ -25,6 +25,7 @@ import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
 import { productSearchSql } from '../../apps/api/src/services/product-search.service';
 import { ORIGINAL_ROOT } from '../helpers/original-repo-root';
+import { liveProductWhere, visibleProductWhere } from '../../apps/api/src/lib/visible-product';
 import {
   scanRawProductQueries,
   scanSourceForProductSql,
@@ -209,12 +210,16 @@ describe('B2B raw-SQL product visibility checklist', () => {
       (fs.readFileSync(resolve(API_SRC, f), 'utf8').match(/audience: 'public'/g) ?? []).length;
     expect(count('services/product.service.ts')).toBeGreaterThanOrEqual(10);
     // recommendation reads go through the shared helper (review C1); the exact per-read check is b2b-prisma-product-read-visibility
+    // Related-product relations use liveProductWhere (audience + openable), direct reads visibleProductWhere: 8 + 3. A read of
+    // two products has two filters, so the count is what catches one of the pair going missing.
+    expect(liveProductWhere()).toMatchObject(visibleProductWhere());
+    expect(visibleProductWhere()).toEqual({ audience: 'public' });
     const helperUses = (
       fs
         .readFileSync(resolve(API_SRC, 'services/recommendation.service.ts'), 'utf8')
-        .match(/visibleProductWhere\(\)/g) ?? []
+        .match(/(visibleProductWhere|liveProductWhere)\(\)/g) ?? []
     ).length;
-    expect(helperUses).toBeGreaterThanOrEqual(9);
+    expect(helperUses).toBeGreaterThanOrEqual(11);
     expect(count('routes/wishlist.routes.ts')).toBeGreaterThanOrEqual(1);
   });
 

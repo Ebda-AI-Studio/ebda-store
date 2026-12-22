@@ -11,7 +11,7 @@ import { apiGet, apiPost } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/lib/auth';
 import { intlLocaleForUi, minorToMajor } from '@/lib/format';
-import { journalSourceKey, memoForLocale } from '@/lib/journal-memo';
+import { journalSourceKey, lineMemoForLocale, memoForLocale } from '@/lib/journal-memo';
 import { useLocale } from 'next-intl';
 import { withNumerals } from '@ebda/shared';
 
@@ -29,6 +29,7 @@ interface JournalLine {
   debit: number;
   credit: number;
   lineMemo: string | null;
+  lineMemoAr?: string | null;
   account: LineAccount;
 }
 
@@ -222,8 +223,12 @@ export default function JournalDetailPage() {
                     {line.account.code}
                   </td>
                   <td className="px-3 py-2">
-                    <span className="text-foreground">{line.lineMemo ?? line.account.nameEn}</span>
-                    {line.account.nameAr && !line.lineMemo && (
+                    <span className="text-foreground">
+                      {/* a line with no text of its own is named by its account, in the screen's language */}
+                      {lineMemoForLocale(line, locale, t, entry.source) ??
+                        ((locale === 'ar' && line.account.nameAr) || line.account.nameEn)}
+                    </span>
+                    {locale !== 'ar' && line.account.nameAr && !line.lineMemo && (
                       <span className="text-muted-foreground text-xs ms-2" dir="rtl">
                         — {line.account.nameAr}
                       </span>

@@ -220,6 +220,7 @@ tests/unit/effective-inventory.test.ts
 tests/unit/email-client-safe-layout.test.ts
 tests/unit/email-domain-allowlist.test.ts
 tests/unit/embed-doc-callers.test.ts
+tests/unit/erased-person-never-raw.test.ts
 tests/unit/export-formula-injection-sweep.test.ts
 tests/unit/external-fetch-has-timeout.test.ts
 tests/unit/finance-tz-lookup-no-extra-tx.test.ts
@@ -244,6 +245,7 @@ tests/unit/jasmine-pack.test.tsx
 tests/unit/job-store-record-fields.test.ts
 tests/unit/jobs-map.test.ts
 tests/unit/jobs-workflow-safety.test.ts
+tests/unit/journal-line-memo.test.ts
 tests/unit/jwt-verification-lens.test.ts
 tests/unit/landmarks-gate.test.ts
 tests/unit/layout-save-purges-storefront-cache.test.ts
@@ -295,6 +297,7 @@ tests/unit/ops/cf-backup.test.ts
 tests/unit/ops/zod-root-alias.test.ts
 tests/unit/order-event-labels.test.ts
 tests/unit/order-tax-resolver-gating.test.ts
+tests/unit/orders-erased-customer-name.test.ts
 tests/unit/password-policy.test.ts
 tests/unit/payment-settings-purge-storefront.test.ts
 tests/unit/pending-change-set.test.ts
@@ -323,6 +326,7 @@ tests/unit/rate-limit-redis-at-boot.test.ts
 tests/unit/raw-sql-escape-hatch-lens.test.ts
 tests/unit/raw-sql-no-uuid-cast-on-text-ids.test.ts
 tests/unit/readme-hosts.test.ts
+tests/unit/recommendation-live-products.test.ts
 tests/unit/refund-paths-permission-sweep.test.ts
 tests/unit/reindex-write-paths.test.ts
 tests/unit/req-user-typed-gate.test.ts

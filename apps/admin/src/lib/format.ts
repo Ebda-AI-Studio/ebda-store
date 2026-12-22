@@ -4,6 +4,7 @@ import {
   minorToDecimalString,
   signedText,
   tryToMinor,
+  REGION,
 } from '@ebda/shared';
 import { defaultLocale } from '../i18n/config';
 
@@ -18,6 +19,16 @@ function uiLocale(): 'ar' | 'en' {
     if (lang === 'en' || lang === 'ar') return lang;
   }
   return defaultLocale;
+}
+
+/** The currency as the UI language writes it («ج.م» / "EGP"); a code we hold no symbol for stays as it is. */
+export function currencyLabel(code: string): string {
+  return code === REGION.currency ? REGION.currencySymbol[uiLocale()] : code;
+}
+
+/** A catalogue name in the UI language: the Arabic one in Arabic when there is one. */
+export function localName(name: string, nameAr: string | null | undefined): string {
+  return uiLocale() === 'ar' && nameAr ? nameAr : name;
 }
 
 /**

@@ -69,6 +69,7 @@ const entityIcons: Record<string, string> = {
 
 export default function AuditLogsPage() {
   const t = useT('audit');
+  const tCommon = useT('common');
   const router = useRouter();
   const { user: currentUser } = useAuth();
 
@@ -243,7 +244,7 @@ export default function AuditLogsPage() {
                           href={`/users/${log.user.id}`}
                           className="font-medium hover:text-primary"
                         >
-                          {auditActorName(log.user)}
+                          {auditActorName(log.user, tCommon('deletedAccount'))}
                         </Link>
                       ) : (
                         <span className="font-medium text-muted-foreground">{t('system')}</span>
