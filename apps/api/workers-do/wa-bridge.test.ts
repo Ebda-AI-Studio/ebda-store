@@ -50,6 +50,8 @@ import { PaymentService } from '../src/services/payment-providers/payment.factor
 import { createBridge } from '../src/lib/wa/bridge/service';
 import { redeemWaCheckout } from '../src/lib/wa/bridge/redeem';
 import { CartService } from '../src/services/cart.service';
+import { restoreCartIntoSession } from '../src/services/cart-email-optin.service';
+import { signCartRestoreToken } from '../src/lib/cart-restore-token';
 import { createDoPort, refusalOf } from '../src/lib/wa/bridge/do-port';
 
 const e = env as unknown as {
@@ -438,6 +440,31 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       await num(
         B,
         "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-twice')"
+      )
+    ).toBe(1);
+  });
+
+  it('email cart link: two openings at the same moment leave the asked quantity', async () => {
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    await run(() =>
+      CartService.addItems(B, 'sess-mail-source', [{ productId: 'shop-b-p1', quantity: 1 }])
+    );
+    const [source] = await sql<{ id: string }>(
+      B,
+      "SELECT id FROM carts WHERE session_id='sess-mail-source'"
+    );
+    const token = signCartRestoreToken(B, source!.id);
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(B, 'sess-mail-twice'));
+    await Promise.all([
+      run(() => restoreCartIntoSession(B, token, 'sess-mail-twice')),
+      run(() => restoreCartIntoSession(B, token, 'sess-mail-twice')),
+    ]);
+    expect(
+      await num(
+        B,
+        "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-mail-twice')"
       )
     ).toBe(1);
   });
