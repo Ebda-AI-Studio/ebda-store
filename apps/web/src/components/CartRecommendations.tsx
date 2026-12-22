@@ -73,8 +73,10 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
 
   const handleAdd = async (productId: string) => {
     const p = products.find(x => x.id === productId);
-    if (!p) return;
-    await addItem({
+    if (!p) return false;
+    // Add-to-cart toast is centralized in CartContext.addItem
+    // (Group E) — don't double-toast from per-component callers.
+    return addItem({
       id: p.id,
       name: p.name,
       nameAr: p.nameAr,
@@ -82,8 +84,6 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
       slug: p.slug,
       image: p.images?.[0]?.url,
     });
-    // Add-to-cart toast is centralized in CartContext.addItem
-    // (Group E) — don't double-toast from per-component callers.
   };
 
   return (

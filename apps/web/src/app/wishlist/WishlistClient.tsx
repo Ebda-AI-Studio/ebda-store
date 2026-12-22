@@ -166,12 +166,14 @@ export default function WishlistClient() {
     }
   }
 
-  async function addToCart(productId: string) {
+  /** Answers whether the product went into the cart: the card button says "added" only then. */
+  async function addToCart(productId: string): Promise<boolean> {
     setActionError(null);
     try {
       const response = await api.addToCart(productId, 1);
       if (response.success) {
         router.push(storeUrl('/cart'));
+        return true;
       } else if (
         response.error?.code === 'PERSONALISATION_REQUIRED' ||
         response.error?.code === 'VARIANT_REQUIRED'
@@ -186,6 +188,7 @@ export default function WishlistClient() {
       console.error('Failed to add to cart:', err);
       setActionError('Failed to add to cart. Please try again.');
     }
+    return false;
   }
 
   if (isLoading) {
@@ -228,9 +231,7 @@ export default function WishlistClient() {
     wishlistToTemplateProduct(item.id, item.product)
   );
 
-  const handleAddFromWishlist = async (productId: string) => {
-    await addToCart(productId);
-  };
+  const handleAddFromWishlist = (productId: string) => addToCart(productId);
 
   const handleRemoveByProductId = async (productId: string) => {
     const item = items.find(i => i.product.id === productId);

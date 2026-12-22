@@ -45,7 +45,7 @@ export function ReorderRow({
   titleAr?: string;
   limit?: number;
   pack: TemplateId;
-  onAddToCart: (productId: string) => Promise<void>;
+  onAddToCart: (productId: string) => Promise<boolean | void>;
   /** The wrapping <section> the page gives every row (spacing classes, background, data attribute). */
   sectionProps: React.HTMLAttributes<HTMLElement> & Record<string, unknown>;
 }) {
