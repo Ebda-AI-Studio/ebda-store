@@ -307,10 +307,7 @@ export function OrderSummary({
                       : `${formatPrice(appliedCoupon.value)} ${t('off', 'خصم')}`}
                 </span>
               </div>
-              <button
-                onClick={onRemoveCoupon}
-                className="text-success-ink hover:text-success-ink/80"
-              >
+              <button className="text-success-ink hover:text-success-ink/80">
                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path
                     strokeLinecap="round"

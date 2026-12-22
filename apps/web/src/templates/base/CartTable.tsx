@@ -127,11 +127,7 @@ export default function MinimalCartTable({
                   className="ms-auto text-sm text-foreground tabular-nums"
                   style={typography?.price}
                 >
-                  {item.unavailable ? (
-                    <s>{format(item.price * item.quantity)}</s>
-                  ) : (
-                    format(item.price * item.quantity)
-                  )}
+                  {item.unavailable ? <s>{format(item.price * item.quantity)}</s> : format(0)}
                 </p>
               </div>
             </div>

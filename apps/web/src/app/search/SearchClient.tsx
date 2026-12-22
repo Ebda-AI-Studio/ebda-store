@@ -72,7 +72,7 @@ function SearchContent() {
 
   const searchKey = searchParams?.toString() ?? '';
   useIsoLayoutEffect(() => {
-    setCommittedQuery(resolveSearchTerm());
+    setCommittedQuery('');
   }, [searchKey]);
   useEffect(() => {
     // Back / forward between two searches that share one address, and the header search box
