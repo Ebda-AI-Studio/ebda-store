@@ -17,6 +17,7 @@ vi.mock('@api/services/mail-transport', () => ({
     return { id: 'x' };
   },
   isMailTransportConfigured: () => true,
+  SKIPPED_UNDELIVERABLE_ID: 'skipped-undeliverable',
 }));
 vi.mock('@api/services/email-queue.service', () => ({
   emailQueue: {
@@ -27,6 +28,7 @@ vi.mock('@api/services/email-queue.service', () => ({
   },
 }));
 
+import { config } from '@api/config';
 import { EmailService } from '@api/services/email.service';
 import * as platformMailer from '@api/services/platform-mailer';
 
@@ -137,11 +139,25 @@ const ACCOUNT_SENDS: Record<string, Send> = {
   sendLoginCodeEmail: lang => platformMailer.sendLoginCodeEmail(code, lang),
   sendFactorEnrolCodeEmail: (lang, studio) =>
     platformMailer.sendFactorEnrolCodeEmail(code, lang, studio),
-  sendMfaRecoveryEmail: lang =>
-    platformMailer.sendMfaRecoveryEmail(
-      { ...code, purpose: 'cancel', expiresInMinutes: 24 * 60 },
-      lang
-    ),
+  // The cancel mail rejects unless it really left, so it goes out as in production, caught at the raw platform send.
+  sendMfaRecoveryEmail: async lang => {
+    const env = config as { nodeEnv: string };
+    const nodeEnv = env.nodeEnv;
+    env.nodeEnv = 'production';
+    const raw = vi.spyOn(EmailService, 'sendPlatformRaw').mockImplementation(async mail => {
+      sent.push(mail.html);
+      return { id: 'x' };
+    });
+    try {
+      await platformMailer.sendMfaRecoveryEmail(
+        { ...code, purpose: 'cancel', expiresInMinutes: 24 * 60 },
+        lang
+      );
+    } finally {
+      env.nodeEnv = nodeEnv;
+      raw.mockRestore();
+    }
+  },
   sendPasskeyNoticeEmail: lang =>
     platformMailer.sendPasskeyNoticeEmail(
       { ...who, kind: 'added', passkeyName: 'Laptop', at: '2026-12-21T10:00:00.000Z' },
