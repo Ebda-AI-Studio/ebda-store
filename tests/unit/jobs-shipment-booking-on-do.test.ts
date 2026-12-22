@@ -217,11 +217,14 @@ describe('shipment booking on a DO store', () => {
     );
     return { orderId, shipmentId: s.id, codAmount: s.codAmount ?? 0 };
   };
+  // The newest entry by time is the shipment's status, and `created` carries the real clock: the carrier's report has to be
+  // later than it on any day. One fixed value, so a second report is the same event again.
+  const reportedAt = new Date(Date.now() + 60 * 60 * 1000);
   const report = (shipmentId: string, status: 'delivered' | 'returned') =>
     withRepo(repo as never, () =>
       shippingCarrierService.applyTrackingEntries(
         shipmentId,
-        [{ status, timestamp: new Date('2026-12-22T10:00:00Z') }],
+        [{ status, timestamp: reportedAt }],
         'carrier_poll'
       )
     );
