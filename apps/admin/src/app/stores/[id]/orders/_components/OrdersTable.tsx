@@ -126,7 +126,7 @@ export function OrdersTable({
         return (
           <Link
             href={`/stores/${storeId}/orders/${order.id}`}
-            className="-my-2.5 inline-flex min-h-11 min-w-11 items-center font-mono text-xs font-medium text-primary hover:underline lg:whitespace-nowrap max-lg:break-all"
+            className="-my-2.5 inline-flex min-h-11 min-w-11 items-center font-mono text-xs font-medium text-primary hover:underline break-all"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
             title={full}
           >
@@ -236,9 +236,7 @@ export function OrdersTable({
       header: t('table.date'),
       hideOnMobile: true,
       cell: order => (
-        <span className="whitespace-nowrap text-sm text-muted-foreground">
-          {formatDate(order.createdAt)}
-        </span>
+        <span className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</span>
       ),
     },
     {

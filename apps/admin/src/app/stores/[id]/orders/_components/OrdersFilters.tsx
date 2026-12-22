@@ -33,7 +33,7 @@ export function OrdersFilters({
       <div
         ref={strip}
         data-tap48=""
-        className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto lg:flex-wrap lg:overflow-visible"
+        className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto"
       >
         {STATUS_FILTERS.map(status => (
           <Button
