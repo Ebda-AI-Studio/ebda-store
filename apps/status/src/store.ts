@@ -66,6 +66,10 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
           status TEXT NOT NULL, body TEXT NOT NULL, body_ar TEXT);
         CREATE TABLE IF NOT EXISTS backup_watch (
           id TEXT PRIMARY KEY, at INTEGER, told_at INTEGER);
+        CREATE TABLE IF NOT EXISTS github_note (
+          id INTEGER PRIMARY KEY CHECK (id = 1), failure TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS deploy_watch (
+          app TEXT PRIMARY KEY, live TEXT NOT NULL, since INTEGER NOT NULL, told_at INTEGER);
       `);
       // slow-state columns (added after launch): idempotent for an existing database
       for (const col of ['last_slow', 'consec_slow']) {
@@ -79,23 +83,39 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
   }
 
   /** Backup watch (backup-watch.ts): true when a round is due; claiming it here means two overlapping ticks never both run it. */
-  claimWatchRound(now: number, everyMs: number): boolean {
-    const last = this.watchRow('round').at;
+  claimWatchRound(now: number, everyMs: number, key = 'round'): boolean {
+    const last = this.watchRow(key).at;
     if (last !== null && now - last < everyMs) return false;
-    this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = 'round'`, now);
+    this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = ?`, now, key);
     return true;
   }
 
   /**
    * The message this verdict calls for, if any. `at` = when the present problem was first seen; `told_at` = when the last alarm was
    * delivered. Only a DELIVERED all-clear empties `told_at` (watchTold), so nothing that happens in between can lose it.
+   * With `overMs`, a told problem is over only after good rounds in a row for that long; until then `at` stays, so a bad round
+   * after a single good one is the same problem, not a new one. The first of those good rounds is kept in a row of its own.
    */
-  watchEvent(id: WatchId, ok: boolean, graceMs: number, repeatMs: number, now: number): WatchEvent {
+  watchEvent(
+    id: WatchId,
+    ok: boolean,
+    graceMs: number,
+    repeatMs: number,
+    now: number,
+    overMs = 0
+  ): WatchEvent {
     const { at, told_at: toldAt } = this.watchRow(id);
+    const goodId = `${id}:good`;
     if (ok) {
+      if (toldAt !== null && overMs > 0) {
+        const goodSince = this.watchRow(goodId).at ?? now;
+        this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = ?`, goodSince, goodId);
+        return now - goodSince >= overMs ? 'resolved' : null;
+      }
       this.sql.exec(`UPDATE backup_watch SET at = NULL WHERE id = ?`, id);
       return toldAt === null ? null : 'resolved';
     }
+    if (overMs > 0) this.sql.exec(`UPDATE backup_watch SET at = NULL WHERE id = ?`, goodId);
     const since = at ?? now;
     if (at === null) this.sql.exec(`UPDATE backup_watch SET at = ? WHERE id = ?`, now, id);
     if (now - since < graceMs) return null;
@@ -108,6 +128,51 @@ export class StatusStore extends DurableObject<Cloudflare.Env> {
     if (event === 'open')
       this.sql.exec(`UPDATE backup_watch SET told_at = ? WHERE id = ?`, now, id);
     else this.sql.exec(`UPDATE backup_watch SET told_at = NULL, at = NULL WHERE id = ?`, id);
+  }
+
+  /**
+   * Deploy watch (deploy-watch.ts): an app that is behind. The clock starts again when another version goes live, because a
+   * deploy did land, unless the gap was already told: then it stays one gap until the app has caught up.
+   */
+  deployBehind(app: string, live: string, now: number): { since: number; told: boolean } {
+    this.sql.exec(
+      `INSERT INTO deploy_watch (app, live, since) VALUES (?, ?, ?)
+       ON CONFLICT(app) DO UPDATE SET live = excluded.live, since = excluded.since
+       WHERE deploy_watch.told_at IS NULL AND deploy_watch.live != excluded.live`,
+      app,
+      live,
+      now
+    );
+    return this.deployRow(app)!;
+  }
+
+  deployRow(app: string): { since: number; told: boolean } | null {
+    const row = this.sql
+      .exec<{
+        since: number;
+        told_at: number | null;
+      }>(`SELECT since, told_at FROM deploy_watch WHERE app = ?`, app)
+      .toArray()[0];
+    return row ? { since: row.since, told: row.told_at !== null } : null;
+  }
+
+  deployTold(app: string, now: number): void {
+    this.sql.exec(`UPDATE deploy_watch SET told_at = ? WHERE app = ?`, now, app);
+  }
+
+  deployCaughtUp(app: string): void {
+    this.sql.exec(`DELETE FROM deploy_watch WHERE app = ?`, app);
+  }
+
+  /** Why the deploy watch could not read GitHub in its last round; the gap watch says it (one outage, one message). */
+  noteGithub(failure: string | null): void {
+    if (failure === null) this.sql.exec(`DELETE FROM github_note`);
+    else this.sql.exec(`INSERT OR REPLACE INTO github_note (id, failure) VALUES (1, ?)`, failure);
+  }
+
+  githubNote(): string | null {
+    const row = this.sql.exec<{ failure: string }>(`SELECT failure FROM github_note`).toArray()[0];
+    return row?.failure ?? null;
   }
 
   private watchRow(id: string): { at: number | null; told_at: number | null } {

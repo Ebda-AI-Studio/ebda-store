@@ -9,6 +9,8 @@ export interface AlertEnv {
   /** the AI OS brain mirror (Ruling ESC-AIOS-1 / AIOS-8); token unset = no mirror */
   EBDA_OS_BRAIN_URL?: string;
   EBDA_OS_INGEST_TOKEN?: string;
+  /** `owner/name` of the repository the watches ask about; cf-status-deploy.yml sets it. Unset = "cannot ask GitHub". */
+  GITHUB_REPOSITORY?: string;
 }
 
 export type SendFetch = (url: string, init: RequestInit) => Promise<Response>;

@@ -355,6 +355,7 @@ Names only. "Set" says where it lives: wrangler var (committed in the Worker's `
 
 - `STATUS_SECRET` — required; authorises status writes. Set: Worker secret.
 - `FAIL_THRESHOLD`, `RECOVER_THRESHOLD` — optional probe thresholds (defaults in `wrangler.jsonc`). Set: wrangler var.
+- `GITHUB_REPOSITORY` — `owner/name` of the repository that the deploy watches ask GitHub about; without it they can only report that GitHub cannot be asked. Set: `cf-status-deploy.yml` passes the runner's own value with `wrangler deploy --var`, so a manual deploy without it leaves the Worker without it.
 - `STATUS_STORE` — Durable Object binding (`StatusStore`) declared in `apps/status/wrangler.jsonc`.
 - `DB_BACKUPS` — R2 binding to `ebda-db-backups`, list + get only in code (Ruling BACKUP-WATCH-1): how old is the newest complete backup.
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALERT_CHAT_ID` — Worker secrets; without them no incident or backup alarm is delivered, so `cf-status-deploy.yml` refuses to deploy when a name is missing on the Worker.
