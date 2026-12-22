@@ -98,7 +98,8 @@ describe('the page', () => {
   it('forms are POST and never carry an action (nothing reaches a URL without the script)', async () => {
     const { html } = await page();
     const forms = html.match(/<form\b[^>]*>/g) ?? [];
-    expect(forms.length).toBe(2);
+    // password, verification code, and the lost-device steps: start, mailbox code, finish, the cancel mail's button
+    expect(forms.length).toBe(6);
     for (const f of forms) {
       expect(f).toContain('method="post"');
       expect(f).not.toContain('action=');
@@ -124,7 +125,13 @@ describe('the page', () => {
 
   it('the script calls only this origin, with the Store page’s exact request bodies', () => {
     const paths = [...SIGN_IN_JS.matchAll(/post\('([^']+)'/g)].map(m => m[1]);
-    expect(paths.sort()).toEqual(['/login', '/login/mfa']);
+    // the two sign-in calls, and the lost-device steps (their paths are pinned further down)
+    expect(paths.sort()).toEqual([
+      '/login',
+      '/login/mfa',
+      '/mfa/recovery/',
+      '/mfa/recovery/cancel',
+    ]);
     expect(SIGN_IN_JS).toContain("aud: 'store'");
     expect(SIGN_IN_JS).toContain("credentials: 'same-origin'");
     expect(SIGN_IN_JS).not.toMatch(/https?:\/\/[a-z]/i);
@@ -464,5 +471,39 @@ describe('sign-in field contrast', () => {
     const [a, b] = [lum(line), lum(panel)].sort((x, y) => y - x);
     expect((a! + 0.05) / (b! + 0.05)).toBeGreaterThanOrEqual(3);
     expect(SIGN_IN_CSS).toMatch(/input\{[^}]*border:1px solid var\(--field-line\)/);
+  });
+});
+
+describe('lost-device screen (MFA recovery)', () => {
+  it('the MFA step links to it, in both languages, and the page ships its steps', () => {
+    for (const lang of ['ar', 'en'] as const) {
+      const html = renderSignInPage({ lang, product: 'store', returnTo: DEFAULT });
+      expect(html).toContain('id="mfa-lost"');
+      for (const id of [
+        'rec-start-form',
+        'rec-confirm-form',
+        'rec-finish-form',
+        'rec-link-form',
+        'rec-back',
+        'rec-error',
+      ])
+        expect(html).toContain(`id="${id}"`);
+    }
+    expect(renderSignInPage({ lang: 'en', product: 'store', returnTo: DEFAULT })).toContain(
+      'Lost your device?'
+    );
+    expect(renderSignInPage({ lang: 'ar', product: 'store', returnTo: DEFAULT })).toContain(
+      'ضاع منك الجهاز؟'
+    );
+  });
+  it('the script calls the four recovery routes and no others', () => {
+    const paths = [...SIGN_IN_JS.matchAll(/recPost\('(\w+)'/g)].map(m => m[1]);
+    expect(new Set(paths)).toEqual(new Set(['start', 'confirm', 'complete']));
+    expect(SIGN_IN_JS).toContain("'/mfa/recovery/'");
+    expect(SIGN_IN_JS).toContain("post('/mfa/recovery/cancel', { secret: cancelSecret })");
+    expect(SIGN_IN_JS).toContain('RECOVERY_WAITING');
+  });
+  it('the served script is valid JavaScript', () => {
+    expect(() => new Function(SIGN_IN_JS)).not.toThrow();
   });
 });

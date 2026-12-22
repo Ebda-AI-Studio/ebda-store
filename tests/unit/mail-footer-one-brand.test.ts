@@ -137,6 +137,11 @@ const ACCOUNT_SENDS: Record<string, Send> = {
   sendLoginCodeEmail: lang => platformMailer.sendLoginCodeEmail(code, lang),
   sendFactorEnrolCodeEmail: (lang, studio) =>
     platformMailer.sendFactorEnrolCodeEmail(code, lang, studio),
+  sendMfaRecoveryEmail: lang =>
+    platformMailer.sendMfaRecoveryEmail(
+      { ...code, purpose: 'cancel', expiresInMinutes: 24 * 60 },
+      lang
+    ),
   sendPasskeyNoticeEmail: lang =>
     platformMailer.sendPasskeyNoticeEmail(
       { ...who, kind: 'added', passkeyName: 'Laptop', at: '2026-12-21T10:00:00.000Z' },

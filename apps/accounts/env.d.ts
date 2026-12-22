@@ -19,7 +19,9 @@ export interface MailerRpc {
       | 'staff_invite'
       | 'factor_enrol'
       | 'chat_invite'
-      | 'login_code';
+      | 'login_code'
+      | 'mfa_recovery'
+      | 'mfa_recovery_cancel';
     code: string;
     language: 'en' | 'ar';
     firstName: string;

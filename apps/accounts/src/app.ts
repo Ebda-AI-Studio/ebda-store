@@ -1,4 +1,4 @@
-import { logAuditEvent, logEvent } from './audit-log';
+import { errorClass, logAuditEvent, logEvent } from './audit-log';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod/v3';
 import bcrypt from 'bcryptjs';
@@ -47,6 +47,7 @@ import { renderSignupPage, signupReturn, SIGNUP_JS, SIGNUP_PAGE_HEADERS } from '
 import { DUMMY_HASH, hashPassword, passwordPolicy, verifyPassword } from './password';
 import {
   CODE_GUESS,
+  MFA_RECOVERY_CODE,
   hit,
   LOGIN,
   PER_EMAIL,
@@ -59,6 +60,17 @@ import {
 import { issueOtp, OTP_TTL_MINUTES, verifyOtp, type OtpType, type PendingSignup } from './otp';
 import { issueLoginCode, LOGIN_CODE_TTL_MINUTES, verifyLoginCode } from './login-code';
 import * as passkeys from './passkeys';
+import {
+  cancelOpenRecovery,
+  cancelRecovery,
+  completeRecovery,
+  confirmRecovery,
+  keepRecoveryToken,
+  openRecovery,
+  recoveryUser,
+  startRecovery,
+  waitingRecovery,
+} from './mfa-recovery';
 import { newSecret, sealCurrent, totpUri, unsealAny, verifyTotp } from './totp';
 import { csv, iso, nowMs, randomCode, sha256Hex } from './util';
 import {
@@ -354,6 +366,8 @@ async function finishEnrolment(
     );
   }
   await db.batch(stmts);
+  // A new device was enrolled: a waiting lost-device recovery must not remove it later.
+  await cancelOpenRecovery(db, user, 'factor-enrolled');
   // A sign-in method was added: tell the mailbox owner (best effort; the change already happened).
   queueMail(
     c,
@@ -411,6 +425,9 @@ async function requireEmailCode(c: C, user: UserRow, emailCode?: string): Promis
 }
 
 async function sessionResponse(c: C, user: UserRow, amr: string, aud: string) {
+  // The owner just proved a device (authenticator, recovery code or passkey): a waiting lost-device recovery
+  // (MFA-RECOVERY-24H-1222) was not theirs, or is moot. Every sign-in passes here.
+  if (hasSecondFactor(amr)) await cancelOpenRecovery(c.env.DB, user, 'mfa-signin');
   const s = await createSession(c.env.DB, user, amr, sessionCtx(c));
   setRefreshCookie(c, s.refreshToken);
   return {
@@ -571,7 +588,7 @@ export async function issueAndMail(
         ...(opts.storeName ? { storeName: opts.storeName } : {}),
       });
     } catch (e) {
-      console.error(JSON.stringify({ msg: 'otp mail failed', kind, error: (e as Error).message }));
+      console.error(JSON.stringify({ msg: 'otp mail failed', kind, error: errorClass(e) }));
     }
   })();
   await mail;
@@ -605,7 +622,7 @@ async function securityChanged(
 function queueMail(c: C, job: Promise<unknown>): void {
   c.executionCtx.waitUntil(
     job.catch(e =>
-      console.error(JSON.stringify({ msg: 'background job failed', error: (e as Error).message }))
+      console.error(JSON.stringify({ msg: 'background job failed', error: errorClass(e) }))
     )
   );
 }
@@ -631,8 +648,8 @@ async function requestLoginCodeFor(env: Env, email: string): Promise<void> {
       ttlMinutes: LOGIN_CODE_TTL_MINUTES,
     });
   } catch (e) {
-    // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log, the error only (no address, no code)
-    console.error(JSON.stringify({ msg: 'login code send failed', error: (e as Error).message }));
+    // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log, the error class only (no address, no code)
+    console.error(JSON.stringify({ msg: 'login code send failed', error: errorClass(e) }));
   }
 }
 
@@ -775,9 +792,7 @@ export async function inviteChatMemberFor(
         });
       } catch (e) {
         // eslint-disable-next-line no-console -- pq-allow(no-console): structured worker log; the invite itself already resolved
-        console.error(
-          JSON.stringify({ msg: 'chat invite notice failed', error: (e as Error).message })
-        );
+        console.error(JSON.stringify({ msg: 'chat invite notice failed', error: errorClass(e) }));
       }
     } else if (mailAllowed) {
       await issueAndMail(env, user, 'chat_invite', 'password_reset', undefined, {
@@ -966,7 +981,7 @@ export function createApp() {
       );
     if (e instanceof passkeys.PasskeyError)
       return c.json({ success: false, error: { code: e.code, message: e.code } }, e.status as 400);
-    console.error(JSON.stringify({ msg: 'unhandled', error: (e as Error).message }));
+    console.error(JSON.stringify({ msg: 'unhandled', error: errorClass(e) }));
     return c.json({ success: false, error: { code: 'INTERNAL', message: 'Internal error' } }, 500);
   });
 
@@ -1472,7 +1487,144 @@ export function createApp() {
     // only the mailbox, so stripping a verified owner's MFA/passkeys here would turn a mailbox compromise into an MFA bypass.
     if (wasUnverified) await purgeCredentials(c.env.DB, user.id, 'password-reset-unverified');
     else await revokeAllForUser(c.env.DB, user.id, 'password-reset');
+    // A pending MFA lost-device recovery dies with a password reset (MFA-RECOVERY-24H-1222): both only need the mailbox.
+    await cancelOpenRecovery(c.env.DB, user, 'password-reset');
     await attempt.succeeded();
+    return c.json({ success: true, data: { reset: true } });
+  });
+
+  // ---- MFA lost-device recovery (MFA-RECOVERY-24H-1222): mailbox proof, then a 24 h wait the owner can cancel ----
+  // No step takes an email: start takes the challenge a correct password just earned (MFA-RESET-RULE-1222), confirm and complete
+  // take the recovery token start returned; anything else is one 401. Cancel takes only the secret from the mail.
+  const recoveryBody = z.object({
+    recovery: z.string().min(10).max(200),
+    code: z.string().regex(/^\d{6}$/),
+  });
+  const recoveryStep = async (c: C) => {
+    const body = await json(c, recoveryBody);
+    const user = await recoveryUser(c.env.DB, body.recovery);
+    if (!user) throw err(401, 'INVALID_CHALLENGE');
+    const attempt = await hit(c.env.DB, user.id, clientIp(c), MFA_RECOVERY_CODE);
+    if (!attempt.ok) throw err(429, 'TOO_MANY_ATTEMPTS');
+    return { ...body, user, attempt };
+  };
+
+  // Eligible or not, the answer has the same shape; the mail work runs after the response.
+  app.post('/mfa/recovery/start', async c => {
+    const body = await json(c, z.object({ challenge: z.string().min(10).max(200) }));
+    if (!(await hit(c.env.DB, 'all', clientIp(c), PER_IP_ONLY('mfa-recovery', 10))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    const opened = await openRecovery(c.env.DB, body.challenge);
+    if (!opened) throw err(401, 'INVALID_CHALLENGE');
+    if ('refused' in opened)
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: opened.refused,
+            availableFrom: opened.availableFrom && new Date(opened.availableFrom).toISOString(),
+          },
+        },
+        403
+      );
+    const { user, token } = opened;
+    // Coming back to a request that is already waiting: no mail, no new clock, just the way to its finish / cancel step.
+    const eligibleAt = await waitingRecovery(c.env.DB, user);
+    if (eligibleAt !== null)
+      return c.json(
+        {
+          success: true,
+          data: {
+            status: 'waiting',
+            recovery: token,
+            eligibleAt: new Date(eligibleAt).toISOString(),
+          },
+        },
+        202
+      );
+    if (!(await hit(c.env.DB, user.id, 'n/a', PER_EMAIL('mfa-recovery-email', 3))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    queueMail(
+      c,
+      (async () => {
+        const code = await startRecovery(c.env.DB, user);
+        if (!code || !c.env.MAILER) return;
+        await c.env.MAILER.sendCode({
+          to: user.email,
+          kind: 'mfa_recovery',
+          code,
+          language: user.language === 'ar' ? 'ar' : 'en',
+          firstName: user.first_name,
+          ttlMinutes: 30,
+        });
+      })()
+    );
+    return c.json({ success: true, data: { status: 'sent_if_eligible', recovery: token } }, 202);
+  });
+
+  app.post('/mfa/recovery/confirm', async c => {
+    const { user, attempt, code, recovery } = await recoveryStep(c);
+    // Awaited, not queued: the 24 h clock starts only after this mail was accepted. No mailer at all is a failure too.
+    const res = await confirmRecovery(c.env.DB, user, code, async cancelSecret => {
+      if (!c.env.MAILER) throw new Error('no mailer binding');
+      await c.env.MAILER.sendCode({
+        to: user.email,
+        kind: 'mfa_recovery_cancel',
+        code: cancelSecret, // not typed by anyone: the mail puts it in its button's link
+        language: user.language === 'ar' ? 'ar' : 'en',
+        firstName: user.first_name,
+        ttlMinutes: 48 * 60,
+      });
+    });
+    if (!res) throw err(400, 'INVALID_CODE');
+    await attempt.succeeded();
+    // Reached only with a recovery token AND the right mailbox code, and it says nothing about the account.
+    if (res === 'mail-failed') throw err(503, 'TRY_AGAIN_LATER');
+    await keepRecoveryToken(c.env.DB, recovery, res.eligibleAt);
+    return c.json({
+      success: true,
+      data: { scheduled: true, eligibleAt: new Date(res.eligibleAt).toISOString() },
+    });
+  });
+
+  // The button on the page the cancel mail opens (MFA-CANCEL-LINK-1222). The right secret is tried first, so no counter can ever
+  // refuse it (256 random bits are not guessable); only a miss is counted, per address, against flooding. POST only.
+  app.post('/mfa/recovery/cancel', async c => {
+    const { secret } = await json(c, z.object({ secret: z.string().min(20).max(200) }));
+    if (await cancelRecovery(c.env.DB, secret))
+      return c.json({ success: true, data: { cancelled: true } });
+    if (!(await hit(c.env.DB, 'all', clientIp(c), PER_IP_ONLY('mfa-recovery-cancel', 30))).ok)
+      throw err(429, 'TOO_MANY_ATTEMPTS');
+    throw err(400, 'INVALID_LINK');
+  });
+
+  app.post('/mfa/recovery/complete', async c => {
+    const { user, attempt, code } = await recoveryStep(c);
+    const res = await completeRecovery(c.env.DB, user, code);
+    if (res.status === 'invalid') throw err(400, 'INVALID_CODE');
+    if (res.status === 'waiting')
+      return c.json(
+        {
+          success: false,
+          error: {
+            code: 'RECOVERY_WAITING',
+            eligibleAt: new Date(res.eligibleAt).toISOString(),
+          },
+        },
+        403
+      );
+    await attempt.succeeded();
+    // same notice a signed-in "MFA off" sends: the mailbox owner is told it is gone
+    queueMail(
+      c,
+      c.env.MAILER?.sendNotice({
+        to: user.email,
+        kind: 'credential_changed',
+        change: 'mfa_disabled',
+        language: user.language === 'ar' ? 'ar' : 'en',
+        firstName: user.first_name,
+      }) ?? Promise.resolve()
+    );
     return c.json({ success: true, data: { reset: true } });
   });
 
@@ -1599,6 +1751,7 @@ export function createApp() {
     )
       .bind(user.id)
       .run();
+    await cancelOpenRecovery(c.env.DB, user, 'mfa-disabled');
     await securityChanged(c, user, sid, 'mfa_disabled');
     return c.json({ success: true, data: { enabled: false } });
   });

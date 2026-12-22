@@ -66,6 +66,14 @@ export const LOGIN: Budget = {
   perAccount: ACCOUNT_CAP,
 };
 export const SECOND_FACTOR: Budget = { name: 'mfa', perKey: 5, perIp: 60 };
+/** MFA lost-device recovery (MFA-RECOVERY-24H-1222): guesses at the mailbox code, keyed by the user id a recovery token proved. */
+export const MFA_RECOVERY_CODE: Budget = {
+  name: 'mfa-recovery-code',
+  perKey: 5,
+  perIp: 60,
+  brake: true,
+  perAccount: ACCOUNT_CAP,
+};
 export const CODE_GUESS: Budget = {
   name: 'code',
   perKey: 5,

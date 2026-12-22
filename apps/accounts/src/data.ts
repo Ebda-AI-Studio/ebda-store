@@ -17,6 +17,9 @@ export interface UserRow {
   mfa_backup_codes: string;
   mfa_last_step: number | null;
   token_version: number;
+  updated_at: string;
+  /** Epoch ms, set by a database trigger on every password write; null = unchanged since migration 0011. */
+  password_changed_at: number | null;
 }
 
 export interface SessionRow {
@@ -266,6 +269,32 @@ export async function revokeAllForUser(
   ]);
 }
 
+/**
+ * The same sign-out, as statements for a batch that also closes a lost-device request: they act only when that batch closed it at
+ * `now`, so the factor is never gone while a session from before it lives on.
+ */
+export function revokeAllIfRecoveredStatements(
+  db: D1Database,
+  userId: string,
+  reason: string,
+  requestId: string,
+  now: number
+): D1PreparedStatement[] {
+  const closed = `EXISTS (SELECT 1 FROM mfa_recovery_requests WHERE id = ?4 AND completed_at = ?5)`;
+  return [
+    db
+      .prepare(
+        `UPDATE sessions SET revoked_at = ?2, revoked_reason = ?3 WHERE user_id = ?1 AND revoked_at IS NULL AND ${closed}`
+      )
+      .bind(userId, now, reason, requestId, now),
+    db
+      .prepare(
+        `UPDATE refresh_tokens SET revoked_at = ?2, revoked_reason = COALESCE(revoked_reason, ?3) WHERE user_id = ?1 AND revoked_at IS NULL AND ${closed}`
+      )
+      .bind(userId, iso(now), reason, requestId, now),
+  ];
+}
+
 /** Sign out every session of the user EXCEPT `keepSid` (the one that just made a security change), refresh tokens included. */
 export async function revokeOtherSessions(
   db: D1Database,
@@ -379,9 +408,12 @@ async function remainingFor(db: D1Database, userId: string, email: string | null
       .first<{ n: number }>();
     n += a?.n ?? 0;
   }
-  // admin_audit keeps the event (Ruling ID-20) but never the erased address.
+  // The audit trails keep the event (Ruling ID-20) but never the erased address.
   const au = await db
-    .prepare(`SELECT count(*) AS n FROM admin_audit WHERE user_id = ?1 AND email <> 'erased'`)
+    .prepare(
+      `SELECT (SELECT count(*) FROM admin_audit WHERE user_id = ?1 AND email <> 'erased')
+            + (SELECT count(*) FROM mfa_recovery_audit WHERE user_id = ?1 AND email <> 'erased') AS n`
+    )
     .bind(userId)
     .first<{ n: number }>();
   n += au?.n ?? 0;
@@ -409,6 +441,7 @@ export async function eraseIdentity(
     db.prepare(`DELETE FROM users WHERE id = ?1`).bind(userId),
     // The platform-admin audit trail survives an erasure, pseudonymised (Ruling ID-20).
     db.prepare(`UPDATE admin_audit SET email = 'erased' WHERE user_id = ?1`).bind(userId),
+    db.prepare(`UPDATE mfa_recovery_audit SET email = 'erased' WHERE user_id = ?1`).bind(userId),
   ];
   if (email)
     statements.push(
@@ -453,7 +486,8 @@ export async function exportIdentity(
       `SELECT id, credential_id, transports, device_type, backed_up, rp_id, name, created_at, last_used_at FROM passkey_credentials WHERE user_id = ?1 ORDER BY created_at`
     ),
     admin_audit: await all(
-      `SELECT event, email, actor, at, detail FROM admin_audit WHERE user_id = ?1 ORDER BY at`
+      `SELECT event, email, actor, at, detail FROM admin_audit WHERE user_id = ?1
+       UNION ALL SELECT event, email, actor, at, detail FROM mfa_recovery_audit WHERE user_id = ?1 ORDER BY at`
     ),
   };
 }
