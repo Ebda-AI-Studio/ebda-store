@@ -405,6 +405,7 @@ describe('returns', () => {
       )
     ).toBe('failed');
     expect(row.errorCode).toBe('ETA_RETURN_TOTAL_MISMATCH');
+    expect(row.errorMessage).toMatch(/^return receipt EGP \d+\.\d\d != refund EGP 50\.00$/);
     expect((c as any).submitReceipts).not.toHaveBeenCalled();
   });
 
