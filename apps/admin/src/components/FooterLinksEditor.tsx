@@ -481,7 +481,9 @@ export function FooterLinksEditor({
   async function handleSave(opts?: { silent?: boolean }): Promise<boolean> {
     // A unified (silent) save fired before this editor finished loading would
     // persist DEFAULT links over the merchant's real ones — skip until loaded.
-    if (opts?.silent && (isLoading || loadError !== null)) return true;
+    // After a failed load nothing was saved, so the answer is no.
+    if (opts?.silent && loadError !== null) return false;
+    if (opts?.silent && isLoading) return true;
     setIsSaving(true);
     try {
       const { data: getData, error: getError } = await apiGet<{

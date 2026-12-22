@@ -250,17 +250,20 @@ export default function ProductRecommendationsPage() {
           sweep — see _components/AiSuggestionsPanel.tsx. The picks are
           stored in `ai_recommendation` (separate from manual
           `product_relations`) and rendered on the storefront as
-          "You might also like" when no manual cross-sell exists. */}
-      <div className="mt-6">
-        <AiSuggestionsPanel
-          storeId={storeId}
-          productId={productId}
-          alreadyInCrossSell={crossSell.map(p => p.id)}
-          onPromote={addCrossSell}
-          onDemoteAll={removeManyCrossSell}
-          maxCrossSell={MAX_CROSS_SELL}
-        />
-      </div>
+          "You might also like" when no manual cross-sell exists. Off while the picks failed to load: a pick
+          promoted then is not shown, cannot be saved, and the retry drops it. */}
+      {loadError === null && (
+        <div className="mt-6">
+          <AiSuggestionsPanel
+            storeId={storeId}
+            productId={productId}
+            alreadyInCrossSell={crossSell.map(p => p.id)}
+            onPromote={addCrossSell}
+            onDemoteAll={removeManyCrossSell}
+            maxCrossSell={MAX_CROSS_SELL}
+          />
+        </div>
+      )}
 
       <div className="mt-6 flex justify-end gap-3">
         <Button

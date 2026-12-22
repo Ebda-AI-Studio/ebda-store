@@ -30,7 +30,8 @@ describe('footer links: a failed request', () => {
     const saveRef: React.MutableRefObject<(() => Promise<boolean>) | null> = { current: null };
     render(<FooterLinksEditor storeId="s1" saveRef={saveRef} />);
     expect(await screen.findByText('boom')).toBeTruthy();
-    await saveRef.current!();
+    // not saved, and must not read as saved
+    expect(await saveRef.current!()).toBe(false);
     expect(apiPut).not.toHaveBeenCalled();
 
     vi.mocked(apiGet).mockResolvedValue({

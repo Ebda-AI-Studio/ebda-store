@@ -38,7 +38,7 @@ vi.mock('../../../../../../components/AdminLayout', () => ({
   ),
 }));
 vi.mock('./_components/RelationSection', () => ({ RelationSection: () => <p>section</p> }));
-vi.mock('./_components/AiSuggestionsPanel', () => ({ AiSuggestionsPanel: () => null }));
+vi.mock('./_components/AiSuggestionsPanel', () => ({ AiSuggestionsPanel: () => <p>ai-panel</p> }));
 vi.mock('./_components/AutoRecommendationsSwitch', () => ({
   AutoRecommendationsSwitch: () => null,
 }));
@@ -60,11 +60,14 @@ describe('product recommendations: a failed request', () => {
     render(<ProductRecommendationsPage />);
     expect(await screen.findByText(ar.products.recommendations.errors.loadFailed)).toBeTruthy();
     expect(screen.queryByText('section')).toBeNull();
+    // a "promote" here would be added to picks nobody sees, and lost on retry
+    expect(screen.queryByText('ai-panel')).toBeNull();
     for (const b of screen.getAllByText(ar.products.recommendations.actions.save))
       expect(b.closest('button')!.disabled).toBe(true);
 
     answer({ data: { relations: [] }, error: null });
     fireEvent.click(screen.getByText(ar.components.errorState.defaultRetry));
     expect((await screen.findAllByText('section')).length).toBe(2);
+    expect(screen.getByText('ai-panel')).toBeTruthy();
   });
 });
