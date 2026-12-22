@@ -78,6 +78,7 @@ vi.mock('@api/middleware/require-verified-email', () => ({
 }));
 vi.mock('@api/services/billing/account.service', () => ({
   chooseInstapayPlan: m.chooseInstapayPlan,
+  instapayDetails: vi.fn(async () => null),
 }));
 vi.mock('@api/services/billing/subscription-billing.service', () => ({
   changePlan: m.changePlan,

@@ -1120,6 +1120,9 @@ async function loadSub(storeId: string) {
   return withStore(storeId, tx => tx.storeSubscription.findUnique({ where: { storeId } }));
 }
 
+/** Every plan row (platform-owned, on D1). The card and the manual path price an upgrade from this one read. */
+export const planCatalogue = () => prisma.plan.findMany();
+
 /** A public-or-hidden plan that can be paid for at `interval` (price set, not free/granted). */
 export async function loadPayablePlan(planCode: string, interval: BillingInterval) {
   const plan = await prisma.plan.findUnique({ where: { code: planCode } });
@@ -2112,15 +2115,19 @@ interface ChangePlanPreview {
  * manual payment naming a catalogue plan, so never an add-on) since the period started (one day of slack), minus the
  * refunds that succeeded against them. 0 = the term was not paid for (trial, team-assigned).
  */
-async function paidForCurrentPeriod(
+export async function paidForCurrentPeriod(
   storeId: string,
   periodStart: Date,
   planCodes: string[],
   /** The plan the store is on and the end of this period: an upgrade INTO that plan priced for this period already paid its difference. */
-  current: { planCode: string; periodEnd: Date | null }
+  current: { planCode: string; periodEnd: Date | null },
+  /** Inside a store transaction already (the manual-payment path): read through it instead of opening another. */
+  inTx?: Tx
 ): Promise<{ paidMinor: number; currentPlanPaidInFull: boolean }> {
   const since = new Date(periodStart.getTime() - 86_400_000);
-  const charges = await withStore(storeId, tx =>
+  const run = <T>(fn: (tx: Tx) => Promise<T>): Promise<T> =>
+    inTx ? fn(inTx) : withStore(storeId, fn);
+  const charges = await run(tx =>
     tx.billingEvent.findMany({
       where: {
         storeId,
@@ -2128,13 +2135,24 @@ async function paidForCurrentPeriod(
         amountMinor: { gt: 0 },
         type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
         planCode: { in: planCodes },
-        createdAt: { gte: since },
+        // made since the period began, or made earlier FOR it: a renewal paid ahead is up to a week old by then
+        OR: [
+          { createdAt: { gte: since } },
+          ...(current.periodEnd ? [{ forPeriodEnd: current.periodEnd }] : []),
+        ],
       },
-      select: { id: true, amountMinor: true, type: true, planCode: true, forPeriodEnd: true },
+      select: {
+        id: true,
+        amountMinor: true,
+        type: true,
+        planCode: true,
+        forPeriodEnd: true,
+        raw: true,
+      },
     })
   );
   if (charges.length === 0) return { paidMinor: 0, currentPlanPaidInFull: false };
-  const refunds = await withStore(storeId, tx =>
+  const refunds = await run(tx =>
     tx.billingEvent.findMany({
       where: {
         storeId,
@@ -2156,7 +2174,10 @@ async function paidForCurrentPeriod(
     current.periodEnd !== null &&
     charges.some(
       c =>
-        c.type === 'upgrade' &&
+        // a prorated MANUAL upgrade (PLAN-AI-1) is the same thing: its ledger row says so in raw.prorated
+        (c.type === 'upgrade' ||
+          (c.type === 'manual_payment' &&
+            (c.raw as { prorated?: unknown } | null)?.prorated === true)) &&
         c.planCode === current.planCode &&
         c.forPeriodEnd?.getTime() === current.periodEnd!.getTime() &&
         !refunded.has(c.id)
@@ -2187,7 +2208,7 @@ export async function previewChangePlan(args: {
   if (plan.code === sub.planCode && !sub.pendingPlanCode) {
     throw new AppError(400, 'SAME_PLAN', 'Already on this plan');
   }
-  const catalogue = await prisma.plan.findMany();
+  const catalogue = await planCatalogue();
   const current = catalogue.find(p => p.code === sub.planCode);
   const currentPrice = (current && priceFor(current, interval)) || 0;
   const vat = await resolvePlatformVat();
@@ -4339,6 +4360,13 @@ export async function getSubscriptionBillingState(storeId: string) {
           pendingInterval ?? undefined
         )
       : next;
+  // PLAN-AI-1: a transfer for a higher plan inside a paid period is the difference for the days left, not the plan's price:
+  // state what the receipt will be checked against (`instapayDetails`, the one place that says it).
+  const transfer =
+    sub?.status === 'active' && sub.pendingPlanCode
+      ? await (await import('./account.service.js')).instapayDetails(storeId)
+      : null;
+  const difference = transfer?.prorated ? transfer : null;
   const now = Date.now();
   const daysLeft = next ? Math.ceil((next.at.getTime() - now) / 86_400_000) : null;
   const termBasis = sub
@@ -4375,9 +4403,15 @@ export async function getSubscriptionBillingState(storeId: string) {
       /** The same account's mobile (EBDA_INSTAPAY_MOBILE); null = none configured. */
       mobile: notDue ? null : instapayMobile(),
       reference: sub?.paymentReference ?? null,
-      amountMinor: notDue ? null : (payQuote?.amountMinor ?? null),
+      amountMinor: difference
+        ? difference.amountMinor
+        : notDue
+          ? null
+          : (payQuote?.amountMinor ?? null),
       /** Ebda VAT inside the amount + Ebda's TRN/legal name; null = no VAT line. */
-      vat: notDue ? null : (payQuote?.vat ?? null),
+      vat: difference ? difference.vat : notDue ? null : (payQuote?.vat ?? null),
+      /** The amount is the prorated difference of a mid-period upgrade, not the plan's price. */
+      prorated: !!difference,
       /** Ebda's InstaPay QR image (EBDA_INSTAPAY_QR_URL); null = no QR shown. */
       qrUrl: handle && !notDue ? instapayQrUrl() : null,
       pendingClaims,

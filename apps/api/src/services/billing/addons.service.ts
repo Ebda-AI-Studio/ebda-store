@@ -18,6 +18,7 @@ import {
   storeAiExtraRequests,
   storeAiUsageByFeature,
 } from '../../lib/ai-quota';
+import { aiAllowanceStatus } from '../ai-plan-allowance';
 import {
   consumeConfirmToken,
   hashConfirmArgs,
@@ -372,25 +373,37 @@ export async function storeAiDailyLimit(storeId: string): Promise<number> {
 
 export async function listAddons(storeId: string) {
   const now = new Date();
-  const [running, features, withoutAddons, overrides, rows, claims, ai, aiByFeature, planRow] =
-    await Promise.all([
-      withStore(storeId, tx => activeAddons(tx, storeId, now)),
-      featureService.getStoreFeatures(storeId),
-      featureService.resolveWithoutAddons(storeId),
-      withStore(storeId, tx =>
-        tx.storeFeature.findMany({
-          where: { storeId, enabled: true },
-          select: { featureKey: true, expiresAt: true },
-        })
-      ),
-      addonRows(storeId, RECENT_ATTEMPTS),
-      addonClaims(storeId, RECENT_ATTEMPTS),
-      storeAiAllowance(storeId),
-      storeAiUsageByFeature(storeId),
-      withStore(storeId, tx =>
-        tx.store.findUnique({ where: { id: storeId }, select: { plan: true } })
-      ),
-    ]);
+  const [
+    running,
+    features,
+    withoutAddons,
+    overrides,
+    rows,
+    claims,
+    ai,
+    aiByFeature,
+    planRow,
+    aiMonthly,
+  ] = await Promise.all([
+    withStore(storeId, tx => activeAddons(tx, storeId, now)),
+    featureService.getStoreFeatures(storeId),
+    featureService.resolveWithoutAddons(storeId),
+    withStore(storeId, tx =>
+      tx.storeFeature.findMany({
+        where: { storeId, enabled: true },
+        select: { featureKey: true, expiresAt: true },
+      })
+    ),
+    addonRows(storeId, RECENT_ATTEMPTS),
+    addonClaims(storeId, RECENT_ATTEMPTS),
+    storeAiAllowance(storeId),
+    storeAiUsageByFeature(storeId),
+    withStore(storeId, tx =>
+      tx.store.findUnique({ where: { id: storeId }, select: { plan: true } })
+    ),
+    // PLAN-AI-1: the monthly allowance state for the 80% / 100% notice (unlimited, and no read, until numbers are set)
+    aiAllowanceStatus(storeId, now),
+  ]);
   const overrideOn = new Set(
     overrides.filter(o => !isOverrideExpired(o.expiresAt, now.getTime())).map(o => o.featureKey)
   );
@@ -475,6 +488,8 @@ export async function listAddons(storeId: string) {
     }),
     ai: {
       ...ai,
+      /** The plan's monthly AI allowance: ok / warn (80%) / blocked (100%); `unlimited` while no number is set. */
+      monthly: aiMonthly,
       /** What spent today's requests (same ledger the cap counts), biggest first. */
       byFeature: aiByFeature,
       /** The packs that raise today's cap and when each ends. */

@@ -10890,6 +10890,7 @@
     "invoiceTrn": "Ebda Store TRN {trn}",
     "taxInvoiceSeller": "Tax invoices issued by {name}, tax registration number {trn}.",
     "instapay": {
+      "differenceNote": "This is only the difference for the rest of your current period, not the plan's full price.",
       "handle": "InstaPay address",
       "notDue": "Your plan change starts when your current plan ends, so there is nothing to transfer yet. The payment details appear 7 days before then.",
       "mobile": "InstaPay mobile number (same account)",
