@@ -390,3 +390,4 @@ tests/unit/layout-cache-writers.test.ts
 tests/unit/webkit-pin-matches-playwright.test.ts
 tests/unit/web-first-load-sdks.test.ts
 tests/unit/accounts-log-no-message.test.ts
+tests/unit/workers-do-outbound.test.ts
