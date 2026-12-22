@@ -79,6 +79,21 @@ describe('source event -> webhook events', () => {
     );
     expect(e.type).toBe('order.status_changed');
   });
+  it('shipped, back to processing, shipped again: the second shipment is its own webhook event; a re-send is not', async () => {
+    loaders.order.mockResolvedValue(order('paid', 'shipped'));
+    const key = async (requestedAt: string, sourceEventId: string) =>
+      (
+        await buildFanoutEvents(
+          's1',
+          'order/status-changed',
+          { orderId: 'o1', status: 'shipped', requestedAt },
+          sourceEventId
+        )
+      )[0]!.dedupeKey;
+    const first = await key('2026-12-01T10:00:00.000Z', 'ev-1');
+    expect(await key('2026-12-01T10:00:00.000Z', 'ev-sweep')).toBe(first);
+    expect(await key('2026-12-02T09:00:00.000Z', 'ev-2')).not.toBe(first);
+  });
   it('order/refunded carries partial and is keyed by the refund, not the source event', async () => {
     loaders.order.mockResolvedValue(order('refunded'));
     const [e] = await buildFanoutEvents(
