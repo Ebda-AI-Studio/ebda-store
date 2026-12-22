@@ -29,13 +29,16 @@ permissions: {}
 
 concurrency:
   # one at a time per head: a label or body edit during a review waits, then finds the verdict and keeps it
-  group: ai-review-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_sha }}
+  # a skipped request (draft) gets a group of its own: GitHub keeps one waiting run per group, and it must not push out a real one
+  group: ai-review-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.conclusion == 'skipped' && github.run_id || github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
   target:
     name: AI review target
     # fork-guard-exempt: forks are handled here (held for a maintainer); no secret, only default-branch code and API reads
+    # skipped = a draft. A PR that fakes this gets no `AI review` status, and the merge gate waits for one.
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
@@ -109,6 +112,9 @@ jobs:
             gh pr edit "$PR" --remove-label risky-path 2>/dev/null || true
             echo "all-safe diff (docs, markdown, newly added tests only): review not required"
           fi
+          # last, so that a replaced head stops here and its `review` job never starts: that job would cancel the review of the new head
+          now="$(gh pr view "$PR" --json headRefOid --jq .headRefOid)"
+          [ "$now" = "$HEAD" ] || { echo "::error::the PR moved to $now; the new head has its own run"; exit 1; }
 
   review:
     name: AI review
@@ -116,6 +122,12 @@ jobs:
     # light (Ruling HOST-RUNNERS-3): one CLI install + one tool-less `claude -p`; no heavy lock, no database
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
+    # A new head of the PR cancels the review of the head it replaced, and only at the moment its own review job exists, so a cancelled review
+    # always has a successor. Not on the whole run: requests can finish out of order, and a late one of an old head would cancel the new head's
+    # run; here it has already stopped in `target` or `classify`. A job re-run by hand may be of an old head, so a re-run waits, never cancels.
+    concurrency:
+      group: ai-review-pr-${{ needs.target.outputs.pr }}
+      cancel-in-progress: ${{ github.run_attempt == 1 }}
     # the only job with the secret: never for a fork (GitHub's own head_repository, not a value from the PR)
     if: github.event.workflow_run.head_repository.full_name == github.repository && needs.target.outputs.mode == 'review' && needs.classify.outputs.risky == 'true'
     permissions:

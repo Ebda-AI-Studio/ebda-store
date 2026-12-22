@@ -75,6 +75,58 @@ describe('the AI review split', () => {
     expect(wf.on).toEqual({ workflow_run: { workflows: [req.name], types: ['completed'] } });
     expect(wf.permissions).toEqual({});
   });
+  it('a draft of this repository costs no runner, a fork is always announced, and marking it ready asks again', () => {
+    expect(req.jobs.request.if).toBe(
+      'github.event.pull_request.draft == false || github.event.pull_request.head.repo.full_name != github.repository'
+    );
+    expect(req.on.pull_request.types).toContain('ready_for_review');
+    expect(wf.jobs.target.if).toBe("github.event.workflow_run.conclusion != 'skipped'");
+    // every other job hangs on `target`, so none runs when it is skipped
+    for (const id of ['classify', 'review', 'verdict'])
+      expect([wf.jobs[id].needs].flat(), id).toContain('target');
+    expect(wf.jobs.verdict.if).toContain("needs.target.result == 'success'");
+  });
+  it('a new head cancels only the review it replaced; runs of one head wait for each other', () => {
+    expect(wf.concurrency['cancel-in-progress']).toBe(false);
+    // GitHub keeps one waiting run per group: a skipped request must not push out a real one
+    expect(wf.concurrency.group).toContain(
+      "github.event.workflow_run.conclusion == 'skipped' && github.run_id || github.event.workflow_run.head_sha"
+    );
+    // cancelling happens only when the new head's own review job starts, so a cancelled review always has a successor;
+    // a job re-run by hand can be of an old head, so it never cancels
+    expect(wf.jobs.review.concurrency).toEqual({
+      group: 'ai-review-pr-${{ needs.target.outputs.pr }}',
+      'cancel-in-progress': '${{ github.run_attempt == 1 }}',
+    });
+    for (const id of ['target', 'classify', 'verdict'])
+      expect(wf.jobs[id].concurrency, id).toBeUndefined();
+    // a replaced head stops before its `review` job exists: the last thing `classify` does is to compare the head once more
+    expect(wf.jobs.review.needs).toContain('classify');
+    expect(wf.jobs.review.if).toContain("needs.classify.outputs.risky == 'true'");
+    expect(wf.jobs.review.if).not.toMatch(/always\(\)|cancelled\(\)|failure\(\)/);
+    const last = wf.jobs.classify.steps.at(-1).run.trim().split('\n').slice(-2).join('\n');
+    expect(last).toContain('now="$(gh pr view "$PR" --json headRefOid --jq .headRefOid)"');
+    expect(last).toMatch(/\[ "\$now" = "\$HEAD" \] \|\| \{ .*exit 1; \}$/);
+  });
+  it('pushed as a draft, marked ready later without a push: that head is reviewed', () => {
+    // the request job's own condition, clause by clause, on what GitHub sends
+    const asks = (draft: boolean, fork = false) => {
+      const holds: Record<string, boolean> = {
+        'github.event.pull_request.draft == false': !draft,
+        'github.event.pull_request.head.repo.full_name != github.repository': fork,
+      };
+      const clauses: string[] = req.jobs.request.if.split(' || ');
+      expect(clauses.every(c => c in holds)).toBe(true);
+      return clauses.some(c => holds[c]);
+    };
+    expect(asks(true)).toBe(false); // opened / synchronize as a draft
+    expect(asks(false)).toBe(true); // ready_for_review, and every later push
+    expect(asks(true, true)).toBe(true); // a fork, also as a draft
+    // the head has only a skipped run behind it, and that never counts as a verdict
+    const skipped = { conclusion: 'skipped', completed_at: '2026-12-08T10:05:00Z' };
+    expect(mode()).toBe('review');
+    expect(mode({ earlier: [skipped] })).toBe('review');
+  });
   it('it checks out only the default branch, without credentials, and reads no artifact', () => {
     const steps = Object.values<any>(wf.jobs).flatMap(j => j.steps);
     const checkouts = steps.filter(s => s.uses?.startsWith('actions/checkout@'));
