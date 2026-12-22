@@ -77,6 +77,7 @@ import {
 } from '../lib/identity-client';
 import { platformFamilyOnD1 } from './platform/cutover';
 import { pageDirectoryStoreIds } from './platform/directory-d1';
+import { ownerFilter, type StoreOwner } from '../lib/store-owner';
 import { cleanupRemovedImages, deleteR2ObjectIfOrphan } from './r2-cleanup.service';
 import { sendAlert } from './alerts.service';
 import { StorageService } from './storage.service';
@@ -493,7 +494,8 @@ export class StoreService {
     }
   }
 
-  static async list(options: { page?: number; limit?: number; ownerId?: string } = {}) {
+  static async list(options: { page?: number; limit?: number; ownerId: StoreOwner }) {
+    const ownerId = ownerFilter(options.ownerId);
     const page = Math.max(1, options.page || 1);
     const limit = Math.min(100, Math.max(1, options.limit || 20));
     const skip = (page - 1) * limit;
@@ -534,7 +536,7 @@ export class StoreService {
       };
     }
 
-    const where = options.ownerId ? { ownerId: options.ownerId } : {};
+    const where = ownerId ? { ownerId } : {};
 
     const [stores, total] = await Promise.all([
       prisma.store.findMany({

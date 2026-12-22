@@ -7,6 +7,7 @@ import { storeDb } from '../src/lib/repo-factory';
 import { orderSearchWhere } from '../src/services/order.service';
 import { scanCodeFor } from '@ebda/shared';
 import { hubStorePage } from '../src/lib/platform-hub';
+import { ALL_STORES } from '../src/lib/store-owner';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { ORDER_NUMBER_PREFIX_SQL } from '../../../packages/repo/src/do/search-customers';
 import type { StoreDO } from '../src/cf/store-do/store-do';
@@ -285,10 +286,15 @@ describe('platform database (D1) has the same limit', () => {
       )
         .bind(id, name, 'owner-d1', now)
         .run();
-    const r = await hubStorePage({ skip: 0, take: 10, search: AIN(30) });
+    const r = await hubStorePage({ ownerId: ALL_STORES, skip: 0, take: 10, search: AIN(30) });
     expect(r.rows.map(x => x.id)).toEqual(['d1-hit']);
     expect(r.total).toBe(1);
-    const mixed = await hubStorePage({ skip: 0, take: 10, search: `${AIN(30)}%_\\` });
+    const mixed = await hubStorePage({
+      ownerId: ALL_STORES,
+      skip: 0,
+      take: 10,
+      search: `${AIN(30)}%_\\`,
+    });
     expect(mixed.rows).toEqual([]);
   });
 

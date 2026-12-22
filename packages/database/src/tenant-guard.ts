@@ -222,6 +222,26 @@ function keyVerdict(where: unknown, field: string, expected: string | undefined)
   return seen.includes('match') ? 'match' : 'missing';
 }
 
+/**
+ * The `store` READ rule for the router: inside a store scope `where.id` is the ambient store. Same verdict and hatches as
+ * `assertTenantScoped`; reads by slug, domain or ownerId pass.
+ */
+export function assertStoreReadNotForeign(
+  operation: string,
+  args: unknown,
+  scope: AmbientScope
+): void {
+  if (!scope.storeId || scope.hatch) return;
+  if (keyVerdict(isObj(args) ? args.where : undefined, 'id', scope.storeId) === 'mismatch') {
+    throw new TenantScopeViolation(
+      STORE_MODEL,
+      operation,
+      'where.id is not the ambient store',
+      argShape(args)
+    );
+  }
+}
+
 /** `where{id,storeId} data{...}`: the keys of the top-level args, for the error message. */
 function argShape(args: unknown): string {
   if (!isObj(args)) return '';

@@ -119,6 +119,7 @@ import { onAccessD1, storeBriefsD1 } from '../services/platform/access-d1';
 import { eraseHubUserData } from '../services/platform/hub-user-data';
 import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
+import { ALL_STORES, ownerFilter, type StoreOwner } from '../lib/store-owner';
 import { isDemoStore, platformKpiOrderWhere } from '../lib/demo-store';
 import { auditTargetStoreId, firstRealStoreIds } from '../lib/platform-lists';
 import { planService } from '../services/plan.service';
@@ -210,7 +211,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const SUPER_ADMIN_FANOUT_CAP = 500;
 export async function boundedFanoutStoreIds(ids?: string[]): Promise<string[]> {
   // NEON-ZERO (Ruling NZ-C-4): the hub lists stores from D1 (already capped, newest first).
-  if (!ids && (await hubOnD1())) return (await hubFanoutStoreIds()).ids;
+  if (!ids && (await hubOnD1())) return (await hubFanoutStoreIds(ALL_STORES)).ids;
   const all = ids ?? (await storeDirectory()).map(s => s.id);
   if (all.length <= SUPER_ADMIN_FANOUT_CAP) return all;
   logger.warn(
@@ -221,7 +222,7 @@ export async function boundedFanoutStoreIds(ids?: string[]): Promise<string[]> {
 }
 
 async function findProductStoreOnHub(productId: string): Promise<string | null> {
-  const { ids } = await hubFanoutStoreIds();
+  const { ids } = await hubFanoutStoreIds(ALL_STORES);
   const hits = await hubFanout(
     ids,
     async sid =>
@@ -282,9 +283,10 @@ function storeIdsFromFilter(storeId: unknown): string[] | undefined {
   return UUID_RE.test(String(storeId)) ? [String(storeId)] : [];
 }
 
-function ownerScopeForReq(req: Request): string | undefined {
-  if (req.user?.role === 'super_admin') return undefined;
-  return req.user?.userId;
+// A super admin lists all stores; anyone else lists the stores under their own user id.
+function ownerScopeForReq(req: Request): StoreOwner {
+  if (req.user?.role === 'super_admin') return ALL_STORES;
+  return req.user?.userId ?? '';
 }
 
 // Pagination helper to bound inputs
@@ -495,7 +497,7 @@ router.get(
       }
 
       // Store admins can only view stores they own.
-      const ownerScope = ownerScopeForReq(req);
+      const ownerScope = ownerFilter(ownerScopeForReq(req));
       if (ownerScope && store.ownerId !== ownerScope) {
         res.status(403).json({
           success: false,
@@ -2251,7 +2253,8 @@ router.get(
       const HUB_ON = await hubOnD1();
       // Store admins see only stats for the stores they own. Super admins
       // get the platform-wide aggregate.
-      const ownerScope = ownerScopeForReq(req);
+      const owner = ownerScopeForReq(req);
+      const ownerScope = ownerFilter(owner);
       const storeFilter: Prisma.StoreWhereInput = ownerScope ? { ownerId: ownerScope } : {};
       const orderFilter: Prisma.OrderWhereInput = ownerScope
         ? { store: { ownerId: ownerScope } }
@@ -2261,13 +2264,13 @@ router.get(
       // aggregate is assembled store by store (`acrossStores`: one short tenant
       // transaction per store) and merged here. A store admin's dashboard spans
       // only the stores they own.
-      const dashboardStoreIds = await boundedFanoutStoreIds(await ownedStoreIds(ownerScope));
+      const dashboardStoreIds = await boundedFanoutStoreIds(await ownedStoreIds(owner));
       // NEON-ZERO (Ruling NZ-C-4): store / account counts and the recent-stores card come from D1 + identity.
       const onHub = await hubOnD1();
       const [storeCount, userCount, orderTotals, recentStores, recentOrdersPage] =
         await Promise.all([
           onHub
-            ? hubStorePage({ ownerId: ownerScope, skip: 0, take: 1 }).then(r => r.total)
+            ? hubStorePage({ ownerId: owner, skip: 0, take: 1 }).then(r => r.total)
             : prisma.store.count({ where: storeFilter }),
           // User count is platform-wide and only meaningful for super admins.
           // Store admins don't have access to the cross-tenant user table —
@@ -2293,7 +2296,7 @@ router.get(
           // "Recent stores" lists real trading stores only (Ruling STOREQA-2, same as the KPIs above): showroom (is_demo) stores are
           // dropped, so a few more than five are read first.
           (onHub
-            ? hubStorePage({ ownerId: ownerScope, skip: 0, take: 15 }).then(async r => {
+            ? hubStorePage({ ownerId: owner, skip: 0, take: 15 }).then(async r => {
                 const owners = await hubOwners(r.rows.map(s => s.ownerId));
                 return r.rows.map(s => ({
                   ...s,
@@ -3251,7 +3254,7 @@ router.get(
       const exportStoreIds =
         storeIdsFromFilter(storeId) ??
         ((await hubOnD1())
-          ? (await hubFanoutStoreIds()).ids
+          ? (await hubFanoutStoreIds(ALL_STORES)).ids
           : (await prisma.store.findMany({ select: { id: true }, orderBy: { id: 'asc' } })).map(
               st => st.id
             ));

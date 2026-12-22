@@ -10,6 +10,7 @@ import {
   hubFanoutStoreIds,
   hubStorePage,
 } from '../src/lib/platform-hub';
+import { ALL_STORES } from '../src/lib/store-owner';
 
 // N-17 (NEON-ZERO, plan item 5): the super-admin cross-store fan-out over the D1 directory and REAL StoreDOs. Every store is
 // visited (no silent cap), pages are complete and disjoint, the bound is REPORTED (`truncated`), a failing store is skipped
@@ -57,7 +58,7 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
   });
 
   it('hubFanoutStoreIds returns every live store, newest first, and none that is deleted', async () => {
-    const r = await hubFanoutStoreIds();
+    const r = await hubFanoutStoreIds(ALL_STORES);
     expect(r.truncated).toBe(false);
     expect(r.ids).toEqual([...ids].reverse());
     expect((await hubFanoutStoreIds('owner-a')).ids).toEqual(['hub-store-1', 'hub-store-0']);
@@ -65,7 +66,7 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
   });
 
   it("hubFanout visits every store and each answer is that store's own data", async () => {
-    const all = (await hubFanoutStoreIds()).ids;
+    const all = (await hubFanoutStoreIds(ALL_STORES)).ids;
     const visited: string[] = [];
     const parts = await hubFanout(all, async storeId => {
       visited.push(storeId);
@@ -82,7 +83,7 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
     for (const take of [1, 2, 3, 4, 10]) {
       const seen: string[] = [];
       for (let skip = 0; skip < ids.length + take; skip += take) {
-        const page = await hubStorePage({ skip, take });
+        const page = await hubStorePage({ ownerId: ALL_STORES, skip, take });
         expect(page.total).toBe(ids.length);
         seen.push(...page.rows.map(s => s.id));
       }
@@ -127,7 +128,7 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
         ).bind(`cap-${i}`, `Cap ${i}`, `cap-${i}`, 'owner-cap', T0 + 100_000 + i)
       );
     for (let i = 0; i < stmts.length; i += 50) await e.PLATFORM_DB.batch(stmts.slice(i, i + 50));
-    const r = await hubFanoutStoreIds();
+    const r = await hubFanoutStoreIds(ALL_STORES);
     expect(r.ids.length).toBe(HUB_FANOUT_CAP);
     expect(r.truncated).toBe(true);
     // newest first: the cut drops the OLDEST stores, which here are the four DO stores
@@ -140,10 +141,12 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
     });
     // an explicit `only` list is cut and reported the same way
     const only = Array.from({ length: HUB_FANOUT_CAP + 1 }, (_, i) => `o${i}`);
-    expect(await hubFanoutStoreIds(undefined, only)).toMatchObject({ truncated: true });
-    expect((await hubFanoutStoreIds(undefined, only)).ids.length).toBe(HUB_FANOUT_CAP);
+    expect(await hubFanoutStoreIds(ALL_STORES, only)).toMatchObject({ truncated: true });
+    expect((await hubFanoutStoreIds(ALL_STORES, only)).ids.length).toBe(HUB_FANOUT_CAP);
     // and the paged directory still sees the total, so a caller can tell the view is partial
-    expect((await hubStorePage({ skip: 0, take: 1 })).total).toBe(ids.length + extra);
+    expect((await hubStorePage({ ownerId: ALL_STORES, skip: 0, take: 1 })).total).toBe(
+      ids.length + extra
+    );
   });
 
   it('searches the full live directory by Arabic name or slug without restoring deleted rows', async () => {

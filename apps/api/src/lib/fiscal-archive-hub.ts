@@ -7,9 +7,10 @@
 import { storeDb } from './repo-factory';
 import { hubFanout, hubFanoutStoreIds, hubStoresById } from './platform-hub';
 import type { FiscalArchiveRow, FiscalArchiveStoreRow } from './definer';
+import { ALL_STORES } from './store-owner';
 
 export async function fiscalArchiveStoresHub(): Promise<FiscalArchiveStoreRow[]> {
-  const { ids } = await hubFanoutStoreIds();
+  const { ids } = await hubFanoutStoreIds(ALL_STORES);
   const names = new Map((await hubStoresById(ids)).map(s => [s.id, s.name]));
   const parts = await hubFanout(
     ids,
