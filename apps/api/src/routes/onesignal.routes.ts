@@ -228,7 +228,13 @@ router.post(
 
       res.json({
         success: true,
-        data: { id: `${Date.now()}`, recipients: result.recipients, delivered: result.delivered },
+        // `id` = the send's log row (null when none was written); nobody to send to is said so
+        data: {
+          id: result.logId ?? null,
+          recipients: result.recipients,
+          delivered: result.delivered,
+          ...(result.skipped === 'no_subscribers' ? { skipped: result.skipped } : {}),
+        },
       });
     } catch (error) {
       next(error);
