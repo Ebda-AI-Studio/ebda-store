@@ -85,6 +85,30 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       return;
     }
 
+    // The hearts of a page only need to know WHICH products are saved: same shape, ids alone, and nothing is created.
+    if (req.query.view === 'ids') {
+      const list = await (
+        await wishlistDb(req)
+      ).wishlist.findFirst({
+        where: { userId, storeId },
+        select: {
+          isPublic: true,
+          items: {
+            where: { product: { audience: 'public' } },
+            select: { id: true, productId: true },
+          },
+        },
+      });
+      res.json({
+        success: true,
+        data: {
+          items: (list?.items ?? []).map(i => ({ id: i.id, product: { id: i.productId } })),
+          isPublic: list?.isPublic ?? false,
+        },
+      });
+      return;
+    }
+
     // Find or create default wishlist for user in this store
     let wishlist = await (
       await wishlistDb(req)

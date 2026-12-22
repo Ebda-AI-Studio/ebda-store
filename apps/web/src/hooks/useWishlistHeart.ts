@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { GUEST_CODES } from '@/lib/guest-codes';
+import { recordSaved, savedListMark, useSavedProduct } from '@/lib/saved-products';
 import { useEditorMode } from '../builder/render/editor-mode';
 import { useLanguage, translations } from '../contexts/LanguageContext';
 import { useStoreUrl } from '../contexts/StoreContext';
@@ -28,7 +29,8 @@ let signInToastId = '';
 /**
  * One heart, one behaviour: fill at once, save, and go back unless the server did it (a signed-out shopper is offered sign-in,
  * anything else gets the failure sentence). The API client resolves `{ success: false }` for a refused or unsent request; it
- * does not throw. The heart is not loaded from the server, so DUPLICATE (the list already holds the product) counts as saved.
+ * does not throw. A signed-in shopper's heart starts from the saved list (lib/saved-products.ts); a tap made before that list is
+ * in can still meet DUPLICATE (the list already holds the product), which counts as saved.
  * In the page editor the heart only fills: nothing is sent for the merchant.
  */
 export function useWishlistHeart(
@@ -38,22 +40,27 @@ export function useWishlistHeart(
   const { t } = useLanguage();
   const storeUrl = useStoreUrl();
   const editorMode = useEditorMode();
-  const [isWishlisted, setIsWishlisted] = useState(false);
+  const saved = useSavedProduct(editorMode ? null : (product?.id ?? null));
+  /** This heart's own state while its request is under way, and for good where there is no list to follow. */
+  const [own, setOwn] = useState<{ id: string; filled: boolean } | null>(null);
+  const isWishlisted = own && own.id === product?.id ? own.filled : saved === true;
   // One request at a time: a save and a removal in flight together can finish in either order.
   const busy = useRef(false);
 
   const toggle = async () => {
     if (!product || busy.current) return;
     if (editorMode) {
-      setIsWishlisted(w => !w);
+      setOwn({ id: product.id, filled: !isWishlisted });
       return;
     }
     busy.current = true;
     const { id, name } = product;
     const was = isWishlisted;
-    setIsWishlisted(!was);
+    const before = own;
+    const mark = savedListMark();
+    setOwn({ id, filled: !was });
     const failed = (code?: string) => {
-      setIsWishlisted(was);
+      setOwn(before);
       if (code && GUEST_CODES.has(code)) {
         // Path and filters of the page the shopper is on; sign-in accepts internal paths alone (safeInternalPath).
         const back = encodeURIComponent(window.location.pathname + window.location.search);
@@ -84,6 +91,10 @@ export function useWishlistHeart(
         ? await api.delete(`/wishlist/product/${id}`)
         : await api.post('/wishlist', { productId: id });
       if (!res.success && (was || res.error?.code !== 'DUPLICATE')) return failed(res.error?.code);
+      if (saved !== null) {
+        recordSaved(id, !was, mark);
+        setOwn(null);
+      }
       if (was) {
         toast?.success(
           t('Removed from wishlist', 'اتشال من المفضلة'),
