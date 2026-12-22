@@ -111,6 +111,10 @@ export default function StoresPage() {
     setQuery({ page: 1, status: 'all', search: '' });
   }
 
+  // A merchant with one shop has nothing to search or filter (QA 3534). The bar stays while a search or filter is on.
+  const oneShop =
+    !isSuperAdmin && pagination.total <= 1 && !search && !query.search && query.status === 'all';
+
   return (
     <AdminLayout
       title={t('title')}
@@ -142,19 +146,21 @@ export default function StoresPage() {
         </Link>
       }
     >
-      <StoresFilters
-        search={search}
-        setSearch={setSearch}
-        statusFilter={query.status}
-        setStatusFilter={status =>
-          setQuery(previous =>
-            previous.status === status ? previous : { ...previous, page: 1, status }
-          )
-        }
-        viewMode={viewMode}
-        setViewMode={setViewMode}
-        onSearchSubmit={handleSearch}
-      />
+      {!oneShop && (
+        <StoresFilters
+          search={search}
+          setSearch={setSearch}
+          statusFilter={query.status}
+          setStatusFilter={status =>
+            setQuery(previous =>
+              previous.status === status ? previous : { ...previous, page: 1, status }
+            )
+          }
+          viewMode={viewMode}
+          setViewMode={setViewMode}
+          onSearchSubmit={handleSearch}
+        />
+      )}
 
       {/* Error State */}
       {error && !isLoading && (

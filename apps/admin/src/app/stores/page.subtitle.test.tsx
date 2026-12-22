@@ -75,6 +75,17 @@ describe('Stores list subtitle', () => {
   });
 });
 
+describe('Stores search and filters for a one-shop merchant', () => {
+  it('are hidden for a merchant with one shop and stay for the platform owner', async () => {
+    await open('owner');
+    await screen.findByText('Example');
+    expect(screen.queryByRole('textbox', { name: 'searchPlaceholder' })).toBeNull();
+    cleanup();
+    await open('super_admin');
+    expect(await screen.findByRole('textbox', { name: 'searchPlaceholder' })).toBeTruthy();
+  });
+});
+
 describe('Stores directory paging and filters', () => {
   const directory = [
     ...Array.from({ length: 9 }, (_, i) => makeStore(`active-${i}`, `Live store ${i}`, 'active')),
