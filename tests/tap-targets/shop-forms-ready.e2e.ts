@@ -93,8 +93,10 @@ if (inThisPart())
         ),
         url: ORIGIN,
       },
+      // The language comes from the cookie: /en/ addresses exist only where language-in-URL is switched on, not in this job.
+      { name: 'force-language', value: 'en', url: ORIGIN },
     ]);
-    const product = await page.goto(`${ORIGIN}/en/products/silk-shawl`);
+    const product = await page.goto(`${ORIGIN}/products/silk-shawl`);
     expect(product?.status(), 'seeded product document').toBe(200);
     const [cartAdded] = await Promise.all([
       page.waitForResponse(
@@ -106,7 +108,7 @@ if (inThisPart())
     ]);
     expect(cartAdded.ok(), 'the seeded product was added to the cart').toBe(true);
 
-    const checkout = await page.goto(`${ORIGIN}/en/checkout`);
+    const checkout = await page.goto(`${ORIGIN}/checkout`);
     expect(checkout?.status(), 'checkout document').toBe(200);
     await expect(page).toHaveURL(/\/checkout\/?$/);
     const shipping = page.locator('form#checkout-shipping-form');
