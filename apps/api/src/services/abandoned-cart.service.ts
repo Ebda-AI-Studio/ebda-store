@@ -58,6 +58,9 @@ import type { NotificationData, NotificationEvent } from '@ebda/shared';
 
 const LOCK_KEY = 'abandoned-cart:processing';
 const LOCK_TTL_SECONDS = 60;
+/** A reminder that failed to send is due again after this; a step is given up after the window below. */
+const REMINDER_RETRY_MS = 30 * 60 * 1000;
+const REMINDER_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ABANDONMENT_THRESHOLD_MS = 60 * 60 * 1000; // 1 hour
 const PRIME_CHUNK = 20; // stores per batched customer-auth marker read
 // SWEEP-BOUND-1: one tick never loads a whole platform. Per-store caps, newest abandonment first (an old cart is not worth a
@@ -560,39 +563,73 @@ class AbandonedCartService {
 
     const event: NotificationEvent = `cart_abandoned_step${stepNumber}` as NotificationEvent;
 
-    // Dispatch (fire-and-forget; dispatcher never throws)
-    await notificationDispatcher.dispatch(storeId, event, notificationData);
-
-    logger.info(
-      { abandonedCartId: abandonedCart.id, storeId, stepNumber },
-      '[AbandonedCart] Reminder dispatched'
-    );
-
     // Compute next step timing
     const nextStep = this.findNextEnabledStep(storeConfig, (stepNumber + 1) as 2 | 3 | 4);
     const nextStepAt =
       nextStep !== null
         ? new Date(Date.now() + this.getStepDelayMinutes(storeConfig, nextStep) * 60 * 1000)
         : null;
-
+    // also for the last step while it is being sent: an order placed just then still marks the cart recovered
     const newStatus = `step${stepNumber}_sent`;
+    const sentAtField = `step${stepNumber}SentAt`;
+    const carts = (await storeWriter(storeId)).abandonedCart;
 
-    const updateData: Record<string, any> = {
-      status: nextStep !== null ? newStatus : 'expired',
-      nextStepAt,
-    };
-    updateData[`step${stepNumber}SentAt`] = new Date();
+    // Stamp BEFORE the send: a second sweep over this row loses the claim, and a sweep that dies after the send cannot
+    // send it again. A send that is known to have failed takes the stamp back below.
+    const claim = await carts.updateMany({
+      where: {
+        id: abandonedCart.id,
+        storeId,
+        status: abandonedCart.status,
+        nextStepAt: { lte: new Date() },
+      },
+      data: { status: newStatus, nextStepAt, [sentAtField]: new Date() },
+    });
+    if (claim.count === 0) return;
 
-    if (couponCode && stepNumber === 3) {
-      // couponId is updated inside generateRecoveryCoupon via separate update
+    // Dispatch (never throws; says what each channel did)
+    const outcome = await notificationDispatcher.dispatch(storeId, event, notificationData);
+
+    // Some channel accepted it: the step stands and is never run again, so nobody gets it twice. Where every channel that
+    // was tried failed, it is due again shortly, until its window is over.
+    const sent = outcome.accepted > 0;
+    const retry =
+      !sent && outcome.failed > 0 && !this.retryWindowOver(abandonedCart, storeConfig, stepNumber);
+    const settle = retry
+      ? {
+          status: abandonedCart.status,
+          nextStepAt: new Date(Date.now() + REMINDER_RETRY_MS),
+          [sentAtField]: null,
+        }
+      : {
+          ...(sent ? {} : { [sentAtField]: null }),
+          ...(nextStep === null ? { status: 'expired' } : {}),
+        };
+    if (Object.keys(settle).length > 0) {
+      await carts.updateMany({
+        where: { id: abandonedCart.id, storeId, status: newStatus },
+        data: settle,
+      });
+    }
+    if (!sent) {
+      logger.warn(
+        {
+          abandonedCartId: abandonedCart.id,
+          storeId,
+          stepNumber,
+          retry,
+          accepted: outcome.accepted,
+          failed: outcome.failed,
+        },
+        '[AbandonedCart] Reminder not sent'
+      );
+      return;
     }
 
-    await (
-      await storeWriter(storeId)
-    ).abandonedCart.update({
-      where: { id: abandonedCart.id, storeId },
-      data: updateData,
-    });
+    logger.info(
+      { abandonedCartId: abandonedCart.id, storeId, stepNumber },
+      '[AbandonedCart] Reminder dispatched'
+    );
 
     // CI-13: the reminder went out (the dispatcher routes push/SMS/WhatsApp per store). Never fails the sweep.
     await sendEventAfterCommit(
@@ -963,6 +1000,20 @@ class AbandonedCartService {
       }
     }
     return null;
+  }
+
+  /** A failing step is retried for a day past its due time (each earlier step may have used a day too), then dropped. */
+  private retryWindowOver(
+    abandonedCart: { createdAt?: Date | string },
+    storeConfig: AbandonedCartConfigDefaults,
+    stepNumber: number
+  ): boolean {
+    if (!abandonedCart.createdAt) return false;
+    let allowed = 0;
+    for (let step = 1; step <= stepNumber; step++) {
+      allowed += this.getStepDelayMinutes(storeConfig, step) * 60 * 1000 + REMINDER_RETRY_WINDOW_MS;
+    }
+    return Date.now() - new Date(abandonedCart.createdAt).getTime() > allowed;
   }
 
   private getStepDelayMinutes(storeConfig: AbandonedCartConfigDefaults, step: number): number {

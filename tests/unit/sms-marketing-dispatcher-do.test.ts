@@ -91,7 +91,7 @@ vi.mock('@api/services/sms-queue.service', () => ({ smsQueue: { enqueue: h.enque
 vi.mock('@api/services/push.service', () => ({
   pushService: { sendToStore: async () => undefined },
 }));
-vi.mock('@api/services/redis.service', () => ({ redis: { incrementRateLimit: async () => 1 } }));
+vi.mock('@api/services/redis.service', () => ({ redis: { incrementFixedWindow: async () => 1 } }));
 vi.mock('@api/lib/store-operational', async importOriginal => ({
   ...(await importOriginal<typeof import('@api/lib/store-operational')>()),
   storeMayMessageCustomers: async () => true,
