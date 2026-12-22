@@ -281,17 +281,20 @@ export async function redeemAgentCheckout(
     }
   }
   const db = await storeDb(storeId);
-  const mine = await db.cart.findFirst({ where: { storeId, sessionId }, select: { id: true } });
-  const have = new Set(
-    mine
-      ? (
-          await db.cartItem.findMany({
-            where: { cartId: mine.id },
-            select: { productId: true, variantId: true },
-          })
-        ).map(i => `${i.productId}:${i.variantId ?? ''}`)
-      : []
-  );
+  const linesInCart = async () => {
+    const mine = await db.cart.findFirst({ where: { storeId, sessionId }, select: { id: true } });
+    return new Set(
+      mine
+        ? (
+            await db.cartItem.findMany({
+              where: { cartId: mine.id },
+              select: { productId: true, variantId: true },
+            })
+          ).map(i => `${i.productId}:${i.variantId ?? ''}`)
+        : []
+    );
+  };
+  const have = await linesInCart();
   const missing = lines
     .filter(l => !have.has(`${l.p}:${l.v ?? ''}`))
     .map(l => ({ productId: l.p, variantId: l.v, quantity: l.q }));
@@ -304,8 +307,15 @@ export async function redeemAgentCheckout(
       added = missing.length - skipped.length;
       unavailable += skipped.length;
     } catch {
-      // one line over stock must not drop the others: add line by line
+      // one line over stock must not drop the others: add line by line. The bulk add can fail after saving some lines,
+      // so the cart is read again and the lines it saved are skipped. This covers a failed bulk add only, not two
+      // openings of one link at the same moment.
+      const saved = await linesInCart();
       for (const m of missing) {
+        if (saved.has(`${m.productId}:${m.variantId ?? ''}`)) {
+          added += 1;
+          continue;
+        }
         try {
           await CartService.addItem(
             storeId,
