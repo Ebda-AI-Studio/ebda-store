@@ -22,21 +22,33 @@ type Named = { name: string; nameAr: string | null };
 
 /**
  * What the page may say about the lines the shopper did not get (one entry per line), for products the shop still shows: a deleted,
- * hidden or wholesale-only product is counted but never named. `personalise` are those that require personal text, so the page can
- * ask for it instead of saying "gone"; it does not check WHY a line was skipped. The names are extra, and the other lines are already
- * in the cart, so a failed read is logged and answers none.
+ * hidden or wholesale-only product is counted but never named. `skipped` are lines the cart refused; `unsold` are ids that cannot be
+ * bought at all (a size that is switched off, or a product's own id). `personalise` are the SKIPPED products that require personal
+ * text, so the page can ask for it instead of saying "gone"; it does not check WHY a line was skipped. The names are extra, and the
+ * other lines are already in the cart, so a failed read is logged and answers none.
  */
 export async function describeMissed(
   storeId: string,
-  missed: readonly Line[]
+  skipped: readonly Line[],
+  unsold: readonly string[] = []
 ): Promise<{ personalise?: Named[]; unavailableNames?: Named[] }> {
-  if (missed.length === 0) return {};
+  if (skipped.length === 0 && unsold.length === 0) return {};
+  let missed: string[];
   let products;
   try {
     const db = await storeDb(storeId);
+    // a size that is switched off still names its product
+    const off = unsold.length
+      ? await db.productVariant.findMany({
+          where: { id: { in: [...unsold] }, product: { storeId } },
+          select: { id: true, productId: true },
+        })
+      : [];
+    const offProduct = new Map(off.map(v => [v.id, v.productId]));
+    missed = [...unsold.map(id => offProduct.get(id) ?? id), ...skipped.map(l => l.productId)];
     products = await db.product.findMany({
       where: {
-        id: { in: missed.map(l => l.productId) },
+        id: { in: missed },
         storeId,
         status: 'active',
         deletedAt: null,
@@ -47,12 +59,14 @@ export async function describeMissed(
     logger.warn({ err, storeId }, '[cart-link] could not read the names of the skipped lines');
     return {};
   }
-  const shown = missed.flatMap(l => {
-    const p = products.find(x => x.id === l.productId);
-    return p && p.audience !== 'wholesale_only' ? [p] : [];
-  });
+  const shownOf = (ids: readonly string[]) =>
+    ids.flatMap(id => {
+      const p = products.find(x => x.id === id);
+      return p && p.audience !== 'wholesale_only' ? [p] : [];
+    });
+  const shown = shownOf(missed);
   const named = (p: (typeof shown)[number]) => ({ name: p.name, nameAr: p.nameAr ?? null });
-  const personalise = shown
+  const personalise = shownOf(skipped.map(l => l.productId))
     .filter(p => activePersonalisation(p.personalisation)?.required)
     .map(named);
   return {

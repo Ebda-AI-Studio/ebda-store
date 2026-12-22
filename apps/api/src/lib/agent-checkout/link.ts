@@ -273,7 +273,7 @@ export async function redeemAgentCheckout(
   // Lines that fail to resolve now (deleted since): buy what still exists.
   let lines = p.i;
   let unavailable = 0;
-  const unsold: Array<{ productId: string }> = [];
+  const unsold: string[] = [];
   if (!r.ok) {
     lines = [];
     for (const l of p.i) {
@@ -281,7 +281,7 @@ export async function redeemAgentCheckout(
       if (one.ok) lines.push(l);
       else {
         unavailable += 1;
-        unsold.push({ productId: l.p });
+        unsold.push(l.p);
       }
     }
   }
@@ -328,7 +328,7 @@ export async function redeemAgentCheckout(
       }
     }
   }
-  const described = await describeMissed(storeId, [...unsold, ...skipped]);
+  const described = await describeMissed(storeId, skipped, unsold);
   return {
     redeemed: true,
     added,

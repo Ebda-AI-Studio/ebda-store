@@ -68,18 +68,7 @@ export async function redeemWaCheckout(
     skipped = skippedLines(cart, missing);
   }
   // a line the cart skipped (required personal text, for one) is told to the shopper like any other they did not get
-  // a size that is switched off still names its product; an id that is a product's own is looked up as it is
-  const off = unsold.length
-    ? await db.productVariant.findMany({
-        where: { id: { in: unsold }, product: { storeId } },
-        select: { id: true, productId: true },
-      })
-    : [];
-  const offProduct = new Map(off.map(v => [v.id, v.productId]));
-  const described = await describeMissed(storeId, [
-    ...unsold.map(id => ({ productId: offProduct.get(id) ?? id })),
-    ...skipped,
-  ]);
+  const described = await describeMissed(storeId, skipped, unsold);
   return {
     redeemed: true,
     added: missing.length - skipped.length,
