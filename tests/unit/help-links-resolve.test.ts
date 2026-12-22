@@ -25,7 +25,9 @@ it('every help-centre link in the help and developer articles resolves to a page
   for (const app of ['help', 'docs']) {
     for (const file of pages(path.join(apps, app, 'content'))) {
       const text = readFileSync(file, 'utf8');
-      const links = [...text.matchAll(/https:\/\/help\.ebda\.app(\/[^\s)"'<>`]*)/g)].map(m => m[1]!);
+      const links = [...text.matchAll(/https:\/\/help\.ebda\.app(\/[^\s)"'<>`]*)/g)].map(
+        m => m[1]!
+      );
       // a relative link inside the help centre points at the help centre; images and files are not pages
       if (app === 'help')
         links.push(...[...text.matchAll(/(?<!!)\]\((\/[^)\s]*)\)/g)].map(m => m[1]!));
