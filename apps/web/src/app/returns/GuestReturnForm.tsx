@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@ebda/ui';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { api } from '../../lib/api';
+import { FINAL_RETURN_REFUSALS, isUnanswered } from './return-refusals';
 
 /**
  * A guest's return request: order number plus the phone OR email left at checkout (Foundation criterion 19,
@@ -65,16 +66,33 @@ export default function GuestReturnForm() {
                   'The return period for this order has ended. Please contact the store.',
                   'مدة الإرجاع للطلب ده خلصت. كلّم المتجر.'
                 )
-              : t(
-                  'This order is not eligible for a return request.',
-                  'الطلب ده مينفعش يتقدم له طلب إرجاع.'
-                )
+              : // The items already have an open return: the whole order was asked for, so it names the order.
+                code === 'INVALID_QUANTITY'
+                ? t(
+                    'This order may already have a return request. Contact the store.',
+                    'ممكن يكون فيه طلب إرجاع للطلب ده قبل كده. كلّم المتجر.'
+                  )
+                : // Only an answer about THIS order says it cannot be returned; a request that did not get through does not.
+                  FINAL_RETURN_REFUSALS.includes(code ?? '')
+                  ? t(
+                      'This order is not eligible for a return request.',
+                      'الطلب ده مينفعش يتقدم له طلب إرجاع.'
+                    )
+                  : isUnanswered(code)
+                    ? t(
+                        'We could not confirm that your return request arrived. Check your connection and try again.',
+                        'معرفناش نتأكد إن طلب الإرجاع وصل. اتأكد من اتصالك وجرّب تاني.'
+                      )
+                    : t(
+                        'Failed to submit return request. Please try again.',
+                        'طلب الإرجاع متبعتش. جرّب تاني.'
+                      )
       );
     } catch {
       setError(
         t(
-          'Failed to submit return request. Please check your connection.',
-          'طلب الإرجاع متبعتش. اتأكد من اتصالك.'
+          'We could not confirm that your return request arrived. Check your connection and try again.',
+          'معرفناش نتأكد إن طلب الإرجاع وصل. اتأكد من اتصالك وجرّب تاني.'
         )
       );
     } finally {

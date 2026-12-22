@@ -47,10 +47,9 @@ vi.mock('../../contexts/FeatureContext', () => ({
 vi.mock('../../hooks/useLocalePrice', () => ({
   useLocalePrice: () => (n: number) => `EGP ${n}`,
 }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => h.router,
-  usePathname: () => '/account',
-}));
+vi.mock('next/navigation', async () =>
+  (await import('./test-navigation')).navigationMock({ useRouter: () => h.router })
+);
 vi.mock('next/link', () => ({
   default: (p: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...p} />,
 }));

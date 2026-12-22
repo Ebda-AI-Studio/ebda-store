@@ -5,7 +5,10 @@ import OrderDetailClient from './OrderDetailClient';
 
 const { getOrder } = vi.hoisted(() => ({ getOrder: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { getOrder }, API_URL: '' }));
-vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'o1' }) }));
+vi.mock('next/navigation', async () => {
+  const params = { id: 'o1' };
+  return (await import('../../test-navigation')).navigationMock({ useParams: () => params });
+});
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('../../../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'ar', t: (_en: string, ar: string) => ar }),

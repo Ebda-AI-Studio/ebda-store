@@ -978,6 +978,8 @@ export default function OrderDetailClient() {
                 // The session cookie rides along (same-origin relay); no token is read from localStorage (row 765).
                 const res = await fetch(`${API_URL}/public/orders/${order.id}/invoice`, {
                   credentials: 'include',
+                  // Without the shop the API answers 400 STORE_NOT_RESOLVED (the relay gives it none).
+                  headers: { 'X-Store-ID': order.storeId },
                 });
                 if (!res.ok) {
                   alert(
