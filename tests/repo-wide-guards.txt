@@ -301,6 +301,7 @@ tests/unit/smooth-scroll-route-reset.test.ts
 tests/unit/souq-look-tokens.test.ts
 tests/unit/souq-stop2-a11y.test.tsx
 tests/unit/status-independence.test.ts
+tests/unit/status-deploy-paths.test.ts
 tests/unit/step-up-guarded-routes.test.ts
 tests/unit/stepper-minus-glyph.test.ts
 tests/unit/storage-gate-every-upload.test.ts
