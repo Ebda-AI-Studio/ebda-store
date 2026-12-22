@@ -1208,13 +1208,12 @@ export class ReturnService {
     // A guest return (GUEST-RET-1) has no customer row: its status mail goes to the contact on the order.
     // Gated explicitly on the `guest:<orderId>` marker (GUEST-RETURN-MARKER-1), never on whether a customer happened to resolve.
     const isGuest = isGuestReturnCustomer(updatedReturn.customerId);
-    const onOrder =
-      (await (
-        await storeDb(storeId)
-      ).order.findFirst({
-        where: { id: updatedReturn.orderId, storeId },
-        select: { shippingAddress: true },
-      })) ?? {};
+    const onOrder = (await (
+      await storeDb(storeId)
+    ).order.findFirst({
+      where: { id: updatedReturn.orderId, storeId },
+      select: { shippingAddress: true },
+    })) ?? { shippingAddress: null };
     // One address for both return mails, the one the confirmation used: typed at checkout, else the account's. A deleted, erased
     // or suspended account is not mailed (N-9); `undefined` = not DO-served, the include above is the account.
     const row = isGuest ? undefined : await customerRow(storeId, updatedReturn.customerId);

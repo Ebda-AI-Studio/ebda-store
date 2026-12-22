@@ -23,7 +23,8 @@ vi.mock('../../components/StoreLink', () => ({
 }));
 vi.mock('../../components', () => ({
   ShopChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CmsPageContent: ({ fallback }: { fallback?: React.ReactNode }) => <div>{fallback}</div>,
+  // the real one calls it for a shop with no page text of its own, and shows `after` only under such text
+  CmsPageContent: ({ fallback }: { fallback: () => React.ReactNode }) => <div>{fallback()}</div>,
 }));
 vi.mock('../../contexts/StoreContext', () => ({
   useStore: () => ({ store: { id: 'store-1', returnWindowDays: 14 } }),
