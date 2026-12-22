@@ -12,6 +12,7 @@
  *  - opening a link only ADDS lines to the shopper's own cart (never replaces or removes one) and is idempotent.
  */
 import { storeRepo, storeDb } from '../repo-factory';
+import { awaitingText, skippedLines } from '../cart-landed';
 import { CartService } from '../../services/cart.service';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { redis } from '../../services/redis.service';
@@ -233,7 +234,12 @@ export async function mintAgentCheckoutLink(
 }
 
 type AgentRedeemResult =
-  | { redeemed: true; added: number; unavailable: number }
+  | {
+      redeemed: true;
+      added: number;
+      unavailable: number;
+      personalise?: Array<{ name: string; nameAr: string | null }>;
+    }
   | { redeemed: false; reason: 'invalid' };
 
 /**
@@ -290,10 +296,13 @@ export async function redeemAgentCheckout(
     .filter(l => !have.has(`${l.p}:${l.v ?? ''}`))
     .map(l => ({ productId: l.p, variantId: l.v, quantity: l.q }));
   let added = 0;
+  let skipped: typeof missing = [];
   if (missing.length > 0) {
     try {
-      await CartService.addItems(storeId, sessionId, missing, customerId);
-      added = missing.length;
+      const cart = await CartService.addItems(storeId, sessionId, missing, customerId);
+      skipped = skippedLines(cart, missing);
+      added = missing.length - skipped.length;
+      unavailable += skipped.length;
     } catch {
       // one line over stock must not drop the others: add line by line
       for (const m of missing) {
@@ -309,9 +318,16 @@ export async function redeemAgentCheckout(
           added += 1;
         } catch {
           unavailable += 1;
+          skipped.push(m);
         }
       }
     }
   }
-  return { redeemed: true, added, unavailable };
+  const personalise = await awaitingText(storeId, skipped);
+  return {
+    redeemed: true,
+    added,
+    unavailable,
+    ...(personalise.length > 0 ? { personalise } : {}),
+  };
 }

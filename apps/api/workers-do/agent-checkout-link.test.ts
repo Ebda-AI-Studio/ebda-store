@@ -177,6 +177,28 @@ describe('agent checkout link on a real StoreDO', () => {
     expect(cart.subtotal).toBe(30000);
   });
 
+  it('a product that needs personal text is not counted as added, and is named', async () => {
+    await sql(
+      B,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, personalisation) VALUES ('shop-b-text', ?, 'Engraved', 'engraved', 5000, 5, 'active', '{"enabled":true,"required":true,"label":"Name","maxLength":20}')`,
+      B
+    );
+    const r = await run(() =>
+      mintAgentCheckoutLink(B, [
+        { productId: 'shop-b-p1', quantity: 1 },
+        { productId: 'shop-b-text', quantity: 1 },
+      ])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    expect(await run(() => redeemAgentCheckout(B, r.token, 'sess-text'))).toEqual({
+      redeemed: true,
+      added: 1,
+      unavailable: 1,
+      personalise: [{ name: 'Engraved', nameAr: null }],
+    });
+    expect(await qtyIn(B, 'sess-text')).toBe(1);
+  });
+
   it('the same product twice is one line; the sum obeys the quantity limit', async () => {
     const r = await run(() =>
       mintAgentCheckoutLink(B, [

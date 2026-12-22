@@ -18,10 +18,16 @@ import { useLanguage } from '../../../contexts/LanguageContext';
 import { api } from '../../../lib/api';
 import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 
-type Outcome = 'added' | 'some' | 'refused' | 'failed';
+type Outcome = 'added' | 'some' | 'personalise' | 'refused' | 'failed';
+
+type Named = { name: string; nameAr: string | null };
+type Redeemed = { added: number; unavailable: number; personalise?: Named[] };
 
 /** [title en, title ar, text en, text ar] */
-const MESSAGES: Record<Exclude<Outcome, 'added'>, [string, string, string, string]> = {
+const MESSAGES: Record<
+  Exclude<Outcome, 'added' | 'personalise'>,
+  [string, string, string, string]
+> = {
   refused: [
     'This link no longer works',
     'اللينك ده مبقاش شغال',
@@ -51,6 +57,7 @@ export default function WaCheckoutRedeem() {
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [waiting, setWaiting] = useState<Named[]>([]);
   const sentRef = useRef(false);
   const leftRef = useRef(false);
   const storeId = store?.id && store.id !== 'demo' ? store.id : null;
@@ -60,13 +67,18 @@ export default function WaCheckoutRedeem() {
     sentRef.current = true;
     router.prefetch(storeUrl('/cart'));
     api
-      .post<{ added: number; unavailable: number }>('/public/cart/from-wa', {
+      .post<Redeemed>('/public/cart/from-wa', {
         token: params.get('t') ?? '',
       })
       .then(
         res => {
-          if (res.success) setOutcome(res.data?.unavailable ? 'some' : 'added');
-          else setOutcome(res.error?.code === 'CART_LINK_INVALID' ? 'refused' : 'failed');
+          if (res.success) {
+            const missed = res.data?.unavailable ?? 0;
+            const text = res.data?.personalise ?? [];
+            setWaiting(text);
+            // only when personal text is ALL that is missing; anything else keeps the general notice
+            setOutcome(!missed ? 'added' : text.length === missed ? 'personalise' : 'some');
+          } else setOutcome(res.error?.code === 'CART_LINK_INVALID' ? 'refused' : 'failed');
         },
         () => setOutcome('failed')
       );
@@ -75,7 +87,19 @@ export default function WaCheckoutRedeem() {
   useEffect(() => {
     if (!outcome || !isReady || leftRef.current) return;
     leftRef.current = true;
-    if (outcome !== 'added') {
+    if (outcome === 'personalise') {
+      // the words a quick-add uses for the same case (CartContext), with the product names
+      addToast({
+        type: 'warning',
+        duration: 15000,
+        title: t('Personalise it first', 'اكتب التخصيص الأول'),
+        message: t(
+          // two sizes of one product are two entries (the count above needs both): one name
+          [...new Set(waiting.map(p => p.name))].join(', '),
+          [...new Set(waiting.map(p => p.nameAr || p.name))].join('، ')
+        ),
+      });
+    } else if (outcome !== 'added') {
       const [title, titleAr, text, textAr] = MESSAGES[outcome];
       addToast({
         type: outcome === 'some' ? 'warning' : 'error',
@@ -87,7 +111,7 @@ export default function WaCheckoutRedeem() {
     void refetchCart()
       .catch(() => {})
       .finally(() => router.replace(storeUrl('/cart')));
-  }, [addToast, isReady, outcome, refetchCart, router, storeUrl, t]);
+  }, [addToast, isReady, outcome, refetchCart, router, storeUrl, t, waiting]);
 
   return (
     <main
