@@ -40,6 +40,7 @@ import shippingRoutes from './shipping.routes';
 import taxRoutes from './tax.routes';
 import etaRoutes from './eta.routes';
 import { fiscalArchiveRoutes, fiscalDocumentRoutes } from './fiscal-document.routes';
+import { adminAuditReapplyRoutes } from './admin-audit-reapply.routes';
 import { adminDoColoRoutes } from './admin-do-colo.routes';
 import { adminDoMetricsRoutes } from './admin-do-metrics.routes';
 import customerGroupRoutes from './customer-groups.routes';
@@ -216,6 +217,8 @@ router.use('/admin', fiscalArchiveRoutes);
 router.use('/admin', adminDoColoRoutes);
 // Super-admin DO metrics (Ruling DO-METRICS-1, off unless DO_METRICS_ENABLED=true): own auth chain, BEFORE adminRoutes' catch-all gate.
 router.use('/admin', adminDoMetricsRoutes);
+// Super-admin re-apply of parked audit rows (dry run by default): own auth chain, BEFORE adminRoutes' catch-all gate.
+router.use('/admin', adminAuditReapplyRoutes);
 
 // Super-admin policy updates (Ruling LEGAL-4). BEFORE adminRoutes' catch-all MFA gate; it
 // carries its own authenticate -> MFA -> super_admin chain.
