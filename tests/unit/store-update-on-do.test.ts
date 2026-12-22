@@ -138,7 +138,13 @@ let sqlite: DatabaseSync;
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec(
-    ['0001_init.sql', '0002_invariants.sql', '0031_store_platform_hold.sql']
+    [
+      '0001_init.sql',
+      '0002_invariants.sql',
+      '0031_store_platform_hold.sql',
+      '0033_store_status_revision.sql',
+      '0034_store_status_revision_trigger.sql',
+    ]
       .map(f =>
         fs.readFileSync(
           new URL(`../../packages/cf-schema/migrations/platform/${f}`, import.meta.url),

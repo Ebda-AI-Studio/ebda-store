@@ -96,7 +96,13 @@ const base = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec(
-    ['0001_init.sql', '0002_invariants.sql', '0031_store_platform_hold.sql']
+    [
+      '0001_init.sql',
+      '0002_invariants.sql',
+      '0031_store_platform_hold.sql',
+      '0033_store_status_revision.sql',
+      '0034_store_status_revision_trigger.sql',
+    ]
       .map(f =>
         fs.readFileSync(
           new URL(`../../packages/cf-schema/migrations/platform/${f}`, import.meta.url),
@@ -400,7 +406,8 @@ describe('a store on its Durable Object is never mirrored from Postgres (plan N-
     const r = await reconcileStoreDirectory({
       pgAll: down,
       pgLive: down,
-      doRecord: async () => ({ slug: 'alpha', status: 'suspended' }),
+      // the DO takes the push
+      doRecord: async () => ({ slug: 'alpha', status: pushed.length ? 'active' : 'suspended' }),
       repairMirror: async (_id, f) => void pushed.push(f),
       alert: () => undefined,
     });

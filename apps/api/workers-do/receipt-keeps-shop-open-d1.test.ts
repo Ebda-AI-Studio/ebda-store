@@ -25,16 +25,21 @@ vi.mock('../src/services/alerts.service', async importOriginal => ({
     return out.outcome;
   },
 }));
-vi.mock('../src/services/billing/billing-notify', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  runBillingEffects: async (e: Array<{ kind: string }>) => {
-    out.effects.push(...e);
-  },
-  deliverBillingEffect: async (e: { kind: string }) => {
-    out.effects.push(e);
-    return true;
-  },
-}));
+vi.mock('../src/services/billing/billing-notify', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/billing/billing-notify')>();
+  return {
+    ...real,
+    runBillingEffects: async (e: Parameters<typeof real.runBillingEffects>[0]) => {
+      out.effects.push(...e);
+      // carries the store's access after a payment: run it; every other effect only tells somebody something
+      await real.runBillingEffects(e.filter(x => x.kind === 'payment_recorded'));
+    },
+    deliverBillingEffect: async (e: { kind: string }) => {
+      out.effects.push(e);
+      return true;
+    },
+  };
+});
 
 /** RESOLVE-SWR-2: every clear of a shop's remembered lookup, with the shop as it was in D1 at that moment. */
 const clears = vi.hoisted(() => [] as Array<{ id: string; status: string; plan: string }>);
@@ -983,7 +988,7 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         const { s, r, paid } = await closedAfterPayment();
         expect((await pay(s.id, r)).duplicate).toBe(true);
         expect(await row(s.subId)).toEqual({ ...paid, stops: 1 });
-        expect(out.effects.map(x => x.kind)).toEqual(['plan_changed']);
+        expect(out.effects.map(x => x.kind)).toEqual(['plan_changed', 'payment_recorded']);
         expect(clearsOf(s.id)).toEqual([{ id: s.id, status: 'active', plan: PLAN.featureTier }]);
         await runsThenEnds(s, r, ago(2));
       });
@@ -997,9 +1002,12 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
       ])('%s: it stays closed', async (_name, sql) => {
         const { s, r, billingEventId } = await closedAfterPayment();
         await run(sql, billingEventId);
+        const storeRow = () => one('SELECT status, plan FROM stores WHERE id = ?1', s.id);
+        const before = await storeRow();
         expect((await pay(s.id, r)).duplicate).toBe(true);
         expect((await row(s.subId))!.status).toBe('canceled');
-        expect(out.effects).toEqual([]);
+        expect(await storeRow()).toEqual(before);
+        expect(out.effects.map(x => x.kind)).toEqual(['payment_recorded']);
       });
 
       it('the paid month is over: it stays closed', async () => {

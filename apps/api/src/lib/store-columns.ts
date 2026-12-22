@@ -17,6 +17,7 @@ export const STORE_D1_ONLY_FIELDS = [
   'billingSuspendedAt',
   'platformSuspendedReason',
   'platformSuspendedAt',
+  'statusRevision',
   'deletedAt',
 ] as const;
 

@@ -667,11 +667,22 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
       const meta = (await prismaMeta()) as Meta;
-      const fields = decodeRpc<Record<string, unknown>>(fieldsJson);
-      return {
-        ok: true,
-        data: applyStoreSettings(doSqlRunner(this.ctx.storage), meta, storeId, fields),
-      };
+      const { statusRevision, ...fields } = decodeRpc<Record<string, unknown>>(fieldsJson);
+      // SUSPEND-TWO-HOLDS-1222: two status copies can arrive in the wrong order. An older one than the DO holds loses its status
+      // and reasons; the rest of it still lands. A storage read keeps other requests out, so read, write and note are one step.
+      let held = 0;
+      if (typeof statusRevision === 'number') {
+        held = (await this.ctx.storage.get<number>('statusRevision')) ?? 0;
+        if (statusRevision < held) {
+          delete fields.status;
+          delete fields.billingSuspendedReason;
+          delete fields.platformSuspendedReason;
+        }
+      }
+      const data = applyStoreSettings(doSqlRunner(this.ctx.storage), meta, storeId, fields);
+      if (typeof statusRevision === 'number' && statusRevision > held)
+        await this.ctx.storage.put('statusRevision', statusRevision);
+      return { ok: true, data };
     } catch (e) {
       if (e instanceof StoreMismatch) return { ok: false, code: 'STORE_MISMATCH', status: 403 };
       const err = e as { code?: string };

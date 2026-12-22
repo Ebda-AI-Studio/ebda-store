@@ -224,6 +224,8 @@ model Store {
   /// admin does (services/store-holds.ts). `unknown` = suspended before the two were kept apart.
   platformSuspendedReason String?    @map("platform_suspended_reason")
   platformSuspendedAt    DateTime?   @map("platform_suspended_at")
+  /// Goes up on every change of status or a suspension reason (D1 platform/0034 trigger); the StoreDO refuses an older copy.
+  statusRevision         Int         @default(0) @map("status_revision")
   plan                   StorePlan   @default(starter)
   logo                   String?
   logoAr                 String?     @map("logo_ar")

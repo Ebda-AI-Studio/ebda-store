@@ -2704,8 +2704,33 @@ export async function copyStoreSettings(
     ): Promise<{ ok: true } | { ok: false; code: string; status: number }>;
   };
   const { encodeRpc } = await import('@ebda-src/repo');
-  const r = await stub.applySettings(storeId, encodeRpc(fields));
+  const r = await stub.applySettings(storeId, encodeRpc(await withCurrentStatus(storeId, fields)));
   if (!r.ok) throw new AppError(502, 'SETTINGS_COPY_FAILED', `settings copy refused: ${r.code}`);
+}
+
+const STATUS_FIELDS = ['status', 'billingSuspendedReason', 'platformSuspendedReason'] as const;
+
+/**
+ * A copy that moves the status or a suspension reason carries what D1 holds NOW, all three read together with their revision
+ * (SUSPEND-TWO-HOLDS-1222): the caller's values may be older than another writer's, and the DO refuses an older revision.
+ */
+async function withCurrentStatus(
+  storeId: string,
+  fields: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (!STATUS_FIELDS.some(f => fields[f] !== undefined)) return fields;
+  const row = (await (
+    await requirePlatformDb()
+  ).store.findUnique({
+    where: { id: storeId },
+    select: {
+      status: true,
+      billingSuspendedReason: true,
+      platformSuspendedReason: true,
+      statusRevision: true,
+    },
+  })) as Record<string, unknown> | null;
+  return row ? { ...fields, ...row } : fields;
 }
 
 /**

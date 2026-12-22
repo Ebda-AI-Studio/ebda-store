@@ -16,10 +16,17 @@ vi.mock('../src/services/alerts.service', async importOriginal => ({
   },
 }));
 vi.mock('../src/services/billing/instapay-notify-brain', () => ({ notifyBrain: async () => true }));
-vi.mock('../src/services/billing/billing-notify', () => ({
-  runBillingEffects: async () => undefined,
-  deliverBillingEffect: async () => true,
-}));
+vi.mock('../src/services/billing/billing-notify', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/billing/billing-notify')>();
+  // these two carry the store's access after a payment or a plan change; every other effect only tells somebody something
+  const acts = new Set(['payment_recorded', 'plan_changed']);
+  return {
+    ...real,
+    runBillingEffects: async (effects: Parameters<typeof real.runBillingEffects>[0]) =>
+      real.runBillingEffects(effects.filter(x => acts.has(x.kind))),
+    deliverBillingEffect: async () => true,
+  };
+});
 
 import {
   decideAndActivate,

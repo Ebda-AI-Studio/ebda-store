@@ -107,7 +107,8 @@ export async function syncStoreDirectoryFromPg(storeId: string): Promise<void> {
       return;
     }
     const cols = await columnOf();
-    const names = ALL_FIELDS.filter(n => n !== 'id');
+    // `statusRevision` is D1's own count (the 0034 trigger): Postgres' 0 would set it back and later copies would be dropped
+    const names = ALL_FIELDS.filter(n => n !== 'id' && n !== 'statusRevision');
     const colList = ['id', ...names.map(n => cols[n])].map(c => `"${c}"`).join(', ');
     const marks = ['id', ...names].map(() => '?').join(', ');
     const update = names.map(n => `"${cols[n]}" = excluded."${cols[n]}"`).join(', ');

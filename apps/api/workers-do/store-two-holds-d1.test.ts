@@ -4,9 +4,10 @@
  * reaches a store runs through its real service here; only outbound things are stood in for (alert, mail, bell, the card gateway).
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { env, applyD1Migrations } from 'cloudflare:test';
+import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { encodeRpc } from '@ebda-src/repo';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
+import deployGate from '../../../scripts/ops/store-holds-before-deploy.sql?raw';
 
 const out = vi.hoisted(() => ({
   alerts: [] as Array<{ title: string; body?: string }>,
@@ -62,10 +63,13 @@ vi.mock('../src/services/store.service', async importOriginal => {
         .bind(a[0])
         .first<(typeof clears)[number]>();
       if (now) clears.push(now);
+      await onClear.run?.(a[0]);
       return real.bustStoreCaches(...a);
     },
   };
 });
+/** Runs in the middle of a cascade, right after one shop's status write. */
+const onClear = vi.hoisted(() => ({ run: null as ((id: string) => Promise<void>) | null }));
 
 /** Stores whose status copy was queued again. */
 const retries = vi.hoisted(() => [] as string[]);
@@ -79,6 +83,9 @@ vi.mock('../src/lib/store-update-retry', async importOriginal => ({
 
 import { withStore } from '@ebda/database';
 import { StoreDO } from '../src/cf/store-do/store-do';
+import { dumpTables } from '../src/cf/store-do/backup';
+import { storeTables } from '../src/cf/store-do/tables';
+import { unclassifiedTables } from '../src/cf/erasure/registry';
 import { syncStoreEntitlement } from '../src/lib/repo-factory';
 import { reconcileStoreDirectory } from '../src/lib/store-directory-reconcile';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
@@ -104,6 +111,7 @@ import {
   startCheckout,
 } from '../src/services/billing/subscription-billing.service';
 import { changeStatusAsAdmin } from '../src/services/admin-store-status';
+import { pauseForBilling } from '../src/services/store-holds';
 import { planService } from '../src/services/plan.service';
 import { getSuspension, type TrustDb } from '../src/services/trust-requests.service';
 import { lookupStoreCached } from '../src/lib/store-directory';
@@ -544,6 +552,97 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     await withCopyDown(() => suspendForBilling(id, 'unpaid', NOW));
     await reconcileStoreDirectory();
     expect(await inD1(id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: null });
+    await row(id); // and the copy is closed now, not only reported
+  });
+
+  it('a status copy that arrives late, with an older revision, changes nothing', async () => {
+    const { id } = await shop();
+    const revision = async () =>
+      (await e.PLATFORM_DB.prepare('SELECT status_revision AS n FROM stores WHERE id = ?1')
+        .bind(id)
+        .first<{ n: number }>())!.n;
+    expect(await revision()).toBe(0); // a store from before: neither side has counted yet
+    await suspendForBilling(id, 'unpaid', NOW);
+    const paused = await revision();
+    await restoreFromBilling(id, 'unpaid');
+    expect(await revision()).toBeGreaterThan(paused);
+    const object = e.STORE_DO.get(e.STORE_DO.idFromName(id)) as {
+      applySettings(storeId: string, fields: string): Promise<{ ok: boolean }>;
+    };
+    const late = encodeRpc({ status: 'suspended', statusRevision: paused });
+    expect((await object.applySettings(id, late)).ok).toBe(true);
+    expect((await row(id)).status).toBe('active'); // `row` also reads the copy
+  });
+
+  it('a store object that has noted a revision can still be backed up and erased', async () => {
+    const { id } = await shop();
+    await suspendForBilling(id, 'unpaid', NOW); // the first key-value write of the object
+    const object = e.STORE_DO.get(e.STORE_DO.idFromName(id));
+    await runInDurableObject(object as never, (_instance, state) => {
+      const sql = state.storage.sql as never;
+      const tables = storeTables(sql);
+      expect(tables.filter(t => /cf_kv/i.test(t))).toEqual([]);
+      expect(unclassifiedTables(tables)).toEqual([]); // the erasure check
+      expect(Object.keys(dumpTables(sql)).sort()).toEqual([...tables].sort()); // the backup read
+    });
+  });
+
+  it('a D1 revision behind the store object is reported by the repair, not counted as repaired', async () => {
+    const { id } = await shop();
+    await suspendForBilling(id, 'unpaid', NOW);
+    await restoreFromBilling(id, 'unpaid'); // the object now holds a number above 0
+    await run(
+      "UPDATE stores SET status = 'suspended', billing_suspended_reason = 'unpaid' WHERE id = ?1",
+      id
+    );
+    await run('UPDATE stores SET status_revision = 0 WHERE id = ?1', id); // as a restore would
+    const report = await reconcileStoreDirectory();
+    expect(report.alertOnly.map(a => a.id)).toContain(id);
+    expect(report.corrected.map(a => a.id)).not.toContain(id);
+  });
+
+  it('a payment in the middle of a repeated run opens the shops that run goes on to close', async () => {
+    const parent = await shop({ age: 5 });
+    const first = await shop({ owner: parent.owner, age: 3 });
+    const second = await shop({ owner: parent.owner, age: 1 });
+    await pauseForBilling(parent.id, 'unpaid', NOW); // an earlier run stopped here
+    onClear.run = async id => {
+      if (id !== first.id && id !== second.id) return;
+      onClear.run = null;
+      await pay(parent.id, 'instapay', 'business');
+    };
+    clears.length = 0;
+    await cycle(parent.subId);
+    onClear.run = null;
+    for (const s of [parent, first, second]) expect((await row(s.id)).status).toBe('active');
+    // one of the two was never written: the run saw the payment before it got there
+    const closed = clears.filter(c => c.status === 'suspended' && c.id !== parent.id);
+    expect(new Set(closed.map(c => c.id)).size).toBe(1);
+  });
+
+  it('a payment between the read of the shops and a close leaves that shop open, with no step after the run', async () => {
+    const parent = await shop({ age: 5 });
+    const first = await shop({ owner: parent.owner, age: 3 });
+    const second = await shop({ owner: parent.owner, age: 1 });
+    await pauseForBilling(parent.id, 'unpaid', NOW);
+    onClear.run = async id => {
+      if (id !== first.id && id !== second.id) return;
+      onClear.run = null;
+      await pay(parent.id, 'instapay', 'business');
+    };
+    // the cascade alone: a run that stops right after it reopens nothing
+    await suspendForBilling(parent.id, 'unpaid', NOW);
+    onClear.run = null;
+    for (const s of [parent, first, second]) expect((await row(s.id)).status).toBe('active');
+  });
+
+  it('a repeat finishes the covered shops a stopped run left open', async () => {
+    const parent = await shop({ age: 5 });
+    const child = await shop({ owner: parent.owner, age: 1 });
+    await pauseForBilling(parent.id, 'unpaid', NOW); // the run stopped here
+    expect((await row(child.id)).status).toBe('active');
+    expect(await suspendForBilling(parent.id, 'unpaid', NOW)).toBe(false);
+    expect(await row(child.id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: null });
   });
 
   it('the store copy fails while we suspend: the suspension stands and the copy is retried', async () => {
@@ -665,6 +764,14 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     const { id } = await shop();
     await pausedBefore(id);
     for (const [what, days] of records) await record(id, what, days);
+    // the deploy gate's two lists, before the marking: 2 = opens by paying, 3 = will be marked as ours
+    const [, opens, held] = deployGate
+      .replace(/^--.*$/gm, '')
+      .split(';')
+      .filter(q => q.trim());
+    const listed = async (q: string) =>
+      (await e.PLATFORM_DB.prepare(q).all<{ id: string }>()).results.some(r => r.id === id);
+    expect([await listed(opens!), await listed(held!)]).toEqual([!hold, !!hold]);
     await mark();
     expect((await row(id)).hold).toBe(hold);
   });

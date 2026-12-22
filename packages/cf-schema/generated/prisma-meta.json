@@ -151,6 +151,14 @@
           "list": false,
           "optional": true
         },
+        "statusRevision": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "status_revision",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
         "plan": {
           "kind": "enum",
           "type": "StorePlan",

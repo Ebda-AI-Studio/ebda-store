@@ -60,13 +60,15 @@ export const LATE_COLUMN_MIGRATIONS = {
   21: 'provider_activation_claim_token',
   23: 'store_feature_expiry',
   31: 'store_platform_hold',
+  33: 'store_status_revision',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
 // (0001 is emitted without them, the numbered migration adds each once), exactly like an `extraColumns` entry. `{ Model: { field: n } }`.
 export const latePrismaColumns = {
   // SUSPEND-TWO-HOLDS-1222: the platform's own hold on a store, kept apart from the billing pause. Filled by the hand-written 0032.
-  Store: { platformSuspendedReason: 31, platformSuspendedAt: 31 },
+  // The revision that orders status copies to the StoreDO; moved by the hand-written 0034 trigger, never by code.
+  Store: { platformSuspendedReason: 31, platformSuspendedAt: 31, statusRevision: 33 },
   // Ruling RECEIPT-THEN-CANCEL-1: when the merchant last pressed cancel (before or after an InstaPay receipt).
   StoreSubscription: { pendingBillingInterval: 19, cancelRequestedAt: 20 },
   // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
@@ -79,7 +81,10 @@ export const latePrismaColumns = {
 };
 
 // The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.
-export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset', 15: 'newsletter_welcome_email_status' };
+export const STORE_LATE_COLUMN_MIGRATIONS = {
+  13: 'order_delivery_unset',
+  15: 'newsletter_welcome_email_status',
+};
 export const lateStorePrismaColumns = {
   // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
   Order: { deliveryUnset: 13 },

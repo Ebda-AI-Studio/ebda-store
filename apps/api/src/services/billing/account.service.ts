@@ -97,18 +97,29 @@ export async function suspendForBilling(
   now: Date = new Date()
 ): Promise<boolean> {
   // The billing cycle runs outside any store scope: open this store's own.
-  if (!(await pauseForBilling(storeId, reason, now))) return false;
-  await afterStatusChange(storeId);
-  await auditLog({
-    action: 'billing.store_suspended',
-    resourceType: 'store',
-    resourceId: storeId,
-    storeId,
-    details: { reason },
-  });
-  // The parent stopped paying: the children it covers go down with it (EBDA-FUNNEL-18).
-  if (reason === 'unpaid') await suspendCoveredChildren(storeId, now);
-  return true;
+  const paused = await pauseForBilling(storeId, reason, now);
+  if (paused) {
+    await afterStatusChange(storeId);
+    await auditLog({
+      action: 'billing.store_suspended',
+      resourceType: 'store',
+      resourceId: storeId,
+      storeId,
+      details: { reason },
+    });
+  }
+  // The parent stopped paying: the children it covers go down with it (EBDA-FUNNEL-18). Also on a repeat: a run that stopped
+  // after the parent was paused left some of them open.
+  if (reason === 'unpaid' && (paused || (await isPausedUnpaid(storeId))))
+    await suspendCoveredChildren(storeId, now);
+  return paused;
+}
+
+async function isPausedUnpaid(storeId: string): Promise<boolean> {
+  const store = await withStore(storeId, tx =>
+    tx.store.findUnique({ where: { id: storeId }, select: { billingSuspendedReason: true } })
+  );
+  return store?.billingSuspendedReason === 'unpaid';
 }
 
 async function suspendCoveredChildren(parentStoreId: string, now: Date): Promise<void> {
@@ -119,7 +130,10 @@ async function suspendCoveredChildren(parentStoreId: string, now: Date): Promise
   const stores = await ownerStores(parent.ownerId);
   if (billingParentOf(stores) !== parentStoreId) return; // only the parent cascades
   for (const child of stores.slice(1)) {
-    if (mayBePaused(child)) await suspendForBilling(child.id, 'unpaid', now);
+    if (!mayBePaused(child)) continue;
+    // Asked again before each shop: a payment that lands during the run ends it, also when nothing after the run would reopen.
+    if (!(await isPausedUnpaid(parentStoreId))) return;
+    await suspendForBilling(child.id, 'unpaid', now);
   }
 }
 

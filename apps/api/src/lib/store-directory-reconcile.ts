@@ -86,43 +86,61 @@ async function closeDoRow(
   await purgeRepaired(row, report);
 }
 
+/** The ONE late read of a directory row: what a repair decides on, after whatever landed since the start of the tick. */
+async function directoryRow(d1: D1Like, id: string) {
+  const { results } = await d1
+    .prepare(
+      'SELECT name, name_ar, template, look, plan, status, billing_suspended_reason, platform_suspended_reason FROM stores WHERE id = ? AND deleted_at IS NULL'
+    )
+    .bind(id)
+    .all<
+      Pick<
+        D1Row,
+        'name' | 'name_ar' | 'template' | 'look' | 'plan' | 'status' | 'billing_suspended_reason'
+      > & { platform_suspended_reason: string | null }
+    >();
+  return results?.[0];
+}
+
 /**
- * A DO copy says `suspended`: D1 is read again (status and reasons, after the payment that may have just landed) and, when the store
- * is not suspended there, the copy is corrected from it. D1 is never written, so a paid store stays open and a bill pause keeps its
- * reason.
+ * The DO copy and D1 disagree on whether the store is suspended: D1 is read again (after the payment or the admin that may have just
+ * landed) and, when they still disagree, the copy is corrected from it, in either direction. D1 is never written, so a paid store
+ * stays open, a suspension closes the shop and a bill pause keeps its reason.
  */
 async function healSuspendedCopy(
   d1: D1Like,
   row: D1Row,
+  doStatus: string,
   report: ReconcileReport,
-  repair: MirrorRepair
+  repair: MirrorRepair,
+  doRecord: DoRecord
 ): Promise<void> {
   try {
-    const { results } = await d1
-      .prepare(
-        'SELECT status, billing_suspended_reason, platform_suspended_reason FROM stores WHERE id = ? AND deleted_at IS NULL'
-      )
-      .bind(row.id)
-      .all<{
-        status: string;
-        billing_suspended_reason: string | null;
-        platform_suspended_reason: string | null;
-      }>();
-    const now = results?.[0];
-    if (!now || now.status === 'suspended') return;
+    const now = await directoryRow(d1, row.id);
+    if (!now || (now.status === 'suspended') === (doStatus === 'suspended')) return;
     await repair(row.id, {
       status: now.status,
       billingSuspendedReason: now.billing_suspended_reason ?? null,
       platformSuspendedReason: now.platform_suspended_reason ?? null,
     });
+    // The DO drops a status older than the one it holds and still answers ok: read it back, so a D1 revision that fell behind (a
+    // restore) is reported and not counted as repaired.
+    const after = await doRecord(row.id);
+    if (after && (after.status === 'suspended') !== (now.status === 'suspended')) {
+      report.alertOnly.push({
+        id: row.id,
+        why: `the DO still says ${after.status} after a re-push of D1's ${now.status}: check stores.status_revision`,
+      });
+      return;
+    }
     report.corrected.push({
       id: row.id,
-      why: `the DO still said suspended, D1 says ${now.status}: copy re-pushed from D1`,
+      why: `the DO said ${doStatus}, D1 says ${now.status}: copy re-pushed from D1`,
     });
   } catch (err) {
     report.alertOnly.push({
       id: row.id,
-      why: `the DO says suspended, D1 does not, and the copy could not be repaired: ${(err as Error).message}`,
+      why: `the DO says ${doStatus}, D1 says otherwise about the suspension, and the copy could not be repaired: ${(err as Error).message}`,
     });
   }
 }
@@ -314,8 +332,8 @@ async function reconcileDoSide(
     }
     // Status and both reasons go in ONE push, before the mirror below: clearing only the billing reason would leave the copy
     // suspended with no reason at all, which reads as our own suspension (`heldByPlatform`).
-    const staleSuspension = rec.status === 'suspended' && row.status !== 'suspended';
-    if (staleSuspension) await healSuspendedCopy(d1, row, report, repair);
+    const staleSuspension = (rec.status === 'suspended') !== (row.status === 'suspended');
+    if (staleSuspension) await healSuspendedCopy(d1, row, rec.status, report, repair, doRecord);
     let drift = mirrorDrift(row, rec);
     if (Object.keys(drift).length > 0) {
       try {
@@ -323,18 +341,8 @@ async function reconcileDoSide(
         // the older value (nor raise a false alert). Re-read the DO, then the ONE D1 row (the authority, read last), right before repairing and compare
         // again; a changed or already-converged store is skipped. Residual: an edit between this re-read and the push.
         const freshRec = await doRecord(row.id);
-        const { results: fresh } = await d1
-          .prepare(
-            'SELECT name, name_ar, template, look, plan, billing_suspended_reason FROM stores WHERE id = ? AND deleted_at IS NULL'
-          )
-          .bind(row.id)
-          .all<
-            Pick<
-              D1Row,
-              'name' | 'name_ar' | 'template' | 'look' | 'plan' | 'billing_suspended_reason'
-            >
-          >();
-        drift = fresh?.[0] && freshRec ? mirrorDrift(fresh[0], freshRec) : {};
+        const fresh = await directoryRow(d1, row.id);
+        drift = fresh && freshRec ? mirrorDrift(fresh, freshRec) : {};
         // never alone over a suspended copy (see above); if the push above failed, the next tick repeats it
         if (staleSuspension) delete drift.billingSuspendedReason;
         if (Object.keys(drift).length > 0) {

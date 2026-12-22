@@ -21,6 +21,7 @@ export const STORE_D1_ONLY = [
   'billingSuspendedAt',
   'platformSuspendedReason',
   'platformSuspendedAt',
+  'statusRevision',
   'deletedAt',
 ];
 
