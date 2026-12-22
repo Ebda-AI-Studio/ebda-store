@@ -22,6 +22,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import OneSignal from 'react-onesignal';
+import * as Sentry from '@sentry/nextjs';
 import { useAuth } from '@/lib/auth';
 import { useStore } from '@/contexts/StoreContext';
 import { linkPhone, onesignalAppId, retryDelay, syncStoreTag } from '@/lib/push';
@@ -146,8 +147,9 @@ export function OneSignalInit() {
           if (!OneSignal.User.PushSubscription.optedIn) {
             await OneSignal.User.PushSubscription.optIn();
           }
-        } catch (err) {
-          console.warn('[OneSignal] link failed', err);
+        } catch {
+          // Not linked yet: the sync above tries again, and the line under the header says alerts are off.
+          Sentry.captureMessage('orders push link failed', 'warning');
         }
         setReady(true);
       } catch (err) {

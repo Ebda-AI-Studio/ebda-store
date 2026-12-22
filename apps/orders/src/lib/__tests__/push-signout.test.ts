@@ -35,14 +35,10 @@ vi.mock('react-onesignal', () => ({
   },
 }));
 
-import {
-  LINK_TIMEOUT_MS,
-  disableOrderPush,
-  enableOrderPush,
-  retryDelay,
-  syncStoreTag,
-} from '../push';
+import { disableOrderPush, enableOrderPush, retryDelay, syncStoreTag } from '../push';
 
+/** How long a link may take before the phone is reported as off. */
+const LINK_TIMEOUT_MS = 10_000;
 const PERSON = 'ebda-orders-push-person';
 
 /** The real SDK: `login` sets the external id at once, and resolves even when the server never confirmed. */

@@ -121,7 +121,7 @@ function rememberPerson(userId: string | null): void {
 }
 
 /** How long a link may take before the person is told their alerts are off (`login` may never settle offline). */
-export const LINK_TIMEOUT_MS = 10_000;
+const LINK_TIMEOUT_MS = 10_000;
 
 /** Wait before the next try: 5 s, doubling, at most a minute. */
 export function retryDelay(attempt: number): number {
