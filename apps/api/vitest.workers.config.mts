@@ -20,6 +20,49 @@ if (!existsSync(BUNDLE)) {
 // behind `isConfigured()` and 500ed in production, 2026-11-24).
 const sweepVapid = webpush.generateVAPIDKeys();
 
+// Row 4062 (workers-test/recorded-query-plans.test.ts): the entry of `api-zone`. Its StoreDO keeps every single read it is
+// sent, so the test can ask SQLite how it answers the real routes' own statements. Everything else passes through.
+const SQL_RECORDER = `
+import * as api from './worker.js';
+export * from './worker.js';
+export default api.default;
+export class StoreDO extends api.StoreDO {
+  #reads;
+  #exec;
+  constructor(ctx, env) {
+    const sql = ctx.storage.sql;
+    const exec = sql.exec.bind(sql);
+    const reads = new Map();
+    // a runtime that refuses the patch must not break the other api-zone tests: then nothing is recorded, and only that test fails
+    try {
+      sql.exec = (query, ...params) => {
+        if (/^\\s*(select|with)\\b/i.test(query) && !/;\\s*\\S/.test(query)) reads.set(query, params);
+        return exec(query, ...params);
+      };
+    } catch {}
+    super(ctx, env);
+    this.#reads = reads;
+    this.#exec = exec;
+  }
+  forgetReads() {
+    this.#reads.clear();
+  }
+  readPlans() {
+    return [...this.#reads].map(([query, params]) => ({
+      query,
+      plan: this.#exec('EXPLAIN QUERY PLAN ' + query, ...params).toArray().map(row => String(row.detail)),
+    }));
+  }
+  seedRows(statements) {
+    for (const statement of statements) this.#exec(statement);
+  }
+  dropIndexesOf(table) {
+    const found = this.#exec("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", table);
+    for (const { name } of found.toArray()) this.#exec('DROP INDEX "' + name + '"');
+  }
+}
+`;
+
 const apiVars = {
   VAPID_PUBLIC_KEY: sweepVapid.publicKey,
   VAPID_PRIVATE_KEY: sweepVapid.privateKey,
@@ -133,6 +176,8 @@ export default defineConfig(async () => {
             STORE_DO: { className: 'StoreDO', scriptName: 'api', useSQLite: true },
             JOB_GATE: { className: 'JobGate', scriptName: 'api', useSQLite: true },
             STORE_SCHEDULE: { className: 'StoreSchedule', scriptName: 'api', useSQLite: true },
+            // the recording StoreDO of `api-zone` (recorded-query-plans.test.ts)
+            STORE_DO_ZONE: { className: 'StoreDO', scriptName: 'api-zone', useSQLite: true },
           },
           kvNamespaces: { KV_CACHE: 'kv-cache' },
           // the same bucket the API Worker's backup sweep writes (route-sweep.test.ts reads its report)
@@ -370,12 +415,23 @@ export default defineConfig(async () => {
                 }`,
             },
             // `api` is the production default (store zone flag OFF). `api-zone` is the SAME bundle with EBDA_STORE_ZONE_ENABLED=true: the
-            // post-cutover Worker (Ruling DOMAINS-1130-B), used only by workers-test/store-zone-myebda.test.ts (own DO namespaces, no queue consumers).
+            // post-cutover Worker (Ruling DOMAINS-1130-B), used by the workers-test files that ask for API_ZONE (own DO namespaces, no
+            // queue consumers). Its entry is SQL_RECORDER above, in front of the bundle.
             ...['api', 'api-zone'].map(name => ({
               name,
               outboundService: 'gateway-stub',
               modulesRoot: here('./dist-cf'),
               modules: [
+                // the first module is the entry
+                ...(name === 'api-zone'
+                  ? [
+                      {
+                        type: 'ESModule' as const,
+                        path: here('./dist-cf/sql-recorder.mjs'),
+                        contents: SQL_RECORDER,
+                      },
+                    ]
+                  : []),
                 { type: 'ESModule', path: BUNDLE },
                 ...readdirSync(here('./dist-cf'))
                   .filter(f => f.endsWith('.wasm'))
