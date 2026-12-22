@@ -24,6 +24,8 @@ export function usePwaSettings(storeId: string) {
   const [settings, setSettings] = useState<PWASettings>(DEFAULT_SETTINGS);
   const [hasExistingSettings, setHasExistingSettings] = useState(false);
   const [message, setMessage] = useState<StatusMessage | null>(null);
+  // A failed read: the form would show defaults, and saving them would overwrite the real settings.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchStoreInfo = useCallback(async () => {
     const { data } = await apiGet<{ store: StoreInfo & { [key: string]: unknown } }>(
@@ -45,9 +47,10 @@ export function usePwaSettings(storeId: string) {
   }, [storeId]);
 
   const fetchSettings = useCallback(async () => {
-    const { data } = await apiGet<{ pwaEnabled: boolean; settings: PWASettings }>(
+    const { data, error } = await apiGet<{ pwaEnabled: boolean; settings: PWASettings }>(
       `/api/v1/stores/${storeId}/pwa/settings`
     );
+    if (error) setLoadError(error.message);
     if (data) {
       setPwaEnabled(data.pwaEnabled || false);
       if (data.settings && Object.keys(data.settings).length > 0) {
@@ -59,6 +62,7 @@ export function usePwaSettings(storeId: string) {
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     await Promise.all([fetchStoreInfo(), fetchSettings()]);
     setLoading(false);
   }, [fetchStoreInfo, fetchSettings]);
@@ -164,6 +168,8 @@ export function usePwaSettings(storeId: string) {
   return {
     storeInfo,
     loading,
+    loadError,
+    reload: fetchAll,
     saving,
     pwaEnabled,
     settings,

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPut, apiPost } from '../../../../lib/api';
 import { useFeatures } from '../../../../hooks/useFeatures';
 import { useAuth } from '../../../../lib/auth';
@@ -49,6 +50,8 @@ export default function NotificationsPage() {
 
   // Data state
   const [loading, setLoading] = useState(true);
+  // A failed settings read: the form would show defaults, and saving them would overwrite the real settings.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [configs, setConfigs] = useState<NotificationConfigs>(DEFAULT_CONFIGS);
   const [events, setEvents] = useState<EventConfig[]>(DEFAULT_EVENTS);
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus>({ kind: 'loading' });
@@ -69,7 +72,7 @@ export default function NotificationsPage() {
   });
 
   // Typed channel credentials / toggles must survive a sidebar click / tab close only after a confirm.
-  const configsLoaded = !loading;
+  const configsLoaded = !loading && loadError === null;
   const { markClean: markSmsClean } = useInlineFormGuard(configsLoaded, configs.sms, storeId);
   const { markClean: markPushClean } = useInlineFormGuard(
     configsLoaded,
@@ -96,18 +99,20 @@ export default function NotificationsPage() {
   // ─── Data Fetching ──────────────────────────────────────────────────────────
 
   const fetchConfigs = useCallback(async () => {
-    const { data } = await apiGet<{ configs: NotificationConfigs }>(
+    const { data, error } = await apiGet<{ configs: NotificationConfigs }>(
       `/api/v1/stores/${storeId}/notifications/configs`
     );
+    if (error) setLoadError(error.message);
     if (data?.configs) {
       setConfigs({ ...DEFAULT_CONFIGS, ...data.configs });
     }
   }, [storeId]);
 
   const fetchEvents = useCallback(async () => {
-    const { data } = await apiGet<{ events: unknown }>(
+    const { data, error } = await apiGet<{ events: unknown }>(
       `/api/v1/stores/${storeId}/notifications/events`
     );
+    if (error) setLoadError(error.message);
     if (data?.events) setEvents(mergeStoredEvents(data.events));
   }, [storeId]);
 
@@ -141,6 +146,7 @@ export default function NotificationsPage() {
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     await Promise.all([fetchConfigs(), fetchEvents(), fetchLogs(), fetchWhatsApp()]);
     setLoading(false);
   }, [fetchConfigs, fetchEvents, fetchLogs, fetchWhatsApp]);
@@ -320,6 +326,8 @@ export default function NotificationsPage() {
         </div>
       ) : !anyChannelEnabled ? (
         <NotificationsEmptyState />
+      ) : loadError !== null ? (
+        <ErrorState message={loadError} onRetry={fetchAll} />
       ) : (
         <div className="space-y-6">
           {/* 1. What the customer is told, and on which channel: the question merchants come here with */}
