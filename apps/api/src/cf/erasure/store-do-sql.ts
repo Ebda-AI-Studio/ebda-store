@@ -101,6 +101,7 @@ export function matchedIds(
  * The staff note on a return is left out by register row 4190, although the status mail quotes it. A new column that looks
  * like a note, a reason, an actor or a matching key has to be placed here or in the kept list of tests/unit/cf-erasure-registry.test.ts.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/cf-erasure-registry.test.ts
 export const STAFF_ONLY_COLUMNS: Record<string, readonly string[]> = {
   customers: ['notes', 'buyer_key'],
   returns: ['admin_notes', 'approved_by', 'rejected_by'],
