@@ -13,6 +13,7 @@ import { idempotencyKeyOf } from '../lib/money-idempotency';
 import { affiliateReferralEventKind } from '../lib/affiliate-event-kind';
 import { tenantContext } from '../middleware/tenant-context';
 import { requireRecentLogin } from '../middleware/require-mfa';
+import { affiliateApplyLimiter } from '../middleware/public-form-limiter';
 
 // TWO routers, deliberately (#1993): the admin half is mounted ONLY at the
 // bare '/stores' prefix; `publicRouter` is the only thing mounted at
@@ -477,6 +478,7 @@ router.get(
 // POST /public/:storeId/affiliates/apply
 publicRouter.post(
   '/:storeId/affiliates/apply',
+  affiliateApplyLimiter,
   refuseDemoStore,
   // affiliate is an Enterprise-only feature. Without this gate the public
   // signup accepted applications for ANY-tier store (affiliateService.getConfig
