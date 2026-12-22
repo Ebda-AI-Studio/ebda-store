@@ -25,6 +25,7 @@ import { planService } from '../services/plan.service';
 import { guardAssistantAi, hasEmptySlot, isFranco, plainAnswer, questionPart } from './ai-guard';
 import { evidenceOf, finishAnswer, guideSteps } from './answer-finish';
 import { storeControls } from './controls';
+import { openReadTools } from './deferred-screens';
 import { storeHandoff } from './handoff';
 import type { TurnMeter } from './token-budget';
 import {
@@ -42,7 +43,7 @@ import { doStorage } from './storage-do';
 import { isProven } from './proven-changes';
 import { changeTools } from './tools/change-tools';
 import { forUndoing } from './tools/kit';
-import { readTools, type ToolDeps } from './tools/read.tools';
+import type { ToolDeps } from './tools/read.tools';
 
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
 export const ASSISTANT_CAPABILITY = 'ai.merchant-assistant';
@@ -127,7 +128,7 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
       d.corpus
     );
   const tools = [
-    ...readTools({
+    ...openReadTools({
       helpSearch: searchHelp,
       registry,
       assistantCapability: ASSISTANT_CAPABILITY,
