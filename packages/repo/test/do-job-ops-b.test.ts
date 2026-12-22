@@ -280,6 +280,23 @@ describe('webhookEndpointCreate and r2References (Ruling CF-JOBS-4B)', () => {
     expect(op('webhookEndpointCreate', ep(1), 's2')).toHaveProperty('id');
   });
 
+  it('r2References reads a one-row-a-store table by `store_id`, and never another store (row 4087)', () => {
+    const { raw, op } = rig();
+    raw.exec(
+      `INSERT OR IGNORE INTO store_profile (store_id, name, slug, owner_id) VALUES ('s1', 'S', 's', 'o');
+       UPDATE store_profile SET favicon = 'https://r2/f.png' WHERE store_id = 's1';
+       CREATE TABLE keyless (url TEXT)`
+    );
+    const read = (table: string, column: string, store?: string) =>
+      op('r2References', { table, columns: [column], limit: 5 }, store);
+    expect(read('store_profile', 'favicon')).toMatchObject({
+      missing: false,
+      rows: [{ id: 's1', favicon: 'https://r2/f.png' }],
+    });
+    expect(read('store_profile', 'favicon', 's2').rows).toEqual([]);
+    expect(read('keyless', 'url').missing).toBe(true);
+  });
+
   it('r2References pages a registry column, refuses odd identifiers and reports a missing table', () => {
     const { raw, op } = rig();
     raw.exec(
