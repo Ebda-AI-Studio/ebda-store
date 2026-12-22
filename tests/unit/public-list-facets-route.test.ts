@@ -2,7 +2,7 @@
  * `GET /public/products?facets=0`: the flag reaches the service and keys its own cache entry. Without it the key and
  * the options are what they were, so an entry cached before the flag existed still answers.
  */
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 const keys: string[] = [];
 vi.mock('@api/utils/store-helpers', async importOriginal => ({
@@ -34,17 +34,21 @@ let handle: Handler;
 let listPublic: ReturnType<typeof vi.fn>;
 
 beforeAll(async () => {
+  const router = (await import('@api/routes/public.routes')).default as unknown as {
+    stack: { route?: { path: string; stack: { handle: Handler }[] } }[];
+  };
+  handle = router.stack.find(l => l.route?.path === '/products')!.route!.stack.at(-1)!.handle;
+}, 60_000);
+
+// per test, not once: tests/setup.ts restores every spy after each test
+beforeEach(async () => {
   const { ProductService } = await import('@api/services/product.service');
   const { featureService } = await import('@api/services/feature.service');
   listPublic = vi
     .spyOn(ProductService, 'listPublic')
     .mockResolvedValue({ products: [], facets: [], meta: {} } as never) as never;
   vi.spyOn(featureService, 'isFeatureEnabled').mockResolvedValue(false);
-  const router = (await import('@api/routes/public.routes')).default as unknown as {
-    stack: { route?: { path: string; stack: { handle: Handler }[] } }[];
-  };
-  handle = router.stack.find(l => l.route?.path === '/products')!.route!.stack.at(-1)!.handle;
-}, 60_000);
+});
 
 async function ask(query: Record<string, string>) {
   const failed = vi.fn();
