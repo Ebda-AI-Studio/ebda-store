@@ -100,7 +100,8 @@ export function InstapayReceiptUploader({
   const [uploading, setUploading] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [sent, setSent] = useState(false);
+  // The receipt just sent, by id: once the store refuses THAT one, "nothing else to do" is no longer true.
+  const [sentId, setSentId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const polls = useRef(0);
@@ -281,7 +282,7 @@ export function InstapayReceiptUploader({
         note: opt(form.note),
       });
       if (res.success) {
-        setSent(true);
+        setSentId(receipt.id);
         setReceipt(null);
         onSubmitted();
       } else if (res.error?.code === 'DUPLICATE_REFERENCE') {
@@ -296,7 +297,8 @@ export function InstapayReceiptUploader({
     }
   }
 
-  const reviewing = sent || proof?.status === 'submitted';
+  const refused = proof?.status === 'rejected' && proof.receiptId === sentId;
+  const reviewing = (sentId !== null && !refused) || proof?.status === 'submitted';
   if (reviewing) {
     return (
       <div className="mt-4 rounded-lg border bg-muted/40 p-3" data-testid="instapay-review-notice">

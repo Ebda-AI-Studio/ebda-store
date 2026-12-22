@@ -38,7 +38,9 @@ vi.mock('../../contexts/AuthContext', () => ({
 vi.mock('../../hooks/useLocalePrice', () => ({ useLocalePrice: () => String }));
 vi.mock('../../components/PasskeysCard', () => ({ default: () => null }));
 const router = { push: () => undefined };
-vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => '/account' }));
+vi.mock('next/navigation', async () =>
+  (await import('./test-navigation')).navigationMock({ useRouter: () => router })
+);
 vi.mock('next/link', () => ({
   default: (p: AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...p} />,
 }));

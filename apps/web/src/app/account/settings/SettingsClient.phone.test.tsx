@@ -38,7 +38,7 @@ vi.mock('../../../hooks/useLocalePrice', () => ({
 }));
 vi.mock('../../../components/PasskeysCard', () => ({ default: () => null }));
 vi.mock('../../../components/PasswordChecklist', () => ({ PasswordChecklist: () => null }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', async () => (await import('../test-navigation')).navigationMock());
 vi.mock('@ebda/ui', () => ({
   Button: ({
     isLoading: _l,

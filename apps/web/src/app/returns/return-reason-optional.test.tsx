@@ -38,7 +38,14 @@ vi.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ isAuthenticated: signedIn, isLoading: false }),
 }));
 vi.mock('../../hooks/useNumerals', () => ({ useNumerals: () => ({ localize: String }) }));
-vi.mock('../../lib/api', () => ({ API_URL: '/api/v1', api: { post: apiPost } }));
+vi.mock('../../lib/api', () => ({
+  API_URL: '/api/v1',
+  api: {
+    post: apiPost,
+    // the signed-in form reads its orders through the client too; the answer is the fetch stubbed below
+    getOrders: async () => (await fetch('/api/v1/public/orders')).json(),
+  },
+}));
 
 import ReturnsClient from './ReturnsClient';
 import GuestReturnForm from './GuestReturnForm';

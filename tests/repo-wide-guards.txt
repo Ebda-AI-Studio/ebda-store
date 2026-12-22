@@ -61,6 +61,7 @@ apps/admin/src/app/__tests__/admin-chrome-early-return.test.ts
 apps/admin/src/app/__tests__/no-centred-tab-scroll.test.ts
 apps/admin/src/app/__tests__/search-request-guard.test.ts
 packages/cf-migrate/test/tmp-files.test.ts
+tests/unit/account-navigation-mock.test.ts
 tests/unit/deploy-gap.test.ts
 tests/unit/deploy-plan-alerts.test.ts
 tests/unit/ai-review-credential.test.ts
@@ -94,6 +95,7 @@ tests/unit/status-deploy-secrets.test.ts
 tests/unit/store-directory-no-hard-delete.test.ts
 tests/unit/store-zone-deploy-wiring.test.ts
 tests/unit/storefront-arabic-register.test.ts
+tests/unit/storefront-public-fetch-names-shop.test.ts
 tests/unit/support-sites-surface-css.test.ts
 tests/unit/tested-tree.test.ts
 tests/unit/unit-merge-blobs.test.ts

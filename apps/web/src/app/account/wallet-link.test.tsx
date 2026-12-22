@@ -7,7 +7,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 const h = vi.hoisted(() => ({
   summary: { wallet: null, errorCode: null } as { wallet: unknown; errorCode: string | null },
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/account', useRouter: () => ({}) }));
+vi.mock('next/navigation', async () => (await import('./test-navigation')).navigationMock());
 vi.mock('../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'en', t: (en: string) => en }),
 }));
