@@ -2334,6 +2334,8 @@ export interface OrderRefundQuote {
     orderItemId: string;
     productId: string;
     name: string;
+    /** the product's Arabic name today (null: none, or the product is gone); the order line snapshots `name` only */
+    nameAr: string | null;
     unitPrice: number;
     quantity: number;
     /** units still open to a return: ordered - claimed by a live return - backorder cancels */
@@ -2393,6 +2395,15 @@ export function quoteOrderRefund(
     db
       .all('SELECT id FROM products WHERE store_id = ?1 AND track_inventory = 1', [storeId])
       .map(r => r.id as string)
+  );
+  const namesAr = new Map(
+    db
+      .all(
+        `SELECT DISTINCT p.id, p.name_ar FROM order_items i JOIN products p ON p.id = i.product_id
+          WHERE i.order_id = ?1 AND p.store_id = ?2`,
+        [orderId, storeId]
+      )
+      .map(r => [r.id as string, (r.name_ar as string | null) ?? null])
   );
   const provider =
     (db.all(
@@ -2468,6 +2479,7 @@ export function quoteOrderRefund(
       orderItemId: l.id,
       productId: l.productId,
       name: l.productName,
+      nameAr: namesAr.get(l.productId) ?? null,
       unitPrice: l.price,
       quantity: l.quantity,
       remaining: Math.max(0, l.quantity - (claimed.get(l.id) ?? 0)),

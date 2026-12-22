@@ -9,6 +9,7 @@ import { AdminLayout } from '../../../../components/AdminLayout';
 import { SearchInput } from '../../../../components/SearchInput';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
 import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 
 interface Review {
@@ -88,6 +89,7 @@ export default function ReviewsPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('reviews.page');
+  const customerName = useCustomerName();
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'pending' | 'published' | 'rejected' | 'spam'>(
@@ -430,9 +432,7 @@ export default function ReviewsPage() {
                         <span>
                           {t('byLabel')}
                           <span className="font-medium text-foreground">
-                            {review.customer
-                              ? `${review.customer.firstName} ${review.customer.lastName}`
-                              : t('anonymous')}
+                            {review.customer ? customerName(review.customer) : t('anonymous')}
                           </span>
                         </span>
                         <span>{formatDate(review.createdAt)}</span>

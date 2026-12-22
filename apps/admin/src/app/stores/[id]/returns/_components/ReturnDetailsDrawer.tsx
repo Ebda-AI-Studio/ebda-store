@@ -9,7 +9,8 @@ import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { ReturnLifecycleTimeline } from '../../../../../components/return-timeline/ReturnLifecycleTimeline';
 import type { ReturnItem, ReturnRecord } from './types';
 
-import { formatPrice } from '@/lib/format';
+import { formatPrice, localName } from '@/lib/format';
+import { useCustomerName } from '@/lib/people';
 function formatCurrency(amount: number) {
   return formatPrice(amount);
 }
@@ -95,6 +96,7 @@ export function ReturnDetailsDrawer({
 }: ReturnDetailsDrawerProps) {
   const t = useT('returns.details');
   const tType = useT('returns.type');
+  const customerName = useCustomerName();
 
   if (!open || !record) return null;
   const { refund } = record;
@@ -145,9 +147,7 @@ export function ReturnDetailsDrawer({
           <div>
             <h3 className="font-medium text-foreground mb-2">{t('customer')}</h3>
             <p className="text-sm text-muted-foreground">
-              {record.customer
-                ? `${record.customer.firstName} ${record.customer.lastName}`.trim()
-                : '-'}
+              {record.customer ? customerName(record.customer) : '-'}
             </p>
             <p className="text-sm text-muted-foreground">{record.customer?.email}</p>
             {record.customer?.phone ? (
@@ -305,7 +305,9 @@ function ReturnItemRow({ item }: { item: ReturnItem }) {
         </div>
       )}
       <div className="flex-1">
-        <p className="font-medium text-foreground">{item.productName}</p>
+        <p className="font-medium text-foreground">
+          {localName(item.productName, item.product?.nameAr)}
+        </p>
         <p className="text-sm text-muted-foreground">
           {t('itemMeta', {
             qty: item.quantity,

@@ -2,6 +2,7 @@
 
 import { buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { customerFullName, useCustomerName } from '@/lib/people';
 import type { OrderDetail } from './types';
 import { useMessageCustomerHref } from './useMessageCustomer';
 
@@ -13,9 +14,10 @@ export function CustomerCard({ order }: CustomerCardProps) {
   const t = useT('orders.detail');
   const customer = order.customer;
   const phone = customer?.phone || order.shippingAddress?.phone || '';
-  const name = `${customer?.firstName ?? ''} ${customer?.lastName ?? ''}`.trim();
+  const name = useCustomerName()(customer);
   // Hook must run before the early returns below.
-  const waHref = useMessageCustomerHref(order, phone, name);
+  // The WhatsApp greeting gets no name for an erased account, never the screen's label for it.
+  const waHref = useMessageCustomerHref(order, phone, customerFullName(customer, ''));
   // Guest orders fall through DeliveryCard's recipient block — rendering
   // them here as well duplicates name/phone/email + the call/WA buttons,
   // which clutters the mobile detail page. Show this card only when the

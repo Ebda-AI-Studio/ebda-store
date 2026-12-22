@@ -3608,3 +3608,39 @@ describe('review of PR 3, round 2', () => {
     ).toBe(1);
   }, 120_000);
 });
+
+// Lives here for the real StoreDO setup above: the mocked unit test cannot show that the store database applies the filter.
+describe('recommended products on a real store database', () => {
+  it('a picked product that is archived, draft or deleted is not recommended', async () => {
+    const S = V(90);
+    await liveStore(S);
+    for (const [id, status, deletedAt] of [
+      ['seen', 'active', null],
+      ['open', 'active', null],
+      ['arch', 'archived', null],
+      ['drft', 'draft', null],
+      ['gone', 'active', Date.UTC(2026, 11, 1)],
+    ])
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, status, deleted_at) VALUES (?1, ?2, ?1, ?1, 100, ?3, ?4)`,
+        id,
+        S,
+        status,
+        deletedAt
+      );
+    for (const type of ['cross_sell', 'upsell'])
+      for (const target of ['open', 'arch', 'drft', 'gone'])
+        await sql(
+          S,
+          `INSERT INTO product_relations (id, store_id, source_product_id, target_product_id, type) VALUES (?1, ?2, 'seen', ?3, ?4)`,
+          `${type}-${target}`,
+          S,
+          target,
+          type
+        );
+    const got = await inStore(S, () => recommendationService.getProductRecommendations(S, 'seen'));
+    const ids = (list: unknown[]) => (list as { id: string }[]).map(p => p.id);
+    expect([ids(got.crossSell), ids(got.upsell)]).toEqual([['open'], ['open']]);
+  });
+});

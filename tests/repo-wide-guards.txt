@@ -202,6 +202,7 @@ tests/unit/jasmine-pack.test.tsx
 tests/unit/job-store-record-fields.test.ts
 tests/unit/jobs-map.test.ts
 tests/unit/jobs-workflow-safety.test.ts
+tests/unit/journal-line-memo.test.ts
 tests/unit/jwt-verification-lens.test.ts
 tests/unit/landmarks-gate.test.ts
 tests/unit/layout-save-purges-storefront-cache.test.ts
@@ -281,6 +282,7 @@ tests/unit/rate-limit-redis-at-boot.test.ts
 tests/unit/raw-sql-escape-hatch-lens.test.ts
 tests/unit/raw-sql-no-uuid-cast-on-text-ids.test.ts
 tests/unit/readme-hosts.test.ts
+tests/unit/recommendation-live-products.test.ts
 tests/unit/refund-paths-permission-sweep.test.ts
 tests/unit/reindex-write-paths.test.ts
 tests/unit/req-user-typed-gate.test.ts

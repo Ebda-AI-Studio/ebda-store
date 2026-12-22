@@ -103,14 +103,15 @@ export function PaymentCard({ order }: PaymentCardProps) {
                 <dt className="text-muted-foreground">{t.detail.paymentMethod}</dt>
                 <dd className="font-medium text-foreground">{providerLabel}</dd>
               </div>
-              {detailPayment?.transactionId && (
-                <div className="flex flex-wrap items-baseline justify-between gap-3">
-                  <dt className="text-muted-foreground">{t.detail.paymentTransactionId}</dt>
-                  <dd className="break-all text-end font-mono text-xs text-foreground">
-                    {detailPayment.transactionId}
-                  </dd>
-                </div>
-              )}
+              {detailPayment?.transactionId &&
+                !detailPayment.transactionId.startsWith('instapay_') && (
+                  <div className="flex flex-wrap items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">{t.detail.paymentTransactionId}</dt>
+                    <dd className="break-all text-end font-mono text-xs text-foreground">
+                      {detailPayment.transactionId}
+                    </dd>
+                  </div>
+                )}
             </dl>
           )}
 

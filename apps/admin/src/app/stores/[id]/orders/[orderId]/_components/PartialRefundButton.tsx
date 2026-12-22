@@ -8,6 +8,7 @@ import { minorToDecimalString } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiRequest } from '../../../../../../lib/api';
+import { currencyLabel } from '../../../../../../lib/format';
 import { RefundLinesPicker } from '../../../../../../components/refund/RefundLinesPicker';
 import {
   emptySelection,
@@ -51,10 +52,11 @@ export function PartialRefundButton({
   storeId,
   orderId,
   orderNumber,
-  currency,
+  currency: currencyCode,
   onRefunded,
   disabled = false,
 }: PartialRefundButtonProps) {
+  const currency = currencyLabel(currencyCode);
   const t = useT('orders.detail.partialRefund');
   const tCommon = useT('common');
   const toast = useToast();

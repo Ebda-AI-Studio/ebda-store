@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { formatCurrency, type RecentOrder } from './types';
 
@@ -15,6 +16,7 @@ interface RecentOrdersCardProps {
  */
 export function RecentOrdersCard({ orders }: RecentOrdersCardProps) {
   const t = useT('analytics.recentOrders');
+  const customerName = useCustomerName();
 
   return (
     <div className="bg-card rounded-md border p-6 shadow-sm">
@@ -27,9 +29,7 @@ export function RecentOrdersCard({ orders }: RecentOrdersCardProps) {
             <div key={order.id} className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-foreground">
-                  {order.customer
-                    ? `${order.customer.firstName} ${order.customer.lastName}`
-                    : t('guest')}
+                  {order.customer ? customerName(order.customer) : t('guest')}
                 </p>
                 <p className="text-xs text-muted-foreground">#{order.orderNumber}</p>
               </div>

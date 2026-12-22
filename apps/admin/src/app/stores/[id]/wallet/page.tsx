@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet } from '../../../../lib/api';
 import { DataTable } from '../../../../components/mobile/DataTable';
@@ -47,6 +48,7 @@ export default function WalletPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('wallet');
+  const customerName = useCustomerName();
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
 
   const [data, setData] = useState<WalletsResponse | null>(null);
@@ -175,7 +177,7 @@ export default function WalletPage() {
                       primaryOnMobile: true,
                       cell: row => (
                         <span className="font-medium text-foreground">
-                          {`${row.customer.firstName} ${row.customer.lastName}`.trim() || '—'}
+                          {customerName(row.customer) || '—'}
                         </span>
                       ),
                     },

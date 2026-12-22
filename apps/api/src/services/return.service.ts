@@ -573,6 +573,8 @@ export class ReturnService {
           // bundleGroupIds expansion), tied together only via this join.
           items: {
             include: {
+              // the order line snapshots the English name; the Arabic admin reads the product's
+              product: { select: { nameAr: true } },
               orderItem: {
                 select: { bundleGroupId: true, bundleName: true, bundleNameAr: true },
               },
@@ -634,6 +636,7 @@ export class ReturnService {
               select: {
                 id: true,
                 name: true,
+                nameAr: true,
                 images: { take: 1, orderBy: { position: 'asc' } },
               },
             },
