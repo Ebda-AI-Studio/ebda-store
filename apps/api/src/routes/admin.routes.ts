@@ -1287,6 +1287,18 @@ router.put(
         status === undefined
           ? null
           : await changeStatusAsAdmin({ storeId: id, status, reason, actor: req.user! });
+      // Written down at once: name and slug are a second write, and if that one fails the status has still changed.
+      if (changed && status) {
+        await auditLog({
+          action: 'store.status.updated',
+          userId: req.user!.userId,
+          resourceType: 'store',
+          resourceId: id,
+          details: statusAuditDetails(changed, status, reason),
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      }
 
       const updated = await storeUpdate(prisma, {
         where: { id },
@@ -1321,19 +1333,20 @@ router.put(
         await invalidateCached(`public:store:${before.slug}`);
       }
 
-      await auditLog({
-        action: 'store.updated',
-        userId: req.user!.userId,
-        resourceType: 'store',
-        resourceId: id,
-        details: {
-          ...(name !== undefined && { name }),
-          ...(slug !== undefined && { slug }),
-          ...(changed && status && statusAuditDetails(changed, status, reason)),
-        },
-        ip: req.ip,
-        userAgent: req.headers['user-agent'],
-      });
+      if (!changed || name !== undefined || slug !== undefined) {
+        await auditLog({
+          action: 'store.updated',
+          userId: req.user!.userId,
+          resourceType: 'store',
+          resourceId: id,
+          details: {
+            ...(name !== undefined && { name }),
+            ...(slug !== undefined && { slug }),
+          },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      }
 
       res.json({
         success: true,

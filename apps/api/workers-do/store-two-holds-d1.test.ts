@@ -12,6 +12,19 @@ const out = vi.hoisted(() => ({
   alerts: [] as Array<{ title: string; body?: string }>,
   effects: [] as Array<{ kind: string; storeId: string }>,
 }));
+/** Runs between an admin's check of the store and the write that depends on it. */
+const race = vi.hoisted(() => ({ beforeWrite: null as (() => Promise<void>) | null }));
+vi.mock('../src/services/store-opening', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/store-opening')>();
+  return {
+    ...real,
+    guardStatusChange: async (...a: Parameters<typeof real.guardStatusChange>) => {
+      const guard = await real.guardStatusChange(...a);
+      await race.beforeWrite?.();
+      return guard;
+    },
+  };
+});
 vi.mock('../src/services/alerts.service', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sendAlert: async (a: { title: string; body?: string }) => {
@@ -337,6 +350,30 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     expect(await row(id)).toEqual({ status: 'inactive', bill: null, hold: null });
   });
 
+  it('an admin closes a store that both had suspended: a payment does not open it', async () => {
+    const { id } = await shop();
+    await suspendForBilling(id, 'unpaid', NOW);
+    await suspend(id);
+    await changeStatusAsAdmin({ storeId: id, status: 'inactive', actor: admin });
+    expect(await row(id)).toEqual({ status: 'inactive', bill: null, hold: null });
+    await pay(id, 'instapay');
+    expect((await row(id)).status).toBe('inactive');
+  });
+
+  it('closed by its merchant while we suspend it: the retry notes that, so nothing publishes it later', async () => {
+    const { id } = await shop();
+    race.beforeWrite = async () => {
+      race.beforeWrite = null;
+      await oldRelease(id, { status: 'inactive' });
+    };
+    await suspend(id);
+    expect(race.beforeWrite).toBeNull();
+    expect(await row(id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
+    expect(await suspendForBilling(id, 'unpaid', NOW)).toBe(false);
+    await lift(id);
+    expect((await row(id)).status).toBe('inactive');
+  });
+
   it('a payment and an admin at the same moment: the store is open only if the hold is gone', async () => {
     for (let i = 0; i < 5; i++) {
       const { id } = await shop();
@@ -371,9 +408,10 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
       await oldRelease(id, { status: 'suspended' });
       expect(await restoreFromBilling(id, 'unpaid')).toBe(false);
       await suspendForBilling(id, 'unpaid', NOW);
-      expect(await row(id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: 'unknown' });
+      // `admin`, because that is certain: `unknown` would let its owner refund
+      expect(await row(id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: 'admin' });
       await pay(id, 'instapay');
-      expect(await row(id)).toEqual({ status: 'suspended', bill: null, hold: 'unknown' });
+      expect(await row(id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
     });
 
     it('a marked store it opened again is open: the old mark holds nothing, and the next bill is an ordinary pause', async () => {
@@ -416,9 +454,15 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
         bill: 'unpaid',
         hold: 'unknown',
       });
-      expect(await row(plain.id)).toEqual({ status: 'suspended', bill: null, hold: 'unknown' });
+      expect(await row(plain.id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
       expect(await row(open.id)).toEqual({ status: 'active', bill: null, hold: null });
     }
+    // an admin who suspends it now makes it certain: `admin`, so its owner cannot refund any more
+    const judged = await shop();
+    await oldRelease(judged.id, { status: 'suspended', billingSuspendedReason: 'unpaid' });
+    for (const q of marking.queries) await run(q);
+    await suspend(judged.id);
+    expect(await row(judged.id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: 'admin' });
     // the safe default: paying alone does not open it, an admin does
     await pay(billed.id, 'instapay');
     expect((await row(billed.id)).status).toBe('suspended');

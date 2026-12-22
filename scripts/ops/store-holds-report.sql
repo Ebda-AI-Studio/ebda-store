@@ -12,13 +12,13 @@ SELECT COALESCE("platform_suspended_reason", '-') AS platform_hold,
  GROUP BY 1, 2
  ORDER BY 3 DESC;
 
--- 2. Held only because the reason was unknown, with a bill on record: probably never suspended by an admin. Check each one, then
---    press Reinstate: that ends the hold, and the store stays paused for its bill until it pays.
-SELECT "id", "slug", "billing_suspended_reason" AS billing_pause,
+-- 2. Held only because nobody can say who closed it (it had a bill): these stay closed after paying until an admin acts. Check each
+--    one, then press Reinstate: a store that has paid opens; with the bill still open it stays paused until it pays.
+SELECT "id", "slug", COALESCE("billing_suspended_reason", 'paid') AS billing_pause,
        datetime("billing_suspended_at" / 1000, 'unixepoch') AS paused_at_utc
   FROM "stores"
  WHERE "status" = 'suspended' AND "deleted_at" IS NULL
-   AND "platform_suspended_reason" = 'unknown' AND "billing_suspended_reason" IS NOT NULL
+   AND "platform_suspended_reason" = 'unknown'
  ORDER BY "billing_suspended_at";
 
 -- 3. Written after the migration, while the old release may still have been running, in a state worth a look: suspended with no

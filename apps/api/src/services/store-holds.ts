@@ -89,8 +89,8 @@ export async function pauseForBilling(
   return change(
     storeId,
     { status: 'suspended', billingSuspendedReason: null, deletedAt: null },
-    // a hold nobody marked (the previous release suspended it) must stay a hold once a bill is on the row
-    store.platformSuspendedReason == null ? { ...bill, platformSuspendedReason: 'unknown' } : bill
+    // Suspended with no reason on the row: an admin did it on the previous release. Say so, or the bill would hide the hold.
+    store.platformSuspendedReason == null ? { ...bill, platformSuspendedReason: 'admin' } : bill
   );
 }
 
@@ -113,16 +113,16 @@ export async function endBillingPause(
 }
 
 /**
- * An admin sets a store's status. `suspended` puts the platform hold on, over a billing pause too. Any other status ends the hold,
- * and only the hold: with a bill on record the store stays paused for it. A store that ONLY billing paused can still be opened by
- * an admin; its bill then goes from the row, so billing can pause it again. Call `written` after the caches are cleared.
+ * An admin sets a store's status. `suspended` puts the platform hold on, over a billing pause too. `active` ends the hold, and only
+ * the hold: with a bill on record the store stays paused for it. A store that ONLY billing paused can still be opened by an admin;
+ * its pause then goes from the row, so billing can pause it again. `inactive` closes the store whatever held it: with a pause left
+ * on the row, the next payment would open a store the admin closed. Call `written` after the caches are cleared.
  */
 export async function setStatusAsAdmin(
   storeId: string,
   next: 'active' | 'inactive' | 'suspended',
   now: Date = new Date()
 ): Promise<{ written: () => Promise<void> }> {
-  const guard = await guardStatusChange(storeId, next);
   // The write names the state it was decided on: a payment or another admin in between makes it miss, and we decide again.
   for (let attempt = 0; attempt < 3; attempt++) {
     const store = await withStore(storeId, tx =>
@@ -137,12 +137,15 @@ export async function setStatusAsAdmin(
       })
     );
     if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+    // AFTER the read above, on every attempt: it notes whether the store was closed, so it must see the state the write is tied to.
+    const guard = await guardStatusChange(storeId, next);
     const seen = {
       status: store.status,
       billingSuspendedReason: store.billingSuspendedReason,
       platformSuspendedReason: store.platformSuspendedReason,
     };
-    const staysPaused = heldByPlatform(store) && store.billingSuspendedReason != null;
+    const staysPaused =
+      next === 'active' && heldByPlatform(store) && store.billingSuspendedReason != null;
     const data: Prisma.StoreUpdateManyMutationInput =
       next === 'suspended'
         ? {

@@ -21,6 +21,35 @@ describe('heldByPlatform', () => {
       }
 });
 
+describe('money back to customers of a suspended store (SUSPEND-REFUND-1)', () => {
+  const S = '/api/v1/stores/s1';
+  it.each([
+    ['only its bill', 'unpaid', null, true],
+    ['reason unknown, bill open', 'unpaid', 'unknown', true],
+    ['reason unknown, over the store limit', 'over_store_limit', 'unknown', true],
+    ['reason unknown, bill paid since', null, 'unknown', true],
+    ['an admin', null, 'admin', false],
+    ['an admin, bill open too', 'unpaid', 'admin', false],
+    ['no reason on the row (an admin, previous release)', null, null, false],
+  ])('%s (bill %s, hold %s): refund and cancel allowed = %s', (_who, bill, hold, may) => {
+    const store = {
+      status: 'suspended',
+      billingSuspendedReason: bill,
+      platformSuspendedReason: hold,
+    };
+    const refused = (method: string, path: string, body?: unknown, moneyBack?: boolean) =>
+      suspendedWriteBlock(store, 'store_admin', method, path, body, moneyBack) !== null;
+    expect(refused('POST', `${S}/orders/o1/instapay-refund`)).toBe(!may);
+    expect(refused('PUT', `${S}/orders/o1/status`, { status: 'cancelled' })).toBe(!may);
+    expect(refused('POST', '/', undefined, true)).toBe(!may); // POST /payments/refund
+    // never selling or publishing
+    expect(refused('PUT', `${S}/orders/o1/status`, { status: 'shipped' })).toBe(true);
+    expect(refused('POST', `${S}/orders`)).toBe(true);
+    expect(refused('PUT', `${S}/products/p1`)).toBe(true);
+    expect(refused('PUT', S, { status: 'active' })).toBe(true);
+  });
+});
+
 describe('writes on a store held by us with a bill open too', () => {
   const store = {
     status: 'suspended',

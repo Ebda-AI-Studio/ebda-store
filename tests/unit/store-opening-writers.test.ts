@@ -125,6 +125,33 @@ describe('every way to open a store asks for the delivery price', () => {
     expect(readFileSync(join(SRC, HOLDS), 'utf8').match(/storeUpdateMany\(tx,/g)).toHaveLength(1);
   });
 
+  it('only the backfill writes the hold `unknown`, the one that lets a held store refund (mayGiveMoneyBack)', () => {
+    // the one writer (test above) puts nothing but `admin` or null there
+    const holds = readFileSync(join(SRC, HOLDS), 'utf8');
+    expect(holds).toContain("platformSuspendedReason: 'admin'");
+    expect(holds).not.toMatch(/['"`]unknown['"`]/);
+    // and no other migration does
+    const root = join(__dirname, '../..');
+    const writers = [
+      'packages/cf-schema/migrations',
+      'packages/database/prisma/migrations',
+    ].flatMap(dir =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .filter(f => f.endsWith('.sql'))
+        .map(f => join(dir, f))
+        .filter(f =>
+          readFileSync(join(root, f), 'utf8')
+            .replace(/--[^\n]*/g, '')
+            .split(';')
+            .some(s => s.includes('platform_suspended_reason') && s.includes("'unknown'"))
+        )
+    );
+    expect(writers.sort()).toEqual([
+      'packages/cf-schema/migrations/platform/0032_store_platform_hold_backfill.sql',
+      'packages/database/prisma/migrations/20261222100000_store_platform_hold/migration.sql',
+    ]);
+  });
+
   it('no store is created open', () => {
     for (const f of files) {
       const src = readFileSync(f, 'utf8');

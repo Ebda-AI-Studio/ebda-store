@@ -13,3 +13,12 @@ export function heldByPlatform(store: {
   if (store.status !== 'suspended') return false;
   return store.platformSuspendedReason != null || store.billingSuspendedReason == null;
 }
+
+/**
+ * May the merchant of a suspended store give customers their money back on their own (SUSPEND-REFUND-1)? Not when an admin suspended
+ * it. Yes for a billing pause, and for a store marked `unknown`: it had a bill when the two were first kept apart (0032), so most of
+ * them are ordinary billing pauses. It stays closed either way; a shopper's money never waits for our missing record.
+ */
+export function mayGiveMoneyBack(store: Parameters<typeof heldByPlatform>[0]): boolean {
+  return !heldByPlatform(store) || store.platformSuspendedReason === 'unknown';
+}
