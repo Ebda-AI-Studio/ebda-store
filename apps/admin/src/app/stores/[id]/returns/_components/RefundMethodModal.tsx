@@ -323,7 +323,7 @@ export function RefundMethodModal({
               <p className="text-xs text-destructive-ink">{t('previewError')}</p>
             )}
             {preview?.recordFrom && (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive-ink">
+              <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive-ink">
                 {t('recordWaitNotice', { date: formatDateTime(preview.recordFrom) })}
               </p>
             )}

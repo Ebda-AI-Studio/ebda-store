@@ -1684,6 +1684,14 @@ export function claimReturn(db: SyncSql, a: ReturnClaimArgs): ReturnPlan {
           409
         );
     }
+    // the dialog offered to record a card refund that was given back since: an ordinary completion would record a payout nobody
+    // made. Asked first: it says why, where the two refusals below would only say the return or the order is closed
+    if (!sent && a.seenAtProvider)
+      throw new MoneyError(
+        'RECORD_ONLY_STALE',
+        'The card refund is no longer waiting to be recorded. Refresh, then choose how to refund.',
+        409
+      );
     // a card refund already sent keeps the claim, and may have closed the order: recording it is the one way left
     if (!sent && ret.order_id) assertOrderNotRefunded(db, a.storeId, ret.order_id as string);
     // ATOMIC CLAIM: `refunded_at` null -> now, exactly one caller wins (a double click is a 409, never a second refund)
@@ -1704,13 +1712,6 @@ export function claimReturn(db: SyncSql, a: ReturnClaimArgs): ReturnPlan {
       throw new MoneyError(
         'REFUND_NOT_CONFIRMED',
         'Check at the payment company that this refund went through, then confirm it to record it.',
-        409
-      );
-    // the dialog offered to record a card refund that was given back since: an ordinary completion would record a payout nobody made
-    if (!sent && a.seenAtProvider)
-      throw new MoneyError(
-        'RECORD_ONLY_STALE',
-        'The card refund is no longer waiting to be recorded. Refresh, then choose how to refund.',
         409
       );
     const planned = planReturn(

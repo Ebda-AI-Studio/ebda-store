@@ -261,7 +261,7 @@ describe('RefundMethodModal', () => {
     await waitFor(() => expect(radio('manual')).not.toBeNull());
     fireEvent.click(radio('manual')!);
     fireEvent.click(screen.getByRole('button', { name: 'continue' }));
-    expect(screen.getByText(/confirmRecordOnly .*18\.00/)).toBeTruthy();
+    expect(screen.getByText(/confirmRecordOnly .*"18 ج\.م"/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'refundMethodConfirm' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'confirmRecordOnlyButton' }));
     expect(onConfirm).toHaveBeenCalledWith('manual', undefined, undefined, true);
@@ -292,7 +292,7 @@ describe('RefundMethodModal', () => {
     await waitFor(() => expect(radio('manual')).not.toBeNull());
     fireEvent.click(radio('manual')!);
     fireEvent.click(screen.getByRole('button', { name: 'continue' }));
-    expect(screen.getByText(/confirmRecordOnlyWallet .*18\.00.*6\.00/)).toBeTruthy();
+    expect(screen.getByText(/confirmRecordOnlyWallet .*"18 ج\.م".*"6 ج\.م"/)).toBeTruthy();
   });
 
   it.each([

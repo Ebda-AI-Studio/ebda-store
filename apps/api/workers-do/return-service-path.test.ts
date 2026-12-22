@@ -617,6 +617,9 @@ describe('a return through the admin routes: one amount everywhere', () => {
     out.answer = 'timeout';
     const r = await s.complete(id, 'original');
     expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_INDETERMINATE']);
+    // unanswered: not yet "already paid" (nobody knows), and no card. After 3 days recording it is offered
+    expect(await s.card(id)).toEqual([false, null, 'REFUND_ALREADY_ISSUED', false]);
+    await threeDaysOn(s);
     expect(await s.card(id)).toEqual([false, null, 'REFUND_ALREADY_ISSUED', true]);
     out.answer = 'ok';
     expect((await s.complete(id, 'original')).status).toBe(409);
@@ -922,6 +925,9 @@ describe('a return through the admin routes: one amount everywhere', () => {
         throw new Error('connection lost');
       },
     } as never);
+    // the books hold the wallet balance's own gift entry from the start, so what counts is the change
+    const before = await s.facts();
+    expect(before.booksWallet).toBe(3000);
     expect((await s.complete(stuck, 'original')).status).toBeGreaterThanOrEqual(500);
     spy.mockRestore();
     await s.deliver();
@@ -932,12 +938,13 @@ describe('a return through the admin routes: one amount everywhere', () => {
     const r = await s.record(stuck);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     await s.deliver();
-    expect(await s.facts()).toEqual({
-      receipts: 12000,
-      booksOutside: 9000,
-      booksWallet: 3000,
-      wallet: 3000,
-    });
+    const after = await s.facts();
+    expect({
+      receipts: after.receipts - before.receipts,
+      booksOutside: after.booksOutside - before.booksOutside,
+      booksWallet: after.booksWallet - before.booksWallet,
+      wallet: after.wallet - before.wallet,
+    }).toEqual({ receipts: 12000, booksOutside: 9000, booksWallet: 3000, wallet: 3000 });
     expect(await reviews(s)).toEqual([]);
   });
 
@@ -1223,12 +1230,15 @@ describe('a return through the admin routes: one amount everywhere', () => {
       const held = () => s.q('SELECT refunded_amount AS n FROM payments');
       expect(await held()).toEqual([{ n: amount }]);
       // the open claim is read from the store's own database: the dialog no longer offers the card
-      const gateway = (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview
-        .gateway;
-      expect(gateway).toMatchObject({
+      const dialog = async () =>
+        (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview;
+      // unanswered: the dialog says from when it can be recorded, and does not claim the customer was paid
+      const waiting = await dialog();
+      expect(typeof waiting.recordFrom).toBe('string');
+      expect(waiting.gateway).toMatchObject({
         available: false,
         unavailableReason: 'REFUND_ALREADY_ISSUED',
-        alreadyPaidToCustomer: true,
+        alreadyPaidToCustomer: false,
       });
       out.answer = 'ok';
       for (let i = 0; i < 2; i++)
@@ -1243,8 +1253,11 @@ describe('a return through the admin routes: one amount everywhere', () => {
       expect((await s.complete(id, 'original')).status).toBe(409);
       expect(out.asked.map(a => a.amount ?? 16000)).toEqual([amount]);
       expect(await held()).toEqual([{ n: amount }]);
-      // The whole payment: the order is refunded, with its receipt, books and message. NOT covered for one line: its receipt,
-      // books and message wait for the merchant to record the return, which is refused today (open, as before this change).
+      // confirmed: recording is offered at once, without the 3 days
+      const confirmed = await dialog();
+      expect([confirmed.recordFrom, confirmed.sentToCard]).toEqual([undefined, amount]);
+      // The whole payment: the order is refunded, with its receipt, books and message. NOT covered here for one line: its
+      // receipt, books and message wait for the merchant to record the return.
       if (lines.length < 2) return;
       await s.deliver();
       expect(await s.facts()).toEqual({
