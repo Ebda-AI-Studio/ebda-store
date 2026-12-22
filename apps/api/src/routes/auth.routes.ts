@@ -69,12 +69,8 @@ import { notifyMerchantOfSelfErase } from '../lib/customer-self-erased-notify';
 import { passwordSchema } from '../services/merchant-signup.service';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import { WalletService } from '../services/wallet.service';
-import { closeNonCustomerAccount } from '../services/account-closure.service';
+import { assertOwnsNoStore, closeNonCustomerAccount } from '../services/account-closure.service';
 import { closureDeps } from '../services/account-closure.wiring';
-import {
-  liveBilledStoresOf,
-  OWNER_HAS_BILLED_STORE_MESSAGE_AR,
-} from '../services/account-closure-guard';
 
 import {
   JWT_AUDIENCES_ACCEPTED,
@@ -1032,11 +1028,10 @@ router.delete(
     try {
       const userId = req.user!.userId;
 
-      // OFFBOARD-1: an owner with a live billed store cannot close the account (the store would keep billing with no
-      // owner to cancel or pay it). Checked before anything is deactivated. Customers own no store.
-      if (req.user!.role !== 'customer' && (await liveBilledStoresOf(userId)).length > 0) {
-        throw new AppError(409, 'OWNER_HAS_LIVE_BILLED_STORE', OWNER_HAS_BILLED_STORE_MESSAGE_AR);
-      }
+      // OFFBOARD-1 + ACCOUNT-CLOSE-2: an owner of any store cannot end the account: the sign-in would go while the store stays
+      // open (or keeps billing), with nobody left who can run, pay or delete it. Same refusal as POST /me/close-account: each
+      // store named, with the way on. Checked before anything is deactivated. Customers own no store.
+      if (req.user!.role !== 'customer') await assertOwnsNoStore(userId, closureDeps(req));
 
       // An identity-service account is deactivated THERE first (every session and refresh dies, sign-in is refused); if that
       // fails nothing has changed and the request fails.
@@ -1151,6 +1146,9 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.userId;
+
+      // ACCOUNT-CLOSE-2: a merchant or staff account that owns a store is refused here too, with each store named.
+      if (req.user!.role !== 'customer') await assertOwnsNoStore(userId, closureDeps(req));
 
       // The shopper's OWN erasure spans every store (Ruling W-7).
       const outcome = await AuthService.eraseAccount(userId, {

@@ -18,6 +18,7 @@ import { withStore } from '@ebda/database';
 import { storeDb, storePatchOnDo, storeUpdate, storeWritesToDo } from '../lib/repo-factory';
 import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { AppError } from '../middleware/error-handler';
+import { noteAdminSuspension } from './store-suspender';
 
 const MESSAGE_EN = 'Set a delivery price or choose free delivery before your store goes live';
 
@@ -36,12 +37,20 @@ async function readStatus(storeId: string) {
     await storeDb(storeId)
   ).store.findUnique({
     where: { id: storeId },
-    select: { status: true, settings: true, billingSuspendedReason: true },
+    select: {
+      status: true,
+      settings: true,
+      billingSuspendedReason: true,
+      billingSuspendedAt: true,
+    },
   });
   if (!row) return null;
   const settings = (row.settings as Record<string, unknown> | null) ?? {};
   return {
+    id: storeId,
     status: row.status,
+    billingSuspendedReason: row.billingSuspendedReason,
+    billingSuspendedAt: row.billingSuspendedAt,
     settings,
     // billing suspends open stores only, so its suspension always gives back an open store
     suspendedWhileClosed:
@@ -109,7 +118,12 @@ async function allowedStatus<S extends 'active' | 'inactive' | 'suspended'>(
     await assertDeliveryBeforeOpening(storeId);
     return next;
   }
-  if (!store || store.status === 'suspended') return next; // suspended twice: the first note stands
+  if (!store) return next;
+  if (store.status === 'suspended') {
+    // suspended twice: the note about a closed store stands, and a billing pause is ours from now on
+    await noteAdminSuspension(store);
+    return next;
+  }
   const suspendedWhileClosed = store.status === 'inactive';
   if ((store.settings.suspendedWhileClosed === true) === suspendedWhileClosed) return next;
   if (await storeWritesToDo(storeId)) {

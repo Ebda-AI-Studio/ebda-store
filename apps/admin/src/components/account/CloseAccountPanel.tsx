@@ -9,8 +9,8 @@ import { useT } from '../../i18n/useT';
 /**
  * Security settings: the merchant / staff "close my account" button (M-024, Ruling M024-1, plan row 33 / S2c). It calls
  * `POST /auth/me/close-account`, which runs the PDPL erasure job when `PDPL_CF_ERASURE_ENABLED` is on. Irreversible, so the
- * button stays disabled until the person types the confirmation word. The server owns every refusal (live billed store,
- * money in flight, flag off = 503 ERASURE_NOT_ENABLED with an honest bilingual message) and its message is shown as is; a
+ * button stays disabled until the person types the confirmation word. The server owns every refusal (a store still
+ * owned, flag off = 503 ERASURE_NOT_ENABLED with an honest bilingual message) and its message is shown as is; a
  * success ends the session (the server already cleared the cookies).
  */
 export function CloseAccountPanel({ onClosed }: { onClosed: () => void }) {

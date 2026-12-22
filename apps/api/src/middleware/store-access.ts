@@ -5,6 +5,7 @@ import { AppError } from './error-handler';
 import { assertStaffSecondFactor } from './require-mfa';
 import { auditLog } from './security';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
+import { isBillingPause } from '../services/store-suspender';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,6 +32,21 @@ const STORE_SUPPORT_RE =
 // pq-allow(unused-export): exported for unit tests
 export function isStoreSupportRoute(method: string, path: string): boolean {
   return method.toUpperCase() === 'POST' && STORE_SUPPORT_RE.test(path);
+}
+
+/**
+ * Ruling ACCOUNT-CLOSE-2: an account closes only once no store is left, so the owner of a suspended store reaches the deletion
+ * request. Passing this gate deletes nothing: the recent sign-in, the typed address, the money and billing checks and the 14 days
+ * still stand, and store-deletion.service refuses a store WE suspended (`heldByPlatform`) and says to contact us. Taking a
+ * request back is open for a billing pause only.
+ */
+const OWNER_LEAVING: Record<string, RegExp> = {
+  POST: /^(?:\/api\/v\d+)?\/stores\/[^/]+\/deletion(?:\/preview)?\/?$/i,
+  DELETE: /^(?:\/api\/v\d+)?\/stores\/[^/]+\/deletion\/?$/i,
+};
+// pq-allow(unused-export): exported for unit tests
+export function isOwnerLeavingRoute(method: string, path: string): boolean {
+  return OWNER_LEAVING[method.toUpperCase()]?.test(path) ?? false;
 }
 
 /**
@@ -90,6 +106,11 @@ export function suspendedWriteBlock(
   if (READ_METHODS.includes(method.toUpperCase())) return null;
   if (isStoreSupportRoute(method, fullPath)) return null;
   const billingReason = store.billingSuspendedReason ?? null;
+  if (
+    isOwnerLeavingRoute(method, fullPath) &&
+    (method.toUpperCase() === 'POST' || isBillingPause(billingReason))
+  )
+    return null;
   if (billingReason && isStoreBillingRoute(fullPath)) return null;
   // SUSPEND-REFUND-1: a billing suspension never blocks money going back to customers.
   if (billingReason && (moneyBack || isCustomerMoneyBackRoute(method, fullPath, body))) return null;
@@ -196,6 +217,7 @@ export async function requireStoreAccess(
       store.billingSuspendedReason === 'over_store_limit' &&
       !READ_METHODS.includes(req.method) &&
       !isStoreBillingRoute(`${req.baseUrl}${req.path}`) &&
+      !isOwnerLeavingRoute(req.method, `${req.baseUrl}${req.path}`) &&
       // SUSPEND-REFUND-1: money going back to customers is never blocked by a billing gate
       !isCustomerMoneyBackRoute(req.method, `${req.baseUrl}${req.path}`, req.body)
     ) {

@@ -36,6 +36,7 @@ export function slugMatches(typed: string, slug: string): boolean {
 
 /** Every code the API can put on a refusal or on `lastBlock`; an unknown code reads as "held, support has it", never as another reason. */
 const REASON_KEYS: Record<string, string> = {
+  STORE_SUSPENDED_BY_PLATFORM: 'reasonSuspended',
   STORE_HAS_MONEY_IN_FLIGHT: 'reasonMoney',
   STORE_HAS_BILLED_SUBSCRIPTION: 'reasonBilling',
   STORE_IS_BILLING_PARENT: 'reasonParent',

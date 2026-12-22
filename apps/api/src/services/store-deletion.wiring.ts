@@ -8,6 +8,7 @@ import { StoreService, evictDeletedStoreCaches } from './store.service';
 import { BILLED_SUBSCRIPTION_STATUSES } from './account-closure-guard';
 import { EmailService } from './email.service';
 import { sortOwnerStores } from './billing/billing-parent';
+import { suspendedByPlatform } from './store-suspender';
 import { moneyInFlight } from './store-closure.service';
 import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
@@ -98,6 +99,7 @@ export function productionDeletionDeps(): DeletionDeps {
         name: row.name,
         slug: row.slug,
         ownerId: row.ownerId ?? null,
+        heldByPlatform: await suspendedByPlatform(row),
         deletionRequest: (settings.deletionRequest as DeletionRequest | undefined) ?? null,
       };
     },

@@ -47,10 +47,13 @@ interface DeletionStore {
   name: string;
   slug: string;
   ownerId: string | null;
+  /** We suspended it, or nobody knows why it is suspended (store-suspender.ts): its deletion waits for our approval. */
+  heldByPlatform: boolean;
   deletionRequest: DeletionRequest | null;
 }
 interface GuardReason {
   code:
+    | 'STORE_SUSPENDED_BY_PLATFORM'
     | 'STORE_HAS_MONEY_IN_FLIGHT'
     | 'STORE_HAS_BILLED_SUBSCRIPTION'
     | 'STORE_IS_BILLING_PARENT'
@@ -138,6 +141,8 @@ export interface DeletionDeps {
 }
 
 const REASON_MESSAGES: Record<GuardReason['code'], string> = {
+  STORE_SUSPENDED_BY_PLATFORM:
+    'المتجر ده موقوف من Ebda Store، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
   STORE_HAS_MONEY_IN_FLIGHT:
     'المتجر لسه عليه فلوس في الطريق (طلبات مدفوعة ما اتسلمتش، تحويلات مستنية تأكيد، مرتجعات مفتوحة، دفع عند الاستلام ما اتسواش أو نزاع على دفع). خلّصها الأول وبعدين جرّب تاني.',
   STORE_HAS_BILLED_SUBSCRIPTION:
@@ -169,6 +174,13 @@ export async function assertStoreOwner(
 
 async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise<GuardReason[]> {
   const reasons: GuardReason[] = [];
+  // Here and not on the route: we may suspend the store during the 14 days, and the job has no route.
+  if (store.heldByPlatform) {
+    reasons.push({
+      code: 'STORE_SUSPENDED_BY_PLATFORM',
+      message: REASON_MESSAGES.STORE_SUSPENDED_BY_PLATFORM,
+    });
+  }
   const flight = await deps.moneyInFlight(store.id);
   if (flight && Object.values(flight).reduce((n, v) => n + v, 0) > 0) {
     reasons.push({

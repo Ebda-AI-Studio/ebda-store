@@ -19,6 +19,9 @@ import { config } from '../src/config';
 import { redis } from '../src/services/redis.service';
 import { configureIdentityClient } from '../src/lib/identity-client';
 import { productionDeletionDeps } from '../src/services/store-deletion.wiring';
+import { closeNonCustomerAccount } from '../src/services/account-closure.service';
+import { closureDeps } from '../src/services/account-closure.wiring';
+import { noteAdminSuspension } from '../src/services/store-suspender';
 import {
   cancelStoreDeletion,
   executeStoreDeletion,
@@ -342,6 +345,141 @@ describe('owner store deletion: the guards (real wiring)', () => {
     expect((await directory(id))!.deleted_at).toBeNull();
     expect(await request(id)).toMatchObject({ state: 'pending' });
     expect(actions(id)).toContain('STORE_DELETION_BLOCKED');
+  });
+});
+
+describe('closing the account while a store is owned (ACCOUNT-CLOSE-2, real reads of D1 and the StoreDO)', () => {
+  const login = vi.fn(async () => ({ status: 'done' }) as never);
+  const close = (userId: string) =>
+    closeNonCustomerAccount(
+      { userId, requestId: `close:${userId}` },
+      {
+        ...closureDeps({ ip: '', headers: {} } as never),
+        loginSurfaces: () => [],
+        run: login,
+        now: () => clock,
+      }
+    );
+  const buyers = (stub: ReturnType<typeof stubFor>) =>
+    runInDurableObject(stub, (_i, s) =>
+      s.storage.sql
+        .exec("SELECT count(*) AS n FROM orders WHERE shipping_address LIKE '%Mona Adel%'")
+        .one()
+    ).then(r => r.n);
+  beforeEach(() => login.mockClear());
+
+  it('two shops without a paid plan: refused, both still open with their customer data, the login untouched', async () => {
+    const a = await liveStore('owner-close-2');
+    const b = await liveStore('owner-close-2');
+    await expect(close('owner-close-2')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'OWNER_STILL_OWNS_STORES',
+      details: {
+        stores: expect.arrayContaining([
+          { id: a.id, name: 'Shop', standing: 'open' },
+          { id: b.id, name: 'Shop', standing: 'open' },
+        ]),
+      },
+    });
+    for (const s of [a, b]) {
+      expect((await directory(s.id))!.deleted_at).toBeNull();
+      expect(await buyers(s.stub)).toBe(3);
+    }
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it('a shop in its 14 days still blocks, with its date; once it is deleted the account closes', async () => {
+    const { id } = await liveStore('owner-close-wait');
+    const r = await scheduled('owner-close-wait', id);
+    await expect(close('owner-close-wait')).rejects.toMatchObject({
+      code: 'OWNER_STILL_OWNS_STORES',
+      details: { stores: [{ id, standing: 'scheduled', deletedOn: r.executeAfter.slice(0, 10) }] },
+    });
+    expect(login).not.toHaveBeenCalled();
+    clock = Date.parse(r.executeAfter) + 1_000;
+    expect((await executeStoreDeletion({ storeId: id, requestId: r.id }, deps())).outcome).toBe(
+      'executed'
+    );
+    expect((await close('owner-close-wait')).status).toBe('erased');
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+
+  /** The status on both records, as the real writers leave it; `reason` only for a billing pause. */
+  const suspend = async (s: Awaited<ReturnType<typeof liveStore>>, reason: string | null) => {
+    await run(
+      "UPDATE stores SET status = 'suspended', billing_suspended_reason = ?2, billing_suspended_at = ?3 WHERE id = ?1",
+      s.id,
+      reason,
+      reason ? Date.now() - DAY : null
+    );
+    await runInDurableObject(s.stub, (_i, st) => {
+      st.storage.sql.exec("UPDATE store_profile SET status = 'suspended'");
+    });
+  };
+  const preview = (userId: string, storeId: string) =>
+    previewStoreDeletion({ storeId, userId }, deps());
+
+  it.each([['unpaid'], ['over_store_limit']])(
+    'a store paused over billing (%s): its owner may ask for the deletion and take it back',
+    async reason => {
+      const owner = `owner-paused-${reason}`;
+      const s = await liveStore(owner);
+      await suspend(s, reason);
+      await scheduled(owner, s.id);
+      expect((await request(s.id))?.state).toBe('pending');
+      await cancelStoreDeletion({ storeId: s.id, userId: owner }, deps());
+      expect((await request(s.id))?.state).toBe('cancelled');
+    }
+  );
+
+  it('a store we suspended is refused, also on top of a billing pause; the normal store beside it is not', async () => {
+    const owner = 'owner-suspended';
+    const normal = await liveStore(owner, { orders: 1 });
+    const ours = await liveStore(owner);
+    const codes = async (id: string) => {
+      const p = await preview(owner, id);
+      return p.ok ? [] : p.reasons.map(r => r.code);
+    };
+    await suspend(ours, null);
+    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await codes(normal.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    await expect(close(owner)).rejects.toMatchObject({
+      details: {
+        stores: expect.arrayContaining([
+          { id: normal.id, name: 'Shop', standing: 'open' },
+          { id: ours.id, name: 'Shop', standing: 'suspended' },
+        ]),
+      },
+    });
+    // billing paused it yesterday: allowed; then an admin suspends it too (the billing reason stays on the row): refused
+    await suspend(ours, 'unpaid');
+    expect(await codes(ours.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    await noteAdminSuspension({
+      id: ours.id,
+      status: 'suspended',
+      billingSuspendedReason: 'unpaid',
+      billingSuspendedAt: Date.now() - DAY,
+    });
+    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await buyers(ours.stub)).toBe(3);
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it('a store we suspend during its 14 days is not deleted when they end', async () => {
+    const s = await liveStore('owner-late-hold');
+    const r = await scheduled('owner-late-hold', s.id);
+    await suspend(s, null);
+    clock = Date.parse(r.executeAfter) + 1_000;
+    expect((await executeStoreDeletion({ storeId: s.id, requestId: r.id }, deps())).outcome).toBe(
+      'blocked'
+    );
+    expect((await directory(s.id))!.deleted_at).toBeNull();
+    expect(await buyers(s.stub)).toBe(3);
+  });
+
+  it('a staff member who owns no store closes at once', async () => {
+    expect((await close('staff-close')).status).toBe('erased');
+    expect(login).toHaveBeenCalledTimes(1);
   });
 });
 
