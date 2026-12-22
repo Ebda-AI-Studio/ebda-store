@@ -46,7 +46,8 @@ export function OrderCard({
         href={`/orders/${order.id}?store=${storeId}`}
         className="block min-h-[56px] rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors active:bg-muted/50 active:scale-[0.99]"
       >
-        <div className="flex items-start justify-between gap-3">
+        {/* The list's tick box sits over this row's end corner: when one precedes the card, leave it room. */}
+        <div className="flex items-start justify-between gap-3 [button+div>a_&]:pe-9">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold leading-snug text-foreground">{primaryLine}</p>
             {secondaryRef && (
