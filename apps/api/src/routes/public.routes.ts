@@ -1736,7 +1736,8 @@ const guestReturnSchema = z.object({
   phone: z.string().trim().max(32).optional(),
   email: z.string().trim().max(254).optional(),
   type: z.enum(['return', 'exchange', 'refund']).default('return'),
-  reason: z.string().trim().min(1).max(500),
+  // RETURN-REASON-88-1222: a shopper needs no reason; '' is what the row holds then.
+  reason: z.string().trim().max(500).default(''),
   reasonDetail: z.string().max(2000).optional(),
   customerNotes: z.string().max(2000).optional(),
   items: z

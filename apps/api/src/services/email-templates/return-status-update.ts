@@ -16,7 +16,7 @@ const statusMessagesEn: Record<string, string> = {
   shipped: 'We have noted that the items of the return on your order have been shipped.',
   received: 'We have received the returned items of your order and they are being inspected.',
   inspecting: 'The returned items of your order are currently being inspected by our team.',
-  completed: 'The return on your order has been completed and the refund has been processed.',
+  completed: 'The return on your order has been completed.',
   cancelled: 'The return on your order has been cancelled.',
 };
 
@@ -26,7 +26,7 @@ const statusMessagesAr: Record<string, string> = {
   shipped: 'شفنا إن منتجات الإرجاع الخاص بطلبك اتشحنت.',
   received: 'استلمنا منتجات الإرجاع الخاص بطلبك وبنفحصها.',
   inspecting: 'فريقنا بيفحص منتجات الإرجاع الخاص بطلبك دلوقتي.',
-  completed: 'الإرجاع الخاص بطلبك خلص واتعمل الاسترداد.',
+  completed: 'خلّصنا الإرجاع الخاص بطلبك.',
   cancelled: 'الإرجاع الخاص بطلبك اتلغى.',
 };
 

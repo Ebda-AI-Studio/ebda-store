@@ -402,20 +402,22 @@ export class ReturnService {
       shippingAddress: order?.shippingAddress,
     });
     const customerName = contact.name;
-    void deferAfterTenantCommit('email.returnConfirmation', () =>
-      EmailService.sendReturnConfirmation(
-        storeId,
-        {
-          email: contact.email,
-          customerName,
-          storeName: store?.name ?? '',
-          returnNumber: returnRequest.returnNumber,
-          orderNumber: order?.orderNumber ?? '',
-          type: data.type,
-        },
-        orderLocale
-      )
-    ).catch(err => logger.error({ err }, 'Failed to send return confirmation email'));
+    // it promises a decision by mail, and a deleted, erased or suspended account gets none (N-9)
+    if (data.guest || !data.customerId || customer)
+      void deferAfterTenantCommit('email.returnConfirmation', () =>
+        EmailService.sendReturnConfirmation(
+          storeId,
+          {
+            email: contact.email,
+            customerName,
+            storeName: store?.name ?? '',
+            returnNumber: returnRequest.returnNumber,
+            orderNumber: order?.orderNumber ?? '',
+            type: data.type,
+          },
+          orderLocale
+        )
+      ).catch(err => logger.error({ err }, 'Failed to send return confirmation email'));
     try {
       socketService.newReturnNotification(storeId, {
         returnId,
@@ -1206,31 +1208,34 @@ export class ReturnService {
     // A guest return (GUEST-RET-1) has no customer row: its status mail goes to the contact on the order.
     // Gated explicitly on the `guest:<orderId>` marker (GUEST-RETURN-MARKER-1), never on whether a customer happened to resolve.
     const isGuest = isGuestReturnCustomer(updatedReturn.customerId);
-    const guestContact = !isGuest
-      ? null
-      : contactOfOrder(
-          (await (
-            await storeDb(storeId)
-          ).order.findFirst({
-            where: { id: updatedReturn.orderId, storeId },
-            select: { shippingAddress: true },
-          })) ?? {}
-        );
+    const onOrder = (await (
+      await storeDb(storeId)
+    ).order.findFirst({
+      where: { id: updatedReturn.orderId, storeId },
+      select: { shippingAddress: true },
+    })) ?? { shippingAddress: null };
+    // One address for both return mails, the one the confirmation used: typed at checkout, else the account's. A deleted, erased
+    // or suspended account is not mailed (N-9); `undefined` = not DO-served, the include above is the account.
+    const row = isGuest ? undefined : await customerRow(storeId, updatedReturn.customerId);
+    const account =
+      row === undefined ? updatedReturn.customer : row && isLiveCustomer(row) ? row : null;
+    const contact = isGuest
+      ? contactOfOrder(onOrder)
+      : account
+        ? orderContact({ customer: account, shippingAddress: onOrder.shippingAddress })
+        : null;
 
     // Status was updated — same post-commit deferral as sendReturnConfirmation
     // above; this path was broken in exactly the same way.
     // a guest return mails the contact on the order (the shopper asked for it); no account, so never a socket push
-    const statusEmail = isGuest ? guestContact?.email : updatedReturn.customer?.email;
+    const statusEmail = contact?.email;
     if (statusEmail) {
       void deferAfterTenantCommit('email.returnStatusUpdate', () =>
         EmailService.sendReturnStatusUpdate(
           storeId,
           {
             email: statusEmail,
-            customerName: isGuest
-              ? guestContact?.name || 'Customer'
-              : `${updatedReturn.customer?.firstName ?? ''} ${updatedReturn.customer?.lastName ?? ''}`.trim() ||
-                'Customer',
+            customerName: contact.name || 'Customer',
             storeName: updatedReturn.store.name,
             returnNumber: updatedReturn.returnNumber,
             status,

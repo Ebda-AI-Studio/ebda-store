@@ -156,14 +156,6 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
       });
       return;
     }
-    if (!reason) {
-      setSubmitResult({
-        type: 'error',
-        text: t('Please select a return reason.', 'اختار سبب الإرجاع.'),
-      });
-      return;
-    }
-
     // Build the full item objects the API's createReturnSchema requires
     // (orderItemId + productId + productName + quantity) from the selected
     // order's line items. Sending only { orderItemId } — as this form used to —
@@ -481,10 +473,9 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
         <div>
           <Select
             id="return-reason"
-            label={`${t('Reason for Return', 'سبب الإرجاع')} *`}
+            label={t('Reason for Return (optional)', 'سبب الإرجاع (اختياري)')}
             value={reason}
             onChange={e => setReason(e.target.value as ReturnReason)}
-            required
             options={[
               {
                 value: '',

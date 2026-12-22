@@ -157,14 +157,16 @@ export function ReturnDetailsDrawer({
             ) : null}
           </div>
 
-          {/* Reason */}
-          <div>
-            <h3 className="font-medium text-foreground mb-2">{t('reason')}</h3>
-            <p className="text-sm text-muted-foreground">{record.reason}</p>
-            {record.reasonDetail && (
-              <p className="text-sm text-muted-foreground mt-1">{record.reasonDetail}</p>
-            )}
-          </div>
+          {/* Reason: a shopper need not give one (RETURN-REASON-88-1222) */}
+          {(record.reason || record.reasonDetail) && (
+            <div>
+              <h3 className="font-medium text-foreground mb-2">{t('reason')}</h3>
+              <p className="text-sm text-muted-foreground">{record.reason}</p>
+              {record.reasonDetail && (
+                <p className="text-sm text-muted-foreground mt-1">{record.reasonDetail}</p>
+              )}
+            </div>
+          )}
 
           {/* Items — a bundle box's components are grouped under the
               box's name (see `groupReturnItems`); returns are atomic, so
