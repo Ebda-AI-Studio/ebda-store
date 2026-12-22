@@ -228,6 +228,7 @@ tests/unit/gold-gate-every-order-path.test.ts
 tests/unit/headers-live-wired.test.ts
 tests/unit/heavy-lock-wait-budget.test.ts
 tests/unit/pdp-link-hit-areas.test.ts
+tests/unit/shop-360-card-and-sort.test.ts
 tests/unit/help-docs-old-addresses.test.ts
 tests/unit/i18n-messages-no-duplicate-keys.test.ts
 tests/unit/inngest-plan-limits.test.ts
