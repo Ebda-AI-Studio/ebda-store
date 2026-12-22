@@ -13,6 +13,7 @@ import { useCart } from '../../contexts/CartContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTemplateComponents } from '../../hooks/useTemplateComponents';
 import { useCurrentUrl } from '../../hooks/useCurrentUrl';
+import { GUEST_CODES } from '@/lib/guest-codes';
 import type { TemplateProduct } from '../../templates/types';
 import { wishlistToTemplateProduct, type WishlistCardProduct } from '../../templates/adapters';
 
@@ -20,15 +21,6 @@ interface WishlistItem {
   id: string;
   product: WishlistCardProduct;
 }
-
-const GUEST_CODES = new Set([
-  'UNAUTHORIZED',
-  'UNAUTHENTICATED',
-  'AUTH_REQUIRED',
-  'TOKEN_EXPIRED',
-  'INVALID_TOKEN',
-  'NO_REFRESH_TOKEN',
-]);
 
 export default function WishlistClient() {
   const router = useRouter();
