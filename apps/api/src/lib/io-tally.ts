@@ -4,7 +4,7 @@
  * looked like one opaque `handler`).
  *
  * The bindings recorded by `setCfBindings` are wrapped ONCE per env object ({@link instrumentBindings}): D1 statements, the
- * StoreDO, the AuthState DO, the other DOs, the identity service binding (`accounts`) and KV. A call is tallied only inside a request that
+ * StoreDO, the AuthState DO, the other DOs, the identity service binding (`accounts`), KV, Workers AI and Vectorize. A call is tallied only inside a request that
  * opened a tally ({@link runWithIoTally}, the `serverTiming` middleware), so queues, crons and DO alarms pay nothing. The
  * wrappers only OBSERVE: the original call is made with the original receiver and its own return value is handed back (an RPC
  * promise keeps its pipelining; a D1 statement handed to `batch` is unwrapped first).
@@ -14,7 +14,16 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-export const IO_KINDS = ['d1', 'store-do', 'auth-state', 'do-other', 'accounts', 'kv'] as const;
+export const IO_KINDS = [
+  'd1',
+  'store-do',
+  'auth-state',
+  'do-other',
+  'accounts',
+  'kv',
+  'ai',
+  'vectorize',
+] as const;
 export type IoKind = (typeof IO_KINDS)[number];
 export interface IoTally {
   n: Record<IoKind, number>;
@@ -226,6 +235,9 @@ export function instrumentBindings<E extends object>(env: E): E {
     out.ACCOUNTS = wrapCalls(src.ACCOUNTS as object, 'accounts');
   if (src.KV_CACHE && typeof src.KV_CACHE === 'object')
     out.KV_CACHE = wrapCalls(src.KV_CACHE as object, 'kv');
+  if (src.AI && typeof src.AI === 'object') out.AI = wrapCalls(src.AI as object, 'ai');
+  if (src.PRODUCT_VECTORS && typeof src.PRODUCT_VECTORS === 'object')
+    out.PRODUCT_VECTORS = wrapCalls(src.PRODUCT_VECTORS as object, 'vectorize');
   instrumented.set(env, out);
   instrumented.set(out, out);
   return out as E;
