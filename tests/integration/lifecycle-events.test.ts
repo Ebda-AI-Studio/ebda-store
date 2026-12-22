@@ -24,6 +24,8 @@ async function createUser(suffix: string, role: 'store_admin' | 'staff' | 'custo
       lastName: 'Fixture',
       role,
       emailVerified: true,
+      // AUTH-PASSKEY-1: staff without a second factor are refused (403) even in their own store.
+      mfaEnabled: role === 'staff',
     },
   });
   userIds.push(user.id);
@@ -172,7 +174,10 @@ describe('Return lifecycle timeline endpoint', () => {
   });
 
   it('refuses staff of a different store even for a return known to exist', async () => {
-    expect((await fetch(timeline(right.storeId, right.ret.id), auth(left.staff))).status).toBe(403);
+    const res = await fetch(timeline(right.storeId, right.ret.id), auth(left.staff));
+    expect(res.status).toBe(403);
+    // FORBIDDEN is the membership refusal; a missing second factor would be another 403 code.
+    expect((await res.json()).error.code).toBe('FORBIDDEN');
   });
 
   it('does not find a real return from the other store in the staff member’s own store', async () => {
