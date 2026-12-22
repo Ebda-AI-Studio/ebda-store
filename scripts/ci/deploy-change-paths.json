@@ -9,7 +9,7 @@
   "money": [
     "^apps/api/src/services/billing/",
     "^apps/api/src/services/(order-provider-refund|order-refund-gating|order-refunded-total|payment-confirm|invoice|onboarding-instapay)\\.service\\.ts$|^apps/api/src/services/(order-refund-gating|order-refunded-total|payment-confirm|onboarding-instapay)\\.ts$",
-    "^apps/api/src/lib/(order-refunds|refund-methods|money-idempotency|payment-line-items|instapay-[a-z-]+)\\.ts$",
+    "^apps/api/src/lib/(order-refunds|refund-methods|money-idempotency|payment-line-items|paid-mail|instapay-[a-z-]+)\\.ts$",
     "^apps/api/src/routes/(payment|payment-settings|payment-abandonments|billing-webhook|wallet|webhook)\\.routes\\.ts$",
     "^packages/shared/src/(money|tax)[a-z-]*\\.ts$",
     "^packages/repo/src/do/(payments|refund|money-ops|checkout|ledger|refundable)[^/]*\\.ts$",

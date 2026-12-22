@@ -473,7 +473,8 @@ describe('the owner gets one mail for every new order', () => {
     }, 120_000);
 
     it('cash: none while unpaid, also at Confirmed; one once marked paid; none again for the same event', async () => {
-      const to = 'paid-mail-cod@shoppers.example.com';
+      // the test's mail provider keeps mail for this domain only; any other send fails, is retried and dead-lettered
+      const to = 'paid-mail-cod@owners.example.com';
       const o = await buy(shop, 'cod', { email: to });
       await ok(
         await api(`/stores/${shop.id}/orders/${o.id}/status`, {
@@ -502,7 +503,7 @@ describe('the owner gets one mail for every new order', () => {
     }, 120_000);
 
     it('InstaPay: none before the transfer is confirmed, one after', async () => {
-      const to = 'paid-mail-instapay@shoppers.example.com';
+      const to = 'paid-mail-instapay@owners.example.com';
       const o = await buy(shop, 'instapay', { email: to });
       await sleep(5000);
       expect(await paidMails(to, o)).toHaveLength(0);
