@@ -2852,6 +2852,7 @@ router.get(
  */
 router.get(
   '/super-admin/ai-usage/summary',
+  adminReadLimiter,
   requireRole('super_admin'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -3819,6 +3820,7 @@ router.post(
 // recipient address is masked; the body is never returned.
 router.get(
   '/email-queue/failed',
+  adminReadLimiter,
   requireRole(['super_admin']),
   async (req: Request, res: Response, next: NextFunction) => {
     try {

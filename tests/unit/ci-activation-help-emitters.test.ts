@@ -83,7 +83,7 @@ describe('assistant_used help signal (ai routes)', () => {
       "router.use(authenticate, authorize('store_admin', 'super_admin'), requireStoreAccess);"
     );
     const hook = src.indexOf("sendOnboardingHelpToCi(storeId, 'assistant_used')");
-    const firstRoute = src.indexOf("router.get('/settings'");
+    const firstRoute = src.search(/router\.get\(\s*'\/settings'/);
     expect(auth).toBeGreaterThan(-1);
     expect(hook).toBeGreaterThan(auth);
     expect(hook).toBeLessThan(firstRoute);

@@ -47,6 +47,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/security', () => ({
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   adminReadLimiter: (_req: any, _res: any, next: any) => next(),
+  adminPollLimiter: (_req: any, _res: any, next: any) => next(),
 }));
 
 vi.mock('@api/middleware/feature-gate', () => ({

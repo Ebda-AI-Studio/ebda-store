@@ -41,10 +41,6 @@
       "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
     },
     {
-      "route": "GET /admin/email-queue/failed",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
       "route": "GET /admin/fiscal-archive",
       "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
     },
@@ -134,10 +130,6 @@
     },
     {
       "route": "GET /admin/stores/:storeId/push/status",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /admin/super-admin/ai-usage/summary",
       "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
     },
     {
@@ -377,74 +369,6 @@
       "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
     },
     {
-      "route": "GET /stores/:storeId/ai/bulk",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/bulk/:jobId",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/categorize",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/excerpt",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/faqs",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/geo",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/howtos",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/image-alt",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/meta-aeo",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/recommendations",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/recommendations/overview",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/seo",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/tags",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/results/translate",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/settings",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/usage/log",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/ai/usage/summary",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
       "route": "GET /stores/:storeId/analytics/cashflow",
       "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
     },
@@ -674,26 +598,6 @@
     },
     {
       "route": "GET /stores/:storeId/expenses/:id",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/finance/anomalies",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/finance/bank-statements",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/finance/bank-statements/:sid",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/finance/bank-statements/:sid/reconciliation-difference",
-      "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
-    },
-    {
-      "route": "GET /stores/:storeId/finance/bank-statements/:sid/transactions",
       "reason": "Legacy: the global limiter skips GET and this read has no per-route limiter yet (CodeQL js/missing-rate-limiting backlog, 2026-11-30); add adminReadLimiter or exportLimiter and delete this row"
     },
     {

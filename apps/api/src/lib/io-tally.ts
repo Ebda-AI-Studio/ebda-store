@@ -35,6 +35,12 @@ export interface IoTally {
   waves: number;
   inflight: number;
   /**
+   * D1 rows this request read and wrote, summed from each result's `meta.rows_read` / `meta.rows_written` (LAZY-LOAD-COST-STANDARD-1221: D1 is billed
+   * by rows). `all`, `run` and `batch` results carry meta; `first` and `raw` return no meta, so a row read through them is not counted (the call is).
+   */
+  rowsRead?: number;
+  rowsWritten?: number;
+  /**
    * Calls that had FINISHED (and their summed ms) and the slowest single call, per kind. Read when the response head is
    * written, so `done` is what the response actually waited for; `n - done` is still in flight (or runs after the head, e.g. a
    * cache write-back in waitUntil). Observability only (PERF-TIMING-SPLIT-1).
@@ -59,6 +65,8 @@ export function newIoTally(): IoTally {
     ms: zero(),
     waves: 0,
     inflight: 0,
+    rowsRead: 0,
+    rowsWritten: 0,
     done: zero(),
     doneMs: zero(),
     maxMs: zero(),
@@ -74,7 +82,12 @@ export function currentIoTally(): IoTally | undefined {
 }
 
 /** Tally one call. Returns `value` itself (never a new promise), so an RPC promise keeps its pipelining. */
-function tally<T>(kind: IoKind, start: () => T, label = ''): T {
+function tally<T>(
+  kind: IoKind,
+  start: () => T,
+  label = '',
+  onResult?: (t: IoTally, result: unknown) => void
+): T {
   const t = als.getStore();
   if (!t) return start();
   t.n[kind]++;
@@ -91,10 +104,30 @@ function tally<T>(kind: IoKind, start: () => T, label = ''): T {
     if (took > t.maxMs[kind]) t.maxMs[kind] = took;
   };
   const value = start();
+  // the result hook only observes (no await on the caller's path): it runs when the call settles, beside `done`
+  const seen = (r: unknown) => {
+    try {
+      onResult?.(t, r);
+    } catch {
+      /* counting never affects the call */
+    }
+    done();
+  };
   if (value && typeof (value as { then?: unknown }).then === 'function') {
-    (value as unknown as Promise<unknown>).then(done, done);
-  } else done();
+    (value as unknown as Promise<unknown>).then(seen, done);
+  } else seen(value);
   return value;
+}
+
+/** Adds the rows a D1 result (or a batch of them) reports. */
+function addD1Rows(t: IoTally, result: unknown): void {
+  for (const r of Array.isArray(result) ? result : [result]) {
+    const meta = (r as { meta?: { rows_read?: unknown; rows_written?: unknown } } | null)?.meta;
+    if (!meta) continue;
+    if (typeof meta.rows_read === 'number') t.rowsRead = (t.rowsRead ?? 0) + meta.rows_read;
+    if (typeof meta.rows_written === 'number')
+      t.rowsWritten = (t.rowsWritten ?? 0) + meta.rows_written;
+  }
 }
 
 /** Props that must pass through untouched: thenable probing, RPC stub lifecycle, symbols. */
@@ -178,7 +211,7 @@ function wrapStatement(stmt: object, sql = ''): object {
         return (...args: unknown[]) => wrapStatement(Reflect.apply(v, t, args), sql);
       if (p === 'first' || p === 'all' || p === 'run' || p === 'raw')
         return (...args: unknown[]) =>
-          tally('d1', () => Reflect.apply(v, t, args), sql.slice(0, 70));
+          tally('d1', () => Reflect.apply(v, t, args), sql.slice(0, 70), addD1Rows);
       return v.bind(t);
     },
   });
@@ -197,7 +230,7 @@ function wrapD1(db: object): object {
           wrapStatement(Reflect.apply(v, t, args) as object, String(args[0]));
       if (p === 'batch')
         return (stmts: unknown[], ...rest: unknown[]) =>
-          tally('d1', () => Reflect.apply(v, t, [stmts.map(unwrap), ...rest]));
+          tally('d1', () => Reflect.apply(v, t, [stmts.map(unwrap), ...rest]), '', addD1Rows);
       if (p === 'exec') return (...args: unknown[]) => tally('d1', () => Reflect.apply(v, t, args));
       if (p === 'withSession')
         return (...args: unknown[]) => wrapD1(Reflect.apply(v, t, args) as object);
