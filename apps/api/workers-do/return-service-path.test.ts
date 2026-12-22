@@ -22,6 +22,8 @@ const out = vi.hoisted(() => ({
   /** what the provider was asked for; an absent amount = all that is left on the payment */
   asked: [] as Array<{ transactionId: string; amount?: number }>,
   answer: 'ok' as 'ok' | 'refuse' | 'timeout',
+  /** runs while the provider call is still open, with the id it is about to answer */
+  during: null as ((refundId: string) => Promise<unknown>) | null,
 }));
 const { pass } = vi.hoisted(() => ({
   pass: (_q: unknown, _s: unknown, next: () => void) => next(),
@@ -101,7 +103,9 @@ vi.mock('../src/services/payment-providers/v2-bridge', async orig => {
         out.asked.push({ transactionId: r.transactionId, amount: r.amount });
         if (out.answer === 'refuse') throw new ProviderRejectedError('refused', 400);
         if (out.answer === 'timeout') throw new Error('timeout');
-        return { refundId: `re-${crypto.randomUUID()}`, status: 'completed' };
+        const refundId = `re-${crypto.randomUUID()}`;
+        await out.during?.(refundId);
+        return { refundId, status: 'completed' };
       }
     },
   };
@@ -162,6 +166,7 @@ beforeAll(async () => {
 beforeEach(() => {
   for (const list of [out.events, out.mails, out.messages, out.pushes, out.asked]) list.length = 0;
   out.answer = 'ok';
+  out.during = null;
 });
 
 /** goods 5000 + 7000; the coupon (2000) is on the first product only */
@@ -915,4 +920,73 @@ describe('a return through the admin routes: one amount everywhere', () => {
         { event: 'refund_processed', amount: { minor: amount, currency: 'EGP' } },
       ]);
     });
+});
+
+// A return of SOME lines that uses up what is left on the card is not "the whole order": the provider's confirmation settles the
+// refund we booked, whether it arrives before our answer or instead of it.
+describe('the confirmation of a line return that empties the card', () => {
+  for (const when of ['before our answer', 'instead of our answer'] as const)
+    it(`arrives ${when}: the order and the line that stays with the customer are left alone`, async () => {
+      const s = await shop({ provider: 'paymob', coupon: true });
+      // goods on the card: 3000 + 7000. 7000 was already given back from the order page.
+      await inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount: 7000 }, undefined, s.store)
+      );
+      await s.deliver();
+      const kept = () => s.q('SELECT inventory AS n FROM products WHERE price = 7000');
+      const before = await kept();
+      const id = await s.open([0]);
+      const confirm = (refundId: string) =>
+        inRequest(() =>
+          PaymentService.applyPolledRefundOnDo(
+            s.store,
+            { provider: 'paymob', transactionId: `tx-${s.store}` },
+            { refundId, status: 'completed', amount: 3000 }
+          )
+        );
+      if (when === 'before our answer') out.during = confirm;
+      else out.answer = 'timeout';
+      const done = await s.complete(id, 'original');
+      if (when === 'instead of our answer') {
+        expect(done.body.error.code).toBe('PROVIDER_REFUND_INDETERMINATE');
+        await confirm(`late-${s.store}`);
+      } else expect(done.status, JSON.stringify(done.body)).toBe(200);
+      await s.deliver();
+      expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+      expect(await kept()).toEqual(before);
+      expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 10000 }]);
+    });
+
+  it('a confirmation we cannot match is recorded and alerted, and nothing is done on the order', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    const kept = () => s.q('SELECT inventory AS n FROM products WHERE price = 7000');
+    const before = await kept();
+    // two refunds of ours with no answer: the figure below is neither of them, so it cannot be told which one it is
+    out.answer = 'timeout';
+    await expect(
+      inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount: 7000 }, undefined, s.store)
+      )
+    ).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    const done = await s.complete(await s.open([0]), 'original');
+    expect(done.body.error.code).toBe('PROVIDER_REFUND_INDETERMINATE');
+    await inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `other-${s.store}`, status: 'completed', amount: 10000 }
+      )
+    );
+    await s.deliver();
+    expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+    expect(await kept()).toEqual(before);
+    await vi.waitFor(() =>
+      expect(vi.mocked(sendAlert)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringContaining('refund_on_unreversible_order'),
+          body: expect.stringContaining(`other-${s.store}`),
+        })
+      )
+    );
+  });
 });

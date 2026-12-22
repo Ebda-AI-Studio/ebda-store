@@ -2084,8 +2084,40 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
       context: { claimId: answered.claimId, refundId: r.refundId, claimed: answered.amount },
     });
   const orderAlreadyReversed = o.status === 'refunded';
+  // A confirmation of a refund WE sent settles against what we booked, never against its amount: a line return that uses up what
+  // is left on the card is not "the whole order". Ours: the claim this event is matched to, or the one carrying its refund id.
+  const tiedId =
+    s.absorbedClaimId ??
+    (events.find(
+      e =>
+        (e.eventType === REFUND_EXECUTED_EVENT || e.eventType === REFUND_ABSORBED_EVENT) &&
+        e.details.refundId === r.refundId
+    )?.details.claimId as string | undefined);
+  const claimEvents = events.filter(e => e.eventType === REFUND_CLAIM_EVENT);
+  // claims that keep the order open: some lines stay with the customer, or less than the payment was asked
+  const keeping = claimEvents.filter(e => e.details.flipsOrder !== true);
+  const ours = keeping.find(e => e.details.claimId === tiedId);
+  const released = releasedClaims(db, p.id);
+  const open = keeping.filter(e => !released.has(e.details.claimId as string));
+  const answeredIds = new Set(
+    events.filter(e => e.eventType === REFUND_EXECUTED_EVENT).map(e => e.details.claimId)
+  );
+  // An event we could not match may still be that refund: it is recorded on the payment, and nothing is done on the order.
+  const mayBeOurs =
+    !claimEvents.some(e => e.details.claimId === tiedId) &&
+    ((!s.accountedThisEvent && open.length > 0) ||
+      // added on top it exceeds the charge while one of ours still has no answer: probably the same money twice
+      (s.settledTotal > p.amount && open.some(e => !answeredIds.has(e.details.claimId))));
   // the whole payment is back; the order only when no other payment of it still holds money
-  const reversesOrder = s.isFullRefund && !otherPaymentHolds(db, input.storeId, p);
+  const reversesOrder =
+    s.isFullRefund && !ours && !mayBeOurs && !otherPaymentHolds(db, input.storeId, p);
+  if (completed && s.isFullRefund && mayBeOurs && o.status !== 'refunded')
+    alerts.push({
+      kind: 'refund_on_unreversible_order',
+      paymentId: p.id,
+      orderId: p.order_id,
+      body: `Order ${o.order_number}: ${input.provider} reported refund ${r.refundId} that could not be matched to the refund sent from here, so nothing was reversed or booked on the order. Check the provider dashboard.`,
+    });
   let lateRefund: LateRefund | null = null;
   if (completed && !orderAlreadyReversed && reversesOrder) {
     // The gateway SAYS the money went back: that is an external fact, recorded and never rejected (CF-PAY-1). An order
@@ -2117,6 +2149,8 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     !orderAlreadyReversed &&
     !answered &&
     !lateSecondPayout && // the surplus of a second payout is not a sale reversal: nothing is booked on the order for it
+    !ours && // booked by the answer, by the return, or by the confirmation standing in for the answer
+    !mayBeOurs &&
     (s.accountedThisEvent || s.isFullRefund) &&
     s.settledTotal - p.refunded_amount > 0
   ) {
