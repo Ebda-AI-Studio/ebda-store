@@ -254,6 +254,46 @@ export async function redeemAgentCheckout(
 ): Promise<AgentRedeemResult> {
   const p = verifyAgentLink(token);
   if (!p || p.s !== storeId) return { redeemed: false, reason: 'invalid' };
+  const lock = `agent-link:open:${storeId}:${sessionId}`;
+  const held = await takeOpening(lock);
+  try {
+    return await addLinkLines(storeId, token, sessionId, customerId);
+  } finally {
+    if (held) await redis.releaseLock(lock).catch(lockDown);
+  }
+}
+
+const OPENING_TRIES = 20;
+const OPENING_WAIT_MS = 250;
+const OPENING_TTL_S = 30;
+
+const lockDown = (err: unknown) =>
+  logger.warn({ err: (err as Error).message }, '[agent-link] opening lock failed, going on');
+
+/**
+ * One opening of a link at a time per shopper cart: a second one waits (about 5 s at most), then finds the lines there
+ * and adds nothing. The link must always open, so a lock service that is down, or a lock never freed, is passed by.
+ */
+async function takeOpening(lock: string): Promise<boolean> {
+  try {
+    for (let i = 0; i < OPENING_TRIES; i++) {
+      if (await redis.acquireLock(lock, OPENING_TTL_S)) return true;
+      await new Promise(done => setTimeout(done, OPENING_WAIT_MS));
+    }
+  } catch (err) {
+    lockDown(err);
+  }
+  return false;
+}
+
+async function addLinkLines(
+  storeId: string,
+  token: unknown,
+  sessionId: string,
+  customerId?: string
+): Promise<AgentRedeemResult> {
+  const p = verifyAgentLink(token);
+  if (!p || p.s !== storeId) return { redeemed: false, reason: 'invalid' };
   // Only "not found" may mean "unavailable". A real error (database busy) answers an error so the shopper can try again.
   const resolve = async (items: LinkRequestLine[]): Promise<Resolved> => {
     try {

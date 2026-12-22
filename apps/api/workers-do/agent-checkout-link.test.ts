@@ -32,8 +32,18 @@ vi.mock('../src/lib/repo-factory', async orig => {
 });
 const counters = new Map<string, number>();
 const limiter = { up: true, fail: false };
+const locks = new Set<string>();
 vi.mock('../src/services/redis.service', () => ({
   redis: {
+    acquireLock: async (k: string) => {
+      if (limiter.fail) throw new Error('redis down');
+      if (locks.has(k)) return false;
+      locks.add(k);
+      return true;
+    },
+    releaseLock: async (k: string) => {
+      locks.delete(k);
+    },
     isAvailable: () => limiter.up,
     incrementFixedWindow: async (k: string) => {
       if (limiter.fail) throw new Error('redis down');
@@ -305,6 +315,32 @@ describe('agent checkout link on a real StoreDO', () => {
         },
       ],
     });
+  });
+
+  it('two openings of one link at the same moment leave the asked quantity', async () => {
+    const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 1 }]));
+    if (!r.ok) throw new Error('mint failed');
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(A, 'sess-twice'));
+    await Promise.all([
+      run(() => redeemAgentCheckout(A, r.token, 'sess-twice')),
+      run(() => redeemAgentCheckout(A, r.token, 'sess-twice')),
+    ]);
+    expect(await qtyIn(A, 'sess-twice')).toBe(1);
+    expect(locks.size).toBe(0);
+  });
+
+  it('a lock service that is down does not stop a link from opening', async () => {
+    const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 1 }]));
+    if (!r.ok) throw new Error('mint failed');
+    limiter.fail = true;
+    try {
+      const out = await run(() => redeemAgentCheckout(A, r.token, 'sess-nolock'));
+      expect(out).toMatchObject({ redeemed: true, added: 1 });
+    } finally {
+      limiter.fail = false;
+    }
+    expect(await qtyIn(A, 'sess-nolock')).toBe(1);
   });
 
   it('a database error on open answers an error (retry), never "unavailable" items', async () => {
