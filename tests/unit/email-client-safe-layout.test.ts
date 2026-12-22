@@ -82,6 +82,14 @@ const WEEKLY_SUMMARY_SAMPLE = {
   unsubscribeUrl: 'https://api.example/unsub/s1.sig',
 };
 import { ownerNewOrderTemplate } from '@api/services/email-templates/owner-new-order';
+import { storeContactMessageTemplate } from '@api/services/email-templates/store-contact-message';
+
+const CONTACT_MESSAGE_SAMPLE = {
+  name: 'منى',
+  email: 'mona@example.test',
+  subject: 'Size M',
+  message: 'Is it in M?',
+};
 import { contactEnquiryReceipt } from '@api/services/email-templates/contact-enquiry';
 import { webhookDisabledTemplate } from '@api/services/email-templates/webhook-disabled';
 import { subscriptionBillingTemplate } from '@api/services/email-templates/subscription-billing';
@@ -294,6 +302,10 @@ const TEMPLATES: Record<string, Tpl> = {
   ownerNewOrder: {
     en: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'en'),
     ar: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'ar'),
+  },
+  storeContactMessage: {
+    en: () => storeContactMessageTemplate.content(CONTACT_MESSAGE_SAMPLE, 'en'),
+    ar: () => storeContactMessageTemplate.content(CONTACT_MESSAGE_SAMPLE, 'ar'),
   },
   // One bilingual body for every recipient (Ruling LEGAL-6), so both locale keys render the same.
   // One entry covers wholesale.ts (received / approved / rejected share a single layout).

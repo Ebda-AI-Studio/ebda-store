@@ -33,9 +33,9 @@ export const storeContactMessageTemplate = {
       <h2>${c.title}</h2>
       <p><strong>${c.from}:</strong> <bdi>${escapeHtml(d.name)}</bdi> (<bdi dir="ltr">${escapeHtml(d.email)}</bdi>)</p>
       <p><strong>${c.about}:</strong> <bdi>${escapeHtml(d.subject)}</bdi></p>
-      <div dir="auto" style="background: #f9f9f9; padding: 16px; border-radius: 4px; margin: 16px 0; white-space: pre-wrap;">${escapeHtml(
+      <div style="background: #f9f9f9; padding: 16px; border-radius: 4px; margin: 16px 0; white-space: pre-wrap;"><bdi>${escapeHtml(
         d.message
-      )}</div>
+      )}</bdi></div>
       <p style="font-size: 14px; color: #666;">${c.reply}</p>
     `;
   },

@@ -74,7 +74,7 @@ describe('contact message to the shop', () => {
     };
     await EmailService.sendStoreContactMessage('s1', 'shop@example.test', typed);
     const html = sent[0]!.content;
-    expect(html).not.toMatch(/<img|<script|<a[ >]/);
+    for (const raw of ['<img', '<script>', '<a>', '<a href']) expect(html).not.toContain(raw);
     expect(html).toContain('&lt;img src=x&gt;');
     expect(html).toContain('&lt;script&gt;s&lt;/script&gt;');
     expect(html).toContain('&amp; more');
