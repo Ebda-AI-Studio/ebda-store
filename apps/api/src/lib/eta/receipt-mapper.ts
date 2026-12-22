@@ -1,5 +1,5 @@
 import { receiptUuid, type Json } from './serialize';
-import type { EtaSeller } from '@ebda/shared';
+import { minorToDecimalString, type EtaSeller } from '@ebda/shared';
 
 /**
  * Order -> ETA Receipt v1.2 (sale, `documentType.receiptType = "s"`) and Return Receipt v1.2 (`"r"`).
@@ -172,7 +172,7 @@ export function buildSaleReceipt(a: BuildReceiptArgs) {
   if (totalAmountP !== order.total)
     throw new EtaMapError(
       'ETA_TOTAL_MISMATCH',
-      `receipt total ${totalAmountP} != order total ${order.total}`
+      `receipt total EGP ${minorToDecimalString(totalAmountP)} != order total EGP ${minorToDecimalString(order.total)}`
     );
 
   const rateBps = order.taxRateBps ?? 0;

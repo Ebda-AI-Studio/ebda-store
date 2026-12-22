@@ -4,6 +4,7 @@ import {
   etaConnectionInputSchema,
   etaReturnReasonSchema,
   isMaskedSecret,
+  minorToDecimalString,
   type EtaConnectionInput,
   type EtaEnvironment,
   type EtaSeller,
@@ -717,7 +718,7 @@ export const EtaReceiptService = {
         if (Math.abs(total - refunded) > (doc.itemData as unknown[]).length)
           throw new EtaMapError(
             'ETA_RETURN_TOTAL_MISMATCH',
-            `return receipt ${total} != refund ${refunded}`
+            `return receipt EGP ${minorToDecimalString(total)} != refund EGP ${minorToDecimalString(refunded)}`
           );
       }
       return { doc, lineMap: undefined };

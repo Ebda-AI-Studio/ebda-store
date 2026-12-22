@@ -122,6 +122,11 @@ export const SMS_TEMPLATES: Record<NotificationEvent, SmsTemplate> = {
   },
 };
 
+/** Drops the sentence that names a fact the sender does not have ("Reason: ."). */
+function withoutEmptySentence(template: string, key: 'tracking' | 'reason', value?: string) {
+  return value?.trim() ? template : template.replace(new RegExp(` [^.]*\\{${key}\\}\\.?`), '');
+}
+
 /**
  * Fills a template. `{cartItems}` is the counted noun in the template's language (never
  * "1 عناصر"); `locale` picks it (default ar, the Egyptian region default).
@@ -133,7 +138,12 @@ export function renderSmsTemplate(
 ): string {
   const money = (m: MessageMoney | undefined) =>
     m ? moneyInMessage(m.minor, m.currency, locale) : '';
-  return template
+  const known = withoutEmptySentence(
+    withoutEmptySentence(template, 'tracking', data.trackingNumber),
+    'reason',
+    data.reason
+  );
+  return known
     .replace(
       '{cartItems}',
       data.cartItemCount !== undefined ? countText(locale, data.cartItemCount, ITEMS) : ''
