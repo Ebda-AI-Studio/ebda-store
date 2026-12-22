@@ -22,10 +22,11 @@ export function OrdersFilters({
   const t = useT('orders.list');
   // On a phone the strip is wider than the screen: a link that opens one tab must show which tab it opened.
   const strip = useRef<HTMLDivElement>(null);
+  // `nearest`, not `center`: a tab already in view must not move, or every pick cut the strip's start (row 3791).
   useEffect(() => {
     strip.current
       ?.querySelector('[aria-pressed="true"]')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [statusFilter]);
 
   return (

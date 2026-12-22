@@ -49,6 +49,25 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('the current tab stays in view', () => {
+  it('asks again when a tab is added after the first paint', () => {
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    feat.on = false;
+    try {
+      const view = render(<HubTabs items={tabs()} />);
+      const before = scroll.mock.calls.length;
+      expect(before).toBeGreaterThan(0);
+      view.rerender(<HubTabs items={[{ href: '/late', label: 'late' }, ...tabs()]} />);
+      expect(scroll.mock.calls.length).toBe(before + 1);
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+});
+
 describe('wholesale pending badge', () => {
   it('both the customers tab and the Wholesale applications tab carry it; the new tab is routed to the Sales hub and not feature-keyed', () => {
     const t = tabs();
