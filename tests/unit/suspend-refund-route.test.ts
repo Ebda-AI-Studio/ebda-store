@@ -16,6 +16,14 @@ const h = vi.hoisted(() => ({
   refund: vi.fn(),
 }));
 
+// the SET NX client withIdempotencyKey uses (#628): every request here brings its own key
+vi.mock('@api/services/redis.service', () => ({
+  redis: {
+    isAvailable: () => true,
+    getClient: () => ({ set: async () => 'OK', get: async () => null, del: async () => 1 }),
+  },
+}));
+
 vi.mock('@ebda/database', () => ({
   prisma: {
     payment: {
@@ -123,6 +131,7 @@ beforeEach(() => {
 const refund = (body: Record<string, unknown> = {}) =>
   request(app)
     .post('/api/v1/payments/refund')
+    .set('Idempotency-Key', 'attempt-0001')
     .send({ transactionId: 'txn_1', ...body });
 
 describe('SUSPEND-REFUND-1 on POST /payments/refund', () => {

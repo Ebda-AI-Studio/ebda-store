@@ -70,7 +70,7 @@ import { enabledMethods, METHOD_LABELS } from '../services/payment-providers/pro
 import { PaymentProviderError } from '../services/payment-providers/types';
 import { paymentWebhookUrl } from '../services/payment-providers/webhook-url';
 import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
-import { idempotencyKeyOf, withIdempotencyKey } from '../lib/money-idempotency';
+import { idempotencyKeyOf, opKey, withIdempotencyKey } from '../lib/money-idempotency';
 import { refundMayHaveExecuted } from '../services/payment-providers/refund-outcome';
 const router = Router();
 
@@ -1276,13 +1276,16 @@ router.post(
       const data = refundSchema.parse(req.body);
       const user = getAuthUser(req);
       // Same Idempotency-Key -> the first answer again, never a second refund (review M-8, Ruling NZ-MONEY-3). The key is
-      // scoped to the caller and the transaction, so another payment or another user never collides with it.
+      // scoped to the caller and the transaction, so another payment or another user never collides with it. REQUIRED, as on
+      // the order refund (#628): without one a repeated partial refund reads as a new one.
       const idem = idempotencyKeyOf(req.header('idempotency-key'));
       const out = await withIdempotencyKey(
         `refund:${user.userId}:${data.transactionId}`,
         idem,
-        () => refundOnce(data, user, req),
-        refundMayHaveExecuted
+        // the claim also carries the key, so a second claim under it is refused even if the key store lost it
+        () => refundOnce(data, user, req, opKey(`payments-refund:${data.transactionId}`, idem!)),
+        refundMayHaveExecuted,
+        { required: true }
       );
       res.json({ success: true, data: { refund: out.value } });
     } catch (error) {
@@ -1295,7 +1298,8 @@ router.post(
 async function refundOnce(
   data: z.infer<typeof refundSchema>,
   user: ReturnType<typeof getAuthUser>,
-  req: Request
+  req: Request,
+  attemptKey: string
 ) {
   // Bootstrap lookup OUTSIDE runInTenantContext: the store is not known yet and a
   // contextless read shows nothing under strict RLS, so the definer maps the provider
@@ -1399,6 +1403,7 @@ async function refundOnce(
           transactionId: data.transactionId,
           amount: data.amount,
           reason: data.reason,
+          attemptKey,
         },
         data.provider,
         refundStoreId

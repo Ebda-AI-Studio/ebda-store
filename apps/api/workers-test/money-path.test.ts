@@ -909,7 +909,7 @@ describe.skipIf(e.E2E_DB === '1')(
       await pgReaches(true);
       const refund = await api('/payments/refund', {
         method: 'POST',
-        headers: suHeaders(),
+        headers: { ...suHeaders(), 'idempotency-key': `rf-${o.id}` },
         body: JSON.stringify({ transactionId: ref, provider: 'paymob', amount: 100 }),
       });
       const rj = (await refund.json()) as { error?: { code?: string } };
@@ -917,7 +917,7 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(rj.error?.code).not.toBe('NOT_FOUND');
       const unknown = await api('/payments/refund', {
         method: 'POST',
-        headers: suHeaders(),
+        headers: { ...suHeaders(), 'idempotency-key': `rf-none-${o.id}` },
         body: JSON.stringify({ transactionId: 'no-such-ref', provider: 'paymob' }),
       });
       expect(unknown.status).toBe(404);

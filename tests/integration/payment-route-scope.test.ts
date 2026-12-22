@@ -191,6 +191,7 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
     const ok = await asApp(async () =>
       http()
         .post('/api/v1/payments/refund')
+        .set('Idempotency-Key', 'scope-owner-0001')
         .set('Authorization', `Bearer ${a.jwt}`)
         .send({ transactionId: a.tx })
     );
@@ -200,6 +201,7 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
     const other = await asApp(async () =>
       http()
         .post('/api/v1/payments/refund')
+        .set('Idempotency-Key', 'scope-other-0001')
         .set('Authorization', `Bearer ${b.jwt}`)
         .send({ transactionId: a.tx })
     );
