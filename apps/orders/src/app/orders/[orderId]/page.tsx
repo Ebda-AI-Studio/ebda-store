@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { useToast } from '@/contexts/ToastContext';
 import { can } from '@/lib/permissions';
 import { ManualRefundDialog, type ManualRefundInput } from './_components/ManualRefundDialog';
+import { CancelOrderDialog } from './_components/CancelOrderDialog';
 import { OrderDocuments } from './_components/OrderDocuments';
 import { AlertsOffLine } from '@/components/AlertsOffLine';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -46,6 +47,7 @@ export default function OrderDetailPage() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   const fetchOrder = useCallback(async () => {
     if (!storeId || !orderId) return;
@@ -83,6 +85,9 @@ export default function OrderDetailPage() {
   const requestStatusChange = (newStatus: string) => {
     if (newStatus === 'refunded') {
       if (canRefund) setConfirmRefundOpen(true);
+    } else if (newStatus === 'cancelled') {
+      // a cancelled order cannot be brought back: ask first
+      setConfirmCancelOpen(true);
     } else void handleStatusChange(newStatus);
   };
 
@@ -267,6 +272,15 @@ export default function OrderDetailPage() {
         )}
       </main>
 
+      <CancelOrderDialog
+        open={confirmCancelOpen}
+        number={order?.orderNumber ?? ''}
+        onConfirm={() => {
+          setConfirmCancelOpen(false);
+          void handleStatusChange('cancelled');
+        }}
+        onClose={() => setConfirmCancelOpen(false)}
+      />
       <ManualRefundDialog
         open={confirmRefundOpen}
         onConfirm={handleManualRefund}
