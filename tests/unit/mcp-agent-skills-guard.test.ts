@@ -24,11 +24,12 @@ import {
   STORE_MCP_TOOL_SKILLS,
   STORE_SHOPPING_SKILL_NAME,
 } from '@ebda/shared';
+import { mcpSdk } from '../helpers/mcp-sdk';
 
 const store = { id: 's1', name: 'Store A', slug: 'store-a', currency: 'EGP', domain: null };
 const registered = () =>
   Object.keys(
-    (buildStoreMcpServer(store) as unknown as { _registeredTools: Record<string, unknown> })
+    (buildStoreMcpServer(mcpSdk, store) as unknown as { _registeredTools: Record<string, unknown> })
       ._registeredTools
   ).sort();
 const ctx = { storeName: 'Store A', storeNameAr: 'متجر أ', mcpUrl: 'https://api.test/mcp/store-a' };

@@ -157,6 +157,16 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/barcode shape masks/);
   });
+  it('the MCP server SDK may not re-enter worker.js, as the package or as the generated module', () => {
+    for (const f of [
+      '../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js',
+      'src/cf/modules/mcp-sdk.mjs',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/MCP server SDK/);
+    }
+  });
   it('the invoice font may not enter worker.js', () => {
     const problems = bannedInputProblems(meta(['src/cf/modules/invoice-font.mjs']));
     expect(problems).toHaveLength(1);
