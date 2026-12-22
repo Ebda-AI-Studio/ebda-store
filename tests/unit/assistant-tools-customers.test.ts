@@ -404,8 +404,8 @@ describe('customers tools: price escalation, gates and undo (fix round)', () => 
     for (const [n, raw] of cases) {
       const args = parse(n, raw);
       const t = tool(n);
-      await expect(t.preview!(ctx('staff'), args)).rejects.toBeInstanceOf(MerchantForbidden);
-      await expect(t.preview!(ctx('super_admin'), args)).rejects.toBeInstanceOf(MerchantForbidden);
+      await expect(t.preview!(ctx('staff'), args)).rejects.toBeInstanceOf(ToolForbidden);
+      await expect(t.preview!(ctx('super_admin'), args)).rejects.toBeInstanceOf(ToolForbidden);
       const d = await t.preview!(ctx(), args);
       await expect(t.apply!(ctx('staff'), args, d)).rejects.toBeInstanceOf(ToolForbidden);
       await expect(t.apply!(ctx('super_admin'), args, d)).rejects.toBeInstanceOf(ToolForbidden);
