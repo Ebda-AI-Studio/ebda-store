@@ -2367,7 +2367,8 @@ export default function CheckoutClient() {
   }
 
   // (a conflict explains WHY the cart is empty and offers the first order: "your cart is empty" must not replace it)
-  if (!cart || (cart.items.length === 0 && cart.bundles.length === 0 && !conflict)) {
+  // (`cart` is null when empty, so the conflict has to be asked first)
+  if (!conflict && (!cart || (cart.items.length === 0 && cart.bundles.length === 0))) {
     return (
       <MinimalChrome label={checkoutLabelEn} labelAr={checkoutLabelAr}>
         <div className="mx-auto max-w-7xl px-4 py-16 text-center">
@@ -3027,8 +3028,8 @@ export default function CheckoutClient() {
 
             {/* Order Summary */}
             <OrderSummary
-              items={cart.items}
-              bundles={cart.bundles}
+              items={cart?.items ?? []}
+              bundles={cart?.bundles ?? []}
               subtotal={shownSubtotal}
               discount={shownDiscount}
               promotionDiscount={promotionAppliedDiscount}
