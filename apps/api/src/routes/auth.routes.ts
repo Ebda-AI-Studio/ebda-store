@@ -70,6 +70,7 @@ import { assertNotDemoStore } from '../services/plan-limit.service';
 import { WalletService } from '../services/wallet.service';
 import { closeNonCustomerAccount } from '../services/account-closure.service';
 import { closureDeps } from '../services/account-closure.wiring';
+import { ownerStillOwnsStores } from '../services/account-closure-stores';
 import {
   liveBilledStoresOf,
   OWNER_HAS_BILLED_STORE_MESSAGE_AR,
@@ -1035,6 +1036,17 @@ router.delete(
       // owner to cancel or pay it). Checked before anything is deactivated. Customers own no store.
       if (req.user!.role !== 'customer' && (await liveBilledStoresOf(userId)).length > 0) {
         throw new AppError(409, 'OWNER_HAS_LIVE_BILLED_STORE', OWNER_HAS_BILLED_STORE_MESSAGE_AR);
+      }
+      // ACCOUNT-CLOSE-2: nor can an owner of any other store. Their sign-in would end while the store stays open, with nobody
+      // left who can run or delete it. Same refusal as POST /me/close-account: each store named, with the way on.
+      if (req.user!.role !== 'customer') {
+        const closure = closureDeps(req);
+        let owned = await closure.ownedStoreIds(userId);
+        // The claim is atomic with store creation: a store created since the read above refuses it, and none can follow.
+        const claimed = owned.length === 0 && (await closure.claimClosing(userId));
+        if (!claimed && owned.length === 0) owned = await closure.ownedStoreIds(userId);
+        if (!claimed)
+          throw ownerStillOwnsStores(await closure.describeStores(owned), [], Date.now());
       }
 
       // An identity-service account is deactivated THERE first (every session and refresh dies, sign-in is refused); if that

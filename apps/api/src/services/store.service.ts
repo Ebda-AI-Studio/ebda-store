@@ -1133,7 +1133,7 @@ export class StoreService {
         throw new AppError(
           409,
           'STORE_IS_BILLING_PARENT',
-          'This is the main (billing) store and the owner has other stores. Move billing to another store first.'
+          'This is the main (billing) store and the owner has other stores. Delete the other stores first and this one last.'
         );
       }
     }

@@ -5,7 +5,6 @@ import type {
   IdentityPort,
   R2BucketLike,
   Subject,
-  StoreDoStub,
   SuppressionPort,
   SurfaceResult,
 } from './types';
@@ -211,59 +210,6 @@ export function suppressionSurface(sup: SuppressionPort): ErasureSurface {
   };
 }
 
-// ---------------------------------------------------------------- StoreDO
-export function storeDoSurface(
-  stubFor: (storeId: string) => StoreDoStub,
-  storesOf: (s: Subject) => Promise<string[]>
-): ErasureSurface {
-  return {
-    name: 'store-do',
-    async exportSubject(s): Promise<ExportPart> {
-      const rows: unknown[] = [];
-      for (const storeId of await storesOf(s)) {
-        const { tables } = await stubFor(storeId).exportSubject(s);
-        for (const [table, rs] of Object.entries(tables))
-          for (const row of rs) rows.push({ storeId, table, row });
-      }
-      return { surface: 'store-do', ndjson: ndjson(rows), records: rows.length };
-    },
-    async eraseSubject(s) {
-      const storeIds = await storesOf(s);
-      // ALL-OR-NOTHING (Ruling NZ-D20): a merchant's stores are gated TOGETHER before any is touched. One store with money in flight
-      // refuses the whole erasure, so no clean sibling is anonymised and sealed while the job halts before identity / media / CI.
-      if (s.kind === 'merchant') {
-        let inFlight = 0;
-        for (const storeId of storeIds) {
-          const gate = await stubFor(storeId).moneyInFlight();
-          inFlight += Object.values(gate).reduce((a, b) => a + b, 0);
-        }
-        if (inFlight > 0)
-          return {
-            surface: 'store-do',
-            erased: 0,
-            remaining: inFlight,
-            note: 'refused: money in flight (settle it, then retry)',
-          };
-      }
-      let erased = 0;
-      let remaining = 0;
-      let refused = false;
-      for (const storeId of storeIds) {
-        const r = await stubFor(storeId).eraseSubject(s);
-        erased += Object.values(r.erased).reduce((a, b) => a + b, 0);
-        remaining += r.remaining;
-        if (r.refused) refused = true;
-      }
-      return {
-        surface: 'store-do',
-        erased,
-        remaining,
-        ...(refused ? { note: 'refused: money in flight (settle it, then retry)' } : {}),
-      };
-    },
-  };
-}
-
 // ---------------------------------------------------------------- platform payments (N-27)
 /** The platform-side payer PII of a merchant's InstaPay receipts and manual-payment claims (services/billing/payments-erasure.ts). */
 export interface PaymentsErasurePort {
@@ -273,45 +219,4 @@ export interface PaymentsErasurePort {
   remaining(storeIds: string[]): Promise<number>;
 }
 
-/**
- * Merchant erasure of the platform payments tables. It must run AFTER the `store-do` surface (cf/erasure/job.ts runs that
- * one first, as the money gate, and stops the job when it refuses), so payer PII is never anonymised while money is in
- * flight. A customer subject has no platform payer rows of its own (order receipts live in the StoreDO).
- */
-export function paymentsSurface(
-  port: PaymentsErasurePort,
-  storesOf: (s: Subject) => Promise<string[]>
-): ErasureSurface {
-  return {
-    name: 'platform-payments',
-    async exportSubject(): Promise<ExportPart> {
-      return { surface: 'platform-payments', ndjson: '', records: 0 };
-    },
-    async eraseSubject(s) {
-      if (s.kind !== 'merchant') return { surface: 'platform-payments', erased: 0, remaining: 0 };
-      const storeIds = await storesOf(s);
-      const { erased } = await port.scrub(storeIds, s.requestId);
-      return { surface: 'platform-payments', erased, remaining: await port.remaining(storeIds) };
-    },
-  };
-}
-
 export type { CustomerSubject };
-
-// ---------------------------------------------------------------- Vectorize (product embeddings, audit P2-7)
-/** A merchant's product vectors (namespace = the store id). Customers own none. `purge` is idempotent and throws on failure. */
-export function vectorizeSurface(purge: (storeId: string) => Promise<number>): ErasureSurface {
-  return {
-    name: 'vectorize',
-    async exportSubject(): Promise<ExportPart> {
-      // embeddings are derived from product text that the store-do export already carries
-      return { surface: 'vectorize', ndjson: '', records: 0 };
-    },
-    async eraseSubject(s): Promise<SurfaceResult> {
-      if (s.kind === 'customer')
-        return { surface: 'vectorize', erased: 0, remaining: 0, note: 'customers own no vectors' };
-      if (!s.storeId) return { surface: 'vectorize', erased: 0, remaining: 0 };
-      return { surface: 'vectorize', erased: await purge(s.storeId), remaining: 0 };
-    },
-  };
-}

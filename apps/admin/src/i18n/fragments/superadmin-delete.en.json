@@ -16,7 +16,7 @@
       "deleting": "Closing…",
       "deletedToast": "Store closed",
       "deletedToastBody": "“{name}” is offline. Closing the store is not a permanent purge.",
-      "errBillingParent": "This store is the billing parent of other stores. Move their billing first, then close it.",
+      "errBillingParent": "This is the owner's main (billing) store and they have other stores. Close the other stores first and this one last.",
       "errMoneyInFlight": "This store has money in flight (a payment or payout). Wait for it to settle and try again.",
       "errMfaRequired": "Turn on two-step verification for your account before closing a store.",
       "errSession": "Your session ended. Sign in again to continue.",

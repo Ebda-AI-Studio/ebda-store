@@ -34,6 +34,21 @@ export function isStoreSupportRoute(method: string, path: string): boolean {
 }
 
 /**
+ * Ruling ACCOUNT-CLOSE-2: an owner can always ASK to leave. An account closes only once no store is left, so no suspension
+ * refuses the owner's own deletion REQUEST or the cancellation of the subscription that blocks it. Passing this gate deletes
+ * nothing: every check stands in store-deletion.service, which holds the request of a store the PLATFORM suspended (abuse, fraud)
+ * until a super admin releases it, when it is made and again when the job runs (`heldByPlatform`).
+ */
+const OWNER_LEAVING: Record<string, RegExp> = {
+  POST: /^(?:\/api\/v\d+)?\/stores\/[^/]+\/(?:deletion(?:\/preview)?|billing\/cancel)\/?$/i,
+  DELETE: /^(?:\/api\/v\d+)?\/stores\/[^/]+\/deletion\/?$/i,
+};
+// pq-allow(unused-export): exported for unit tests
+export function isOwnerLeavingRoute(method: string, path: string): boolean {
+  return OWNER_LEAVING[method.toUpperCase()]?.test(path) ?? false;
+}
+
+/**
  * Ruling SUSPEND-REFUND-1: a suspension never strands a CUSTOMER's money. The routes that send money back to customers (a
  * refund, recording or settling one, cancelling an order) stay open during a BILLING suspension (unpaid, over limit); a
  * PLATFORM suspension (abuse / fraud) blocks them for the merchant, and a super admin refunds on the store's behalf
@@ -88,7 +103,7 @@ export function suspendedWriteBlock(
 ): AppError | null {
   if (role === 'super_admin' || store.status !== 'suspended') return null;
   if (READ_METHODS.includes(method.toUpperCase())) return null;
-  if (isStoreSupportRoute(method, fullPath)) return null;
+  if (isStoreSupportRoute(method, fullPath) || isOwnerLeavingRoute(method, fullPath)) return null;
   const billingReason = store.billingSuspendedReason ?? null;
   if (billingReason && isStoreBillingRoute(fullPath)) return null;
   // SUSPEND-REFUND-1: a billing suspension never blocks money going back to customers.
@@ -196,6 +211,7 @@ export async function requireStoreAccess(
       store.billingSuspendedReason === 'over_store_limit' &&
       !READ_METHODS.includes(req.method) &&
       !isStoreBillingRoute(`${req.baseUrl}${req.path}`) &&
+      !isOwnerLeavingRoute(req.method, `${req.baseUrl}${req.path}`) &&
       // SUSPEND-REFUND-1: money going back to customers is never blocked by a billing gate
       !isCustomerMoneyBackRoute(req.method, `${req.baseUrl}${req.path}`, req.body)
     ) {

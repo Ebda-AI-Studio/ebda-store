@@ -89,6 +89,11 @@ export {
   releaseSettingsLease,
   revertAutoConfirmation,
 } from './platform/billing-cas';
+export {
+  claimClosingMarker,
+  hasClosingMarker,
+  dropClosingMarker,
+} from './platform/account-closing';
 export { scrubReceiptsForOrders } from './do/instapay-receipts';
 export { purgeErasureLedger } from './do/erase-shopper';
 export {

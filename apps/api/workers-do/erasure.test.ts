@@ -10,7 +10,6 @@ import {
   ciSurface,
   identitySurface,
   suppressionSurface,
-  storeDoSurface,
   ciBuyerIndexKey,
   gzipText,
   gunzipText,
@@ -247,59 +246,25 @@ describe('surface: store-do (customer rows, registry driven)', () => {
       expect(await state.storage.getAlarm()).not.toBeNull()
     );
   });
-  it('merchant erasure is ALL-OR-NOTHING across stores: money in flight on B leaves clean store A untouched (Ruling NZ-D20)', async () => {
-    await seed('nz-a');
+  it('money in flight refuses the erasure of a store and leaves it open; settled, it erases and seals once', async () => {
     await seed('nz-b');
-    const stubOf = (id: string) => e.STORE_DO.get(e.STORE_DO.idFromName(id));
-    await runInDurableObject(stubOf('nz-b'), async (_i, state) => {
-      state.storage.sql.exec(
-        `INSERT INTO orders (id, store_id, buyer_key, order_number, status, payment_status, subtotal, total, shipping_address, billing_address)
-         VALUES ('nz-b-o', 'nz-b', '${BK}', 'nz-b-o', 'confirmed', 'paid', 1, 1, '{}', '{}')`
-      );
-    });
-    const closed = (id: string) =>
-      runInDurableObject(
-        stubOf(id),
-        async (_i, state) =>
-          state.storage.sql.exec("SELECT count(*) AS n FROM do_flags WHERE name = 'closed'").one().n
-      );
-    const surf = storeDoSurface(
-      id => stubOf(id) as never,
-      async () => ['nz-a', 'nz-b']
+    const stub = e.STORE_DO.get(e.STORE_DO.idFromName('nz-b'));
+    const exec = (sql: string) =>
+      runInDurableObject(stub, async (_i, state) => state.storage.sql.exec(sql).toArray());
+    const closed = async () =>
+      (await exec("SELECT count(*) AS n FROM do_flags WHERE name = 'closed'"))[0].n;
+    await exec(
+      `INSERT INTO orders (id, store_id, buyer_key, order_number, status, payment_status, subtotal, total, shipping_address, billing_address)
+       VALUES ('nz-b-o', 'nz-b', '${BK}', 'nz-b-o', 'confirmed', 'paid', 1, 1, '{}', '{}')`
     );
-    const refused = await surf.eraseSubject(merchant());
-    expect(refused.note).toMatch(/money in flight/);
+    const refused = await stub.eraseSubject(merchant());
+    expect(refused.refused).toBeTruthy();
     expect(refused.remaining).toBeGreaterThan(0);
-    expect(refused.erased).toBe(0);
-    expect(await closed('nz-a')).toBe(0); // A was NOT anonymised or sealed
-    expect(await closed('nz-b')).toBe(0);
-    // settle B's order: the retry now erases both
-    await runInDurableObject(stubOf('nz-b'), async (_i, state) => {
-      state.storage.sql.exec("UPDATE orders SET status = 'delivered' WHERE id = 'nz-b-o'");
-    });
-    const ok = await surf.eraseSubject(merchant());
-    expect(ok.remaining).toBe(0);
-    expect(await closed('nz-a')).toBe(1);
-    expect(await closed('nz-b')).toBe(1);
-    expect((await surf.eraseSubject(merchant())).remaining).toBe(0); // re-erasing sealed stores is a no-op
-  });
-  it('the surface fans out over the subject stores and sums the stub results', async () => {
-    const calls: string[] = [];
-    const surf = storeDoSurface(
-      id => ({
-        moneyInFlight: async () => ({}),
-        exportSubject: async () => ({ tables: { t: [{ a: id }] } }),
-        eraseSubject: async () => (
-          calls.push(id),
-          { erased: { t: 2 }, remaining: id === 's2' ? 1 : 0 }
-        ),
-      }),
-      async () => ['s1', 's2']
-    );
-    const r = await surf.eraseSubject(customer());
-    expect(calls).toEqual(['s1', 's2']);
-    expect(r).toMatchObject({ erased: 4, remaining: 1 });
-    expect((await surf.exportSubject(customer())).records).toBe(2);
+    expect(await closed()).toBe(0);
+    await exec("UPDATE orders SET status = 'delivered' WHERE id = 'nz-b-o'");
+    expect((await stub.eraseSubject(merchant())).remaining).toBe(0);
+    expect(await closed()).toBe(1);
+    expect((await stub.eraseSubject(merchant())).remaining).toBe(0); // re-erasing a sealed store is a no-op
   });
 });
 

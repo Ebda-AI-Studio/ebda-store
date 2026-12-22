@@ -177,6 +177,17 @@ export async function recordSuspension(
 }
 
 /**
+ * Is this store already in a PLATFORM suspension? A billing suspension is not one: suspending such a store for abuse starts a
+ * new episode, so it always leaves its note (with or without a reason), which `suspendedByPlatform` reads.
+ */
+export function inPlatformSuspension(store: {
+  status: string;
+  billingSuspendedReason?: string | null;
+}): boolean {
+  return store.status === 'suspended' && !store.billingSuspendedReason;
+}
+
+/**
  * Super-admin side: reject the open appeal (staff replied by e-mail, the store stays suspended). Stamps `rejected_at`,
  * which starts the merchant's 24 h cooldown. 404 when there is no open appeal.
  */

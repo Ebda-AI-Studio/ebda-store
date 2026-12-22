@@ -523,6 +523,14 @@ describe('episode notes (recordSuspension / getSuspension)', () => {
       'Counterfeit goods'
     );
   });
+  it('ACCOUNT-CLOSE-2: suspending a store that is only suspended over billing is a new episode, not a repeat', async () => {
+    const { inPlatformSuspension } = await import('@api/services/trust-requests.service');
+    expect(inPlatformSuspension({ status: 'suspended', billingSuspendedReason: 'unpaid' })).toBe(
+      false
+    );
+    expect(inPlatformSuspension({ status: 'suspended', billingSuspendedReason: null })).toBe(true);
+    expect(inPlatformSuspension({ status: 'active', billingSuspendedReason: null })).toBe(false);
+  });
   it('a repeat suspend WITH a new reason replaces what the merchant reads', async () => {
     const svc = await import('@api/services/trust-requests.service');
     const db = fakePrisma as any;

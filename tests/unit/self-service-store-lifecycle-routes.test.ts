@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   schedule: vi.fn(),
   cancel: vi.fn(),
   status: vi.fn(),
+  release: vi.fn(),
   exportBundle: vi.fn(),
   exportPreview: vi.fn(),
 }));
@@ -32,6 +33,7 @@ vi.mock('@api/services/store-deletion.service', async () => {
     scheduleStoreDeletion: m.schedule,
     cancelStoreDeletion: m.cancel,
     readDeletionStatus: m.status,
+    releaseHeldDeletion: m.release,
   };
 });
 vi.mock('@api/services/store-deletion.wiring', () => ({ productionDeletionDeps: () => ({}) }));
@@ -172,6 +174,20 @@ it('super_admin: status and cancel carry the role (platform override); preview d
     .set('x-user', 'root-1')
     .send({});
   expect(m.preview.mock.calls[0][0].role).toBeUndefined();
+});
+
+it('release of a held deletion: super admin only, never the owner', async () => {
+  m.release.mockResolvedValue({ id: 'r2', state: 'pending', executeAfter: 'x' });
+  const post = (role: string) =>
+    request(app).post('/stores/store-a/deletion/release').set('x-role', role).send({});
+  for (const role of ['store_admin', 'staff', 'customer'])
+    expect((await post(role)).status, role).toBe(403);
+  expect(m.release).not.toHaveBeenCalled();
+  expect((await post('super_admin')).status).toBe(200);
+  expect(m.release).toHaveBeenCalledWith(
+    expect.objectContaining({ storeId: 'store-a', role: 'super_admin' }),
+    expect.anything()
+  );
 });
 
 it('export (M2): needs the step-up token; GET is gone; the zip goes to the owner, 413 over the cap', async () => {

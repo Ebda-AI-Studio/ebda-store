@@ -126,6 +126,7 @@ describe('OwnerStoreLifecycle', () => {
     ['EXECUTION_EXHAUSTED', /support has been told/],
     ['ERASURE_NOT_ENABLED', /not switched on yet/],
     ['FISCAL_ARCHIVE_FAILED', /tax records/],
+    ['STORE_SUSPENDED_BY_PLATFORM', /our team has to approve/],
     ['SOMETHING_NEW', /on hold\. Contact Ebda Store support/],
   ])(
     'a pending request held by %s shows its own reason, never the money-in-flight text',
@@ -160,6 +161,39 @@ describe('OwnerStoreLifecycle', () => {
     expect(await screen.findByText(/deleted on 2026-11-28/)).toBeTruthy();
     expect(screen.queryByText('Download my data')).toBeNull();
     expect(screen.getByText('Cancel the deletion')).toBeTruthy();
+  });
+
+  it('ACCOUNT-CLOSE-2: the owner of a suspended store is told that approval comes first, with a contact and no date', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        request: { id: 'r1', state: 'pending', executeAfter: '2026-11-28T10:00:00Z' },
+        isOwner: true,
+        heldByPlatform: true,
+      },
+      error: null,
+    });
+    render(<OwnerStoreLifecycle storeId="s1" />);
+    expect(await screen.findByText(/our team has to approve.*ahlan@ebda\.app/)).toBeTruthy();
+    expect(screen.queryByText(/deleted on/)).toBeNull();
+    expect(screen.queryByText('Approve the deletion')).toBeNull();
+    expect(screen.getByText('Cancel the deletion')).toBeTruthy();
+  });
+
+  it('ACCOUNT-CLOSE-2: a super admin approves a held deletion only after a second press', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        request: { id: 'r1', state: 'pending', executeAfter: '2026-11-28T10:00:00Z' },
+        isOwner: false,
+        heldByPlatform: true,
+      },
+      error: null,
+    });
+    apiPost.mockResolvedValue({ data: {}, error: null });
+    render(<OwnerStoreLifecycle storeId="s1" />);
+    fireEvent.click(await screen.findByText('Approve the deletion'));
+    expect(apiPost).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Approve'));
+    await waitFor(() => expect(apiPost).toHaveBeenCalledWith('/api/v1/stores/s1/deletion/release'));
   });
 
   it('an owner with nothing pending sees nothing for a non-owner with nothing pending', async () => {

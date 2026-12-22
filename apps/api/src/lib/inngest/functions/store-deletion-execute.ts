@@ -106,7 +106,7 @@ export const storeDeletionExecute: JobDef = inngest.createFunction(
         scope: 'store',
         source: 'job.store-deletion-execute',
         title: `Owner store deletion blocked for ${MAX_BLOCKED_DAYS} days`,
-        body: `Store ${storeId}, request ${requestId}: money in flight or billing still blocks the deletion the owner asked for.`,
+        body: `Store ${storeId}, request ${requestId}: money in flight, billing or a platform suspension still blocks the deletion the owner asked for.`,
       } as Parameters<typeof sendAlert>[0])
     );
     return { outcome: 'blocked-too-long' };

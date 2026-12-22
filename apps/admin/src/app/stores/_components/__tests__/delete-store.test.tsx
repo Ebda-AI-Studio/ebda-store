@@ -128,7 +128,7 @@ describe('super-admin delete store', () => {
   });
 
   it.each([
-    ['STORE_IS_BILLING_PARENT', 'المتجر الأساسي لفواتير'],
+    ['STORE_IS_BILLING_PARENT', 'المتجر الرئيسي اللي بيتحاسب عليه'],
     ['STORE_HAS_MONEY_IN_FLIGHT', 'فلوس لسه في الطريق'],
   ])('409 %s shows the Arabic message and keeps the row', async (code, text) => {
     apiDelete.mockResolvedValue({ data: null, error: { code, status: 409, message: 'English' } });

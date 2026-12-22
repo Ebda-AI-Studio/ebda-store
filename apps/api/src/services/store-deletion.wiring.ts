@@ -5,7 +5,10 @@ import { inngest } from '../lib/inngest/client';
 import { storeWritesToDo } from '../lib/repo-factory';
 import { ownerStores } from '../lib/store-create-do';
 import { StoreService, evictDeletedStoreCaches } from './store.service';
-import { BILLED_SUBSCRIPTION_STATUSES } from './account-closure-guard';
+import { BRAND } from '@ebda/shared';
+import { isBilledSubscription } from './account-closure-guard';
+import { sendAlert } from './alerts.service';
+import { PLATFORM_SUSPENSION_HOLDS_DELETION, suspendedByPlatform } from './platform-suspension';
 import { EmailService } from './email.service';
 import { sortOwnerStores } from './billing/billing-parent';
 import { moneyInFlight } from './store-closure.service';
@@ -112,9 +115,12 @@ export function productionDeletionDeps(): DeletionDeps {
     },
     async hasBilledSubscription(storeId) {
       const sub = await withStore(storeId, tx =>
-        tx.storeSubscription.findUnique({ where: { storeId }, select: { status: true } })
+        tx.storeSubscription.findUnique({
+          where: { storeId },
+          select: { status: true, planCode: true },
+        })
       );
-      return !!sub && (BILLED_SUBSCRIPTION_STATUSES as readonly string[]).includes(sub.status);
+      return isBilledSubscription(sub);
     },
     async isBillingParentWithSiblings(store) {
       if (!store.ownerId) return false;
@@ -144,6 +150,22 @@ export function productionDeletionDeps(): DeletionDeps {
         PDPL_CF_ERASURE_ENABLED: b?.PDPL_CF_ERASURE_ENABLED ?? process.env.PDPL_CF_ERASURE_ENABLED,
       });
     },
+    suspendedByPlatform,
+    async alertOps({ storeId, requestId }) {
+      await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store: { id: storeId, name: storeId },
+        source: 'store.deletion.suspended',
+        title: 'The owner of a suspended store asked to delete it',
+        body: `Store ${storeId}, request ${requestId}. ${
+          PLATFORM_SUSPENSION_HOLDS_DELETION
+            ? 'Nothing is deleted until a super admin releases it in the store settings. Decide whether the records are still needed.'
+            : 'It is deleted when the 14 days end, unless a super admin cancels it in the store settings.'
+        }`,
+        throttleBy: requestId,
+      }).catch(() => undefined);
+    },
     async ownerEmail(userId) {
       return (await getAccountState(userId))?.email || null;
     },
@@ -169,6 +191,11 @@ export function productionDeletionDeps(): DeletionDeps {
           subject: `Ebda Store: ${info.storeName} will be deleted on ${when}`,
           en: `You asked to delete ${info.storeName} (${info.slug}). It will be deleted on ${when}. Until then you can cancel from Settings > Danger zone.`,
           ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). هيتحذف يوم ${when}. لحد وقتها تقدر تلغي الطلب من الإعدادات، منطقة الخطر.`,
+        },
+        held: {
+          subject: `Ebda Store: we received your request to delete ${info.storeName}`,
+          en: `You asked to delete ${info.storeName} (${info.slug}). Ebda Store suspended this store, so our team has to approve the deletion first and nothing is deleted until then. Write to ${BRAND.supportEmail} if you want to talk to us about it.`,
+          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). المتجر ده موقوف من Ebda Store، فلازم فريقنا يوافق على الحذف الأول، ومفيش حاجة هتتمسح لحد وقتها. لو عايز تتكلم معانا اكتبلنا على ${BRAND.supportEmail}.`,
         },
         cancelled: {
           subject: `Ebda Store: deletion of ${info.storeName} cancelled`,

@@ -23,6 +23,7 @@ import {
   cancelStoreDeletion,
   executeStoreDeletion,
   readDeletionStatus,
+  releaseHeldDeletion,
   type DeletionDeps,
   type DeletionRequest,
   type ErasureMarker,
@@ -90,6 +91,8 @@ function makeDeps(over: Partial<DeletionDeps> = {}, store?: Partial<DeletionStor
       deleted = true;
     }),
     erasureBlocked: vi.fn(async () => false),
+    suspendedByPlatform: vi.fn(async () => false),
+    alertOps: vi.fn(async () => undefined),
     ownerEmail: vi.fn(async () => 'owner@example.com' as string | null),
     audit: vi.fn(async () => undefined),
     emit: vi.fn(async () => undefined),
@@ -426,6 +429,134 @@ describe('execute (after the cooling-off)', () => {
       executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, h.deps)
     ).rejects.toThrow('boom');
     expect(h.state.store.deletionRequest?.state).toBe('executing');
+  });
+});
+
+/**
+ * Ruling ACCOUNT-CLOSE-2. Mutations: drop the `heldByPlatform` check from `executeStoreDeletion` -> "suspended during the 14 days"
+ * and "never erased without a release" redden; keep the old request id in `releaseHeldDeletion` -> "exactly one job" reddens.
+ */
+describe('platform suspension: the request is recorded, only a super admin lets it run', () => {
+  const ROOT = { storeId: 'store-a', userId: 'root-1', role: 'super_admin' };
+  const run = (deps: DeletionDeps, requestId: string) =>
+    executeStoreDeletion({ storeId: 'store-a', requestId }, deps);
+  async function asked(suspended: boolean) {
+    const h = makeDeps();
+    h.deps.suspendedByPlatform.mockResolvedValue(suspended);
+    const r = await scheduleStoreDeletion(
+      {
+        storeId: 'store-a',
+        userId: OWNER,
+        confirmToken: await mintToken(h.deps),
+        typedSlug: 'shop-a',
+      },
+      h.deps
+    );
+    return { ...h, r };
+  }
+
+  it('the owner of a suspended store can ask: recorded, ops alerted, and told that approval comes first', async () => {
+    const { deps, state, r } = await asked(true);
+    expect(state.store.deletionRequest).toMatchObject({ id: r.id, state: 'pending' });
+    expect(deps.alertOps).toHaveBeenCalledWith({ storeId: 'store-a', requestId: r.id });
+    expect(deps.notifyOwner).toHaveBeenCalledTimes(1);
+    expect(deps.notifyOwner).toHaveBeenCalledWith('held', expect.anything());
+    expect(await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps)).toMatchObject({
+      ok: true,
+      heldByPlatform: true,
+    });
+    expect(await readDeletionStatus({ storeId: 'store-a', userId: OWNER }, deps)).toMatchObject({
+      heldByPlatform: true,
+    });
+  });
+  it('is never erased without a release, however often the job looks', async () => {
+    const { deps, state, advance, r } = await asked(true);
+    for (let day = 0; day < 3; day++) {
+      advance(COOLING_OFF_MS + 1);
+      expect((await run(deps, r.id)).outcome).toBe('blocked');
+    }
+    expect(deps.erasure.begin).not.toHaveBeenCalled();
+    expect(deps.deleteStore).not.toHaveBeenCalled();
+    expect(state.store.deletionRequest).toMatchObject({
+      state: 'pending',
+      lastBlock: { code: 'STORE_SUSPENDED_BY_PLATFORM' },
+    });
+    // once when asked, once when the 14 days ended, not on every daily re-check
+    expect(deps.alertOps).toHaveBeenCalledTimes(2);
+  });
+  it('a store suspended during the 14 days is not erased; it runs once the suspension is lifted', async () => {
+    const { deps, advance, r } = await asked(false);
+    expect(deps.alertOps).not.toHaveBeenCalled();
+    advance(COOLING_OFF_MS + 1);
+    deps.suspendedByPlatform.mockResolvedValue(true);
+    expect((await run(deps, r.id)).outcome).toBe('blocked');
+    expect(deps.deleteStore).not.toHaveBeenCalled();
+    expect(deps.alertOps).toHaveBeenCalledTimes(1);
+    deps.suspendedByPlatform.mockResolvedValue(false);
+    expect((await run(deps, r.id)).outcome).toBe('executed');
+  });
+  it('a super admin releases it: exactly one job, on the date the owner was given, audited', async () => {
+    const { deps, advance, r } = await asked(true);
+    const released = await releaseHeldDeletion(ROOT, deps);
+    expect(released).toMatchObject({
+      state: 'pending',
+      executeAfter: r.executeAfter,
+      requestedBy: OWNER,
+      releasedBy: 'root-1',
+    });
+    expect(released.id).not.toBe(r.id);
+    expect(deps.emit).toHaveBeenLastCalledWith(
+      'store/deletion.scheduled',
+      expect.objectContaining({ requestId: released.id })
+    );
+    expect(deps.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'STORE_DELETION_RELEASED', userId: 'root-1' })
+    );
+    expect((await run(deps, released.id)).outcome).toBe('not-due');
+    advance(COOLING_OFF_MS + 1);
+    expect((await run(deps, r.id)).outcome).toBe('stale'); // the first job ends
+    expect((await run(deps, released.id)).outcome).toBe('executed');
+    expect(deps.deleteStore).toHaveBeenCalledTimes(1);
+  });
+  it('a release still leaves the other checks: money in flight blocks the released deletion', async () => {
+    const { deps, advance } = await asked(true);
+    const released = await releaseHeldDeletion(ROOT, deps);
+    advance(COOLING_OFF_MS + 1);
+    deps.moneyInFlight.mockResolvedValue({ paidUndelivered: 1 });
+    expect((await run(deps, released.id)).outcome).toBe('blocked');
+    expect(deps.deleteStore).not.toHaveBeenCalled();
+  });
+  it('a release counts for one request: cancelled and asked again, it waits again', async () => {
+    const { deps } = await asked(true);
+    await releaseHeldDeletion(ROOT, deps);
+    await cancelStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
+    expect(await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps)).toMatchObject({
+      heldByPlatform: true,
+    });
+  });
+  it('the owner cannot release it, and there is nothing to release on a store that is not held', async () => {
+    const held = await asked(true);
+    await expect(
+      releaseHeldDeletion({ storeId: 'store-a', userId: OWNER, role: 'store_admin' }, held.deps)
+    ).rejects.toMatchObject({ statusCode: 403 });
+    const plain = await asked(false);
+    await expect(releaseHeldDeletion(ROOT, plain.deps)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'DELETION_NOT_HELD',
+    });
+  });
+  it('a release keeps an unreadable date unreadable, so the run still refuses it', async () => {
+    const { deps, state } = await asked(true);
+    state.store.deletionRequest = { ...state.store.deletionRequest!, executeAfter: 'soon' };
+    const released = await releaseHeldDeletion(ROOT, deps);
+    expect((await run(deps, released.id)).outcome).toBe('not-due');
+  });
+  it('a suspension that cannot be read stops the run, it never deletes', async () => {
+    const { deps, advance, r } = await asked(false);
+    advance(COOLING_OFF_MS + 1);
+    deps.suspendedByPlatform.mockRejectedValue(new Error('unreachable'));
+    await expect(run(deps, r.id)).rejects.toThrow('unreachable');
+    expect(deps.deleteStore).not.toHaveBeenCalled();
   });
 });
 

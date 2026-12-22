@@ -12,6 +12,7 @@ import {
   revokeIdentityIfManaged,
   updateIdentityProfile,
 } from '../lib/identity-client';
+import { claimAccountClosing } from '../lib/account-closing-fence';
 import { isDemoOwnerEmail } from './demo-owner-guard';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
@@ -2988,8 +2989,11 @@ export class AuthService {
       throw new AppError(
         409,
         'USER_OWNS_STORES',
-        `You still own ${owned.length} store(s). Delete or transfer them first.`
+        `You still own ${owned.length} store(s). Delete them first.`
       );
+    // Atomic with store creation: a store created since the read above refuses the claim (lib/account-closing-fence.ts).
+    if (!(await claimAccountClosing(userId)))
+      throw new AppError(409, 'USER_OWNS_STORES', 'You still own a store. Delete it first.');
     await eraseIdentityUser(userId);
     await eraseHubUserData({ userId, email: acct.email });
     return { crmChecked: false, crmRowsScrubbed: 0, crmAmbiguous: false };

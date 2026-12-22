@@ -24,6 +24,7 @@ interface Preview {
   storeName: string;
   coolingOffDays: number;
   confirmToken: string;
+  heldByPlatform?: boolean;
 }
 interface Reason {
   code: string;
@@ -36,6 +37,7 @@ export function slugMatches(typed: string, slug: string): boolean {
 
 /** Every code the API can put on a refusal or on `lastBlock`; an unknown code reads as "held, support has it", never as another reason. */
 const REASON_KEYS: Record<string, string> = {
+  STORE_SUSPENDED_BY_PLATFORM: 'reasonSuspended',
   STORE_HAS_MONEY_IN_FLIGHT: 'reasonMoney',
   STORE_HAS_BILLED_SUBSCRIPTION: 'reasonBilling',
   STORE_IS_BILLING_PARENT: 'reasonParent',
@@ -52,6 +54,9 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const [visible, setVisible] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [request, setRequest] = useState<DeletionRequest | null>(null);
+  // The platform suspended the store: the request waits until a super admin releases it (Ruling ACCOUNT-CLOSE-2).
+  const [held, setHeld] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const [open, setOpen] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -71,6 +76,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
     const { data, error: err } = await apiGet<{
       request: DeletionRequest | null;
       isOwner: boolean;
+      heldByPlatform?: boolean;
     }>(`${base}/deletion`);
     if (err || !data) {
       setVisible(false);
@@ -80,6 +86,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
     const open =
       data.request && ['pending', 'executing'].includes(data.request.state) ? data.request : null;
     setRequest(open);
+    setHeld(open !== null && data.heldByPlatform === true);
     setIsOwner(data.isOwner);
     // The owner sees everything; a platform super admin who is not the owner sees only a pending deletion (and can cancel it).
     setVisible(data.isOwner || open !== null);
@@ -126,10 +133,12 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       setError(err.message);
       return;
     }
-    toastSuccess(
-      t('scheduledToast'),
-      t('scheduledToastBody', { date: (data?.executeAfter ?? '').slice(0, 10) })
-    );
+    if (preview.heldByPlatform) toastSuccess(t('heldToast'), t('reasonSuspended'));
+    else
+      toastSuccess(
+        t('scheduledToast'),
+        t('scheduledToastBody', { date: (data?.executeAfter ?? '').slice(0, 10) })
+      );
     markClean(); // the typed address is spent: the dialog closes without a prompt
     setOpen(false);
     await loadStatus();
@@ -144,6 +153,20 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       return;
     }
     toastSuccess(t('cancelledToast'), t('cancelledToastBody'));
+    await loadStatus();
+  }, [base, t, toastSuccess, loadStatus]);
+
+  const release = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    const { error: err } = await apiPost(`${base}/deletion/release`);
+    setBusy(false);
+    setReleasing(false);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    toastSuccess(t('releasedToast'));
     await loadStatus();
   }, [base, t, toastSuccess, loadStatus]);
 
@@ -206,18 +229,25 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {request ? (
           <>
             <p className="mt-1 text-sm text-foreground">
-              {t('pendingBody', { date: request.executeAfter.slice(0, 10) })}
+              {held
+                ? t(isOwner ? 'reasonSuspended' : 'heldAdminBody')
+                : t('pendingBody', { date: request.executeAfter.slice(0, 10) })}
             </p>
-            {request.lastBlock && (
+            {request.lastBlock && !held && (
               <p role="status" className="mt-2 text-sm text-destructive-ink">
                 {t(reasonKey(request.lastBlock.code))}
               </p>
             )}
             {request.state === 'pending' && (
-              <div className="mt-4">
+              <div className="mt-4 flex flex-wrap gap-3">
                 <Button variant="outline" onClick={cancel} disabled={busy} isLoading={busy}>
                   {t('cancelButton')}
                 </Button>
+                {held && !isOwner && (
+                  <Button variant="destructive" onClick={() => setReleasing(true)} disabled={busy}>
+                    {t('releaseButton')}
+                  </Button>
+                )}
               </div>
             )}
             {request.state === 'executing' && (
@@ -244,6 +274,21 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       </div>
 
       <Modal
+        isOpen={releasing}
+        onClose={busy ? () => {} : () => setReleasing(false)}
+        title={t('releaseTitle')}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-foreground">
+            {t('releaseBody', { date: request?.executeAfter.slice(0, 10) ?? '' })}
+          </p>
+          <Button variant="destructive" onClick={release} disabled={busy} isLoading={busy}>
+            {t('releaseConfirm')}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
         isOpen={open}
         onClose={busy ? () => {} : () => setOpen(false)}
         title={t('dialogTitle')}
@@ -262,7 +307,12 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {preview && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              {t('consequence', { name: preview.storeName, days: String(preview.coolingOffDays) })}
+              {preview.heldByPlatform
+                ? t('reasonSuspended')
+                : t('consequence', {
+                    name: preview.storeName,
+                    days: String(preview.coolingOffDays),
+                  })}
             </p>
             <div>
               <label
@@ -289,7 +339,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
               isLoading={busy}
               onClick={submit}
             >
-              {t('submit')}
+              {t(preview.heldByPlatform ? 'submitHeld' : 'submit')}
             </Button>
           </div>
         )}

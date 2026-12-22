@@ -6,13 +6,19 @@ vi.mock('@api/lib/store-backend', () => ({ storeDo: vi.fn() }));
 
 import { anonymiseDeletedStore } from '@api/lib/store-delete-post-commit';
 import { purgeStoreVectorsWith } from '@api/lib/search/purge-store-vectors';
-import { vectorizeSurface } from '@api/cf/erasure/surfaces';
 
 describe('P2-7: vectors die with the store', () => {
   it('anonymiseDeletedStore purges the store vectors', async () => {
     const purgeVectors = vi.fn(async () => 3);
     const r = await anonymiseDeletedStore('s1', { purgeVectors, alert: vi.fn() });
     expect(purgeVectors).toHaveBeenCalledWith('s1');
+    expect(r.failed).toEqual([]);
+  });
+
+  it('anonymiseDeletedStore scrubs the platform payer fields of that store', async () => {
+    const erasePayments = vi.fn(async () => undefined);
+    const r = await anonymiseDeletedStore('s1', { erasePayments, alert: vi.fn() });
+    expect(erasePayments.mock.calls).toEqual([['s1', 'store-delete-s1']]);
     expect(r.failed).toEqual([]);
   });
 
@@ -62,20 +68,5 @@ describe('P2-7: vectors die with the store', () => {
         listProductIds: list,
       })
     ).rejects.toThrow('boom');
-  });
-
-  it('the closure erasure surface purges a merchant store and ignores customers', async () => {
-    const purge = vi.fn(async () => 2);
-    const s = vectorizeSurface(purge);
-    const m = await s.eraseSubject({
-      kind: 'merchant',
-      requestId: 'r',
-      storeId: 's1',
-      ownerUserId: 'u',
-    } as never);
-    expect(purge).toHaveBeenCalledWith('s1');
-    expect(m).toMatchObject({ erased: 2, remaining: 0 });
-    await s.eraseSubject({ kind: 'customer', requestId: 'r', buyerKey: 'b' } as never);
-    expect(purge).toHaveBeenCalledTimes(1);
   });
 });

@@ -69,6 +69,7 @@ import { StoreFaqService } from '../services/store-faq.service';
 import { closeClaimsOnSlugGrant } from '../services/trust-grants';
 import {
   closeAppealsOnReactivation,
+  inPlatformSuspension,
   recordSuspension,
   rejectAppeal,
   type TrustDb,
@@ -938,7 +939,10 @@ router.patch(
       // merchant can file again).
       const storeId = req.params.id;
       const current = await withStore(storeId, tx =>
-        tx.store.findUnique({ where: { id: storeId }, select: { status: true } })
+        tx.store.findUnique({
+          where: { id: storeId },
+          select: { status: true, billingSuspendedReason: true },
+        })
       );
       if (!current) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
       // Before the notes: a refused opening must not close the merchant's appeal.
@@ -951,7 +955,7 @@ router.patch(
             storeId,
             req.user!,
             parsedStatus.data.reason,
-            String(current.status) === 'suspended'
+            inPlatformSuspension(current)
           );
         } else {
           await closeAppealsOnReactivation(trustDb, storeId);

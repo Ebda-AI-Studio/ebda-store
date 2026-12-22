@@ -23,6 +23,7 @@ import {
   cancelStoreDeletion,
   executeStoreDeletion,
   previewStoreDeletion,
+  releaseHeldDeletion,
   scheduleStoreDeletion,
   type DeletionDeps,
 } from '../src/services/store-deletion.service';
@@ -92,7 +93,10 @@ const actions = (storeId: string) => audits.filter(a => a.storeId === storeId).m
 
 let seq = 0;
 /** A live DO store owned by `owner`, with 3 delivered paid orders carrying a buyer, an ETA receipt and the owner's staff row. */
-async function liveStore(owner: string, opts: { subscription?: string; orders?: number } = {}) {
+async function liveStore(
+  owner: string,
+  opts: { subscription?: string; plan?: string; orders?: number } = {}
+) {
   const id = crypto.randomUUID(); // store ids are UUIDs (the scope resolver refuses anything else)
   ++seq;
   await e.PLATFORM_DB.prepare(
@@ -102,9 +106,9 @@ async function liveStore(owner: string, opts: { subscription?: string; orders?: 
     .run();
   if (opts.subscription)
     await e.PLATFORM_DB.prepare(
-      "INSERT INTO store_subscriptions (id, store_id, plan_code, status) VALUES (?1, ?2, 'growth', ?3)"
+      'INSERT INTO store_subscriptions (id, store_id, plan_code, status) VALUES (?1, ?2, ?4, ?3)'
     )
-      .bind(crypto.randomUUID(), id, opts.subscription)
+      .bind(crypto.randomUUID(), id, opts.subscription, opts.plan ?? 'growth')
       .run();
   const stub = stubFor(id);
   await op(stub, id, 'cancel', { orderId: 'nope' });
@@ -301,6 +305,38 @@ describe('owner store deletion: the guards (real wiring)', () => {
     expect(p.ok).toBe(false);
     if (!p.ok) expect(p.reasons.map(r => r.code)).toContain('STORE_HAS_BILLED_SUBSCRIPTION');
     expect(await request(id)).toBeNull();
+  });
+
+  it('GUARD billed subscription: the free plan a super admin assigned (status active) is not billed, so its owner can leave', async () => {
+    const { id } = await liveStore('owner-free', { subscription: 'active', plan: 'free' });
+    const p = await previewStoreDeletion({ storeId: id, userId: 'owner-free' }, deps());
+    expect(p.ok).toBe(true);
+  });
+
+  it('PLATFORM SUSPENSION (ACCOUNT-CLOSE-2): a store suspended during the 14 days is not erased; released by a super admin, it is', async () => {
+    const { id, stub } = await liveStore('owner-susp');
+    const r = await scheduled('owner-susp', id);
+    await e.PLATFORM_DB.prepare("UPDATE stores SET status = 'suspended' WHERE id = ?1")
+      .bind(id)
+      .run();
+    await runInDurableObject(stub, (_i, s) =>
+      s.storage.sql.exec("UPDATE store_profile SET status = 'suspended'")
+    );
+    clock = Date.parse(r.executeAfter) + 1_000;
+    const held = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
+    expect(held.outcome).toBe('blocked');
+    expect((await directory(id))!.deleted_at).toBeNull();
+    expect(await request(id)).toMatchObject({
+      state: 'pending',
+      lastBlock: { code: 'STORE_SUSPENDED_BY_PLATFORM' },
+    });
+    const released = await releaseHeldDeletion(
+      { storeId: id, userId: 'platform-admin', role: 'super_admin' },
+      deps()
+    );
+    const out = await executeStoreDeletion({ storeId: id, requestId: released.id }, deps());
+    expect(out.outcome).toBe('executed');
+    expect((await directory(id))!.deleted_at).not.toBeNull();
   });
 
   it("GUARD billing parent with siblings: the owner's billing (main) store cannot be deleted while other stores exist", async () => {

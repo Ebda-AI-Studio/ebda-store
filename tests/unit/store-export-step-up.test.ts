@@ -66,6 +66,7 @@ describe('export step-up (M2)', () => {
       hasBilledSubscription: async () => false,
       isBillingParentWithSiblings: async () => false,
       erasureBlocked: async () => false,
+      suspendedByPlatform: async () => false,
     };
     const del = await previewStoreDeletion(
       { storeId: 'store-a', userId: 'owner-1' },

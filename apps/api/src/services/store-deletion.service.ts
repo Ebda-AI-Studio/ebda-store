@@ -6,6 +6,7 @@ import {
   signConfirmToken,
   verifyConfirmToken,
 } from '../mcp/merchant-confirm-token';
+import { PLATFORM_SUSPENSION_HOLDS_DELETION } from './platform-suspension';
 
 /**
  * Owner-initiated store deletion (SELF-SERVICE gap A11, Ruling STORE-LIFECYCLE-1).
@@ -41,6 +42,9 @@ export interface DeletionRequest {
   lastBlock?: { code: string; at: string; reason?: string };
   /** How many times a failed execution was put back and re-queued (capped at MAX_EXECUTION_RECOVERIES). */
   recoveries?: number;
+  /** A super admin let the deletion of a platform-suspended store go ahead (Ruling ACCOUNT-CLOSE-2). */
+  releasedAt?: string;
+  releasedBy?: string;
 }
 interface DeletionStore {
   id: string;
@@ -51,6 +55,7 @@ interface DeletionStore {
 }
 interface GuardReason {
   code:
+    | 'STORE_SUSPENDED_BY_PLATFORM'
     | 'STORE_HAS_MONEY_IN_FLIGHT'
     | 'STORE_HAS_BILLED_SUBSCRIPTION'
     | 'STORE_IS_BILLING_PARENT'
@@ -119,6 +124,10 @@ export interface DeletionDeps {
    * delete) and `PDPL_CF_ERASURE_ENABLED` is not "true". Ruling DEL-FLAG-1: such a deletion is refused, never run without erasure.
    */
   erasureBlocked(storeId: string): Promise<boolean>;
+  /** The platform (not billing) suspended this store. A throw stops the run: nothing is deleted. */
+  suspendedByPlatform(storeId: string): Promise<boolean>;
+  /** Tells ops that the owner of a platform-suspended store wants it deleted. Never throws. Ids only, no personal data. */
+  alertOps(info: { storeId: string; requestId: string }): Promise<void>;
   /** The owner's current address (identity service), or null. The request never stores an address. */
   ownerEmail(userId: string): Promise<string | null>;
   audit(entry: {
@@ -132,18 +141,20 @@ export interface DeletionDeps {
   /** `id` makes the send idempotent: a second send with the same id is dropped by the queue (used where a handler can run twice). */
   emit(name: string, data: Record<string, unknown>, opts?: { id?: string }): Promise<void>;
   notifyOwner(
-    kind: 'scheduled' | 'cancelled' | 'executed' | 'voided' | 'exported',
+    kind: 'scheduled' | 'held' | 'cancelled' | 'executed' | 'voided' | 'exported',
     info: { to: string | null; storeName: string; slug: string; executeAfter?: string }
   ): Promise<void>;
 }
 
 const REASON_MESSAGES: Record<GuardReason['code'], string> = {
+  STORE_SUSPENDED_BY_PLATFORM:
+    'المتجر ده موقوف من Ebda Store، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
   STORE_HAS_MONEY_IN_FLIGHT:
     'المتجر لسه عليه فلوس في الطريق (طلبات مدفوعة ما اتسلمتش، تحويلات مستنية تأكيد، مرتجعات مفتوحة، دفع عند الاستلام ما اتسواش أو نزاع على دفع). خلّصها الأول وبعدين جرّب تاني.',
   STORE_HAS_BILLED_SUBSCRIPTION:
     'اشتراك المتجر لسه شغال ومتحاسب عليه. الغي الاشتراك من صفحة الفوترة الأول وبعدين جرّب تاني.',
   STORE_IS_BILLING_PARENT:
-    'ده المتجر الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. انقل الفوترة لمتجر تاني الأول.',
+    'ده متجرك الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. امسح المتاجر التانية الأول، وده في الآخر.',
   ERASURE_NOT_ENABLED:
     'حذف المتجر لسه ماتفعّلش على المنصة، فمحدش اتمسحله حاجة. هنكمّل طلبك مع الدعم أول ما يتفعّل.',
   FISCAL_ARCHIVE_FAILED:
@@ -165,6 +176,20 @@ export async function assertStoreOwner(
     throw new AppError(403, 'OWNER_ONLY', 'Only the store owner can do this');
   }
   return store;
+}
+
+/**
+ * Does this store's deletion wait for a super admin (Ruling ACCOUNT-CLOSE-2)? The owner may always ASK; while the platform
+ * suspends the store the request is only recorded, and a release counts for that one request. Decided here and not on the route,
+ * because the store may be suspended during the 14 days and the job has no route.
+ */
+export async function heldByPlatform(
+  deps: Pick<DeletionDeps, 'suspendedByPlatform'>,
+  store: { id: string; deletionRequest: DeletionRequest | null }
+): Promise<boolean> {
+  const req = store.deletionRequest;
+  if (req?.releasedAt && (req.state === 'pending' || req.state === 'executing')) return false;
+  return PLATFORM_SUSPENSION_HOLDS_DELETION && (await deps.suspendedByPlatform(store.id));
 }
 
 async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise<GuardReason[]> {
@@ -215,6 +240,8 @@ type PreviewResult =
       storeName: string;
       coolingOffDays: number;
       confirmToken: string;
+      /** The platform suspended the store: the request is recorded and waits for a super admin. */
+      heldByPlatform: boolean;
       reasons: [];
     }
   | { ok: false; reasons: GuardReason[] };
@@ -232,6 +259,7 @@ export async function previewStoreDeletion(
     storeName: store.name,
     coolingOffDays: COOLING_OFF_MS / 86_400_000,
     confirmToken: signConfirmToken(tokenSubject(store, input.userId)),
+    heldByPlatform: await heldByPlatform(deps, store),
     reasons: [],
   };
 }
@@ -269,6 +297,9 @@ export async function scheduleStoreDeletion(
   if (reasons.length > 0) {
     throw new AppError(409, reasons[0].code, reasons[0].message, { reasons } as never);
   }
+  // Read before the token is spent: a read that fails must not cost the owner their confirmation.
+  const suspended = await deps.suspendedByPlatform(store.id);
+  const held = suspended && PLATFORM_SUSPENSION_HOLDS_DELETION;
   // Single use: a replay (or a second tab) is refused. Fails closed when the claim store is down.
   if (!(await consumeConfirmToken(input.confirmToken))) {
     throw new AppError(
@@ -298,9 +329,15 @@ export async function scheduleStoreDeletion(
     action: 'STORE_DELETION_SCHEDULED',
     userId: input.userId,
     storeId: store.id,
-    details: { requestId: request.id, executeAfter: request.executeAfter, slug: store.slug },
+    details: {
+      requestId: request.id,
+      executeAfter: request.executeAfter,
+      slug: store.slug,
+      ...(suspended ? { suspendedByPlatform: true, held } : {}),
+    },
   });
-  await deps.notifyOwner('scheduled', {
+  if (suspended) await deps.alertOps({ storeId: store.id, requestId: request.id });
+  await deps.notifyOwner(held ? 'held' : 'scheduled', {
     to: input.ownerEmail ?? null,
     storeName: store.name,
     slug: store.slug,
@@ -357,15 +394,70 @@ export async function cancelStoreDeletion(
   return cancelled;
 }
 
+/**
+ * A super admin lets the deletion of a platform-suspended store go ahead (Ruling ACCOUNT-CLOSE-2). The released request gets a NEW
+ * id and its own job: the first job may have given up long ago, and if it is still waiting it finds a stale id and ends, so the
+ * deletion has exactly one job. The owner's 14 days are kept: it runs on the date they were given, or now when that has passed.
+ */
+export async function releaseHeldDeletion(
+  input: { storeId: string; userId: string; role?: string },
+  deps: DeletionDeps
+): Promise<DeletionRequest> {
+  if (input.role !== 'super_admin')
+    throw new AppError(403, 'FORBIDDEN', 'Only a super admin can release a held deletion');
+  const store = await assertStoreOwner(deps, input.storeId, input.userId, { role: input.role });
+  const current = store.deletionRequest;
+  if (current?.state !== 'pending')
+    throw new AppError(409, 'NO_PENDING_DELETION', 'There is no scheduled deletion to release');
+  if (!(await heldByPlatform(deps, store)))
+    throw new AppError(409, 'DELETION_NOT_HELD', 'This deletion is not waiting for a release');
+  const nowIso = new Date(deps.now()).toISOString();
+  const released: DeletionRequest = {
+    id: randomUUID(),
+    requestedBy: current.requestedBy,
+    requestedAt: current.requestedAt,
+    // An unreadable date stays as it is, so the run still refuses it (fail closed).
+    executeAfter: Date.parse(current.executeAfter) <= deps.now() ? nowIso : current.executeAfter,
+    state: 'pending',
+    releasedAt: nowIso,
+    releasedBy: input.userId,
+  };
+  // Emit first, as when scheduling: a job without its request ends as stale, a request without a job would never run.
+  await deps.emit('store/deletion.scheduled', {
+    storeId: store.id,
+    requestId: released.id,
+    executeAfter: released.executeAfter,
+  });
+  if (!(await deps.transition(store.id, { id: current.id, state: 'pending' }, released)))
+    throw new AppError(409, 'NO_PENDING_DELETION', 'The request changed meanwhile. Reload it.');
+  await deps.audit({
+    action: 'STORE_DELETION_RELEASED',
+    userId: input.userId,
+    storeId: store.id,
+    details: { requestId: current.id, releasedRequestId: released.id },
+  });
+  await deps
+    .notifyOwner('scheduled', {
+      to: await deps.ownerEmail(current.requestedBy).catch(() => null),
+      storeName: store.name,
+      slug: store.slug,
+      executeAfter: released.executeAfter,
+    })
+    .catch(() => undefined);
+  return released;
+}
+
 export async function readDeletionStatus(
   input: { storeId: string; userId: string; role?: string },
   deps: DeletionDeps
-): Promise<{ request: DeletionRequest | null; isOwner: boolean }> {
+): Promise<{ request: DeletionRequest | null; isOwner: boolean; heldByPlatform: boolean }> {
   // Super-admin override: may read an owner's pending deletion (support). `isOwner` tells the UI which controls to show.
   const store = await assertStoreOwner(deps, input.storeId, input.userId, { role: input.role });
   return {
     request: store.deletionRequest,
     isOwner: !!store.ownerId && store.ownerId === input.userId,
+    heldByPlatform:
+      store.deletionRequest?.state === 'pending' && (await heldByPlatform(deps, store)),
   };
 }
 
@@ -460,6 +552,13 @@ export async function executeStoreDeletion(
     });
     return { outcome: 'blocked', reasons };
   };
+  // The platform may have suspended the store at any time since the request: it is not erased until a super admin releases it.
+  if (await heldByPlatform(deps, store)) {
+    const code = 'STORE_SUSPENDED_BY_PLATFORM';
+    // On the first refusal, not on every daily re-check.
+    if (req.lastBlock?.code !== code) await deps.alertOps({ storeId: store.id, requestId: req.id });
+    return block([{ code, message: REASON_MESSAGES[code] }], req.state);
+  }
   // The window is 14 days: money or billing may have changed since the schedule. Re-check, never delete blind.
   const reasons = await evaluateGuards(deps, store);
   if (reasons.length > 0) return block(reasons, req.state);

@@ -9,6 +9,8 @@ import request from 'supertest';
 const h = vi.hoisted(() => ({
   auditLog: vi.fn(),
   billed: vi.fn(),
+  owned: vi.fn(),
+  claim: vi.fn(),
   setStatus: vi.fn(),
   withUser: vi.fn(),
   caller: { userId: 'owner-1', role: 'store_admin' },
@@ -36,6 +38,14 @@ vi.mock('@api/services/account-closure-guard', async importOriginal => {
   const actual = await importOriginal<typeof import('@api/services/account-closure-guard')>();
   return { ...actual, liveBilledStoresOf: (...a: unknown[]) => h.billed(...a) };
 });
+vi.mock('@api/services/account-closure.wiring', () => ({
+  closureDeps: () => ({
+    ownedStoreIds: (...a: unknown[]) => h.owned(...a),
+    claimClosing: (...a: unknown[]) => h.claim(...a),
+    describeStores: async (ids: string[]) =>
+      ids.map(id => ({ id, name: `Shop ${id}`, heldByPlatform: false, deletionRequest: null })),
+  }),
+}));
 vi.mock('@api/lib/identity-client', async importOriginal => {
   const actual = await importOriginal<typeof import('@api/lib/identity-client')>();
   return {
@@ -89,6 +99,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.caller = { userId: 'owner-1', role: 'store_admin' };
   h.withUser.mockResolvedValue({ storeId: null, phone: null });
+  h.owned.mockResolvedValue([]);
+  h.claim.mockResolvedValue(true);
 });
 
 describe('DELETE /auth/me - owner with a live billed store (OFFBOARD-1)', () => {
@@ -103,7 +115,28 @@ describe('DELETE /auth/me - owner with a live billed store (OFFBOARD-1)', () => 
     expect(h.auditLog).not.toHaveBeenCalled();
   });
 
-  it('an owner with no billed store still closes the account', async () => {
+  it('ACCOUNT-CLOSE-2: an owner of an open unbilled store is refused too, with the store named, and keeps their sign-in', async () => {
+    h.billed.mockResolvedValue([]);
+    h.owned.mockResolvedValue(['s1']);
+    const res = await request(app).delete('/api/v1/auth/me');
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('OWNER_STILL_OWNS_STORES');
+    expect(res.body.error.details.messageAr).toContain('Shop s1');
+    expect(h.setStatus).not.toHaveBeenCalled();
+    expect(h.auditLog).not.toHaveBeenCalled();
+  });
+
+  it('ACCOUNT-CLOSE-2: a store created after the check refuses the claim: 409 with its name, the sign-in stays', async () => {
+    h.billed.mockResolvedValue([]);
+    h.owned.mockResolvedValueOnce([]).mockResolvedValueOnce(['s-new']);
+    h.claim.mockResolvedValue(false);
+    const res = await request(app).delete('/api/v1/auth/me');
+    expect(res.status).toBe(409);
+    expect(res.body.error.details.messageEn).toContain('Shop s-new');
+    expect(h.setStatus).not.toHaveBeenCalled();
+  });
+
+  it('an owner with no store left still closes the account', async () => {
     h.billed.mockResolvedValue([]);
     const res = await request(app).delete('/api/v1/auth/me');
     expect(res.status).toBe(200);
@@ -115,5 +148,6 @@ describe('DELETE /auth/me - owner with a live billed store (OFFBOARD-1)', () => 
     h.billed.mockResolvedValue(['store-1']);
     await request(app).delete('/api/v1/auth/me');
     expect(h.billed).not.toHaveBeenCalled();
+    expect(h.owned).not.toHaveBeenCalled();
   });
 });

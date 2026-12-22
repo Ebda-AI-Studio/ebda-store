@@ -787,10 +787,19 @@ describe('N-27 merchant erasure of payer PII in the platform payments tables', (
     return db;
   };
   const surfaceFor = async () => {
-    const { paymentsSurface } = await import('../../apps/api/src/cf/erasure/surfaces');
+    // the port store deletion calls (lib/store-erasure-deps.ts), in the shape the erasure job runs
     const { paymentsErasurePort } =
       await import('../../apps/api/src/services/billing/payments-erasure');
-    return paymentsSurface(paymentsErasurePort, async () => [A]);
+    const name = 'platform-payments';
+    return {
+      name,
+      exportSubject: async () => ({ surface: name, ndjson: '', records: 0 }),
+      eraseSubject: async (s: { requestId: string }) => ({
+        surface: name,
+        erased: (await paymentsErasurePort.scrub([A], s.requestId)).erased,
+        remaining: await paymentsErasurePort.remaining([A]),
+      }),
+    };
   };
   const subject = { kind: 'merchant', requestId: 'req1', storeId: A, ownerUserId: 'o' } as never;
 
