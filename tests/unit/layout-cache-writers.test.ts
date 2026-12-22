@@ -401,7 +401,7 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/store.service.ts': own(14, 'bustStoreCaches'),
   'services/tax-profile.service.ts': own(5, 'bustStoreCachesById'),
   'services/tax.service.ts': own(4, 'bustStoreCachesById'),
-  'services/variant.service.ts': own(20, PRODUCTS),
+  'services/variant.service.ts': own(21, PRODUCTS),
 };
 
 describe('every write to what a stored shop page shows purges, or says why not', () => {

@@ -52,6 +52,8 @@ interface Row {
   rowId: string;
   /** Existing variant id when this row maps to one already on the server. */
   variantId?: string;
+  /** The option value this row IS (single-axis): a rename changes that value, it never replaces it. */
+  valueId?: string;
   /** The option value (e.g. "4 liters"). Locked when multi-axis. */
   value: string;
   valueAr: string;
@@ -97,6 +99,7 @@ function rowFromVariant(variant: Variant, primaryOption: Option | null, multiAxi
   return {
     rowId: variant.id,
     variantId: variant.id,
+    valueId: multiAxis ? undefined : ov?.valueId,
     value,
     valueAr,
     swatchHex: multiAxis ? '' : (stored?.swatchHex ?? ''),
@@ -145,6 +148,39 @@ function majorInputToMinor(input: string): number | null {
 function stockInput(input: string): number {
   const r = readWhole(input, { negative: true });
   return r.kind === 'ok' ? r.value : r.kind === 'empty' ? 0 : Number.NaN;
+}
+
+/**
+ * The stored option value each row is, in the order the writes can go: a row that takes a name another row is leaving
+ * goes after it (the name is unique). `null` when names are swapped, which no order can save.
+ */
+function orderedWrites<V extends { id: string; value: string }>(populated: Row[], values: V[]) {
+  const byId = new Map(values.map(v => [v.id, v]));
+  const claimed = new Set(
+    populated.flatMap(r => (r.valueId && byId.has(r.valueId) ? [r.valueId] : []))
+  );
+  const key = (text: string) => text.trim().toLowerCase();
+  let pending = populated.map(row => {
+    let stored = row.valueId ? byId.get(row.valueId) : undefined;
+    if (!stored) {
+      stored = values.find(v => !claimed.has(v.id) && key(v.value) === key(row.value));
+      if (stored) claimed.add(stored.id);
+    }
+    return { row, stored };
+  });
+  const ordered: typeof pending = [];
+  while (pending.length > 0) {
+    const held = new Set(
+      pending.flatMap(p =>
+        p.stored && key(p.stored.value) !== key(p.row.value) ? [key(p.stored.value)] : []
+      )
+    );
+    const next = pending.find(p => !held.has(key(p.row.value)));
+    if (!next) return null;
+    ordered.push(next);
+    pending = pending.filter(p => p !== next);
+  }
+  return ordered;
 }
 
 export function SimpleVariantsForm({
@@ -290,12 +326,16 @@ export function SimpleVariantsForm({
     const populated = multiAxis ? rows.filter(r => r.variantId) : rows.filter(r => r.value.trim());
     if (populated.length === 0) return t('errorNoRows');
     if (!multiAxis) {
+      // A saved size whose name was cleared would otherwise count as removed: its variant and stock would be deleted.
+      // (a variant that never had a size name has no `valueId` and does not block)
+      if (rows.some(r => r.valueId && !r.value.trim())) return t('errorNameRequired');
       const seen = new Set<string>();
       for (const r of populated) {
         const key = r.value.trim().toLowerCase();
         if (seen.has(key)) return t('errorDuplicate', { name: r.value.trim() });
         seen.add(key);
       }
+      if (!orderedWrites(populated, primaryOption?.values ?? [])) return t('errorNameSwap');
     }
     for (const r of populated) {
       // An empty price is valid: the size then follows the product's price (null, never 0).
@@ -309,7 +349,7 @@ export function SimpleVariantsForm({
         return tEdit('stockInvalid', { name: r.value.trim() || '—' });
     }
     return null;
-  }, [rows, t, tEdit, multiAxis]);
+  }, [rows, t, tEdit, multiAxis, primaryOption]);
 
   async function patchVariant(variantId: string, row: Row): Promise<boolean> {
     const typedStock = stockInput(row.inventory);
@@ -407,48 +447,51 @@ export function SimpleVariantsForm({
         }
         optionId = optionRes.option.id;
       } else {
-        // 2. Diff: add values that don't yet exist on the option, remove
-        // values whose row was deleted.
-        const existingValues = new Map(
-          (primaryOption?.values ?? []).map(v => [v.value.trim().toLowerCase(), v])
-        );
-        const desiredValues = new Set(populated.map(r => r.value.trim().toLowerCase()));
-
-        for (const r of populated) {
-          const key = r.value.trim().toLowerCase();
-          if (!existingValues.has(key)) {
-            await apiPost(
+        // 2. Diff, by the value a row already is: a rename updates that value (its variant, stock and barcode stay), only a
+        // value no row holds any more is removed. Nothing is removed when a write before it was refused.
+        const values = primaryOption?.values ?? [];
+        const writes = orderedWrites(populated, values) ?? [];
+        const claimed = new Set(writes.flatMap(w => (w.stored ? [w.stored.id] : [])));
+        const valuesUrl = `/api/v1/stores/${storeId}/products/${productId}/option-values`;
+        for (const { row: r, stored } of writes) {
+          const name = r.value.trim();
+          let refused: { message: string } | null | undefined;
+          if (!stored) {
+            ({ error: refused } = await apiPost(
               `/api/v1/stores/${storeId}/products/${productId}/options/${optionId}/values`,
               {
-                value: r.value.trim(),
+                value: name,
                 valueAr: r.valueAr.trim() || undefined,
                 swatchHex: r.swatchHex || undefined,
                 swatchImageUrl: r.swatchImageUrl || undefined,
               }
-            );
+            ));
           } else {
-            // Existing value: PUT only when its swatch changed (null clears).
-            const stored = existingValues.get(key)!;
-            if (
-              (stored.swatchHex ?? '') !== r.swatchHex ||
+            // Only what changed (null clears).
+            const changes = {
+              ...(stored.value !== name ? { value: name } : {}),
+              ...((stored.valueAr ?? '') !== r.valueAr.trim()
+                ? { valueAr: r.valueAr.trim() || null }
+                : {}),
+              ...((stored.swatchHex ?? '') !== r.swatchHex ||
               (stored.swatchImageUrl ?? '') !== r.swatchImageUrl
-            ) {
-              await apiPut(
-                `/api/v1/stores/${storeId}/products/${productId}/option-values/${stored.id}`,
-                {
-                  swatchHex: r.swatchHex || null,
-                  swatchImageUrl: r.swatchImageUrl || null,
-                }
-              );
-            }
+                ? {
+                    swatchHex: r.swatchHex || null,
+                    swatchImageUrl: r.swatchImageUrl || null,
+                  }
+                : {}),
+            };
+            if (Object.keys(changes).length > 0)
+              ({ error: refused } = await apiPut(`${valuesUrl}/${stored.id}`, changes));
+          }
+          if (refused) {
+            toastError(t('saveFailedTitle'), refused.message);
+            await onSaved();
+            return;
           }
         }
-        for (const [key, v] of existingValues) {
-          if (!desiredValues.has(key)) {
-            await apiDelete(
-              `/api/v1/stores/${storeId}/products/${productId}/option-values/${v.id}`
-            );
-          }
+        for (const v of values) {
+          if (!claimed.has(v.id)) await apiDelete(`${valuesUrl}/${v.id}`);
         }
       }
 
@@ -472,7 +515,9 @@ export function SimpleVariantsForm({
       let failed = 0;
       await Promise.all(
         populated.map(async row => {
-          const v = valueToVariant.get(row.value.trim().toLowerCase());
+          const v =
+            freshVariants.find(x => x.id === row.variantId) ??
+            valueToVariant.get(row.value.trim().toLowerCase());
           if (!v) {
             failed++;
             return;

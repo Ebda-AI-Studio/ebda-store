@@ -181,7 +181,8 @@ export default function StockInventoryPage() {
   const handleBulkSetBackorder = async (enabled: boolean) => {
     if (!products || products.length === 0) return;
     const confirmed = await askConfirm({
-      object: t('backorderObject', { count: products.length }),
+      // the server changes every active product, not the rows loaded here: no count is claimed
+      object: t('backorderObject'),
       consequence: enabled ? t('backorderEnableConsequence') : t('backorderDisableConsequence'),
       confirmLabel: enabled ? t('bulkBackorderEnable') : t('bulkBackorderDisable'),
       tone: 'default',
@@ -203,8 +204,8 @@ export default function StockInventoryPage() {
           ? t('backorderEnabledDone', { count: updated })
           : t('backorderDisabledDone', { count: updated })
       );
-      // Optimistic UI update — no need to re-fetch the whole list
-      setProducts(prev => (prev ? prev.map(p => ({ ...p, allowBackorder: enabled })) : prev));
+      // re-read: only active products changed, drafts and archived ones keep their setting
+      setRefreshKey(k => k + 1);
     } catch (err) {
       toastError(enabled ? t('backorderEnableFailed') : t('backorderDisableFailed'));
     } finally {

@@ -1250,6 +1250,8 @@
         "saveFailedTitle": "Could not save variants",
         "saveBlockedTitle": "Fix the issues below first",
         "errorNoRows": "Add at least one variant with a name.",
+        "errorNameRequired": "A saved variant needs a name. To remove it, use Remove.",
+        "errorNameSwap": "Two variants cannot swap names in one save. Give one a temporary name and save, then enter the right names and save again.",
         "errorDuplicate": "“{name}” appears twice — variant names must be unique.",
         "errorPriceRequired": "Set a price for “{name}”.",
         "errorPriceInvalid": "Price for “{name}” must be a positive number.",
@@ -8112,7 +8114,7 @@
       "filterLowStock": "Low stock",
       "filterOutOfStock": "Out of stock",
       "showingFiltered": "Showing {shown} of {total} products",
-      "backorderObject": "Backorder on {count} products",
+      "backorderObject": "Backorder on all active products",
       "backorderEnableConsequence": "Customers can order these products even when they are out of stock.",
       "backorderDisableConsequence": "Out-of-stock products can no longer be ordered.",
       "backorderEnableFailed": "Could not enable backorder. Try again.",
@@ -8210,8 +8212,15 @@
       "sessionReconciledOn": "Session reconciled on {date}."
     },
     "adjustments": {
+      "statuses": {
+        "draft": "Draft",
+        "posted": "Approved"
+      },
+      "approve": "Approve",
+      "approved": "Adjustment {number} approved. Stock updated.",
+      "approveFailed": "Could not approve the adjustment",
       "title": "Stock Adjustments",
-      "description": "Every manual stock change posts a balanced journal entry. Posted adjustments are immutable.",
+      "description": "Every manual stock change posts a balanced journal entry. Approved adjustments cannot be changed.",
       "newButton": "New stock adjustment",
       "number": "Number",
       "type": "Type",

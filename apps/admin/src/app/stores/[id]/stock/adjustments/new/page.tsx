@@ -572,7 +572,17 @@ export default function NewStockAdjustmentPage() {
     const { data } = await apiGet<{ product?: { variants?: VariantOption[] } }>(
       `/api/v1/stores/${storeId}/products/${productId}`
     );
-    setVariantsByProduct(cur => ({ ...cur, [productId]: data?.product?.variants ?? [] }));
+    const variants = data?.product?.variants ?? [];
+    setVariantsByProduct(cur => ({ ...cur, [productId]: variants }));
+    // "Quick adjust" prefilled the PRODUCT's total; with sizes that is no one size's stock, so the box starts empty.
+    if (variants.length > 0 && productId === prefillProductId)
+      setItems(cur =>
+        cur.map(it =>
+          it.productId === productId && !it.variantId && it.newQty === prefillNewQty
+            ? { ...it, newQty: '' }
+            : it
+        )
+      );
   }
 
   useEffect(() => {

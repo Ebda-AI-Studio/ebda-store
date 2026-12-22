@@ -57,7 +57,7 @@
       }
     },
     "inventory": {
-      "backorderObject": "Backorder on {count} products",
+      "backorderObject": "Backorder on all active products",
       "backorderEnableConsequence": "Customers can order these products even when they are out of stock.",
       "backorderDisableConsequence": "Out-of-stock products can no longer be ordered.",
       "backorderEnableFailed": "Could not enable backorder. Try again.",

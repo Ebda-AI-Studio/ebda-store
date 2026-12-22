@@ -1250,6 +1250,8 @@
         "saveFailedTitle": "معرفناش نحفظ المتغيرات",
         "saveBlockedTitle": "صحّح الأخطاء التالية أولاً",
         "errorNoRows": "أضف متغيرًا واحدًا على الأقل وأدخل اسمه.",
+        "errorNameRequired": "المتغير المحفوظ لازم يكون له اسم. عشان تشيله استخدم «حذف».",
+        "errorNameSwap": "مينفعش متغيرين يبدّلوا أساميهم في حفظة واحدة. ادّي واحد منهم اسم مؤقت واحفظ، وبعدين اكتب الأسامي الصح واحفظ تاني.",
         "errorDuplicate": "«{name}» متكرر — أسماء المتغيرات لازم تبقى مختلفة.",
         "errorPriceRequired": "أدخل سعرًا لـ «{name}».",
         "errorPriceInvalid": "سعر «{name}» لازم يبقى رقم أكبر من صفر.",
@@ -8112,7 +8114,7 @@
       "filterLowStock": "مخزون منخفض",
       "filterOutOfStock": "نفد المخزون",
       "showingFiltered": "عرض {shown} من {total} منتج",
-      "backorderObject": "الطلب الآجل على {count} منتج",
+      "backorderObject": "الطلب الآجل على كل المنتجات النشطة",
       "backorderEnableConsequence": "الزباين هيقدروا يطلبوا المنتجات حتى لو خلصت من المخزون.",
       "backorderDisableConsequence": "المنتجات اللي خلصت من المخزون مش هينفع تتطلب.",
       "backorderEnableFailed": "معرفناش نفعّل الطلب الآجل. جرّب تاني.",
@@ -8210,6 +8212,13 @@
       "sessionReconciledOn": "الجلسة اتسوّت في {date}."
     },
     "adjustments": {
+      "statuses": {
+        "draft": "مسودة",
+        "posted": "معتمد"
+      },
+      "approve": "اعتمد",
+      "approved": "التعديل {number} اتعتمد والمخزون اتحدّث",
+      "approveFailed": "معرفناش نعتمد التعديل",
       "title": "تعديلات المخزون",
       "description": "أي تعديل يدوي على المخزون (جرد، تالف، لقيت بضاعة) بيتسجّل هنا. التعديل اللي اتعتمد مش بيتغيّر تاني.",
       "newButton": "تعديل مخزون جديد",
