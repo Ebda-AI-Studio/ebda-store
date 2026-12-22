@@ -56,7 +56,17 @@ vi.mock('next/link', () => ({
     <a href={href}>{children}</a>
   ),
 }));
-vi.mock('next/dynamic', () => ({ default: () => () => <p>payment step</p> }));
+// the payment step is loaded lazily: its stand-in keeps the delivery picker the page hands to it
+vi.mock('next/dynamic', () => ({
+  default:
+    () =>
+    ({ deliverySection }: { deliverySection?: React.ReactNode }) => (
+      <div>
+        <p>payment step</p>
+        {deliverySection}
+      </div>
+    ),
+}));
 vi.mock('../../components', () => ({
   MinimalChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -118,6 +128,9 @@ const form = {
 const settle = () => new Promise(r => setTimeout(r, 20));
 
 beforeEach(() => {
+  // clearAllMocks keeps answers queued with `Once`: a test that stops early must not answer the next one's orders
+  h.createOrder.mockReset();
+  h.pay.mockReset();
   h.router = { push: h.push, replace: () => {}, prefetch: () => {}, back: () => {} };
   sessionStorage.clear();
   sessionStorage.setItem('force-checkout-form-s1', JSON.stringify(form));
