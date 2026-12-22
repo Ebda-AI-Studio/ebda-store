@@ -316,7 +316,13 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     // Row 3661: a real store nobody has asked for yet (its own store, so no directory or payload entry is warm).
     const created = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
       method: 'POST',
-      body: JSON.stringify({ ownerId: 'owner-cold', name: 'Cold Shop', slug: 'cold-shop' }),
+      // operator: opens the shop. A store that is still onboarding answers 404 here.
+      body: JSON.stringify({
+        ownerId: 'owner-cold',
+        name: 'Cold Shop',
+        slug: 'cold-shop',
+        operator: true,
+      }),
     });
     expect(created.status).toBe(200);
     const first = await api('/public/store/resolve', {
