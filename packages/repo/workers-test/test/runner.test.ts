@@ -375,7 +375,7 @@ describe('refund, loyalty and hold-cap races on a real Durable Object', () => {
     expect(res.filter(r => !r.ok).length).toBe(16);
   });
 
-  it('loyalty: 30 parallel checkouts each redeeming 1,000 of 5,000 points never overdraw; points burned == points on orders', async () => {
+  it('loyalty: 30 parallel checkouts each redeeming 1,000 of 5,000 points place exactly 5 and refuse 25, leaving nothing behind', async () => {
     const s = await stub();
     await s.sqlRun(`INSERT INTO store_config (store_id, loyalty_enabled) VALUES ('s1', 1)`);
     await s.sqlRun(
@@ -393,14 +393,34 @@ describe('refund, loyalty and hold-cap races on a real Durable Object', () => {
         })
       )
     );
-    expect(res.filter(r => !r.ok).map(r => r.code)).toEqual([]);
-    const bal = await s.sqlOne(`SELECT points AS n FROM loyalty_points WHERE id='lp'`);
-    const onOrders = await s.sqlOne(
-      `SELECT coalesce(sum(loyalty_points_redeemed),0) AS n FROM orders`
+    // DOUBLE-REDEEM-REFUSE-1222: only the 5 that fit are placed; a checkout whose points are gone is refused, never placed
+    // at full price
+    expect(res.filter(r => r.ok).length).toBe(5);
+    expect(res.filter(r => !r.ok).map(r => r.code)).toEqual(
+      Array(25).fill('LOYALTY_POINTS_ALREADY_USED')
     );
-    expect(bal.n).toBeGreaterThanOrEqual(0);
-    expect(bal.n + onOrders.n).toBe(5000);
-    expect(onOrders.n).toBe(5000); // all 5 redemptions that fit were granted, none more
+    const bal = await s.sqlOne(`SELECT points AS n FROM loyalty_points WHERE id='lp'`);
+    expect(bal.n).toBe(0); // never below: all 5,000 are on the 5 orders
+    // 1,000 points at 1 piastre each on every placed order (4 x 1,500 = 6,000 goods)
+    expect(
+      await s.sqlOne(
+        `SELECT count(*) AS n FROM orders WHERE loyalty_points_redeemed = 1000 AND loyalty_discount = 1000`
+      )
+    ).toEqual({ n: 5 });
+    // a refused checkout leaves no order, no line, no stock movement and no ledger row behind
+    expect(await s.snapshot()).toMatchObject({
+      orders: 5,
+      items: 20,
+      sold: 20,
+      stock: 980,
+      walletSpent: 0,
+    });
+    expect(await s.sqlOne(`SELECT count(*) AS n FROM loyalty_transactions`)).toEqual({ n: 5 });
+    expect(
+      await s.sqlOne(
+        `SELECT count(DISTINCT o.id) AS n FROM loyalty_transactions t JOIN orders o ON o.id = t.order_id WHERE t.type = 'redeem_discount'`
+      )
+    ).toEqual({ n: 5 });
   });
 
   it('hold cap: 20 parallel COD checkouts from one phone admit exactly 2', async () => {

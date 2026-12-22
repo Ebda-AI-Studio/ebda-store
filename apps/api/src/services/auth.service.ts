@@ -3255,7 +3255,7 @@ export class AuthService {
           type: true,
           orderId: true,
           returnId: true,
-          note: true,
+          // no `note`: staff type it, and the shopper's wallet page never shows it
           createdAt: true,
         },
       }),
@@ -3361,8 +3361,15 @@ export class AuthService {
       orders: orders.map(redactOrderForCustomer),
       abandonedCarts,
       wishlists,
-      reviews,
-      returns,
+      // why staff refused it and the spam filter's verdict are not the writer's data
+      reviews: reviews.map(
+        ({ rejectionReason: _why, spamScore: _score, spamReasons: _flags, ...own }) => own
+      ),
+      // without the staff's note and staff account ids; the shopper's own words stay
+      returns: returns.map(
+        ({ adminNotes: _adminNotes, approvedBy: _approvedBy, rejectedBy: _rejectedBy, ...own }) =>
+          own
+      ),
       loyaltyPoints,
       loyaltyTransactions: loyaltyTransactions.map(t => ({
         ...t,

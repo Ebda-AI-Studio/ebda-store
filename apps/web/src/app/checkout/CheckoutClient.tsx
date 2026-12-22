@@ -528,6 +528,7 @@ export default function CheckoutClient() {
   } | null>(null);
   const [redeemEnabled, setRedeemEnabled] = useState(false);
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
+  const [loyaltyNonce, setLoyaltyNonce] = useState(0); // bumped to read the balance again
 
   // Customer wallet (store credit, D1). `wallet` is non-null only when the API
   // confirms the wallet for this signed-in customer; the "Use wallet balance"
@@ -1289,7 +1290,7 @@ export default function CheckoutClient() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, store?.id]);
+  }, [isAuthenticated, store?.id, loyaltyNonce]);
 
   // Automatic promotion preview (no code required): server-resolved, shared with the cart and PDP.
   const promotion = useAutoPromotionPreview(
@@ -2207,6 +2208,22 @@ export default function CheckoutClient() {
           friendly = t(
             'Orders with gold are paid in full online. Cash on delivery and installments are not available for gold.',
             'طلبات الدهب بتتدفع كاملة أونلاين. الدفع عند الاستلام والتقسيط مش متاحين للدهب.'
+          );
+          break;
+        // DOUBLE-REDEEM-REFUSE-1222: the points behind the discount were spent by another order, so the server refused this one
+        // instead of placing it at full price. Nothing was charged or created. The points are switched off and the balance is read
+        // again, so the next press does not ask for spent points; with no fresh quote the total falls back to one without them.
+        case 'LOYALTY_POINTS_ALREADY_USED':
+          setRedeemEnabled(false);
+          setPointsToRedeem(0);
+          setLoyalty(null); // never show the old balance while the new one loads
+          setLoyaltyNonce(n => n + 1);
+          setHeldQuote(null);
+          setQuoteNonce(n => n + 1);
+          void refetchCart().catch(() => undefined);
+          friendly = t(
+            'Your points balance has changed, so we removed the points discount. Review the new total and place your order again.',
+            'رصيد نقاطك اتغيّر، فشيلنا خصم النقاط. راجع الإجمالي الجديد وأكّد طلبك تاني.'
           );
           break;
         case 'GOLD_PRICE_DRIFT':
