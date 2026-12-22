@@ -2028,6 +2028,8 @@ export class ProductService {
        * it was (Ruling SEARCH-T12-2, pinned by listing-flag-off-golden); only the storefront price filter asks.
        */
       withPriceMax?: boolean;
+      /** The caller shows no filter sidebar (the home page's strips): `facets` stays empty and no option is read. */
+      withoutFacets?: boolean;
     } = {}
   ) {
     const {
@@ -2395,7 +2397,9 @@ export class ProductService {
       const [allMatchingFetched, total, facets, priceMax] = await Promise.all([
         (await storeDb(storeId)).product.findMany(positionFindArgs),
         (await storeDb(storeId)).product.count({ where }),
-        computeFacets(storeId, whereForFacets),
+        options.withoutFacets
+          ? Promise.resolve([] as ProductFacet[])
+          : computeFacets(storeId, whereForFacets),
         options.withPriceMax ? catalogueMaxPrice(storeId) : Promise.resolve(undefined),
       ]);
 
@@ -2491,7 +2495,7 @@ export class ProductService {
     const [productsFetched, total, facets, priceMax] = await Promise.all([
       (await storeDb(storeId)).product.findMany(findManyArgs),
       (await storeDb(storeId)).product.count({ where }),
-      sort === 'on_sale'
+      sort === 'on_sale' || options.withoutFacets
         ? Promise.resolve([] as ProductFacet[])
         : computeFacets(storeId, whereForFacets),
       // The deals strip has no price filter either; every other list only on request.

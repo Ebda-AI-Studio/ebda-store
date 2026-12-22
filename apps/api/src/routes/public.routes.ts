@@ -425,6 +425,8 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
       optionFilters: hasOptionFilters ? optionFilters : undefined,
       // Opt-in (Ruling SEARCH-T12-2: the default listing payload is unchanged): the PLP asks for `meta.priceMax`.
       withPriceMax: req.query.withPriceMax === '1' ? true : undefined,
+      // Opt-out: a caller with no filter sidebar. In the cache key, so its answer never serves one that has filters.
+      withoutFacets: req.query.facets === '0' ? true : undefined,
     };
     // `on_sale` is a short merchandising row: it ignores page and cursor and caps the limit, so
     // none of them is in its key (a crafted ?page=N, or a negative limit, cannot mint a fresh SQL
