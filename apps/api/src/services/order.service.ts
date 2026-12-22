@@ -27,6 +27,7 @@ import {
   normalizePhoneForStorage,
   normalizeArabicSearch,
   activePersonalisation,
+  stripNote,
   REGION,
   orderNumberFromScanCode,
 } from '@ebda/shared';
@@ -2714,8 +2715,9 @@ export class OrderService {
   ) {
     const { storeId, customerId, data } = c;
     const isQuote = c.requestContext?.dryRun === true;
+    // Only a line WITHOUT its text is refused (spaces or invisible characters are no text, the cart's own rule).
     const missingPersonalisation = c.cart.items.filter(
-      i => activePersonalisation(i.product.personalisation as never)?.required
+      i => activePersonalisation(i.product.personalisation as never)?.required && !stripNote(i.note)
     );
     if (missingPersonalisation.length > 0)
       throw new AppError(
