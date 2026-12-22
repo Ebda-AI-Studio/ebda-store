@@ -9,6 +9,7 @@ import { publicTenantKey } from './public-limiter-keys';
  * another's, or the cart or checkout budget. 60 a minute per route, store and address: a shopper sends one, and a campaign or a stand puts many people
  * behind one shared address, so it takes more than 60 of them at the same store inside one minute.
  */
+// pq-allow(unused-export): test seam, tests/unit/public-write-limiters.test.ts builds limiters with the test skip off
 export function createPublicFormLimiter(form: string, skip?: (req: Request) => boolean) {
   return plannedRateLimit(`public-form-${form}`, {
     windowMs: 60 * 1000,

@@ -1,13 +1,15 @@
-/** Every public storefront write carries a limiter of its own, on the route, besides the app and router ones. */
+/** Every public storefront write carries a limiter of its own on the route, besides the app and router ones, except those listed. */
 import { describe, expect, it } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { createPublicFormLimiter } from '@api/middleware/public-form-limiter';
 import { isLimiter, mountPrefix, type Layer } from '../helpers/rate-limit-walk';
 
-/** Limited inside a wrapper the walk cannot see into. */
-const OWN_LIMITERS_WRAPPED = [
-  'POST /public/cart/whatsapp-optin', // per-user and per-store limiters (createWhatsAppOptInHandlers)
+/** The only public writes allowed without a limiter the walk can see on the route. */
+const NO_VISIBLE_ROUTE_LIMITER = [
+  'POST /public/cart/whatsapp-optin', // has per-user and per-store limiters inside createWhatsAppOptInHandlers
+  // The shipping quote is a step of placing an order: a limit here could stop a real one, so none is added without a decision.
+  'POST /stores/public/:storeId/shipping/calculate',
 ];
 
 function unlimitedPublicWrites(stack: Layer[], prefix = ''): string[] {
@@ -29,7 +31,7 @@ describe('public write routes', () => {
   it('each has a limiter on the route', async () => {
     const { default: api } = await import('@api/routes');
     const found = unlimitedPublicWrites((api as unknown as { stack: Layer[] }).stack);
-    expect(found.sort()).toEqual(OWN_LIMITERS_WRAPPED);
+    expect(found.sort()).toEqual(NO_VISIBLE_ROUTE_LIMITER);
   }, 60_000);
 
   it('a form limiter stops the 61st in a minute, for that store, address and form only', async () => {
