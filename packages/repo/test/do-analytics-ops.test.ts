@@ -91,6 +91,8 @@ describe('searchInsights', () => {
     op('searchLogRecord', { dayMs: D0, term: 'once', count: 0, zero: 1, cap: 9 });
     const r = op('searchInsights', { sinceMs: D0 - 2 * DAY, minShown: 3, zeroOnly: false });
     expect(r.totals).toEqual({ searches: 10, zero: 4 });
+    // every term counts, the one under the floor too
+    expect(r.distinctTerms).toBe(3);
     expect(r.terms.map((t: any) => t.term)).toEqual(['popular', 'rare']);
     expect(r.terms[1]).toMatchObject({ searches: 4, zero_results: 3, last_result_count: 4 });
     const z = op('searchInsights', { sinceMs: D0 - 2 * DAY, minShown: 3, zeroOnly: true });

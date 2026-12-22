@@ -332,8 +332,12 @@ export function r2ReferencesOp(
 ): { missing: boolean; rows: Array<Record<string, string | null>>; last: string | null } {
   const table = a.table;
   const columns = a.columns;
-  if (typeof table !== 'string' || !IDENT.test(table))
+  // `_cauth_users` is named on purpose: it holds the shopper avatar; no other underscore table is readable here
+  if (typeof table !== 'string' || !(IDENT.test(table) || table === '_cauth_users'))
     throw new MoneyError('BAD_ARGS', 'table', 400);
+  // of the sign-in table only the picture address may be read
+  if (table === '_cauth_users' && !(Array.isArray(columns) && columns.join() === 'avatar'))
+    throw new MoneyError('BAD_ARGS', 'columns', 400);
   if (
     !Array.isArray(columns) ||
     columns.length === 0 ||

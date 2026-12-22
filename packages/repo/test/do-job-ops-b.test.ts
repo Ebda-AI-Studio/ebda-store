@@ -302,6 +302,13 @@ describe('webhookEndpointCreate and r2References (Ruling CF-JOBS-4B)', () => {
     expect(op('r2References', { table: 'no_such_table', columns: ['url'], limit: 5 }).missing).toBe(
       true
     );
+    // the shopper sign-in table is the one underscore-named table it reads (row 4089); no other one
+    expect(() =>
+      op('r2References', { table: '_cauth_users', columns: ['avatar'], limit: 5 })
+    ).not.toThrow();
+    expect(() =>
+      op('r2References', { table: '_cauth_tokens', columns: ['token'], limit: 5 })
+    ).toThrow();
     expect(
       op('r2References', { table: 'product_images', columns: ['nope'], limit: 5 }).missing
     ).toBe(true);

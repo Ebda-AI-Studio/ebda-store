@@ -66,5 +66,20 @@ export async function collectDoStoreReferencedKeys(
       after = page.last ?? undefined;
     } while (after);
   }
+  // The shopper avatar lives in the sign-in table, outside the registry (row 4089). A store that never had a shopper
+  // account has no such table, which means no avatar.
+  let after: string | undefined;
+  do {
+    const page = await money.r2References({
+      table: '_cauth_users',
+      columns: ['avatar'],
+      after,
+      limit: 1000,
+    });
+    if (page.missing) break;
+    for (const row of page.rows) if (row.avatar) add(row.avatar);
+    if (stopAtKey !== undefined && keys.has(stopAtKey)) return keys;
+    after = page.last ?? undefined;
+  } while (after);
   return keys;
 }

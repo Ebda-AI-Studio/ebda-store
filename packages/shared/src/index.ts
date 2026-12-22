@@ -52,6 +52,7 @@ export * from './order-action-visibility';
 export * from './order-payment-summary';
 export * from './order-status-transitions';
 export * from './payments';
+export * from './payment-words';
 export * from './instapay-receipt';
 export * from './order-tax-display';
 export * from './affiliate-commission';

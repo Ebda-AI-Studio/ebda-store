@@ -1,6 +1,6 @@
 'use client';
 
-import { orderPaymentSummary } from '@ebda/shared';
+import { orderPaymentSummary, paymentLine } from '@ebda/shared';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatMoney, fmt } from '@/lib/format';
 import type { OrderDetail } from '@/lib/orders';
@@ -18,7 +18,7 @@ interface PaymentCardProps {
  * deep diagnostic isn't part of the staff flow.
  */
 export function PaymentCard({ order }: PaymentCardProps) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   // paid / refunded / unpaid. A refunded order is NOT unpaid: nothing is owed on it.
   const { state, refunded, remain } = orderPaymentSummary(order);
   const isUnpaid = state === 'unpaid';
@@ -31,16 +31,12 @@ export function PaymentCard({ order }: PaymentCardProps) {
     )[0] ??
     null;
 
-  const providerLabel = (() => {
-    if (!detailPayment) return null;
-    const provider = detailPayment.provider?.trim();
-    const method = detailPayment.method?.trim();
-    if (!provider) return null;
-    if (method && method.toLowerCase() !== provider.toLowerCase()) {
-      return `${provider} · ${method}`;
-    }
-    return provider;
-  })();
+  // words, never the stored code: the same rule as the receipt and the invoice
+  const providerLabel = detailPayment?.provider?.trim()
+    ? paymentLine(detailPayment, locale === 'ar' ? 'ar' : 'en')
+    : null;
+  // the shopper's transfer reference stays after confirmation: it is what traces the money in the merchant's bank
+  const reference = order.instapay?.customerReference;
 
   return (
     <section className="rounded-2xl border border-border bg-card p-4">
@@ -91,11 +87,11 @@ export function PaymentCard({ order }: PaymentCardProps) {
 
           {providerLabel && (
             <dl className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
-              {order.status === 'awaiting_payment_confirmation' && (
+              {(reference || order.status === 'awaiting_payment_confirmation') && (
                 <div className="flex items-baseline justify-between gap-3 flex-wrap">
                   <dt className="text-muted-foreground">{t.instapay.reference}</dt>
                   <dd className="font-medium text-foreground" dir="ltr">
-                    {order.instapay?.customerReference ?? t.instapay.waiting}
+                    {reference ?? t.instapay.waiting}
                   </dd>
                 </div>
               )}

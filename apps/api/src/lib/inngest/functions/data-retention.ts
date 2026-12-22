@@ -18,6 +18,7 @@ import {
   purgeSearchLogAcrossStores,
   SEARCH_LOG_RETENTION_DAYS,
 } from '../../../services/search-log.service';
+import { countRepeatedSearches } from '../../../services/search-repeat-stats';
 
 /**
  * Data retention crons (iceberg item #15 / applicable GCC data-protection
@@ -139,6 +140,9 @@ export const searchLogPurge: JobDef = inngest.createFunction(
       { purged, failedStores, skippedClosed, retentionDays: SEARCH_LOG_RETENTION_DAYS },
       'search-log-purge: completed'
     );
+    // Row 4021: numbers only, read after the purge, so the window is the 90 days the log keeps.
+    const repeats = await step.run('count-search-repeats', () => countRepeatedSearches());
+    logger.info(repeats, 'search-repeat-count: completed');
     // The AI replace undo history rides this daily run (Ruling AITOOLS-5, 90 days, batch-bounded per store).
     const replace = await step.run('purge-ai-replace-backups', () =>
       purgeReplaceBackupsAcrossStores()
