@@ -43,14 +43,21 @@ export function TargetPicker({ storeId, target, onChange, hasWhatsapp, link }: P
       setSearched(false);
       return;
     }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       const { data } = await apiGet<{ products: Option[] }>(
-        `/api/v1/stores/${storeId}/products?search=${encodeURIComponent(q)}&limit=8`
+        `/api/v1/stores/${storeId}/products?search=${encodeURIComponent(q)}&limit=8`,
+        undefined,
+        controller.signal
       );
+      if (controller.signal.aborted) return; // a newer search replaced this one
       setResults((data?.products ?? []).filter(p => p.slug));
       setSearched(true);
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [target.kind, query, storeId]);
 
   const kinds: Array<{ value: QrKind; label: string }> = [
