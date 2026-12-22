@@ -13,6 +13,7 @@ import {
   roundToMinor,
   REGION,
   searchQueryHeaders,
+  localizeVariantTitle,
   activePersonalisation,
   personalisationLabel,
 } from '@ebda/shared';
@@ -292,9 +293,7 @@ export default function NewOrderPage() {
 
   const addVariant = (product: ProductSearchResult, variant: ProductVariant) => {
     const productLocName = displayName(product.name, product.nameAr);
-    const variantLocName = isRtl
-      ? variant.titleAr || variant.title
-      : variant.title || variant.titleAr || variant.title;
+    const variantLocName = localizeVariantTitle(variant.title, variant.titleAr, isRtl);
     const lineItemName = `${productLocName} — ${variantLocName}`;
     setItems(prev => {
       const existing = prev.find(it => it.productId === product.id && it.variantId === variant.id);
@@ -775,7 +774,7 @@ export default function NewOrderPage() {
                         variant="outline"
                         size="sm"
                       >
-                        {isRtl ? v.titleAr || v.title : v.title || v.titleAr || v.title}
+                        {localizeVariantTitle(v.title, v.titleAr, isRtl)}
                         <span className="ms-1.5 text-muted-foreground">
                           {formatPrice(effectiveVariantPrice(v.price, pendingVariantProduct.price))}
                         </span>

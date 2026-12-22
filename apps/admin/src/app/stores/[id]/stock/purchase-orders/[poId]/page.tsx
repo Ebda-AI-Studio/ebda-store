@@ -15,7 +15,7 @@ import { RowActions } from '@/components/RowActions';
 import { PageState } from '@/components/PageState';
 import { useConfirm } from '@/hooks/useConfirm';
 
-import { minorToDecimalString } from '@ebda/shared';
+import { localizeVariantTitle, minorToDecimalString } from '@ebda/shared';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -177,7 +177,7 @@ export default function PurchaseOrderDetailPage() {
           {item.product ? productLabel(item.product, isAr ? 'ar' : 'en') : '—'}
           {item.variant && (
             <span className="block text-xs text-muted-foreground truncate">
-              {(isAr && item.variant.titleAr) || item.variant.title}
+              {localizeVariantTitle(item.variant.title, item.variant.titleAr, isAr)}
             </span>
           )}
         </span>

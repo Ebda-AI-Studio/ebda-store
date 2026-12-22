@@ -26,6 +26,7 @@ writeFileSync(
   ['home.css', 'home-products.css'].map(f => readFileSync(join(root, 'src', f), 'utf8')).join('\n')
 );
 cpSync(join(root, 'src/contact.js'), join(out, 'contact.js'));
+cpSync(join(root, 'src/menu.js'), join(out, 'menu.js'));
 cpSync(join(root, 'src/hero-tone.js'), join(out, 'hero-tone.js'));
 cpSync(join(root, 'src/hero-film.js'), join(out, 'hero-film.js'));
 
@@ -79,7 +80,7 @@ const lines = SERVICE_LINES.map(
 ).join('\n');
 write(
   'llms.txt',
-  `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs a marketing service.\n\n## Products\n- [${BRAND.product.nameEn}](${storePageUrl('en')}): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): WhatsApp inbox for sales and support\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`
+  `# ${BRAND.company.shortNameEn}\n\n> ${BRAND.company.shortNameEn} (${BRAND.company.shortNameAr}) is an Egyptian AI and software studio in Cairo. It makes software products, delivers AI, software and consulting services, and runs a marketing service.\n\n## Products\n- [${BRAND.product.nameEn}](${storePageUrl('en')}): online store builder for sellers in Egypt\n- [${BRAND.productWhatsapp.nameEn}](${CHAT_URL}): shared WhatsApp inbox with order confirmation (opens soon)\n\n## Services\n${lines}\n\n## Company\n- [About](${absoluteUrl('/en/about/')})\n- [Contact](${absoluteUrl('/en/contact/')}): ${BRAND.supportEmail}\n`
 );
 write(
   'humans.txt',

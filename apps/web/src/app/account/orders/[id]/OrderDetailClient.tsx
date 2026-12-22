@@ -25,7 +25,6 @@ import {
   storeNumerals,
   intlLocale,
   orderLineVariantTitle,
-  shopperVariantTitle,
   gatewayTransactionId,
 } from '@ebda/shared';
 import {
@@ -178,7 +177,7 @@ function GoldLine({
 }
 
 function ShopperVariantLabel({ item, ar }: { item: OrderDetail['items'][number]; ar: boolean }) {
-  const title = shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
+  const title = orderLineVariantTitle(item, ar);
   if (!title) return null;
   return (
     <p className="text-xs text-muted-foreground">

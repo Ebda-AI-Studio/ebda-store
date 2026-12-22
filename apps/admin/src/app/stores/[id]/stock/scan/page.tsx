@@ -26,6 +26,7 @@ import { useLocale } from 'next-intl';
 import { VariantText, SignedNumber } from '@ebda/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import {
+  localizeVariantTitle,
   orderLineVariantTitle,
   searchQueryHeaders,
   withNumerals,
@@ -65,6 +66,7 @@ interface LookupResult {
   productName: string;
   productNameAr: string | null;
   variantTitle?: string | null;
+  variantTitleAr?: string | null;
   barcode: string;
   sku: string | null;
   inventory: number;
@@ -118,6 +120,7 @@ interface CountLine {
   productName: string;
   productNameAr: string | null;
   variantTitle: string | null;
+  variantTitleAr: string | null;
   countedQty: number;
   systemQty: number;
   variance: number;
@@ -350,6 +353,7 @@ function BarcodeInput({
 // ─────────────────────────────────────────────────────────────────────────────
 function ReceiveMode({ storeId }: { storeId: string }) {
   const t = useT('stock.scan');
+  const isAr = useLocale() === 'ar';
   const cameraSupported = useBarcodeDetectorSupported();
   const [barcode, setBarcode] = useState('');
   // As typed: the field can be emptied. Snapping it back to 1 turned a typed "5" into 15.
@@ -451,7 +455,9 @@ function ReceiveMode({ storeId }: { storeId: string }) {
             <p className="font-semibold text-sm">{lookup.productName}</p>
             {lookup.variantTitle && (
               <p className="text-xs text-muted-foreground">
-                <VariantText title={lookup.variantTitle} />
+                <VariantText
+                  title={localizeVariantTitle(lookup.variantTitle, lookup.variantTitleAr, isAr)!}
+                />
               </p>
             )}
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -759,6 +765,7 @@ function PickMode({ storeId }: { storeId: string }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function CountMode({ storeId }: { storeId: string }) {
   const t = useT('stock.scan');
+  const isAr = useLocale() === 'ar';
   const tc = useT('common');
   const askConfirm = useConfirm();
   const cameraSupported = useBarcodeDetectorSupported();
@@ -1075,7 +1082,15 @@ function CountMode({ storeId }: { storeId: string }) {
                 <p className="font-semibold text-sm">{lookupResult.productName}</p>
                 {lookupResult.variantTitle && (
                   <p className="text-xs text-muted-foreground">
-                    <VariantText title={lookupResult.variantTitle} />
+                    <VariantText
+                      title={
+                        localizeVariantTitle(
+                          lookupResult.variantTitle,
+                          lookupResult.variantTitleAr,
+                          isAr
+                        )!
+                      }
+                    />
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
@@ -1122,7 +1137,9 @@ function CountMode({ storeId }: { storeId: string }) {
                   <p className="font-medium text-xs">{line.productName}</p>
                   {line.variantTitle && (
                     <p className="text-xs text-muted-foreground">
-                      <VariantText title={line.variantTitle} />
+                      <VariantText
+                        title={localizeVariantTitle(line.variantTitle, line.variantTitleAr, isAr)!}
+                      />
                     </p>
                   )}
                 </>

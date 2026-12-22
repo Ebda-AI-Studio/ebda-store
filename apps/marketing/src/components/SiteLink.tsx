@@ -36,6 +36,15 @@ export function isAppFlowHref(href: string): boolean {
   }
 }
 
+/** The sign-up page opens in the language of the page the visitor came from (the admin reads `lang`). Arabic is its default. */
+function withSignupLanguage(href: string, locale: Locale): string {
+  if (locale !== 'en' || !isAppFlowHref(href)) return href;
+  const url = new URL(href);
+  if (url.pathname !== '/signup') return href;
+  url.searchParams.set('lang', locale);
+  return url.toString();
+}
+
 type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'target' | 'rel'> & {
   href: string;
   locale: Locale;
@@ -50,7 +59,7 @@ type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'target' | '
 export function SiteLink({ href, locale, children, 'aria-label': ariaLabel, ...rest }: Props) {
   if (!isExternalHref(href) || isAppFlowHref(href)) {
     return (
-      <a href={href} aria-label={ariaLabel} {...rest}>
+      <a href={withSignupLanguage(href, locale)} aria-label={ariaLabel} {...rest}>
         {children}
       </a>
     );

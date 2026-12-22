@@ -72,6 +72,13 @@ describe('marketing CSP (public/_headers)', () => {
     expect(src).not.toMatch(/<script|turnstile|recaptcha|hcaptcha/i);
     expect(src).toContain('CONTACT_HONEYPOT_FIELD');
   });
+  // the form ran the page over its script budget: its words in both languages must not be in the browser bundle
+  it('the form takes its words from the page, never from the two-language copy', () => {
+    const src = readFileSync(path.join(MK, 'src/components/ContactForm.tsx'), 'utf8');
+    expect(src).not.toContain('CONTACT_FORM_COPY');
+    // only the type may come from that module: a value import would put the copy back in reach of the bundle
+    expect(src).not.toMatch(/^import \{[^}]*\} from '\.\.\/lib\/contact-form-copy';/m);
+  });
 });
 
 describe('marketing Meta Pixel has no noscript fallback', () => {

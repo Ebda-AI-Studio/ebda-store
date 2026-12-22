@@ -110,6 +110,7 @@ const DEFAULT_CONFIG: AbandonedCartConfigDefaults = {
 
 interface CartItemSnapshot {
   productName: string;
+  productNameAr: string | null;
   productImage: string | null;
   price: number;
   quantity: number;
@@ -305,6 +306,7 @@ class AbandonedCartService {
             // Build a snapshot of cart items at abandonment time
             const itemSnapshot: CartItemSnapshot[] = liveItems.map(item => ({
               productName: item.product.name,
+              productNameAr: item.product.nameAr,
               productImage: item.product.images[0]?.url ?? null,
               price: unitOf(item),
               quantity: item.quantity,
@@ -330,6 +332,7 @@ class AbandonedCartService {
                     );
                     return {
                       productName: resolved.name,
+                      productNameAr: resolved.nameAr,
                       productImage: resolved.image,
                       price: resolved.price,
                       quantity: cb.quantity,
@@ -429,7 +432,7 @@ class AbandonedCartService {
         return prisma.abandonedCart.findMany({
           where,
           include: {
-            store: { select: { id: true, name: true, domain: true, slug: true } },
+            store: { select: { id: true, name: true, nameAr: true, domain: true, slug: true } },
             customer: { select: { firstName: true, lastName: true, email: true, phone: true } },
           },
           orderBy: { nextStepAt: 'asc' },
@@ -445,7 +448,7 @@ class AbandonedCartService {
       const store = await withStore(storeId, tx =>
         tx.store.findUnique({
           where: { id: storeId },
-          select: { id: true, name: true, domain: true, slug: true },
+          select: { id: true, name: true, nameAr: true, domain: true, slug: true },
         })
       );
       return (await withCustomers(storeId, rows)).map(r => ({ ...r, store: store! }));
@@ -546,7 +549,7 @@ class AbandonedCartService {
     // Build notification data
     const customerName = abandonedCart.customer
       ? `${abandonedCart.customer.firstName} ${abandonedCart.customer.lastName}`.trim()
-      : 'Customer';
+      : '';
 
     const notificationData: NotificationData = {
       customerName,
@@ -555,6 +558,7 @@ class AbandonedCartService {
       orderNumber: abandonedCart.id, // no order number at abandonment stage; use record ID
       storeId,
       storeName: abandonedCart.store?.name ?? '',
+      storeNameAr: abandonedCart.store?.nameAr,
       cartUrl,
       cartTotal: { minor: abandonedCart.cartTotal },
       cartItemCount: abandonedCart.cartItemCount,

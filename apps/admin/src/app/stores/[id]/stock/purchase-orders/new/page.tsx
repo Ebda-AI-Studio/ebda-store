@@ -13,7 +13,7 @@ import { apiGet, apiPost } from '@/lib/api';
 import { isVariantProduct } from '@/lib/variant-product';
 import { formatPrice } from '@/lib/format';
 
-import { roundToMinor } from '@ebda/shared';
+import { localizeVariantTitle, roundToMinor } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -191,7 +191,7 @@ export default function NewPurchaseOrderPage() {
             {(variantsByProduct[line.productId] ?? []).map(v => (
               <option key={v.id} value={v.id}>
                 {v.sku ? `[${v.sku}] ` : ''}
-                {(isAr && v.titleAr) || v.title}
+                {localizeVariantTitle(v.title, v.titleAr, isAr)}
               </option>
             ))}
           </select>

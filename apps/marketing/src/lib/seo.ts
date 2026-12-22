@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import {
   BRAND,
+  CHAT_SELF_START,
   FOUNDER,
   ORGANIZATION_ID,
   SOCIAL_SAME_AS,
@@ -319,6 +320,16 @@ export function studioJsonLd(locale: Locale) {
  * JSON-LD of the home, which is the Ebda Store page (Ruling HOME-IS-STORE-1): the studio graph (Organization with its
  * founder, the one WebSite, both product Brands) plus the Store's product data (SoftwareApplication with its offers) and the FAQ.
  */
+/** The services without their long descriptions: the home has no room to send them twice (JSON-LD + its RSC copy), and the
+ * studio and Services graphs carry them under the same Organization @id. */
+const nameOnlyOffers = (locale: Locale) =>
+  orgServices(locale).makesOffer.map(offer => ({
+    ...offer,
+    itemOffered: Object.fromEntries(
+      Object.entries(offer.itemOffered).filter(([key]) => key !== 'description')
+    ),
+  }));
+
 export function homeJsonLd(locale: Locale) {
   const studio = studioJsonLd(locale);
   const store = jsonLd(locale)['@graph'].filter(
@@ -327,11 +338,12 @@ export function homeJsonLd(locale: Locale) {
   return {
     '@context': 'https://schema.org',
     '@graph': [
-      ...studio['@graph'].map(n =>
-        n['@id'] === `${SITE_URL}/#store`
+      ...studio['@graph'].map(n => {
+        if (n['@id'] === ORGANIZATION_ID) return { ...n, makesOffer: nameOnlyOffers(locale) };
+        return n['@id'] === `${SITE_URL}/#store`
           ? { ...n, logo: `${SITE_URL}/logo-store.png`, email: BRAND.supportEmail }
-          : n
-      ),
+          : n;
+      }),
       ...store,
     ],
   };
@@ -444,7 +456,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
         brand: { '@id': brand },
         featureList: p.ask.map(f => f.a),
         url: WHATSAPP_APP_URL,
-        installUrl: WHATSAPP_APP_URL,
+        ...(CHAT_SELF_START ? { installUrl: WHATSAPP_APP_URL } : {}),
         publisher: { '@id': org },
         inLanguage: ['ar', 'en'],
         // one Offer per PRICED package id in WHATSAPP_PACKAGES (WA-PRICE-1; store-included has no price, there is no free plan): EGP for the package's period (1 or 12 months), Meta fees excluded
@@ -466,7 +478,7 @@ export function whatsappJsonLd(locale: Locale, faq: readonly { q: string; a: str
               unitCode: yearly ? 'ANN' : 'MON',
             },
             url: WHATSAPP_APP_URL,
-            availability: 'https://schema.org/InStock',
+            availability: `https://schema.org/${CHAT_SELF_START ? 'InStock' : 'PreOrder'}`,
           };
         }),
       },

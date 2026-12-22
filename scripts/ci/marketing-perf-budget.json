@@ -8,13 +8,14 @@
   },
   "pages": {
     "/": {
-      "jsGzipKb": 207.5,
-      "htmlGzipKb": 57.5,
+      "jsGzipKb": 190,
+      "htmlGzipKb": 25,
       "maxScripts": 13
     },
     "/features": {
-      "jsGzipKb": 193,
-      "htmlGzipKb": 29.5
+      "jsGzipKb": 203,
+      "htmlGzipKb": 48.5,
+      "maxScripts": 12
     },
     "/whatsapp": {
       "jsGzipKb": 193,
@@ -30,13 +31,14 @@
       "htmlGzipKb": 26
     },
     "/en": {
-      "jsGzipKb": 207.5,
-      "htmlGzipKb": 55.5,
+      "jsGzipKb": 190,
+      "htmlGzipKb": 25,
       "maxScripts": 13
     },
     "/en/features": {
-      "jsGzipKb": 193,
-      "htmlGzipKb": 28
+      "jsGzipKb": 203,
+      "htmlGzipKb": 47,
+      "maxScripts": 12
     },
     "/en/whatsapp": {
       "jsGzipKb": 193,
@@ -120,5 +122,6 @@
   "_svc1": "2026-11-09 (Ruling SVC-BUDGET-1): services.css split so the line-page styles load only on /services routes (css back to 15.8KB, under 16, no css raise). Legal html: /privacy 21.55, /en/privacy 20.72, /legal/whatsapp-terms 29.70, /en/legal/whatsapp-terms 27.06, /en/merchant-agreement ~22.5KB measured locally on this branch with the flag OFF (header identical to main); growth is main drift (#482 privacy 1.2 processor list, #495), not the services work. Budgets = measured + 0.5KB rounded up to 0.5.",
   "_legal2": "2026-11-10 (Ruling MKT-LEGAL-HTML-BUDGET-2, docs/rulings/MKT-LEGAL-HTML-BUDGET-2.md): css 16.1 -> 15.9KB on every page with NO budget raise (dead fx-ai/fx-lang/fx-text/ab-grid-3 rules, the hand-written .band-dark and services-chrome .np-* copies the generated blocks already set, three overridden declarations). Legal html grew ~1.9KB when #510 gave every page JSON-LD (it ships twice: the script + its RSC copy); the studio's offers now ride only the Services index graph (-0.8KB), the remaining ~1.1KB is the page's own structured data. 12 legal html budgets = local measured + 0.5KB rounded up to 0.5 (flag OFF).",
   "_legal2b": "2026-11-10 (Ruling MKT-LEGAL-HTML-BUDGET-2, part 2): CI run 42906787633 (this branch merged with main) measured / and /en js 187.6KB (> 187.5) and /store html just over 57KB. Local static builds of main and of this branch both measure 187.3KB js and /store 56.6-56.8KB, i.e. this branch moves neither; the CI runner build measures ~0.3KB more. Budgets: / and /en js 188, /store html 57.5 (CI measured + <=0.5KB). Ratchet the home js back down with the typeahead lazy-load.",
-  "_home1": "2026-12-07 (Ruling HOME-IS-STORE-1): the home IS the Ebda Store page, so / and /en carry the former /store budgets (js 207.5KB, html 57.5/55.5KB, 13 scripts); /store and /en/store are redirects and have no budget. Tidying the page must ratchet these DOWN, never up."
+  "_home1": "2026-12-07 (Ruling HOME-IS-STORE-1): the home IS the Ebda Store page, so / and /en carry the former /store budgets (js 207.5KB, html 57.5/55.5KB, 13 scripts); /store and /en/store are redirects and have no budget. Tidying the page must ratchet these DOWN, never up.",
+  "_homeshort1": "2026-12-21 (Ruling HOME-SHORTER-1221, store#1646): the iPhone story and the template picker (qamar fragment, 4 story frames) moved from / to /features, so their weight moved with them: / and /en ratchet DOWN to the measured 189.1KB js / 24.5KB html (ar; en measured smaller, not yet read from CI, ratchet again from the first CI number); /features and /en/features take what the home carried, set to the CI-measured 202.1KB js / 47.9KB html (ar) / 46.4KB (en) + <1KB headroom, 12 scripts. Net bytes across the two pages do not grow."
 }

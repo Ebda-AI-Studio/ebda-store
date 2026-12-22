@@ -9,6 +9,7 @@ import path from 'node:path';
 import { BRAND, productBar } from '../../packages/shared/src/brand';
 import { Home } from '../../apps/marketing/src/components/Home';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
+import { FeaturesPage } from '../../apps/marketing/src/components/FeaturesPage';
 import sitemap from '../../apps/marketing/src/app/sitemap';
 import { pageMetadata, jsonLd } from '../../apps/marketing/src/lib/seo';
 import { PLANS, PRICING_PUBLISHED } from '../../apps/marketing/src/lib/plans';
@@ -67,22 +68,25 @@ describe('marketing nav', () => {
     // drops the slash outside a Next build (trailingSlash is a build flag), so compare without it and pin the data separately.
     const bare = (h: string) => h.replace(/\/(#|$)/, '$1');
     expect(links.map(m => bare(m[1]))).toEqual([
-      '/en#story',
-      '/en#looks',
+      '/en#journey',
+      '/en/features#looks',
       '/en/features',
       '/en#pricing',
       '/en#faq',
     ]);
     expect(productBar('store', 'en').links.map(l => l.path)).toEqual([
-      '/en/#story',
-      '/en/#looks',
+      '/en/#journey',
+      '/en/features/#looks',
       '/en/features/',
       '/en/#pricing',
       '/en/#faq',
     ]);
     // every anchor target exists on the page, in the same order as the sections
     const at = (id: string) => en.indexOf(`<section id="${id}"`);
-    const pos = links.filter(m => m[1].includes('#')).map(m => at(m[1].split('#')[1]));
+    // the Templates link points at /features#looks (HOME-SHORTER-1221), so only the anchors on this page are checked here
+    const pos = links
+      .filter(m => m[1].includes('#') && !m[1].includes('/features'))
+      .map(m => at(m[1].split('#')[1]));
     expect(pos.every(p => p > 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
@@ -118,7 +122,7 @@ describe('marketing nav', () => {
       expect(html).not.toContain('chat.ebda.app');
       // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
-        /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
+        /<a href="https:\/\/store\.ebda\.app\/signup(\?lang=en)?" class="btn btn-primary header-start">/
       );
       expect(html).not.toContain('product-cta');
     }
@@ -158,7 +162,7 @@ describe('marketing hero and structure', () => {
       expect(hero).toContain(h1);
       expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
-      expect(hero).toContain(`href="${SIGNUP_URL}"`);
+      expect(hero).toContain(`href="${SIGNUP_URL}${html === en ? '?lang=en' : ''}"`);
       // the main button, the free-setup line's WhatsApp link and ONE quiet link to a live demo store, nothing else (book audit, changes 1, 2 and 5)
       expect(hero.match(/<a /g)).toHaveLength(3);
       expect(hero).toMatch(/<p class="setup-help">[^<]+<a href="https:\/\/wa\.me\/\d+\?text=/);
@@ -195,8 +199,14 @@ describe('marketing hero and structure', () => {
       expect(html).not.toMatch(
         /id="breakout"|id="about"|id="how"|bo-ring|steps4|story-strip|story-bar/
       );
-      expect(html).toContain('id="story"');
-      for (const n of [1, 2, 3, 4]) expect(html).toContain(`/devices/dahab-story-${n}-900.webp`);
+      expect(html).not.toContain('id="story"');
+    }
+    // HOME-SHORTER-1221: the iPhone story and the template picker moved to /features
+    for (const l of ['ar', 'en'] as const) {
+      const f = renderToStaticMarkup(<FeaturesPage locale={l} />);
+      expect(f).toContain('id="story"');
+      expect(f).toContain('id="looks"');
+      for (const n of [1, 2, 3, 4]) expect(f).toContain(`/devices/dahab-story-${n}-900.webp`);
     }
     const dev = path.resolve(__dirname, '../../apps/marketing/public/devices');
     for (const n of [1, 2, 3, 4])
@@ -226,7 +236,9 @@ describe('marketing hero and structure', () => {
       [ar, 'مثال توضيحي', 'ar'],
       [en, 'Example only, Arabic store', 'en'],
     ] as const) {
-      const s = html.match(/<section id="looks".*?<section id="features"/s)![0];
+      expect(html).not.toContain('id="looks"');
+      const f = renderToStaticMarkup(<FeaturesPage locale={lang} />);
+      const s = f.match(/<section id="looks".*?<section[^>]*data-theme/s)![0];
       expect(s.match(/role="tab"/g)).toHaveLength(5);
       expect(s).toContain('role="tablist"');
       expect(s).toMatch(
@@ -252,7 +264,7 @@ describe('marketing hero and structure', () => {
   });
   it('renders sections in the exact required order', () => {
     // approved audit S3: how it works (story), templates, everything to sell, AI, 3D, pricing, FAQ, close; payments are the strip under the hero
-    const expected = ['story', 'looks', 'features', 'ainative', 'pricing', 'faq', 'start'];
+    const expected = ['journey', 'features', 'ainative', 'pricing', 'faq', 'start'];
     expect([...SECTION_ORDER]).toEqual(expected);
     for (const html of [ar, en]) {
       const ids = [...html.matchAll(/<section id="([a-z0-9]+)" class="(?:section|story)[" ]/g)].map(
@@ -260,6 +272,19 @@ describe('marketing hero and structure', () => {
       );
       expect(ids).toEqual(expected);
     }
+  });
+  it('the home journey is boxless v2.2 (DESIGN-V22-1): 4 text steps, one gold line, no border, fill or shadow on a step', () => {
+    for (const html of [ar, en]) {
+      const ol = html.match(/<ol class="jr"[^>]*>.*?<\/ol>/s)![0];
+      expect(ol.match(/<li /g)).toHaveLength(4);
+      expect(ol.match(/class="jr-line"/g)).toHaveLength(3);
+    }
+    const css = readFileSync(
+      path.resolve(__dirname, '../../apps/marketing/src/app/globals.css'),
+      'utf8'
+    );
+    const rule = css.match(/\n\.jr > li \{[^}]*\}/)![0];
+    expect(rule).not.toMatch(/border|background|box-shadow|padding:/);
   });
   it('has landmarks: one h1, one main, header, footer, nav', () => {
     for (const html of [ar, en]) {
@@ -305,9 +330,10 @@ describe('marketing honesty', () => {
   it('each plan card links to signup with its plan and both intervals', () => {
     for (const html of [en, ar]) {
       const s = section(html);
+      const lang = html === en ? '&amp;lang=en' : '';
       for (const id of ['basic', 'growth', 'business']) {
-        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=month"`);
-        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=year"`);
+        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=month${lang}"`);
+        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=year${lang}"`);
       }
     }
     expect(section(en)).toContain('Start with Growth');
@@ -399,8 +425,8 @@ describe('marketing honesty', () => {
   it('the legal notice and terms name the operator without a personal name', () => {
     const ln = renderToStaticMarkup(<LegalPage locale="en" page="legal" />);
     expect(ln).toContain(
-      // LEGALNAME-ARABIC-1: the Arabic legal name, then "trading as Ebda AI Studio"
-      'The Service is a technology platform owned and operated by ابدأ ستوديو لتكنولوجيا المعلومات, trading as Ebda AI Studio'
+      // COMPANY-INFO-1222 + STORE-LEGAL-LINE-1222: the registered English name and legal form, then "trading as Ebda AI Studio"
+      'The Service is a technology platform owned and operated by Ebda Studio, One-Person Limited Liability Company, trading as Ebda AI Studio'
     );
     const lar = renderToStaticMarkup(<LegalPage locale="ar" page="terms" />);
     expect(lar).toContain('اتفاق بينك وبين ابدأ ستوديو');
@@ -410,10 +436,11 @@ describe('marketing honesty', () => {
         expect(h).not.toMatch(/Ahmad|أحمد|Sharaf|شرف/);
       }
   });
-  it('the story stays on the home; the 3D band lives on /features only (book audit, row 13); the Chat band is not here', () => {
+  it('the story moved to /features (HOME-SHORTER-1221); the 3D band lives on /features only (book audit, row 13); the Chat band is not here', () => {
     for (const html of [ar, en]) {
       expect(html).not.toMatch(/id="model3d"/);
-      expect(html).toContain('id="story"');
+      expect(html).toContain('id="journey"');
+      expect(html).not.toContain('id="story"');
       expect(html).not.toMatch(/class="wa-teaser"/);
     }
   });
@@ -453,8 +480,8 @@ describe('marketing honesty', () => {
     expect(bullets('basic', 'en').join('|')).not.toMatch(/cart|badge|Priority/);
     expect(bullets('growth', 'en')).toContain('Win back shoppers who left their cart');
     expect(bullets('growth', 'en')).toContain('Remove the Ebda Store badge from your store');
-    expect(bullets('business', 'en')).toContain('Priority support');
-    expect(bullets('business', 'ar')).toContain('دعم بالأولوية');
+    // every plan has the same support, so no card names a support level (GROWTH-SUPPORT-SAME-1222)
+    expect(all).not.toMatch(/support|دعم/i);
     for (const p of PLANS) {
       expect(p.features.en).toHaveLength(4);
       expect(p.features.ar).toHaveLength(4);
@@ -462,8 +489,6 @@ describe('marketing honesty', () => {
       if (p.features.en.some(f => /cart/.test(f)))
         expect(p.limits.abandonedCartAutomation).toBe(true);
       if (p.features.en.some(f => /badge/.test(f))) expect(p.limits.brandingRemoval).toBe(true);
-      if (p.features.en.some(f => /Priority/.test(f)))
-        expect(p.limits.supportTier).toBe('priority');
     }
   });
   it('features: two hands-on hero features each with a visual, then one link to the rest', () => {
@@ -598,7 +623,7 @@ describe('marketing SEO and trust surface', () => {
     expect(exp).toBeLessThan(now + 366 * 24 * 3600 * 1000);
     expect(t).toContain('Canonical: https://ebda.app/.well-known/security.txt');
   });
-  it('llms.txt and og assets exist; legal pages show their version with no registration numbers', () => {
+  it('llms.txt and og assets exist; legal pages show their version, the only long numbers being the register number and the office map link on the legal notice', () => {
     expect(pub('llms.txt')).toMatch(/^# Ebda/);
     expect(pub('og.png').length).toBeGreaterThan(1000);
     for (const [locale, word] of [
@@ -609,8 +634,14 @@ describe('marketing SEO and trust surface', () => {
         const cur = currentLegalVersion(LEGAL_POLICIES, DOC_OF[page]);
         const html = renderToStaticMarkup(<LegalPage locale={locale} page={page} />);
         expect(html).toContain(`${word} ${cur.version}`);
-        // the WhatsApp button's wa.me href is the only long number on the page, and it is not a registration number
-        const withoutPhone = html.replace(/201514191411/g, '');
+        // the only long numbers: the WhatsApp button's wa.me href, and on the legal notice the commercial register number and the
+        // exact office map link (its place id)
+        const phone = html.replace(/201514191411/g, '');
+        if (page === 'legal') expect(phone).toContain('322004');
+        const withoutPhone =
+          page === 'legal'
+            ? phone.replaceAll(BRAND.office.mapUrl, '').replace(/\b322004\b/g, '')
+            : phone;
         expect(withoutPhone).not.toMatch(/\b\d{5,}\b/);
       }
     }

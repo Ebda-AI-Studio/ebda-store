@@ -1,0 +1,7 @@
+# Marketing CSP report-only (CSP-STRICT-1)
+
+- Keep Next's static export and Cloudflare's asset routing; stream nonce stamping only over HTML responses, including the static 404. Keep `_headers` and the enforced policy unchanged.
+- Check the same nonce on inline and external script elements, exempt JSON-LD, and leave Flight files, asset caching, and redirects alone. Do not cache rewritten HTML or validate it against the original asset's ETag.
+- Exercise the Worker and real asset binding in GitHub CI, then observe browser violations before any enforcement PR. No changes to Chat, storefront, or the headers-live work.
+
+On the sampled live Arabic/English homes, features page and 404, inline code is Next/Turbopack bootstrap plus React Flight initialization and payload pushes. JSON-LD is data. The lookbook generator contains a tab-switch script for its standalone preview, but the served lookbook fragments contain no script tags. Site nav and Next chunks have `src`; typeahead, consent-gated Meta/PostHog and Cloudflare Web Analytics are not inline bootstrap snippets. Include browser QA for those providers and the 3D viewer before enforcement. This pass adds no reporting collector: inspect browser console / `securitypolicyviolation` events; do not infer a clean report-only phase from the absence of server-side reports. In particular, any Cloudflare beacon injected after Worker rewriting needs separate verification.

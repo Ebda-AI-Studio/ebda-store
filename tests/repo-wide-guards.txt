@@ -254,6 +254,7 @@ tests/unit/lifecycle-emails-0025-lossless-copy.test.ts
 tests/unit/like-term-guard.test.ts
 tests/unit/list-page-size-cap.test.ts
 tests/unit/marketing-chat-name.test.ts
+tests/unit/marketing-clear-faults.test.tsx
 tests/unit/marketing-contact-page-and-csp.test.tsx
 tests/unit/marketing-content-consistency.test.ts
 tests/unit/marketing-home-flow-and-links.test.tsx
@@ -424,6 +425,7 @@ tests/unit/marketing-404.test.tsx
 tests/unit/marketing-jsonld-route-walk.test.tsx
 tests/unit/marketing-meta-lengths.test.ts
 tests/unit/marketing-seo.test.ts
+tests/unit/marketing-csp-report-only.test.ts
 tests/unit/b2b-raw-product-sql-visibility.test.ts
 tests/unit/capability-baselines-write.test.ts
 tests/unit/capability-help-guard.test.ts
@@ -449,3 +451,4 @@ tests/unit/accounts-log-no-message.test.ts
 tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
 tests/unit/customers-truncated-notice.test.ts
+tests/unit/mail-product-names.test.ts
