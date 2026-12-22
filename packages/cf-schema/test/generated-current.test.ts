@@ -11,7 +11,7 @@ import {
   emitStoreMigrationsTs,
   MAX_COLUMNS,
 } from '../scripts/generate.mjs';
-import { PKG } from './helpers';
+import { migrationFiles, PKG } from './helpers';
 
 const { out, manifest } = build();
 const read = (rel: string) => fs.readFileSync(path.join(PKG, rel), 'utf8');
@@ -21,6 +21,28 @@ describe('generated schema is current', () => {
     expect(read('migrations/store/0001_init.sql')).toBe(
       emitSql(out['store-do'], 'StoreDO schema (one SQLite Durable Object per store)')
     );
+  });
+  // A store runs a migration only if the generator lists it, and the id list below is typed by hand: a merge that
+  // drops one file from both stays green while no store ever applies it. The folder is the list to compare with.
+  it('every store migration file is listed, in number order', async () => {
+    const { STORE_MIGRATIONS } = await import('../src/store/migrations.generated');
+    const listed = STORE_MIGRATIONS.map(m => m.id);
+    const files = migrationFiles('store').map(f => `cf-${path.basename(f, '.sql')}`);
+    const unlisted = (ids: string[]) => files.filter(id => !ids.includes(id));
+    // The check can fail: a list that lost its last entry is caught.
+    expect(unlisted(listed.slice(0, -1))).toEqual([files.at(-1)]);
+    expect(unlisted(listed)).toEqual([]);
+    expect(listed).toEqual(files);
+  });
+  it('every listed store migration is its file word for word, and no number is used twice', async () => {
+    const { STORE_MIGRATIONS } = await import('../src/store/migrations.generated');
+    for (const m of STORE_MIGRATIONS)
+      expect(m.sql, m.id).toBe(read(`migrations/store/${m.id.slice('cf-'.length)}.sql`));
+    const numbers = migrationFiles('store').map(f => path.basename(f).slice(0, 4));
+    const repeated = (all: string[]) => all.filter((n, i) => all.indexOf(n) !== i);
+    // The check can fail: a number taken by two files is reported.
+    expect(repeated([...numbers, numbers[0]])).toEqual([numbers[0]]);
+    expect(repeated(numbers)).toEqual([]);
   });
   it('store migrations module carries both SQL files verbatim, in order', async () => {
     const { STORE_MIGRATIONS } = await import('../src/store/migrations.generated');
