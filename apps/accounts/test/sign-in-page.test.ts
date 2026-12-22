@@ -503,6 +503,23 @@ describe('lost-device screen (MFA recovery)', () => {
     expect(SIGN_IN_JS).toContain("post('/mfa/recovery/cancel', { secret: cancelSecret })");
     expect(SIGN_IN_JS).toContain('RECOVERY_WAITING');
   });
+  it('a passkey account can open it from the password step, hidden until a challenge arrives', () => {
+    for (const lang of ['ar', 'en'] as const) {
+      const html = renderSignInPage({ lang, product: 'store', returnTo: DEFAULT });
+      expect(html).toContain('<p class="switch" id="pk-lost-row" hidden>');
+    }
+    expect(SIGN_IN_JS).toContain("if (!d.challenge) return say(err, 'adminNeedsSecondFactor')");
+    expect(SIGN_IN_JS).toContain("opener = 'step-password'");
+  });
+  it('it says before and after that every passkey goes, not only the lost one', () => {
+    const times = (html: string, text: string) => html.split(text).length - 1;
+    const en = renderSignInPage({ lang: 'en', product: 'store', returnTo: DEFAULT });
+    expect(times(en, 'including those on devices you still have')).toBe(2);
+    expect(times(en, 'Any passkeys on the account were removed too')).toBe(1);
+    const ar = renderSignInPage({ lang: 'ar', product: 'store', returnTo: DEFAULT });
+    expect(times(ar, 'حتى اللي على أجهزة لسه معاك')).toBe(2);
+    expect(times(ar, 'وأي مفاتيح مرور على الحساب اتمسحت كمان')).toBe(1);
+  });
   it('the served script is valid JavaScript', () => {
     expect(() => new Function(SIGN_IN_JS)).not.toThrow();
   });

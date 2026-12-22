@@ -11,7 +11,8 @@
  *                 else. Any successful MFA sign-in or password reset also cancels.
  *   3. complete - after 24 h (and within the next 24 h), the SAME mailbox code removes the authenticator + recovery codes and
  *                 signs every session out. There is never an instant e-mail-only reset.
- * Super admins are excluded (operator runbook). Passkeys are left alone: they are their own factor.
+ * Super admins are excluded (operator runbook). An account whose second step is a passkey uses the same path, and finishing
+ * removes its passkeys with the authenticator (PASSKEY-RECOVERY-1222, awaits the owner of the product).
  * confirm and complete are counted before the code is compared (one guarded statement) and stop for good after 5 wrong codes: that
  * code removes a factor. Cancel has no counter on the request or the account: nobody may use up the owner's way to stop a reset.
  * Everything is single use and audited with no code, secret or hash.
@@ -67,7 +68,7 @@ export async function openRecovery(
     .first<{ data: string }>();
   const user = row ? await userOfSecret(db, 'mfa', challenge) : null;
   if (!row || !user) return null;
-  if (eligibleForRecovery(user)) {
+  if (await eligibleForRecovery(db, user)) {
     const from = passwordOldEnoughAt(user);
     const availableFrom = from > nowMs() ? from : null;
     if ((JSON.parse(row.data) as { first?: string }).first === 'email')
@@ -113,15 +114,23 @@ const hashCode = (requestId: string, code: string) =>
 /** Not bound to a request id: the secret is what finds the request. */
 const hashCancelSecret = (secret: string) => sha256Hex(`mfa-recovery:cancel-link:${secret}`);
 
-/** Active, verified, with a second factor, and not a platform admin (customers live in the Store, not here). */
-function eligibleForRecovery(user: UserRow | null): user is UserRow {
-  return (
-    !!user &&
-    user.status === 'active' &&
-    !!user.email_verified &&
-    !!user.mfa_enabled &&
-    (user.role === 'store_admin' || user.role === 'staff')
-  );
+/**
+ * Active, verified, with a second factor (authenticator or passkey), and not a platform admin (customers live in the Store,
+ * not here).
+ */
+async function eligibleForRecovery(db: D1Database, user: UserRow): Promise<boolean> {
+  if (
+    user.status !== 'active' ||
+    !user.email_verified ||
+    (user.role !== 'store_admin' && user.role !== 'staff')
+  )
+    return false;
+  if (user.mfa_enabled) return true;
+  const passkey = await db
+    .prepare(`SELECT 1 AS n FROM passkey_credentials WHERE user_id = ?1 LIMIT 1`)
+    .bind(user.id)
+    .first<{ n: number }>();
+  return !!passkey;
 }
 
 type AuditEvent =
@@ -160,7 +169,7 @@ export async function waitingRecovery(db: D1Database, user: UserRow): Promise<nu
 
 /** Returns the mailbox code to mail, or null when nothing should be sent (not eligible, or a confirmed request is already waiting). */
 export async function startRecovery(db: D1Database, user: UserRow): Promise<string | null> {
-  if (!eligibleForRecovery(user)) return null;
+  if (!(await eligibleForRecovery(db, user))) return null;
   const now = nowMs();
   // A request that is already confirmed (waiting) is never replaced by a "start": restarting would reset the owner's clock or
   // kill their cancel link.
@@ -207,7 +216,7 @@ export async function confirmRecovery(
   /** Must reject unless the mail left for the provider. */
   mailCancelLink: (cancelSecret: string) => Promise<void>
 ): Promise<{ eligibleAt: number } | 'mail-failed' | null> {
-  if (!eligibleForRecovery(user) || !/^\d{6}$/.test(code)) return null;
+  if (!user || !(await eligibleForRecovery(db, user)) || !/^\d{6}$/.test(code)) return null;
   const now = nowMs();
   const id = await openRow(db, user.id, false);
   if (!id) return null;
@@ -297,7 +306,7 @@ export async function cancelOpenRecovery(
 }
 
 type CompleteResult =
-  | { status: 'done' }
+  | { status: 'done'; passkeys: number }
   | { status: 'waiting'; eligibleAt: number }
   | { status: 'invalid' };
 
@@ -308,7 +317,7 @@ export async function completeRecovery(
   code: string
 ): Promise<CompleteResult> {
   const invalid: CompleteResult = { status: 'invalid' };
-  if (!eligibleForRecovery(user) || !/^\d{6}$/.test(code)) return invalid;
+  if (!user || !(await eligibleForRecovery(db, user)) || !/^\d{6}$/.test(code)) return invalid;
   const now = nowMs();
   const id = await openRow(db, user.id, true);
   if (!id) return invalid;
@@ -335,7 +344,7 @@ export async function completeRecovery(
   }
   // One batch: the user row changes only if the request is STILL open, eligible and unexpired at this instant, and the sign-out and
   // the audit row go with it. A worker that stops here has done all of it or none.
-  const [reset, closed] = await db.batch([
+  const [reset, closed, passkeys] = await db.batch([
     db
       .prepare(
         `UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, mfa_backup_codes = '[]', mfa_enrolled_at = NULL, mfa_last_step = NULL
@@ -350,6 +359,12 @@ export async function completeRecovery(
            AND (u.password_changed_at IS NULL OR u.password_changed_at < mfa_recovery_requests.created_at))`
       )
       .bind(id, now),
+    // the lost device held the passkeys too: left in place they would be the only factor, and the password could not sign in
+    db
+      .prepare(
+        `DELETE FROM passkey_credentials WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM mfa_recovery_requests WHERE id = ?2 AND completed_at = ?3)`
+      )
+      .bind(user.id, id, now),
     ...revokeAllIfRecoveredStatements(db, user.id, 'mfa-recovery', id, now),
     db
       .prepare(
@@ -361,5 +376,5 @@ export async function completeRecovery(
   if ((reset.meta.changes ?? 0) === 0 || (closed.meta.changes ?? 0) === 0) return invalid;
   // left over, they open nothing: the request they belong to is closed
   await dropRecoveryTokens(db, user.id);
-  return { status: 'done' };
+  return { status: 'done', passkeys: passkeys.meta.changes ?? 0 };
 }

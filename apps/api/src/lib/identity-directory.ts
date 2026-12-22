@@ -100,6 +100,8 @@ export interface CodeMail {
   firstName: string;
   ttlMinutes: number;
   storeName?: string;
+  /** Lost-device mails only: the account has a passkey and no authenticator app. */
+  passkeyOnly?: boolean;
 }
 
 /** The code travels in the link the existing branded templates already render, so no new template is needed. */
@@ -138,6 +140,7 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
         code: m.code,
         purpose: m.kind === 'mfa_recovery' ? 'mailbox' : 'cancel',
         expiresInMinutes: m.ttlMinutes,
+        ...(m.passkeyOnly ? { passkeyOnly: true } : {}),
       },
       m.language
     );
@@ -200,7 +203,10 @@ export type NoticeMail = {
   | { kind: 'factor_added'; factor: 'totp' | 'passkey' }
   | { kind: 'chat_member_added'; workspaceName: string }
   /** ID-06: MFA disabled, passkey removed or phone changed (other sessions were signed out). */
-  | { kind: 'credential_changed'; change: 'mfa_disabled' | 'passkey_removed' | 'phone_changed' }
+  | {
+      kind: 'credential_changed';
+      change: 'mfa_disabled' | 'passkey_removed' | 'all_passkeys_removed' | 'phone_changed';
+    }
   | { kind: 'recovery_codes_changed' }
 );
 
