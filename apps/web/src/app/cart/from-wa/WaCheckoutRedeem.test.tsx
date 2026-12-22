@@ -119,4 +119,32 @@ describe('/cart/from-wa', () => {
     await open(true);
     expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
   });
+
+  it('names the sold-out product that was not added', async () => {
+    const unavailableNames = [{ name: 'Earrings', nameAr: 'حلق' }];
+    h.post.mockResolvedValue({
+      success: true,
+      data: { added: 1, unavailable: 1, unavailableNames },
+    });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'warning',
+        title: 'في منتجات مش متاحة دلوقتي',
+        message: 'اللي متضافش للسلة: حلق. راجع السلة قبل ما تطلب.',
+      })
+    );
+  });
+
+  it('a product with no name to give gets the plain sentence', async () => {
+    const unavailableNames = [{ name: 'Earrings', nameAr: 'حلق' }];
+    h.post.mockResolvedValue({
+      success: true,
+      data: { added: 0, unavailable: 2, unavailableNames },
+    });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'راجع السلة قبل ما تطلب.' })
+    );
+  });
 });

@@ -18,22 +18,25 @@ export function skippedLines<T extends Line>(
   return lines.filter(l => !inCart.has(key(l)));
 }
 
+type Named = { name: string; nameAr: string | null };
+
 /**
- * The skipped lines whose product requires personal text, by name (one entry per line), so the page can ask for the text instead of
- * saying "gone". It does not check WHY a line was skipped: a line that is also out of stock is named too. The names are extra, and the
- * other lines are already in the cart, so a failed read is logged and answers none.
+ * What the page may say about the lines the shopper did not get (one entry per line), for products the shop still shows: a deleted,
+ * hidden or wholesale-only product is counted but never named. `personalise` are those that require personal text, so the page can
+ * ask for it instead of saying "gone"; it does not check WHY a line was skipped. The names are extra, and the other lines are already
+ * in the cart, so a failed read is logged and answers none.
  */
-export async function awaitingText(
+export async function describeMissed(
   storeId: string,
-  skipped: readonly Line[]
-): Promise<Array<{ name: string; nameAr: string | null }>> {
-  if (skipped.length === 0) return [];
+  missed: readonly Line[]
+): Promise<{ personalise?: Named[]; unavailableNames?: Named[] }> {
+  if (missed.length === 0) return {};
   let products;
   try {
     const db = await storeDb(storeId);
     products = await db.product.findMany({
       where: {
-        id: { in: skipped.map(l => l.productId) },
+        id: { in: missed.map(l => l.productId) },
         storeId,
         status: 'active',
         deletedAt: null,
@@ -42,14 +45,18 @@ export async function awaitingText(
     });
   } catch (err) {
     logger.warn({ err, storeId }, '[cart-link] could not read the names of the skipped lines');
-    return [];
+    return {};
   }
-  return skipped.flatMap(l => {
+  const shown = missed.flatMap(l => {
     const p = products.find(x => x.id === l.productId);
-    return p &&
-      p.audience !== 'wholesale_only' &&
-      activePersonalisation(p.personalisation)?.required
-      ? [{ name: p.name, nameAr: p.nameAr ?? null }]
-      : [];
+    return p && p.audience !== 'wholesale_only' ? [p] : [];
   });
+  const named = (p: (typeof shown)[number]) => ({ name: p.name, nameAr: p.nameAr ?? null });
+  const personalise = shown
+    .filter(p => activePersonalisation(p.personalisation)?.required)
+    .map(named);
+  return {
+    ...(personalise.length > 0 ? { personalise } : {}),
+    ...(shown.length > 0 ? { unavailableNames: shown.map(named) } : {}),
+  };
 }

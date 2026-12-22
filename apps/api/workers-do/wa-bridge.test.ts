@@ -414,6 +414,7 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       added: 1,
       unavailable: 1,
       personalise: [{ name: 'Engraved', nameAr: null }],
+      unavailableNames: [{ name: 'Engraved', nameAr: null }],
     });
   });
 });
