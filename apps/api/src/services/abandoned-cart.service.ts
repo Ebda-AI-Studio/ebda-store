@@ -585,7 +585,7 @@ class AbandonedCartService {
       },
       data: { status: newStatus, nextStepAt, [sentAtField]: new Date() },
     });
-    if (claim.count !== 1) return;
+    if (claim.count === 0) return;
 
     // Dispatch (never throws; says what each channel did)
     const outcome = await notificationDispatcher.dispatch(storeId, event, notificationData);
@@ -613,7 +613,14 @@ class AbandonedCartService {
     }
     if (!sent) {
       logger.warn(
-        { abandonedCartId: abandonedCart.id, storeId, stepNumber, retry, ...outcome },
+        {
+          abandonedCartId: abandonedCart.id,
+          storeId,
+          stepNumber,
+          retry,
+          accepted: outcome.accepted,
+          failed: outcome.failed,
+        },
         '[AbandonedCart] Reminder not sent'
       );
       return;

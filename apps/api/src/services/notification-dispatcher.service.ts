@@ -77,7 +77,7 @@ interface EventConfig {
  * `failed`: tried and did not get through (worth trying again). A channel that is off, not configured or has no recipient
  * counts in neither.
  */
-export interface DispatchOutcome {
+interface DispatchOutcome {
   accepted: number;
   failed: number;
 }
