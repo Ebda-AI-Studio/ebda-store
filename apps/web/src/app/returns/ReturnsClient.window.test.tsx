@@ -197,3 +197,17 @@ describe('the shop wrote its own returns text', () => {
     expect(container.textContent).not.toMatch(FORM);
   });
 });
+
+// Row 3443 asked for this line in Egyptian Arabic; RETURNS-DEFAULT-1221 ("only what's set") then removed the line,
+// because the delivery fee rule is not a shop setting. No wording of it may come back.
+describe('the default page says nothing about the delivery fee (row 3443, RETURNS-DEFAULT-1221)', () => {
+  for (const l of ['en', 'ar'] as const) {
+    for (const days of [0, 14] as const) {
+      it(`${l}: window ${days} shows no delivery-fee line, in any wording`, async () => {
+        expect(await show(l, days, false)).not.toMatch(
+          /Original shipping costs|تكاليف الشحن الأصلية/
+        );
+      });
+    }
+  }
+});
