@@ -88,14 +88,23 @@ import {
   HTML_CACHE_CONTROL,
   SIGN_IN_PAGE_HEADERS,
 } from './sign-in-page';
+import { readCapped } from '../../../packages/shared/src/foundation/request-guard';
 
 export const COOKIE = '__Host-ebda_rt';
+/**
+ * The largest JSON body. The biggest real one is a passkey registration: no attestation is asked for, a credential id is at
+ * most 1023 bytes and it appears a few times, so even the largest is under 10 KB.
+ * Sign-in is public, so this is the only bound on what an anonymous caller can make the Worker buffer.
+ */
+export const JSON_BODY_MAX_BYTES = 64 * 1024;
+/** `POST /oauth/token` takes a short form. */
+const FORM_BODY_MAX_BYTES = 4096;
 type Env = Cloudflare.Env;
 type C = Context<{ Bindings: Env }>;
 
 class HttpError extends Error {
   constructor(
-    public readonly status: 400 | 401 | 403 | 404 | 409 | 415 | 429 | 503,
+    public readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 503,
     public readonly code: string,
     message?: string
   ) {
@@ -989,9 +998,12 @@ export function createApp() {
     // A form post (text/plain, urlencoded) can be sent cross-site without a CORS preflight: refuse anything not JSON.
     if (!(c.req.header('content-type') ?? '').toLowerCase().startsWith('application/json'))
       throw err(415, 'UNSUPPORTED_MEDIA_TYPE', 'application/json required');
+    // Counted as it arrives: a missing or false Content-Length changes nothing.
+    const bytes = await readCapped(c.req.raw, JSON_BODY_MAX_BYTES);
+    if (!bytes) throw err(413, 'PAYLOAD_TOO_LARGE', 'Request body too large');
     let body: unknown;
     try {
-      body = await c.req.json();
+      body = JSON.parse(new TextDecoder().decode(bytes));
     } catch {
       throw err(400, 'VALIDATION_ERROR', 'JSON body required');
     }
@@ -2081,8 +2093,9 @@ export function createApp() {
         .startsWith('application/x-www-form-urlencoded')
     )
       return oauth(400, 'invalid_request');
-    const raw = new TextDecoder().decode(await c.req.arrayBuffer());
-    if (raw.length > 4096) return oauth(400, 'invalid_request');
+    const bytes = await readCapped(c.req.raw, FORM_BODY_MAX_BYTES);
+    if (!bytes) return oauth(400, 'invalid_request');
+    const raw = new TextDecoder().decode(bytes);
     const params = new URLSearchParams(raw);
     if (params.has('client_secret')) return oauth(400, 'invalid_request');
     if (params.get('grant_type') !== 'client_credentials')
