@@ -24,8 +24,9 @@ name: CI
 # workflow that runs on pull requests falls back to a hosted machine, so that code of a fork never reaches our own one (Ruling PR-FALLBACK-HOSTED-1;
 # the repo is public, hosted minutes are free). tests/unit/workflow-hosted-runners-only.test.ts pins that.
 #
-# No setup-node here has a `cache:` input: it restores/saves the GitHub Actions cache over the network (1.5-2.5 min per restore, a 10 min hanging
-# post-step save, 14 GB pulled once), while ~/.npm already persists locally on the Mac runners.
+# No setup-node here has a `cache:` input: from a self-hosted runner the GitHub Actions cache is slow (1.5-2.5 min per restore, a 10 min hanging
+# post-step save, 14 GB pulled once) and ~/.npm persists locally there. Hosted jobs of this workflow keep npm's download cache through
+# .github/actions/npm-ci (CI-FREE-SPEED-1222).
 on:
   push:
     # main-only: worktree -> PR -> CI -> main is the only flow.
@@ -669,7 +670,7 @@ jobs:
   # apps/web; fails on any interactive element whose MEASURED hit area is under 44 px (allow-list with named reasons in the suite).
   # CI-SPEED-2: runs on heavy merge groups, the nightly and a manual dispatch; never on a pull request or a push to main. A storefront change that
   # regresses a tap target is caught in the merge queue.
-  # TAP-PARTS-1: one worker took 32 min for the 42 cases, so hosted runners split them into 4 parallel parts (TAP_PART, dealt out case by case in
+  # TAP-PARTS-1: one worker took 32 min for the 42 cases, so hosted runners split them into 3 parallel parts (TAP_PART, dealt out case by case in
   # tests/tap-targets/part.ts; Playwright's --shard keeps a single file whole). The Mac runs one part: its parts would only queue on the heavy
   # lock. tests/unit/ci-tap-targets-on-pr.test.ts lists the real suite per part and fails when a case is in no part or in two.
   # `Storefront tap targets (44 px)` is the final job below (tap-targets-gate).
@@ -684,7 +685,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/3","2/3","3/3"]' || '["1/1"]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:
@@ -1205,9 +1206,10 @@ jobs:
         # The rpc codec reads Prisma.Decimal; without a generated client the stub has no Decimal.
         run: npm run db:generate
       - name: StoreDO / D1 / R2 integration tests
-        # A stall costs 16 minutes, not the job's 40, and stays a FAILURE (no continue-on-error, no automatic re-run).
-        # Merge-queue runs since 12-08: 398 timed, slowest green 13.4 min. The log's "[file start]" lines name the stuck file.
-        timeout-minutes: 16
+        # A stall costs 22 minutes, not the job's 40, and stays a FAILURE (no continue-on-error, no automatic re-run).
+        # 16 was hit by a healthy, slow machine on 12-22 (149 of 152 files done, no test failed; the same files took about 10 min
+        # on the PR run). The log's "[file start]" lines name the stuck file.
+        timeout-minutes: 22
         run: npm run cf:test:do -w apps/api
       # Decision 10 / D09-033 MUTATION PROOF: removes each layer of the store scope from the real source and requires the two-store tests
       # (workers-do/two-store-isolation + tenant-unresolved-id) to FAIL, on workerd with real StoreDO SQLite + D1. A scope that can be deleted
@@ -1357,15 +1359,15 @@ jobs:
         # windows, company-host routing, llms.txt, ProductDetailBody) shipped
         # outside `src/lib` and silently never ran in CI. Widened to the whole
         # `apps/web` tree (still pure/no-DB — verified no prisma/DATABASE_URL
-        # import in any apps/web test file); the `orphan-tests` job below now
+        # import in any apps/web test file); the orphan-test step of `test-unit` now
         # fails the build on any future gap instead of relying on this comment.
         #
         # 2026-09-07: `apps/orders` added — the fulfilment app's colocated
-        # `ItemsCard.test.ts` (bundle-box grouping) was the orphan-tests job's
+        # `ItemsCard.test.ts` (bundle-box grouping) was the orphan-test check's
         # first real catch: vitest collected it locally, no CI job glob ran it.
         # Pure grouping logic, no DOM/DB (the root config's `node` environment
         # is all it needs), so it belongs in this job like the other colocated
-        # suites. Keep the `orphan-tests` covered-tests list below in sync.
+        # suites. Keep the covered-tests list of the orphan-test step below in sync.
         #
         # Adding a colocated test outside these paths = a test that does not run.
         # Prefer tests/unit; if you must colocate, add the directory here.
@@ -1464,56 +1466,12 @@ jobs:
           name: unit-test-coverage
           path: coverage/
           retention-days: 7
-
-  orphan-tests:
-    name: Orphan test coverage
-    # P1-5 (2026-09-02): vitest.config.ts's root `include` is a broad glob, so
-    # ANY colocated *.test.ts/*.spec.ts anywhere in the repo passes locally —
-    # but only runs in CI if its directory is named in one of the job globs
-    # below. This already recurred once: the Unit Tests job's own comment
-    # documents a 2026-07-05 fix for 18 such orphans, and by 2026-09-02 four
-    # MORE had shipped outside it (apps/web/src/app + apps/web root) and never
-    # ran in CI. That fix only froze a list; it didn't stop the list from going
-    # stale again. This job is the thing that stops it: it diffs the full test
-    # universe vitest would collect (root config, same as `tests/smoke`'s own
-    # exclusion) against the UNION of every directory/file the unit,
-    # integration, RLS-proof and e2e jobs pass to `vitest run`, and fails on
-    # any file present in the first set but not the second. A gate that cannot
-    # fail must not report success — this one can, and does today if a colocated
-    # test lands outside every job's glob again.
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    timeout-minutes: 15
-    needs: [tested-tree]
-    if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Private TMPDIR per runner
-        # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
-        # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
-        # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
-        run: |
-          mkdir -p "$RUNNER_TEMP/tmp"
-          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
-          echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Install dependencies
-        uses: ./.github/actions/npm-ci
-
-      - name: Generate Prisma Client
-        run: npm run db:generate
-
-      - name: Build database package
-        run: npm run build -w packages/database
-
-      - name: Build shared package
-        run: npm run build -w packages/shared
-
+      # Orphan test coverage (P1-5, 2026-09-02): vitest.config.ts's root `include` is a broad glob, so a colocated test anywhere passes
+      # locally but runs in CI only if its directory is named in a job glob. This step diffs everything vitest would collect against the
+      # union of the directories the unit, integration and e2e jobs pass to `vitest run`, and fails on a file in the first set only.
+      # A step of this job since CI-FREE-SPEED-1222 (one install less); it needs no build and runs on heavy runs only, as before.
       - name: Diff vitest's full test universe against CI job coverage
+        if: needs.tested-tree.outputs.heavy != 'false'
         # KEEP THE PATH LIST BELOW IN SYNC with what test-unit / test-integration /
         # test-e2e actually pass to `vitest run` (this is
         # intentionally a hand-copied list, not derived from the other jobs, so a
@@ -2192,7 +2150,6 @@ jobs:
         workerd-integration,
         build,
         test-unit,
-        orphan-tests,
         test-integration,
         test-e2e,
         builder-e2e,
@@ -2250,7 +2207,6 @@ jobs:
         security,
         test-unit,
         test-unit-shard,
-        orphan-tests,
         test-integration,
         test-e2e,
         builder-e2e,
@@ -2289,7 +2245,6 @@ jobs:
           BUILD_RES: ${{ needs.build.result }}
           SECURITY_RES: ${{ needs.security.result }}
           UNIT_RES: ${{ needs.test-unit.result }}
-          ORPHAN_RES: ${{ needs.orphan-tests.result }}
           INT_RES: ${{ needs.test-integration.result }}
           E2E_RES: ${{ needs.test-e2e.result }}
           BUILDER_E2E_RES: ${{ needs.builder-e2e.result }}
@@ -2307,7 +2262,7 @@ jobs:
           # Collect which jobs failed (vs which skipped vs passed) so Ahmad
           # can see what to look at without clicking through.
           FAILED_JOBS=""
-          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "orphan-tests:$ORPHAN_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "first-shop:$FIRST_SHOP_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
+          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "first-shop:$FIRST_SHOP_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
             name="${entry%:*}"
             res="${entry#*:}"
             if [ "$res" = "failure" ]; then
