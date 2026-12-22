@@ -209,29 +209,56 @@ test('checkout refuses an unknown code, applies a coupon and restores the total 
 
   // The applied coupon's X has no accessible name yet. Scope the tap to its badge.
   const remove = applied.getByRole('button');
-  // Printed for the log, asserts nothing: where the X is and what lies on top at its centre. The badge on top there is a fault a shopper
-  // meets; the X or its drawing on top, with a tap that still fails, leaves the fault unproven.
-  const seen = await remove.evaluate(button => {
-    button.scrollIntoView({ block: 'center', behavior: 'instant' });
-    const box = (e: Element) => {
-      const r = e.getBoundingClientRect();
-      return [r.x, r.y, r.width, r.height].map(Math.round);
+  // A real touch at the X's centre, as a finger would. locator.tap() timed out here, saying the badge took it, although the X was on top at
+  // its centre. The page is scrolled only if that point is off the screen, and the log says where the touch arrived.
+  const at = await remove.evaluate(button => {
+    const touched: object[] = [];
+    Object.assign(window, { couponTouches: touched });
+    const name = (e: Element) => `${e.tagName.toLowerCase()} ${e.getAttribute('class') ?? ''}`;
+    for (const type of ['touchstart', 'click'])
+      document.addEventListener(
+        type,
+        event => {
+          const point =
+            'touches' in event ? (event as TouchEvent).touches[0] : (event as MouseEvent);
+          const target = event.target as Element;
+          touched.push({
+            type,
+            at: [Math.round(point.clientX), Math.round(point.clientY)],
+            target: name(target),
+            onTheX: button.contains(target),
+          });
+        },
+        { capture: true }
+      );
+    const centre = () => {
+      const r = button.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, box: [r.x, r.y, r.width, r.height] };
     };
-    const r = button.getBoundingClientRect();
-    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    const off = centre().y < 0 || centre().y > innerHeight;
+    if (off) button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const { x, y, box } = centre();
+    const top = document.elementFromPoint(x, y);
     return {
-      x: box(button),
-      badge: box(button.parentElement!),
-      onTop: top ? `${top.tagName.toLowerCase()} ${top.getAttribute('class') ?? ''}` : null,
+      x,
+      y,
+      box: box.map(Math.round),
+      scrolled: off,
+      onTop: top ? name(top) : null,
       onTopIsTheX: button.contains(top),
-      onTopIsTheBadge: top === button.parentElement,
       scroll: [scrollX, scrollY],
       screen: [innerWidth, innerHeight],
     };
   });
-  console.log(`coupon X: ${JSON.stringify(seen)}`);
-  await remove.tap();
-  await expect(applied).toBeHidden();
+  console.log(`coupon X: ${JSON.stringify(at)}`);
+  expect(at.onTopIsTheX, 'the X is on top at its centre').toBe(true);
+  await page.touchscreen.tap(at.x, at.y);
+  await page.waitForTimeout(1_500);
+  const touches = await page.evaluate(
+    () => (window as unknown as { couponTouches: object[] }).couponTouches
+  );
+  console.log(`coupon touch: ${JSON.stringify(touches)}`);
+  await expect(applied, 'a touch on the X removes the coupon').toBeHidden();
   await expect(field).toHaveValue('');
   await totalIs(full);
   await fits(page);
