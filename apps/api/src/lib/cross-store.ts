@@ -96,7 +96,7 @@ export async function sweepAcrossStores<T>(args: {
   const rows = dedupeById(
     await acrossStoresFlat(args.fetch, {
       storeIds: args.storeIds,
-      abortOnError: !args.onStoreError,
+      abortOnError: args.onStoreError ? undefined : true,
       onStoreError: args.onStoreError,
     })
   );
