@@ -18,8 +18,12 @@ function watchAddresses(page: Page): string[] {
   return seen;
 }
 
-/** Fill every text field, then try to send with Enter and with a tap. */
-async function fillAndSend(page: Page) {
+const gestures = ['keyboard', 'pointer'] as const;
+const attemptedSend = (url: string) =>
+  url.includes(TYPED) || /[?&]password=|\/api\/page-not-ready(?:[?#]|$)/.test(url);
+
+/** Each gesture runs on its own document, so Enter cannot remove the pointer target. */
+async function fillAndSend(page: Page, gesture: (typeof gestures)[number]) {
   const form = page
     .locator('form')
     .filter({ has: page.locator('[type=submit]') })
@@ -34,39 +38,44 @@ async function fillAndSend(page: Page) {
   }
   for (const box of await form.locator('input[type=checkbox]').all())
     await box.check({ force: true });
-  await fields.nth(n - 1).press('Enter');
-  await page.waitForTimeout(500);
-  if (await form.isVisible()) {
-    await form
-      .locator('[type=submit]')
-      .first()
-      .click({ force: true, timeout: 3000 })
-      .catch(() => {});
-  }
-  await page.waitForTimeout(500);
+  const submit = form.locator('[type=submit]').first();
+  await expect(submit).toBeVisible();
+  await expect(submit).toBeDisabled();
+  if (gesture === 'keyboard') await fields.nth(n - 1).press('Enter');
+  else await submit.click({ force: true }); // send the pointer gesture even though the button is disabled
 }
 
 for (const path of PAGES) {
-  test(`${path}: the page's files never arrive`, async ({ page }) => {
-    await page.route('**/_next/static/**', r => r.abort());
-    const seen = watchAddresses(page);
-    await page.goto(path, { waitUntil: 'commit' });
-    await fillAndSend(page);
-    expect(seen.filter(u => u.includes(TYPED) || /[?&]password=/.test(u))).toEqual([]);
-    await expect(page.locator('.page-not-ready')).toBeVisible({ timeout: 10_000 });
-  });
+  for (const gesture of gestures) {
+    test(`${path}: ${gesture} does not send when files never arrive`, async ({ page }) => {
+      await page.route('**/_next/static/**', r => r.abort());
+      const seen = watchAddresses(page);
+      await page.goto(path, { waitUntil: 'commit' });
+      await fillAndSend(page, gesture);
+      await expect(page.locator('.page-not-ready')).toBeVisible({ timeout: 10_000 });
+      expect(seen.filter(attemptedSend)).toEqual([]);
+    });
+  }
 }
 
-test('JavaScript off: the form says so and sends nothing', async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
-  const page = await context.newPage();
-  const seen = watchAddresses(page);
-  await page.goto('/login');
-  await fillAndSend(page);
-  expect(seen.filter(u => u.includes(TYPED))).toEqual([]);
-  await expect(page.locator('.page-no-script')).toBeVisible();
-  await context.close();
-});
+for (const gesture of gestures) {
+  test(`JavaScript off: the form says so and ${gesture} sends nothing`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+    try {
+      const page = await context.newPage();
+      const seen = watchAddresses(page);
+      await page.goto('/login');
+      await fillAndSend(page, gesture);
+      await expect(page.locator('.page-no-script')).toBeVisible();
+      expect(seen.filter(attemptedSend)).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test('files some seconds late: typed text stays and the form then works', async ({ page }) => {
   // a signed-out visitor: the in-memory API would otherwise sign them in and leave the page

@@ -19,6 +19,7 @@ function watchAddresses(page: Page): string[] {
 }
 const formOf = (page: Page) =>
   page.locator('form').filter({ has: page.locator('input[type=email], input[type=password]') });
+const gestures = ['keyboard', 'pointer'] as const;
 
 for (const path of [
   '/auth/login',
@@ -27,35 +28,36 @@ for (const path of [
   '/auth/reset-password?token=t',
   '/affiliate', // the feature row comes from scripts/tap-targets/seed-fixtures.sql
 ]) {
-  if (!inThisPart()) continue;
-  test(`${path}: the page's files never arrive`, async ({ page }) => {
-    await page.goto(`${ORIGIN}${path}`); // compiled once, so the next load is only about the blocked files
-    await page.route('**/_next/static/**', r => r.abort());
-    const seen = watchAddresses(page);
-    await page.goto(`${ORIGIN}${path}`, { waitUntil: 'commit' });
-    const form = formOf(page).first();
-    // Every one of these forms is in the server HTML. One that is missing is a failure: nothing would be checked below.
-    await expect(form, `the form of ${path} is in the server HTML`).toBeVisible();
-    const fields = form.locator('input:not([type=hidden]):not([type=checkbox])');
-    const n = await fields.count();
-    for (let i = 0; i < n; i++) {
-      const type = await fields.nth(i).getAttribute('type');
-      await fields.nth(i).fill(type === 'email' ? `${TYPED}@example.com` : TYPED);
-    }
-    for (const box of await form.locator('input[type=checkbox]').all())
-      await box.check({ force: true });
-    await fields.nth(n - 1).press('Enter');
-    await page.waitForTimeout(500);
-    if (await form.isVisible())
-      await form
-        .locator('[type=submit]')
-        .first()
-        .click({ force: true, timeout: 3000 })
-        .catch(() => {});
-    await page.waitForTimeout(500);
-    expect(seen.filter(u => u.includes(TYPED))).toEqual([]);
-    await expect(page.locator('.page-not-ready')).toBeVisible({ timeout: 10_000 });
-  });
+  for (const gesture of gestures) {
+    if (!inThisPart()) continue;
+    test(`${path}: ${gesture} does not send when files never arrive`, async ({ page }) => {
+      await page.goto(`${ORIGIN}${path}`); // compiled once, so the next load is only about the blocked files
+      await page.route('**/_next/static/**', r => r.abort());
+      const seen = watchAddresses(page);
+      await page.goto(`${ORIGIN}${path}`, { waitUntil: 'commit' });
+      const form = formOf(page).first();
+      // Every one of these forms is in the server HTML. One that is missing is a failure: nothing would be checked below.
+      await expect(form, `the form of ${path} is in the server HTML`).toBeVisible();
+      const fields = form.locator('input:not([type=hidden]):not([type=checkbox])');
+      const n = await fields.count();
+      expect(n).toBeGreaterThan(0);
+      for (let i = 0; i < n; i++) {
+        const type = await fields.nth(i).getAttribute('type');
+        await fields.nth(i).fill(type === 'email' ? `${TYPED}@example.com` : TYPED);
+      }
+      for (const box of await form.locator('input[type=checkbox]').all())
+        await box.check({ force: true });
+      const submit = form.locator('[type=submit]').first();
+      await expect(submit).toBeVisible();
+      await expect(submit).toBeDisabled();
+      if (gesture === 'keyboard') await fields.nth(n - 1).press('Enter');
+      else await submit.click({ force: true });
+      await expect(page.locator('.page-not-ready')).toBeVisible({ timeout: 10_000 });
+      expect(
+        seen.filter(u => u.includes(TYPED) || /\/api\/page-not-ready(?:[?#]|$)/.test(u))
+      ).toEqual([]);
+    });
+  }
 }
 
 if (inThisPart())
@@ -80,12 +82,52 @@ if (inThisPart())
   });
 
 if (inThisPart())
-  test('checkout: every form in the server HTML that is not a search is sent with post', async ({
-    request,
+  test('checkout: a seeded cart renders a shipping form and only search may use GET', async ({
+    page,
   }) => {
-    const html = await (await request.get(`${ORIGIN}/checkout`)).text();
-    const forms = html.match(/<form[^>]*>/g) ?? [];
-    expect(forms.filter(f => !/method="(post|get)"|role="search"/.test(f))).toEqual([]);
+    await page.context().addCookies([
+      {
+        name: 'force-cookie-consent',
+        value: encodeURIComponent(
+          JSON.stringify({ marketing: false, v: 1, ts: '2026-10-07T00:00:00Z' })
+        ),
+        url: ORIGIN,
+      },
+      // The language comes from the cookie: /en/ addresses exist only where language-in-URL is switched on, not in this job.
+      { name: 'force-language', value: 'en', url: ORIGIN },
+    ]);
+    const product = await page.goto(`${ORIGIN}/products/silk-shawl`);
+    expect(product?.status(), 'seeded product document').toBe(200);
+    const [cartAdded] = await Promise.all([
+      page.waitForResponse(
+        r =>
+          r.request().method() === 'POST' &&
+          /\/public\/cart\/items$/.test(new URL(r.url()).pathname)
+      ),
+      page.getByTestId('pdp-add').first().click(),
+    ]);
+    expect(cartAdded.ok(), 'the seeded product was added to the cart').toBe(true);
+
+    const checkout = await page.goto(`${ORIGIN}/checkout`);
+    expect(checkout?.status(), 'checkout document').toBe(200);
+    await expect(page).toHaveURL(/\/checkout\/?$/);
+    const shipping = page.locator('form#checkout-shipping-form');
+    await expect(shipping.locator('input[autocomplete="given-name"]')).toBeVisible();
+    await expect(shipping).toHaveAttribute('method', /^post$/i);
+
+    // The cart loads in the browser. Check both the initial document and the forms it renders.
+    const nonPostForms = await page.evaluate(
+      html => {
+        const server = new DOMParser().parseFromString(html, 'text/html');
+        return [server, document].flatMap(doc =>
+          Array.from(doc.querySelectorAll<HTMLFormElement>('form:not([role="search"])'))
+            .filter(form => form.method !== 'post')
+            .map(form => form.outerHTML.split('>')[0])
+        );
+      },
+      await checkout!.text()
+    );
+    expect(nonPostForms).toEqual([]);
   });
 
 if (inThisPart())

@@ -472,29 +472,51 @@ test.describe('keyboard + IME on the real canvas (ar 1280)', () => {
     const { frame, id, token } = await openBuilder(page);
     const sid = await addImageText(page);
     const apiUrl = test.info().config.metadata.apiUrl as string;
-    const imageOf = async () => {
+    const imageState = async () => {
       const r = await page.request.get(`${apiUrl}/api/v1/admin/stores/${id}/builder/pages/home`, {
         headers: await auth(page, token),
       });
+      expect(r.ok()).toBe(true);
       const def = (await r.json()).data.definition as {
         sections: Array<{ id: string; settings: Record<string, string> }>;
       };
-      return def.sections.find(x => x.id === sid)?.settings.image;
+      const section = def.sections.find(x => x.id === sid);
+      return (
+        section && {
+          id: section.id,
+          image: section.settings.image,
+          imageAr: section.settings.imageAr,
+          alt: section.settings.alt,
+          altAr: section.settings.altAr,
+        }
+      );
     };
-    await frame.locator(`[data-builder-id="${sid}"] > *`).first().click();
-    await frame.locator('[data-builder-change-image]').first().click();
+    await expect.poll(imageState, { timeout: 30_000 }).toMatchObject({ id: sid });
+    const before = await imageState();
+    expect(before).toBeDefined();
+    expect(before?.image).not.toBe(photo);
+    const rendered = frame.locator(`[data-builder-id="${sid}"]`);
+    await rendered.locator(':scope > *').first().click();
+    // The floating toolbar is outside the section DOM and follows the selected section.
+    await frame.locator('[data-builder-change-image="image"]').click();
     const thumb = page
       .getByTestId('media-picker')
       .getByRole('button', { name: /اختار الصورة 1: swap-test\.jpg/ });
     await expect(thumb).toBeVisible();
     await thumb.click();
-    if (await page.getByTestId('image-swap-alt').count()) {
-      await page.getByTestId('swap-alt-en').fill('Swap test');
-      await page.getByTestId('swap-apply').click();
-    }
-    await expect.poll(imageOf, { timeout: 30_000 }).toBe(photo);
+    const dialog = page.getByTestId('image-swap-alt');
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId('swap-alt-en').fill('Swap test');
+    await dialog.getByTestId('swap-alt-ar').fill('وصف الصورة التجريبية');
+    await dialog.getByTestId('swap-apply').click();
+    await expect.poll(imageState, { timeout: 30_000 }).toMatchObject({
+      id: sid,
+      image: photo,
+      alt: 'Swap test',
+      altAr: 'وصف الصورة التجريبية',
+    });
     await page.getByTestId('undo').click();
-    await expect.poll(imageOf, { timeout: 30_000 }).not.toBe(photo);
+    await expect.poll(imageState, { timeout: 30_000 }).toEqual(before);
     await removeSection(page, sid);
   });
 });
