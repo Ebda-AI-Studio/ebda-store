@@ -45,7 +45,7 @@ beforeAll(() => {
       path.resolve(__dirname, '../../.github/ai-review', f),
       path.join(dir, '.github/ai-review', f)
     );
-  writeFileSync(path.join(dir, 'pr.diff'), 'diff');
+  writeFileSync(path.join(dir, 'review-input.txt'), 'diff');
   // fake CLI: records whether each variable is SET (even empty) or unset, never the value
   writeFileSync(
     path.join(dir, 'bin/claude'),

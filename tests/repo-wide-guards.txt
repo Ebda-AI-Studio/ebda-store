@@ -154,6 +154,7 @@ tests/unit/ai-prompt-money-guard.test.ts
 tests/unit/ai-quota-atomic-slice.test.ts
 tests/unit/ai-quota-every-model-call.test.ts
 tests/unit/ai-review-diff-base.test.ts
+tests/unit/ai-review-import-facts.test.ts
 tests/unit/ai-review-risky-paths.test.mjs
 tests/unit/ai-run-estimate.test.ts
 tests/unit/ai-true-facts-wiring.test.ts
