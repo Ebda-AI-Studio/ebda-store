@@ -49,6 +49,7 @@ import { buyerKeyFor, EGYPT_GOVERNORATES } from '@ebda/shared';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
 import { createBridge } from '../src/lib/wa/bridge/service';
 import { redeemWaCheckout } from '../src/lib/wa/bridge/redeem';
+import { CartService } from '../src/services/cart.service';
 import { createDoPort, refusalOf } from '../src/lib/wa/bridge/do-port';
 
 const e = env as unknown as {
@@ -415,6 +416,30 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       unavailable: 1,
       personalise: [{ name: 'Engraved', nameAr: null }],
     });
+  });
+
+  it('checkout link: two openings at the same moment leave the asked quantity', async () => {
+    const link = await bridge().createCheckoutLink(B, {
+      items: [{ variantId: 'shop-b-p1', quantity: 1 }],
+      buyer,
+    });
+    const token = new URL(
+      (link as { value: { checkoutUrl: string } }).value.checkoutUrl
+    ).searchParams.get('t')!;
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(B, 'sess-twice'));
+    await Promise.all([
+      run(() => redeemWaCheckout(B, token, 'sess-twice')),
+      run(() => redeemWaCheckout(B, token, 'sess-twice')),
+    ]);
+    expect(
+      await num(
+        B,
+        "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-twice')"
+      )
+    ).toBe(1);
   });
 });
 
