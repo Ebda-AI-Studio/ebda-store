@@ -42,6 +42,11 @@ describe('an erased person', () => {
     ).toEqual([]);
   });
 
+  it('is not asked to type the placeholder address to confirm an erasure', () => {
+    const page = files.find(f => f.file.endsWith('customers/[customerKey]/page.tsx'));
+    expect(page?.text).toContain('confirmValue={shownEmail(customer.email) ||');
+  });
+
   it('is known by the joined name the API sends, and by the placeholder address', () => {
     expect(isErasedName('Deleted User')).toBe(true);
     expect(isErasedName('Erased User')).toBe(true);

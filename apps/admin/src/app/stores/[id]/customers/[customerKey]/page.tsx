@@ -821,7 +821,7 @@ export default function CustomerDetailPage() {
       {customer && (
         <EraseCustomerModal
           isOpen={showEraseModal}
-          confirmValue={customer.email || customer.phone || customer.id}
+          confirmValue={shownEmail(customer.email) || customer.phone || customer.id}
           isErasing={isErasing}
           onClose={() => setShowEraseModal(false)}
           onConfirm={handleEraseConfirm}
