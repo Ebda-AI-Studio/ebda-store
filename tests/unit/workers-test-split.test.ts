@@ -89,7 +89,7 @@ describe('the gateway stand-in answers OneSignal, and only OneSignal, itself', (
   const cfg = readFileSync(join(ROOT, 'apps/api/vitest.workers.config.mts'), 'utf8');
   it('onesignal.com answers 401 from the stand-in before the pass-through', () => {
     const at = cfg.indexOf('onesignal\\\\.com$/.test(u.hostname)');
-    const pass = cfg.indexOf('if (!GATEWAYS.test(u.hostname)) return fetch(request);');
+    const pass = cfg.indexOf('if (!GATEWAYS.test(u.hostname)) {');
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(pass);
     expect(cfg.slice(at, pass)).toContain('status: 401');

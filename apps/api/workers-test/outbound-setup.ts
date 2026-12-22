@@ -1,5 +1,5 @@
 /**
- * Fails a test during which the API Worker called a host with no stand-in (workers-outbound.ts). One recorder serves every file
+ * Fails a test during which the API Worker called a host with no stand-in (fixtures/workers-outbound.ts). One recorder serves every file
  * of a run, so in the parallel run a call may surface in a neighbour's test: the message names the method, host and path.
  */
 import { env } from 'cloudflare:workers';

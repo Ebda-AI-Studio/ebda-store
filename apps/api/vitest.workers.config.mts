@@ -4,7 +4,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import webpush from 'web-push';
 import { fileURLToPath } from 'node:url';
-import { outboundGuard } from './workers-outbound';
+import { outboundGuard } from './workers-test/fixtures/workers-outbound';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -243,7 +243,7 @@ export default defineConfig(async () => {
               // transaction-details read (confirm-before-apply, PROVIDERS-17) answers SUCCESS for the id asked, a Fawry charge
               // answers a fresh reference number; any other call to a
               // gateway host is a 503 outage. Nothing here reaches the internet: what this worker does not answer itself goes to
-              // `outboundGuard` (workers-outbound.ts), which records it and fails the test.
+              // `outboundGuard` (workers-test/fixtures), which records it and fails the test.
               name: 'gateway-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
@@ -341,6 +341,8 @@ export default defineConfig(async () => {
                     // test reaches the internet (a real round trip took the CPU and the clock of the timing tests, 2026-12-08). Only OneSignal.
                     if (/(^|\\.)onesignal\\.com$/.test(u.hostname))
                       return Response.json({ errors: ["Access denied.  Please include an 'Authorization: ...' header with a valid API key (https://documentation.onesignal.com/docs/en/keys-and-ids#api-keys)."] }, { status: 401 });
+                    // The Worker's own API_URL (above): nothing listens there in a test run, so it is refused as a dead host is.
+                    if (u.host === 'localhost:8787') throw new TypeError('nothing listens on ' + u.host);
                     if (!GATEWAYS.test(u.hostname)) {
                       // a made-up target under a reserved name (bosta.test, brain.invalid) fails as a dead host does
                       if (u.hostname !== 'outbound-guard.invalid' && /\\.(test|example|invalid|localhost)$/.test(u.hostname))

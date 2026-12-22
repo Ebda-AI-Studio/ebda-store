@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BLOCKED_CALLS_URL, outboundGuard } from '../../apps/api/workers-outbound';
+import {
+  BLOCKED_CALLS_URL,
+  outboundGuard,
+} from '../../apps/api/workers-test/fixtures/workers-outbound';
 
 // Register row 3508: the built-Worker tests called real outside services. Nothing in that lane may reach the internet.
 const read = (f: string) => readFileSync(`apps/api/${f}`, 'utf8');
