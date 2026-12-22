@@ -12,6 +12,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '@ebda/database';
+import { heldByPlatform } from './platform-hold';
 import { storeDb, storeUpdate } from './repo-factory';
 import { AppError } from '../middleware/error-handler';
 import { readInStoreContext } from './store-scoped-read';
@@ -30,7 +31,12 @@ async function readAiGate(storeId: string) {
   return readInStoreContext(storeId, async () =>
     (await storeDb(storeId)).store.findUnique({
       where: { id: storeId },
-      select: { aiFeaturesEnabled: true, status: true, billingSuspendedReason: true },
+      select: {
+        aiFeaturesEnabled: true,
+        status: true,
+        billingSuspendedReason: true,
+        platformSuspendedReason: true,
+      },
     })
   );
 }
@@ -49,8 +55,9 @@ export async function isStoreAiEnabled(storeId: string): Promise<boolean> {
 export async function assertStoreAiEnabled(storeId: string): Promise<void> {
   const row = await readAiGate(storeId);
   // A suspended store is told it is suspended, never "turn AI on in AI tools" (the merchant's switch is irrelevant until it is
-  // reactivated). A billing suspension also sets status `suspended`, so it is checked first to keep its own 402 + Billing hint.
-  if (row?.billingSuspendedReason) {
+  // reactivated). A billing suspension also sets status `suspended`, so it is checked first to keep its own 402 + Billing hint
+  // (not while the platform holds the store too: paying would not turn AI back on).
+  if (row?.billingSuspendedReason && !heldByPlatform(row)) {
     const en =
       'AI tools are paused until the subscription is paid. Pay from the Billing page to turn them back on.';
     throw new AppError(402, AI_BILLING_SUSPENDED_CODE, en, {

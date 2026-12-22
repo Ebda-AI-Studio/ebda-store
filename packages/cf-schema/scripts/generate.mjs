@@ -51,16 +51,19 @@ export function build() {
 
   // ---- 1. assemble the per-database model lists ------------------------------------------------
   const clone = m => JSON.parse(JSON.stringify(m));
+  const markLate = (name, fields) => {
+    const lateColumns = { ...latePrismaColumns[name], ...lateStorePrismaColumns[name] };
+    for (const [fieldName, since] of Object.entries(lateColumns)) {
+      const field = fields.find(x => x.name === fieldName);
+      if (!field)
+        throw new Error(`latePrismaColumns: ${name}.${fieldName} is not in schema.prisma`);
+      field.cfSince = since;
+    }
+  };
   const addCols = m => {
     const c = clone(m);
     for (const col of extraColumns[m.name] ?? []) c.fields.push(clone(col));
-    const lateColumns = { ...latePrismaColumns[m.name], ...lateStorePrismaColumns[m.name] };
-    for (const [fieldName, since] of Object.entries(lateColumns)) {
-      const field = c.fields.find(x => x.name === fieldName);
-      if (!field)
-        throw new Error(`latePrismaColumns: ${m.name}.${fieldName} is not in schema.prisma`);
-      field.cfSince = since;
-    }
+    markLate(m.name, c.fields);
     for (const [mn, cols] of extraIndexes)
       if (mn === m.name) c.indexes.push({ fields: cols.map(field => ({ field })), map: null });
     return c;
@@ -84,6 +87,7 @@ export function build() {
   d1Store.indexes = d1Store.indexes.filter(ix => ix.fields.every(x => d1Names.has(x.field)));
   // CF-only D1 columns (storage_backend): the router reads them from the directory row, never from the DO.
   for (const col of extraColumns.Store ?? []) d1Store.fields.push(clone(col));
+  markLate('Store', d1Store.fields);
   dbs.d1.push(d1Store);
   // Store -> DO `store_profile` (mirror + profile) and `store_config` (config)
   const mkPart = (name, dbName, names, idNote) => {

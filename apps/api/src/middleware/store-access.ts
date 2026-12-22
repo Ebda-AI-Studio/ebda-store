@@ -6,6 +6,7 @@ import { assertStaffSecondFactor } from './require-mfa';
 import { auditLog } from './security';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
+import { heldByPlatform } from '../lib/platform-hold';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -77,7 +78,11 @@ export const STORE_SUSPENDED_MESSAGES = {
  */
 // pq-allow(unused-export): exported for unit tests
 export function suspendedWriteBlock(
-  store: { status: string; billingSuspendedReason?: string | null },
+  store: {
+    status: string;
+    billingSuspendedReason?: string | null;
+    platformSuspendedReason?: string | null;
+  },
   role: string,
   method: string,
   fullPath: string,
@@ -91,11 +96,14 @@ export function suspendedWriteBlock(
   if (isStoreSupportRoute(method, fullPath)) return null;
   const billingReason = store.billingSuspendedReason ?? null;
   if (billingReason && isStoreBillingRoute(fullPath)) return null;
+  // Held by the platform with a bill open too: the owner may pay (above), but gets the platform's rules and answer for the rest:
+  // no refunds of their own (SUSPEND-REFUND-1), and never "pay to bring it back".
+  const held = heldByPlatform(store);
   // SUSPEND-REFUND-1: a billing suspension never blocks money going back to customers.
-  if (billingReason && (moneyBack || isCustomerMoneyBackRoute(method, fullPath, body))) return null;
-  const m = billingReason ? STORE_SUSPENDED_MESSAGES.billing : STORE_SUSPENDED_MESSAGES.platform;
+  if (!held && (moneyBack || isCustomerMoneyBackRoute(method, fullPath, body))) return null;
+  const m = held ? STORE_SUSPENDED_MESSAGES.platform : STORE_SUSPENDED_MESSAGES.billing;
   return new AppError(403, 'STORE_SUSPENDED', m.en, {
-    reason: billingReason ?? 'platform',
+    reason: held ? 'platform' : billingReason,
     messageEn: m.en,
     messageAr: m.ar,
   });
@@ -176,6 +184,7 @@ export async function requireStoreAccess(
           name: true,
           status: true,
           billingSuspendedReason: true,
+          platformSuspendedReason: true,
         });
 
     if (!store) {
@@ -194,6 +203,8 @@ export async function requireStoreAccess(
     if (
       user.role !== 'super_admin' &&
       store.billingSuspendedReason === 'over_store_limit' &&
+      // held by the platform too: an upgrade does not bring it back (`refuseIfSuspended` answers)
+      !heldByPlatform(store) &&
       !READ_METHODS.includes(req.method) &&
       !isStoreBillingRoute(`${req.baseUrl}${req.path}`) &&
       // SUSPEND-REFUND-1: money going back to customers is never blocked by a billing gate
@@ -367,6 +378,7 @@ type StoreAccessResult =
         ownerId: string;
         status: string;
         billingSuspendedReason?: string | null;
+        platformSuspendedReason?: string | null;
       };
     }
   | { ok: false; status: number; code: string; message: string };
@@ -384,6 +396,7 @@ async function decideStoreAccess(
         ownerId: true,
         status: true,
         billingSuspendedReason: true,
+        platformSuspendedReason: true,
       });
   if (!store || ('deletedAt' in store && store.deletedAt)) {
     return { ok: false, status: 404, code: 'STORE_NOT_FOUND', message: 'Store not found' };

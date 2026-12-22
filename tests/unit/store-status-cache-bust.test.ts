@@ -7,7 +7,16 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
-const calls = vi.hoisted(() => ({ del: [] as string[], writes: [] as unknown[] }));
+const calls = vi.hoisted(() => ({
+  del: [] as string[],
+  writes: [] as unknown[],
+  row: {} as Record<string, unknown>,
+}));
+vi.mock('@ebda/database', async importOriginal => ({
+  ...(await importOriginal<typeof import('@ebda/database')>()),
+  withStore: async (_id: string, fn: (tx: unknown) => unknown) =>
+    fn({ store: { findUnique: async () => ({ ...calls.row }) } }),
+}));
 vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
   ...(await importOriginal<typeof import('../../apps/api/src/lib/repo-factory')>()),
   // stand-in for the StoreDO write: a store served by its DO, whose status write returns the updated row
@@ -18,9 +27,10 @@ vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
       findUnique: async () => ({ status: 'active', settings: {}, billingSuspendedReason: null }),
     },
   }),
-  storeUpdateOnDo: async (id: string, args: { data: { status: string } }) => {
+  storeUpdateMany: async (_tx: unknown, args: { data: Record<string, unknown> }) => {
     calls.writes.push(args.data);
-    return { id, slug: 'ssc-slug', domain: 'ssc.example.test', status: args.data.status };
+    Object.assign(calls.row, args.data);
+    return { count: 1 };
   },
 }));
 vi.mock('../../apps/api/src/services/redis.service', () => ({
@@ -55,8 +65,21 @@ describe('store status write busts the public store caches', () => {
   it('StoreService.setStatus writes the status and then busts the public caches with the store slug + domain', async () => {
     calls.del.length = 0;
     calls.writes.length = 0;
+    calls.row = {
+      id: 'store-1',
+      slug: 'ssc-slug',
+      domain: 'ssc.example.test',
+      status: 'active',
+      billingSuspendedReason: null,
+      platformSuspendedReason: null,
+      platformSuspendedAt: null,
+    };
     const store = await StoreService.setStatus('store-1', 'suspended');
-    expect(calls.writes).toEqual([{ status: 'suspended' }]);
+    expect(calls.writes[0]).toEqual({
+      status: 'suspended',
+      platformSuspendedReason: 'admin',
+      platformSuspendedAt: expect.any(Date),
+    });
     expect(store.status).toBe('suspended');
     const joined = calls.del.join('|');
     expect(joined).toContain('public:store:resolve:ssc.example.test');

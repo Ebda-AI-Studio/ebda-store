@@ -122,7 +122,11 @@ import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
 import { isDemoStore, platformKpiOrderWhere } from '../lib/demo-store';
 import { auditTargetStoreId, firstRealStoreIds } from '../lib/platform-lists';
 import { planService } from '../services/plan.service';
-import { guardStatusChange } from '../services/store-opening';
+import {
+  assertAdminStatusChange,
+  changeStatusAsAdmin,
+  statusAuditDetails,
+} from '../services/admin-store-status';
 import { referralSignupCounts } from '../services/lifecycle-emails.service';
 import { storeUpdate } from '../lib/repo-factory';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -295,6 +299,8 @@ function parsePagination(page?: string | unknown, limit?: string | unknown) {
 }
 
 // Validation schemas
+/** Why the status changes; required to suspend (`assertAdminStatusChange`), and the merchant reads it. */
+const statusReason = z.string().trim().min(1).max(500).optional();
 const updateStoreAdminSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   slug: z
@@ -308,6 +314,7 @@ const updateStoreAdminSchema = z.object({
   // reverted by the daily drift repair with a P1). Kept in the schema only to refuse it with a clear error.
   plan: z.enum(['free', 'starter', 'professional', 'enterprise']).optional(),
   status: z.enum(['active', 'suspended']).optional(),
+  reason: statusReason,
 });
 
 const provisionStoreSchema = z.object({
@@ -562,7 +569,10 @@ router.post(
   }
 );
 
-const adminStoreStatusBody = z.object({ status: z.enum(['active', 'inactive', 'suspended']) });
+const adminStoreStatusBody = z.object({
+  status: z.enum(['active', 'inactive', 'suspended']),
+  reason: statusReason,
+});
 
 /**
  * PATCH /admin/stores/:id/status
@@ -583,16 +593,16 @@ router.patch(
         });
         return;
       }
-      const { status } = parsedStatus.data;
+      const { status, reason } = parsedStatus.data;
 
-      const store = await ProvisioningService.updateStoreStatus(id, status);
+      const store = await changeStatusAsAdmin({ storeId: id, status, reason, actor: req.user! });
 
       await auditLog({
         action: 'store.status.updated',
         userId: req.user!.userId,
         resourceType: 'store',
         resourceId: id,
-        details: { newStatus: store.status },
+        details: statusAuditDetails(store, status, reason),
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -1245,7 +1255,7 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params;
-      const { name, slug, plan, status } = updateStoreAdminSchema.parse(req.body);
+      const { name, slug, plan, status, reason } = updateStoreAdminSchema.parse(req.body);
       if (plan !== undefined) {
         throw new AppError(
           400,
@@ -1268,17 +1278,21 @@ router.put(
       if (slug !== undefined && slug !== before?.slug && isReservedSlug(slug)) {
         throw new AppError(400, 'SLUG_RESERVED', 'This slug is reserved for a platform host');
       }
-      const change = status === undefined ? undefined : await guardStatusChange(id, status);
-      const nextStatus = change?.status;
+      if (status !== undefined) await assertAdminStatusChange(id, status, reason);
       // Only after the refusals: a refused grant must close no claim.
       await closeClaimsOnSlugGrant(req.user!.userId, slug);
+
+      // The status has its own writer (services/store-holds.ts); it goes first, so the row read back below carries it.
+      const changed =
+        status === undefined
+          ? null
+          : await changeStatusAsAdmin({ storeId: id, status, reason, actor: req.user! });
 
       const updated = await storeUpdate(prisma, {
         where: { id },
         data: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(nextStatus !== undefined && { status: nextStatus }),
         },
         ...(onHub
           ? {}
@@ -1306,7 +1320,6 @@ router.put(
       if (before?.slug && before.slug !== store.slug) {
         await invalidateCached(`public:store:${before.slug}`);
       }
-      await change?.written();
 
       await auditLog({
         action: 'store.updated',
@@ -1316,7 +1329,7 @@ router.put(
         details: {
           ...(name !== undefined && { name }),
           ...(slug !== undefined && { slug }),
-          ...(nextStatus !== undefined && { status: nextStatus }),
+          ...(changed && status && statusAuditDetails(changed, status, reason)),
         },
         ip: req.ip,
         userAgent: req.headers['user-agent'],

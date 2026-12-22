@@ -137,6 +137,20 @@
           "list": false,
           "optional": true
         },
+        "platformSuspendedReason": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "platform_suspended_reason",
+          "list": false,
+          "optional": true
+        },
+        "platformSuspendedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "platform_suspended_at",
+          "list": false,
+          "optional": true
+        },
         "plan": {
           "kind": "enum",
           "type": "StorePlan",

@@ -2990,11 +2990,13 @@ async function applyPostCommit(storeId: string, patch: Record<string, unknown>):
   }
 }
 
-/** Fields whose rollback must not leave a D1 / DO change behind: plan (entitlements), billing suspension, lifecycle status. */
+/** Fields whose rollback must not leave a D1 / DO change behind: plan (entitlements), both suspensions, lifecycle status. */
 const ENTITLEMENT_FIELDS: readonly string[] = [
   'plan',
   'billingSuspendedReason',
   'billingSuspendedAt',
+  'platformSuspendedReason',
+  'platformSuspendedAt',
   'status',
   'deletedAt',
 ];

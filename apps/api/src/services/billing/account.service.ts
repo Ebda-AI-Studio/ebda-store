@@ -7,8 +7,8 @@
  *    the allowance are suspended oldest-first-kept (`over_store_limit`) and
  *    restored automatically when the allowance grows again.
  *  - Billing suspension: `stores.status = suspended` + `billing_suspended_reason`.
- *    Only a billing reason is ever lifted automatically; a super-admin
- *    suspension (reason NULL) is never touched here.
+ *    Only the billing reason is ever lifted automatically; the platform's own
+ *    hold is separate and stays (services/store-holds.ts writes both).
  *  - Manual payments (InstaPay / bank / cash): a super-admin records the money
  *    and activates the period in ONE transaction, idempotent on the payer's
  *    reference. A merchant's "I paid" claim never activates anything by itself.
@@ -76,20 +76,20 @@ import {
   vatOfPaidAmount,
   type LedgerVat,
 } from './charge-amount';
-import { storeUpdate, storeUpdateMany } from '../../lib/repo-factory';
+import { storeUpdate } from '../../lib/repo-factory';
+import { endBillingPause, pauseForBilling, type BillingSuspendReason } from '../store-holds';
 import { notifyStandingChanged } from '../../lib/wa/standing-state';
 import { releaseInstapayReference, withClaimReleases } from '../../lib/instapay-ref-claim';
 
 type Tx = Prisma.TransactionClient;
-export type BillingSuspendReason = 'unpaid' | 'over_store_limit';
 export type ManualMethod = 'instapay' | 'bank' | 'cash';
 
 // ───────────────────────────── suspension ─────────────────────────────────
 
 /**
- * Suspend a LIVE store for a billing reason. Compare-and-set: only an `active`
- * store with no billing reason moves, so a double run (or a store a super-admin
- * already suspended) changes nothing. Returns whether this call suspended it.
+ * Pause a LIVE store for a billing reason, or write the bill down on one the
+ * platform holds (`pauseForBilling`). A double run changes nothing. Returns
+ * whether this call put the billing reason on the store.
  */
 export async function suspendForBilling(
   storeId: string,
@@ -97,13 +97,7 @@ export async function suspendForBilling(
   now: Date = new Date()
 ): Promise<boolean> {
   // The billing cycle runs outside any store scope: open this store's own.
-  const { count } = await withStore(storeId, tx =>
-    storeUpdateMany(tx, {
-      where: { id: storeId, status: 'active', billingSuspendedReason: null, deletedAt: null },
-      data: { status: 'suspended', billingSuspendedReason: reason, billingSuspendedAt: now },
-    })
-  );
-  if (count === 0) return false;
+  if (!(await pauseForBilling(storeId, reason, now))) return false;
   await afterStatusChange(storeId);
   await auditLog({
     action: 'billing.store_suspended',
@@ -125,26 +119,45 @@ async function suspendCoveredChildren(parentStoreId: string, now: Date): Promise
   const stores = await ownerStores(parent.ownerId);
   if (billingParentOf(stores) !== parentStoreId) return; // only the parent cascades
   for (const child of stores.slice(1)) {
-    if (child.status === 'active') await suspendForBilling(child.id, 'unpaid', now);
+    if (mayBePaused(child)) await suspendForBilling(child.id, 'unpaid', now);
   }
 }
 
+/** Open, or held by the platform with no bill on record yet; `pauseForBilling` decides on the row itself. */
+const mayBePaused = (s: { status: string; billingSuspendedReason: string | null }) =>
+  s.status === 'active' || (s.status === 'suspended' && !s.billingSuspendedReason);
+
 /**
- * Lift a billing suspension of `reason`. Never lifts a super-admin suspension
- * (reason NULL) or a suspension for a different reason.
+ * Lift a billing suspension of `reason`, never one for a different reason. A store
+ * the platform holds stays closed: only its bill is settled. Returns whether the
+ * store is open again.
  */
 export async function restoreFromBilling(
   storeId: string,
   reason: BillingSuspendReason
 ): Promise<boolean> {
-  const { count } = await withStore(storeId, tx =>
-    storeUpdateMany(tx, {
-      where: { id: storeId, status: 'suspended', billingSuspendedReason: reason },
-      data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
-    })
-  );
-  if (count === 0) return false;
+  const ended = await endBillingPause(storeId, reason);
+  if (!ended) return false;
   await afterStatusChange(storeId);
+  if (ended === 'held') {
+    await auditLog({
+      action: 'billing.pause_ended_store_held',
+      resourceType: 'store',
+      resourceId: storeId,
+      storeId,
+      details: { reason },
+    });
+    // Somebody has to look: the merchant paid, and only an admin can open this store.
+    if (reason === 'unpaid')
+      await sendAlert({
+        level: 'p1',
+        source: 'store-holds',
+        throttleBy: storeId,
+        title: 'A store paid, but it stays suspended by an admin',
+        body: `Store ${storeId} settled its bill. It stays closed until an admin lifts the suspension in the store's settings.`,
+      }).catch(() => undefined);
+    return false;
+  }
   // Tell the merchant the store is back (audit #11).
   await runBillingEffects([{ kind: 'store_restored', storeId, reason }]);
   await auditLog({
@@ -168,16 +181,11 @@ export async function undoUnpaidPause(storeId: string): Promise<void> {
   const owned = store?.ownerId ? await ownerStores(store.ownerId) : [];
   const children = billingParentOf(owned) === storeId ? owned.slice(1) : [];
   for (const id of [storeId, ...children.map(c => c.id)]) {
-    const { count } = await withStore(id, tx =>
-      storeUpdateMany(tx, {
-        where: { id, status: 'suspended', billingSuspendedReason: 'unpaid' },
-        data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
-      })
-    );
-    if (count === 0) continue;
+    const ended = await endBillingPause(id, 'unpaid');
+    if (!ended) continue;
     await afterStatusChange(id);
     await auditLog({
-      action: 'billing.store_restored',
+      action: ended === 'open' ? 'billing.store_restored' : 'billing.pause_ended_store_held',
       resourceType: 'store',
       resourceId: id,
       storeId: id,
@@ -281,7 +289,7 @@ export async function enforceStoreAllowance(
       ) {
         restored.push(s.id);
       }
-    } else if (s.status === 'active' && (await suspendForBilling(s.id, 'over_store_limit', now))) {
+    } else if (mayBePaused(s) && (await suspendForBilling(s.id, 'over_store_limit', now))) {
       suspended.push(s.id);
     }
   }

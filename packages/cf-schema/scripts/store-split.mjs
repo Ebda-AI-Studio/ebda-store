@@ -19,6 +19,8 @@ export const STORE_D1_ONLY = [
   'emailDomainVerifiedAt',
   'billingSuspendedReason',
   'billingSuspendedAt',
+  'platformSuspendedReason',
+  'platformSuspendedAt',
   'deletedAt',
 ];
 

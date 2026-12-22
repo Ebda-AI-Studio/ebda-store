@@ -220,6 +220,10 @@ model Store {
   /// billing suspension. Only these are lifted automatically (EBDA-FUNNEL-10).
   billingSuspendedReason String?     @map("billing_suspended_reason")
   billingSuspendedAt     DateTime?   @map("billing_suspended_at")
+  /// The platform's own hold (admin | unknown); NULL = none. Independent of the billing pause: paying never ends it, only an
+  /// admin does (services/store-holds.ts). `unknown` = suspended before the two were kept apart.
+  platformSuspendedReason String?    @map("platform_suspended_reason")
+  platformSuspendedAt    DateTime?   @map("platform_suspended_at")
   plan                   StorePlan   @default(starter)
   logo                   String?
   logoAr                 String?     @map("logo_ar")

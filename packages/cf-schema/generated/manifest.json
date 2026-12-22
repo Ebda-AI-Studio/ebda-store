@@ -177,7 +177,7 @@
         "billing_referrals": 3,
         "billing_grants": 17,
         "trust_requests": 17,
-        "stores": 32,
+        "stores": 34,
         "entity_index": 5,
         "platform_audit_log": 8
       }
@@ -1840,6 +1840,8 @@
       "emailDomainVerifiedAt",
       "billingSuspendedReason",
       "billingSuspendedAt",
+      "platformSuspendedReason",
+      "platformSuspendedAt",
       "deletedAt"
     ],
     "mirror": [

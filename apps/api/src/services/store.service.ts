@@ -98,7 +98,7 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
-import { guardStatusChange } from './store-opening';
+import { setStatusAsAdmin } from './store-holds';
 import {
   claimOwnerTrial,
   ownerEmailOf,
@@ -595,13 +595,9 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
-    const change = await guardStatusChange(storeId, status);
-    const store = await updateStoreThrough(storeId, tx =>
-      tx.store.update({
-        where: { id: storeId },
-        data: { status: change.status },
-      })
-    );
+    const change = await setStatusAsAdmin(storeId, status);
+    const store = await withStore(storeId, tx => tx.store.findUnique({ where: { id: storeId } }));
+    if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
     await bustStoreCaches(store.id, store.slug, store.domain);
     await change.written();
     return store;
