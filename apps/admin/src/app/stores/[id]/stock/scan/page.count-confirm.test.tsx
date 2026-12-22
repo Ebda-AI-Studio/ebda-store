@@ -58,12 +58,17 @@ function session(status: 'open' | 'closed') {
 
 async function openSession(status: 'open' | 'closed') {
   apiGet.mockImplementation(async (url: string) =>
-    url.includes('count-sessions?status=open')
-      ? {
-          data: [{ id: 's1', status, note: 'n', lineCount: 3, createdAt: '2026-11-04T10:00:00Z' }],
-          error: null,
-        }
-      : { data: session(status), error: null }
+    // the screen asks for the open and the closed counts separately; this one is in the first answer
+    url.includes('count-sessions?status=closed')
+      ? { data: [], error: null }
+      : url.includes('count-sessions?status=open')
+        ? {
+            data: [
+              { id: 's1', status, note: 'n', lineCount: 3, createdAt: '2026-11-04T10:00:00Z' },
+            ],
+            error: null,
+          }
+        : { data: session(status), error: null }
   );
   render(<BarcodeScanPage />);
   fireEvent.click(screen.getByText('modeCount'));
