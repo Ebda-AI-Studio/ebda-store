@@ -8,13 +8,18 @@ vi.mock('../../apps/api/src/services/platform/billing-d1', async importOriginal 
 }));
 
 import { ownedStoreIds } from '../../apps/api/src/lib/cross-store';
-import { hubFanoutStoreIds, hubStorePage } from '../../apps/api/src/lib/platform-hub';
+import {
+  hubFanoutStoreIds,
+  hubStoreIdsAfter,
+  hubStorePage,
+} from '../../apps/api/src/lib/platform-hub';
 import { ALL_STORES, type StoreOwner } from '../../apps/api/src/lib/store-owner';
 import { pageDirectoryStoreIds } from '../../apps/api/src/services/platform/directory-d1';
 
 const lists: Array<[string, (owner: StoreOwner) => Promise<unknown>]> = [
   ['hubStorePage', ownerId => hubStorePage({ ownerId, skip: 0, take: 10 })],
   ['hubFanoutStoreIds', owner => hubFanoutStoreIds(owner)],
+  ['hubStoreIdsAfter', owner => hubStoreIdsAfter(owner)],
   ['pageDirectoryStoreIds', ownerId => pageDirectoryStoreIds({ ownerId, skip: 0, take: 10 })],
 ];
 

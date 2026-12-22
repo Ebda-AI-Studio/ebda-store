@@ -39,6 +39,12 @@ interface ArchiveStore {
   summary: ArchiveStoreSummary | null;
 }
 
+interface ArchivePage {
+  stores: ArchiveStore[];
+  nextCursor?: string | null;
+  unreadable?: number;
+}
+
 const PERIODS: ArchivePeriod[] = ['thisMonth', 'lastMonth', 'thisYear'];
 
 function TaxArchiveInner() {
@@ -53,14 +59,27 @@ function TaxArchiveInner() {
     let cancelled = false;
     setLoading(true);
     const { from, to } = periodRange(period);
-    void apiGet<{ stores: ArchiveStore[] }>(
-      `/api/v1/admin/fiscal-archive?${new URLSearchParams({ from, to })}`
-    ).then(({ data, error }) => {
-      if (cancelled) return;
-      setLoadError(!!error);
-      setStores(data?.stores ?? []);
+    // The list comes in pages; these are tax records, so every page is loaded and a missing part is said out loud.
+    void (async () => {
+      const all: ArchiveStore[] = [];
+      let incomplete = false;
+      let cursor: string | null = null;
+      do {
+        const qs: string = new URLSearchParams({
+          from,
+          to,
+          ...(cursor ? { cursor } : {}),
+        }).toString();
+        const { data, error } = await apiGet<ArchivePage>(`/api/v1/admin/fiscal-archive?${qs}`);
+        if (cancelled) return;
+        all.push(...(data?.stores ?? []));
+        if (error || data?.unreadable) incomplete = true;
+        cursor = error ? null : (data?.nextCursor ?? null);
+      } while (cursor);
+      setLoadError(incomplete);
+      setStores(all);
       setLoading(false);
-    });
+    })();
     return () => {
       cancelled = true;
     };
@@ -178,6 +197,14 @@ function TaxArchiveInner() {
         </select>
       </label>
       <p className="text-sm text-muted-foreground">{t('totalsNote')}</p>
+      {!loading && loadError && stores.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
+        >
+          {t('incomplete')}
+        </div>
+      )}
       {loading ? (
         <div className="rounded-lg border border-border px-3 py-6 text-center text-muted-foreground">
           {t('loading')}

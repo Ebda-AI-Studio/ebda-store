@@ -12019,6 +12019,7 @@
     "loadMore": "Load more",
     "loading": "Loading…",
     "loadFailed": "Could not load the archive. Please try again.",
+    "incomplete": "Some stores could not be loaded, so this list is not complete. Reload the page.",
     "empty": "No archived documents yet.",
     "emptyStore": "This store has no archived documents.",
     "backToStores": "All stores",

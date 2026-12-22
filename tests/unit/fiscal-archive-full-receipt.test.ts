@@ -29,6 +29,13 @@ const h = vi.hoisted(() => {
     bucket: vi.fn(() => null as unknown),
     load: vi.fn(),
     hubRows: vi.fn(),
+    archived: vi.fn(() => [] as unknown[]),
+    storePage: vi.fn(
+      async (_cursor?: string): Promise<{ ids: string[]; nextCursor: string | null }> => ({
+        ids: ['11111111-1111-4111-8111-111111111111'],
+        nextCursor: null,
+      })
+    ),
   };
 });
 
@@ -48,10 +55,23 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/lib/repo-factory', () => ({ storeDb: async () => h.db }));
 vi.mock('@api/lib/platform-hub', () => ({
   hubOnD1: async () => true,
-  hubFanoutStoreIds: async () => ({ ids: [STORE], truncated: false }),
+  hubStoreIdsAfter: async (_owner: unknown, cursor?: string) => h.storePage(cursor),
   hubStoresById: async (ids: string[]) => h.hubStores(ids),
-  hubFanout: async (ids: string[], fn: (id: string) => Promise<unknown>) =>
-    Promise.all(ids.map(async id => ({ storeId: id, value: await fn(id) }))),
+  hubFanout: async (
+    ids: string[],
+    fn: (id: string) => Promise<unknown>,
+    onError?: (id: string, err: unknown) => void
+  ) => {
+    const out: Array<{ storeId: string; value: unknown }> = [];
+    for (const id of ids)
+      try {
+        out.push({ storeId: id, value: await fn(id) });
+      } catch (err) {
+        if (!onError) throw err;
+        onError(id, err);
+      }
+    return out;
+  },
 }));
 vi.mock('@api/lib/fiscal-archive-do', () => ({
   archiveBucket: () => h.bucket(),
@@ -60,7 +80,7 @@ vi.mock('@api/lib/fiscal-archive-do', () => ({
 vi.mock('@api/lib/fiscal-archive-store', async orig => ({
   ...(await orig<typeof import('@api/lib/fiscal-archive-store')>()),
   loadArchive: (...a: unknown[]) => h.load(...a),
-  listArchivedStores: async () => ({ stores: [], nextCursor: null }),
+  listArchivedStores: async () => ({ stores: h.archived(), nextCursor: null }),
 }));
 vi.mock('@api/lib/fiscal-archive-hub', async orig => ({
   ...(await orig<typeof import('@api/lib/fiscal-archive-hub')>()),
@@ -827,6 +847,106 @@ describe('super-admin archive endpoints', () => {
     await request(app).get(`/admin/fiscal-archive/${STORE}`);
     const args = h.db.fiscalDocument.findMany.mock.calls[0][0];
     expect('skip' in args).toBe(false);
+  });
+
+  // The viewer looked for the document among the 5000 newest of the store: an older one answered "not found".
+  it('opens one document by its own id, however many newer ones the store has', async () => {
+    h.hubRows.mockResolvedValue([]); // not among the rows a list would give
+    h.db.fiscalDocument.findFirst.mockImplementation(async (a: any) =>
+      a.where.id === row.id && a.where.storeId === STORE
+        ? { ...row, storeId: STORE, orderId: null, payload: V2_PAYLOAD }
+        : null
+    );
+    const ok = await request(app).get(`/admin/fiscal-archive/${STORE}/${row.id}/html?locale=en`);
+    expect(ok.status).toBe(200);
+    expect(ok.text).toContain('RCT-000007');
+    const other = '44444444-4444-4444-8444-444444444444';
+    expect((await request(app).get(`/admin/fiscal-archive/${STORE}/${other}/html`)).status).toBe(
+      404
+    );
+  });
+
+  it('the retained rows of a store are read to the end, in pages', async () => {
+    const { fiscalArchiveHub } = await vi.importActual<
+      typeof import('@api/lib/fiscal-archive-hub')
+    >('@api/lib/fiscal-archive-hub');
+    const all = Array.from({ length: 5003 }, (_, i) => ({
+      ...row,
+      id: `doc-${String(i).padStart(5, '0')}`,
+    }));
+    h.db.fiscalDocument.findMany.mockImplementation(async (a: any) =>
+      all.filter(r => r.id > (a.where.id?.gt ?? '')).slice(0, a.take)
+    );
+    const got = await fiscalArchiveHub(STORE);
+    expect(got.length).toBe(5003);
+    expect(new Set(got.map(r => r.id)).size).toBe(5003);
+  });
+
+  it('counts a store that did not answer, so the screen can say the list is not complete', async () => {
+    h.db.fiscalDocument.count.mockRejectedValue(new Error('store is down'));
+    const r = await request(app).get('/admin/fiscal-archive');
+    expect(r.status).toBe(200);
+    expect(r.body.data).toMatchObject({ stores: [], unreadable: 1, nextCursor: null });
+  });
+
+  it('a live store with no documents of its own but an archive stays on the list, marked as live', async () => {
+    h.db.fiscalDocument.count.mockResolvedValue(0);
+    h.db.fiscalDocument.findFirst.mockResolvedValue(null);
+    h.bucket.mockReturnValueOnce({});
+    h.archived.mockReturnValueOnce([
+      {
+        storeId: STORE,
+        storeName: 'Pecan Bee',
+        documentCount: 7,
+        lastIssuedAt: null,
+        storeExists: false,
+      },
+    ]);
+    // on a later page too: the archive is matched with the stores of every page
+    const r = await request(app).get(`/admin/fiscal-archive?cursor=1700000000000_${STORE}`);
+    expect(r.body.data.stores).toHaveLength(1);
+    expect(r.body.data.stores[0]).toMatchObject({
+      storeId: STORE,
+      documentCount: 7,
+      storeExists: true,
+    });
+  });
+
+  it('gives the stores in pages, and names a live store on a later page as live, not as deleted', async () => {
+    const LATER = '55555555-5555-4555-8555-555555555555';
+    const GONE = '66666666-6666-4666-8666-666666666666';
+    const archived = (storeId: string) => ({
+      storeId,
+      storeName: 'Old',
+      documentCount: 1,
+      lastIssuedAt: null,
+      storeExists: false,
+    });
+    h.db.fiscalDocument.count.mockResolvedValue(1);
+    h.db.fiscalDocument.findFirst.mockResolvedValue({ issuedAt: new Date(), number: 'INV-1' });
+    h.bucket.mockReturnValueOnce({}).mockReturnValueOnce({});
+    h.archived.mockReturnValue([archived(LATER), archived(GONE)]);
+    h.hubStores.mockImplementation(async (ids: string[] = []) =>
+      ids.filter(id => id !== GONE).map(id => ({ id, name: 'Pecan Bee' }))
+    );
+    const cursor = `1700000000000_${STORE}`;
+    h.storePage
+      .mockResolvedValueOnce({ ids: [STORE], nextCursor: cursor })
+      .mockResolvedValueOnce({ ids: [LATER], nextCursor: null });
+
+    const first = (await request(app).get('/admin/fiscal-archive')).body.data;
+    const second = (await request(app).get(`/admin/fiscal-archive?cursor=${cursor}`)).body.data;
+    const seen = (d: any) => d.stores.map((s: any) => [s.storeId, s.storeExists]);
+    expect([seen(first), first.nextCursor]).toEqual([
+      [
+        [STORE, true],
+        [GONE, false],
+      ],
+      cursor,
+    ]);
+    expect([seen(second), second.nextCursor]).toEqual([[[LATER, true]], null]);
+    expect(h.storePage).toHaveBeenLastCalledWith(cursor);
+    h.archived.mockReturnValue([]);
   });
 
   it('lists stores with count, last number, period totals and tax / ETA status', async () => {
