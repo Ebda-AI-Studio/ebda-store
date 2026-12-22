@@ -367,13 +367,13 @@ async function finishEnrolment(
         .prepare(
           `UPDATE refresh_tokens SET revoked_at = ?2, revoked_reason = COALESCE(revoked_reason, 'first-factor-enrolled') WHERE user_id = ?1 AND revoked_at IS NULL`
         )
-        .bind(user.id, iso()),
-      // an unfinished TOTP secret must not outlive the factor that won
-      db
-        .prepare(`UPDATE users SET mfa_secret = NULL WHERE id = ?1 AND mfa_enabled = 0`)
-        .bind(user.id)
+        .bind(user.id, iso())
     );
   }
+  // an unfinished TOTP secret must not outlive the factor that won, however that factor was added
+  stmts.push(
+    db.prepare(`UPDATE users SET mfa_secret = NULL WHERE id = ?1 AND mfa_enabled = 0`).bind(user.id)
+  );
   await db.batch(stmts);
   // A new device was enrolled: a waiting lost-device recovery must not remove it later.
   await cancelOpenRecovery(db, user, 'factor-enrolled');
@@ -1183,6 +1183,8 @@ export function createApp() {
       !user ||
       user.status !== 'active' ||
       !user.email_verified ||
+      // switched ON, not merely started: an unfinished setup leaves a secret behind
+      !user.mfa_enabled ||
       !user.mfa_secret ||
       !c.env.MFA_KEY
     )
@@ -1568,6 +1570,7 @@ export function createApp() {
           language: user.language === 'ar' ? 'ar' : 'en',
           firstName: user.first_name,
           ttlMinutes: 30,
+          ...(user.mfa_enabled ? {} : { passkeyOnly: true }),
         });
       })()
     );
@@ -1586,6 +1589,7 @@ export function createApp() {
         language: user.language === 'ar' ? 'ar' : 'en',
         firstName: user.first_name,
         ttlMinutes: 48 * 60,
+        ...(user.mfa_enabled ? {} : { passkeyOnly: true }),
       });
     });
     if (!res) throw err(400, 'INVALID_CODE');
@@ -1626,17 +1630,21 @@ export function createApp() {
         403
       );
     await attempt.succeeded();
-    // same notice a signed-in "MFA off" sends: the mailbox owner is told it is gone
-    queueMail(
-      c,
-      c.env.MAILER?.sendNotice({
-        to: user.email,
-        kind: 'credential_changed',
-        change: 'mfa_disabled',
-        language: user.language === 'ar' ? 'ar' : 'en',
-        firstName: user.first_name,
-      }) ?? Promise.resolve()
-    );
+    // the mailbox owner is told what is gone; the reset takes EVERY passkey, so it has its own sentence
+    for (const change of [
+      ...(user.mfa_enabled ? (['mfa_disabled'] as const) : []),
+      ...(res.passkeys > 0 ? (['all_passkeys_removed'] as const) : []),
+    ])
+      queueMail(
+        c,
+        c.env.MAILER?.sendNotice({
+          to: user.email,
+          kind: 'credential_changed',
+          change,
+          language: user.language === 'ar' ? 'ar' : 'en',
+          firstName: user.first_name,
+        }) ?? Promise.resolve()
+      );
     return c.json({ success: true, data: { reset: true } });
   });
 

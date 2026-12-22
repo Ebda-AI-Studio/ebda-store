@@ -27,7 +27,7 @@ vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 
-const { sendCodeMail } = await import('@api/lib/identity-directory');
+const { sendCodeMail, sendNoticeMail } = await import('@api/lib/identity-directory');
 
 /** Shaped like the real one: 32 random bytes, base64url. */
 const SECRET = 'Q2x9-fake_secret'.padEnd(43, 'k');
@@ -152,6 +152,61 @@ describe('outside production the captured link is logged with every secret maske
     expect(logged).toContain('code=[redacted]');
     expect(logged).not.toContain('482913');
   });
+});
+
+it.each([
+  ['en', 'All passkeys on the account will be removed', 'on devices you still have'],
+  ['ar', 'كل مفاتيح المرور على الحساب هتتمسح', 'على أجهزة لسه معاك'],
+] as const)(
+  '%s: the cancel mail says every passkey goes, also on devices not lost',
+  async (lang, all, kept) => {
+    await mail('mfa_recovery_cancel', lang);
+    const html = String(h.send.mock.calls[0][0].html);
+    expect(html).toContain(all);
+    expect(html).toContain(kept);
+  }
+);
+
+it.each([
+  ['en', 'two-step', 'authenticator'],
+  ['ar', 'التحقق بخطوتين', 'تطبيق المصادقة'],
+] as const)(
+  '%s: a passkey-only account is told about its passkey, in both mails',
+  async (language, twoStep, app) => {
+    for (const kind of ['mfa_recovery', 'mfa_recovery_cancel'] as const) {
+      h.send.mockClear();
+      await sendCodeMail({
+        to: 'm@example.com',
+        kind,
+        code: kind === 'mfa_recovery' ? '123456' : SECRET,
+        language,
+        firstName: 'Mona',
+        ttlMinutes: 30,
+        passkeyOnly: true,
+      });
+      const sent = h.send.mock.calls[0][0];
+      const text = `${String(sent.subject)} ${String(sent.html)}`;
+      expect(text.toLowerCase()).not.toContain(twoStep);
+      expect(text).not.toContain(app);
+      if (kind === 'mfa_recovery_cancel') expect(text).toContain(`&passkey=1#cancel=${SECRET}`);
+    }
+  }
+);
+
+it.each([
+  ['en', 'all_passkeys_removed', 'All passkeys were removed by the lost-device reset'],
+  ['ar', 'all_passkeys_removed', 'كل مفاتيح المرور اتمسحت'],
+  ['en', 'passkey_removed', 'A passkey was removed'],
+  ['ar', 'passkey_removed', 'مفتاح مرور اتشال'],
+] as const)('%s notice %s says how many passkeys went', async (language, change, sentence) => {
+  await sendNoticeMail({
+    to: 'm@example.com',
+    language,
+    firstName: 'Mona',
+    kind: 'credential_changed',
+    change,
+  });
+  expect(String(h.send.mock.calls[0][0].html)).toContain(sentence);
 });
 
 it.each(['mfa_recovery', 'mfa_recovery_cancel'] as const)(

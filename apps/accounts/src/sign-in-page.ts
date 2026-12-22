@@ -101,6 +101,22 @@ const COPY = {
     recDoneIntro: 'ادخل بالإيميل وكلمة السر، وشغّله من جديد من إعدادات الأمان.',
     recCancelledTitle: 'اتلغى الطلب',
     recCancelledIntro: 'حسابك زي ما هو. التحقق بخطوتين لسه شغّال.',
+    recPasskeys:
+      'كل مفاتيح المرور على الحساب هتتمسح، حتى اللي على أجهزة لسه معاك، لأننا مش بنقدر نعرف أنهي جهاز هو اللي ضاع.',
+    recDonePasskeys:
+      'وأي مفاتيح مرور على الحساب اتمسحت كمان. ضيفها من جديد من إعدادات الأمان على الأجهزة اللي معاك.',
+    // shown in place of the authenticator-app sentences when the account has only a passkey
+    pkRecIntro:
+      'هنبعتلك كود على إيميلك. بعد ما تأكده، بنستنى 24 ساعة قبل ما نمسح مفاتيح المرور، وبنبلّغك على الإيميل في كل خطوة.',
+    pkRecTitle: 'ضاع منك الجهاز؟',
+    pkRecWaitIntro:
+      'ارجع هنا خلال 24 ساعة بعد الميعاد ده، واكتب نفس الكود. لو اتأخرت هتبدأ الطلب من الأول. ولو عايز تلغيه، دوس على الزرار اللي بعتناه على الإيميل.',
+    pkRecFinish: 'امسح مفاتيح المرور',
+    pkDoneTitle: 'مفاتيح المرور اتمسحت',
+    pkDoneIntro:
+      'ادخل بالإيميل وكلمة السر، وضيف مفاتيح المرور من جديد من إعدادات الأمان على الأجهزة اللي معاك.',
+    pkLinkIntro: 'مفاتيح المرور هتفضل زي ما هي.',
+    pkCancelledIntro: 'حسابك زي ما هو. مفاتيح المرور لسه موجودة.',
     noscript: 'الصفحة دي محتاجة JavaScript عشان تدخل. شغّله وجرّب تاني.',
     switchTo: 'English',
     skip: 'تخطَّ إلى المحتوى',
@@ -158,6 +174,21 @@ const COPY = {
       'Sign in with your email and password, then turn it on again in security settings.',
     recCancelledTitle: 'Request cancelled',
     recCancelledIntro: 'Your account is unchanged. Two-step sign-in is still on.',
+    recPasskeys:
+      'All passkeys on the account will be removed, including those on devices you still have, because we cannot know which device was lost.',
+    recDonePasskeys:
+      'Any passkeys on the account were removed too. Add them again in security settings on the devices you have.',
+    pkRecIntro:
+      'We will email you a code. Once you confirm it, we wait 24 hours before removing your passkeys, and we email you at every step.',
+    pkRecTitle: 'Lost your device?',
+    pkRecWaitIntro:
+      'Come back within 24 hours after that time and enter the same code. If you miss it, you start again. To cancel, press the button in the email we sent you.',
+    pkRecFinish: 'Remove the passkeys',
+    pkDoneTitle: 'Your passkeys were removed',
+    pkDoneIntro:
+      'Sign in with your email and password, then add your passkeys again in security settings on the devices you have.',
+    pkLinkIntro: 'Your passkeys stay as they are.',
+    pkCancelledIntro: 'Your account is unchanged. Your passkeys are still there.',
     noscript: 'This page needs JavaScript to sign you in. Turn it on and try again.',
     switchTo: 'العربية',
     skip: 'Skip to content',
@@ -179,6 +210,8 @@ const MESSAGES = {
     mfaVerifyFailed: 'معرفناش نتحقق من الكود. جرّب تاني.',
     adminNeedsSecondFactor:
       'مسؤولو المنصة بيدخلوا بمفتاح مرور أو كود من تطبيق المصادقة. استخدم مفتاح المرور عشان تكمّل.',
+    passkeyNeeded:
+      'الحساب ده عليه مفتاح مرور، فكلمة السر لوحدها مش كفاية. استخدم «ادخل بمفتاح المرور».',
     recWaiting: 'لسه بدري. تقدر تكمّل بعد',
     recNeedsPassword:
       'عشان تقفل التحقق بخطوتين بالطريقة دي، ادخل بكلمة السر مش بالكود اللي على الإيميل.',
@@ -200,6 +233,8 @@ const MESSAGES = {
     mfaVerifyFailed: 'We could not verify the code. Try again.',
     adminNeedsSecondFactor:
       'Platform admins sign in with a passkey or an authenticator code. Use your passkey to continue.',
+    passkeyNeeded:
+      'This account has a passkey, so the password alone does not sign in. Use “Sign in with a passkey”.',
     recWaiting: 'Too early. You can finish after',
     recNeedsPassword:
       'To turn off two-step sign-in this way, sign in with your password, not an emailed code.',
@@ -363,6 +398,7 @@ export function renderSignInPage({
 <button type="submit" data-label="${esc(c.signIn)}">${esc(c.signIn)}</button>
 </form>
 <p class="alt"><a class="outline" href="${esc(`${STORE}/login${carry(product, returnTo)}`)}">${esc(c.passkey)}</a></p>
+<p class="switch" id="pk-lost-row" hidden><button type="button" class="link" id="pk-lost">${esc(c.lostLink)}</button></p>
 ${switchLineHtml(c, product, returnTo, showChatSignup)}
 </section>
 <section id="step-mfa" hidden>
@@ -381,8 +417,9 @@ ${switchLineHtml(c, product, returnTo, showChatSignup)}
 <section id="step-recovery" hidden>
 <p class="alert rec-alert" id="rec-error" role="alert" tabindex="-1" hidden></p>
 <div data-phase="start">
-<h1>${esc(c.recTitle)}</h1>
-<p class="sub">${esc(c.recIntro)}</p>
+<h1 data-passkey="${esc(c.pkRecTitle)}">${esc(c.recTitle)}</h1>
+<p class="sub" data-passkey="${esc(c.pkRecIntro)}">${esc(c.recIntro)}</p>
+<p class="sub">${esc(c.recPasskeys)}</p>
 <form id="rec-start-form" method="post" novalidate>
 <button type="submit" data-label="${esc(c.recSend)}">${esc(c.recSend)}</button>
 </form>
@@ -399,16 +436,17 @@ ${switchLineHtml(c, product, returnTo, showChatSignup)}
 <div data-phase="wait" hidden>
 <h1>${esc(c.recWaitTitle)}</h1>
 <p class="sub">${esc(c.recWaitAt)} <time id="rec-at" dir="auto"></time></p>
-<p class="sub">${esc(c.recWaitIntro)}</p>
+<p class="sub" data-passkey="${esc(c.pkRecWaitIntro)}">${esc(c.recWaitIntro)}</p>
+<p class="sub">${esc(c.recPasskeys)}</p>
 <form id="rec-finish-form" method="post" novalidate>
 <div class="field"><label for="rec-code2">${esc(c.recCodeLabel)}</label>
 <input id="rec-code2" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" dir="ltr" required maxlength="6"></div>
-<button type="submit" data-label="${esc(c.recFinish)}">${esc(c.recFinish)}</button>
+<button type="submit" data-label="${esc(c.recFinish)}" data-passkey="${esc(c.pkRecFinish)}">${esc(c.recFinish)}</button>
 </form>
 </div>
 <div data-phase="link" hidden>
 <h1>${esc(c.recLinkTitle)}</h1>
-<p class="sub">${esc(c.recLinkIntro)}</p>
+<p class="sub" data-passkey="${esc(c.pkLinkIntro)}">${esc(c.recLinkIntro)}</p>
 <form id="rec-link-form" method="post" novalidate>
 <button type="submit" data-label="${esc(c.recCancel)}">${esc(c.recCancel)}</button>
 </form>
@@ -417,12 +455,13 @@ ${switchLineHtml(c, product, returnTo, showChatSignup)}
 <h1>${esc(c.recDeadTitle)}</h1>
 </div>
 <div data-phase="done" hidden>
-<h1>${esc(c.recDoneTitle)}</h1>
-<p class="sub">${esc(c.recDoneIntro)}</p>
+<h1 data-passkey="${esc(c.pkDoneTitle)}">${esc(c.recDoneTitle)}</h1>
+<p class="sub" data-passkey="${esc(c.pkDoneIntro)}">${esc(c.recDoneIntro)}</p>
+<p class="sub" data-app-only>${esc(c.recDonePasskeys)}</p>
 </div>
 <div data-phase="cancelled" hidden>
 <h1>${esc(c.recCancelledTitle)}</h1>
-<p class="sub">${esc(c.recCancelledIntro)}</p>
+<p class="sub" data-passkey="${esc(c.pkCancelledIntro)}">${esc(c.recCancelledIntro)}</p>
 </div>
 <p class="switch"><button type="button" class="link" id="rec-back">${esc(c.back)}</button></p>
 </section>
@@ -629,6 +668,8 @@ export const SIGN_IN_JS = `(function () {
     var password = $('password').value;
     if (!email || !password) return;
     err.hidden = true;
+    challenge = null;
+    $('pk-lost-row').hidden = true;
     busy(form, true, 'signingIn');
     post('/login', { email: email, password: password, aud: 'store' }).then(function (res) {
       if (!res.r.ok || !res.j || !res.j.success) return say(err, refusal(res));
@@ -640,7 +681,14 @@ export const SIGN_IN_JS = `(function () {
         $('mfa-error').hidden = true;
         return showStep(true);
       }
-      if (d.secondFactorRequired) return say(err, 'adminNeedsSecondFactor');
+      if (d.secondFactorRequired) {
+        // A challenge comes only for an account that may start the slow reset; a platform admin gets none.
+        if (!d.challenge) return say(err, 'adminNeedsSecondFactor');
+        challenge = d.challenge;
+        $('password').value = '';
+        $('pk-lost-row').hidden = false;
+        return say(err, 'passkeyNeeded');
+      }
       finish(d);
     }, function () { say(err, 'loginFailed'); }).then(function () { busy(form, false); });
   });
@@ -670,8 +718,21 @@ export const SIGN_IN_JS = `(function () {
     var f = box.querySelector('[data-phase="' + name + '"] input');
     if (f) f.focus();
   }
+  // An account with only a passkey reads about its passkeys, never about an authenticator app's two-step sign-in.
+  function setKind(passkey) {
+    var box = $('step-recovery');
+    box.querySelectorAll('[data-passkey]').forEach(function (el) {
+      if (!el.hasAttribute('data-app')) el.setAttribute('data-app', el.textContent);
+      var text = el.getAttribute(passkey ? 'data-passkey' : 'data-app');
+      el.textContent = text;
+      if (el.hasAttribute('data-label')) el.setAttribute('data-label', text);
+    });
+    box.querySelector('[data-app-only]').hidden = passkey;
+  }
+  // the step the reset was opened from, so "back" returns there
+  var opener = 'step-mfa';
   function showRecovery(on) {
-    $('step-mfa').hidden = on;
+    $(opener).hidden = on;
     $('step-recovery').hidden = !on;
     if (on) phase('start');
   }
@@ -696,11 +757,13 @@ export const SIGN_IN_JS = `(function () {
     // The sign-in behind this step ran out: only the password step can start again.
     if (!res.j || !res.j.error || res.j.error.code !== 'INVALID_CHALLENGE') return say($('rec-error'), refusal(res));
     challenge = recovery = null;
+    $('pk-lost-row').hidden = true;
     $('step-recovery').hidden = true;
     showStep(false);
     say($('error'), 'signInAgain');
   }
-  $('mfa-lost').addEventListener('click', function () { showRecovery(true); });
+  $('mfa-lost').addEventListener('click', function () { opener = 'step-mfa'; setKind(false); showRecovery(true); });
+  $('pk-lost').addEventListener('click', function () { opener = 'step-password'; setKind(true); showRecovery(true); });
   $('rec-back').addEventListener('click', function () {
     if (challenge) return showRecovery(false);
     // came in by the mail's button: there is no sign-in behind this step, so back means the password step
@@ -751,6 +814,10 @@ export const SIGN_IN_JS = `(function () {
         return box.focus();
       }
       if (!res.r.ok || !res.j || !res.j.success) return recRefused(res);
+      // the sign-in behind the reset is over: "back" goes to a clean password step
+      challenge = recovery = null;
+      $('pk-lost-row').hidden = true;
+      $('error').hidden = true;
       phase('done');
     }, function () { say($('rec-error'), 'serverError'); }).then(function () { busy(form, false); });
   });
@@ -765,6 +832,7 @@ export const SIGN_IN_JS = `(function () {
     $('step-password').hidden = true;
     $('step-mfa').hidden = true;
     $('step-recovery').hidden = false;
+    setKind(/[?&]passkey=1/.test(window.location.search));
     phase('link');
   }
   $('rec-link-form').addEventListener('submit', function (e) {

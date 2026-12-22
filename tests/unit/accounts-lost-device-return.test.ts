@@ -97,6 +97,90 @@ describe('coming back to a waiting recovery in a fresh page load', () => {
   });
 });
 
+describe('a passkey account opens the reset from the password step (PASSKEY-RECOVERY-1222)', () => {
+  const PASSKEY = ok({ secondFactorRequired: true, challenge: 'the-challenge' });
+  const signIn = async (p: ReturnType<typeof load>) => {
+    p.$('email').value = 'owner@example.com';
+    p.$('password').value = 'pw';
+    await p.submit('password-form');
+  };
+
+  it('shows the way, sends the challenge, and back returns to the password step', async () => {
+    const p = load({ '/login': PASSKEY, '/mfa/recovery/start': WAITING });
+    expect(p.$('pk-lost-row').hidden).toBe(true);
+    await signIn(p);
+    expect(p.$('pk-lost-row').hidden).toBe(false);
+    await p.click('pk-lost');
+    expect(p.$('step-password').hidden).toBe(true);
+    expect(p.$('step-mfa').hidden).toBe(true);
+    await p.click('rec-back');
+    expect(p.$('step-password').hidden).toBe(false);
+    expect(p.$('step-mfa').hidden).toBe(true);
+    await p.click('pk-lost');
+    await p.submit('rec-start-form');
+    expect(p.phase()).toBe('wait');
+    expect(p.sent.at(-1)).toEqual({
+      path: '/mfa/recovery/start',
+      body: { challenge: 'the-challenge' },
+    });
+  });
+
+  it('speaks of the passkey, not of two-step sign-in; the app account keeps its own words', async () => {
+    const screens = (p: ReturnType<typeof load>) =>
+      [...p.doc.querySelectorAll('#step-recovery [data-passkey]')]
+        .map(e => e.textContent)
+        .join(' ');
+    const pk = load({ '/login': PASSKEY });
+    await signIn(pk);
+    await pk.click('pk-lost');
+    expect(screens(pk)).not.toContain('two-step');
+    expect(screens(pk)).not.toContain('Two-step');
+    expect(screens(pk)).toContain('Remove the passkeys');
+    expect(pk.doc.querySelector<HTMLElement>('[data-app-only]')!.hidden).toBe(true);
+
+    const app = load({ '/login': LOGIN, '/mfa/recovery/start': WAITING });
+    await app.lost();
+    expect(screens(app)).toContain('Turn off two-step sign-in');
+    expect(app.doc.querySelector<HTMLElement>('[data-app-only]')!.hidden).toBe(false);
+  });
+
+  it('the cancel link of a passkey account says the passkeys stay', async () => {
+    const hash = `#cancel=${'k'.repeat(43)}`;
+    const html = (search: string) => {
+      const p = load({}, 'en', `${search}${hash}`);
+      return p.doc.querySelector('[data-phase="link"] p')!.textContent;
+    };
+    expect(html('?lang=en&passkey=1')).toBe('Your passkeys stay as they are.');
+    expect(html('?lang=en')).toBe('Two-step sign-in stays on.');
+  });
+
+  it('after finishing, back is a clean password step: no old error, no old way in', async () => {
+    const p = load({
+      '/login': PASSKEY,
+      '/mfa/recovery/start': WAITING,
+      '/mfa/recovery/complete': ok({ reset: true }),
+    });
+    await signIn(p);
+    await p.click('pk-lost');
+    await p.submit('rec-start-form');
+    p.$('rec-code2').value = '123456';
+    await p.submit('rec-finish-form');
+    expect(p.phase()).toBe('done');
+    await p.click('rec-back');
+    expect(p.$('step-password').hidden).toBe(false);
+    expect(p.$('step-mfa').hidden).toBe(true);
+    expect(p.$('pk-lost-row').hidden).toBe(true);
+    expect(p.$('error').hidden).toBe(true);
+  });
+
+  it('a platform admin, given no challenge, is offered none', async () => {
+    const p = load({ '/login': ok({ secondFactorRequired: true }) });
+    await signIn(p);
+    expect(p.$('pk-lost-row').hidden).toBe(true);
+    expect(p.$('error').hidden).toBe(false);
+  });
+});
+
 describe("the cancel mail's button (MFA-CANCEL-LINK-1222)", () => {
   const SECRET = 'Q2x9-fake_secret'.padEnd(43, 'k');
   const HASH = `#cancel=${SECRET}`;
