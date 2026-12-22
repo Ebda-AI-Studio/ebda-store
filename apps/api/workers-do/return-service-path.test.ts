@@ -956,4 +956,37 @@ describe('the confirmation of a line return that empties the card', () => {
       expect(await kept()).toEqual(before);
       expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 10000 }]);
     });
+
+  it('a confirmation we cannot match is recorded and alerted, and nothing is done on the order', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    const kept = () => s.q('SELECT inventory AS n FROM products WHERE price = 7000');
+    const before = await kept();
+    // two refunds of ours with no answer: the figure below is neither of them, so it cannot be told which one it is
+    out.answer = 'timeout';
+    await expect(
+      inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount: 7000 }, undefined, s.store)
+      )
+    ).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    const done = await s.complete(await s.open([0]), 'original');
+    expect(done.body.error.code).toBe('PROVIDER_REFUND_INDETERMINATE');
+    await inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `other-${s.store}`, status: 'completed', amount: 10000 }
+      )
+    );
+    await s.deliver();
+    expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+    expect(await kept()).toEqual(before);
+    await vi.waitFor(() =>
+      expect(vi.mocked(sendAlert)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringContaining('refund_on_unreversible_order'),
+          body: expect.stringContaining(`other-${s.store}`),
+        })
+      )
+    );
+  });
 });
