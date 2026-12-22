@@ -91,7 +91,8 @@ export function resolveCustomerContext(
 ): { customerGroupId: string | null; isFirstOrder: boolean } {
   id(storeId, 'storeId');
   const group = loadBuyerGroup(db, storeId, buyer);
-  const customerGroupId = group?.id ?? null;
+  // A paused group gives its members no coupons or offers, as it gives them no group price (GROUP-A-1222, question 169).
+  const customerGroupId = group?.isActive ? group.id : null;
 
   // `orders.customer_id` is the shopper's users.id (Ruling CF-FIX-2), so a session buyer's prior orders are counted by it
   // directly; the CRM row (its own id) is only the group link.
