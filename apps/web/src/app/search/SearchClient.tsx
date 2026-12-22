@@ -26,10 +26,6 @@ import {
 
 /** Pause before the one second ask after an empty degraded answer: the model has been woken by the first. */
 const DEGRADED_RETRY_MS = 600;
-/** First answer, pause and second ask TOGETHER: not longer than one slow answer of the search API may take (2 s). */
-const DEGRADED_TOTAL_MS = 2000;
-/** A first answer slower than this already spent the waiting time: no second ask. */
-const DEGRADED_SLOW_MS = 900;
 
 // Layout effect so a legacy `?q=` address is rewritten before any ad pixel can read it.
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -134,28 +130,19 @@ function SearchContent() {
     try {
       const params: Record<string, string> = { search: term };
       if (category) params.category = category;
-      const startedAt = Date.now();
       let response = await api.getProducts(params);
       // The meaning half of the search did not answer (a cold start) and the keyword half found nothing: that is not "no
       // results". The server never caches such a list; one more ask a moment later is warm (audit 2026-12-07, Ruling SEARCH-DEGRADED-1).
       if (
         response.success &&
         response.data?.meta?.degraded === true &&
-        (response.data.products?.length ?? 0) === 0 &&
-        Date.now() - startedAt < DEGRADED_SLOW_MS
+        (response.data.products?.length ?? 0) === 0
       ) {
         await new Promise(r => setTimeout(r, DEGRADED_RETRY_MS));
         if (!isCurrent()) return; // a newer search started while waiting: its answer is the one to show
-        const left = Math.max(0, DEGRADED_TOTAL_MS - (Date.now() - startedAt));
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const second = await Promise.race([
-          api.getProducts(params),
-          new Promise<null>(r => {
-            timer = setTimeout(() => r(null), left);
-          }),
-        ]).finally(() => clearTimeout(timer));
-        // too slow or failed: the first answer stands
-        if (second?.success) response = second;
+        // However long it takes (the client's own request timeout bounds it), the page stays "searching": an empty
+        // degraded list is not an answer. A failure here is shown as an error, never as "no results" (row 3827).
+        response = await api.getProducts(params);
       }
       if (!isCurrent()) return;
       if (response.success && response.data) {

@@ -126,7 +126,7 @@ describe('an empty degraded search answer is asked again once', () => {
   });
 });
 
-describe('the second ask never makes the shopper wait longer than one slow answer (R3)', () => {
+describe('an empty degraded answer is never shown as "no results" before the second ask answers (row 3827)', () => {
   /** The list answers after `delays[n]` ms, always empty and degraded: the AI service is down. */
   const down = (delays: number[]) => {
     const list = vi.fn();
@@ -155,25 +155,45 @@ describe('the second ask never makes the shopper wait longer than one slow answe
   };
   const isBusy = (c: HTMLElement) => c.querySelector('.animate-pulse, [aria-busy="true"]') !== null;
 
-  it('a slow first answer is final: no second ask, the page is done with it', async () => {
-    const list = down([2000]);
+  it.each([
+    ['a quick', 400],
+    ['a slow', 2000],
+  ])('%s first answer: still searching until the second one is in', async (_, first) => {
+    const list = down([first, 6000]);
     const view = render(<SearchClient />);
-    await flush(1900);
+    await flush(first + 1000);
+    expect(list).toHaveBeenCalledTimes(2);
+    await flush(4000);
     expect(isBusy(view.container)).toBe(true);
-    await flush(200);
+    await flush(3000);
     expect(isBusy(view.container)).toBe(false);
-    await flush(8000);
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(2); // never a third
   });
 
-  it('a quick first answer: the second ask gets the rest of 2 seconds, not more', async () => {
-    const list = down([400, 2000]);
+  it('a second ask that fails is an error, not "no results"', async () => {
+    let n = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const isList = String(url).includes('/public/products');
+        const failed = isList && n++ > 0;
+        const data = { products: [], facets: [], suggestions: [], categories: [] };
+        const body = failed
+          ? { success: false, error: { code: 'INTERNAL_ERROR', message: 'search broke' } }
+          : { success: true, data: { ...data, meta: isList ? { total: 0, degraded: true } : {} } };
+        return {
+          ok: !failed,
+          status: failed ? 500 : 200,
+          json: async () => body,
+          clone() {
+            return this;
+          },
+        };
+      })
+    );
     const view = render(<SearchClient />);
-    await flush(1900);
-    expect(list).toHaveBeenCalledTimes(2);
-    expect(isBusy(view.container)).toBe(true);
-    await flush(200);
-    expect(isBusy(view.container)).toBe(false);
+    await flush(8000);
+    expect(view.container.textContent).toContain('search broke');
   });
 });
 
