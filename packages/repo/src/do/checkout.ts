@@ -29,6 +29,7 @@ import { computeOrderTaxFields } from './tax';
 import { codFeeForCheckout } from './cod-fee';
 import { assertGoldLinesPriceable, type GoldGateLine } from './gold';
 import {
+  getRedeemableContext,
   quoteRedemption,
   redeemPoints,
   whyRedemptionRefused,
@@ -870,6 +871,23 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         0,
         subtotal - (priced.looseSubtotal - priced.couponBasisSubtotal) - primaryDiscount
       );
+      // DOUBLE-REDEEM-REFUSE-1222 (Ahmad): the shopper saw a total WITH this redemption. If the points are no longer there
+      // (another order spent them) the order is REFUSED so they refresh the total; it is never placed at full price behind
+      // their back. A quote (dryRun) is how they refresh, so it still answers with the reason. A programme that is off, a cap
+      // or a minimum are not "already used": those keep the reported-outcome behaviour.
+      if (!input.dryRun) {
+        const ctx = getRedeemableContext(db, {
+          storeId: input.storeId,
+          customerId: input.customerId,
+          featureEnabled: input.loyaltyFeatureEnabled === true,
+        });
+        if (ctx && ctx.availablePoints < input.pointsToRedeem)
+          throw new MoneyError(
+            'LOYALTY_POINTS_ALREADY_USED',
+            'These loyalty points were already used. Refresh the total and try again.',
+            409
+          );
+      }
       const q = quoteRedemption(db, {
         storeId: input.storeId,
         customerId: input.customerId,
