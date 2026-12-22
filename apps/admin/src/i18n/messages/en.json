@@ -10944,7 +10944,7 @@
       "emailPlaceholder": "you@example.com",
       "phone": "Mobile number",
       "phonePlaceholder": "010 1234 5678",
-      "phoneHelp": "An Egyptian mobile number so we can reach you about your account.",
+      "phoneHelp": "An Egyptian mobile number so we can reach you about your account. During setup you choose the number shoppers see.",
       "password": "Password",
       "submit": "Create store",
       "submitting": "Creating your store…",
