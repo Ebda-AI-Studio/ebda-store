@@ -339,7 +339,7 @@ describe('POST /public/:storeId/coupons/validate — storefront cart lines (#136
     mockPrisma.coupon.findFirst.mockResolvedValue(couponRow({ customerGroupId: 'vip-group' }));
     mockPrisma.product.findMany.mockResolvedValue([{ id: 'p1', categories: [] }]);
     mockPrisma.order.count.mockResolvedValue(2);
-    mockLoadBuyerGroup.mockResolvedValue({ id: 'vip-group' });
+    mockLoadBuyerGroup.mockResolvedValue({ id: 'vip-group', isActive: true });
 
     const res = await request(app)
       .post(`/api/v1/stores/public/${STORE_ID}/coupons/validate`)
