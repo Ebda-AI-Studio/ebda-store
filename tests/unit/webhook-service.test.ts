@@ -131,6 +131,13 @@ vi.mock('../../apps/api/src/services/encryption.service', () => ({
   },
 }));
 
+const orderParts = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock('../../apps/api/src/services/webhook-payload', () => ({
+  loadOrderParts: orderParts.load,
+  loadProductData: vi.fn(),
+}));
+
+import { buildFanoutEvents } from '../../apps/api/src/services/webhook-events';
 import {
   fanoutWebhookEvent,
   runDeliveryAttempt,
@@ -258,6 +265,30 @@ describe('fan-out', () => {
     await fanoutWebhookEvent('s1', { ...ev, dedupeKey: 'order.created:o2' });
     expect(db.deliveries.at(-1)!.eventId).not.toBe(ids[0]);
     expect(ids[0]).toMatch(/^evt_[0-9a-f]{32}$/);
+  });
+  it('two shipments of one order are two deliveries with different event ids; one shipment sent again is one', async () => {
+    db.endpoints = [ep({ events: ['order.status_changed'] })];
+    orderParts.load.mockResolvedValue({
+      row: { id: 'o1', paymentStatus: 'paid', status: 'shipped' },
+      data: { order: { id: 'o1' } },
+      customer: { name: 'A', email: null, phone: null },
+    });
+    const ship = async (requestedAt: string) => {
+      const [e] = await buildFanoutEvents(
+        's1',
+        'order/status-changed',
+        { orderId: 'o1', status: 'shipped', requestedAt },
+        'x'
+      );
+      return fanoutWebhookEvent('s1', e!);
+    };
+    expect(await ship('2026-12-01T10:00:00.000Z')).toHaveLength(1);
+    expect(await ship('2026-12-01T10:00:00.000Z')).toEqual([]);
+    expect(await ship('2026-12-02T09:00:00.000Z')).toHaveLength(1);
+    // the receiver tells them apart by the event id, in the row and in the signed envelope
+    const [a, b] = db.deliveries;
+    expect(a!.eventId).not.toBe(b!.eventId);
+    expect([a, b].map(d => (d!.payload as { id: string }).id)).toEqual([a!.eventId, b!.eventId]);
   });
   it('envelope is versioned with an evt_ id', async () => {
     await fanoutWebhookEvent('s1', ev);
