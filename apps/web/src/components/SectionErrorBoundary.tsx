@@ -1,7 +1,7 @@
 'use client';
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import * as Sentry from '@sentry/nextjs';
+import { withSentry } from '../lib/client-telemetry';
 
 interface SectionErrorBoundaryProps {
   children: ReactNode;
@@ -41,10 +41,13 @@ export class SectionErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
-    Sentry.captureException(error, {
-      tags: { section: this.props.section },
-      extra: { componentStack: errorInfo.componentStack },
-    });
+    const section = this.props.section;
+    withSentry(sentry =>
+      sentry.captureException(error, {
+        tags: { section },
+        extra: { componentStack: errorInfo.componentStack },
+      })
+    );
   }
 
   render(): ReactNode {
