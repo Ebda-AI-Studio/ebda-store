@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { ADMIN, ar, mailTo, person, refusedCalls, sql } from './helpers';
 import receipt from './receipt.json';
+import { heldLongEnough, trackSignupToken } from './signup-token';
 
 /** One new shop, walked in order by one merchant and one shopper. A step needs the one before it, so the file is serial. */
 test.describe.configure({ mode: 'serial' });
@@ -34,17 +35,6 @@ test.afterAll(async () => {
 const button = (page: Page, key: string) =>
   page.getByRole('button', { name: ar(key), exact: true });
 
-/** The server's minimum fill time (SIGNUP_MIN_FILL_MS, default 3000 ms) counts from the form token it issued; the limit stays on here. */
-const MIN_FILL_MS = 3_200;
-/** The latest token the page fetched. The page may fetch it more than once (row 3676: the 400 came 2.8 s after the second fetch). */
-function trackSignupToken(page: Page): () => number {
-  let last = 0;
-  page.on('response', r => {
-    if (r.url().includes('/auth/merchant/signup-token')) last = Date.now();
-  });
-  return () => last;
-}
-
 async function signUp(page: Page, who: typeof owner) {
   const lastToken = trackSignupToken(page);
   await page.goto(`${ADMIN}/signup`);
@@ -53,10 +43,11 @@ async function signUp(page: Page, who: typeof owner) {
   await page.locator('#signup-phone').fill(who.phone);
   await page.locator('#signup-password').fill(who.password);
   await page.locator('#signup-legal').check();
-  // the server refuses a form sent faster than a person can fill it (3 s from its token): wait until that long after the LAST token
+  // the server refuses a form sent faster than a person can fill it (3 s from its token): wait until the page has HELD a token
+  // that long. The limit stays on here.
   await expect
-    .poll(() => Date.now() - lastToken(), { timeout: 15_000, intervals: [100] })
-    .toBeGreaterThan(MIN_FILL_MS);
+    .poll(() => heldLongEnough(lastToken(), Date.now()), { timeout: 15_000, intervals: [100] })
+    .toBe(true);
   const sent = page.waitForResponse(
     r =>
       r.request().method() === 'POST' && /\/auth\/merchant\/signup$/.test(new URL(r.url()).pathname)

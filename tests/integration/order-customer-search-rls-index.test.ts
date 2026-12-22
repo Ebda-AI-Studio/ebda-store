@@ -41,15 +41,23 @@ const listIds = (term: string) =>
 /** Independent oracle: plain SQL as the owner (no RLS), the same "contains, case-insensitive" meaning. */
 async function oracle(term: string): Promise<string[]> {
   const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+  // A digit-only term is a phone / order-number search, never a name or an e-mail (`buildCustomerTerms`). The fixture's
+  // names and e-mails are md5 hex, which can hold the term's digits by chance (queue run 50823093783: a second guest
+  // order matched the phone term 00005000 here and not in the product).
+  const textArms = /^\d+$/.test(term)
+    ? Prisma.empty
+    : Prisma.sql`
+      OR u.first_name ILIKE ${like} OR u.last_name ILIKE ${like} OR u.email ILIKE ${like}
+      OR (o.customer_id IS NULL AND (
+            o.shipping_address ->> 'firstName' ILIKE ${like} OR o.shipping_address ->> 'lastName' ILIKE ${like}
+         OR o.shipping_address ->> 'email' ILIKE ${like}))`;
   const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT o.id FROM public.orders o LEFT JOIN public.users u ON u.id = o.customer_id
     WHERE o.store_id = ${storeId} AND o.deleted_at IS NULL AND (
       o.order_number ILIKE ${like}
-      OR u.first_name ILIKE ${like} OR u.last_name ILIKE ${like}
-      OR u.email ILIKE ${like} OR u.phone ILIKE ${like}
-      OR (o.customer_id IS NULL AND (
-            o.shipping_address ->> 'firstName' ILIKE ${like} OR o.shipping_address ->> 'lastName' ILIKE ${like}
-         OR o.shipping_address ->> 'email' ILIKE ${like} OR o.shipping_address ->> 'phone' ILIKE ${like})))`);
+      OR u.phone ILIKE ${like}
+      OR (o.customer_id IS NULL AND o.shipping_address ->> 'phone' ILIKE ${like})
+      ${textArms})`);
   return rows.map(r => r.id).sort();
 }
 

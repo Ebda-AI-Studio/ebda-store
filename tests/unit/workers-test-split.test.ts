@@ -48,6 +48,31 @@ describe('cf:test runs every workers-test file in exactly one of its two runs', 
     for (const f of TIMING_FILES) expect(named, f).toContain(f);
   });
 
+  // A NEW clock budget must not slip into the parallel run unseen, where it would measure the neighbours.
+  it('every file that asserts an upper bound on a time runs alone, or is named here with the reason', () => {
+    const COARSE = new Map([
+      [
+        'workers-test/owner-new-order-mail.test.ts',
+        'one 10 s bound that tells "answered before the held mail send" from "waited for it"',
+      ],
+    ]);
+    const CLOCK_ASSERT =
+      /expect\(\s*(?:Date\.now\(\)\s*-|ms\[|(?:\w+\.)?ms\b|\w*Ms\b|elapsed|took)[^;]*?\.toBeLessThan(?:OrEqual)?\(/;
+    const measuring = (allWorkersTests() as string[]).filter(f =>
+      CLOCK_ASSERT.test(readFileSync(join(ROOT, 'apps/api', f), 'utf8'))
+    );
+    const alone: string[] = timingAlone();
+    expect(measuring.filter(f => !alone.includes(f) && !COARSE.has(f))).toEqual([]);
+    // The pattern still sees the budgets it was written for, and no exception has gone stale.
+    expect(measuring).toEqual(
+      expect.arrayContaining([
+        'workers-test/api-hang-concurrency.test.ts',
+        'workers-test/cancelled-leader.test.ts',
+        ...COARSE.keys(),
+      ])
+    );
+  });
+
   it('cf:test calls the runner with the file arguments; ci.yml is untouched by the split', () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, 'apps/api/package.json'), 'utf8'));
     expect(pkg.scripts['cf:test']).toContain('node ../../scripts/ci/run-workers-tests.mjs');
@@ -64,7 +89,7 @@ describe('the gateway stand-in answers OneSignal, and only OneSignal, itself', (
   const cfg = readFileSync(join(ROOT, 'apps/api/vitest.workers.config.mts'), 'utf8');
   it('onesignal.com answers 401 from the stand-in before the pass-through', () => {
     const at = cfg.indexOf('onesignal\\\\.com$/.test(u.hostname)');
-    const pass = cfg.indexOf('if (!GATEWAYS.test(u.hostname)) return fetch(request);');
+    const pass = cfg.indexOf('if (!GATEWAYS.test(u.hostname)) {');
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(pass);
     expect(cfg.slice(at, pass)).toContain('status: 401');
