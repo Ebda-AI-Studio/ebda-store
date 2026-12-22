@@ -6,6 +6,7 @@ import Link from '../../components/StoreLink';
 import { useRouter } from 'next/navigation';
 import { api, hasSessionHint } from '@/lib/api';
 import { trackConfirmedAdd } from '@/lib/track-cart-add';
+import { recordSaved, savedListMark } from '@/lib/saved-products';
 import { ShopChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
@@ -145,13 +146,17 @@ export default function WishlistClient() {
     setActionError(null);
     // Optimistic remove — drop from state immediately, roll back on failure.
     const previousItems = items;
+    const mark = savedListMark();
     setItems(prev => prev.filter(item => item.id !== itemId));
     try {
       const response = await api.delete(`/wishlist/${itemId}`);
       if (!response.success) {
         setItems(previousItems);
         setActionError('Failed to remove item from wishlist');
+        return;
       }
+      const removed = previousItems.find(item => item.id === itemId);
+      if (removed) recordSaved(removed.product.id, false, mark);
     } catch (err) {
       console.error('Failed to remove item:', err);
       setItems(previousItems);

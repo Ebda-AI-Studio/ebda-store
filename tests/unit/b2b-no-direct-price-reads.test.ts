@@ -278,7 +278,7 @@ const ALLOW: Record<string, AllowEntry> = {
   'lib/wishlist-card.ts': {
     category: 'retail-display',
     reason: 'wishlist card: retail, B2B-9 cards unchanged',
-    reads: { '<module>': 1, wishlistCardProduct: 3 },
+    reads: { '<module>': 1, wishlistCardProduct: 2 },
   },
   'mcp/tools/catalog.tools.ts': {
     category: 'retail-display',

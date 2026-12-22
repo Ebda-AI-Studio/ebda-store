@@ -196,7 +196,8 @@ function StorefrontProductCardImpl({
   const img = product.images?.[0]?.url;
   // Saves for real. A card rendered with no ToastProvider still fills and reverts, silently.
   const { isWishlisted, toggle: toggleWishlist } = useWishlistHeart(
-    { id: product.id, name },
+    // A row card shows no heart, so it asks for no saved list.
+    row ? null : { id: product.id, name },
     useOptionalToast()
   );
 
