@@ -7,6 +7,7 @@ import type { SmsConfig } from './sms.service';
 import logger from '../lib/logger';
 import { config as appConfig } from '../config';
 import { AppError } from '../middleware/error-handler';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 
 // ==========================================
 // Notification Config Service
@@ -280,6 +281,8 @@ class NotificationConfigService {
     const freshConfigs = await this.readFromDb(storeId);
     await this.writeToCache(storeId, freshConfigs);
 
+    // The checkout's SMS opt-in box follows the SMS setup.
+    if (channel === 'sms') await purgeShopAfterWrite(storeId);
     logger.info({ storeId, channel }, '[NotificationConfigService] Config upserted');
 
     return freshConfigs[channel];
@@ -299,6 +302,7 @@ class NotificationConfigService {
     const freshConfigs = await this.readFromDb(storeId);
     await this.writeToCache(storeId, freshConfigs);
 
+    if (channel === 'sms') await purgeShopAfterWrite(storeId);
     logger.info({ storeId, channel }, '[NotificationConfigService] Config deleted');
   }
 
@@ -425,6 +429,7 @@ class NotificationConfigService {
       },
     });
 
+    await purgeShopAfterWrite(storeId); // the checkout's SMS opt-in box follows the event switches
     logger.info({ storeId, event }, '[NotificationConfigService] Event config upserted');
 
     return {

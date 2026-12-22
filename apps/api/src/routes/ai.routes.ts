@@ -8,6 +8,7 @@
  */
 import { aiUsageCost, aiUsageLast30Days } from '../services/usage-aggregates.service';
 import { storeDb, storeWriter } from '../lib/repo-factory';
+import { purgeShopProducts } from '../lib/shop-purge';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
@@ -2305,6 +2306,7 @@ router.post(
         where: { id: productId, storeId },
         data: { [field]: null, aiFieldSources: sources },
       });
+      await purgeShopProducts(storeId); // the cleared text leaves the stored product page even if the refill below fails
       // The cleared text changes the search embedding even if the regeneration below fails.
       if (touchesEmbedDoc([field])) await requestStoreReindex(storeId, 'ai-handback');
 

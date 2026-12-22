@@ -8,6 +8,7 @@ import type { ToolSpec } from '@ebda/shared/smart-layer';
 import { StoreFaqService } from '../../services/store-faq.service';
 import { SizeChartService } from '../../services/size-chart.service';
 import { PagesService } from '../../services/pages.service';
+import { purgeShopAfterWrite } from '../../lib/shop-purge';
 import { BlogService } from '../../services/blog.service';
 import { change, diffRows, f, pair, pick, row, shape, type Described, forField } from './kit';
 
@@ -424,6 +425,7 @@ const legalPageUpdate = change<LegalArgs>({
   run: async (ctx, a) => {
     const { slug, ...fields } = a;
     await PagesService.upsert(ctx.storeId, slug, defOnly(fields) as never);
+    await purgeShopAfterWrite(ctx.storeId, [`pages:${ctx.storeId}`]);
     return { slug };
   },
   inverse: (a, restore) => ({

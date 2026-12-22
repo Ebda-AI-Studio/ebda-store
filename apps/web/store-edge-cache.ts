@@ -262,7 +262,10 @@ export function epochKeysForTag(tag: string): string[] {
   if (!m) return ['all'];
   const [, kind, value] = m;
   if (
-    ['products', 'categories', 'bundles', 'layout', 'pwa', 'blog'].includes(kind) &&
+    // `pages` and `shipping` name one store's id too: unlisted, they invalidated EVERY store's pages.
+    ['products', 'categories', 'bundles', 'layout', 'pwa', 'blog', 'pages', 'shipping'].includes(
+      kind
+    ) &&
     /^[\w-]{8,64}$/.test(value)
   )
     // Ruling RESOLVE-SWR-2: `store/<id>` = the store record itself changed (the remembered store lookup checks this one);
@@ -446,13 +449,24 @@ async function readEpoch(r2: R2Like, key: string, now: number): Promise<number> 
   return v;
 }
 
-/** True when no purge newer than `meta.at` exists for this entry. Any read error or junk value = false. */
+/**
+ * True when no purge newer than `meta.at` exists for this entry. Any read error or junk value = false.
+ *
+ * A page rendered within {@link PURGE_SETTLE_MS} AFTER a purge may have been built from an API answer that still lagged
+ * behind the write (KV is eventually consistent), so its life ends when that window does: it is served meanwhile (no extra
+ * cold renders during a burst of saves) and rendered again after it, never kept for the 6 h stale window.
+ */
 export async function isEntryCurrent(r2: R2Like, meta: Meta, now = Date.now()): Promise<boolean> {
+  const keys = ['all', `host/${meta.host}`, `id/${meta.id}`];
   const [state, boundary] = await Promise.all([
-    purgeState(r2, ['all', `host/${meta.host}`, `id/${meta.id}`], meta.at, now),
+    purgeState(r2, keys, meta.at, now),
     readEpoch(r2, boundaryKey(meta.id), now).catch(() => NaN),
   ]);
   if (state !== 'current' || !Number.isFinite(boundary)) return false;
+  // The same epochs `purgeState` just read (memoised: no second R2 read).
+  const purges = await Promise.all(keys.map(k => readEpoch(r2, k, now).catch(() => NaN)));
+  if (purges.some(p => p > 0 && meta.at < p + PURGE_SETTLE_MS && p + PURGE_SETTLE_MS <= now))
+    return false;
   // Bundle boundary cap: a boundary crossed since this copy's render began ends its life.
   return !(boundary > 0 && meta.at < boundary && boundary <= now);
 }
