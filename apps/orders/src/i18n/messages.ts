@@ -27,6 +27,9 @@ export interface Messages {
     invalidCode: string;
     serverError: string;
     signInBusy: string;
+    passkeySignIn: string;
+    passkeyOr: string;
+    signOutPending: string;
     signInAgain: string;
     adminOnly: string;
     rememberMe: string;
@@ -317,6 +320,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       serverError: 'Something went wrong on our side. Try again in a moment.',
       signInBusy:
         'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
+      passkeySignIn: 'Sign in with a passkey',
+      passkeyOr: 'or',
+      signOutPending:
+        'The last sign-out has not gone through yet. Check your connection and try again.',
       signInAgain: 'Please sign in again to continue.',
       adminOnly: 'This app is for store staff. Customer accounts cannot sign in here.',
       rememberMe: 'Remember me',
@@ -647,6 +654,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       invalidCode: 'الكود غلط أو خلص وقته. جرّب تاني.',
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
       signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
+      passkeySignIn: 'ادخل بمفتاح المرور',
+      passkeyOr: 'أو',
+      signOutPending: 'تسجيل الخروج الأخير لسه ماكملش. راجع الاتصال بالإنترنت وجرّب تاني.',
       signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',
