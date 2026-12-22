@@ -28,6 +28,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 15 # a full-history clone on a slow link took >5 min (Ruling DEPLOY-PLAN-CLONE-1)
+    permissions:
+      contents: read
+      actions: read
     outputs:
       deploy: ${{ steps.plan.outputs.deploy }}
     steps:
@@ -40,9 +43,9 @@ jobs:
           node-version: '22'
       - id: plan
         env:
-          BEFORE: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }} # reads which run last deployed this site (no /health commit, Ruling DEPLOY-GAP-1222)
           EVENT: ${{ github.event_name }}
-        run: node scripts/ci/deploy-plan.mjs --app company --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
+        run: node scripts/ci/deploy-plan.mjs --app company --event "$EVENT" --sha "$GITHUB_SHA"
   deploy:
     needs: [plan]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'

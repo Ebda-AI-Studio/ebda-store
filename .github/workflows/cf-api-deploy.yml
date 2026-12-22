@@ -50,12 +50,12 @@ jobs:
           node-version: '22'
       - id: plan
         env:
-          BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
-        run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
-  # Ruling DEPLOY-ORDER-1: accounts (identity) must be live on THIS sha before the API deploys, when one push changes both
-  # (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
-  # Fails (never skips silently) if accounts is not live within the window; no build here, only a checkout and /health polls.
+        run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --sha "$GITHUB_SHA"
+  # Ruling DEPLOY-ORDER-1: accounts (identity) must be live with every accounts change up to THIS sha before the API deploys, also one from an
+  # earlier push (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
+  # Fails (never skips silently) if accounts is behind or not healthy for the whole window; no build here, only a checkout and /health polls.
+  # A deploy started by hand never waits.
   order:
     name: Wait for the Workers this one deploys after
     needs: [plan]
@@ -70,11 +70,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Wait until accounts serves this commit (when this push also deploys it)
+      - name: Wait until accounts serves every accounts change up to this commit
         env:
-          BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
-        run: node scripts/ci/deploy-order.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA" --window 1080
+        run: node scripts/ci/deploy-order.mjs --app api --event "$EVENT" --sha "$GITHUB_SHA" --window 1080
   deploy:
     needs: [plan, order]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'

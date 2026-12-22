@@ -308,6 +308,11 @@ failure alerts on main and cron runs; without them the notify jobs skip.
   did not happen and nothing retries it. `deploy-plan.mjs` needs only trees (`diff --name-only`) plus two lazy
   `git show` of `package-lock.json`, and already deploys when that read fails. Cost if wrong: a blob fetched lazily
   per `git show` on a slow link; worst case the plan deploys when it could have skipped.
+- **Ruling DEPLOY-GAP-1222** (2026-12-22) - a deploy is planned from the live commit, and `cf-deploy-gap.yml` checks every 30
+  minutes that every app serves every merged change to it and alerts when not. It never starts a deploy. Full text:
+  `docs/rulings/DEPLOY-GAP-1222.md`.
+- **Numbered migrations** - the Migration ordering gate (Repo guards: every PR and every merge group) also fails when two
+  `NNNN_*.sql` files in one `migrations` folder share a number.
 
 ## G56: PR head with no `CI` / gitleaks / blast-radius run
 

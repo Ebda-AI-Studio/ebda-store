@@ -8,9 +8,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 // @ts-expect-error plain .mjs
-import { loadOrder, predecessorsToWaitFor, waitForCommit } from '../../scripts/ci/deploy-order.mjs';
+import { loadOrder, missing, waitForPredecessor } from '../../scripts/ci/deploy-order.mjs';
 // @ts-expect-error plain .mjs
-import { triggerPaths } from '../../scripts/ci/deploy-plan.mjs';
+import { planRange, triggerPaths } from '../../scripts/ci/deploy-plan.mjs';
 
 const WF = path.resolve(__dirname, '../../.github/workflows');
 const read = (app: string) => readFileSync(path.join(WF, `cf-${app}-deploy.yml`), 'utf8');
@@ -89,46 +89,43 @@ describe('the order table', () => {
   }
 });
 
-describe('predecessorsToWaitFor reads the predecessor workflow path list (one definition)', () => {
-  // computePlan is stubbed to deploy: the path filter is what is under test (deploy-plan.test.ts covers the plan itself).
-  const run = (files: string[], event = 'push') =>
-    predecessorsToWaitFor(
-      { app: 'api', event, before: 'b'.repeat(40), sha: SHA },
+describe('missing: what the predecessor still lacks of this commit', () => {
+  const LIVE = 'b'.repeat(40);
+  /** The real path list of the accounts workflow (one definition), on a stand-in list of files that differ between live and this commit. */
+  const lacks = (files: string[], over = {}) =>
+    missing(
+      { after: 'accounts', live: LIVE, sha: SHA },
       {
-        changedFiles: () => files,
-        // stand-in for deploy-plan; the real one is covered by deploy-plan.test.ts
-        computePlan: () => ({ deploy: true, reason: 'changed' }),
-      }
-    ).map((w: { after: string }) => w.after);
-  it('waits when the push changes accounts', () => {
-    expect(run(['apps/accounts/src/app.ts', 'apps/api/src/x.ts'])).toEqual(['accounts']);
-  });
-  it('waits for every apps/ path the accounts workflow lists, read from the workflow file', () => {
-    const globs = triggerPaths(read('accounts')).filter((g: string) => g.startsWith('apps/'));
-    expect(globs.length).toBeGreaterThan(0);
-    for (const glob of globs) expect(run([glob.replace('**', 'x.ts')]), glob).toEqual(['accounts']);
-  });
-  it('a push changing only the accounts workflow file still triggers it (GitHub does; deploy-plan then decides)', () => {
-    expect(run(['.github/workflows/cf-accounts-deploy.yml'])).toEqual(['accounts']);
-  });
-  it('honours the plan verdict: accounts triggered but not deploying means no wait', () => {
-    const w = predecessorsToWaitFor(
-      { app: 'api', event: 'push', before: 'b'.repeat(40), sha: SHA },
-      {
-        changedFiles: () => ['apps/accounts/src/app.ts'],
-        computePlan: () => ({ deploy: false, reason: 'skip' }),
+        ensureCommit: () => {},
+        isAncestor: () => false,
+        planRange: (a: object) => planRange(a, () => files.join('\n')),
+        ...over,
       }
     );
-    expect(w).toEqual([]);
+  it('every apps/ path the accounts workflow lists counts, read from the workflow file', () => {
+    const globs = triggerPaths(read('accounts')).filter((g: string) => g.startsWith('apps/'));
+    expect(globs.length).toBeGreaterThan(0);
+    for (const glob of globs) expect(lacks([glob.replace('**', 'x.ts')]), glob).not.toBeNull();
   });
-  it('does not wait when accounts is untouched, or on workflow_dispatch', () => {
-    expect(run(['apps/api/src/x.ts'])).toEqual([]);
-    expect(run(['apps/accounts/src/app.ts'], 'workflow_dispatch')).toEqual([]);
+  it('nothing when accounts is untouched, or only its workflow file changed', () => {
+    expect(lacks(['apps/api/src/x.ts'])).toBeNull();
+    expect(lacks(['.github/workflows/cf-accounts-deploy.yml'])).toBeNull();
+  });
+  it('nothing when the live commit is this one or a newer one', () => {
+    expect(lacks(['apps/accounts/src/app.ts'], { isAncestor: () => true })).toBeNull();
+  });
+  it('an unreadable history is lacking, never a silent pass', () => {
+    const boom = () => {
+      throw new Error('bad object');
+    };
+    expect(lacks([], { ensureCommit: boom })).toContain('bad object');
+    expect(lacks([], { planRange: (a: object) => planRange(a, boom) })).not.toBeNull();
   });
 });
 
-describe('waitForCommit', () => {
-  const mk = (bodies: Array<{ status?: number; body: unknown } | Error>, desc = false) => {
+describe('waitForPredecessor', () => {
+  // `has` = a commit other than this one that already holds every accounts change
+  const mk = (bodies: Array<{ status?: number; body: unknown } | Error>, has = false) => {
     let t = 0;
     let i = 0;
     return {
@@ -140,26 +137,33 @@ describe('waitForCommit', () => {
         if (b instanceof Error) throw b;
         return { status: b.status ?? 200, body: JSON.stringify(b.body) };
       },
-      isDescendant: async () => desc,
+      missing: ({ live }: { live: string }) => (live === SHA || has ? null : 'changed: x'),
     };
   };
-  const args = { probe: 'https://x/health', sha: SHA, windowMs: 60_000, intervalMs: 10_000 };
+  const args = {
+    after: 'accounts',
+    probe: 'https://x/health',
+    sha: SHA,
+    windowMs: 60_000,
+    intervalMs: 10_000,
+  };
   const live = (c: string) => ({ body: { status: 'ok', commit: c } });
   it('passes once the live commit equals the sha', async () => {
-    expect((await waitForCommit(args, mk([live('c'.repeat(40)), live(SHA)]))).ok).toBe(true);
+    expect((await waitForPredecessor(args, mk([live('c'.repeat(40)), live(SHA)]))).ok).toBe(true);
   });
-  it('passes when a newer descendant is already live', async () => {
-    expect((await waitForCommit(args, mk([live('d'.repeat(40))], true))).ok).toBe(true);
+  it('passes at once when the live commit lacks nothing', async () => {
+    expect((await waitForPredecessor(args, mk([live('d'.repeat(40))], true))).ok).toBe(true);
   });
-  it('FAILS (never passes silently) when the commit never arrives', async () => {
-    const r = await waitForCommit(args, mk([live('c'.repeat(40))]));
+  it('FAILS (never passes silently) when the accounts change of an earlier or this push never arrives', async () => {
+    const r = await waitForPredecessor(args, mk([live('c'.repeat(40))]));
     expect(r.ok).toBe(false);
     expect(r.detail).toContain(SHA);
   });
   it('FAILS when the health endpoint is down or unhealthy', async () => {
-    expect((await waitForCommit(args, mk([new Error('boom')]))).ok).toBe(false);
+    expect((await waitForPredecessor(args, mk([new Error('boom')]))).ok).toBe(false);
     expect(
-      (await waitForCommit(args, mk([{ status: 503, body: { status: 'down', commit: SHA } }]))).ok
+      (await waitForPredecessor(args, mk([{ status: 503, body: { status: 'down', commit: SHA } }])))
+        .ok
     ).toBe(false);
   });
 });
