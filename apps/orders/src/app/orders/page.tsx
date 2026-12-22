@@ -23,6 +23,7 @@ import { MissingReceipts } from '@/components/MissingReceipts';
 import { EnableNotifications } from '@/components/EnableNotifications';
 import { NewOrderWatcher } from '@/components/NewOrderWatcher';
 import { reportRangeParams, searchQueryHeaders } from '@ebda/shared';
+import { useDropLeftOrders } from '@/lib/use-drop-left-orders';
 
 const POLL_MS = 30_000;
 const PER_PAGE_OPTIONS = [10, 25, 50] as const;
@@ -145,6 +146,7 @@ export default function OrdersListPage() {
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  useDropLeftOrders(orders, pageRef, isCodUnpaid, setSelectedOrders);
 
   const canManage = can(user, 'orders:manage');
   // Bumped after an order changes: the list of paid orders without a receipt may have changed too.

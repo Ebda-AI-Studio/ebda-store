@@ -29,7 +29,7 @@ export function OrdersBulkBar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
       <span className="text-sm font-medium text-foreground">
         {t('selected', { count: selectedCount })}
       </span>
