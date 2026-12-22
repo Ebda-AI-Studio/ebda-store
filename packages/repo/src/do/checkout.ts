@@ -35,6 +35,7 @@ import {
   type RedemptionRefusal,
 } from './loyalty';
 import { indexEntity } from './payments';
+import { resolvePersonalisation } from './personalisation';
 
 export interface CheckoutLine {
   productId: string;
@@ -457,6 +458,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       bundles: input.bundles ?? [],
       now,
     });
+    resolvePersonalisation(db, input.storeId, [
+      ...input.lines,
+      ...bundles.boxes.flatMap(box =>
+        box.components.map(c => ({ productId: c.productId, inBox: true }))
+      ),
+    ]);
 
     // ---- 2. gold-rate lines: re-derive from the CURRENT rate, refuse a stale quote ------------------------------------
     const goldLines: GoldGateLine[] = [];

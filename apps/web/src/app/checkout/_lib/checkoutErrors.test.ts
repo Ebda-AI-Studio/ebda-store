@@ -65,6 +65,13 @@ describe('personalisationRequiredCopy', () => {
       'في منتج في سلتك محتاج تخصيص. اكتبه من صفحة المنتج.'
     );
   });
+
+  it('a piece of a box says to remove the box: a box has no field for the text', () => {
+    const boxed = { products: [{ ...details.products[0], inBox: true }] };
+    expect(personalisationRequiredCopy('PERSONALISATION_REQUIRED', boxed, tEn, 'en')).toBe(
+      'The personalisation for Linen Abaya cannot be added inside a bundle. Remove the bundle and order the item on its own.'
+    );
+  });
 });
 
 describe('variantRequiredCopy (FU46 M-6)', () => {

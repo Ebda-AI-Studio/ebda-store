@@ -2310,6 +2310,8 @@ const adminOrderItemSchema = z.object({
   productId: z.string().uuid(),
   variantId: z.string().uuid().optional(),
   quantity: z.number().int().min(1).max(999),
+  // the buyer's own text for a product that takes one; the product's own limit is checked when the order is written
+  note: z.string().max(500).optional(),
 });
 const adminOrderSchema = z
   .object({

@@ -314,6 +314,20 @@ describe('order_create_phone', () => {
     ).rejects.toThrow(/not found/i);
   });
 
+  it('a product that needs its own text is refused at preview, by name, when the text is missing', async () => {
+    const personalisation = {
+      enabled: true,
+      required: true,
+      label: 'Name',
+      labelAr: 'الاسم',
+      maxLength: 12,
+    };
+    m.products = ['P1', 'P2'].map(id => ({ id, name: `Mug ${id}`, price: 100, personalisation }));
+    await expect(
+      tool('order_create_phone').preview!(ctx(), parse('order_create_phone', args))
+    ).rejects.toThrow(/Mug P1.*needs your personalisation/);
+  });
+
   it('apply creates a COD guest order through the service as the assistant, and the inverse cancels it', async () => {
     const t = tool('order_create_phone');
     const a = parse('order_create_phone', args);

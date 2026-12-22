@@ -257,7 +257,11 @@ const BUSINESS_CODES = new Set([
  * (a 5xx, a timeout, an unknown error) is null and propagates so the caller retries. A 4xx engine error with a string code that is not
  * listed is still permanent (the engine refuses deterministically below 500) and reported `invalid` with its code.
  */
-export function refusalOf(e: unknown, variantIds: string[]): PortError | null {
+export function refusalOf(
+  e: unknown,
+  variantIds: string[],
+  lines: Array<{ productId: string; variantId?: string }> = []
+): PortError | null {
   const err = e as { code?: unknown; status?: unknown; statusCode?: unknown; message?: unknown };
   const code = typeof err?.code === 'string' ? err.code : null;
   if (!code) return null;
@@ -271,6 +275,24 @@ export function refusalOf(e: unknown, variantIds: string[]): PortError | null {
   // A 5xx is an engine BUG or outage, never a business rule (Ruling WA-RPC-9, #662): it propagates so it is logged and retried, whatever its code.
   if (status !== null && status >= 500) return null;
   if (UNAVAILABLE_CODES.has(code)) return new PortError('out_of_stock', message, variantIds, code);
+  // Chat needs to say which line lacks the shopper's text: the ids it sent, never what was typed.
+  if (code === 'PERSONALISATION_REQUIRED') {
+    const { meta, details } = e as {
+      meta?: { productIds?: unknown };
+      details?: { productIds?: unknown };
+    };
+    const ids = meta?.productIds ?? details?.productIds;
+    const needsText = Array.isArray(ids)
+      ? lines.filter(l => ids.includes(l.productId)).map(l => l.variantId ?? l.productId)
+      : [];
+    return new PortError(
+      'invalid',
+      message,
+      undefined,
+      code,
+      needsText.length ? needsText : undefined
+    );
+  }
   if (BUSINESS_CODES.has(code) || (status !== null && status >= 400 && status < 500))
     return new PortError('invalid', message, undefined, code);
   return null;
@@ -589,7 +611,8 @@ export function createDoPort(): BridgePort {
         throw (
           refusalOf(
             e,
-            a.items.map(i => i.variantId)
+            a.items.map(i => i.variantId),
+            lines
           ) ?? e
         );
       }
