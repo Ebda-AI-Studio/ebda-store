@@ -12,6 +12,7 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
 import { orderContact, orderMailLanguage } from '../../order-contact';
+import { failedStepText, mailPaidOrder } from '../../paid-mail';
 
 /** The customer to mail: a DO-served store's customer comes from its DO and only when still active (N-9); else Postgres. */
 async function customerOf(storeId: string, id: string) {
@@ -82,7 +83,11 @@ export const orderCreated: JobDef = inngest.createFunction(
             })
           )
     );
+    // PAID-MAIL-ONCE-1222: "payment received" has its own step and its own marker, outside the claim above: a later event for
+    // an order announced unpaid is how that order gets the mail.
+    const paidMail = () => mailPaidOrder(step, { money, storeId, orderId, locale, customerOf });
     if (claim.count === 0) {
+      await paidMail();
       logger.info(
         { orderId, storeId },
         '[order-created] already notified — skipping duplicate fanout'
@@ -209,6 +214,7 @@ export const orderCreated: JobDef = inngest.createFunction(
           ? EmailService.sendOrderConfirmation(storeId, emailData, emailLocale)
           : undefined
       ),
+      paidMail(),
       // No "new order" alert to Ebda's own address any more (Ruling FU46-1a): it carried
       // every store's shopper name, email and items. The store's own notice is the invoice
       // below, sent only to the address it configured.
@@ -302,7 +308,7 @@ export const orderCreated: JobDef = inngest.createFunction(
       rejected.forEach(r => logger.error({ err: r.reason }, 'order/created step failed'));
       throw new AggregateError(
         rejected.map(r => r.reason),
-        `order-created-fanout: ${rejected.length}/${results.length} side-effect step(s) failed`
+        `order-created-fanout: ${rejected.length}/${results.length} side-effect step(s) failed, order ${orderId}: ${failedStepText(rejected, orderId)}`
       );
     }
   }

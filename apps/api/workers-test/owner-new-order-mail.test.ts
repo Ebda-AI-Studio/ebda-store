@@ -133,7 +133,13 @@ async function newShop(name: string, language: 'ar' | 'en' = 'ar'): Promise<Shop
 async function buy(
   shop: Shop,
   method: 'cod' | 'instapay',
-  opts: { quantity?: number; customer?: string; locale?: string; noStart?: boolean } = {}
+  opts: {
+    quantity?: number;
+    customer?: string;
+    locale?: string;
+    noStart?: boolean;
+    email?: string;
+  } = {}
 ): Promise<Order> {
   const headers: Record<string, string> = {
     'x-store-id': shop.id,
@@ -166,6 +172,7 @@ async function buy(
         shippingAddress: {
           firstName: 'Nour',
           lastName: 'Buyer',
+          ...(opts.email ? { email: opts.email } : {}),
           address1: '1 Test St',
           city: 'Cairo',
           governorate: CAIRO.en,
@@ -459,6 +466,57 @@ describe('the owner gets one mail for every new order', () => {
     expect(await about(shop, offInsta)).toHaveLength(0);
   }, 90_000);
 
+  describe('the shopper gets "payment received" once for every paid order (PAID-MAIL-ONCE-1222)', () => {
+    let shop: Shop;
+    beforeAll(async () => {
+      shop = await newShop('paid-mail');
+    }, 120_000);
+
+    it('cash: none while unpaid, also at Confirmed; one once marked paid; none again for the same event', async () => {
+      const to = 'paid-mail-cod@shoppers.example.com';
+      const o = await buy(shop, 'cod', { email: to });
+      await ok(
+        await api(`/stores/${shop.id}/orders/${o.id}/status`, {
+          method: 'PUT',
+          headers: shop.auth,
+          body: { status: 'confirmed' },
+        })
+      );
+      // the order's own confirmation has arrived, so the zero below is not just a queue that has not moved
+      for (const t0 = Date.now(); Date.now() - t0 < 30_000; await sleep(200))
+        if ((await box(to)).mails.some(m => m.subject.includes(o.orderNumber))) break;
+      await sleep(3000);
+      expect((await box(to)).mails.some(m => m.subject.includes(o.orderNumber))).toBe(true);
+      expect(await paidMails(to, o)).toHaveLength(0);
+      await ok(
+        await api(`/stores/${shop.id}/orders/${o.id}/mark-paid`, {
+          method: 'POST',
+          headers: shop.auth,
+          body: {},
+        })
+      );
+      await onePaidMail(to, o);
+      await announceAgain(shop, o);
+      await sleep(3000);
+      expect(await paidMails(to, o)).toHaveLength(1);
+    }, 120_000);
+
+    it('InstaPay: none before the transfer is confirmed, one after', async () => {
+      const to = 'paid-mail-instapay@shoppers.example.com';
+      const o = await buy(shop, 'instapay', { email: to });
+      await sleep(5000);
+      expect(await paidMails(to, o)).toHaveLength(0);
+      await ok(
+        await api(`/stores/${shop.id}/orders/${o.id}/confirm-instapay`, {
+          method: 'POST',
+          headers: shop.auth,
+          body: {},
+        })
+      );
+      await onePaidMail(to, o);
+    }, 120_000);
+  });
+
   // last: the hanging send holds the test's one mail consumer
   it.each(['cod', 'instapay'] as const)(
     '%s: a provider that hangs: the shopper has the answer long before, and the mail comes afterwards',
@@ -505,4 +563,33 @@ async function setting(shop: Shop, settings: Record<string, unknown>): Promise<v
   await ok(
     await api(`/stores/${shop.id}`, { method: 'PUT', headers: shop.auth, body: { settings } })
   );
+}
+
+/** The shopper's "payment received" mails about this order (PAID-MAIL-ONCE-1222). */
+const paidMails = async (to: string, o: Order) =>
+  (await box(to)).mails.filter(
+    m => m.subject.includes(o.orderNumber) && /الدفع وصلنا|Payment Received/.test(m.subject)
+  );
+async function onePaidMail(to: string, o: Order): Promise<void> {
+  for (const t0 = Date.now(); Date.now() - t0 < 30_000; await sleep(200))
+    if ((await paidMails(to, o)).length) break;
+  await sleep(3000);
+  expect(await paidMails(to, o)).toHaveLength(1);
+}
+/** Delivers `order/created` for the order once more, to every job that listens. */
+async function announceAgain(shop: Shop, o: Order): Promise<void> {
+  const res = await e.API.fetch('https://api.ebda.app/__dev/run-event', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'order/created',
+      data: { orderId: o.id, storeId: shop.id, paymentMethod: 'cod' },
+    }),
+  });
+  const text = await res.text();
+  expect(res.status, text).toBe(200);
+  const jobs = JSON.parse(text).jobs as Array<{ id: string; ok: boolean }>;
+  expect(
+    jobs.find(j => j.id === 'order-created-fanout'),
+    text
+  ).toEqual({ id: 'order-created-fanout', ok: true });
 }
