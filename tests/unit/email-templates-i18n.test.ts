@@ -287,6 +287,28 @@ const orderData = {
 };
 
 describe('orderConfirmationTemplate', () => {
+  it('uses the shopper variant size fallback only in Arabic and preserves snapshots', () => {
+    const d = {
+      ...orderData,
+      items: [
+        { name: 'Shirt', quantity: 1, price: 1500, variantName: 'Large' },
+        { name: 'Jacket', quantity: 1, price: 1500, variantName: 'Medium', variantNameAr: 'واسع' },
+        { name: 'Ring', quantity: 1, price: 1500, variantName: 'Size 7' },
+        { name: 'Box', quantity: 1, price: 1500, variantName: 'Large Gift Box' },
+      ],
+    };
+    const ar = orderConfirmationTemplate.ar(d, STORE);
+    expect(ar).toContain('<bdi>كبير</bdi>');
+    expect(ar).not.toContain('<bdi>Large</bdi>');
+    expect(ar).toContain('<bdi>واسع</bdi>');
+    expect(ar).toContain('<bdi>مقاس 7</bdi>');
+    expect(ar).toContain('<bdi>Large Gift Box</bdi>');
+    const en = orderConfirmationTemplate.en(d, STORE);
+    expect(en).toContain('<bdi>Large</bdi>');
+    expect(en).toContain('<bdi>Medium</bdi>');
+    expect(en).toContain('<bdi>Size 7</bdi>');
+  });
+
   it('en subject contains order number', () => {
     expect(orderConfirmationTemplate.subject.en(orderData, STORE)).toContain('ORD-001');
     expect(orderConfirmationTemplate.subject.en(orderData, STORE)).toContain('Order Confirmed');

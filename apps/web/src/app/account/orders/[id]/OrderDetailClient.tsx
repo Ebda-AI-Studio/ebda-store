@@ -25,6 +25,7 @@ import {
   storeNumerals,
   intlLocale,
   orderLineVariantTitle,
+  shopperVariantTitle,
 } from '@ebda/shared';
 import {
   orderStatusLabel,
@@ -34,7 +35,6 @@ import {
 } from '@/lib/order-labels';
 import { shopperStatusChange } from '@/lib/shopper-order-status';
 import { useOrderTimeline } from './useOrderTimeline';
-import { shopperVariantTitle } from './shopper-variant-title';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';

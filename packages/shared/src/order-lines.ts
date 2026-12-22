@@ -105,6 +105,23 @@ export function orderLineVariantTitle(
   return localizeVariantTitle(item.variantName, item.variantNameAr, ar);
 }
 
+const legacySizeLabels = new Map([
+  ['small', 'صغير'],
+  ['medium', 'متوسط'],
+  ['large', 'كبير'],
+]);
+
+/** Customer-facing fallback for a standalone legacy size without an Arabic snapshot. */
+export function shopperVariantTitle(
+  title: string | null,
+  ar: boolean,
+  variantNameAr?: string | null
+): string | null {
+  return ar && title && !variantNameAr
+    ? (legacySizeLabels.get(title.trim().toLowerCase()) ?? title)
+    : title;
+}
+
 // «Size 7» / «Size XL»: the word «Size» before a number or a garment letter size. Never «One size» (no value after it).
 const SIZE_WORD_BEFORE_VALUE = /\bsize\s+(?=\d|(?:xs|s|m|l|xl|xxl|xxxl|[2-5]xl)\b)/gi;
 

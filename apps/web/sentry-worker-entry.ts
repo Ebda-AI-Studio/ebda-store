@@ -180,8 +180,9 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // ordinary 404 right here. A found store, a 429/5xx, a timeout or any doubt keeps the redirect exactly as before.
   let legacy = legacyCandidate;
   if (legacy) {
-    await storeVerdict(hostname, DEMO_EDGE_API_URL, lookup).catch(() => undefined);
-    if (isRecentDefinitiveMiss(hostname)) legacy = null;
+    const verdict = await storeVerdict(hostname, DEMO_EDGE_API_URL, lookup).catch(() => undefined);
+    // the verdict itself carries the miss (remembered 60 s); the memo (10 s) is the fallback signal
+    if (verdict?.miss === true || isRecentDefinitiveMiss(hostname)) legacy = null;
   }
   if (legacy) {
     // 302 (`LEGACY_STORE_HOST_REDIRECT=temporary`, week one) is not cached by browsers; 301 (`true`) is permanent.
