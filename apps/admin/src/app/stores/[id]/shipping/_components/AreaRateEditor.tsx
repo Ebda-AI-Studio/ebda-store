@@ -16,6 +16,7 @@ import { useT } from '@/i18n/useT';
 import { apiGet, apiPut, apiDelete, apiFetch } from '../../../../../lib/api';
 import { parseDeliveryDaysInput } from '../../../../../lib/checkout-delivery-payload';
 import { RowActions } from '../../../../../components/RowActions';
+import { ErrorState } from '../../../../../components/ErrorState';
 import {
   feeFieldOf,
   freeOverFieldOf,
@@ -282,14 +283,22 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
   const [serverRates, setServerRates] = useState<AreaRate[]>([]);
   const inheriting = useMemo(() => inheritingGovernorates(serverRates), [serverRates]);
 
+  // A failed read: the grid would look never priced, and one first-run save would overwrite every rate.
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   // ── Fetch existing rates ──────────────────────────────────────────────────
 
   const fetchRates = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const { data } = await apiGet<{ rates: AreaRate[] }>(
+      const { data, error } = await apiGet<{ rates: AreaRate[] }>(
         `/api/v1/stores/${storeId}/shipping/area-rates`
       );
+      if (error) {
+        setLoadError(error.message);
+        return;
+      }
 
       const map: AreaStateMap = {};
       // Pre-populate all canonical areas as inactive/empty
@@ -337,11 +346,11 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
       setChargedNow((data?.rates ?? []).filter(hasIgnoredFreeOver));
       setBaseline(JSON.stringify({ areaState: map, customRows: custom }));
     } catch {
-      toastError(t('errorTitle'), t('fetchFailed'));
+      setLoadError(t('fetchFailed'));
     } finally {
       setLoading(false);
     }
-  }, [storeId, t, toastError]);
+  }, [storeId, t]);
 
   useEffect(() => {
     fetchRates();
@@ -913,6 +922,10 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
       </div>
     );
+  }
+
+  if (loadError !== null) {
+    return <ErrorState message={loadError} onRetry={fetchRates} />;
   }
 
   const ChevronIcon = ({ open }: { open: boolean }) => (
