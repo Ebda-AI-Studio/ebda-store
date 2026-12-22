@@ -3,7 +3,9 @@ import {
   checkoutConflictDetails,
   checkoutIntentText,
   checkoutReplayVerdict,
+  codVoidedMessage,
   orderPhoneSearchVariants,
+  voidedCodPayment,
 } from '@ebda/shared';
 import { derivedSecret } from '../lib/derived-secret';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
@@ -3293,6 +3295,8 @@ export class OrderService {
        * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
        */
       silentFanout?: boolean;
+      /** Internal carrier delivery only. Stored booking amount, never a caller-supplied payment amount. */
+      carrierCodAmount?: number;
       /** `refunded` only: the caller has just recorded the last of the money (InstaPay), so "nothing left" is expected here. */
       moneyJustRecorded?: boolean;
     } = {}
@@ -3340,7 +3344,8 @@ export class OrderService {
           storeId,
           orderId,
           status as Exclude<typeof status, 'cancelled'>,
-          opts.silentFanout === true
+          opts.silentFanout === true,
+          opts.carrierCodAmount
         );
       }
     }
@@ -3706,7 +3711,8 @@ export class OrderService {
     storeId: string,
     orderId: string,
     status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
-    silentFanout = false
+    silentFanout = false,
+    carrierCodAmount?: number
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3720,8 +3726,19 @@ export class OrderService {
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
     const r = await OrderService.translateDoStatus(() =>
-      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+      money.orderStatus({
+        orderId,
+        status,
+        ...(silentFanout ? { silentFanout: true } : {}),
+        ...(carrierCodAmount !== undefined ? { carrierCodAmount } : {}),
+      })
     );
+    // Cash-only recording did not change fulfillment, so do not send customer or sale events.
+    if (carrierCodAmount !== undefined && r.status === r.from)
+      return (await db.order.findFirst({
+        where: { id: orderId, storeId },
+        include: { items: true },
+      })) as never;
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -4405,6 +4422,10 @@ export class OrderService {
     });
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
 
+    if (voidedCodPayment(order.payments)) {
+      const words = codVoidedMessage([order.status]);
+      throw new AppError(409, 'COD_ORDER_VOIDED', words.messageEn, words);
+    }
     // the row still waiting for its cash first (same pick as the Durable Object op), else any COD row
     const codPayment =
       order.payments.find(p => p.provider === 'cod' && p.status === 'cod_pending') ??

@@ -439,7 +439,17 @@ export interface StockClient {
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{
       orderId: string;
-      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
+      orderNumber?: string;
+      orderStatus?: string;
+      paymentStatus?: string;
+      hasRefund?: boolean;
+      paidOtherwise?: boolean;
+      reason:
+        | 'amount_mismatch'
+        | 'suspected_duplicate'
+        | 'order_closed'
+        | 'order_refunded'
+        | 'order_voided';
     }>;
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {
@@ -1104,6 +1114,7 @@ export interface MoneyClient {
     updated: Array<{ orderId: string; paymentId: string; fromStatus: string; orderNumber: string }>;
     /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
     receipts: CodReceiptResult[];
+    voided?: string[];
   }>;
   /** Paid COD orders older than the repair window that still hold no receipt (keyed per UTC day, COD-RECEIPT-ATOMIC-1). */
   codReceiptStaleCount(
@@ -1529,6 +1540,7 @@ export interface MoneyClient {
       status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered';
       /** An internal step of a bigger action: its fan-out is marked claimed + done at once and never sent (see OrderService.updateStatus). */
       silentFanout?: boolean;
+      carrierCodAmount?: number;
     },
     key?: string
   ): Promise<OrderStatusResult>;
@@ -2596,7 +2608,9 @@ export async function sendMoneyAlerts(
             ? 'Collected cash-on-delivery order has no receipt number'
             : a.kind === 'instapay_receipt_pending'
               ? 'Confirmed InstaPay order has no receipt number'
-              : `Refund needs review: ${a.kind}`,
+              : a.kind === 'cod_cash_on_voided_order'
+                ? 'Cash collected on an order that no longer takes cash'
+                : `Refund needs review: ${a.kind}`,
         // one throttle bucket per ORDER: a second order's alert in the same store within the 5 minutes is not swallowed
         throttleBy: a.orderId,
         body: a.body,

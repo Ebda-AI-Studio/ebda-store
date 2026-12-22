@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useToast, SignedNumber } from '@ebda/ui';
 import { useLocale } from 'next-intl';
+import { codVoidedStatementLine, showsCodStatementLine } from '@ebda/shared';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../components/OrderStatusBadge';
 import { apiGet, apiPost } from '../../../../lib/api';
@@ -75,6 +76,15 @@ interface ImportResult {
   duplicates: number;
   unmatched: number;
   rejected: Array<{ line: number; reason: string }>;
+  flagged?: Array<{
+    orderId: string;
+    orderNumber?: string;
+    orderStatus?: string;
+    paymentStatus?: string;
+    hasRefund?: boolean;
+    paidOtherwise?: boolean;
+    reason: string;
+  }>;
 }
 
 const CARRIERS = ['bosta', 'shipblu', 'mylerz', 'aramex', 'manual'];
@@ -256,6 +266,13 @@ export default function CodReconciliationPage() {
                     unmatched: result.unmatched,
                   })}
                 </p>
+                {result.flagged
+                  ?.filter(f => showsCodStatementLine(f.reason))
+                  .map((f, i) => (
+                    <p key={`${f.orderId}-${i}`} className="mt-1 text-warning-ink">
+                      {codVoidedStatementLine(f.orderNumber ?? f.orderId, locale === 'ar', f)}
+                    </p>
+                  ))}
                 {result.rejected.length > 0 && (
                   <ul className="mt-1 text-destructive-ink list-disc ps-5">
                     {result.rejected.map(r => (

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
 import { buttonVariants } from '@/components/ui/Button';
 import { RowActions } from '../../../../components/RowActions';
@@ -89,6 +90,7 @@ export default function StoreOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
   const [search, setSearch] = useState(initialSearch);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const locale = useLocale();
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState>({
@@ -363,28 +365,31 @@ export default function StoreOrdersPage() {
   const executeBulkMarkPaid = async (ids: string[]) => {
     setIsBulkProcessing(true);
     try {
-      const { data, error: apiError } = await apiPost<{ updated: number; skipped: number }>(
-        `/api/v1/stores/${storeId}/orders/bulk-mark-paid`,
-        { orderIds: ids }
-      );
+      const { data, error: apiError } = await apiPost<{
+        updated: number;
+        skipped: number;
+        updatedOrderIds?: string[];
+        voidedMessage?: { messageAr: string; messageEn: string };
+      }>(`/api/v1/stores/${storeId}/orders/bulk-mark-paid`, { orderIds: ids });
       if (!apiError && data) {
         toastSuccess(
           t('toast.bulkUpdateTitle'),
           t('toast.bulkUpdateDescription', { count: data.updated })
         );
-        // Optimistic update for every selected order (same shape as single
-        // mark-paid above) so the bulk-bar mark-paid buttons hide instantly.
-        const idSet = new Set(ids);
+        if (data.voidedMessage)
+          showError(
+            t('toast.errorTitle'),
+            locale === 'ar' ? data.voidedMessage.messageAr : data.voidedMessage.messageEn
+          );
+        // A stale selection may include voided or otherwise ineligible orders; never show those as paid.
+        const idSet = new Set(data.updatedOrderIds ?? (data.skipped === 0 ? ids : []));
         setOrders(prev =>
           prev.map(o =>
             idSet.has(o.id)
               ? {
                   ...o,
                   paymentStatus: 'paid',
-                  status: 'confirmed',
-                  payments: o.payments?.map(p =>
-                    p.provider === 'cod' ? { ...p, status: 'completed' } : p
-                  ),
+                  status: o.status === 'pending' ? 'confirmed' : o.status,
                 }
               : o
           )

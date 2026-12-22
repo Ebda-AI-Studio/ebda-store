@@ -109,6 +109,25 @@ describe('COD statement fan-out', () => {
     expect(refunded[0].body).not.toMatch(/refund the customer/);
   });
 
+  it('alerts on voided COD without sending a paid fan-out', async () => {
+    const base = await h.importCodRemittances();
+    h.importCodRemittances.mockResolvedValue({
+      ...base,
+      settled: [],
+      flagged: [{ orderId: 'voided', reason: 'order_voided' }],
+    });
+    const { CodReconciliationService } = await import('@api/services/cod-reconciliation.service');
+    await new CodReconciliationService().importSettlement('s1', 'bosta', CSV);
+    expect(h.alert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'cod.remittance.order_voided',
+        title:
+          'Cash collected on an order that no longer takes cash. Check whether the customer got the goods and what they paid before you give money back',
+      })
+    );
+    expect(h.queued).toHaveLength(0);
+  });
+
   it('a statement that settles nothing defers nothing', async () => {
     h.importCodRemittances.mockResolvedValue({
       inserted: 0,

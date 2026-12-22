@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
+import { codVoidedArabic } from '@ebda/shared';
 import { statusUpdateSchema, type OrderDetail } from '@/lib/orders';
 import { useStore } from '@/contexts/StoreContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -159,7 +160,9 @@ export default function OrderDetailPage() {
         notify(
           isMfaEnrollmentRequired(apiError)
             ? t.orders.mfaRequired
-            : apiError.message || t.orders.error,
+            : apiError.code === 'COD_ORDER_VOIDED' && locale === 'ar'
+              ? codVoidedArabic(apiError.message)
+              : apiError.message || t.orders.error,
           'error'
         );
       } else {

@@ -672,7 +672,7 @@ describe('COD statement marks the order paid (S3-O7)', () => {
         ('sh11','s1','o11','bosta','T11','delivered',1500,'{}','{}');
     `);
     const out = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T11', 'L11', 1500)] });
-    expect(out.flagged).toEqual([{ orderId: 'o11', reason: 'order_closed' }]);
+    expect(out.flagged).toMatchObject([{ orderId: 'o11', reason: 'order_closed' }]);
     expect(JSON.parse(r.events('o11')[0].metadata).alreadyRefunded).toBe(false);
   });
 
@@ -695,8 +695,8 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     });
     expect(out.flagged).toEqual(
       expect.arrayContaining([
-        { orderId: 'o12', reason: 'order_closed' },
-        { orderId: 'o13', reason: 'order_closed' },
+        expect.objectContaining({ orderId: 'o12', reason: 'order_closed' }),
+        expect.objectContaining({ orderId: 'o13', reason: 'order_closed' }),
       ])
     );
   });
@@ -719,11 +719,11 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     });
     expect(out.flagged).toEqual(
       expect.arrayContaining([
-        { orderId: 'o14', reason: 'order_refunded' },
-        { orderId: 'o15', reason: 'order_closed' },
+        expect.objectContaining({ orderId: 'o14', reason: 'order_refunded' }),
+        expect.objectContaining({ orderId: 'o15', reason: 'order_closed' }),
       ])
     );
-    expect(out.flagged.filter((f: any) => f.orderId === 'o14')).toEqual([
+    expect(out.flagged.filter((f: any) => f.orderId === 'o14')).toMatchObject([
       { orderId: 'o14', reason: 'order_refunded' },
     ]);
   });

@@ -49,6 +49,7 @@ export * from './page-slugs';
 export * from './order-lines';
 export * from './order-tax';
 export * from './order-action-visibility';
+export * from './cod-voided';
 export * from './order-payment-summary';
 export * from './order-status-transitions';
 export * from './payments';

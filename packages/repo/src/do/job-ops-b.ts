@@ -1,3 +1,5 @@
+import { codVoidedMessage } from '../../../shared/src/cod-voided';
+import { voidedCodForOrder } from './cod-voided';
 // Store-side statements for the non-money background jobs (INFRA-CF-1, Ruling CF-JOBS-4). Same rules as job-ops.ts: each is
 // scoped by the `store_id` the DO holds, never by the caller.
 import { issueCodReceiptTolerant, type CodReceiptResult } from './fiscal';
@@ -529,6 +531,7 @@ export function codMarkPaidOp(
     orderNumber: string;
   }>;
   receipts: CodReceiptResult[];
+  voided: string[];
 } {
   const ids = a.orderIds;
   if (
@@ -547,12 +550,20 @@ export function codMarkPaidOp(
       orderNumber: string;
     }> = [];
     const receipts: CodReceiptResult[] = [];
+    const voided: string[] = [];
+    const voidedStatuses: string[] = [];
     for (const orderId of ids as string[]) {
       const o = db.all(
         'SELECT id, status, payment_status, order_number FROM orders WHERE id = ? AND store_id = ?',
         [orderId, storeId]
       )[0];
-      if (!o || o.status === 'cancelled' || o.status === 'refunded') continue;
+      if (!o) continue;
+      if (voidedCodForOrder(db, orderId)) {
+        voided.push(orderId);
+        voidedStatuses.push(o.status as string);
+        continue;
+      }
+      if (o.status === 'cancelled' || o.status === 'refunded') continue;
       const p = db.all(
         // the row still waiting for its cash first (a cancelled / expired earlier COD row must not take the flip, leaving the
         // live one pending), else the newest
@@ -595,7 +606,11 @@ export function codMarkPaidOp(
       });
       receipts.push(issueCodReceiptTolerant(db, storeId, orderId, o.order_number as string, now));
     }
-    return { updated, receipts };
+    if (voided.length && !updated.length && !receipts.length) {
+      const words = codVoidedMessage(voidedStatuses);
+      throw new MoneyError('COD_ORDER_VOIDED', words.messageEn, 409, words);
+    }
+    return { updated, receipts, voided };
   });
 }
 

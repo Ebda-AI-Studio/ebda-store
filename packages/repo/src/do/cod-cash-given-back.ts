@@ -29,6 +29,15 @@ const CAPTURED_ORDER = ['paid', 'disputed', 'refunded'];
 const COD_CAPTURED = ['completed', 'refunded', 'partially_refunded'];
 const NON_COD_CAPTURED = ['completed', 'refunded', 'partially_refunded'];
 
+/** Money taken by something other than the courier's cash: with cash on top, the customer paid twice. */
+export function capturedOtherThanCash(payments: CodCashPaymentRow[]): boolean {
+  return payments.some(
+    p =>
+      p.provider !== 'cod' &&
+      (NON_COD_CAPTURED.includes(String(p.status)) || Number(p.refunded_amount) > 0)
+  );
+}
+
 export function courierCashGivenBack(input: {
   paymentStatus: string;
   payments: CodCashPaymentRow[];
@@ -38,11 +47,7 @@ export function courierCashGivenBack(input: {
 }): boolean {
   const { paymentStatus, payments, refunded, refundable, collectedTotal } = input;
   if (!(refunded > 0)) return false;
-  const otherCaptured = payments.some(
-    p =>
-      p.provider !== 'cod' &&
-      (NON_COD_CAPTURED.includes(String(p.status)) || Number(p.refunded_amount) > 0)
-  );
+  const otherCaptured = capturedOtherThanCash(payments);
   const codPaid = payments
     .filter(p => p.provider === 'cod' && COD_CAPTURED.includes(String(p.status)))
     .reduce((sum, p) => sum + Number(p.amount), 0);
