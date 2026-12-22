@@ -772,8 +772,16 @@ class ApiClient {
       // That residue is cleared here so it is not carried forward.
       const storedRefreshToken = legacyRefreshToken();
 
-      try {
-        const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+      // Row 3526: every caller waits on this one renewal, so it has to end. A try with no answer is cut after 20 s and sent
+      // once more at once: a renewal that went through unheard is only accepted again for a short while. No
+      // AbortSignal.timeout: Safari 15 lacks it.
+      const limits: ReturnType<typeof setTimeout>[] = [];
+      const send = () => {
+        const limit = new AbortController();
+        // cleared only at the end, so the limit also covers reading the body
+        limits.push(setTimeout(() => limit.abort(), 20_000));
+        return fetch(`${this.baseUrl}/auth/refresh`, {
+          signal: limit.signal,
           method: 'POST',
           credentials: 'include',
           // X-Session-ID is what the server keys the re-issued CSRF token on.
@@ -783,6 +791,10 @@ class ApiClient {
           headers: { 'Content-Type': 'application/json', 'X-Session-ID': this.getSessionId() },
           body: JSON.stringify(storedRefreshToken ? { refreshToken: storedRefreshToken } : {}),
         });
+      };
+      try {
+        // only a try that got NO answer is repeated: a 429, 401 or 400 is an answer
+        const res = await send().catch(send);
         if (res.status === 429) throw new RefreshThrottledError();
         // 401 (the presented token failed, or none was presented: NO_REFRESH_TOKEN
         // since FU46-2) and 400 (the same no-token answer from an API deployed
@@ -840,6 +852,8 @@ class ApiClient {
         // original 401 and AuthContext renders a signed-in customer as a guest.
         if (error instanceof RefreshThrottledError) throw error;
         return null;
+      } finally {
+        limits.forEach(clearTimeout);
       }
     })().finally(() => {
       this.refreshPromise = null;
