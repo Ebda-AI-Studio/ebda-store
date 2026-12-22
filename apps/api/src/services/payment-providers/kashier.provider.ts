@@ -210,6 +210,9 @@ interface KashierOrderEntry {
   amount?: string | number;
   capturedAmount?: string | number;
   refundedAmount?: string | number;
+  /** The documented totals. Read only to refuse an answer that says money was taken on an unpaid order. */
+  totalCapturedAmount?: string | number;
+  totalRefundedAmount?: string | number;
   method?: string;
   paidAt?: string;
 }
@@ -300,7 +303,25 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
    * from the signed webhook and the refund response.
    */
   const toStatus = (o: KashierOrderEntry): { st: PaymentStatusV2; amountsKnown: boolean } => {
-    const mapped = ORDER_STATUS_MAP[String(o.status ?? '').toUpperCase()] ?? 'pending';
+    const word = String(o.status ?? '').toUpperCase();
+    const mapped = ORDER_STATUS_MAP[word] ?? 'pending';
+    // Captured money on an order whose word says it is not paid (AUTHORIZED, CANCELLED, FAILED, an unknown word): the
+    // nightly sweep cancels on those words, so this is no answer at all and it skips the order. Not when all of it came
+    // back, and not for REVERSED, which may be a real void.
+    const taken = o.totalCapturedAmount ?? o.capturedAmount;
+    const back = o.totalRefundedAmount ?? o.refundedAmount;
+    if (
+      !['completed', 'refunded', 'partially_refunded'].includes(mapped) &&
+      word !== 'REVERSED' &&
+      present(taken) &&
+      Number(taken) !== 0 &&
+      !(present(back) && Number(back) >= Number(taken))
+    ) {
+      throw new PaymentProviderError(
+        'PROVIDER_REJECTED',
+        'kashier.getStatus: money was captured on an order the answer does not call paid'
+      );
+    }
     const amountsKnown = present(o.amount);
     const amountMinor = amountsKnown ? moneyFromGateway(o.amount, 'amount') : 0;
     const captured = present(o.capturedAmount)
