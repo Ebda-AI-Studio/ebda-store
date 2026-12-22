@@ -216,6 +216,12 @@ router.use('/admin', fiscalArchiveRoutes);
 router.use('/admin', adminDoColoRoutes);
 // Super-admin DO metrics (Ruling DO-METRICS-1, off unless DO_METRICS_ENABLED=true): own auth chain, BEFORE adminRoutes' catch-all gate.
 router.use('/admin', adminDoMetricsRoutes);
+// Super-admin re-apply of parked audit rows (dry run by default): own auth chain, BEFORE adminRoutes' catch-all gate.
+// Rarely used, so it loads on its first request, not at Worker boot (LAZY-LOAD-COST-STANDARD-1221).
+router.use(
+  '/admin/audit-dead-letter',
+  lazyRouter(() => import('./admin-audit-reapply.routes.js').then(m => m.adminAuditReapplyRoutes))
+);
 
 // Super-admin policy updates (Ruling LEGAL-4). BEFORE adminRoutes' catch-all MFA gate; it
 // carries its own authenticate -> MFA -> super_admin chain.
