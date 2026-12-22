@@ -500,7 +500,10 @@ export default defineConfig(async () => {
       ],
     },
     test: {
-      globalSetup: ['../../tests/global-setup-assistant-assets.ts'],
+      globalSetup: [
+        '../../tests/global-setup-assistant-assets.ts',
+        './workers-test/fixtures/outbound-end-check.ts',
+      ],
       include: ['workers-test/**/*.test.ts'],
       setupFiles: ['./workers-test/outbound-setup.ts'],
       testTimeout: 60_000,
