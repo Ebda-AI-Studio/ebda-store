@@ -40,6 +40,20 @@ const BASE = 'https://api.ebda.app/api/v1';
 /** Tables a read may scan, and why. A new line here needs its reason. */
 const FINE: Record<string, string> = {
   store_profile: 'one row in each StoreDO',
+  store_config:
+    'one row per store: store_id alone is its primary key (packages/cf-schema/migrations/store/0001_init.sql)',
+};
+
+/** The product list's filter options, as the engine writes it. */
+const FILTER_OPTIONS =
+  'SELECT t0.* FROM "product_options" t0 WHERE EXISTS (SELECT 1 FROM "products" t1 WHERE t1."id" = t0."product_id" AND t1."store_id" = ? AND t1."status" = ? AND t1."deleted_at" IS NULL AND t1."audience" = ?) ORDER BY t0."position" ASC NULLS LAST';
+
+/** One table excused in ONE statement. Any other walk of that table still fails. */
+const FINE_IN: Record<string, { table: string; why: string }> = {
+  [FILTER_OPTIONS]: {
+    table: 'product_options',
+    why: "walks the options of every product, hidden ones too. The live ones are needed anyway, so a narrower read would save only the hidden rows. The cost grows with the shop's catalogue.",
+  },
 };
 
 /** `table: plan line <= statement` for every walk of a table that is not in FINE. SQLite names the alias, not the table. */
@@ -58,7 +72,8 @@ function scans(reads: Read[]): string[] {
       // not tables: the id list of a relation load, a constant row, a subquery's own result
       if (/^(json_each|CONSTANT|SUBQUERY|\()/.test(name)) return [];
       const table = names.get(name) ?? name;
-      return table in FINE ? [] : [`${table}: ${line} <= ${query}`];
+      if (table in FINE || FINE_IN[query]?.table === table) return [];
+      return [`${table}: ${line} <= ${query}`];
     });
   });
 }
@@ -167,7 +182,15 @@ describe('the reads of the real routes walk no whole table', () => {
     expect(scans([read('SEARCH t0 USING INDEX x (store_id=? AND status=?)')])).toEqual([]);
   });
 
-  it('the product list walks no table', async () => {
+  it('the excuse for the filter options covers that statement, not the table', () => {
+    const read = (query: string, plan: string) => ({ query, plan: [plan] });
+    expect(scans([read(FILTER_OPTIONS, 'SCAN t0')])).toEqual([]);
+    expect(scans([read('SELECT t0.* FROM "product_options" t0', 'SCAN t0')])).toHaveLength(1);
+    // nor does it cover the other table the same statement reads
+    expect(scans([read(FILTER_OPTIONS, 'SCAN t1')])).toHaveLength(1);
+  });
+
+  it('the product list walks no table but the excused ones', async () => {
     const reads = await productListReads(await shop('plans-list'));
     expect(scans(reads)).toEqual([]);
   }, 60_000);
