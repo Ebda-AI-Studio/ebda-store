@@ -303,6 +303,7 @@ tests/unit/souq-stop2-a11y.test.tsx
 tests/unit/status-independence.test.ts
 tests/unit/step-up-guarded-routes.test.ts
 tests/unit/stepper-minus-glyph.test.ts
+tests/unit/stock-typed-numbers-guard.test.ts
 tests/unit/storage-gate-every-upload.test.ts
 tests/unit/store-create-do.test.ts
 tests/unit/store-looping-jobs-gone-store-guard.test.ts

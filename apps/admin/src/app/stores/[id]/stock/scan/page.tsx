@@ -30,7 +30,11 @@ import {
   searchQueryHeaders,
   withNumerals,
   formatSigned,
+  readWhole,
+  WHOLE_INPUT,
+  resolveStoreTimeZone,
 } from '@ebda/shared';
+import { useCurrentStore } from '@/hooks/useCurrentStore';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -348,7 +352,10 @@ function ReceiveMode({ storeId }: { storeId: string }) {
   const t = useT('stock.scan');
   const cameraSupported = useBarcodeDetectorSupported();
   const [barcode, setBarcode] = useState('');
-  const [qty, setQty] = useState(1);
+  // As typed: the field can be emptied. Snapping it back to 1 turned a typed "5" into 15.
+  const [qtyText, setQtyText] = useState('1');
+  const qtyRead = readWhole(qtyText);
+  const qty = qtyRead.kind === 'ok' ? qtyRead.value : 0;
   const [lookup, setLookup] = useState<LookupResult | null>(null);
   const [lookupErr, setLookupErr] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -399,7 +406,7 @@ function ReceiveMode({ storeId }: { storeId: string }) {
       setResult(data);
       setLookup(null);
       setBarcode('');
-      setQty(1);
+      setQtyText('1');
     }
   };
 
@@ -456,17 +463,20 @@ function ReceiveMode({ storeId }: { storeId: string }) {
           <div className="flex items-center gap-3">
             <label className="text-sm font-medium min-w-[4rem]">{t('qtyLabel')}</label>
             <input
-              type="number"
-              min={1}
-              value={qty}
-              onChange={e => setQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+              {...WHOLE_INPUT}
+              aria-label={t('qtyLabel')}
+              value={qtyText}
+              onChange={e => setQtyText(e.target.value)}
               className={`${FIELD_CLASSES} w-24`}
             />
           </div>
+          {qtyText.trim() !== '' && qty < 1 && (
+            <p className="text-sm text-destructive-ink">{t('wholeNumber', { min: 1 })}</p>
+          )}
           <Button
             type="button"
             onClick={handleReceive}
-            disabled={submitting}
+            disabled={submitting || qty < 1}
             variant="default"
             className="w-full"
           >
@@ -754,6 +764,8 @@ function CountMode({ storeId }: { storeId: string }) {
     | { id: string; status: string; note: string | null; lineCount: number; createdAt: string }[]
     | null
   >(null);
+  // A list that did not load is not an empty one: say so, with Retry, instead of "no open count".
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<CountSession | null>(null);
   const [newNote, setNewNote] = useState('');
   const [sessionLoading, setSessionLoading] = useState(false);
@@ -761,7 +773,10 @@ function CountMode({ storeId }: { storeId: string }) {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
-  const [countQty, setCountQty] = useState(0);
+  // As typed, so it can be emptied; an empty or unreadable field submits nothing (it used to submit 0).
+  const [countText, setCountText] = useState('');
+  const countRead = readWhole(countText);
+  const countQty = countRead.kind === 'ok' ? countRead.value : null;
   const [lineErr, setLineErr] = useState<string | null>(null);
   const [submittingLine, setSubmittingLine] = useState(false);
   const [reconcileResult, setReconcileResult] = useState<{
@@ -771,15 +786,27 @@ function CountMode({ storeId }: { storeId: string }) {
   const [reconciling, setReconciling] = useState(false);
   const [reconcileErr, setReconcileErr] = useState<string | null>(null);
 
-  // Load existing open sessions on mount
+  // Every count that still needs something: open (add lines) and closed (approve the differences). Asked by status, so a
+  // long history of approved counts cannot push a waiting one off the list.
+  const loadSessions = useCallback(async () => {
+    const byStatus = (status: 'open' | 'closed') =>
+      apiGet<
+        { id: string; status: string; note: string | null; lineCount: number; createdAt: string }[]
+      >(`/api/v1/stores/${storeId}/inventory/count-sessions?status=${status}`);
+    setSessionsError(null);
+    const [open, closed] = await Promise.all([byStatus('open'), byStatus('closed')]);
+    const failed = open.error ?? closed.error;
+    if (failed) setSessionsError(scanErrorText(t, failed, 'counting.loadFailed'));
+    setSessions([...(open.data ?? []), ...(closed.data ?? [])]);
+    // `t` stays out: a new translator on a re-render must not ask the lists again
+  }, [storeId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
-    if (!storeId) return;
-    apiGet<
-      { id: string; status: string; note: string | null; lineCount: number; createdAt: string }[]
-    >(`/api/v1/stores/${storeId}/inventory/count-sessions?status=open`).then(({ data }) => {
-      setSessions(data ?? []);
-    });
-  }, [storeId]);
+    if (storeId) void loadSessions();
+  }, [storeId, loadSessions]);
+
+  // Declared after the list load, so the lists are the first requests this mode sends.
+  const { store } = useCurrentStore(storeId);
 
   const loadSession = useCallback(
     async (sessionId: string) => {
@@ -820,14 +847,15 @@ function CountMode({ storeId }: { storeId: string }) {
         setLookupResult(null);
       } else {
         setLookupResult(data);
-        setCountQty(data.inventory); // Pre-fill with system qty as default
+        // Pre-fill with the system qty; a backorder (below zero) is not a count, so the field starts empty
+        setCountText(data.inventory < 0 ? '' : String(data.inventory));
       }
     },
     [storeId, t]
   );
 
   const submitLine = async () => {
-    if (!activeSession || !lookupResult) return;
+    if (!activeSession || !lookupResult || countQty === null) return;
     setSubmittingLine(true);
     setLineErr(null);
     const { data, error } = await apiPost<CountLine>(
@@ -857,7 +885,7 @@ function CountMode({ storeId }: { storeId: string }) {
       await loadSession(activeSession.id);
       setBarcode('');
       setLookupResult(null);
-      setCountQty(0);
+      setCountText('');
     }
   };
 
@@ -886,7 +914,13 @@ function CountMode({ storeId }: { storeId: string }) {
         count: changed.length,
         units: formatSigned(netUnits, { plus: true }),
       }),
-      consequence: t('counting.reconcileConsequence'),
+      // the DIFFERENCE found then is applied to today's stock, so an old count names its date
+      consequence: t('counting.reconcileConsequence', {
+        date: new Date(activeSession.createdAt).toLocaleDateString(
+          intlLocaleForUi(),
+          withNumerals({ timeZone: resolveStoreTimeZone(store?.timezone) })
+        ),
+      }),
       confirmLabel: t('counting.reconcileAction'),
     });
     if (!ok) return;
@@ -914,28 +948,41 @@ function CountMode({ storeId }: { storeId: string }) {
   if (!activeSession) {
     return (
       <div className="space-y-4">
+        {sessionsError && (
+          <div role="alert" className="space-y-2">
+            <p className="text-sm text-destructive-ink">{sessionsError}</p>
+            <Button type="button" variant="outline" onClick={() => void loadSessions()}>
+              {tc('retry')}
+            </Button>
+          </div>
+        )}
         {sessions.length > 0 && (
           <div className="space-y-2">
             <p className="text-sm font-medium">{t('counting.openSession')}</p>
             {sessions.map(s => (
-              <Button
+              <button
                 key={s.id}
                 type="button"
+                data-ui="tile"
                 onClick={() => loadSession(s.id)}
-                variant="outline"
-                className="w-full text-start"
+                className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-md border border-input bg-card px-4 py-2 text-start text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
                 <p className="text-sm font-medium">{s.note || t('countSession')}</p>
                 <p className="text-xs text-muted-foreground">
                   {new Date(s.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())} ·{' '}
                   {s.lineCount} {t('linesSuffix')}
                 </p>
-              </Button>
+                {s.status === 'closed' && (
+                  <p className="text-sm font-medium text-warning-ink">
+                    {t('counting.awaitingApproval')}
+                  </p>
+                )}
+              </button>
             ))}
             <div className="border-t border-border/40 pt-4" />
           </div>
         )}
-        {sessions.length === 0 && (
+        {sessions.length === 0 && !sessionsError && (
           <p className="text-sm text-muted-foreground">{t('counting.noOpenSession')}</p>
         )}
         <div className="space-y-2">
@@ -979,6 +1026,7 @@ function CountMode({ storeId }: { storeId: string }) {
           onClick={() => {
             setActiveSession(null);
             setReconcileResult(null);
+            void loadSessions();
           }}
           variant="link"
           size="sm"
@@ -1035,17 +1083,20 @@ function CountMode({ storeId }: { storeId: string }) {
               <div className="flex items-center gap-3">
                 <label className="text-sm font-medium min-w-[5rem]">{t('counting.counted')}</label>
                 <input
-                  type="number"
-                  min={0}
-                  value={countQty}
-                  onChange={e => setCountQty(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  {...WHOLE_INPUT}
+                  aria-label={t('counting.counted')}
+                  value={countText}
+                  onChange={e => setCountText(e.target.value)}
                   className={`${FIELD_CLASSES} w-24`}
                 />
               </div>
+              {countText.trim() !== '' && countQty === null && (
+                <p className="text-sm text-destructive-ink">{t('wholeNumber', { min: 0 })}</p>
+              )}
               <Button
                 type="button"
                 onClick={submitLine}
-                disabled={submittingLine}
+                disabled={submittingLine || countQty === null}
                 variant="default"
                 className="w-full"
               >

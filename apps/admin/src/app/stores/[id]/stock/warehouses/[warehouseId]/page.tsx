@@ -13,6 +13,7 @@ import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { useFeatures } from '@/hooks/useFeatures';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { VariantText, useToast } from '@ebda/ui';
+import { readWhole, WHOLE_INPUT } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -42,8 +43,15 @@ interface Warehouse {
 
 interface AdjustModal {
   row: StockRow;
-  delta: number;
+  /** As typed: a lone "-" must stay in the field (read as a number it became 0, and "-5" added 5). */
+  delta: string;
   reason: string;
+}
+
+/** The typed change as a whole number ("+10", "-5", Arabic digits); null while it is not one. */
+function readDelta(raw: string): number | null {
+  const r = readWhole(raw.trim().replace(/^\+/, ''), { negative: true });
+  return r.kind === 'ok' ? r.value : r.kind === 'empty' ? 0 : null;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -138,8 +146,8 @@ export default function WarehouseStockPage() {
   async function handleSetQty(row: StockRow) {
     const val = editing[row.id];
     if (val === undefined) return;
-    const qty = parseInt(val);
-    if (isNaN(qty) || qty < 0) {
+    const read = readWhole(val);
+    if (read.kind !== 'ok') {
       toastError(t('invalidQty'));
       return;
     }
@@ -150,7 +158,7 @@ export default function WarehouseStockPage() {
         {
           productId: row.productId,
           variantId: row.variantId,
-          quantity: qty,
+          quantity: read.value,
         }
       );
       if (putError) throw new Error(putError.message);
@@ -171,7 +179,12 @@ export default function WarehouseStockPage() {
 
   async function handleAdjust() {
     if (!adjustModal) return;
-    if (adjustModal.delta === 0) {
+    const delta = readDelta(adjustModal.delta);
+    if (delta === null) {
+      toastError(t('invalidDelta'));
+      return;
+    }
+    if (delta === 0) {
       toastError(t('zeroDelta'));
       return;
     }
@@ -182,7 +195,7 @@ export default function WarehouseStockPage() {
         {
           productId: adjustModal.row.productId,
           variantId: adjustModal.row.variantId,
-          delta: adjustModal.delta,
+          delta,
           reason: adjustModal.reason || undefined,
         }
       );
@@ -325,8 +338,7 @@ export default function WarehouseStockPage() {
                   const isEditing = editing[row.id] !== undefined;
                   return isEditing ? (
                     <input
-                      type="number"
-                      min={0}
+                      {...WHOLE_INPUT}
                       className={`${FIELD_CLASSES} w-20 text-end`}
                       value={editing[row.id]}
                       onChange={e => setEditing(ed => ({ ...ed, [row.id]: e.target.value }))}
@@ -387,7 +399,7 @@ export default function WarehouseStockPage() {
                         </>
                       ) : (
                         <Button
-                          onClick={() => setAdjustModal({ row, delta: 0, reason: '' })}
+                          onClick={() => setAdjustModal({ row, delta: '', reason: '' })}
                           variant="ghost"
                           size="sm"
                         >
@@ -469,18 +481,22 @@ export default function WarehouseStockPage() {
                 <span className="mb-1 block text-xs font-medium text-muted-foreground">
                   {t('deltaLabel')} {t('deltaHint')}
                 </span>
+                {/* no inputMode: number keypads have no minus key */}
                 <input
-                  type="number"
+                  type="text"
+                  // left to right so a minus stays before its number; kept on the reading side in Arabic
+                  dir="ltr"
                   value={adjustModal.delta}
-                  onChange={e =>
-                    setAdjustModal(m => m && { ...m, delta: parseInt(e.target.value) || 0 })
-                  }
-                  className={FIELD_CLASSES}
+                  onChange={e => setAdjustModal(m => m && { ...m, delta: e.target.value })}
+                  className={`${FIELD_CLASSES} ${locale === 'ar' ? 'text-end' : ''}`}
                   placeholder={t('deltaExample')}
                 />
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t('newQtyPreview', {
-                    new: Math.max(0, adjustModal.row.quantity + (adjustModal.delta || 0)),
+                    new: Math.max(
+                      0,
+                      adjustModal.row.quantity + (readDelta(adjustModal.delta) ?? 0)
+                    ),
                   })}
                 </p>
               </label>
