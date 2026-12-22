@@ -13,6 +13,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { can } from '@/lib/permissions';
 import { ManualRefundDialog, type ManualRefundInput } from './_components/ManualRefundDialog';
 import { OrderDocuments } from './_components/OrderDocuments';
+import { AlertsOffLine } from '@/components/AlertsOffLine';
 import { StatusBadge } from '@/components/StatusBadge';
 import { formatDateTime } from '@/lib/format';
 import { DeliveryCard } from './_components/DeliveryCard';
@@ -193,6 +194,7 @@ export default function OrderDetailPage() {
           </h1>
         </div>
       </header>
+      <AlertsOffLine />
 
       <main className="mx-auto max-w-2xl space-y-4 px-4 pt-4">
         {isLoading && (
