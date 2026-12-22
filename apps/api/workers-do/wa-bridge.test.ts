@@ -386,6 +386,30 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       reason: 'invalid',
     });
   });
+
+  it('checkout link: a product that needs personal text is skipped by the cart, so it is counted unavailable, not added', async () => {
+    await sql(
+      B,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, personalisation) VALUES ('shop-b-text', ?, 'Engraved', 'engraved', 5000, 5, 'active', '{"enabled":true,"required":true,"label":"Name","maxLength":20}')`,
+      B
+    );
+    const link = await bridge().createCheckoutLink(B, {
+      items: [
+        { variantId: 'shop-b-p1', quantity: 1 },
+        { variantId: 'shop-b-text', quantity: 1 },
+      ],
+      buyer,
+    });
+    const token = new URL(
+      (link as { value: { checkoutUrl: string } }).value.checkoutUrl
+    ).searchParams.get('t')!;
+    expect(
+      await runWithRequestDb(
+        () => createPostgresRemovedClient(() => undefined),
+        () => redeemWaCheckout(B, token, 'sess-text')
+      )
+    ).toEqual({ redeemed: true, added: 1, unavailable: 1 });
+  });
 });
 
 const C = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c';

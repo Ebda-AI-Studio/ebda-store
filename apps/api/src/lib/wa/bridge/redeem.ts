@@ -4,6 +4,7 @@
  * re-prices every line from the Store's own rows. Idempotent (a line already in the cart is not added again), so a refresh or a
  * double mount never doubles a quantity. The buyer key stays inside the token; nothing about the buyer is returned.
  */
+import { landedCount } from '../../cart-landed';
 import { storeDb } from '../../repo-factory';
 import { CartService } from '../../../services/cart.service';
 import { verifyCheckoutToken } from './checkout-token';
@@ -55,6 +56,11 @@ export async function redeemWaCheckout(
       : []
   );
   const missing = lines.filter(l => !have.has(`${l.productId}:${l.variantId ?? ''}`));
-  if (missing.length > 0) await CartService.addItems(storeId, sessionId, missing, customerId);
-  return { redeemed: true, added: missing.length, unavailable };
+  let added = 0;
+  if (missing.length > 0) {
+    const cart = await CartService.addItems(storeId, sessionId, missing, customerId);
+    added = landedCount(cart, missing);
+  }
+  // a line the cart skipped (required personal text, for one) is told to the shopper like any other they cannot have
+  return { redeemed: true, added, unavailable: unavailable + missing.length - added };
 }

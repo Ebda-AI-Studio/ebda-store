@@ -12,6 +12,7 @@
  *  - opening a link only ADDS lines to the shopper's own cart (never replaces or removes one) and is idempotent.
  */
 import { storeRepo, storeDb } from '../repo-factory';
+import { landedCount } from '../cart-landed';
 import { CartService } from '../../services/cart.service';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { redis } from '../../services/redis.service';
@@ -292,8 +293,9 @@ export async function redeemAgentCheckout(
   let added = 0;
   if (missing.length > 0) {
     try {
-      await CartService.addItems(storeId, sessionId, missing, customerId);
-      added = missing.length;
+      const cart = await CartService.addItems(storeId, sessionId, missing, customerId);
+      added = landedCount(cart, missing);
+      unavailable += missing.length - added;
     } catch {
       // one line over stock must not drop the others: add line by line
       for (const m of missing) {
