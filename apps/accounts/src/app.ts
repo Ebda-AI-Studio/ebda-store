@@ -1427,28 +1427,27 @@ export function createApp() {
       : { ok: false, pending: null };
     if (!res.ok || !user) throw err(400, 'INVALID_CODE');
     const wasUnverified = !user.email_verified;
-    if (res.pending && wasUnverified) {
-      // Activate exactly the credential that was submitted with the signup that produced THIS code.
-      await c.env.DB.prepare(
-        `UPDATE users SET password_hash = ?2, first_name = ?3, last_name = ?4, phone = ?5, language = ?6, email_verified = 1, updated_at = ?7 WHERE id = ?1`
-      )
-        .bind(
-          user.id,
-          res.pending.password_hash,
-          res.pending.first_name,
-          res.pending.last_name,
-          res.pending.phone,
-          res.pending.language,
-          iso()
-        )
-        .run();
-    } else {
-      await c.env.DB.prepare(`UPDATE users SET email_verified = 1, updated_at = ?2 WHERE id = ?1`)
-        .bind(user.id, iso())
-        .run();
-    }
+    const markVerified =
+      res.pending && wasUnverified
+        ? // Activate exactly the credential that was submitted with the signup that produced THIS code.
+          c.env.DB.prepare(
+            `UPDATE users SET password_hash = ?2, first_name = ?3, last_name = ?4, phone = ?5, language = ?6, email_verified = 1, updated_at = ?7 WHERE id = ?1`
+          ).bind(
+            user.id,
+            res.pending.password_hash,
+            res.pending.first_name,
+            res.pending.last_name,
+            res.pending.phone,
+            res.pending.language,
+            iso()
+          )
+        : c.env.DB.prepare(
+            `UPDATE users SET email_verified = 1, updated_at = ?2 WHERE id = ?1`
+          ).bind(user.id, iso());
     // Anything attached to the account before its mailbox owner proved control is untrusted: drop it all and end sessions.
-    if (wasUnverified) await purgeCredentials(c.env.DB, user.id, 'first-verification');
+    if (wasUnverified)
+      await purgeCredentials(c.env.DB, user.id, 'first-verification', markVerified);
+    else await markVerified.run();
     await attempt.succeeded();
     return c.json({ success: true, data: { verified: true } });
   });
@@ -1490,15 +1489,17 @@ export function createApp() {
       : { ok: false, pending: null };
     if (!res.ok || !user) throw err(400, 'INVALID_CODE');
     const wasUnverified = !user.email_verified;
-    await c.env.DB.prepare(
+    const setPassword = c.env.DB.prepare(
       `UPDATE users SET password_hash = ?2, email_verified = 1, updated_at = ?3 WHERE id = ?1`
-    )
-      .bind(user.id, await hashPassword(body.newPassword), iso())
-      .run();
+    ).bind(user.id, await hashPassword(body.newPassword), iso());
     // Every session dies. Factors are removed only when the account had never been verified (pre-hijacking): a reset needs
     // only the mailbox, so stripping a verified owner's MFA/passkeys here would turn a mailbox compromise into an MFA bypass.
-    if (wasUnverified) await purgeCredentials(c.env.DB, user.id, 'password-reset-unverified');
-    else await revokeAllForUser(c.env.DB, user.id, 'password-reset');
+    if (wasUnverified)
+      await purgeCredentials(c.env.DB, user.id, 'password-reset-unverified', setPassword);
+    else {
+      await setPassword.run();
+      await revokeAllForUser(c.env.DB, user.id, 'password-reset');
+    }
     // A pending MFA lost-device recovery dies with a password reset (MFA-RECOVERY-24H-1222): both only need the mailbox.
     await cancelOpenRecovery(c.env.DB, user, 'password-reset');
     await attempt.succeeded();
