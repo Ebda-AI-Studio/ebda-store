@@ -2781,6 +2781,9 @@ export async function storeUpdateOnDo(
   await copyStoreSettings(storeId, data).catch(async err => {
     if (!touchesEntitlement(data)) throw err;
     await reportAndRetryStoreUpdate(storeId, err);
+    // the retry copies plan / status / hold fields only: anything else in the same patch is alerted, as for the deferred write
+    const rest = Object.keys(data).filter(k => !ENTITLEMENT_FIELDS.includes(k));
+    if (rest.length > 0) await reportStoreUpdateFailure(storeId, rest, err);
   });
   return readStoreRowOnDo(storeId, args);
 }

@@ -80,6 +80,7 @@ vi.mock('../src/lib/store-update-retry', async importOriginal => ({
 import { withStore } from '@ebda/database';
 import { StoreDO } from '../src/cf/store-do/store-do';
 import { syncStoreEntitlement } from '../src/lib/repo-factory';
+import { reconcileStoreDirectory } from '../src/lib/store-directory-reconcile';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
@@ -516,6 +517,34 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
       expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null }); // row() compares the copy too
     }
   );
+
+  it.each(WAYS)(
+    'the hourly repair runs before the queued retry, after %s with the copy failed: the store stays open',
+    async (_way, settle) => {
+      const { id } = await shop();
+      await suspendForBilling(id, 'unpaid', NOW);
+      await withCopyDown(() => settle(id));
+      await reconcileStoreDirectory();
+      expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null }); // D1 untouched, the copy healed
+      const copy = await withStore(id, tx =>
+        tx.store.findUnique({
+          where: { id },
+          select: { billingSuspendedReason: true, platformSuspendedReason: true },
+        })
+      );
+      expect(copy?.billingSuspendedReason ?? null).toBeNull();
+      expect(copy?.platformSuspendedReason ?? null).toBeNull();
+      await syncStoreEntitlement(id);
+      expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null });
+    }
+  );
+
+  it('the hourly repair leaves a bill pause as a bill pause when its copy still says open', async () => {
+    const { id } = await shop();
+    await withCopyDown(() => suspendForBilling(id, 'unpaid', NOW));
+    await reconcileStoreDirectory();
+    expect(await inD1(id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: null });
+  });
 
   it('the store copy fails while we suspend: the suspension stands and the copy is retried', async () => {
     const { id } = await shop();
