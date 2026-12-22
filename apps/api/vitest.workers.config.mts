@@ -393,6 +393,9 @@ export default defineConfig(async () => {
                     // test reaches the internet (a real round trip took the CPU and the clock of the timing tests, 2026-12-08). Only OneSignal.
                     if (/(^|\\.)onesignal\\.com$/.test(u.hostname))
                       return Response.json({ errors: ["Access denied.  Please include an 'Authorization: ...' header with a valid API key (https://documentation.onesignal.com/docs/en/keys-and-ids#api-keys)."] }, { status: 401 });
+                    // The gold rate feeds (route-sweep.test.ts calls the operator probe): every source answers as an outage.
+                    if (['api.gold-api.com', 'open.er-api.com', 'cdn.jsdelivr.net', 'latest.currency-api.pages.dev'].includes(u.hostname))
+                      return Response.json({ message: 'gold feed stub: down' }, { status: 503 });
                     // The Worker's own API_URL (above): nothing listens there in a test run, so it is refused as a dead host is.
                     if (u.host === 'localhost:8787') throw new TypeError('nothing listens on ' + u.host);
                     if (!GATEWAYS.test(u.hostname)) {

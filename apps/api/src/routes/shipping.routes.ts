@@ -20,12 +20,9 @@ import {
 } from '@ebda/shared';
 import { parsePriceCell } from '../services/price-cell';
 import { tenantContext } from '../middleware/tenant-context';
-import { purgeStorefrontAfterWrite } from '../lib/purge-on-write';
 import { exportLimiter, publicLimiter, publicTenantLimiter } from '../middleware/security';
 
 const router = Router();
-// register row 3517 (a/c): a delivery price is part of the cached product page; drop the store's pages after any shipping write
-router.use('/:storeId/shipping', purgeStorefrontAfterWrite('storeId'));
 
 /** BE:E-5: safety valve on the area-rate lists (the full canonical Egypt template is well under this). */
 const AREA_RATES_MAX = 10_000;
