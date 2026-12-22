@@ -269,9 +269,9 @@ export const orderCreated: JobDef = inngest.createFunction(
       // Orders-PWA (orders.ebda.app) staff push via OneSignal.
       // Targets ONLY the Orders OneSignal app — a different device set + a
       // different origin from the OneSignal admin app (store.ebda.app),
-      // so the two never double-send. Tag-based: only devices tagged with
-      // this store's `store_id` (set when staff enable notifications) receive
-      // it. Replaces the old VAPID web-push path (server 403 + iOS-unreliable).
+      // so the two never double-send. By person: the shop's current owner and
+      // staff, on the phones the Orders app linked to them.
+      // It replaces the old VAPID web-push path (server 403 + iOS-unreliable).
       //
       // Fire-once: the whole fanout is already deduped per order via the
       // `order_created_notified_at` claim above, so this fires exactly once.
@@ -280,6 +280,7 @@ export const orderCreated: JobDef = inngest.createFunction(
           orderId: order.id,
           orderNumber: order.orderNumber,
           storeId,
+          storeName: store?.name,
           total: order.total,
           currency: order.currency,
           customerName,
