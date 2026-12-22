@@ -11,10 +11,13 @@ const h = vi.hoisted(() => ({
   send: vi.fn(async (_event: unknown) => undefined),
 }));
 
-vi.mock('@ebda/database', async () =>
-  (await import('./helpers/database-mock')).databaseMock({ prisma: {} })
-);
-vi.mock('@api/lib/repo-factory', () => ({
+// the real module keeps the enums the services read while loading; only the client and tenant helpers are stand-ins
+vi.mock('@ebda/database', async importOriginal => ({
+  ...(await importOriginal<typeof import('@ebda/database')>()),
+  ...(await import('./helpers/database-mock')).databaseMock({ prisma: {} }),
+}));
+vi.mock('@api/lib/repo-factory', async importOriginal => ({
+  ...(await importOriginal<typeof import('@api/lib/repo-factory')>()),
   storeMoney: async () => ({ refundBook: h.refundBook }),
   storeDb: async () => ({ order: { findFirst: async () => h.before } }),
 }));
