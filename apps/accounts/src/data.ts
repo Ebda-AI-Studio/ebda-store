@@ -254,8 +254,17 @@ export async function revokeAllForUser(
   userId: string,
   reason: string
 ): Promise<void> {
+  await db.batch(revokeAllStatements(db, userId, reason));
+}
+
+/** The same sign-out, as statements for a batch that does more. */
+function revokeAllStatements(
+  db: D1Database,
+  userId: string,
+  reason: string
+): D1PreparedStatement[] {
   const now = nowMs();
-  await db.batch([
+  return [
     db
       .prepare(
         `UPDATE sessions SET revoked_at = ?2, revoked_reason = ?3 WHERE user_id = ?1 AND revoked_at IS NULL`
@@ -266,7 +275,7 @@ export async function revokeAllForUser(
         `UPDATE refresh_tokens SET revoked_at = ?2, revoked_reason = COALESCE(revoked_reason, ?3) WHERE user_id = ?1 AND revoked_at IS NULL`
       )
       .bind(userId, iso(now), reason),
-  ]);
+  ];
 }
 
 /**
@@ -345,14 +354,22 @@ export async function isSessionRevoked(db: D1Database, sid: string): Promise<boo
 /**
  * Strip every second factor and credential an attacker could have planted before the mailbox owner proved control of
  * the address (pre-hijacking), and end every session. Run on the first email verification of a previously unverified
- * account, on a password reset of such an account, and when a new signup overwrites it.
+ * account and on a password reset of such an account.
+ *
+ * `markVerified` is the update that sets `email_verified`. It is part of the batch: were it saved alone and the clean-up then
+ * failed, the next try would find a verified account and leave what was planted.
  */
 export async function purgeCredentials(
   db: D1Database,
   userId: string,
-  reason: string
+  reason: string,
+  markVerified: D1PreparedStatement
 ): Promise<void> {
+  // One batch, sessions first: with a gap in either order, a live session could register a new passkey after the delete, or a
+  // planted passkey could open a new session after the sign-out.
   await db.batch([
+    markVerified,
+    ...revokeAllStatements(db, userId, reason),
     db.prepare(`DELETE FROM passkey_credentials WHERE user_id = ?1`).bind(userId),
     db
       .prepare(
@@ -361,7 +378,6 @@ export async function purgeCredentials(
       .bind(userId),
     db.prepare(`DELETE FROM challenges WHERE user_id = ?1`).bind(userId),
   ]);
-  await revokeAllForUser(db, userId, reason);
 }
 
 /** Single-use TOTP step: true only for the first acceptance of a step newer than the last one accepted. */
