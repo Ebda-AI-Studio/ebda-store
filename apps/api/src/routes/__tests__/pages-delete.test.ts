@@ -1,6 +1,6 @@
 /**
  * Deleting a custom page: a completed delete is never answered as an error (a failing audit write is logged),
- * the storefront tag pages:<storeId> is purged, and a standard page answers 403 PAGE_PROTECTED without touching the store.
+ * the shop's stored pages and the tag pages:<storeId> are purged, and a standard page answers 403 PAGE_PROTECTED without touching the store.
  */
 import express from 'express';
 import request from 'supertest';
@@ -33,8 +33,11 @@ vi.mock('../../middleware/security', () => ({
   publicLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
+vi.mock('../../services/store.service', () => ({
+  bustStoreCachesById: (...a: unknown[]) => purge(...a),
+}));
 vi.mock('../../lib/revalidate-storefront', () => ({
-  revalidateStorefront: (...a: unknown[]) => purge(...a),
+  revalidateStorefront: () => undefined,
 }));
 vi.mock('../../lib/logger', () => ({
   default: { error: (...a: unknown[]) => logError(...a), warn: () => undefined },
@@ -93,7 +96,7 @@ describe('DELETE /stores/:storeId/pages/:slug', () => {
     // Not inside the handler: a storefront refetch racing the purge could re-cache the pre-delete page.
     expect(purge).not.toHaveBeenCalled();
     await drain();
-    expect(purge).toHaveBeenCalledWith({ tags: ['pages:s1'] });
+    expect(purge).toHaveBeenCalledWith('s1', ['pages:s1']);
   });
 
   it('a failing audit write does not turn the completed delete into an error', async () => {
@@ -103,7 +106,7 @@ describe('DELETE /stores/:storeId/pages/:slug', () => {
     expect(remove).toHaveBeenCalledTimes(1);
     expect(logError).toHaveBeenCalledTimes(1);
     await drain();
-    expect(purge).toHaveBeenCalledWith({ tags: ['pages:s1'] });
+    expect(purge).toHaveBeenCalledWith('s1', ['pages:s1']);
   });
 
   it('a standard page answers 403 PAGE_PROTECTED and nothing is deleted or purged', async () => {

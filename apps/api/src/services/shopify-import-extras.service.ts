@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import logger from '../lib/logger';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 import {
   fetchCollectionProductsPage,
   fetchCollectionsPage,
@@ -1007,6 +1008,8 @@ export async function publishImport(
       data: { status: 'done' },
     });
   await invalidateStoreProductCaches(storeId);
+  // Published pages join the footer (the store record's answer) and their own tagged page read.
+  await purgeShopAfterWrite(storeId, [`pages:${storeId}`]);
   return {
     published,
     remaining,

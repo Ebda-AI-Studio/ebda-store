@@ -5,8 +5,7 @@ import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { PagesService, canDeletePage } from '../services/pages.service';
 import { auditLog, publicLimiter, writeLimiter } from '../middleware/security';
-import { revalidateStorefront } from '../lib/revalidate-storefront';
-import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 import logger from '../lib/logger';
 import { tenantContext } from '../middleware/tenant-context';
 
@@ -22,14 +21,12 @@ const router = Router();
 router.param('storeId', tenantContext);
 
 /**
- * Drop the storefront's cached custom page and sitemap (both tagged pages:<storeId>) AFTER this request's write
- * commits: a purge fired inside the handler lets a storefront refetch that races it re-cache the old row
- * (60 s page TTL, 3600 s sitemap TTL). Same shape as PaymentService.clearCache.
+ * Drop the storefront's cached custom page and sitemap (both tagged pages:<storeId>) and the shop's stored pages, whose
+ * footer leaves out a page switched off. `purgeShopAfterWrite` runs AFTER this request's write commits: a purge fired
+ * inside the handler lets a storefront refetch that races it re-cache the old row (60 s page TTL, 3600 s sitemap TTL).
  */
 function purgePagesAfterCommit(storeId: string): void {
-  void deferAfterTenantCommit('pages.storefront-purge', async () =>
-    revalidateStorefront({ tags: [`pages:${storeId}`] })
-  );
+  void purgeShopAfterWrite(storeId, [`pages:${storeId}`]);
 }
 
 // Empty strings from controlled admin inputs are coerced to null so an

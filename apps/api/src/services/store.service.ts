@@ -131,7 +131,9 @@ export async function bustStoreCaches(
   slug: string | null,
   domain?: string | null,
   /** The values BEFORE a slug / domain change: the old address must stop resolving to this store. */
-  previous: { slug?: string | null; domain?: string | null } = {}
+  previous: { slug?: string | null; domain?: string | null } = {},
+  /** Other tagged storefront reads the same write changes (`pages:<id>`): sent in the one purge call. */
+  extraTags: string[] = []
 ): Promise<void> {
   // NEON-SCALE-1 rule 1: the cached store directory (slug / domain / id -> status) is event-invalidated here, BEFORE the
   // payload caches are busted (so a refill cannot read a stale directory entry) and AGAIN at the end (a refill that raced
@@ -176,7 +178,11 @@ export async function bustStoreCaches(
     bustCorsCache(oldDomain);
     previousTags.push(`store-domain:${oldDomain.toLowerCase().replace(/^www\./, '')}`);
   }
-  revalidateStorefront({ slug, domain, tags: [`layout:${storeId}`, ...previousTags] });
+  revalidateStorefront({
+    slug,
+    domain,
+    tags: [`layout:${storeId}`, ...previousTags, ...extraTags],
+  });
   await invalidateStoreDirectory(storeId, slug, domain, previous);
 }
 
@@ -249,7 +255,10 @@ export async function updateStoreThrough<T>(
  * previously called `invalidateStoreProductCaches(storeId)`, which busts the
  * wrong namespace entirely for store-level content.
  */
-export async function bustStoreCachesById(storeId: string): Promise<void> {
+export async function bustStoreCachesById(
+  storeId: string,
+  extraTags: string[] = []
+): Promise<void> {
   const store = await withStore(storeId, tx =>
     tx.store.findUnique({
       where: { id: storeId },
@@ -257,7 +266,7 @@ export async function bustStoreCachesById(storeId: string): Promise<void> {
     })
   );
   if (!store) return;
-  await bustStoreCaches(storeId, store.slug, store.domain);
+  await bustStoreCaches(storeId, store.slug, store.domain, {}, extraTags);
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   deleteProductFaq,
   listProductFaqs,
 } from '../../services/product-faq.service';
+import { purgeShopProducts } from '../../lib/shop-purge';
 import {
   applyProductTags,
   getProductTags,
@@ -776,6 +777,7 @@ const addFaq = change<FaqArgs>({
       questionAr: a.questionAr ?? null,
       answerAr: a.answerAr ?? null,
     })) as { id: string };
+    await purgeShopProducts(ctx.storeId);
     return { faqId: faq.id };
   },
   inverse: (a: FaqArgs, _restore, result) => {
@@ -820,6 +822,7 @@ const deleteFaq = change<DelFaqArgs>({
   },
   run: async (ctx, a) => {
     await deleteProductFaq(ctx.storeId, a.productId, a.faqId);
+    await purgeShopProducts(ctx.storeId);
     return { deleted: a.faqId };
   },
 });

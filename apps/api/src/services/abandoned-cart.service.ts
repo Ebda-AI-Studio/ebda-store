@@ -38,6 +38,7 @@ import { redis } from './redis.service';
 import { notificationDispatcher } from './notification-dispatcher.service';
 import { resolveBundle } from './bundle.service';
 import { featureService } from './feature.service';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 import { storeDb, storeMoney, storeRepo, storeWriter, type StoreReads } from '../lib/repo-factory';
 import {
   sweepCartRecoveryEmails,
@@ -759,6 +760,7 @@ class AbandonedCartService {
           data.couponMaxDiscount !== undefined ? data.couponMaxDiscount : undefined,
       },
     });
+    await purgeShopAfterWrite(storeId); // the checkout's e-mail opt-in box follows `emailEnabled`
 
     return {
       step1Enabled: row.step1Enabled,
