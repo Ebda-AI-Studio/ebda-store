@@ -79,6 +79,28 @@ const COPY = {
     mfaBackupLink: 'استخدم كود احتياطي بدل كده',
     mfaTotpLink: 'استخدم تطبيق المصادقة بدل كده',
     back: 'ارجع لتسجيل الدخول',
+    lostLink: 'ضاع منك الجهاز؟',
+    recTitle: 'ضاع منك جهاز التحقق؟',
+    recIntro:
+      'هنبعتلك كود على إيميلك. بعد ما تأكده، بنستنى 24 ساعة قبل ما نقفل التحقق بخطوتين، وبنبلّغك على الإيميل في كل خطوة.',
+    recSend: 'ابعتلي الكود',
+    recCodeTitle: 'اكتب الكود اللي وصلك',
+    recCodeIntro: 'لو الإيميل ده ليه حساب بيحتاج الخطوة دي، الكود وصله. بيفضل شغّال 30 دقيقة.',
+    recConfirm: 'أكّد الطلب',
+    recWaitTitle: 'طلبك اتسجّل',
+    recWaitAt: 'تقدر تكمّل بعد',
+    recWaitIntro:
+      'ارجع هنا بعد الميعاد ده، واكتب نفس الكود. بعتنالك كمان زرار على الإيميل لو عايز تلغي الطلب.',
+    recFinish: 'اقفل التحقق بخطوتين',
+    recCancel: 'ألغي الطلب',
+    recLinkTitle: 'تلغي الطلب؟',
+    recLinkIntro: 'التحقق بخطوتين هيفضل شغّال.',
+    recDeadTitle: 'اللينك ده مبقاش شغّال.',
+    recCodeLabel: 'الكود',
+    recDoneTitle: 'اتقفل التحقق بخطوتين',
+    recDoneIntro: 'ادخل بالإيميل وكلمة السر، وشغّله من جديد من إعدادات الأمان.',
+    recCancelledTitle: 'اتلغى الطلب',
+    recCancelledIntro: 'حسابك زي ما هو. التحقق بخطوتين لسه شغّال.',
     noscript: 'الصفحة دي محتاجة JavaScript عشان تدخل. شغّله وجرّب تاني.',
     switchTo: 'English',
     skip: 'تخطَّ إلى المحتوى',
@@ -112,6 +134,30 @@ const COPY = {
     mfaBackupLink: 'Use a backup code instead',
     mfaTotpLink: 'Use your authenticator app instead',
     back: 'Back to sign in',
+    lostLink: 'Lost your device?',
+    recTitle: 'Lost your verification device?',
+    recIntro:
+      'We will email you a code. Once you confirm it, we wait 24 hours before turning off two-step sign-in, and we email you at every step.',
+    recSend: 'Email me a code',
+    recCodeTitle: 'Enter the code we sent',
+    recCodeIntro:
+      'If this email has an account that needs this step, the code is on its way. It works for 30 minutes.',
+    recConfirm: 'Confirm the request',
+    recWaitTitle: 'Your request is in',
+    recWaitAt: 'You can finish after',
+    recWaitIntro:
+      'Come back after that time and enter the same code. We also emailed you a button in case you want to cancel the request.',
+    recFinish: 'Turn off two-step sign-in',
+    recCancel: 'Cancel the request',
+    recLinkTitle: 'Cancel the request?',
+    recLinkIntro: 'Two-step sign-in stays on.',
+    recDeadTitle: 'This link no longer works.',
+    recCodeLabel: 'Code',
+    recDoneTitle: 'Two-step sign-in is off',
+    recDoneIntro:
+      'Sign in with your email and password, then turn it on again in security settings.',
+    recCancelledTitle: 'Request cancelled',
+    recCancelledIntro: 'Your account is unchanged. Two-step sign-in is still on.',
     noscript: 'This page needs JavaScript to sign you in. Turn it on and try again.',
     switchTo: 'العربية',
     skip: 'Skip to content',
@@ -133,6 +179,14 @@ const MESSAGES = {
     mfaVerifyFailed: 'معرفناش نتحقق من الكود. جرّب تاني.',
     adminNeedsSecondFactor:
       'مسؤولو المنصة بيدخلوا بمفتاح مرور أو كود من تطبيق المصادقة. استخدم مفتاح المرور عشان تكمّل.',
+    recWaiting: 'لسه بدري. تقدر تكمّل بعد',
+    recNeedsPassword:
+      'عشان تقفل التحقق بخطوتين بالطريقة دي، ادخل بكلمة السر مش بالكود اللي على الإيميل.',
+    recNeedsPasswordFrom:
+      'ادخل بكلمة السر مش بالكود اللي على الإيميل. كلمة السر اتغيّرت من قريب، فتقدر تبدأ من',
+    recPasswordNew: 'كلمة السر اتغيّرت من قريب، فمش هينفع تبدأ دلوقتي. تقدر تبدأ من',
+    recSending: 'بنبعت الكود…',
+    signInAgain: 'وقت تسجيل الدخول خلص. من فضلك سجّل دخولك تاني.',
     signingIn: 'بندخّلك…',
     verifying: 'بنتحقق من الكود…',
   },
@@ -146,6 +200,14 @@ const MESSAGES = {
     mfaVerifyFailed: 'We could not verify the code. Try again.',
     adminNeedsSecondFactor:
       'Platform admins sign in with a passkey or an authenticator code. Use your passkey to continue.',
+    recWaiting: 'Too early. You can finish after',
+    recNeedsPassword:
+      'To turn off two-step sign-in this way, sign in with your password, not an emailed code.',
+    recNeedsPasswordFrom:
+      'Sign in with your password, not an emailed code. Your password was changed recently, so you can start this from',
+    recPasswordNew: 'Your password was changed recently. You can start this from',
+    recSending: 'Sending the code…',
+    signInAgain: 'Your sign-in has expired. Please sign in again.',
     signingIn: 'Signing you in…',
     verifying: 'Checking the code…',
   },
@@ -313,7 +375,56 @@ ${switchLineHtml(c, product, returnTo, showChatSignup)}
 <button type="submit" data-label="${esc(c.mfaVerify)}">${esc(c.mfaVerify)}</button>
 </form>
 <p class="switch"><button type="button" class="link" id="mfa-toggle" data-totp="${esc(c.mfaBackupLink)}" data-backup="${esc(c.mfaTotpLink)}">${esc(c.mfaBackupLink)}</button></p>
+<p class="switch"><button type="button" class="link" id="mfa-lost">${esc(c.lostLink)}</button></p>
 <p class="switch"><button type="button" class="link" id="mfa-back">${esc(c.back)}</button></p>
+</section>
+<section id="step-recovery" hidden>
+<p class="alert rec-alert" id="rec-error" role="alert" tabindex="-1" hidden></p>
+<div data-phase="start">
+<h1>${esc(c.recTitle)}</h1>
+<p class="sub">${esc(c.recIntro)}</p>
+<form id="rec-start-form" method="post" novalidate>
+<button type="submit" data-label="${esc(c.recSend)}">${esc(c.recSend)}</button>
+</form>
+</div>
+<div data-phase="code" hidden>
+<h1>${esc(c.recCodeTitle)}</h1>
+<p class="sub">${esc(c.recCodeIntro)}</p>
+<form id="rec-confirm-form" method="post" novalidate>
+<div class="field"><label for="rec-code">${esc(c.recCodeLabel)}</label>
+<input id="rec-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" dir="ltr" required maxlength="6"></div>
+<button type="submit" data-label="${esc(c.recConfirm)}">${esc(c.recConfirm)}</button>
+</form>
+</div>
+<div data-phase="wait" hidden>
+<h1>${esc(c.recWaitTitle)}</h1>
+<p class="sub">${esc(c.recWaitAt)} <time id="rec-at" dir="auto"></time></p>
+<p class="sub">${esc(c.recWaitIntro)}</p>
+<form id="rec-finish-form" method="post" novalidate>
+<div class="field"><label for="rec-code2">${esc(c.recCodeLabel)}</label>
+<input id="rec-code2" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" dir="ltr" required maxlength="6"></div>
+<button type="submit" data-label="${esc(c.recFinish)}">${esc(c.recFinish)}</button>
+</form>
+</div>
+<div data-phase="link" hidden>
+<h1>${esc(c.recLinkTitle)}</h1>
+<p class="sub">${esc(c.recLinkIntro)}</p>
+<form id="rec-link-form" method="post" novalidate>
+<button type="submit" data-label="${esc(c.recCancel)}">${esc(c.recCancel)}</button>
+</form>
+</div>
+<div data-phase="dead" hidden>
+<h1>${esc(c.recDeadTitle)}</h1>
+</div>
+<div data-phase="done" hidden>
+<h1>${esc(c.recDoneTitle)}</h1>
+<p class="sub">${esc(c.recDoneIntro)}</p>
+</div>
+<div data-phase="cancelled" hidden>
+<h1>${esc(c.recCancelledTitle)}</h1>
+<p class="sub">${esc(c.recCancelledIntro)}</p>
+</div>
+<p class="switch"><button type="button" class="link" id="rec-back">${esc(c.back)}</button></p>
 </section>
 <script type="application/json" id="messages">${msgs}</script>`;
   return authShellHtml({
@@ -421,11 +532,13 @@ footer{padding-block:8px}
 footer nav.legal{display:flex;flex-wrap:wrap;align-items:center;column-gap:16px;color:var(--muted);font-size:.875rem}
 footer nav.legal a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--muted);text-decoration:none}
 footer nav.legal a:hover{color:var(--fg)}
+.rec-alert{margin:0 0 16px}
+#rec-at{color:var(--fg);font-weight:600}
 .sr{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .panel{display:none}
 [hidden]{display:none!important}
 .hp{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (min-width:640px){input{block-size:40px;font-size:.875rem}.lang{block-size:40px}}
+@media (min-width:640px){input{block-size:40px;font-size:.875rem}.lang{block-size:40px}#step-recovery input{block-size:44px}}
 @media (min-width:1024px){
 .shell{flex-direction:row}
 .col{flex:1 1 0;padding:32px}
@@ -546,6 +659,126 @@ export const SIGN_IN_JS = `(function () {
       finish(res.j.data);
     }, function () { say(err, 'mfaVerifyFailed'); }).then(function () { busy(form, false); });
   });
+
+  var lang = document.documentElement.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en';
+  var recovery = null;
+  var SIX = /^\\d{6}$/;
+  function phase(name) {
+    var box = $('step-recovery');
+    box.querySelectorAll('[data-phase]').forEach(function (d) { d.hidden = d.getAttribute('data-phase') !== name; });
+    $('rec-error').hidden = true;
+    var f = box.querySelector('[data-phase="' + name + '"] input');
+    if (f) f.focus();
+  }
+  function showRecovery(on) {
+    $('step-mfa').hidden = on;
+    $('step-recovery').hidden = !on;
+    if (on) phase('start');
+  }
+  function when(iso) {
+    return new Date(iso).toLocaleString(lang, { numberingSystem: 'latn', dateStyle: 'medium', timeStyle: 'short' });
+  }
+  function recPost(path, code) {
+    return post('/mfa/recovery/' + path, code === undefined ? { challenge: challenge } : { recovery: recovery, code: code });
+  }
+  function recRefused(res) {
+    // Why this account cannot start a reset yet (password sign-in only, password at least 7 days old), with the date.
+    var code = res.j && res.j.error && res.j.error.code;
+    if (code === 'RECOVERY_NEEDS_PASSWORD' || code === 'RECOVERY_PASSWORD_TOO_NEW') {
+      var from = res.j.error.availableFrom;
+      var box = $('rec-error');
+      var key = code === 'RECOVERY_PASSWORD_TOO_NEW' ? 'recPasswordNew' : from ? 'recNeedsPasswordFrom' : 'recNeedsPassword';
+      // the sentences that take a date end with it
+      box.textContent = msgs[key] + (from ? ' ' + when(from) + '.' : '');
+      box.hidden = false;
+      return box.focus();
+    }
+    // The sign-in behind this step ran out: only the password step can start again.
+    if (!res.j || !res.j.error || res.j.error.code !== 'INVALID_CHALLENGE') return say($('rec-error'), refusal(res));
+    challenge = recovery = null;
+    $('step-recovery').hidden = true;
+    showStep(false);
+    say($('error'), 'signInAgain');
+  }
+  $('mfa-lost').addEventListener('click', function () { showRecovery(true); });
+  $('rec-back').addEventListener('click', function () {
+    if (challenge) return showRecovery(false);
+    // came in by the mail's button: there is no sign-in behind this step, so back means the password step
+    $('step-recovery').hidden = true;
+    showStep(false);
+  });
+  $('rec-start-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var form = e.currentTarget;
+    busy(form, true, 'recSending');
+    recPost('start').then(function (res) {
+      if (!res.r.ok || !res.j || !res.j.success) return recRefused(res);
+      recovery = res.j.data.recovery;
+      // A request from an earlier visit is still waiting: straight to its finish / cancel step.
+      if (!res.j.data.eligibleAt) return phase('code');
+      $('rec-at').textContent = when(res.j.data.eligibleAt);
+      phase('wait');
+    }, function () { say($('rec-error'), 'serverError'); }).then(function () { busy(form, false); });
+  });
+  $('rec-confirm-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var form = e.currentTarget;
+    var code = $('rec-code').value.trim();
+    if (!SIX.test(code)) return say($('rec-error'), 'invalidCode');
+    busy(form, true, 'verifying');
+    recPost('confirm', code).then(function (res) {
+      // The mail that tells the owner could not be sent, so the request is closed: back to asking for a new code.
+      if (res.r.status === 503) phase('start');
+      if (!res.r.ok || !res.j || !res.j.success) return recRefused(res);
+      $('rec-at').textContent = when(res.j.data.eligibleAt);
+      $('rec-code2').value = code;
+      phase('wait');
+    }, function () { say($('rec-error'), 'serverError'); }).then(function () { busy(form, false); });
+  });
+  $('rec-finish-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var form = e.currentTarget;
+    var code = $('rec-code2').value.trim();
+    if (!SIX.test(code)) return say($('rec-error'), 'invalidCode');
+    busy(form, true, 'verifying');
+    recPost('complete', code).then(function (res) {
+      if (res.r.status === 403 && res.j && res.j.error && res.j.error.code === 'RECOVERY_WAITING') {
+        var at = when(res.j.error.eligibleAt);
+        $('rec-at').textContent = at;
+        var box = $('rec-error');
+        box.textContent = (msgs.recWaiting || '') + ' ' + at;
+        box.hidden = false;
+        return box.focus();
+      }
+      if (!res.r.ok || !res.j || !res.j.success) return recRefused(res);
+      phase('done');
+    }, function () { say($('rec-error'), 'serverError'); }).then(function () { busy(form, false); });
+  });
+  // The cancel mail's button: its secret sits in the URL fragment, which never reaches a server. Opening changes nothing
+  // (mail scanners open links); only the button below sends it. It is taken out of the address bar and the history at once.
+  var cancelSecret = null;
+  function openCancelLink() {
+    var found = /^#cancel=([A-Za-z0-9_-]+)$/.exec(window.location.hash);
+    if (!found) return;
+    cancelSecret = found[1];
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    $('step-password').hidden = true;
+    $('step-mfa').hidden = true;
+    $('step-recovery').hidden = false;
+    phase('link');
+  }
+  $('rec-link-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var button = e.currentTarget.querySelector('button');
+    button.disabled = true;
+    post('/mfa/recovery/cancel', { secret: cancelSecret }).then(function (res) {
+      if (res.r.ok && res.j && res.j.success) return phase('cancelled');
+      if (res.r.status === 400) return phase('dead');
+      say($('rec-error'), refusal(res));
+    }, function () { say($('rec-error'), 'serverError'); }).then(function () { button.disabled = false; });
+  });
+  window.addEventListener('hashchange', openCancelLink);
+  openCancelLink();
 
   $('mfa-toggle').addEventListener('click', function () { setBackup(!backup); });
   $('mfa-back').addEventListener('click', function () {

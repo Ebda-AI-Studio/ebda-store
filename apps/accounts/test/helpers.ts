@@ -23,6 +23,10 @@ export interface Fakes {
   suspendedStores: Set<string>;
   /** Per-test overrides merged over the worker env (e.g. MFA_KEY / MFA_KEY_PREV during a rotation). */
   envOverride: Record<string, unknown>;
+  /** Mail kinds whose send rejects (the Store's mailer throws when nothing left the process). */
+  failingMails: Set<string>;
+  /** The MAILER binding is missing. */
+  noMailer: boolean;
 }
 export const fakes: Fakes = {
   stores: [],
@@ -32,6 +36,8 @@ export const fakes: Fakes = {
   deletedStores: new Set<string>(),
   suspendedStores: new Set<string>(),
   envOverride: {},
+  failingMails: new Set<string>(),
+  noMailer: false,
 };
 
 export const testEnv = (): Cloudflare.Env =>
@@ -79,6 +85,8 @@ export const testEnv = (): Cloudflare.Env =>
         ttlMinutes?: number;
         storeName?: string;
       }) => {
+        // a provider's message can quote the address: the logs must not repeat it
+        if (fakes.failingMails.has(m.kind)) throw new Error(`mail not sent to ${m.to}`);
         fakes.mails.push({
           to: m.to,
           kind: m.kind,
@@ -88,6 +96,7 @@ export const testEnv = (): Cloudflare.Env =>
         });
       },
     },
+    ...(fakes.noMailer ? { MAILER: undefined } : {}),
   }) as unknown as Cloudflare.Env;
 
 const BASE = 'https://accounts.ebda.app';

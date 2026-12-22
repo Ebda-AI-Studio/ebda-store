@@ -100,6 +100,7 @@ import { credentialChangeNoticeTemplate } from '@api/services/email-templates/cr
 import { factorAddedNoticeTemplate } from '@api/services/email-templates/factor-added-notice';
 import { recoveryCodesChangedNoticeTemplate } from '@api/services/email-templates/recovery-codes-changed-notice';
 import { chatMemberAddedTemplate } from '@api/services/email-templates/chat-member-added';
+import { mfaRecoveryCodeTemplate } from '@api/services/email-templates/mfa-recovery';
 import { legalNoticeTemplate } from '@api/services/email-templates/legal-notice';
 import { passkeyNoticeTemplate } from '@api/services/email-templates/passkey-notice';
 import { wholesaleNotice } from '@api/services/email-templates/wholesale';
@@ -228,6 +229,18 @@ const OWNER_NEW_ORDER_SAMPLE = {
 };
 
 type Tpl = Record<Locale, (...a: never[]) => string>;
+const mfaRecovery = (locale: Locale) =>
+  (['mailbox', 'cancel'] as const)
+    .map(purpose =>
+      mfaRecoveryCodeTemplate[locale]({
+        email: 'owner@example.com',
+        name: 'Mona',
+        code: purpose === 'cancel' ? 'x'.repeat(43) : '123456',
+        purpose,
+        expiresInMinutes: 30,
+      })
+    )
+    .join('');
 const TEMPLATES: Record<string, Tpl> = {
   welcome: welcomeTemplate,
   passwordReset: passwordResetTemplate,
@@ -286,6 +299,11 @@ const TEMPLATES: Record<string, Tpl> = {
   credentialChangeNotice: credentialChangeNoticeTemplate,
   recoveryCodesChangedNotice: recoveryCodesChangedNoticeTemplate,
   chatMemberAdded: chatMemberAddedTemplate,
+  // the lost-device mails share one file: the mailbox code and the cancel notice with its button
+  mfaRecovery: {
+    en: () => mfaRecovery('en'),
+    ar: () => mfaRecovery('ar'),
+  },
   passkeyNotice: passkeyNoticeTemplate,
   // Recovery email takes a data object, not the (data, storeName, url) triple.
   cartRecovery: {

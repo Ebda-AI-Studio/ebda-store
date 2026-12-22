@@ -11,6 +11,10 @@ export function logEvent(
   (level === 'error' ? console.error : console.info)(JSON.stringify({ event, ...fields }));
 }
 
+/** What a log line may say about a caught error: its class. A message can quote an address (mail providers do). */
+export const errorClass = (e: unknown): string =>
+  e instanceof Error ? e.constructor.name : typeof e;
+
 /** Credential-change audit event: the event name and the user id only. */
 export function logAuditEvent(event: string, userId: string): void {
   logEvent(event, { userId });
