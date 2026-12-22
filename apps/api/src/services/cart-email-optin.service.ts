@@ -170,7 +170,9 @@ export async function restoreCartIntoSession(
           quantity: i.quantity,
           note: i.note,
         })),
-        customerId
+        customerId,
+        undefined,
+        { onlyIfMissing: true }
       );
       added += missingItems.length - skippedLines(cart, missingItems).length;
     } catch (err) {
@@ -179,7 +181,15 @@ export async function restoreCartIntoSession(
   }
   for (const b of missingBundles) {
     try {
-      const r = await CartService.addBundle(storeId, sessionId, b.bundleId, b.quantity, customerId);
+      const r = await CartService.addBundle(
+        storeId,
+        sessionId,
+        b.bundleId,
+        b.quantity,
+        customerId,
+        undefined,
+        { onlyIfMissing: true }
+      );
       if (r.ok) added++;
     } catch (err) {
       logger.warn({ err, storeId }, '[CartRestore] adding bundle failed');

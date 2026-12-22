@@ -63,7 +63,9 @@ export async function redeemWaCheckout(
   const missing = lines.filter(l => !have.has(`${l.productId}:${l.variantId ?? ''}`));
   let skipped: typeof missing = [];
   if (missing.length > 0) {
-    const cart = await CartService.addItems(storeId, sessionId, missing, customerId);
+    const cart = await CartService.addItems(storeId, sessionId, missing, customerId, undefined, {
+      onlyIfMissing: true,
+    });
     skipped = skippedLines(cart, missing);
   }
   // a line the cart skipped (required personal text, for one) is told to the shopper like any other they did not get

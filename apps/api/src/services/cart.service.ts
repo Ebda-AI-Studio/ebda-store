@@ -136,6 +136,12 @@ async function tryResolveCartBundle(
  */
 const AMBIENT_TX_RETRY = { retries: 1, baseDelayMs: 5 } as const;
 
+/**
+ * `onlyIfMissing` (the cart links): a line the cart already has is left as it is, never increased. With the cart's unique
+ * line rule this holds for two openings at once too: the loser gets P2002, re-reads, and finds the line.
+ */
+type LineOptions = { onlyIfMissing?: boolean };
+
 const WRITE_OPS = new Set([
   'create',
   'createMany',
@@ -513,7 +519,8 @@ export class CartService {
     variantId?: string,
     rawNote?: string | null,
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
-    buyer: BuyerIdentity = ANONYMOUS_BUYER
+    buyer: BuyerIdentity = ANONYMOUS_BUYER,
+    opts: LineOptions = {}
   ) {
     // Get or create cart first (outside transaction since getOrCreate has its own retry logic)
     const cart = await this.getOrCreate(storeId, sessionId, customerId, buyer);
@@ -624,6 +631,7 @@ export class CartService {
         // repo-tx: tx is the store repo client (doTx) on a DO store
         where: { cartId: cart.id, productId, variantId: variantId ?? null, note },
       });
+      if (existingItem && opts.onlyIfMissing) return;
 
       if (existingItem) {
         const newQuantity = existingItem.quantity + quantity;
@@ -826,7 +834,8 @@ export class CartService {
     quantity: number = 1,
     customerId?: string,
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
-    buyer: BuyerIdentity = ANONYMOUS_BUYER
+    buyer: BuyerIdentity = ANONYMOUS_BUYER,
+    opts: LineOptions = {}
   ): Promise<
     | { ok: true; cart: Awaited<ReturnType<typeof CartService.getOrCreate>> }
     | { ok: false; error: 'bundle_not_purchasable' | 'insufficient_stock' }
@@ -856,6 +865,7 @@ export class CartService {
       tx: Prisma.TransactionClient
     ): Promise<{ ok: true } | { ok: false; error: 'insufficient_stock' }> => {
       const existing = await tx.cartBundle.findFirst({ where: { cartId: cart.id, bundleId } }); // repo-tx: tx is the store repo client (doTx) on a DO store
+      if (existing && opts.onlyIfMissing) return { ok: true };
       const targetQuantity = (existing?.quantity ?? 0) + quantity;
 
       if (targetQuantity > resolved.available) {
@@ -961,7 +971,8 @@ export class CartService {
     items: Array<{ productId: string; quantity: number; variantId?: string; note?: string | null }>,
     customerId?: string,
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
-    buyer: BuyerIdentity = ANONYMOUS_BUYER
+    buyer: BuyerIdentity = ANONYMOUS_BUYER,
+    opts: LineOptions = {}
   ) {
     const cart = await this.getOrCreate(storeId, sessionId, customerId, buyer);
 
@@ -1108,6 +1119,7 @@ export class CartService {
         const variant = item.variantId ? variantById.get(item.variantId)! : null;
 
         const existing = existingByLine.get(lineKey(item.productId, item.variantId, item.note));
+        if (existing && opts.onlyIfMissing) continue;
         const targetQuantity = (existing?.quantity ?? 0) + item.quantity;
 
         const availableInventory = variant ? variant.inventory : product.inventory;
