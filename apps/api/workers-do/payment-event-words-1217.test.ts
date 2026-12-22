@@ -720,7 +720,8 @@ const scenarios: Array<{
       // unanswered one waits 3 days
       await runInDurableObject(c.stub, (_i, s) =>
         s.storage.sql.exec(
-          "UPDATE payment_events SET created_at = created_at - ? WHERE event_type = 'refund_initiated'",
+          // every event, so the history keeps its order
+          'UPDATE payment_events SET created_at = created_at - ?',
           3 * 24 * 60 * 60 * 1000
         )
       );
