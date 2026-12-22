@@ -2774,10 +2774,9 @@ router.get(
         // stay hidden — those should still 404.
         // `stores` is under RLS (R-EBDA-005): resolve through the lookup definer, then read
         // the row inside that store's own scope.
-        // The public path (no expected id) reads the cached directory (Ruling NZ-D1: reads only); the editor preview is
-        // never cached and always asks D1.
-        const resolve = expectedStoreId ? lookupStore : lookupStoreCached;
-        const hit = await resolve(
+        // Always D1 (row 3661). This runs only on a resolve-cache miss, after the generation read, so it needs a fresh row;
+        // `beforeFill` has just asked the cached directory, and asking it again cost up to three more serial round trips.
+        const hit = await lookupStore(
           lookup.by === 'slug' ? { slug: lookup.slug } : { domain: lookup.domain },
           statuses
         );

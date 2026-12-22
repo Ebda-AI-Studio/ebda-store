@@ -70,6 +70,31 @@ const api = (path: string, init: RequestInit & { headers?: Record<string, string
     },
   });
 
+/**
+ * The tallied calls as `order. kind method words`, for the public CI log: instance names, keys, ids, hosts and SQL values
+ * are dropped. Words kept: the binding method, fixed key prefixes, `Model.operation`, and the SQL verb with its table.
+ */
+function callNames(ops: string): string {
+  const prefix = /^(cache|public|store|resolve|dir|slug|domain|rl|cachegen|features|notification)$/;
+  const modelOp = /^[A-Za-z]+\.(find[A-Za-z]*|count|aggregate|groupBy)$/;
+  return ops
+    .split('\n')
+    .map((op, i) => {
+      const [kind, ...rest] = op.split(':');
+      let label = rest.join(':');
+      if (label.startsWith('@')) label = label.slice(label.indexOf(':') + 1);
+      if (kind === 'd1') {
+        const verb = /^\s*([A-Za-z]+)/.exec(label)?.[1] ?? 'batch';
+        const table = /\b(?:FROM|INTO|UPDATE)\s+["`]?([A-Za-z_]+)/i.exec(label)?.[1] ?? '';
+        return `${i + 1}. d1 ${verb} ${table}`;
+      }
+      const [method = '', ...args] = label.split(/[:|,[\]"]/);
+      const words = args.filter(a => prefix.test(a) || modelOp.test(a));
+      return `${i + 1}. ${kind} ${/^[A-Za-z]+$/.test(method) ? method : ''} ${words.join(' ')}`;
+    })
+    .join('\n');
+}
+
 /** The per-binding call counts of one response (0 for a kind it did not call). */
 export function tallyOf(serverTiming: string | null): Tally {
   const t: Tally = {
@@ -288,6 +313,22 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
     await bot.text();
     measured['resolve 404'] = tallyOf(bot.headers.get('server-timing'));
     ops['resolve 404'] = decodeURIComponent(bot.headers.get('x-dev-io-ops') ?? '').split('\n');
+    // Row 3661: a real store nobody has asked for yet (its own store, so no directory or payload entry is warm).
+    const created = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+      method: 'POST',
+      body: JSON.stringify({ ownerId: 'owner-cold', name: 'Cold Shop', slug: 'cold-shop' }),
+    });
+    expect(created.status).toBe(200);
+    const first = await api('/public/store/resolve', {
+      headers: { 'x-store-domain': 'cold-shop.ebda.app' },
+    });
+    expect(first.status).toBe(200);
+    await first.text();
+    measured['resolve first visit'] = tallyOf(first.headers.get('server-timing'));
+    console.log(
+      `resolve first visit: waves ${measured['resolve first visit']['io-waves']}\n` +
+        callNames(decodeURIComponent(first.headers.get('x-dev-io-ops') ?? ''))
+    );
     // the committed layout: the first read fills the cache (miss), the settled one is a hit
     const layout = () => api(`/public/stores/${storeId}/layout`);
     await measure('layout miss', await layout());
