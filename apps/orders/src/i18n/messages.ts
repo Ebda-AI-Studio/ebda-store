@@ -283,6 +283,8 @@ export interface Messages {
     swNotReady: string;
     serverError: string;
     iosHint: string;
+    off: string;
+    offReopen: string;
   };
   notFound: {
     line: string;
@@ -612,6 +614,9 @@ export const MESSAGES: Record<Locale, Messages> = {
         "Couldn't start the app's background worker. Fully close the app and reopen it, then try again.",
       serverError: 'The server rejected the subscription. Please try again, or contact support.',
       iosHint: 'Install the app first (Share → Add to Home Screen), then open it to enable alerts.',
+      off: "Order alerts are off on this phone. We're trying again. Check your internet, and look here for new orders until alerts are back.",
+      offReopen:
+        'Order alerts are off on this phone. Close the app and open it again. Until alerts are back, look here for new orders.',
     },
     notFound: {
       line: "The page you're looking for can't be found.",
@@ -936,6 +941,9 @@ export const MESSAGES: Record<Locale, Messages> = {
         'تعذّر تشغيل خدمة التطبيق في الخلفية. أغلق التطبيق تمامًا ثم أعد فتحه وحاول مجددًا.',
       serverError: 'رفض الخادم الاشتراك. حاول مرة أخرى أو تواصل مع الدعم.',
       iosHint: 'ثبّت التطبيق أولًا (مشاركة ← إضافة إلى الشاشة الرئيسية) ثم افتحه لتفعيل التنبيهات.',
+      off: 'تنبيهات الطلبات واقفة على الموبايل ده. بنجرّب تاني. اتأكد من النت، وتابع الطلبات الجديدة من هنا لحد ما التنبيهات ترجع.',
+      offReopen:
+        'تنبيهات الطلبات واقفة على الموبايل ده. اقفل التطبيق وافتحه تاني. ولحد ما التنبيهات ترجع، تابع الطلبات الجديدة من هنا.',
     },
     notFound: {
       line: 'الصفحة اللي بتدوّر عليها مش موجودة.',

@@ -20,11 +20,12 @@
  * react-onesignal lib stays out of the login-page bundle.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import OneSignal from 'react-onesignal';
 import { useAuth } from '@/lib/auth';
 import { useStore } from '@/contexts/StoreContext';
-import { onesignalAppId, syncStoreTag } from '@/lib/push';
+import { linkPhone, onesignalAppId, retryDelay, syncStoreTag } from '@/lib/push';
+import { reportAlerts } from '@/lib/push-status';
 
 /**
  * OneSignal Web SDK v16 `click` event — only the URL-bearing fields we read.
@@ -81,17 +82,32 @@ export function OneSignalInit() {
   const { user } = useAuth();
   const { selectedStoreId } = useStore();
   const initStartedRef = useRef(false);
+  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Customers never get order alerts: no link, no line, no retries (the same rule as init below).
+  const userId = user && user.role !== 'customer' ? user.id : undefined;
 
-  // Keep the device's store_id tag matching the CURRENTLY-selected store. The
-  // tag is first set on the Enable button, but a multi-store staff member can
-  // switch stores afterwards — re-tag here so they only ever receive the
-  // currently-open store's order pushes, never a previously-enabled store's
-  // (the "stores getting mixed" gap). No-ops for unsubscribed devices, so it
-  // never prompts.
+  // Keep the device's store_id tag matching the CURRENTLY-selected store: after a store switch (multi-store staff
+  // must not get the previous store's pushes) and after a new sign-in (sign-out cleared it). `ready` matters: before
+  // init the SDK reports "not subscribed" and the sync does nothing. No-ops for unsubscribed devices.
   useEffect(() => {
-    if (!selectedStoreId) return;
-    void syncStoreTag(selectedStoreId);
-  }, [selectedStoreId]);
+    if (!userId) return;
+    let stale = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tryAgain = () => setAttempt(n => n + 1);
+    void syncStoreTag(selectedStoreId, userId).then(isOff => {
+      if (stale) return;
+      reportAlerts(isOff);
+      // Try again by itself while this phone has no alerts.
+      if (isOff) timer = setTimeout(tryAgain, retryDelay(attempt));
+    });
+    window.addEventListener('online', tryAgain);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', tryAgain);
+    };
+  }, [selectedStoreId, userId, ready, attempt]);
 
   useEffect(() => {
     if (!user) return;
@@ -124,9 +140,16 @@ export function OneSignalInit() {
         if (!OneSignal.Notifications.permission) {
           await OneSignal.Notifications.requestPermission();
         }
-        if (!OneSignal.User.PushSubscription.optedIn) {
-          await OneSignal.User.PushSubscription.optIn();
+        // Link before opting in. A failed link must not stop `ready`, which makes the sync above try the link again.
+        try {
+          await linkPhone(user.id);
+          if (!OneSignal.User.PushSubscription.optedIn) {
+            await OneSignal.User.PushSubscription.optIn();
+          }
+        } catch (err) {
+          console.warn('[OneSignal] link failed', err);
         }
+        setReady(true);
       } catch (err) {
         // Never break the rest of the app over a push init failure.
         console.warn('[OneSignal] init failed', err);
@@ -134,6 +157,9 @@ export function OneSignalInit() {
       }
     })();
   }, [user]);
+
+  // Signed out (this unmounts): the line goes with the session.
+  useEffect(() => () => reportAlerts(false), []);
 
   return null;
 }
