@@ -219,10 +219,10 @@ const ALLOW: Record<string, AllowEntry> = {
     reason: 'email fan-out from persisted items',
     reads: { '<module>': 1 },
   },
-  'lib/inngest/functions/order-status-changed.ts': {
+  'lib/paid-mail.ts': {
     category: 'persisted',
-    reason: 'fan-out from persisted items',
-    reads: { handleOrderStatusChanged: 1 },
+    reason: '"payment received" mail from persisted items',
+    reads: { paidMailData: 1 },
   },
   'services/payment-providers/fawry.provider.ts': {
     category: 'persisted',
