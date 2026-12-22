@@ -61,7 +61,7 @@ export function orderAnonymizeOp(
   const limit = intArg(a.limit, 'limit', 1, 5000);
   const r = db.run(
     `UPDATE orders SET customer_id = NULL, shipping_address = '{"anonymized":true}', billing_address = '{"anonymized":true}',
-       customer_notes = NULL, buyer_key = NULL, area_key = NULL
+       customer_notes = NULL, buyer_key = NULL, area_key = NULL, checkout_request_hash = NULL
      WHERE id IN (
        SELECT id FROM orders WHERE store_id = ?1 AND created_at < ?2
          AND COALESCE(json_extract(shipping_address, '$.anonymized'), 0) != 1
