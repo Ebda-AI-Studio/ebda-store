@@ -32,10 +32,10 @@ async function holdNotice(page: Page) {
 
 /**
  * Lets the notice in, scrolls `target` behind its "Reject" button and returns that button's middle: the worst place for a tap
- * that was already on its way. `behind` says the target really is at that height. Clicks outside the notice are counted.
+ * that was already on its way. Clicks outside the notice are counted.
  */
-async function appearOver(target: Locator) {
-  return target.evaluate(async el => {
+async function appearOver(page: Page, target: Locator) {
+  const at = await page.evaluate(async () => {
     const w = window as unknown as Held;
     w.clicked = 0;
     document.addEventListener(
@@ -51,22 +51,28 @@ async function appearOver(target: Locator) {
     while (!(reject = document.querySelector('[data-consent="reject"]')))
       await new Promise(requestAnimationFrame);
     const r = reject.getBoundingClientRect();
-    const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
-    // A short page cannot scroll an element down to the notice: give it a screen of room above and below first.
-    document.body.style.paddingBlock = `${window.innerHeight}px`;
-    const before = el.getBoundingClientRect();
-    window.scrollBy({ top: before.y + before.height / 2 - y, behavior: 'instant' });
-    const after = el.getBoundingClientRect();
-    return { x, y, behind: y > after.top && y < after.bottom };
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
+  // A list swaps its placeholders for the real cards while we look: find the target again until it really is at that height.
+  await expect(async () => {
+    const behind = await target.evaluate((el, y) => {
+      // A short page cannot scroll an element down to the notice: give it a screen of room above and below first.
+      document.body.style.paddingBlock = `${window.innerHeight}px`;
+      const before = el.getBoundingClientRect();
+      window.scrollBy({ top: before.y + before.height / 2 - y, behavior: 'instant' });
+      const after = el.getBoundingClientRect();
+      return y > after.top && y < after.bottom;
+    }, at.y);
+    expect(behind, 'the target is behind the notice').toBe(true);
+  }).toPass({ timeout: 10_000 });
+  return at;
 }
 
 const consent = async (page: Page) =>
   (await page.context().cookies()).filter(c => c.name.includes('consent'));
 
 async function tapAsItAppears(page: Page, target: Locator) {
-  const at = await appearOver(target);
-  expect(at.behind, 'the target is behind the notice').toBe(true);
+  const at = await appearOver(page, target);
   await expect(page.locator('[data-cookie-arming]')).toHaveCount(1);
   await page.touchscreen.tap(at.x, at.y);
   expect(await consent(page), 'the tap did not answer the notice').toEqual([]);
