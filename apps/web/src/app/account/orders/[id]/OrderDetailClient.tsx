@@ -73,7 +73,6 @@ interface OrderDetail {
   walletAmount?: number;
   /** Piastres that went back to the shopper, over every channel, computed by the API. */
   refundedTotal?: number | null;
-  notes?: string;
   customerNotes?: string;
   /** Carrier tracking number, populated when the order is shipped */
   trackingNumber?: string;
@@ -876,28 +875,16 @@ export default function OrderDetailClient() {
       )}
 
       {/* Notes */}
-      {(order.notes || order.customerNotes) && (
+      {order.customerNotes && (
         <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <div className="border-b bg-muted px-4 py-3">
             <h2 className="font-semibold text-foreground">{t('Notes', 'ملاحظات')}</h2>
           </div>
-          <div className="p-4 text-sm text-foreground space-y-3">
-            {order.customerNotes && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
-                  {t('Your Notes', 'ملاحظاتك')}
-                </p>
-                <p>{order.customerNotes}</p>
-              </div>
-            )}
-            {order.notes && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
-                  {t('Store Notes', 'ملاحظات المتجر')}
-                </p>
-                <p>{order.notes}</p>
-              </div>
-            )}
+          <div className="p-4 text-sm text-foreground">
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              {t('Your Notes', 'ملاحظاتك')}
+            </p>
+            <p>{order.customerNotes}</p>
           </div>
         </div>
       )}
