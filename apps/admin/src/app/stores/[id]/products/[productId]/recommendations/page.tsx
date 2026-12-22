@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { useAuth } from '../../../../../../lib/auth';
 import { apiGet, apiPut } from '../../../../../../lib/api';
@@ -40,6 +41,9 @@ export default function ProductRecommendationsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed load is its own state: empty sections would read as "no picks", and Save would erase the real ones.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { success: toastSuccess, error: toastError } = useToast();
 
   useEffect(() => {
@@ -50,6 +54,7 @@ export default function ProductRecommendationsPage() {
     async function load() {
       setLoading(true);
       setError(null);
+      setLoadError(null);
 
       // Fetch product + relations in parallel — sequential ones meant
       // a slow /products call delayed the relations render, and any
@@ -76,7 +81,7 @@ export default function ProductRecommendationsPage() {
 
       if (relError) {
         if (relError.status !== 404) {
-          setError(t('errors.loadFailed'));
+          setLoadError(t('errors.loadFailed'));
         }
         setLoading(false);
         return;
@@ -111,7 +116,7 @@ export default function ProductRecommendationsPage() {
     // dev mode where its identity isn't preserved. We deliberately omit
     // it — the load only depends on auth/store/product identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, storeId, productId]);
+  }, [isAuthenticated, storeId, productId, attempt]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -199,7 +204,7 @@ export default function ProductRecommendationsPage() {
       subtitle={t('subtitle')}
       actions={
         <div className="flex gap-2">
-          <Button onClick={handleSave} isLoading={saving}>
+          <Button onClick={handleSave} isLoading={saving} disabled={loadError !== null}>
             {tActions('save')}
           </Button>
           <Link href={`/stores/${storeId}/products/${productId}/edit`}>
@@ -216,26 +221,30 @@ export default function ProductRecommendationsPage() {
 
       <AutoRecommendationsSwitch storeId={storeId} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <RelationSection
-          kind="crossSell"
-          storeId={storeId}
-          items={crossSell}
-          max={MAX_CROSS_SELL}
-          excludeIds={allSelectedIds}
-          onAdd={addCrossSell}
-          onRemove={removeCrossSell}
-        />
-        <RelationSection
-          kind="upsell"
-          storeId={storeId}
-          items={upsell}
-          max={MAX_UPSELL}
-          excludeIds={allSelectedIds}
-          onAdd={addUpsell}
-          onRemove={removeUpsell}
-        />
-      </div>
+      {loadError !== null ? (
+        <ErrorState message={loadError} onRetry={() => setAttempt(a => a + 1)} />
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <RelationSection
+            kind="crossSell"
+            storeId={storeId}
+            items={crossSell}
+            max={MAX_CROSS_SELL}
+            excludeIds={allSelectedIds}
+            onAdd={addCrossSell}
+            onRemove={removeCrossSell}
+          />
+          <RelationSection
+            kind="upsell"
+            storeId={storeId}
+            items={upsell}
+            max={MAX_UPSELL}
+            excludeIds={allSelectedIds}
+            onAdd={addUpsell}
+            onRemove={removeUpsell}
+          />
+        </div>
+      )}
 
       {/* AI-generated cross-sell picks from the bulk-ai-recommendations
           sweep — see _components/AiSuggestionsPanel.tsx. The picks are
@@ -260,7 +269,7 @@ export default function ProductRecommendationsPage() {
         >
           {tActions('cancel')}
         </Button>
-        <Button onClick={handleSave} isLoading={saving}>
+        <Button onClick={handleSave} isLoading={saving} disabled={loadError !== null}>
           {tActions('save')}
         </Button>
       </div>

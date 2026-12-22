@@ -16,6 +16,7 @@ import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from 'react';
 import { Input, Textarea, useToast, PlusGlyph } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost, apiPut, apiDelete } from '@/lib/api';
 import { SparkleIcon } from '@/components/SparkleIcon';
@@ -356,7 +357,9 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
           <>
             <p className="mb-4 text-xs text-muted-foreground">{t('description')}</p>
 
-            {loadError && <p className="mb-4 text-sm text-destructive-ink">{t('loadError')}</p>}
+            {loadError && (
+              <ErrorState compact message={t('loadError')} onRetry={() => void fetchFaqs()} />
+            )}
 
             {/* AI draft rows */}
             {aiDrafts.length > 0 && (
@@ -436,7 +439,7 @@ export const ProductFaqSection = forwardRef<ProductFaqSectionHandle, Props>(
             )}
 
             {/* Saved FAQ rows */}
-            {faqs.length === 0 && aiDrafts.length === 0 && (
+            {!loadError && faqs.length === 0 && aiDrafts.length === 0 && (
               <p className="mb-4 text-sm text-muted-foreground">{t('empty')}</p>
             )}
 

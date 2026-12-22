@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from './ErrorState';
 import { useState, useEffect, type ReactNode } from 'react';
 import { useToast } from '@ebda/ui';
 import { apiGet, apiPut } from '../lib/api';
@@ -372,15 +373,19 @@ export function FooterLinksEditor({
   const [storedFooterLinks, setStoredFooterLinks] = useState<StoreSettings['footerLinks']>();
   const [utilityBarEnabled, setUtilityBarEnabled] = useState(true);
   const [utilityLinks, setUtilityLinks] = useState<UtilityBarLink[]>(DEFAULT_UTILITY_LINKS);
+  // A failed load is its own state: the default links must never read as the merchant's, nor be saved over them.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function loadSettings() {
       try {
-        const { data } = await apiGet<{ store: { settings: StoreSettings } }>(
+        const { data, error } = await apiGet<{ store: { settings: StoreSettings } }>(
           `/api/v1/stores/${storeId}`
         );
         if (cancelled) return;
+        setLoadError(error ? error.message : null);
         if (data?.store) {
           const settings = (data.store.settings || {}) as StoreSettings;
           if (settings.footerLinks) {
@@ -439,7 +444,7 @@ export function FooterLinksEditor({
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
   // Keep stateRef in sync with live editor state so the editor can read
   // the current (unsaved) values for the preview-draft bundle.
@@ -476,12 +481,17 @@ export function FooterLinksEditor({
   async function handleSave(opts?: { silent?: boolean }): Promise<boolean> {
     // A unified (silent) save fired before this editor finished loading would
     // persist DEFAULT links over the merchant's real ones — skip until loaded.
-    if (opts?.silent && isLoading) return true;
+    if (opts?.silent && (isLoading || loadError !== null)) return true;
     setIsSaving(true);
     try {
-      const { data: getData } = await apiGet<{ store: { settings: StoreSettings } }>(
-        `/api/v1/stores/${storeId}`
-      );
+      const { data: getData, error: getError } = await apiGet<{
+        store: { settings: StoreSettings };
+      }>(`/api/v1/stores/${storeId}`);
+      // Without the fresh settings a save would write these keys alone over everything else.
+      if (getError) {
+        showError(t('toastErrorTitle'), getError.message || t('toastFailedSave'));
+        return false;
+      }
       const currentSettings = (getData?.store?.settings || {}) as StoreSettings;
       // Each instance writes ONLY the keys for its section so two cards (utility
       // near the header, links in the footer) never clobber each other — the
@@ -625,6 +635,18 @@ export function FooterLinksEditor({
       <div className="flex items-center justify-center py-8">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <ErrorState
+        message={loadError}
+        onRetry={() => {
+          setIsLoading(true);
+          setAttempt(a => a + 1);
+        }}
+      />
     );
   }
 

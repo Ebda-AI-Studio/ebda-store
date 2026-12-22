@@ -16,6 +16,7 @@ import { formatMoney } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { EbdaBillingReceipt } from '@/components/billing/EbdaBillingReceipt';
 import { InstapayPanel } from '@/components/billing/InstapayPanel';
+import { ErrorState } from '@/components/ErrorState';
 import { InstapayReceiptForm } from '@/components/instapay/InstapayReceiptForm';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { apiGet, apiPost, apiRequest } from '../../../../../lib/api';
@@ -135,6 +136,7 @@ export default function AddonsPage() {
   const { success: toastSuccess, error: toastError } = useToast();
   const [data, setData] = useState<AddonsData | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -156,6 +158,8 @@ export default function AddonsPage() {
     if (r.error || !r.data) return setFailed(true);
     setFailed(false);
     setData(r.data);
+    // A failed history load must never read as "no purchases".
+    setHistoryError(h.error ? h.error.message : null);
     if (h.data) setHistory(h.data.items);
     return r.data;
   }, [base]);
@@ -540,7 +544,9 @@ export default function AddonsPage() {
             data-testid="addon-history"
           >
             <h2 className="text-sm font-semibold">{t('historyHeading')}</h2>
-            {history.length === 0 ? (
+            {historyError !== null ? (
+              <ErrorState compact message={historyError} onRetry={() => void load()} />
+            ) : history.length === 0 ? (
               <p className="mt-1 text-sm text-muted-foreground">{t('historyEmpty')}</p>
             ) : (
               <ul className="divide-y divide-border">

@@ -6,6 +6,7 @@ import { Input } from '@ebda/ui';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../../../../lib/api';
+import { ErrorState } from '@/components/ErrorState';
 
 export interface ProductSummary {
   id: string;
@@ -31,6 +32,7 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
   const [results, setResults] = useState<ProductSummary[]>([]);
   const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -43,9 +45,11 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
       }
       setSearching(true);
       try {
-        const { data } = await apiGet<{ products: ProductSummary[] }>(
+        const { data, error } = await apiGet<{ products: ProductSummary[] }>(
           `/api/v1/stores/${storeId}/products?search=${encodeURIComponent(q)}&limit=25`
         );
+        // A failed search is not "no results".
+        setLoadError(error ? error.message : null);
         const filtered = (data?.products ?? []).filter(p => !excludeIds.includes(p.id));
         setResults(filtered);
         setOpen(true);
@@ -101,6 +105,12 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
         )}
       </div>
 
+      {open && !searching && loadError !== null && (
+        <div className="absolute z-10 mt-1 w-full rounded-lg border bg-card shadow-md px-3">
+          <ErrorState compact message={loadError} onRetry={() => void search(query)} />
+        </div>
+      )}
+
       {open && results.length > 0 && (
         <div className="absolute z-10 mt-1 w-full rounded-lg border bg-card shadow-md max-h-60 overflow-y-auto overscroll-contain">
           {results.map(product => (
@@ -143,7 +153,7 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
         </div>
       )}
 
-      {open && !searching && query.trim() && results.length === 0 && (
+      {open && !searching && loadError === null && query.trim() && results.length === 0 && (
         <div className="absolute z-10 mt-1 w-full rounded-lg border bg-card shadow-md px-3 py-4 text-center text-sm text-muted-foreground">
           {t('noResults')}
         </div>

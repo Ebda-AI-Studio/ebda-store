@@ -15,6 +15,7 @@ import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { pctToBps } from './pct';
 import { wholesalePlanName } from '@/lib/plan-labels';
@@ -72,15 +73,23 @@ export default function CustomerGroupsPage() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   useInlineFormGuard(showModal, form, editing?.id ?? null);
 
+  // A failed load is its own state: it must never read as "you have no groups".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchGroups = useCallback(async () => {
     try {
-      const { data } = await apiGet<{ groups: CustomerGroup[] }>(
+      const { data, error: apiError } = await apiGet<{ groups: CustomerGroup[] }>(
         `/api/v1/stores/${storeId}/customer-groups`
       );
+      if (apiError) {
+        setLoadError(apiError.message || t('loadFailed'));
+        return;
+      }
       setGroups(data?.groups ?? []);
+      setLoadError(null);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('loadFailed'));
+      setLoadError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -252,6 +261,14 @@ export default function CustomerGroupsPage() {
 
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
+        ) : loadError ? (
+          <ErrorState
+            message={loadError}
+            onRetry={() => {
+              setLoading(true);
+              void fetchGroups();
+            }}
+          />
         ) : groups.length === 0 ? (
           <div className="rounded-md border border-dashed py-12 text-center">
             <p className="text-sm font-medium">{t('emptyTitle')}</p>

@@ -73,6 +73,13 @@ export function useQr(storeId: string) {
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle');
   const [target, setTarget] = useState<QrTarget>({ kind: 'store' });
   const [stats, setStats] = useState<QrStatRow[] | null>(null);
+  // A failed stats load is its own state: it must never read as "no scans".
+  const [statsError, setStatsError] = useState<string | null>(null);
+  const reloadStats = async () => {
+    const res = await apiGet<{ rows: QrStatRow[] }>(`/api/v1/stores/${storeId}/qr/stats?days=30`);
+    setStatsError(res.error ? res.error.message : null);
+    setStats(res.data?.rows ?? []);
+  };
   const [logo, setLogo] = useState<{ dataUrl: string; image: HTMLImageElement } | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
 
@@ -101,6 +108,7 @@ export function useQr(storeId: string) {
       setDesign(s.settings.design);
       setWhatsappText(s.settings.whatsappText ?? '');
       setSaved(JSON.stringify({ d: s.settings.design, w: s.settings.whatsappText ?? '' }));
+      setStatsError(statsRes.error ? statsRes.error.message : null);
       setStats(statsRes.data?.rows ?? []);
       setLoading(false);
     })();
@@ -194,5 +202,7 @@ export function useQr(storeId: string) {
     saveState,
     save,
     stats,
+    statsError,
+    reloadStats,
   };
 }

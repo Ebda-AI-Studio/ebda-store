@@ -105,6 +105,7 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
   const [returns, setReturns] = useState<ReturnRecord[]>([]);
   const [stats, setStats] = useState<ReturnsStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReturnFilter>('all');
   const [meta, setMeta] = useState<ListMeta>({ page: 1, limit: 20, total: 0, totalPages: 1 });
   // Bumped by refreshAll after a lifecycle mutation: the fetch effect owns EVERY list request, so
@@ -119,16 +120,20 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     setIsLoading(true);
     try {
       const statusFilter = filter === 'all' ? '' : `&status=${filter}`;
-      const { data } = await apiGet<{ returns: ReturnRecord[]; meta: ListMeta }>(
+      const { data, error: apiError } = await apiGet<{ returns: ReturnRecord[]; meta: ListMeta }>(
         `/api/v1/stores/${storeId}/returns/admin/list?page=${meta.page}&limit=${meta.limit}${statusFilter}`
       );
       if (!isLatest()) return;
+      // A failed load is its own state: it must never read as "no returns".
+      setLoadError(apiError ? apiError.message : null);
       if (data) {
         setReturns(data.returns);
         setMeta(data.meta);
       }
     } catch (error) {
-      if (isLatest()) console.error('Failed to fetch returns:', error);
+      if (!isLatest()) return;
+      console.error('Failed to fetch returns:', error);
+      setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
       if (isLatest()) setIsLoading(false);
     }
@@ -312,6 +317,7 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     returns,
     stats,
     isLoading,
+    loadError,
     filter,
     meta,
     approve,

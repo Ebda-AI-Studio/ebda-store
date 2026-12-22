@@ -50,6 +50,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { formatPrice, minorToMajor } from '@/lib/format';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ImageUpload } from '../../../../components/ImageUpload';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { BundleItemPicker, type BundleItemRow } from './_components/BundleItemPicker';
@@ -164,13 +165,23 @@ export default function BundlesPage() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [allocationSuggestion, setAllocationSuggestion] = useState<number | null>(null);
 
+  // A failed load is its own state: it must never read as "you have no bundles".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchBundles = useCallback(async () => {
     try {
-      const { data } = await apiGet<{ bundles: Bundle[] }>(`/api/v1/stores/${storeId}/bundles`);
+      const { data, error: apiError } = await apiGet<{ bundles: Bundle[] }>(
+        `/api/v1/stores/${storeId}/bundles`
+      );
+      if (apiError) {
+        setLoadError(apiError.message || t('loadFailed'));
+        return;
+      }
       setBundles(data?.bundles ?? []);
+      setLoadError(null);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('loadFailed'));
+      setLoadError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -544,6 +555,14 @@ export default function BundlesPage() {
 
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
+        ) : loadError ? (
+          <ErrorState
+            message={loadError}
+            onRetry={() => {
+              setLoading(true);
+              void fetchBundles();
+            }}
+          />
         ) : bundles.length === 0 ? (
           <div className="rounded-md border border-dashed py-12 text-center">
             <p className="text-sm font-medium">{t('emptyTitle')}</p>

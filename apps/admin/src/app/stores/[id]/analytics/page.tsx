@@ -138,9 +138,14 @@ export default function AnalyticsPage() {
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <TopProductsTable products={topProducts} />
+            {/* With a failed load, an empty card would say "none": the alert above carries it. */}
+            {(error === null || topProducts.length > 0) && (
+              <TopProductsTable products={topProducts} />
+            )}
             <RecentOrdersCard orders={recentOrders} />
-            <LowStockAlertsCard products={lowStockProducts} />
+            {(error === null || lowStockProducts.length > 0) && (
+              <LowStockAlertsCard products={lowStockProducts} />
+            )}
           </div>
 
           <PriceSourceCard storeId={storeId} rangeQs={rangeQs} />

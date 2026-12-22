@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { apiGet, apiPost } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useAuth } from '../../lib/auth';
@@ -60,6 +61,7 @@ export function ReplaceHistory(props: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const productId = props.mode === 'product' ? props.productId : null;
   const refreshTrigger = props.mode === 'runs' ? props.refreshTrigger : undefined;
   const base = `/api/v1/stores/${storeId}/ai`;
@@ -79,8 +81,9 @@ export function ReplaceHistory(props: Props) {
       await loadChanges(`productId=${encodeURIComponent(productId)}`);
     } else {
       const { data, error: err } = await apiGet<Run[]>(`${base}/replace-runs`);
-      if (err) setError(err.message || t('errorLoad'));
-      else setRuns(data ?? []);
+      // A failed list load is its own state: it must never read as "no runs".
+      setLoadError(err ? err.message || t('errorLoad') : null);
+      if (!err) setRuns(data ?? []);
     }
     setLoading(false);
   }, [base, productId, loadChanges, t]);
@@ -198,6 +201,8 @@ export function ReplaceHistory(props: Props) {
         </div>
       ) : loading ? (
         <p className="mt-3 text-sm text-muted-foreground">{t('loading')}</p>
+      ) : loadError ? (
+        <ErrorState compact message={loadError} onRetry={() => void load()} />
       ) : runs.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">{t('empty')}</p>
       ) : (
