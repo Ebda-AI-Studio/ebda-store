@@ -6,7 +6,7 @@ runs:
     - name: npm ci (runner-local node_modules store when EBDA_RUNS_ON is set)
       shell: bash
       env:
-        # Composite actions cannot read the `vars` context; the runner type is the same fact (EBDA_RUNS_ON set <=> Umbra self-hosted).
+        # Composite actions cannot read the `vars` context; the runner type is the same fact (self-hosted <=> a runner-local npm store).
         EBDA_RUNS_ON: ${{ runner.environment == 'self-hosted' && '1' || '' }}
       run: bash scripts/ci/npm-ci-reuse.sh
     # Build-time assets (docs/plans/2026-11-24-help-corpus-build-time.md): the assistant's help corpus module + capability registry are git-ignored outputs.

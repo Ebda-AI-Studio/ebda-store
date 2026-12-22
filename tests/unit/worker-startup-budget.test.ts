@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +13,8 @@ import {
   partitionCpuProblems,
   median,
   minSample,
+  nearCeilingWarnings,
+  printGzipContributors,
   relativeProblems,
   standInImporterProblems,
   verdict,
@@ -387,5 +390,42 @@ describe('what a change adds to the bundle is printed', () => {
       'api gzipped bundle vs origin/main: +10000 B (origin/main 2360000 B)'
     );
     expect(bundleGrowthLine('api', 2_359_000, 2_360_000, 'origin/main')).toContain(': -1000 B');
+  });
+});
+
+describe('QUEUE-RED-ROOTS: size reports (OPTIMIZE-1221)', () => {
+  const b = { bundleBytes: 1000, bundleGzipBytes: 400 };
+  it('warns from 95% of a ceiling, never below, and says nothing over it (that is the blocking problem)', () => {
+    expect(nearCeilingWarnings({ bundleBytes: 940, bundleGzipBytes: 379 }, b)).toEqual([]);
+    const w = nearCeilingWarnings({ bundleBytes: 500, bundleGzipBytes: 381 }, b);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toContain('gzipped bundle size is at 95.3%');
+    expect(nearCeilingWarnings({ bundleBytes: 1001, bundleGzipBytes: 401 }, b)).toEqual([]);
+  });
+  it('the admin ceiling stays the one Ahmad set (never raised to make a red go away)', () => {
+    expect(adminBudget.bundleGzipBytes).toBe(3_900_000);
+  });
+  it('ranks packages and files by their real gzip size and skips the static assets', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'gz-contrib-'));
+    try {
+      const put = (rel: string, body: string) => {
+        mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        writeFileSync(path.join(dir, rel), body);
+      };
+      const noise = Array.from({ length: 4000 }, (_, i) => `v${i}=${(i * 7919) % 10007};`).join('');
+      put('server-functions/default/node_modules/big-lib/index.js', noise);
+      put('server-functions/default/node_modules/small-lib/index.js', 'x=1;');
+      put('server-functions/default/handler.mjs', 'export {}');
+      put('assets/huge.js', noise.repeat(4));
+      const lines: string[] = [];
+      const r = printGzipContributors(dir, 30, (l: string) => lines.push(l));
+      expect(r.found).toBe(true);
+      expect(r.pkgs[0][0]).toBe('big-lib');
+      expect(JSON.stringify(r.files)).not.toContain('assets');
+      expect(lines.join('\n')).toContain('gzip contributors by package');
+      expect(printGzipContributors(path.join(dir, 'nope'), 30, () => {}).found).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

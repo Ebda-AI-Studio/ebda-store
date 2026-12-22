@@ -61,10 +61,8 @@ describe('ci.yml wiring', () => {
     const lightest = {
       heavy: 'false',
       docsOnly: 'true',
-      marketing: 'false',
       builder: 'false',
-      web: 'false',
-      admin: 'false',
+      dryRunApps: '[]',
     };
     for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
       const v = verdict('merge_group', { ...ok(['guards']), 'first-shop': { result } }, lightest);

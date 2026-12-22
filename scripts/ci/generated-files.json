@@ -1,0 +1,53 @@
+{
+  "_doc": "ONE list of every committed generated file (retro-1222 item 9). A generated file is never edited by hand: when a rebase conflicts in one, take either side, run `npm run gen:all`, and commit the result. `proof` is the workflow or unit test that fails when the output is stale. A new *.generated.* file is added here with its generator.",
+  "generators": [
+    {
+      "id": "cf-schema",
+      "regenerate": ["node", "packages/cf-schema/scripts/generate.mjs"],
+      "check": ["node", "packages/cf-schema/scripts/generate.mjs", "--check"],
+      "proof": ".github/workflows/cf-schema-current.yml",
+      "outputs": [
+        "packages/cf-schema/generated/manifest.json",
+        "packages/cf-schema/generated/prisma-meta.json",
+        "packages/cf-schema/migrations/platform/0001_init.sql",
+        "packages/cf-schema/migrations/store/0001_init.sql",
+        "packages/cf-schema/src/platform/schema.generated.ts",
+        "packages/cf-schema/src/store/migrations.generated.ts",
+        "packages/cf-schema/src/store/schema.generated.ts"
+      ]
+    },
+    {
+      "id": "erasure-registry",
+      "regenerate": ["node", "scripts/cf/gen-erasure-registry.mjs"],
+      "check": ["node", "scripts/cf/gen-erasure-registry.mjs", "--check"],
+      "proof": ".github/workflows/cf-schema-current.yml",
+      "outputs": ["apps/api/src/cf/erasure/registry.generated.ts"]
+    },
+    {
+      "id": "tenant-guard-schema",
+      "regenerate": ["node", "packages/database/scripts/gen-tenant-guard-schema.mjs"],
+      "check": ["node", "packages/database/scripts/gen-tenant-guard-schema.mjs", "--check"],
+      "proof": "tests/unit/tenant-guard-schema-snapshot.test.ts",
+      "outputs": ["packages/database/src/tenant-guard-schema.generated.ts"]
+    }
+  ],
+  "_manual": "Generated files whose generator has no --check yet, so they are not in `generators`. Each names its generator.",
+  "manual": [
+    {
+      "output": "apps/admin/src/i18n/route-namespaces.generated.ts",
+      "generator": "npm run gen:i18n-routes -w apps/admin"
+    },
+    {
+      "output": "apps/admin/src/lib/settings-search-index.generated.json",
+      "generator": "npm run gen:settings-search -w apps/admin"
+    },
+    {
+      "output": "apps/web/src/lib/look-font-faces.generated.ts",
+      "generator": "node scripts/fonts/self-host-look-fonts.mjs"
+    },
+    {
+      "output": "packages/shared/src/barcode/shapes.generated.ts",
+      "generator": "node scripts/gen-barcode-masks.mjs"
+    }
+  ]
+}

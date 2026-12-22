@@ -334,6 +334,61 @@ export function printOnDiskContributors(dir, top = 40) {
 }
 
 /**
+ * QUEUE-RED-ROOTS / OPTIMIZE-1221. Report only: the top contributors to the GZIPPED Worker size, measured for real (each file under the OpenNext
+ * output is gzipped on its own, then grouped by package), because the raw-byte reports above rank by weight that gzips away and the
+ * prebundled OpenNext handler hides its inputs from the metafile. `.open-next/assets` (static files, not in the Worker) is skipped.
+ * Returns { found, pkgs, files } (rows of [name, gzipBytes]) and prints them; a missing directory prints one line saying so.
+ */
+export function printGzipContributors(dir, top = 30, log = console.log) {
+  const byPkg = new Map();
+  const files = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (!(d === dir && (e.name === 'assets' || e.name === 'cache'))) walk(p);
+      } else if (e.isFile() && /\.(m?js|cjs|json|wasm|bin)$/.test(e.name)) {
+        const gz = gzipSync(readFileSync(p)).length;
+        files.push([path.relative(dir, p), gz]);
+        const m = p.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+        const pkg = m ? m[m.length - 1].replace(/^node_modules\/|\/$/g, '') : '(own code)';
+        byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + gz);
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    log(`gzip contributors: ${dir} is not there (nothing to report)`);
+    return { found: false, pkgs: [], files: [] };
+  }
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  const pkgs = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top);
+  const biggest = files.sort((a, b) => b[1] - a[1]).slice(0, top);
+  log(
+    `gzip contributors by package (top ${top}, gzip bytes of each file, under ${dir}):\n${fmt(pkgs)}`
+  );
+  log(`gzip contributors by file (top ${top}):\n${fmt(biggest)}`);
+  return { found: true, pkgs, files: biggest };
+}
+
+/** OPTIMIZE-1221: a size inside the ceiling but past `pct` of it is a warning (the next PR will trip it); over the ceiling is the blocking problem already. */
+export function nearCeilingWarnings(measured, budget, pct = 0.95) {
+  const out = [];
+  for (const [key, label] of [
+    ['bundleBytes', 'bundle size'],
+    ['bundleGzipBytes', 'gzipped bundle size'],
+  ]) {
+    const used = measured[key] / budget[key];
+    if (measured[key] <= budget[key] && used >= pct)
+      out.push(
+        `${label} is at ${(used * 100).toFixed(1)}% of the ceiling (${measured[key]} of ${budget[key]} B); keep it under ${pct * 100}%`
+      );
+  }
+  return out;
+}
+
+/**
  * Report only: which built server chunks mention a given module path, with a little context. A duplicated module (the same
  * catalogue in two layers) shows up as several consumer chunks; the importer is then one grep away.
  */
@@ -636,6 +691,7 @@ async function main() {
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
     printBundleContributors(metafile, BUNDLE_NAME);
     printOnDiskContributors(path.join(API, '.open-next', 'server-functions'));
+    printGzipContributors(path.join(API, '.open-next'));
     printChunkConsumers(path.join(API, '.open-next', 'server-functions'), 'messages/ar.json');
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
@@ -761,6 +817,8 @@ async function main() {
       problems,
       process.argv.includes('--cpu-report-only')
     );
+    for (const w of nearCeilingWarnings(measured, budget))
+      console.log(`::warning title=${APP_NAME} Worker size near its ceiling::${w}`);
     if (reported.length)
       console.log(
         `::warning title=${APP_NAME} startup CPU (report only, not blocking)::${reported.join('; ')}`

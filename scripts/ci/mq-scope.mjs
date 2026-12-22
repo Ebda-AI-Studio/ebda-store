@@ -134,31 +134,54 @@ const WEB_ADMIN_RAILS =
  * True on the `ci:full` label, an empty diff, classify's `all` (root config, global packages), apps/web (apps/admin) or anything either
  * imports, and any budget / generator / gate file above. False only when every changed file is positively outside all of those.
  * Two PRs that each fit but together do not are caught because the group is measured as a whole against main.
- * @returns {{ web: boolean, admin: boolean }}
+ * `orders` (DRAFT-LANE-1222) ships through the same OpenNext build; the full tier's `Build` only runs a plain `next build` of it.
+ * @returns {{ web: boolean, admin: boolean, orders: boolean }}
  */
 export function webAdminNeeded({ files, labels = [], workspaces = loadWorkspaces() }) {
   const changed = (files ?? []).filter(Boolean);
-  if (labels.includes('ci:full') || changed.length === 0) return { web: true, admin: true };
-  if (changed.some(f => WEB_ADMIN_RAILS.test(f))) return { web: true, admin: true };
+  const every = { web: true, admin: true, orders: true };
+  if (labels.includes('ci:full') || changed.length === 0) return every;
+  if (changed.some(f => WEB_ADMIN_RAILS.test(f))) return every;
   const r = classify(changed, workspaces);
-  if (r.all) return { web: true, admin: true };
-  return { web: r.workspaces.includes('apps/web'), admin: r.workspaces.includes('apps/admin') };
+  if (r.all) return every;
+  return {
+    web: r.workspaces.includes('apps/web'),
+    admin: r.workspaces.includes('apps/admin'),
+    orders: r.workspaces.includes('apps/orders'),
+  };
+}
+
+/**
+ * DRAFT-LANE-1222: a light merge group skips `Build`, the only queue job that builds docs, help and status, so the ones its diff reaches get
+ * a dry-run leg of their own. On the full tier `Build` runs the same `npm run build` for them, so they add no leg there.
+ */
+const LIGHT_BUILDS = ['docs', 'help', 'status'];
+export function lightBuildApps({ files, workspaces = loadWorkspaces() }) {
+  const r = classify((files ?? []).filter(Boolean), workspaces);
+  return LIGHT_BUILDS.filter(app => r.workspaces.includes(`apps/${app}`));
 }
 
 /** The Worker apps the merge group's dry-run matrix runs (JSON for `fromJSON`). Empty = the job is skipped on purpose. */
-export function dryRunApps({ marketing, web, admin }) {
-  return [marketing && 'marketing', web && 'web', admin && 'admin'].filter(Boolean);
+export function dryRunApps({ marketing, web, admin, orders, light = [] }) {
+  return [
+    marketing && 'marketing',
+    web && 'web',
+    admin && 'admin',
+    orders && 'orders',
+    ...light,
+  ].filter(Boolean);
 }
 
-/** @returns {{ heavy: boolean, reason: string, docsOnly: boolean, marketing: boolean, builder: boolean, web: boolean, admin: boolean, dryRunApps: string[] }} */
+/** @returns {{ heavy: boolean, reason: string, docsOnly: boolean, marketing: boolean, builder: boolean, web: boolean, admin: boolean, orders: boolean, dryRunApps: string[] }} */
 export function decideScope(a) {
   const base = decideScopeBase(a);
   const wa = webAdminNeeded(a);
+  const light = base.heavy ? [] : lightBuildApps(a);
   return {
     ...base,
     builder: builderNeeded(a),
     ...wa,
-    dryRunApps: dryRunApps({ marketing: base.marketing, ...wa }),
+    dryRunApps: dryRunApps({ marketing: base.marketing, ...wa, light }),
   };
 }
 
@@ -200,7 +223,7 @@ async function main() {
         builder: true,
         web: true,
         admin: true,
-        dryRunApps: ['marketing', 'web', 'admin'],
+        dryRunApps: ['marketing', 'web', 'admin', 'orders'],
       };
     else {
       if (!BASE_SHA || !HEAD_SHA) throw new Error('missing merge group shas');
@@ -217,7 +240,7 @@ async function main() {
       builder: true,
       web: true,
       admin: true,
-      dryRunApps: ['marketing', 'web', 'admin'],
+      dryRunApps: ['marketing', 'web', 'admin', 'orders'],
     };
   }
   console.log(

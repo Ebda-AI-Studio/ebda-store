@@ -41,9 +41,11 @@ function jobRuns(
 }
 
 describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
-  it('the job exists with 2 shards and waits for the PR path detection', () => {
+  it('the job exists with 4 shards (CI-SPEED-1) and waits for the PR path detection', () => {
     expect(job).toBeTruthy();
-    expect(job.strategy.matrix.shard).toEqual([1, 2]);
+    expect(job.strategy.matrix.shard).toEqual([1, 2, 3, 4]);
+    expect(job.name).toContain('shard {0}/4');
+    expect(JSON.stringify(job.steps)).toContain('--shard=${{ matrix.shard }}/4');
     expect(job.needs).toEqual(expect.arrayContaining(['tested-tree', 'changes']));
     expect(job.if).toMatch(/always\(\)/); // `changes` is skipped off-PR; without always() the job would never run in the queue
   });

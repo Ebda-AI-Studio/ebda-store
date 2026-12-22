@@ -72,7 +72,7 @@ concurrency:
 env:
   # wrangler >= 4.110 needs Node >= 22, and cf-deploy runs wrangler on 22.
   NODE_VERSION: '22'
-  # npm on the Umbra runner (2026-10-25: `npm ci` sat 22 min with no output on a loaded guest, then the job was
+  # npm on a slow runner (2026-10-25: `npm ci` sat 22 min with no output on a loaded guest, then the job was
   # cancelled): use the runner's local ~/.npm first, skip the post-install audit and funding round-trips (each is
   # a registry request that can stall), and bound a stalled fetch instead of waiting out the job.
   NPM_CONFIG_PREFER_OFFLINE: 'true'
@@ -128,7 +128,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -218,7 +218,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -322,7 +322,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -365,7 +365,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -389,7 +389,7 @@ jobs:
       - name: Type check (affected workspaces)
         env:
           TSCONFIGS: ${{ needs.changes.outputs.typecheck }}
-          # 4 GB, not the 2 GB default: a fold-sized affected set ran tsc out of heap on Umbra (#367).
+          # 4 GB, not the 2 GB default: a fold-sized affected set ran tsc out of heap on a CI runner (#367).
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           status=0
@@ -433,7 +433,7 @@ jobs:
         # job, sets UNIT_SHARDS and is the count `unit-gate` requires.
         shard: ${{ fromJSON(((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '3' && '[1,2,3]' || ((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '2' && '[1,2]' || '[1]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    # 35, not 20: on a congested Umbra runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
+    # 35, not 20: on a congested runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
     # the job was CANCELLED while its 3.7 minutes of tests were still running (#253, #256: cancelled, not failed).
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 45 || 95 }} # 35 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
@@ -441,7 +441,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -468,7 +468,7 @@ jobs:
 
       - name: Install Chromium and its system dependencies
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
-        # The unit suite measures chart layout in a real browser, including on Umbra.
+        # The unit suite measures chart layout in a real browser, including on a loaded runner.
         run: bash scripts/ci/install-chromium.sh
 
       - name: Fetch the base branch (admin design ratchet compares baselines against it)
@@ -574,9 +574,9 @@ jobs:
   # the editor paths (BUILDER_E2E_PATHS). Run it locally before a PR with
   # `npx playwright test -c playwright.builder.config.ts`.
   builder-e2e:
-    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/2', matrix.shard) }}
+    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/4', matrix.shard) }}
     # CRITICAL-PATH-1: it does not wait for Build (the job installs and builds what it needs itself, no artifact comes from Build), so it starts with the
-    # unit shards instead of after an 11 min Build; 2 shards of the 192 tests (Playwright --shard) halve its 18.5 min. The job id stays for the
+    # unit shards instead of after an 11 min Build; 4 shards of the tests (Playwright --shard) split its run time. The job id stays for the
     # `Merge queue gate`; the check names are not branch-ruleset requirements (only Repo guards, API Worker boots on workerd and the gate are).
     # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
     # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
@@ -585,7 +585,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4] # CI-SPEED-1: 4, not 2 (15 to 17 min per shard was the merge-queue critical path)
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 35, not 25: the green run 42827770627 took 20m03s for 192 tests on one worker (hosted 2 vCPU), 80% of the old
     # cap; a slow runner would cancel a passing suite.
@@ -595,7 +595,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -621,7 +621,7 @@ jobs:
       - name: Run builder E2E
         # on a PR that only matched the router-proof paths the builder suite has nothing to prove
         if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
-        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
+        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/4
         env:
           CI: 'true'
       # ROUTER-PROOF-1: the emailed one-time links against Next's real app router (scripts/ci-affected.mjs ROUTER_PROOF_PATHS). Pull request
@@ -828,7 +828,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -874,13 +874,13 @@ jobs:
         run: bash scripts/cf-build.sh ${{ matrix.app }}
 
       # marketing (static export) and api build with their own script; status's
-      # build script IS its dry-run, so it needs no second one.
+      # build script IS its dry-run, so it needs no second one. docs and help: the legs of a light merge group (mq-scope lightBuildApps).
       - name: Build ${{ matrix.app }}
-        if: contains(fromJSON('["marketing","api","status","accounts"]'), matrix.app)
+        if: contains(fromJSON('["marketing","api","status","accounts","docs","help"]'), matrix.app)
         run: npm run build -w apps/${{ matrix.app }}
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000
-          # 4 GB, not the 2 GB default: the integrated api tsc ran out of heap on Umbra (#367).
+          # 4 GB, not the 2 GB default: the integrated api tsc ran out of heap on a CI runner (#367).
           NODE_OPTIONS: --max-old-space-size=4096
 
       # Marketing performance budget (marketing-levelup P2): up-front JS/CSS/HTML weight per page, no browser, fails the PR.
@@ -1068,7 +1068,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1162,14 +1162,14 @@ jobs:
     # PR: only when a Worker changed. Full lane: always (`changes` is skipped there, hence always()).
     if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    # 30, not 15: the job timeout also covers the Umbra throttle-slot wait (775s on #322, tests then took 6s).
+    # 30, not 15: the job timeout also covers the runner queue wait (775s on #322, tests then took 6s).
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 40 || 90 }} # 30 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1186,6 +1186,9 @@ jobs:
         # The rpc codec reads Prisma.Decimal; without a generated client the stub has no Decimal.
         run: npm run db:generate
       - name: StoreDO / D1 / R2 integration tests
+        # A stall costs 16 minutes, not the job's 40, and stays a FAILURE (no continue-on-error, no automatic re-run).
+        # Merge-queue runs since 12-08: 398 timed, slowest green 13.4 min. The log's "[file start]" lines name the stuck file.
+        timeout-minutes: 16
         run: npm run cf:test:do -w apps/api
       # Decision 10 / D09-033 MUTATION PROOF: removes each layer of the store scope from the real source and requires the two-store tests
       # (workers-do/two-store-isolation + tenant-unresolved-id) to FAIL, on workerd with real StoreDO SQLite + D1. A scope that can be deleted
@@ -1220,7 +1223,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1279,7 +1282,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1306,7 +1309,7 @@ jobs:
 
       - name: Install Chromium and its system dependencies
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
-        # The unit suite measures chart layout in a real browser, including on Umbra.
+        # The unit suite measures chart layout in a real browser, including on a loaded runner.
         run: bash scripts/ci/install-chromium.sh
 
       - name: Fetch the base branch (admin design ratchet compares baselines against it)
@@ -1458,7 +1461,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1610,7 +1613,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1622,6 +1625,7 @@ jobs:
         env:
           CI_PG_PORT: ${{ job.services.postgres.ports['5432'] }}
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+          CI_PG_LOCK_LOG: '1' # QUEUE-RED-ROOTS: log_lock_waits + deadlock_timeout=1s; the failure step below prints who waited
         run: bash scripts/ci/ci-services.sh up
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1808,6 +1812,13 @@ jobs:
             echo '--- api server log tail ---'
             tail -100 "$RUNNER_TEMP"/api-server.log
           fi
+      # QUEUE-RED-ROOTS: who held the lock a 30 s order-create transaction waited on (log_lock_waits is on, see ci-services.sh).
+      - name: Postgres lock waits and deadlocks (service container log)
+        if: failure()
+        run: |
+          cid="$(docker ps -q --filter 'ancestor=pgvector/pgvector:0.8.0-pg17' | head -1)"
+          [ -n "$cid" ] || { echo "no postgres service container on this runner"; exit 0; }
+          docker logs "$cid" 2>&1 | grep -E -B1 -A6 'still waiting|deadlock detected|acquired .*Lock after' | tail -300 || true
       - name: Drop the per-job test database (Mac runner)
         if: always()
         run: bash scripts/ci/ci-services.sh down
@@ -1853,7 +1864,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1935,7 +1946,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -2040,7 +2051,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"

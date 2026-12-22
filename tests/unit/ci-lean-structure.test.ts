@@ -391,8 +391,16 @@ describe('scripts/ci-affected.mjs', () => {
     expect(r.lint).toEqual(['-w apps/admin']);
     expect(r.typecheck).toEqual(['apps/admin/tsconfig.json']);
     expect(r.unit).toEqual(['tests/unit', 'apps/admin/src']);
-    // Ordinary source changes do not dry-run the Worker (~9 billed minutes)...
-    expect(r.workers).toEqual([]);
+    // Ordinary source changes do not dry-run the Worker (~9 billed minutes)... except the merchant admin (CI-SPEED-1, below)
+    expect(r.workers).toEqual(['admin']);
+    expect(run('apps/web/src/app/page.tsx').workers).toEqual([]);
+  });
+
+  it('CI-SPEED-1: a PR that reaches apps/admin dry-runs the admin Worker, as the merge queue does (and never web or orders from it)', () => {
+    expect(run('apps/admin/src/app/page.tsx').workers).toEqual(['admin']);
+    expect(run('packages/ui/src/button.tsx').workers).toEqual(['admin']);
+    expect(run('apps/api/src/x.ts').workers).not.toContain('admin');
+    expect(run('tests/unit/x.test.ts').workers).toEqual([]);
   });
 
   it('...but a change to the Worker own config does', () => {
