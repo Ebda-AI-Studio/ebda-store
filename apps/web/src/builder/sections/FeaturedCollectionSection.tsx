@@ -118,7 +118,7 @@ export function FeaturedCollectionSection({
   settings: FeaturedCollectionSettings;
   products: TemplateProduct[];
   pack: TemplateId;
-  onAddToCart: (productId: string) => Promise<void>;
+  onAddToCart: (productId: string) => Promise<boolean | void>;
   editorMode?: boolean;
 }) {
   const { store } = useStore();

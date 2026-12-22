@@ -189,7 +189,7 @@ interface ProductCardCtaProps {
   viewHref?: string;
   quantityInCart?: number;
   isRtl?: boolean;
-  onAddToCart?: (productId: string) => Promise<void> | void;
+  onAddToCart?: (productId: string) => Promise<boolean | void> | boolean | void;
   className?: string;
   labels?: {
     addToCart?: string;

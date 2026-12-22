@@ -575,7 +575,7 @@ export interface ProductCarouselProps {
   seeAllHref?: string;
   isRtl?: boolean;
   currency?: string;
-  onAddToCart?: (productId: string) => Promise<void> | void;
+  onAddToCart?: (productId: string) => Promise<boolean | void> | boolean | void;
   urlPrefix?: string;
   pack?: import('@ebda/shared').TemplateId;
   // Per-store card customisation — 2026-05-16. Mirrors CategoryGridProps so
@@ -741,7 +741,7 @@ export interface ProductCardProps {
   priority?: boolean;
   /** Current quantity in cart (for showing badge) */
   quantityInCart?: number;
-  onAddToCart?: (productId: string) => Promise<void> | void;
+  onAddToCart?: (productId: string) => Promise<boolean | void> | boolean | void;
   onAddToWishlist?: (productId: string) => void;
   /** True if this product is currently in the compare list. */
   isInCompare?: boolean;
@@ -822,7 +822,7 @@ export interface ProductGridProps {
   showFilters?: boolean;
   /** Map of product IDs to cart quantities */
   cartQuantities?: Record<string, number>;
-  onAddToCart?: (productId: string) => Promise<void> | void;
+  onAddToCart?: (productId: string) => Promise<boolean | void> | boolean | void;
   onAddToWishlist?: (productId: string) => void;
   /** Set of product IDs currently in the compare list. Forwarded per-card. */
   compareIds?: Set<string>;

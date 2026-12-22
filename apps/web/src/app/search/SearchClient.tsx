@@ -49,8 +49,8 @@ function SearchContent() {
 
   const handleAddToCart = async (productId: string) => {
     const product = allProducts.find(p => p.id === productId);
-    if (!product) return;
-    await addItem(
+    if (!product) return false;
+    return addItem(
       {
         id: product.id,
         name: product.name,

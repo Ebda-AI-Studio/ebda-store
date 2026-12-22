@@ -832,16 +832,16 @@ export default function ProductDetailClient({
               showCardPrice={store.theme?.showPriceOnCards === false ? false : undefined}
               onAddToCart={async productId => {
                 const found = relatedProducts.find(x => x.id === productId);
-                if (found)
-                  addItem({
-                    id: found.id,
-                    name: found.name,
-                    nameAr: found.nameAr ?? undefined,
-                    price: found.price,
-                    slug: found.slug,
-                    image: found.images?.[0]?.url,
-                    category: found.categories?.[0]?.category?.name,
-                  });
+                if (!found) return false;
+                return addItem({
+                  id: found.id,
+                  name: found.name,
+                  nameAr: found.nameAr ?? undefined,
+                  price: found.price,
+                  slug: found.slug,
+                  image: found.images?.[0]?.url,
+                  category: found.categories?.[0]?.category?.name,
+                });
               }}
             />
           </section>
@@ -1080,15 +1080,15 @@ export default function ProductDetailClient({
             urlPrefix={storeUrl('')}
             onAddToCart={async productId => {
               const found = relatedProducts.find(x => x.id === productId);
-              if (found)
-                addItem({
-                  id: found.id,
-                  name: found.name,
-                  price: found.price,
-                  slug: found.slug,
-                  image: found.images?.[0]?.url,
-                  category: found.categories?.[0]?.category?.name,
-                });
+              if (!found) return false;
+              return addItem({
+                id: found.id,
+                name: found.name,
+                price: found.price,
+                slug: found.slug,
+                image: found.images?.[0]?.url,
+                category: found.categories?.[0]?.category?.name,
+              });
             }}
           />
         </div>
