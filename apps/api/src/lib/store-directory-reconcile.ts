@@ -7,10 +7,10 @@
  * Rules, per store (Postgres = committed truth, D1 = what lookups read):
  *   - in Postgres, missing from D1            -> sync it in (corrected)
  *   - in D1, gone from Postgres               -> delete the D1 row (corrected)
- *   - `storage_backend = 'do'` rows (Ruling NZ-D14): D1 + the DO own them and Postgres is stale by design, so Postgres NEVER overwrites
- *       one, but the RESTRICTIVE direction is applied: a Postgres row that is inactive / deleted closes the D1 row (status and
- *       deleted_at only) and alerts. `suspended` is the exception (PAY-REOPENS-NOW-1222): a copy may be older than a payment, so it
- *       is never written to D1; it is alerted. A Postgres row that is ABSENT for a `do` store is alert-only, never a delete
+ *   - `storage_backend = 'do'` rows: D1 + the DO own them and Postgres is stale by design, so nothing Postgres says is written to
+ *       one. A Postgres row that is stricter (inactive / suspended / deleted) may be older than a payment or a reopening, so it is
+ *       alert-only (STAMP-1766-1222, PAY-REOPENS-NOW-1222; this ends the closing of NZ-D14): a store closed only in Postgres stays
+ *       open until a person acts. A Postgres row that is ABSENT for a `do` store is alert-only too, never a delete
  *   - differs in slug / status / plan / has-domain / has-pending-domain / deleted:
  *       D1 LESS restrictive than Postgres (e.g. D1 active, Postgres suspended or deleted) -> sync from Postgres (corrected)
  *       D1 MORE restrictive than Postgres (D1 suspended or deleted, Postgres active)    -> KEEP D1 (a store is never
@@ -18,9 +18,9 @@
  * Every correction and every kept-restrictive case is logged and alerted.
  *
  * NEON-ZERO (Ruling NZ-C-10): with no Postgres (no Postgres binding, or the directory read fails) the Postgres side is SKIPPED, never
- * thrown: the tick reconciles D1 against each `do` store's own StoreDO instead (slug and status of the DO record vs the D1 row). The
- * same restrictive rule applies: a DO that is stricter than D1 closes the D1 row (status only), anything else is alert-only. A DO
- * that says `suspended` for a store D1 does not is alert-only too, and its billing reason is never emptied. A DO
+ * thrown: the tick reconciles D1 against each `do` store's own StoreDO instead (slug and status of the DO record vs the D1 row). A
+ * status the copy alone holds never writes D1: a stricter one is alert-only, a looser one is kept restrictive. A copy still
+ * `suspended` for a store D1 does not suspend keeps its billing reason. A DO
  * that cannot be read is alert-only. The report says `postgresSkipped`. Cost if wrong: a Postgres outage silences the Postgres
  * drift repair for that tick (it runs again the next hour).
  */
@@ -64,27 +64,7 @@ const RANK: Record<string, number> = { active: 0, inactive: 1, suspended: 2 };
 const restrictiveness = (status: string, deleted: boolean): number =>
   deleted ? 99 : (RANK[status] ?? 99);
 
-/** Close a `do` row in the restrictive direction only: status and deleted_at, nothing else. */
 class NoPostgresStores extends Error {}
-
-async function closeDoRow(
-  d1: D1Like,
-  row: D1Row,
-  pgStatus: string,
-  pgDeleted: boolean,
-  report: ReconcileReport
-): Promise<void> {
-  // The statement decides on the status D1 holds NOW, not the one read at the start of the tick: the only status a repair writes is
-  // `inactive` over `active`. So it never suspends a store (a payment may be newer than the copy) and never loosens one.
-  const deletedAt = pgDeleted && !row.deleted ? Date.now() : null;
-  await d1
-    .prepare(
-      `UPDATE "stores" SET "status" = CASE WHEN ? = 'inactive' AND "status" = 'active' THEN 'inactive' ELSE "status" END, "deleted_at" = COALESCE("deleted_at", ?) WHERE "id" = ? AND "storage_backend" = 'do'`
-    )
-    .bind(pgStatus, deletedAt, row.id)
-    .run();
-  await purgeRepaired(row, report);
-}
 
 /**
  * A repaired shop must stop being served from its old state at once (Ruling RESOLVE-SWR-2): the repairs write D1 directly, so
@@ -323,14 +303,11 @@ async function reconcileDoSide(
       report.alertOnly.push({ id: row.id, why: `slug differs (D1 ${row.slug}, DO ${rec.slug})` });
     }
     if (rec.status !== row.status) {
-      if (rec.status === 'suspended') {
+      if (restrictiveness(rec.status, false) > restrictiveness(row.status, false)) {
         report.alertOnly.push({
           id: row.id,
-          why: `the DO says suspended, D1 says ${row.status}: left as it is (a copy never suspends a store)`,
+          why: `the DO says ${rec.status}, D1 says ${row.status}: left as it is (a copy never closes a store)`,
         });
-      } else if (restrictiveness(rec.status, false) > restrictiveness(row.status, false)) {
-        await closeDoRow(d1, row, rec.status, false, report);
-        report.corrected.push({ id: row.id, why: `D1 closed to match the DO (${rec.status})` });
       } else {
         report.keptRestrictive.push({
           id: row.id,
@@ -429,7 +406,7 @@ export async function reconcileStoreDirectory(
       deps.doRecord ?? readDoRecord,
       deps.repairMirror ?? repairDoMirror
     );
-    await finish(report, alert);
+    await finish(d1, report, alert);
     return report;
   }
   const liveIds = new Set(live.map(s => s.id));
@@ -442,19 +419,12 @@ export async function reconcileStoreDirectory(
     const pgDeleted = !liveIds.has(s.id);
     const row = d1ById.get(s.id);
     if (row?.backend === 'do') {
-      // D1 + the DO own it (plan N-22): never overwritten from Postgres, but a stricter Postgres state is applied (NZ-D14).
+      // D1 + the DO own it (plan N-22): never written from Postgres. A stricter Postgres state may be older than what reopened
+      // the store, so it is only alerted and a person decides.
       if (restrictiveness(s.status, pgDeleted) > restrictiveness(row.status, !!row.deleted)) {
-        if (s.status === 'suspended' && !pgDeleted) {
-          report.alertOnly.push({
-            id: s.id,
-            why: `Postgres says suspended, D1 says ${row.status}: left as it is (a copy never suspends a store)`,
-          });
-          continue;
-        }
-        await closeDoRow(d1, row, s.status, pgDeleted, report);
-        report.corrected.push({
+        report.alertOnly.push({
           id: s.id,
-          why: `do store closed to match Postgres (${pgDeleted ? 'deleted' : s.status})`,
+          why: `Postgres says ${pgDeleted ? 'deleted' : s.status}, D1 says ${row.status}: left as it is (a copy never closes a store)`,
         });
       }
       // Domains of a do store live in D1 only (Postgres is stale by design): never compared, never read from Postgres (NZ-D21).
@@ -513,14 +483,71 @@ export async function reconcileStoreDirectory(
     deps.repairMirror ?? repairDoMirror,
     true
   );
-  await finish(report, alert);
+  await finish(d1, report, alert);
   return report;
 }
 
+/**
+ * A standing difference (kept restrictive / alert only) is alerted once a day, not every tick: `system_settings` holds
+ * `{ "<store id>|<why>": lastAlertedAtMs }`, the way lib/entity-index-health.ts does. The statuses are part of `why`, so another
+ * difference alerts at once; one that is gone is forgotten. A correction is an event and is always sent. When the row cannot be
+ * read or written, the alert goes out.
+ */
+const ALERTED_KEY = 'store_directory_alerted';
+const DAY_MS = 86_400_000;
+const NAMED_MAX = 20;
+const BODY_MAX = 3300;
+
+async function readAlerted(d1: D1Like): Promise<Record<string, number>> {
+  try {
+    const { results } = await d1
+      .prepare('SELECT value FROM system_settings WHERE key = ?1')
+      .bind(ALERTED_KEY)
+      .all<{ value: string }>();
+    const v = results?.[0]?.value;
+    return v ? (JSON.parse(v) as Record<string, number>) : {};
+  } catch (err) {
+    logger.warn({ err }, '[store-directory] alert history unreadable');
+    return {};
+  }
+}
+
+async function writeAlerted(d1: D1Like, next: Record<string, number>): Promise<void> {
+  await d1
+    .prepare(
+      "INSERT INTO system_settings (id, key, value, category, is_public) VALUES (?1, ?2, ?3, 'ops', 0) ON CONFLICT (key) DO UPDATE SET value = excluded.value"
+    )
+    .bind(crypto.randomUUID(), ALERTED_KEY, JSON.stringify(next))
+    .run()
+    .catch(err => logger.warn({ err }, '[store-directory] alert history not saved'));
+}
+
 async function finish(
+  d1: D1Like,
   report: ReconcileReport,
   alert: (title: string, body: string) => Promise<unknown> | unknown
 ): Promise<void> {
+  const seen = await readAlerted(d1);
+  const now = Date.now();
+  const next: Record<string, number> = {};
+  const due = (entries: ReconcileReport['alertOnly']) =>
+    entries.filter(e => {
+      const key = `${e.id}|${e.why}`;
+      const last = seen[key];
+      if (last === undefined || now - last >= DAY_MS) return true;
+      next[key] = last;
+      return false;
+    });
+  const kept = due(report.keptRestrictive);
+  const only = due(report.alertOnly);
+  // What the body names, within alerts.service's length limit. Only these are remembered: the rest is due again next tick.
+  const named: typeof kept = [];
+  for (const e of [...report.corrected, ...kept, ...only]) {
+    const full = named.length === NAMED_MAX || JSON.stringify([...named, e]).length > BODY_MAX;
+    if (named.length && full) break;
+    named.push(e);
+  }
+  let sent = true;
   if (report.corrected.length || report.keptRestrictive.length || report.alertOnly.length) {
     logger.error(
       {
@@ -530,17 +557,25 @@ async function finish(
       },
       '[store-directory] D1 directory drift'
     );
+  }
+  if (report.corrected.length || kept.length || only.length) {
     // an alert that cannot be sent is logged, never thrown: the tick must not fail on its own reporting
-    await Promise.resolve(
+    const outcome = await Promise.resolve(
       alert(
         report.postgresSkipped
           ? 'Store directory drift between D1 and the StoreDOs'
           : 'Store directory drift between Postgres and D1',
-        `corrected ${report.corrected.length}, kept-restrictive ${report.keptRestrictive.length}, alert-only ${report.alertOnly.length}: ` +
-          JSON.stringify(
-            [...report.corrected, ...report.keptRestrictive, ...report.alertOnly].slice(0, 20)
-          )
+        `corrected ${report.corrected.length}, kept-restrictive ${kept.length}, alert-only ${only.length}: ` +
+          JSON.stringify(named)
       )
-    ).catch(err => logger.error({ err }, '[store-directory] drift alert could not be sent'));
+    ).catch(err => {
+      logger.error({ err }, '[store-directory] drift alert could not be sent');
+      return 'failed';
+    });
+    // only what went out is remembered: a throttled or failed alert is tried again on the next tick
+    sent = !['throttled', 'skipped', 'failed'].includes(outcome as string);
   }
+  if (sent)
+    for (const e of [...kept, ...only]) if (named.includes(e)) next[`${e.id}|${e.why}`] = now;
+  if (JSON.stringify(next) !== JSON.stringify(seen)) await writeAlerted(d1, next);
 }

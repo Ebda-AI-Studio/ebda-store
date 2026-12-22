@@ -97,9 +97,86 @@ describe('hourly store-directory repair after a payment', () => {
     const report = await repairWith(d1, pushed, copy, alerts);
     expect(pushed).toEqual([]);
     expect(report.alertOnly.map(c => c.id)).toEqual([ID]);
-    // and again on the next tick: in the tick without Postgres a copy stricter than the directory does not go silent
-    await repairWith(d1, pushed, copy, alerts);
-    expect(alerts).toHaveLength(2);
+    expect(alerts).toHaveLength(1);
+  });
+
+  it('alerts the same difference once a day, and a new one at once', async () => {
+    const { d1 } = platformDb();
+    const alerts: string[] = [];
+    const tick = (status: string) =>
+      repairWith(d1, [], { status, billingSuspendedReason: null }, alerts);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await tick('inactive');
+      await tick('inactive');
+      expect(alerts).toHaveLength(1);
+      // another status is another difference
+      await tick('suspended');
+      expect(alerts).toHaveLength(2);
+      // gone, then back: forgotten, so loud again
+      await tick('active');
+      await tick('suspended');
+      expect(alerts).toHaveLength(3);
+      clock.mockReturnValue(1_000_000 + 86_400_000);
+      await tick('suspended');
+      expect(alerts).toHaveLength(4);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('names every shop across ticks when there are more than one alert can hold', async () => {
+    const { d1, sqlite } = platformDb();
+    const ids = [ID];
+    for (let i = 10; i < 34; i++) {
+      const id = `22222222-2222-4222-8222-2222222222${i}`;
+      ids.push(id);
+      sqlite
+        .prepare(
+          "INSERT INTO stores (id, name, slug, owner_id, status, storage_backend) VALUES (?, 'S', ?, 'o1', 'active', 'do')"
+        )
+        .run(id, `s-${i}`);
+    }
+    const bodies: string[] = [];
+    const down = async () => {
+      throw new Error('no Postgres');
+    };
+    const tick = () =>
+      reconcileStoreDirectory({
+        d1,
+        pgAll: down,
+        pgLive: down,
+        doRecord: async id => ({
+          slug: id === ID ? 'alpha' : `s-${id.slice(-2)}`,
+          status: 'inactive',
+        }),
+        alert: (_title, body) => void bodies.push(body),
+      });
+    await tick();
+    await tick();
+    await tick();
+    expect(bodies).toHaveLength(2);
+    for (const id of ids) expect(bodies.join()).toContain(id);
+  });
+
+  it('tries an alert again when it did not go out', async () => {
+    const { d1 } = platformDb();
+    let calls = 0;
+    const down = async () => {
+      throw new Error('no Postgres');
+    };
+    const tick = () =>
+      reconcileStoreDirectory({
+        d1,
+        pgAll: down,
+        pgLive: down,
+        doRecord: async () => ({ slug: 'alpha', status: 'inactive' }),
+        alert: () => (calls++ === 0 ? 'failed' : 'sent'),
+      });
+    await tick();
+    await tick();
+    await tick();
+    expect(calls).toBe(2);
   });
 
   it('a shop the directory says is suspended stays suspended when the copy says open', async () => {
@@ -119,9 +196,9 @@ describe('hourly store-directory repair after a payment', () => {
     for (const fields of pushed) expect(fields).not.toHaveProperty('status');
   });
 
-  it('still closes a shop Postgres has both suspended and deleted', async () => {
-    const { d1, sqlite } = platformDb();
-    await reconcileStoreDirectory({
+  it('leaves a shop open even when Postgres has it both suspended and deleted', async () => {
+    const { d1, status, sqlite } = platformDb();
+    const report = await reconcileStoreDirectory({
       d1,
       pgAll: async () => [
         {
@@ -137,27 +214,22 @@ describe('hourly store-directory repair after a payment', () => {
       doRecord: async () => ({ slug: 'alpha', status: 'active' }),
       alert: () => undefined,
     });
+    expect(report.alertOnly.map(c => c.id)).toEqual([ID]);
+    expect(status()).toMatchObject({ status: 'active' });
     const row = sqlite.prepare('SELECT deleted_at FROM stores WHERE id = ?').get(ID);
-    expect(row).not.toMatchObject({ deleted_at: null });
+    expect(row).toMatchObject({ deleted_at: null });
   });
 
-  it('keeps a suspension that lands during the tick while the copy says inactive', async () => {
+  it('keeps a closure the directory knows when the copy still says open', async () => {
     const { d1, status, sqlite } = platformDb();
-    const noPostgres = async () => {
-      throw new Error('no Postgres');
-    };
-    await reconcileStoreDirectory({
-      d1,
-      pgAll: noPostgres,
-      pgLive: noPostgres,
-      // the copy is read after the directory: the suspension lands in between
-      doRecord: async () => {
-        sqlite.prepare("UPDATE stores SET status = 'suspended' WHERE id = ?").run(ID);
-        return { slug: 'alpha', status: 'inactive' };
-      },
-      alert: () => undefined,
+    sqlite.prepare("UPDATE stores SET status = 'inactive' WHERE id = ?").run(ID);
+    const pushed: Array<Record<string, unknown>> = [];
+    const report = await repairWith(d1, pushed, {
+      status: 'active',
+      billingSuspendedReason: null,
     });
-    expect(status()).toMatchObject({ status: 'suspended' });
+    expect(report.keptRestrictive.map(c => c.id)).toEqual([ID]);
+    expect(status()).toMatchObject({ status: 'inactive' });
   });
 
   it('a shop we suspended ourselves never opens through the repair', async () => {

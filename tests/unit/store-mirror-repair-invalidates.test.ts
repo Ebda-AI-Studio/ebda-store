@@ -72,13 +72,14 @@ describe('repairDoMirror', () => {
 });
 
 describe('a store the reconciler closes (Ruling RESOLVE-SWR-2)', () => {
+  // A Postgres store: the only kind a repair closes (a do store is alerted, never written from Postgres).
   const row = {
     id: 's1',
     slug: 'alpha',
     domain: 'alpha.example',
     status: 'active',
     deleted: 0,
-    backend: 'do',
+    backend: 'pg',
   };
   const updates: unknown[][] = [];
   const d1 = {
@@ -92,7 +93,19 @@ describe('a store the reconciler closes (Ruling RESOLVE-SWR-2)', () => {
   const run = () =>
     reconcileStoreDirectory({
       d1,
-      doRecord: async () => ({ slug: 'alpha', status: 'inactive' }) as never,
+      sync: async () => void updates.push([]),
+      pgDomains: async () => ({ domain: 'alpha.example', pendingDomain: null }),
+      pgAll: async () => [
+        {
+          id: 's1',
+          slug: 'alpha',
+          status: 'inactive',
+          plan: 'starter',
+          hasDomain: false,
+          hasPendingDomain: false,
+        },
+      ],
+      pgLive: async () => [{ id: 's1' }],
       alert: () => undefined,
     });
 
