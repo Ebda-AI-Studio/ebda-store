@@ -4,7 +4,7 @@
 // @ts-nocheck
 import { describe, it, expect, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -543,6 +543,98 @@ describe('SLOP-VENDORED-1', () => {
       const up = fakeUp({}, upstreamFiles({ 'packages/foundation/package.json': null }));
       const { base, pr } = bump(fakeUp());
       expect(vendoredExemption(pr, config, base, resolver(up)).dir).toBeNull();
+    });
+
+    // Real git, the real merge-base-tree.sh and the guard's CLI, as the "Slop baselines" job runs them. None of these cases reaches the network.
+    describe('a branch cut before main bumped the foundation', () => {
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))
+      );
+      const CI_DIR = join(__dirname, '../../.github/pr-quality');
+      /** main: v0.4.4, then v0.4.5. The PR branches from v0.4.4 (or from v0.4.5) and applies `change`. */
+      function runGuard(change: (root: string) => void, from: 'old' | 'new' = 'old') {
+        const base = vendorFrom(OLD, 'v0.4.4', 'b'.repeat(40));
+        const git = (...args: string[]) => {
+          const id = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid'];
+          const r = spawnSync('git', [...id, ...args], { cwd: base, env, encoding: 'utf8' });
+          expect(r.status, `git ${args.join(' ')}: ${r.stderr}`).toBe(0);
+          return r.stdout.trim();
+        };
+        const commit = (msg: string) => {
+          git('add', '-A');
+          git('commit', '-qm', msg);
+          return git('rev-parse', 'HEAD');
+        };
+        const guard = join(CI_DIR, 'slop-guard.mjs');
+        const node = (...args: string[]) =>
+          spawnSync(process.execPath, [guard, ...args], { env, encoding: 'utf8' });
+        writeFileSync(join(base, '.pr-quality.json'), JSON.stringify(config));
+        expect(node('--root', base, '--update', '--init').status).toBe(0);
+        git('init', '-q', '-b', 'main');
+        const old = commit('v0.4.4');
+        cpSync(vendorFrom(fakeUp(), 'v0.4.5', NEW_COMMIT), base, { recursive: true });
+        const bumped = commit('v0.4.5');
+        git('checkout', '-q', '-b', 'pr', from === 'old' ? old : bumped);
+        writeFileSync(join(base, 'README.md'), 'docs\n');
+        change(base);
+        git('update-ref', 'refs/pr/head', commit('pr'));
+        const out = mkdtempSync(join(tmpdir(), 'pq-behind-'));
+        dirs.push(out);
+        git('checkout-index', '--all', `--prefix=${out}/pr/`);
+        git('checkout', '-q', 'main');
+        const mb = spawnSync('bash', [join(CI_DIR, 'merge-base-tree.sh'), base, `${out}/mb`], {
+          env,
+          encoding: 'utf8',
+        });
+        expect(mb.status, mb.stderr).toBe(0);
+        const r = node(
+          ...['--root', `${out}/pr`, '--base-root', base, '--merge-base-root', `${out}/mb`]
+        );
+        return { status: r.status, log: r.stdout + r.stderr };
+      }
+
+      it('passes when the PR did not touch the foundation', () => {
+        const r = runGuard(() => {});
+        expect(r.log).toContain('did not change foundation.lock.json');
+        expect(r.status, r.log).toBe(0);
+      });
+      it('fails for a vendored file edited, or added, on such a branch', () => {
+        const edited = runGuard(root =>
+          writeFileSync(join(root, `${DIR}/helpers.ts`), 'export const SNEAKED_IN = 1;\n')
+        );
+        expect(edited.log).toContain('does not byte-match the lock');
+        expect(edited.log).toContain('SNEAKED_IN is exported but nothing else imports it');
+        expect(edited.status).toBe(1);
+        const added = runGuard(root =>
+          writeFileSync(join(root, `${DIR}/extra.ts`), 'export const EXTRA = 1;\n')
+        );
+        expect(added.log).toContain('is not in the lock');
+        expect(added.status).toBe(1);
+      });
+      it('fails for a vendored file edited together with its lock entry', () => {
+        const evil = 'export const SNEAKED_IN = 1;\n';
+        const r = runGuard(root => {
+          writeFileSync(join(root, `${DIR}/helpers.ts`), evil);
+          editLock(root, l => (l.files[`${DIR}/helpers.ts`] = sha(evil)));
+        });
+        expect(r.log).toContain('downgrade v0.4.5 -> v0.4.4');
+        expect(r.status).toBe(1);
+      });
+      it('fails for a real downgrade: the PR itself puts the older release back', () => {
+        const older = vendorFrom(OLD, 'v0.4.4', 'b'.repeat(40));
+        const r = runGuard(root => cpSync(older, root, { recursive: true }), 'new');
+        expect(r.log).toContain('downgrade v0.4.5 -> v0.4.4');
+        expect(r.status).toBe(1);
+      });
+      it('a verified bump still passes when the merge base is known: the lock is touched, so it is proven upstream', () => {
+        const up = fakeUp();
+        const { base, pr } = bump(up);
+        const lock = new Set(['foundation.lock.json']);
+        const calls: string[] = [];
+        const mb = { dir: base, paths: lock, touched: lock };
+        expect(vendoredExemption(pr, config, base, resolver(up, calls), mb).dir).toBe(DIR);
+        expect(calls).toEqual(['v0.4.5']);
+      });
     });
 
     it('verifyBump alone: same lock bytes are not its business, a missing base lock is OFF', () => {
