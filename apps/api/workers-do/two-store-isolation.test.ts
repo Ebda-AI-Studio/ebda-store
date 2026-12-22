@@ -136,6 +136,7 @@ describe('two-store isolation (D09-033 / D09-035)', () => {
       (await s.moneyOp(B, 'cancel', encodeRpc({ orderId: 'x' }))) as never,
       (await s.authOp(B, 'userState', JSON.stringify({ userId: 'u' }))) as never,
       (await s.smartLayerOp(B, 'loadTurns', JSON.stringify([B, 'c1', 10]))) as never,
+      (await s.addressOp(B, 'remove', encodeRpc({ userId: 'u', id: 'a' }))) as never,
       (await s.applySettings(B, encodeRpc({ name: 'pwned' }))) as never,
       (await s.patchSettings(B, encodeRpc({ fields: { name: 'pwned' } }))) as never,
       (await s.closeIfNoMoneyInFlight(B)) as never,

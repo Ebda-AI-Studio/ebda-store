@@ -247,6 +247,18 @@ declare module '@ebda-src/repo' {
   export const SMART_LAYER_OPS: readonly string[];
   export const SMART_LAYER_TABLES: readonly string[];
   export const SMART_LAYER_RETENTION_MS: number;
+  /** A shopper's address book on the StoreDO (do/address-book.ts). `AddressBookClient` is the store's prisma-lite client. */
+  export type AddressAnswer =
+    | { ok: true; json: string }
+    | { ok: false; code: string; status: number; message: string };
+  export interface AddressBookClient {
+    $transaction<T>(fn: (tx: never) => Promise<T>): Promise<T>;
+  }
+  export function answerAddressOp(
+    client: AddressBookClient,
+    op: string,
+    argsJson: string
+  ): Promise<AddressAnswer>;
   export function purgeCustomerAuth(db: SyncSql, now?: number): number;
   export function scrubReceiptsForOrders(
     db: SyncSql,
