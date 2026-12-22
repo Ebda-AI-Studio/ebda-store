@@ -96,7 +96,7 @@ export const COOKIE = '__Host-ebda_rt';
  * most 1023 bytes and it appears a few times, so even the largest is under 10 KB.
  * Sign-in is public, so this is the only bound on what an anonymous caller can make the Worker buffer.
  */
-export const JSON_BODY_MAX_BYTES = 64 * 1024;
+const JSON_BODY_MAX_BYTES = 64 * 1024;
 /** `POST /oauth/token` takes a short form. */
 const FORM_BODY_MAX_BYTES = 4096;
 type Env = Cloudflare.Env;

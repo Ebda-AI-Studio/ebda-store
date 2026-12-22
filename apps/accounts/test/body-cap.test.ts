@@ -3,8 +3,11 @@
  * reading past its own small cap.
  */
 import { describe, it, expect } from 'vitest';
-import { createApp, JSON_BODY_MAX_BYTES } from '../src/app';
+import { createApp } from '../src/app';
 import { call, testEnv } from './helpers';
+
+// Written out here, not imported: a changed limit in the app has to fail this file.
+const JSON_CAP = 64 * 1024;
 
 /** A syntactically valid login padded to exactly `size` bytes. */
 function body(size: number) {
@@ -16,7 +19,7 @@ const login = (json: unknown) => call('/login', { json });
 
 describe('request body caps', () => {
   it('refuses a JSON body one byte over the cap with 413', async () => {
-    const res = await login(body(JSON_BODY_MAX_BYTES + 1));
+    const res = await login(body(JSON_CAP + 1));
     expect(res.status).toBe(413);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
       'PAYLOAD_TOO_LARGE'
@@ -24,7 +27,7 @@ describe('request body caps', () => {
   });
 
   it('reads a body of exactly the cap: the answer is about the credentials, not the size', async () => {
-    const res = await login(body(JSON_BODY_MAX_BYTES));
+    const res = await login(body(JSON_CAP));
     expect(res.status).not.toBe(413);
     expect(res.status).not.toBe(500);
   });
