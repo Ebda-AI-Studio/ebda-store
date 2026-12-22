@@ -34,6 +34,7 @@ import {
 import { sweepAcrossStores } from '../lib/cross-store';
 import { safeEqual } from '../lib/carrier-http';
 import { redis } from './redis.service';
+import { sendAlert } from './alerts.service';
 import { auditLog } from '../middleware/security';
 import logger from '../lib/logger';
 
@@ -2011,8 +2012,16 @@ class ShippingCarrierService {
     // polled in its own store scope (the carrier call holds no transaction).
     // With the platform D1 bound the store list is D1's (the Postgres directory definer needs a connection).
     const storeIds = platformDb() ? (await listDirectoryStores()).map(s => s.id) : undefined;
+    let unreadable = 0;
     const active = await sweepAcrossStores({
       storeIds,
+      onStoreError: (storeId, err) => {
+        unreadable += 1;
+        logger.error(
+          { err, storeId },
+          '[ShippingCarrierService] Tracking cron: could not read this store, skipped'
+        );
+      },
       fetch: async storeId =>
         (await storeDb(storeId)).shipment.findMany({
           where: {
@@ -2028,6 +2037,16 @@ class ShippingCarrierService {
       orderKey: r => r.lastPolledAt ?? 0,
       take: RUN_CAP,
     });
+
+    if (unreadable > 0) {
+      await sendAlert({
+        level: 'p1',
+        scope: 'platform',
+        source: 'cron.shipping-tracking',
+        title: 'Shipment tracking skipped stores it could not read',
+        body: `${unreadable} store(s) skipped this run; their shipments were not polled. See the per-store log.`,
+      });
+    }
 
     logger.info(
       { count: active.length },

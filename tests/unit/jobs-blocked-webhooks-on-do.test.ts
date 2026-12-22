@@ -236,6 +236,7 @@ describe('webhook-fanout on a DO store', () => {
 
   it('double fire: the replay creates no second delivery', async () => {
     await runWebhookFanout(step as never, ev);
+    h.deliveries[0].status = 'success';
     const again = await runWebhookFanout(step as never, ev);
     expect(again).toEqual({ deliveries: 0 });
     expect(h.deliveries).toHaveLength(1);

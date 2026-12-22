@@ -187,8 +187,27 @@ describe('fan-out', () => {
   });
   it('is idempotent per (endpoint, dedupeKey): a replay creates nothing', async () => {
     await fanoutWebhookEvent('s1', ev);
+    db.deliveries.forEach(d => (d.status = 'success'));
     expect(await fanoutWebhookEvent('s1', ev)).toEqual([]);
     expect(db.deliveries).toHaveLength(1);
+  });
+  it('a row written by a run that failed before dispatch is dispatched by the retry, not lost', async () => {
+    db.endpoints = [ep(), ep({ id: 'e2' })];
+    db.deliveries = [
+      {
+        id: 'left-behind',
+        storeId: 's1',
+        endpointId: 'e1',
+        dedupeKey: ev.dedupeKey,
+        status: 'pending',
+        attempts: 0,
+        createdAt: new Date(),
+      },
+    ];
+    const ids = await fanoutWebhookEvent('s1', ev);
+    expect(ids).toHaveLength(2);
+    expect(ids).toContain('left-behind');
+    expect(db.deliveries).toHaveLength(2);
   });
   it('C1: a duplicate never aborts the transaction; an endpoint added between two identical events still gets its row', async () => {
     db.endpoints = [ep(), ep({ id: 'e2', events: ['order.created', 'order.paid'] })];
@@ -199,6 +218,7 @@ describe('fan-out', () => {
     expect(a).toHaveLength(1);
     expect(a2).toHaveLength(1);
     // second endpoint appears, then the SAME two events are emitted again (stuck-sweep / delayed webhook)
+    db.deliveries.forEach(d => (d.status = 'success'));
     db.endpoints.push(ep({ id: 'e2', events: ['order.created', 'order.paid'] }));
     const b = await fanoutWebhookEvent('s1', ev);
     const b2 = await fanoutWebhookEvent('s1', paid);
@@ -212,6 +232,7 @@ describe('fan-out', () => {
     db.endpoints = [ep(), ep({ id: 'e2' })];
     await fanoutWebhookEvent('s1', ev);
     db.deliveries = db.deliveries.filter(d => d.endpointId === 'e1'); // e2 row lost / never made
+    db.deliveries.forEach(d => (d.status = 'success'));
     const ids = await fanoutWebhookEvent('s1', ev);
     expect(ids).toHaveLength(1);
     expect(db.deliveries.map(d => d.endpointId).sort()).toEqual(['e1', 'e2']);

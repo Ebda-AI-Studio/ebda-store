@@ -90,9 +90,15 @@ export async function sweepAcrossStores<T>(args: {
   /** Newest first. Default: oldest first. */
   desc?: boolean;
   storeIds?: string[];
+  /** Given: a store that cannot be read is reported here and the others are still swept. Default: the sweep fails. */
+  onStoreError?: (storeId: string, err: unknown) => void;
 }): Promise<T[]> {
   const rows = dedupeById(
-    await acrossStoresFlat(args.fetch, { storeIds: args.storeIds, abortOnError: true })
+    await acrossStoresFlat(args.fetch, {
+      storeIds: args.storeIds,
+      abortOnError: args.onStoreError ? undefined : true,
+      onStoreError: args.onStoreError,
+    })
   );
   const key = (r: T): number => {
     const k = args.orderKey(r);
