@@ -157,12 +157,12 @@ describe('hub fan-out over the D1 directory and real StoreDOs', () => {
     let cursor: string | undefined;
     let pages = 0;
     do {
-      const page = await hubStoreIdsAfter(cursor);
+      const page = await hubStoreIdsAfter(ALL_STORES, cursor);
       expect(page.ids.length).toBeLessThanOrEqual(HUB_FANOUT_CAP);
       seen.push(...page.ids);
       cursor = page.nextCursor ?? undefined;
     } while (cursor && ++pages < 10);
-    const total = (await hubStorePage({ skip: 0, take: 1 })).total;
+    const total = (await hubStorePage({ ownerId: ALL_STORES, skip: 0, take: 1 })).total;
     expect(seen.length).toBe(total);
     expect(new Set(seen).size).toBe(total);
     expect(seen).toContain('hub-store-0');

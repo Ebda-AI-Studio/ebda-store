@@ -159,13 +159,16 @@ export async function hubFanoutStoreIds(
  * bounded and a caller that must not miss a store asks again until `nextCursor` is null.
  */
 export async function hubStoreIdsAfter(
+  storeOwner: StoreOwner,
   cursor?: string
 ): Promise<{ ids: string[]; nextCursor: string | null }> {
+  const owner = ownerFilter(storeOwner);
   const cut = cursor?.indexOf('_') ?? -1;
   const after = cursor ? [Number(cursor.slice(0, cut)), cursor.slice(cut + 1)] : [];
   const rows = await d1All<{ id: string; created_at: number }>(
-    `SELECT id, created_at FROM stores WHERE deleted_at IS NULL ${after.length ? 'AND (created_at < ?1 OR (created_at = ?1 AND id > ?2))' : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}`,
-    ...after
+    `SELECT id, created_at FROM stores WHERE deleted_at IS NULL ${after.length ? 'AND (created_at < ?1 OR (created_at = ?1 AND id > ?2))' : ''} ${owner ? `AND owner_id = ?${after.length + 1}` : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}`,
+    ...after,
+    ...(owner ? [owner] : [])
   );
   const page = rows.slice(0, HUB_FANOUT_CAP);
   const last = page[page.length - 1];

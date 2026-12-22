@@ -10,6 +10,7 @@ import logger from './logger';
 import { storeDb } from './repo-factory';
 import { hubFanout, hubStoreIdsAfter, hubStoresById } from './platform-hub';
 import type { FiscalArchiveRow, FiscalArchiveStoreRow } from './definer';
+import { ALL_STORES } from './store-owner';
 
 const DOC_PAGE = 500;
 
@@ -23,7 +24,7 @@ export async function fiscalArchiveStoresHub(cursor?: string): Promise<{
   unreadable: number;
   empty: string[];
 }> {
-  const { ids, nextCursor } = await hubStoreIdsAfter(cursor);
+  const { ids, nextCursor } = await hubStoreIdsAfter(ALL_STORES, cursor);
   let unreadable = 0;
   const names = new Map((await hubStoresById(ids)).map(s => [s.id, s.name]));
   const parts = await hubFanout(

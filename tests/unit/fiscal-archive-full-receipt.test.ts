@@ -55,7 +55,7 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/lib/repo-factory', () => ({ storeDb: async () => h.db }));
 vi.mock('@api/lib/platform-hub', () => ({
   hubOnD1: async () => true,
-  hubStoreIdsAfter: async (cursor?: string) => h.storePage(cursor),
+  hubStoreIdsAfter: async (_owner: unknown, cursor?: string) => h.storePage(cursor),
   hubStoresById: async (ids: string[]) => h.hubStores(ids),
   hubFanout: async (
     ids: string[],
