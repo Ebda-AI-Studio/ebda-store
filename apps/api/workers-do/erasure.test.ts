@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { storeTables } from '../src/cf/store-do/tables';
-import { decodeRpc, encodeRpc } from '@ebda-src/repo';
+import { decodeRpc, encodeRpc, doSyncSql } from '@ebda-src/repo';
+import { noteErasureRetry } from '../../../packages/repo/src/do/customer-auth';
 import {
   STORE_DO_REGISTRY,
   unclassifiedTables,
@@ -121,6 +122,42 @@ describe('registry contract with the phase-1 schema', () => {
       if (c.kind !== 'customer-pii' || c.action !== 'scrub') continue;
       for (const col of Object.values(c.match)) expect(Object.keys(c.scrub ?? {})).toContain(col);
     }
+  });
+});
+
+// The closure sweep creates `erasure_retry` in a live store. A table the registry lacks refuses every export, erasure job
+// and deleted-store clean-up of that store, so this one has to be classified.
+describe('a store whose closure sweep has run (erasure_retry)', () => {
+  const swept = async (store: string) => {
+    await seed(store);
+    const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
+    await runInDurableObject(stub, async (_i, state) => {
+      const db = doSyncSql(state.storage);
+      noteErasureRetry(db, { userId: 'u-buyer', ok: false });
+      noteErasureRetry(db, { userId: 'u-bystander', ok: false });
+    });
+    return stub;
+  };
+  const retryUsers = (stub: DurableObjectStub<StoreDO>) =>
+    runInDurableObject(stub, async (_i, state) =>
+      state.storage.sql
+        .exec('SELECT user_id FROM erasure_retry ORDER BY user_id')
+        .toArray()
+        .map(r => r.user_id)
+    );
+
+  it('serves a customer export and erasure, removing only the subject', async () => {
+    const stub = await swept('er-retry-customer');
+    const out = await stub.exportSubject(customer());
+    expect(out.tables.erasure_retry).toHaveLength(1);
+    expect((await stub.eraseSubject(customer())).remaining).toBe(0);
+    expect(await retryUsers(stub)).toEqual(['u-bystander']);
+  });
+
+  it('serves the clean-up of a deleted store', async () => {
+    const stub = await swept('er-retry-merchant');
+    expect((await stub.eraseSubject(merchant({ storeId: 'er-retry-merchant' }))).remaining).toBe(0);
+    expect(await retryUsers(stub)).toEqual([]);
   });
 });
 
