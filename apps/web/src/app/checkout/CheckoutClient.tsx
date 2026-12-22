@@ -2518,7 +2518,7 @@ export default function CheckoutClient() {
                   message={
                     // signed in or out since: the button is gone, so the sentence must not speak of finishing either
                     conflict?.canFinish && !firstOrder && checkoutError === conflict.message
-                      ? conflict.messageWithoutFinish
+                      ? (conflict.messageWithoutFinish ?? checkoutError)
                       : checkoutError
                   }
                   onClear={() => {

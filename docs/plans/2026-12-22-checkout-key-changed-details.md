@@ -45,3 +45,5 @@ can cancel a cash on delivery order from there once it is finished.
 - If the order was placed but the answer of the PAYMENT step is lost, the page has already dropped the key; a second press says the cart is
   empty. That was so before and is not changed here.
 - Changing the encryption key changes the fingerprints: a retry across that moment is refused and names the order.
+- The points to send are worked out from the balance on the page. If the balance is refreshed after a lost answer, a plain retry with points
+  counts as changed. The shopper can still finish the first order.
