@@ -89,21 +89,22 @@ describe('buildPaymentLineItems', () => {
   });
 
   it('emits one row PER BOX for two boxes of the same bundle, each reconciling to the per-box price', () => {
-    const box = (group: string): PaymentLineItemSource[] => [
+    const box = (group: string, price: number): PaymentLineItemSource[] => [
       {
         id: `${group}-a`,
         productName: 'Dates',
         quantity: 1,
-        price: 6000,
+        price,
         bundleGroupId: group,
         bundleName: 'Ramadan Box',
       },
     ];
-    const items = [...box('grp-1'), ...box('grp-2')];
+    const items = [...box('grp-1', 6000), ...box('grp-2', 7500)];
     const result = buildPaymentLineItems(items);
 
     expect(result).toHaveLength(2);
     expect(result.every(r => r.name === 'Ramadan Box' && r.quantity === 1)).toBe(true);
+    expect(result.map((r: { unitPrice: number }) => r.unitPrice)).toEqual([6000, 7500]);
     expect(builtTotal(result)).toBe(rawTotal(items));
   });
 

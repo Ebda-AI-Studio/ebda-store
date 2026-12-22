@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
     updatedAt: Date;
   }>,
   calls: [] as string[],
+  upserts: [] as Array<{ scope: AmbientScope['storeId']; args: unknown }>,
 }));
 
 vi.mock('@api/services/billing/addon-grant', () => ({ activeAddons: async () => [] }));
@@ -57,7 +58,10 @@ vi.mock('@ebda/database', async () => {
   const prisma: any = {
     storeFeature: model('StoreFeature', {
       findMany: () => h.rows,
-      upsert: () => ({}),
+      upsert: args => {
+        h.upserts.push({ scope: h.ambient.getStore()?.storeId, args });
+        return {};
+      },
       updateMany: () => ({ count: 0 }),
       delete: () => ({}),
       deleteMany: () => ({ count: 0 }),
@@ -130,6 +134,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   h.calls.length = 0;
+  h.upserts.length = 0;
   h.rows = [
     {
       featureKey: 'coupons',
@@ -153,6 +158,17 @@ describe('the fake enforces the real guard (so a green run means something)', ()
 
 describe('/admin/stores/:id/* feature routes bind the target store after authorization', () => {
   const base = `/admin/stores/${STORE}`;
+  const expectCouponOverride = (enabled: boolean) => {
+    expect(h.upserts).toHaveLength(1);
+    expect(h.upserts[0]).toMatchObject({
+      scope: STORE,
+      args: {
+        where: { storeId_featureKey: { storeId: STORE, featureKey: 'coupons' } },
+        create: { storeId: STORE, featureKey: 'coupons', enabled, enabledBy: ADMIN },
+        update: { enabled, enabledBy: ADMIN },
+      },
+    });
+  };
 
   it('GET features answers 200 (was 500 TenantScopeViolation)', async () => {
     const res = await request(app).get(`${base}/features`);
@@ -160,13 +176,15 @@ describe('/admin/stores/:id/* feature routes bind the target store after authori
     expect(res.body.data.metadata).toHaveLength(1);
     expect(res.body.data.features).toBeTypeOf('object');
   });
-  it('PUT features (bulk) answers 200', async () => {
-    const res = await request(app).put(`${base}/features`).send({ coupons: true });
+  it('PUT features (bulk) writes the requested override in the target store', async () => {
+    const res = await request(app).put(`${base}/features`).send({ coupons: false });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expectCouponOverride(false);
   });
-  it('PUT features/:key answers 200', async () => {
+  it('PUT features/:key writes the requested override in the target store', async () => {
     const res = await request(app).put(`${base}/features/coupons`).send({ enabled: true });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expectCouponOverride(true);
   });
   it('DELETE features/:key really deletes (the route swallows a failed delete, so 200 alone proves nothing)', async () => {
     const res = await request(app).delete(`${base}/features/coupons`);
