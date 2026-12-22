@@ -70,8 +70,8 @@ describe('tap-targets job', () => {
 
   it('splits only on hosted runners; the Mac keeps one part (one heavy lock)', () => {
     expect(job.strategy.matrix.part).toContain("contains(vars.EBDA_RUNS_ON, 'ubuntu') && '");
-    // CI-SPEED-2: no pull request runs it; the queue, the nightly and a dispatch use 4 parts; the Mac keeps 1
-    expect(matrices.map(m => m.length)).toEqual([4, 1]);
+    // CI-SPEED-2: no pull request runs it; the queue, the nightly and a dispatch use 3 parts (CI-FREE-SPEED-1222); the Mac keeps 1
+    expect(matrices.map(m => m.length)).toEqual([3, 1]);
     expect(job.strategy['fail-fast']).toBe(false);
     const run = job.steps.find((s: { run?: string }) => /playwright test/.test(s.run ?? ''));
     expect(run.env.TAP_PART).toBe('${{ matrix.part }}');

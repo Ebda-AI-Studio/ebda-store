@@ -1,6 +1,6 @@
 /**
  * Ruling CI-NODE-MODULES-1: self-hosted jobs reuse a pristine node_modules store; hosted jobs run plain `npm ci`;
- * no remote Actions cache ever runs on self-hosted.
+ * no remote Actions cache ever runs on self-hosted. Hosted CI jobs keep npm's download cache (CI-FREE-SPEED-1222).
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -16,6 +16,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import yaml from 'js-yaml';
 
 const ROOT = path.resolve(__dirname, '../..');
 const WF = path.join(ROOT, '.github/workflows');
@@ -38,14 +39,25 @@ describe('workflow wiring', () => {
     expect(a).toMatch(/EBDA_RUNS_ON: \$\{\{ runner\.environment == 'self-hosted'/);
     expect(a).toMatch(/bash scripts\/ci\/npm-ci-reuse\.sh/);
   });
-  it('no actions/cache anywhere and no setup-node `cache:` input (every job is on the Mac pool; Ahmad 2026-11-16: no hosted runners)', () => {
+  it('no workflow uses actions/cache itself and no setup-node `cache:` input', () => {
     for (const f of files.concat(['../actions/npm-ci/action.yml'])) {
       const t = readFileSync(path.join(WF, f), 'utf8');
-      expect(t, f).not.toMatch(/uses:\s*actions\/cache/);
+      if (f !== '../actions/npm-ci/action.yml') expect(t, f).not.toMatch(/uses:\s*actions\/cache/);
       expect(t, `${f}: a setup-node cache input would use the remote Actions cache`).not.toMatch(
         /^\s*cache:\s*\S/m
       );
     }
+  });
+  it('the one npm download cache is for hosted CI jobs only, never a self-hosted runner or a deploy', () => {
+    const a = readFileSync(path.join(ROOT, '.github/actions/npm-ci/action.yml'), 'utf8');
+    const steps = (yaml.load(a) as { runs: { steps: Array<Record<string, any>> } }).runs.steps;
+    const cached = steps.filter(s => String(s.uses ?? '').startsWith('actions/cache'));
+    expect(cached).toHaveLength(1);
+    expect(cached[0].uses).toMatch(/^actions\/cache@[0-9a-f]{40}$/);
+    expect(cached[0].if).toBe("runner.environment == 'github-hosted' && github.workflow == 'CI'");
+    expect(cached[0].with.path).toBe('~/.npm');
+    expect(cached[0].with.key).toContain("hashFiles('package-lock.json')");
+    expect(ci).toMatch(/^name: CI$/m);
   });
   it('the script is plain npm ci when EBDA_RUNS_ON is empty (first executable branch)', () => {
     const s = readFileSync(SCRIPT, 'utf8');

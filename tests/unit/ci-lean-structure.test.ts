@@ -38,7 +38,6 @@ const MAIN_LANE = [
   'build',
   'test-unit',
   'test-unit-shard',
-  'orphan-tests',
   'test-e2e',
   'builder-e2e',
   'first-shop',
@@ -246,7 +245,6 @@ describe('ci.yml lanes', () => {
       'security',
       'api-workerd-smoke',
       'workerd-integration',
-      'orphan-tests',
       'notify-failure',
     ])
       expect(runsOn('push'), j).toContain(j);
