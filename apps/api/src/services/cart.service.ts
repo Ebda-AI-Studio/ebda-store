@@ -28,6 +28,7 @@ import { PriceResolver } from './price-resolver.service';
 import { goldQuoteKey, goldQuotesForLines } from './gold-rate/gate';
 import { publicGoldPricingForLines } from './gold-rate/public';
 import { canSeeWholesaleOnly } from '../lib/audience';
+import { currentCart } from '../lib/current-cart';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 import { STOREFRONT_PRODUCT_SELECT } from './product.service';
 import { resolveBundle, type ResolvedBundle } from './bundle.service';
@@ -381,16 +382,17 @@ export class CartService {
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
     buyer: BuyerIdentity = ANONYMOUS_BUYER
   ) {
-    const cart = await (
-      await storeDb(storeId)
-    ).cart.findFirst({
-      where: {
-        storeId,
-        OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])],
-      },
-      include: CART_INCLUDE,
-      orderBy: { updatedAt: 'desc' },
-    });
+    const db = await storeDb(storeId);
+    const cart = await currentCart(
+      who =>
+        db.cart.findFirst({
+          where: { storeId, ...who },
+          include: CART_INCLUDE,
+          orderBy: { updatedAt: 'desc' },
+        }),
+      sessionId,
+      customerId
+    );
 
     if (!cart) {
       return {
@@ -420,22 +422,24 @@ export class CartService {
   ) {
     // Try to find an existing cart for this session (or customer).
     //
-    // orderBy: updatedAt desc — when a customer logs in mid-session,
+    // Most recently touched first: when a customer logs in mid-session,
     // BOTH their fresh session cart AND their older customer cart may
-    // match the OR clause. Without an explicit order, Postgres returns
-    // either at random which can resurrect an empty stale cart and
-    // cause a spurious EMPTY_CART on POST /orders. Returning the
-    // most-recently-touched cart matches the user's mental model
-    // ("my current cart") and prevents the test-order-cancel flakiness.
+    // match. Without an explicit order, Postgres returns either at random,
+    // which can resurrect an empty stale cart and cause a spurious
+    // EMPTY_CART on POST /orders. "My current cart" is the one touched last.
     const repo = await storeRepo(storeId);
-    let cart = await repo.db.cart.findFirst({
-      where: {
-        storeId,
-        OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])],
-      },
-      include: CART_INCLUDE,
-      orderBy: { updatedAt: 'desc' },
-    });
+    const findCurrent = () =>
+      currentCart(
+        who =>
+          repo.db.cart.findFirst({
+            where: { storeId, ...who },
+            include: CART_INCLUDE,
+            orderBy: { updatedAt: 'desc' },
+          }),
+        sessionId,
+        customerId
+      );
+    let cart = await findCurrent();
 
     if (!cart) {
       try {
@@ -475,13 +479,7 @@ export class CartService {
       } catch (err) {
         // P2002 = Prisma unique constraint violation
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-          const existing = await repo.db.cart.findFirst({
-            where: {
-              storeId,
-              OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])],
-            },
-            include: CART_INCLUDE,
-          });
+          const existing = await findCurrent();
           if (!existing) {
             throw err; // Unexpected — re-throw
           }
@@ -768,11 +766,16 @@ export class CartService {
     customerId?: string
   ): Promise<{ acknowledged: number }> {
     const repo = await storeRepo(storeId);
-    const cart = await repo.db.cart.findFirst({
-      where: { storeId, OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])] },
-      orderBy: { updatedAt: 'desc' },
-      select: { id: true },
-    });
+    const cart = await currentCart(
+      who =>
+        repo.db.cart.findFirst({
+          where: { storeId, ...who },
+          orderBy: { updatedAt: 'desc' },
+          select: { id: true, updatedAt: true },
+        }),
+      sessionId,
+      customerId
+    );
     if (!cart) return { acknowledged: 0 };
     const lines = await repo.db.cartItem.findMany({
       where: { cartId: cart.id, quotedUnitPrice: { not: null } },
