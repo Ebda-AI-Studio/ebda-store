@@ -205,6 +205,12 @@ export interface Messages {
       cancelled: string;
       types: Record<string, string>;
     };
+    cancelDialog: {
+      object: string;
+      consequence: string;
+      confirmLabel: string;
+      keepLabel: string;
+    };
     actions: {
       processed: string;
       cancel: string;
@@ -529,6 +535,12 @@ export const MESSAGES: Record<Locale, Messages> = {
           order_record: 'Archived order record',
           billing_record: 'Archived subscription billing record',
         },
+      },
+      cancelDialog: {
+        object: 'Order {number}',
+        consequence: 'The order is cancelled and its status cannot be restored.',
+        confirmLabel: 'Cancel the order',
+        keepLabel: 'Keep the order',
       },
       actions: {
         processed: 'Mark processed',
@@ -861,6 +873,12 @@ export const MESSAGES: Record<Locale, Messages> = {
           order_record: 'سجل طلب مؤرشف',
           billing_record: 'سجل فاتورة اشتراك مؤرشف',
         },
+      },
+      cancelDialog: {
+        object: 'الطلب {number}',
+        consequence: 'الطلب هيتلغي ومش هتقدر ترجّع حالته.',
+        confirmLabel: 'ألغي الطلب',
+        keepLabel: 'سيب الأوردر',
       },
       actions: {
         processed: 'تعليم كمُجهَّز',
