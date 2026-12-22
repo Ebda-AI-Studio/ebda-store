@@ -72,6 +72,16 @@ interface EventConfig {
   push: boolean;
 }
 
+/**
+ * What a dispatch did, counted per channel. `accepted`: handed to the SMS queue, or delivered to at least one device.
+ * `failed`: tried and did not get through (worth trying again). A channel that is off, not configured or has no recipient
+ * counts in neither.
+ */
+export interface DispatchOutcome {
+  accepted: number;
+  failed: number;
+}
+
 class NotificationDispatcherService {
   // ==========================================
   // Rate Limiting
@@ -83,7 +93,8 @@ class NotificationDispatcherService {
    */
   private async checkRateLimit(storeId: string, channel: string): Promise<boolean> {
     const key = `notify:rate:${storeId}:${channel}`;
-    const count = await redis.incrementRateLimit(key, RATE_LIMIT_WINDOW_SECONDS);
+    // a FIXED window: a refused try must not restart the hour, or retries would keep the store's messages blocked
+    const count = await redis.incrementFixedWindow(key, RATE_LIMIT_WINDOW_SECONDS);
 
     if (count > RATE_LIMIT_MAX_PER_WINDOW) {
       logger.warn(
@@ -142,16 +153,24 @@ class NotificationDispatcherService {
    * Dispatches a notification event to all enabled, configured channels.
    * Fire-and-forget — NEVER throws.
    */
-  async dispatch(storeId: string, event: NotificationEvent, data: NotificationData): Promise<void> {
+  async dispatch(
+    storeId: string,
+    event: NotificationEvent,
+    data: NotificationData
+  ): Promise<DispatchOutcome> {
+    // filled as the channels run, so what was already accepted survives a later throw
+    const outcome: DispatchOutcome = { accepted: 0, failed: 0 };
     try {
-      await this._dispatch(storeId, event, data);
+      await this._dispatch(storeId, event, data, outcome);
     } catch (err) {
+      outcome.failed++;
       // Belt-and-suspenders: _dispatch should catch internally, but guard here too
       logger.error(
         { err, storeId, event },
         '[NotificationDispatcher] Unexpected error in dispatch'
       );
     }
+    return outcome;
   }
 
   /**
@@ -232,7 +251,8 @@ class NotificationDispatcherService {
   private async _dispatch(
     storeId: string,
     event: NotificationEvent,
-    data: NotificationData
+    data: NotificationData,
+    outcome: DispatchOutcome
   ): Promise<void> {
     // Ruling SUSPEND-OUT-1: every channel here reaches a CUSTOMER (shopper SMS, storefront push), so a store that is not
     // `active` sends none of it. The refund notice is the one kept: the money already went back to the customer.
@@ -287,6 +307,7 @@ class NotificationDispatcherService {
         '[NotificationDispatcher] SMS skipped: promotional_no_consent'
       );
     } else if (!(await this.checkRateLimit(storeId, 'sms'))) {
+      outcome.failed++; // over this hour's limit: it can go later
       logger.debug({ storeId, event }, '[NotificationDispatcher] SMS skipped: rate_limited');
     } else {
       try {
@@ -310,12 +331,14 @@ class NotificationDispatcherService {
           // back-in-stock SMS of a store onto ONE key (only the first ever sent).
           idempotencyKey: `sms_${storeId}_${event}_${data.dedupeKey ?? data.orderNumber}`,
         });
+        outcome.accepted++;
 
         // Billed segments, so the cost of a template or of the opt-out link
         // is a number in the logs rather than a surprise on the bill (issue 2426).
         const { segments, encoding } = smsSegments(messageText);
         logger.info({ storeId, event, segments, encoding }, '[NotificationDispatcher] SMS queued');
       } catch (err) {
+        outcome.failed++;
         logger.error({ err, storeId, event }, '[NotificationDispatcher] SMS dispatch failed');
       }
     }
@@ -333,6 +356,7 @@ class NotificationDispatcherService {
       // (other shoppers' devices, the orders app). Unknown recipient is not "everyone".
       logger.debug({ storeId, event }, '[NotificationDispatcher] Push skipped: no_recipient');
     } else if (!(await this.checkRateLimit(storeId, 'push'))) {
+      outcome.failed++;
       logger.debug({ storeId, event }, '[NotificationDispatcher] Push skipped: rate_limited');
     } else {
       try {
@@ -341,7 +365,7 @@ class NotificationDispatcherService {
         const title = pushTemplate.title[locale];
         const body = renderPushBody(pushTemplate.body[locale], data, locale);
 
-        await pushService.sendToStore(
+        const sent = await pushService.sendToStore(
           storeId,
           title,
           body,
@@ -349,9 +373,12 @@ class NotificationDispatcherService {
           // only the addressed shopper's own storefront devices (their subscription is their opt-in)
           { customerId: data.customerId }
         );
+        if (sent?.delivered) outcome.accepted++;
+        else if (sent?.failed) outcome.failed++;
 
         logger.info({ storeId, event }, '[NotificationDispatcher] Push dispatched');
       } catch (err) {
+        outcome.failed++;
         logger.error({ err, storeId, event }, '[NotificationDispatcher] Push dispatch failed');
       }
     }
