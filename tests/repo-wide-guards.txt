@@ -336,6 +336,7 @@ tests/unit/support-wa-help-drift.test.ts
 tests/unit/trial-end-text.test.ts
 tests/unit/trust-requests-d1-filter.test.ts
 tests/unit/ui-client-hooks-marked.test.ts
+tests/unit/unit-mock-names-a-real-file.test.ts
 tests/unit/update-payload-server-null-parity.test.ts
 tests/unit/vitest-git-env-scrub.test.ts
 tests/unit/w3-polish-gates.test.ts

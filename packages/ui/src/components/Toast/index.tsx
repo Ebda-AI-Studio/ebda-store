@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 
 // ==========================================
 // Toast Notification System
@@ -25,6 +25,8 @@ export interface Toast {
     href?: string;
     busyLabel?: string;
     busy?: boolean;
+    /** Under the text rather than beside it: a sentence keeps the toast's width instead of running tall. */
+    below?: boolean;
   };
 }
 
@@ -56,6 +58,19 @@ export function useToast() {
     throw new Error('useToast must be used within a ToastProvider');
   }
   return context;
+}
+
+/** The raisers alone. Their value never changes, so a toast appearing does not redraw who holds them. */
+const ToastRaiseContext = createContext<
+  Pick<ToastContextValue, 'success' | 'error' | 'replaceToast'> | undefined
+>(undefined);
+
+/**
+ * For a part that only raises toasts and may render many times on a page, or with no ToastProvider mounted (a product card):
+ * `undefined` without one.
+ */
+export function useOptionalToast() {
+  return useContext(ToastRaiseContext);
 }
 
 export function ToastProvider({
@@ -127,6 +142,8 @@ export function ToastProvider({
 
   const info = useCallback((title: string, message?: string) => say('info', title, message), [say]);
 
+  const raise = useMemo(() => ({ success, error, replaceToast }), [success, error, replaceToast]);
+
   return (
     <ToastContext.Provider
       value={{
@@ -141,7 +158,7 @@ export function ToastProvider({
         info,
       }}
     >
-      {children}
+      <ToastRaiseContext.Provider value={raise}>{children}</ToastRaiseContext.Provider>
       <ToastContainer toasts={toasts} removeToast={removeToast} dismissLabel={dismissLabel} />
     </ToastContext.Provider>
   );
@@ -280,6 +297,57 @@ function ToastItem({
   };
 
   const s = styles[toast.type];
+  const below = toast.action?.below === true;
+  const action =
+    toast.action &&
+    (toast.action.href ? (
+      // Both words share ONE grid cell and the one not in use is only invisible: the box keeps the size of the longer.
+      <span
+        // under the text, -ms-2 lines the word (inside its px-2 target) up with the sentence
+        className={`grid flex-shrink-0 text-sm ${below ? '-ms-2 justify-items-start' : 'justify-items-center'}`}
+        data-toast-action
+      >
+        {toast.action.busyLabel && (
+          <span
+            aria-hidden={!toast.action.busy}
+            className={`col-start-1 row-start-1 inline-flex items-center min-h-11 px-2 text-muted-foreground ${
+              toast.action.busy ? '' : 'invisible'
+            }`}
+          >
+            {toast.action.busyLabel}
+          </span>
+        )}
+        <a
+          // no address while busy: not a link at all, for a finger, a keyboard or "open in a new tab"
+          href={toast.action.busy ? undefined : toast.action.href}
+          aria-hidden={toast.action.busy || undefined}
+          onClick={
+            toast.action.busy
+              ? undefined
+              : () => {
+                  toast.action?.onClick?.();
+                  onClose();
+                }
+          }
+          className={`col-start-1 row-start-1 inline-flex items-center min-h-11 px-2 font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            toast.action.busy ? 'invisible' : ''
+          }`}
+        >
+          {toast.action.label}
+        </a>
+      </span>
+    ) : (
+      <button
+        type="button"
+        onClick={() => {
+          toast.action?.onClick?.();
+          onClose();
+        }}
+        className={`flex-shrink-0 min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${below ? '-ms-2' : ''}`}
+      >
+        {toast.action.label}
+      </button>
+    ));
 
   return (
     <div
@@ -311,53 +379,10 @@ function ToastItem({
             {toast.message}
           </p>
         )}
+        {below && action}
       </div>
 
-      {toast.action &&
-        (toast.action.href ? (
-          // Both words share ONE grid cell and the one not in use is only invisible: the box keeps the size of the longer.
-          <span className="grid flex-shrink-0 justify-items-center text-sm" data-toast-action>
-            {toast.action.busyLabel && (
-              <span
-                aria-hidden={!toast.action.busy}
-                className={`col-start-1 row-start-1 inline-flex items-center min-h-11 px-2 text-muted-foreground ${
-                  toast.action.busy ? '' : 'invisible'
-                }`}
-              >
-                {toast.action.busyLabel}
-              </span>
-            )}
-            <a
-              // no address while busy: not a link at all, for a finger, a keyboard or "open in a new tab"
-              href={toast.action.busy ? undefined : toast.action.href}
-              aria-hidden={toast.action.busy || undefined}
-              onClick={
-                toast.action.busy
-                  ? undefined
-                  : () => {
-                      toast.action?.onClick?.();
-                      onClose();
-                    }
-              }
-              className={`col-start-1 row-start-1 inline-flex items-center min-h-11 px-2 font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                toast.action.busy ? 'invisible' : ''
-              }`}
-            >
-              {toast.action.label}
-            </a>
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              toast.action?.onClick?.();
-              onClose();
-            }}
-            className="flex-shrink-0 min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {toast.action.label}
-          </button>
-        ))}
+      {!below && action}
 
       {/* Close button */}
       <button

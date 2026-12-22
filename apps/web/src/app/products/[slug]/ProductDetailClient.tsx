@@ -19,6 +19,7 @@ import {
   pageDensityStyle,
 } from '../../../templates/shared/section-typography';
 import { api, type Product, type ProductVariant } from '@/lib/api';
+import { useWishlistHeart } from '../../../hooks/useWishlistHeart';
 import { getProductPricing, getDiscountBadgeText } from '@/lib/product-pricing';
 import { smoothScrollLeftTo } from '@/lib/smooth-scroll';
 import { useCart } from '../../../contexts/CartContext';
@@ -225,7 +226,6 @@ export default function ProductDetailClient({
   const [optionNudge, setOptionNudge] = useState(0);
   const [selectedImage, setSelectedImage] = useState(0);
   const [isAdding, setIsAdding] = useState(false);
-  const [isWishlisted, setIsWishlisted] = useState(false);
   // Selected variant from VariantSelector (null = no variant chosen or invalid combo).
   // A product with exactly one tappable variant starts with it selected — the
   // same rule VariantSelector uses for its initial pick — so the server render
@@ -296,7 +296,7 @@ export default function ProductDetailClient({
     const idx = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
     setSelectedImage(prev => (prev === idx ? prev : idx));
   };
-  const { success: toastSuccess, error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError, replaceToast } = useToast();
   const { addItem, itemCount: cartCount } = useCart();
   // Issue 1 fix (2026-05-28): destructure ctxLayout so we can merge it
   // with the server-side prop layout and forward to ShopChrome — the footer
@@ -314,6 +314,13 @@ export default function ProductDetailClient({
   const relatedFetchLimit = templateId === 'dahab' ? '9' : '3';
   const { isEnabled } = useFeatures();
   const { language, t } = useLanguage();
+  const { isWishlisted, toggle: handleToggleWishlist } = useWishlistHeart(
+    product && {
+      id: product.id,
+      name: language === 'ar' && product.nameAr ? product.nameAr : product.name,
+    },
+    { success: toastSuccess, error: toastError, replaceToast }
+  );
   const { localize, numerals } = useNumerals();
   const formatPrice = useLocalePrice();
   // Prop layout wins (server-side fetch); ctx layout is the lazy-fetched fallback.
@@ -489,38 +496,6 @@ export default function ProductDetailClient({
     fetchProduct();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
-
-  const handleToggleWishlist = async () => {
-    if (!product) return;
-    // Optimistic toggle (mirrors CartContext.addItem) — flip immediately,
-    // fire the API call, roll back on failure. No blocking gate: the UI
-    // must never wait on the network round-trip to reflect the toggle.
-    const wasWishlisted = isWishlisted;
-    setIsWishlisted(!wasWishlisted);
-    // Every shopper-facing string through t() (R-05): these toasts were English-only.
-    const name = language === 'ar' && product.nameAr ? product.nameAr : product.name;
-    try {
-      if (wasWishlisted) {
-        await api.delete(`/wishlist/product/${product.id}`);
-        toastSuccess(
-          t('Removed from wishlist', 'اتشال من المفضلة'),
-          t(`${name} removed from your wishlist`, `شيلنا ${name} من المفضلة`)
-        );
-      } else {
-        await api.post('/wishlist', { productId: product.id });
-        toastSuccess(
-          t('Added to wishlist', 'اتضاف للمفضلة'),
-          t(`${name} added to your wishlist`, `ضفنا ${name} للمفضلة`)
-        );
-      }
-    } catch {
-      setIsWishlisted(wasWishlisted);
-      toastError(
-        t('Error', 'خطأ'),
-        t('Failed to update wishlist. Please try again.', 'معرفناش نحدّث المفضلة. جرّب تاني.')
-      );
-    }
-  };
 
   const handleAddToCart = async () => {
     if (!product) return;
