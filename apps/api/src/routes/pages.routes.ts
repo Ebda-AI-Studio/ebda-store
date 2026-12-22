@@ -4,7 +4,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { PagesService, canDeletePage } from '../services/pages.service';
-import { auditLog, publicLimiter } from '../middleware/security';
+import { auditLog, publicLimiter, writeLimiter } from '../middleware/security';
 import { revalidateStorefront } from '../lib/revalidate-storefront';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import logger from '../lib/logger';
@@ -138,6 +138,29 @@ router.get(
         return;
       }
       res.json({ success: true, data: { page } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /stores/:storeId/pages - create a NEW custom page, never overwriting (store_admin OK). Used to save the AI's page proposal after the
+// merchant reviewed it (register row 511). Saved unpublished unless `isPublished` is sent; an existing slug is 409 and untouched.
+const createSchema = upsertSchema.extend({ slug: z.string().trim().min(1).max(64) }).strict();
+router.post(
+  '/stores/:storeId/pages',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { slug, ...payload } = createSchema.parse(req.body);
+      const page = await PagesService.createOnly(storeId, slug, payload);
+      purgePagesAfterCommit(storeId);
+      res.status(201).json({ success: true, data: { page } });
     } catch (error) {
       next(error);
     }

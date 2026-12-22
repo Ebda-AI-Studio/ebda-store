@@ -20,6 +20,7 @@ import { SetupGuideService } from '../../services/setup-guide.service';
 import { readInStoreContext } from '../../lib/store-scoped-read';
 import { searchProducts, variantsOfProduct } from '../product-lookup';
 import { guideTools } from './guide.tools';
+import { rankScreens } from '../screen-rank';
 import { subjectOf, type ProductSubject } from '../product-subject';
 import { moneyText } from '../money';
 import { ReadForbidden, callMerchantRead, type ReadToolName } from '../merchant-read';
@@ -172,24 +173,13 @@ export function readTools(d: ToolDeps): ToolSpec[] {
         ['query']
       ),
       read: async (ctx, a) => {
-        const words = foldArabic(String(a.query))
-          .toLowerCase()
-          .split(/\s+/)
-          .filter(w => w.length > 1);
-        return [...d.registry.caps.values()]
-          .filter(c => c.status === 'live' && c.policy !== 'forbidden')
-          .map(c => ({
-            c,
-            n: words.filter(w =>
-              foldArabic([c.title.ar, c.title.en, ...c.examples].join(' '))
-                .toLowerCase()
-                .includes(w)
-            ).length,
-          }))
-          .filter(x => x.n > 0)
-          .sort((x, y) => y.n - x.n || x.c.id.localeCompare(y.c.id))
+        // whole-word match (screen-rank.ts): "order" no longer matches "Backorders" (row 3673)
+        return rankScreens(
+          String(a.query),
+          [...d.registry.caps.values()].filter(c => c.status === 'live' && c.policy !== 'forbidden')
+        )
           .slice(0, 3)
-          .map(({ c }) => ({
+          .map(c => ({
             capabilityId: c.id,
             title: c.title[ctx.locale],
             screen: c.appPaths[0] ?? null,

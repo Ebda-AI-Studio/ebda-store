@@ -67,7 +67,7 @@ import tagRoutes from './tag.routes';
 import sizeChartRoutes from './size-chart.routes';
 import goldRateRoutes from './gold-rate.routes';
 import aiRoutes from './ai.routes';
-import { assistantAdminRoutes, assistantRoutes } from './assistant.routes';
+import { lazyRouter } from '../lib/lazy-modules';
 import wishlistRoutes from './wishlist.routes';
 import addressRoutes from './address.routes';
 import featureRoutes from './feature.routes';
@@ -330,8 +330,16 @@ router.use('/stores/:storeId/gold-rates', tenantContext, goldRateRoutes);
 // and make unrelated requests on the pod fail P2024. See `aiRouteContext`.
 router.use('/stores/:storeId/ai', aiRouteContext, aiRoutes);
 // The Ebda assistant: same reason as /ai (a model call must not sit inside a request transaction). Above the bare `/stores/:storeId` mounts below.
-router.use('/stores/:storeId/assistant', aiRouteContext, assistantRoutes);
-router.use('/admin/assistant', assistantAdminRoutes);
+// LAZY-LOAD-COST-STANDARD-1221: the assistant router and the Smart Layer engine it pulls in load on the first assistant request, not at Worker boot.
+router.use(
+  '/stores/:storeId/assistant',
+  aiRouteContext,
+  lazyRouter(() => import('./assistant.routes.js').then(m => m.assistantRoutes))
+);
+router.use(
+  '/admin/assistant',
+  lazyRouter(() => import('./assistant.routes.js').then(m => m.assistantAdminRoutes))
+);
 router.use('/stores/:storeId/typography', tenantContext, typographyRoutes);
 router.use('/stores/:storeId/cart', tenantContext, cartRoutes);
 // Context per request (SP6b): the admin payment link calls a payment gateway, so it runs

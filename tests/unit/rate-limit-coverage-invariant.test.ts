@@ -7,6 +7,7 @@
  *     shrink-only allow-list tests/unit/fixtures/unlimited-authenticated-gets.json. A new unlimited GET fails here; a listed
  *     route that gained a limiter must be REMOVED from the list (the list may only shrink).
  */
+import { loadApiRoutes } from '../helpers/resolve-lazy-routers';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -48,7 +49,7 @@ describe('rate-limit coverage invariant', () => {
   }, 60_000);
 
   it('every authenticated GET has a limiter, except the shrink-only allow-list', async () => {
-    const { default: api } = await import('@api/routes');
+    const api = await loadApiRoutes();
     const found = unlimitedAuthenticatedGets((api as unknown as { stack: Layer[] }).stack);
     const allow = JSON.parse(
       readFileSync(join(__dirname, 'fixtures/unlimited-authenticated-gets.json'), 'utf8')

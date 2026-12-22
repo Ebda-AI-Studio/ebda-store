@@ -21,6 +21,7 @@ import {
   proposeStoreCategories,
 } from '../services/store-category-suggest.service';
 import { proposeBuilderPatch } from '../services/builder-ai-patch.service';
+import { proposeBuilderPage } from '../services/builder-ai-page.service';
 import { BUILDER_PAGE_KEYS } from '../services/page-builder.service';
 import { AppError } from '../middleware/error-handler';
 import logger from '../lib/logger';
@@ -309,6 +310,41 @@ router.post(
             message: r.message,
             details: r.errors ? { errors: r.errors } : {},
           },
+        });
+        return;
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: r.value });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * POST /stores/:storeId/ai/builder-create-page (register row 511)
+ * A plain request ("a size guide page") becomes a PROPOSAL for one new custom page: slug, titles and text blocks in both languages. Nothing is
+ * saved; the merchant reviews it and saves it through POST /stores/:storeId/pages (create-only, unpublished).
+ */
+const builderCreatePageSchema = z
+  .object({
+    instruction: z.string().trim().min(2).max(500),
+    locale: z.enum(['ar', 'en']).optional(),
+  })
+  .strict();
+
+router.post(
+  '/builder-create-page',
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const body = builderCreatePageSchema.parse(req.body);
+      const r = await proposeBuilderPage({ storeId, ...body });
+      if (!r.ok) {
+        res.status(r.status).json({
+          success: false,
+          error: { code: r.code, message: r.message },
         });
         return;
       }

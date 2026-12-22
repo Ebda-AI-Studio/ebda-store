@@ -48,6 +48,7 @@ const tracked = (...globs: string[]) =>
 const NOT_TREE_SCANNERS: Record<string, string> = {
   'rate-limit-walk': 'walks the express router stack, not files',
   'route-table': 'walks the express router stack, not files',
+  'resolve-lazy-routers': 'walks the express router stack, not files',
   'instapay-auto-world': 'reads the migration folder to build a test database',
   'platform-d1-rig': 'reads the migration folder to build a test database',
   'platform-migrations': 'reads the migration folder to build a test database',

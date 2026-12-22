@@ -8940,6 +8940,7 @@
       "campaign": "Writing campaigns",
       "section": "Writing page sections",
       "builder-patch": "Page edits",
+      "builder-page-draft": "New page drafts",
       "instapay-receipt": "Reading an InstaPay receipt",
       "tax-document": "Reading a tax document",
       "expense-ocr": "Reading expense receipts",

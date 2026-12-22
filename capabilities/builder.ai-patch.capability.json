@@ -7,7 +7,11 @@
   "titleAr": "اسال الذكاء يعدل الصفحة",
   "titleEn": "Ask the editor AI to change the page: restyle, reorder, hide, add or move blocks, link products, set images and links, fix the phone view",
   "screens": ["/stores/[id]/builder"],
-  "api": ["POST /stores/:storeId/ai/builder-patch"],
+  "api": [
+    "POST /stores/:storeId/ai/builder-patch",
+    "POST /stores/:storeId/ai/builder-create-page",
+    "POST /stores/:storeId/pages"
+  ],
   "mcpTool": null,
   "planGate": null,
   "roles": ["owner", "staff", "super_admin"],
@@ -28,12 +32,12 @@
     "Daily cap 150 requests / 200k tokens per store",
     "Merchant AI switch off",
     "Fill-only: existing merchant text, images and links are kept (the preview says how many parts were left as they are); only empty or placeholder places are filled",
-    "Products, categories, images and links must be ones this store has: anything else is refused, not saved. Cannot create new pages yet",
+    "Products, categories, images and links must be ones this store has: anything else is refused, not saved. Creating a new page from a request has no button on the admin screen yet",
     "Mobile: admin pages are responsive; Arabic/RTL: numbers and mixed Arabic/English text must render correctly (Arabic-Indic digits normalised on input)",
     "Concurrency: preview carries the etag/version read; if data changed before apply the assistant re-previews instead of applying",
     "Suspended store is read-only (billing suspension): writes fail, assistant must explain and link Billing",
     "Team member lacking the permission gets 403: assistant states who can do it (store owner) instead of retrying",
     "Provider/outage or rate limit (writeLimiter) returns an error: assistant reports the exact failure and does not claim success"
   ],
-  "gaps": ["Create a page from a request (new landing page) is not built"]
+  "gaps": ["Create a page from a request: the API exists, the admin screen for it is not built"]
 }
