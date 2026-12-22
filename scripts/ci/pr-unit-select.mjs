@@ -23,6 +23,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { markedGuards } from './guard-marks.mjs';
 import { narrowScanners, scannerTests } from './pre-push-plan.mjs';
 import { loadScope, inUnitScope } from './unit-scope.mjs';
 
@@ -123,6 +124,8 @@ export const repoWideTests = (files, docsOnly = false) => [
       files.map(f => f.trim())
     ),
     ...listedRepoWideGuards(undefined, docsOnly),
+    // GUARD-MARKS-1222: tests that carry their own marker line; like every entry below the core set, not on a docs-only PR
+    ...(docsOnly ? [] : markedGuards().fast),
   ]),
 ];
 

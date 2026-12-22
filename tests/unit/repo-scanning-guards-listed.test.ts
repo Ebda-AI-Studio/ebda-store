@@ -1,10 +1,12 @@
 /**
  * REPO-WIDE-GUARDS-2: a unit test that reads the repo from disk (lists directories, globs, `git ls-files`, `git grep`) is not found by
  * `vitest related` from the file that breaks it. Tonight three PRs passed preflight and went red in CI on exactly such guards
- * (storefront-arabic-register, settings-registry, ci-lean-structure). Every repo-scanning unit test is therefore in ONE of two lists:
- *   - tests/repo-wide-guards.txt: fast; every PR runs it (CI and scripts/ci/preflight.sh);
- *   - tests/repo-wide-slow.txt: too slow for every PR, with the measured time as the reason (`path  # 12.3 s: why`); the merge queue runs it.
- * A new scanning test in neither list fails here, so the choice is made when the test is written, not when it ejects a PR.
+ * (storefront-arabic-register, settings-registry, ci-lean-structure). Every repo-scanning unit test therefore says which it is, with
+ * ONE line of its own at the start of a line (GUARD-MARKS-1222: no shared file, so two PRs do not collide on it):
+ *   - `// @repo-wide-guard`: fast; every code PR runs it (CI and scripts/ci/preflight.sh);
+ *   - `// @repo-wide-slow 12.3 s: why`: too slow for every PR; the merge queue runs it.
+ * Entries already in tests/repo-wide-guards.txt (and the core set there) and tests/repo-wide-slow.txt still count.
+ * A new scanning test with neither fails here, so the choice is made when the test is written, not when it ejects a PR.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,6 +14,8 @@ import { join, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error - plain .mjs script, no type declarations
 import { inUnitScope, loadScope } from '../../scripts/ci/unit-scope.mjs';
+// @ts-expect-error - plain .mjs script, no type declarations
+import { markedGuards } from '../../scripts/ci/guard-marks.mjs';
 
 const ROOT = join(__dirname, '../..');
 const lines = (p: string) =>
@@ -19,9 +23,15 @@ const lines = (p: string) =>
     .split('\n')
     .map(l => l.trim())
     .filter(l => l && !l.startsWith('#'));
-const fast = lines('tests/repo-wide-guards.txt').map(l => l.replace(/\s*#.*/, ''));
+const marked = markedGuards() as { fast: string[]; slow: string[] };
+const fast = [
+  ...new Set([
+    ...lines('tests/repo-wide-guards.txt').map(l => l.replace(/\s*#.*/, '')),
+    ...marked.fast,
+  ]),
+];
 const slowRaw = lines('tests/repo-wide-slow.txt');
-const slow = slowRaw.map(l => l.replace(/\s*#.*/, ''));
+const slow = [...new Set([...slowRaw.map(l => l.replace(/\s*#.*/, '')), ...marked.slow])];
 
 /** What makes a test a repo scanner: it lists directories or the git tree (a test that also makes a temp dir can still scan the repo). */
 const SCANS =
@@ -124,6 +134,11 @@ const scanners = tracked('*.test.ts', '*.test.tsx', '*.test.mjs')
   });
 
 describe('every repo-scanning unit test is in the fast list or the slow list', () => {
+  it('counts a scanner that has only its own marker (GUARD-MARKS-1222)', () => {
+    expect(scanners).toContain('tests/unit/guard-marks.test.ts');
+    expect(marked.fast).toContain('tests/unit/guard-marks.test.ts');
+  });
+
   it('finds the scanners it is meant to (the three that went red tonight)', () => {
     for (const f of [
       'tests/unit/storefront-arabic-register.test.ts',
@@ -174,12 +189,12 @@ describe('every repo-scanning unit test is in the fast list or the slow list', (
     }
   });
 
-  it('none is in neither list', () => {
+  it('none is without a marker or an entry', () => {
     const listed = new Set([...fast, ...slow]);
     const missing = scanners.filter(f => !listed.has(f));
     expect(
       missing,
-      `add each to tests/repo-wide-guards.txt (fast, seconds) or to tests/repo-wide-slow.txt ("path  # <seconds> s: why"):\n${missing.join('\n')}`
+      `give each its own line "// @repo-wide-guard" (fast, seconds) or "// @repo-wide-slow <seconds> s: why":\n${missing.join('\n')}`
     ).toEqual([]);
   });
 

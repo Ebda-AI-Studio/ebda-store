@@ -1,8 +1,10 @@
 # Repo-wide guards (FLOW-OPT-1 / REPO-WIDE-GUARDS-1/2): tests that read the repo from disk, so neither the import graph nor a text search
 # finds them from the file that breaks them. Every code PR runs them in CI (scripts/ci/pr-unit-select.mjs, even in related mode) and
 # scripts/ci/preflight.sh runs them on the Mac. One path per line.
-# EVERY unit test that lists directories or the git tree is here or in tests/repo-wide-slow.txt (tests/unit/repo-scanning-guards-listed.test.ts
-# fails otherwise). Measured 2026-12-17 on the Mac (2 workers, test time only): 340 scanners, about 65 s, the slowest 3.2 s. On a hosted runner
+# DO NOT ADD A LINE HERE for a new test: give the test its own line `// @repo-wide-guard` (scripts/ci/guard-marks.mjs), so PRs do not collide.
+# The one exception: a guard that must also run on a docs-only PR still goes here, in the core part above the marker line below.
+# EVERY unit test that lists directories or the git tree has that line, or is here or in tests/repo-wide-slow.txt
+# (tests/unit/repo-scanning-guards-listed.test.ts fails otherwise). Measured 2026-12-17 on the Mac (2 workers, test time only): 340 scanners, about 65 s, the slowest 3.2 s. On a hosted runner
 # (1 worker, plus import and set-up per file) the unit step of a PR that runs them took 287 s.
 # A docs-only PR runs only the CORE entries (above the marker line below: the set main ran before this list grew) plus the narrow scanners;
 # a code PR runs every entry. Add a new scanner anywhere BELOW the marker.

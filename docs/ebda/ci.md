@@ -32,7 +32,9 @@ Measured: ~11 approved PRs queued behind two heavy Mac runners. Changes (all in 
   638 to 939 referencing tests 1801 to 2638 s (job limit 45 min); three shards of the full suite 12 to 17 min. The unit job name, matrix
   and `UNIT_SHARDS` and the `unit-gate` roll-up read the same expression; the roll-up counts passed `Unit shard i/N` jobs (4 tries) and
   fails if one is missing.
-- **REPO-WIDE-GUARDS-2: every repo-scanning unit test is listed** in `tests/repo-wide-guards.txt` or `tests/repo-wide-slow.txt`
+- **REPO-WIDE-GUARDS-2: every repo-scanning unit test is listed.** A new one carries its own line `// @repo-wide-guard` or
+  `// @repo-wide-slow <seconds> s: why` (GUARD-MARKS-1222, `scripts/ci/guard-marks.mjs`: no shared file, so PRs do not collide); the
+  older entries of `tests/repo-wide-guards.txt` and `tests/repo-wide-slow.txt` still count
   (`repo-scanning-guards-listed.test.ts` fails otherwise). A code PR runs all of them (about 65 s of test time on the Mac, 2 workers; the
   unit step of the PR that added them took 287 s on a hosted runner). **A docs-only PR runs only the core entries** (above the marker line
   in the list: the set main ran before, with the narrow scanners, about 53 files) in the `Repo guards` job, not the 350.

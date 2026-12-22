@@ -55,7 +55,8 @@ else
 fi
 
 # 2. the repo-wide guards, always
-mapfile -t guards < <(sed 's/#.*//' tests/repo-wide-guards.txt | sed 's/[[:space:]]*$//' | grep -v '^$')
+marked="$(node scripts/ci/guard-marks.mjs fast)" || { echo "preflight 2 guards: FAIL (marked tests unreadable)"; fail=1; }
+mapfile -t guards < <({ sed 's/#.*//' tests/repo-wide-guards.txt; echo "$marked"; } | sed 's/[[:space:]]*$//' | grep -v '^$' | sort -u)
 echo "== 2. repo-wide guards (${#guards[@]}), always"
 if run_vitest npx vitest run "${guards[@]}" --retry=0; then echo "preflight 2 guards: PASS (${#guards[@]} files)"; else echo "preflight 2 guards: FAIL"; fail=1; fi
 
@@ -84,7 +85,7 @@ if [ "$fail" -ne 0 ]; then
   echo "PREFLIGHT FAILED: a step above failed."
 elif [ "$related_skipped" -eq 1 ]; then
   # Say WHAT did not run, by name: with the related run skipped, the guards above are all that ran here.
-  mapfile -t slow < <(sed 's/#.*//' tests/repo-wide-slow.txt 2>/dev/null | sed 's/[[:space:]]*$//' | grep -v '^$')
+  mapfile -t slow < <({ sed 's/#.*//' tests/repo-wide-slow.txt 2>/dev/null; node scripts/ci/guard-marks.mjs slow; } | sed 's/[[:space:]]*$//' | grep -v '^$' | sort -u)
   echo "preflight: guards NOT run here (${#slow[@]} slow scanners, tests/repo-wide-slow.txt; the merge queue runs them) and every other unit test (the related run was skipped; CI runs the full suite):"
   for s in "${slow[@]}"; do echo "   - $s"; done
   echo "PREFLIGHT INCOMPLETE: the related unit run was SKIPPED (the diff is full), so only the guards ran. This is NOT green for the unit suite: run the changed areas' tests yourself (vitest related on the changed source files) before the push."
