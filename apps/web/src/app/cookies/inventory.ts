@@ -106,6 +106,20 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     },
   },
   {
+    id: 'pending-order',
+    name: 'force:pending-order:<store id>',
+    kind: 'local',
+    consent: 'none',
+    en: {
+      what: 'When you leave to pay: the numbers of the order and of its payment (up to five), so that the page you return to can say which order is waiting. No name, contact or card details.',
+      life: "used for two hours only; removed when the store's page shows the payment company's answer or when you sign out, otherwise at your next online payment in this store or when you clear your browser data",
+    },
+    ar: {
+      what: 'عند انتقالك للدفع: رقم الطلب ورقم عملية الدفع (حتى خمسة)، لتعرف الصفحة التي تعود إليها أي طلب ما زال في الانتظار. دون اسم أو بيانات تواصل أو بطاقة.',
+      life: 'تُستخدم لساعتين فقط، وتُزال عندما تعرض صفحة المتجر رد شركة الدفع أو عند تسجيل الخروج، وإلا فعند دفعتك الإلكترونية التالية في هذا المتجر أو عند مسح بيانات المتصفح',
+    },
+  },
+  {
     id: 'cart',
     name: 'ebda-store-cart:<store id>',
     kind: 'local',

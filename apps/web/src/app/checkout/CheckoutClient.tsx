@@ -71,6 +71,7 @@ import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
 import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
+import { rememberPendingOrder } from './_lib/pendingOrder';
 import { isOtherPersonsCopy, mayShowStoredForm, useAccountPrefill } from './_lib/useAccountPrefill';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
 import {
@@ -1762,6 +1763,7 @@ export default function CheckoutClient() {
       const paymentResult = await api.post<{
         paymentUrl?: string;
         cod?: boolean;
+        transactionId?: string;
         instruction?: { kind: string; code?: string; expiresAt?: string };
       }>('/payments/create', {
         orderId: order.id,
@@ -1794,6 +1796,9 @@ export default function CheckoutClient() {
             storeUrl(`/checkout/success?orderId=${order.id}&ref=${encodeURIComponent(code)}`)
           ),
         goToGateway: paymentUrl => {
+          // Only an order that really leaves for a gateway: cash and InstaPay return with their own order id.
+          const transaction = paymentResult.data?.transactionId;
+          if (store?.id && transaction) rememberPendingOrder(store.id, order.id, transaction);
           window.location.href = paymentUrl;
         },
       });

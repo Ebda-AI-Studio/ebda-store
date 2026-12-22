@@ -389,3 +389,4 @@ tests/unit/payment-event-insert-sites.test.ts
 tests/unit/layout-cache-writers.test.ts
 tests/unit/webkit-pin-matches-playwright.test.ts
 tests/unit/web-first-load-sdks.test.ts
+tests/unit/api-shop-redirects-exist.test.ts

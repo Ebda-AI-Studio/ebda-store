@@ -1036,24 +1036,26 @@ router.get('/payment/callback', async (req: Request, res: Response) => {
     return;
   }
 
+  // The shop, once known: a failure after that leaves the shopper waiting on their shop, never on an error that
+  // could read as "pay again" (the webhook decides the payment).
+  let shopUrl: string | null = null;
   try {
     // Under strict RLS the payment is found inside its store's scope (the store comes from
     // the same definer the webhooks use).
     const callbackStoreId = await resolveCallbackStore();
     // No store owns the reference (yet): nothing to ask a gateway about, and a storeless status read could only consult
-    // Postgres, gone from the Worker. The shopper lands on the pending page, which polls the order (the webhook decides).
+    // Postgres, gone from the Worker.
     if (!callbackStoreId) {
       res.redirect(
-        `${config.webUrl}/checkout/pending?transaction=${encodeURIComponent(transactionId)}`
+        `${config.webUrl}/checkout/success?state=pending&transaction=${encodeURIComponent(transactionId)}`
       );
       return;
     }
-    const [status, baseUrl] = await Promise.all([
-      withStore(callbackStoreId, () =>
-        PaymentService.getPaymentStatus(transactionId, callbackProvider, callbackStoreId)
-      ),
-      getStorefrontUrl(callbackStoreId),
-    ]);
+    const baseUrl = await getStorefrontUrl(callbackStoreId);
+    shopUrl = baseUrl;
+    const status = await withStore(callbackStoreId, () =>
+      PaymentService.getPaymentStatus(transactionId, callbackProvider, callbackStoreId)
+    );
 
     if (status.status === 'completed') {
       res.redirect(`${baseUrl}/checkout/success?transaction=${encodeURIComponent(transactionId)}`);
@@ -1062,11 +1064,17 @@ router.get('/payment/callback', async (req: Request, res: Response) => {
         `${baseUrl}/checkout/error?reason=${encodeURIComponent(status.failureReason || status.status)}`
       );
     } else {
-      res.redirect(`${baseUrl}/checkout/pending?transaction=${encodeURIComponent(transactionId)}`);
+      res.redirect(
+        `${baseUrl}/checkout/success?state=pending&transaction=${encodeURIComponent(transactionId)}`
+      );
     }
   } catch (error) {
     logger.error({ err: error }, '[CALLBACK ERROR] Failed to process payment callback');
-    res.redirect(`${config.webUrl}/checkout/error?reason=unknown`);
+    res.redirect(
+      shopUrl
+        ? `${shopUrl}/checkout/success?state=pending&transaction=${encodeURIComponent(transactionId)}`
+        : `${config.webUrl}/checkout/error?reason=unknown`
+    );
   }
 });
 

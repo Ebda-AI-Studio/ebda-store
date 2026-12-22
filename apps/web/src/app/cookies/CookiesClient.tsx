@@ -16,7 +16,7 @@ import { COOKIE_INVENTORY, type CookieEntry } from './inventory';
  * would be a false attestation, as in PrivacyClient). Formal register: a named legal exemption in
  * storefront-arabic-register.test.ts.
  */
-const COOKIES_LAST_UPDATED = new Date('2026-11-30T00:00:00Z');
+const COOKIES_LAST_UPDATED = new Date('2026-12-22T00:00:00Z');
 
 export default function CookiesClient() {
   const { t, language } = useLanguage();
