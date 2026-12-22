@@ -299,7 +299,8 @@ export const orderAutoCancelUnpaid: JobDef = inngest.createFunction(
         sweepStoresDb(event, {
           fetch: storeId => heldPaymentsOf(storeId),
           orderKey: () => 0,
-          take: HELD_LIST_TAKE,
+          // no cut across stores: each store's own read is already limited, and a cut here would drop whole stores
+          take: Number.MAX_SAFE_INTEGER,
         })
       );
       const heldByStore = new Map<string, Array<(typeof heldPayments)[number]>>();
