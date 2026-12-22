@@ -73,6 +73,8 @@ const DDL = [
 
 export function ensureCustomerAuthSchema(db: SyncSql): void {
   for (const s of DDL) db.run(s, []);
+  // Backed up like any table, so a fresh store must have it before anything is restored into it (the import refuses unknown tables).
+  db.run(ERASURE_RETRY_DDL, []);
 }
 
 // ---- constants (parity with apps/api/src/services/auth.service.ts) ------------------------------------------------------

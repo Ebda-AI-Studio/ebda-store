@@ -19,6 +19,7 @@ import {
 
 import { INSTAPAY_RECEIPT_DDL } from '../../packages/repo/src/do/instapay-receipts';
 import { ERASURE_LEDGER_DDL } from '../../packages/repo/src/do/erase-shopper';
+import { ensureCustomerAuthSchema } from '../../packages/repo/src/do/customer-auth';
 import { SMART_LAYER_DDL } from '../../packages/repo/src/do/smart-layer';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -33,6 +34,12 @@ function openDo(): DatabaseSync {
   // tables the StoreDO creates at start that hold personal data (they are classified in the generator, not in the migrations)
   for (const s of INSTAPAY_RECEIPT_DDL) db.exec(s);
   db.exec(ERASURE_LEDGER_DDL);
+  // only the retry table of the sign-in schema: the _cauth_ tables are not part of the registry
+  ensureCustomerAuthSchema({
+    run: (q: string) => {
+      if (/\berasure_retry\b/.test(q)) db.exec(q);
+    },
+  } as unknown as Parameters<typeof ensureCustomerAuthSchema>[0]);
   for (const s of SMART_LAYER_DDL) db.exec(s);
   return db;
 }
@@ -67,8 +74,10 @@ describe('generated registry', () => {
     // + the tables the DO creates itself at start that are not in the migrations: payment_event_log and vector_usage
     // (reviewed no-pii in the generator); instapay_order_receipts (personal data) is already in the db above via its DDL;
     // the assistant's sl_* journal (masked, store-owned: goes with the store) is in the db above via its DDL
+    // and the import / copy bookkeeping (no-pii in the generator), made only by the import and analytics-copy routes
+    const lazy = ['_analytics_import', 'cf_import_ledger', 'cf_import_state'];
     expect(Object.keys(STORE_DO_REGISTRY).sort()).toEqual(
-      [...tablesOf(db), 'payment_event_log', 'vector_usage'].sort()
+      [...tablesOf(db), 'payment_event_log', 'vector_usage', ...lazy].sort()
     );
   });
 
