@@ -243,6 +243,20 @@ export async function performLogout(apiUrl: string, refreshToken: string | null)
 }
 
 /**
+ * Before this app hands a sign-in to another Ebda page: a sign-out that is still pending goes out first, because that page
+ * would find the earlier session alive and send the person back with it. False = not confirmed, so do not leave.
+ */
+export async function settlePendingLogout(): Promise<boolean> {
+  try {
+    return await sendPendingLogout(`${getApiUrl()}/api/v1`, signal =>
+      accountsLogout(undefined, signal)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The mount-time session check: `GET /auth/me`, and on a 401 wait out a
  * throttle (`refreshSessionWaitingOutThrottle`) before deciding. Exported as
  * a plain function — network calls only, no component state — so the
@@ -292,7 +306,8 @@ export async function checkSession(
   }
   if (first.status !== 401 && !isLeftover) return { status: 'unavailable' };
   if (options.mayRenew === false) return { status: 'signed-out' };
-  if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
+  // A Store session of another account is evidence by itself: somebody signed in on another Ebda page and came back here.
+  if (!isLeftover && !hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
 
   const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };

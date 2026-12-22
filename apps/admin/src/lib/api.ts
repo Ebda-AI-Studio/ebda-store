@@ -552,7 +552,8 @@ export async function checkSession(
   }
   if (first.status !== 401 && !isLeftover) return { status: 'unavailable' };
   if (options.mayRenew === false) return { status: 'signed-out' };
-  if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
+  // A Store session of another account is evidence by itself: somebody signed in on another Ebda page and came back here.
+  if (!isLeftover && !hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
 
   const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };
