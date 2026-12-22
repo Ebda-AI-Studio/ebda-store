@@ -24,6 +24,7 @@ import {
   resetCutoverCache,
 } from '../../apps/api/src/services/platform/cutover';
 import { sendAlert } from '../../apps/api/src/services/alerts.service';
+import logger from '../../apps/api/src/lib/logger';
 import { checkStoreAccess } from '../../apps/api/src/middleware/store-access';
 import {
   platformRouter,
@@ -397,6 +398,23 @@ describe('review fixes', () => {
       .get() as Record<string, unknown>;
     expect(row).toEqual({ invited_by: null, accepted_by: null });
     await eraseUserAccess(U1, 'Gone@x.test'); // again: nothing left, no error
+  });
+
+  it('a failed erasure logs its cause without naming the person, and answers as before', async () => {
+    const r = rig();
+    r.d1.batch = async () => {
+      throw new Error(`D1_ERROR: refused by a guard (${U1}, gone@x.test)`);
+    };
+    setCfBindings({ PLATFORM_DB: r.d1 } as never);
+    const logged = vi.spyOn(logger, 'error');
+    await expect(eraseUserAccess(U1, 'Gone@x.test')).rejects.toMatchObject({
+      code: 'ERASURE_ACCESS_INCOMPLETE',
+    });
+    const line = JSON.stringify(logged.mock.calls);
+    expect(line).toContain('refused by a guard');
+    expect(line).not.toContain(U1);
+    expect(line.toLowerCase()).not.toContain('gone@x.test');
+    logged.mockRestore();
   });
 
   it('storeBriefsD1 lists live stores only', async () => {
