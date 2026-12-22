@@ -677,8 +677,7 @@ const scenarios: Array<{
   },
   {
     name: 'a card refund times out, then the return is completed as record only (return completion)',
-    money: 'the open refund request is recorded by hand: with Kashier, at once',
-    provider: 'kashier',
+    money: 'the open refund request is recorded by hand, 3 days after it went unanswered',
     run: async c => {
       await c.pay('w1');
       for (const status of ['confirmed', 'shipped', 'delivered'])
@@ -717,7 +716,14 @@ const scenarios: Array<{
         refundKey: `return:${returnId}`,
       });
       await c.do('refundIndeterminate', { claimId: b.claimId, error: 'timeout' });
-      // any other way of paying is refused while the card refund is unrecorded (CARD-RETURNS-1782-1222)
+      // any other way of paying is refused while the card refund is unrecorded (CARD-RETURNS-1782-1222), and recording an
+      // unanswered one waits 3 days
+      await runInDurableObject(c.stub, (_i, s) =>
+        s.storage.sql.exec(
+          "UPDATE payment_events SET created_at = created_at - ? WHERE event_type = 'refund_initiated'",
+          3 * 24 * 60 * 60 * 1000
+        )
+      );
       const record = { returnId, refundMethod: 'manual', seenAtProvider: true };
       await c.do('returnClaim', record);
       await c.do('returnFinish', { ...record, recordingSent: true, userId: 'u' });
