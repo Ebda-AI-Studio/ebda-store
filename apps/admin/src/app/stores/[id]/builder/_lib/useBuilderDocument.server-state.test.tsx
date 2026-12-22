@@ -24,16 +24,20 @@ const conflictBody = () => ({
     code: 'REV_CONFLICT',
     message: 'conflict',
     details: {
-      latest: { rev: server.rev, definition: server.draft, publishedRev: server.publishedRev },
+      latest: {
+        rev: server.rev,
+        definition: server.draft ?? server.live,
+        publishedRev: server.publishedRev,
+      },
     },
   },
 });
 const apiGet = vi.fn(async () => ({
   data: {
     rev: server.rev,
-    definition: server.draft,
-    source: 'draft',
-    draftRev: server.rev,
+    definition: server.draft ?? server.live,
+    source: server.draft ? 'draft' : 'published',
+    draftRev: server.draft ? server.rev : null,
     publishedRev: server.publishedRev,
   },
   error: null,
@@ -81,7 +85,14 @@ const apiPost = vi.fn(async (_url: string, body: { baseRev: number }) => {
       },
     };
   if (body.baseRev !== server.rev) return conflictBody();
+  // like the real server: publishing PROMOTES the draft, so there is none left, and a press that finds none answers 409 NO_DRAFT
+  if (!server.draft)
+    return {
+      data: null,
+      error: { code: 'NO_DRAFT', message: 'There is no draft to publish.' },
+    };
   server.live = server.draft;
+  server.draft = null;
   server.publishedRev = server.rev;
   // the publish reached the server; its answer never came back
   if (fail === 'lost') return { data: null, error: { code: 'NETWORK', message: 'lost' } };

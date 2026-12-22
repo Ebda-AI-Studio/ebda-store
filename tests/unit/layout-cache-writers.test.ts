@@ -32,8 +32,11 @@ const REGISTRY: Record<string, { class: string; chain: Array<[string, string]> }
       ['rollbackToRevision', 'applyPublishedLayout'],
       ['applyPublishedLayout', 'purgePublishedCaches'],
       ['purgePublishedCaches', 'bustStoreCaches'],
+      ['finishHalfPublished', 'purgePublishedCaches'],
     ],
   },
+  // Computes the columns a publish writes and writes nothing itself: page-builder.service (above) writes them and bumps.
+  'services/page-publish-parts.ts': { class: 'publish columns, no write', chain: [] },
   'services/store.service.ts': {
     class: 'template save + look apply (+ create)',
     chain: [

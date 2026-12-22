@@ -1798,6 +1798,31 @@ export const adminReadLimiter = withoutLimitPlan(
   'keyed on req.user (set by authenticate, after the request-level prefetch)'
 );
 
+// Reads a screen repeats on a timer while a job runs. Its OWN counter (`admin-poll`), so a poll never spends the page-load
+// budget above. Intervals in apps/admin: the catalogue import job screen reads two routes every 3 s (40 a minute a tab), its
+// job list one every 4 s (15), the payment receipt check one every 2 s for at most 15 tries (30), and the AI tools screen the
+// job list plus each running job every 4 s (up to about 90), and the bulk import screen one every 1.5 s (40). 240 is two AI
+// tool tabs, or six import tabs.
+const ADMIN_POLL_LIMIT_PER_MINUTE = 240;
+export const adminPollLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'admin-poll'),
+    validate: NO_CREATION_STACK,
+    windowMs: 60 * 1000,
+    max: ADMIN_POLL_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `admin-poll-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate, after the request-level prefetch)'
+);
+
 // Assistant action routes (confirm / apply / undo): per USER, same 30/min ceiling as writeLimiter. writeLimiter is a planned wrapper CodeQL does not
 // recognise, and these handlers authorize (step-up), so they carry a limiter of the shape CodeQL sees (js/missing-rate-limiting).
 const ASSISTANT_ACTION_LIMIT_PER_MINUTE = 30;

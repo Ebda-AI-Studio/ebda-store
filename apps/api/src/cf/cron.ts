@@ -27,6 +27,7 @@ import { runBackupSweep, type SweepEnv } from './ops/backup-sweep';
 import { allJobCronStrings, runScheduledJobs } from '../lib/jobs/schedule';
 import { syncStoreSchedules } from '../lib/jobs/store-schedule';
 import { runRequestBudgetAlert } from '../lib/request-budget-alert';
+import { runRequestCostRollup } from '../lib/request-cost-rollup';
 import { runEntityIndexHealthCron } from '../lib/entity-index-health';
 import { reconcileStoreDirectory } from '../lib/store-directory-reconcile';
 import { checkSuperAdminInvariant } from '../lib/super-admin-invariant';
@@ -85,6 +86,8 @@ export const CRON_SCHEDULE: Record<string, CronJob[]> = {
   // Loyalty: birthday bonuses + point expiry (was every 24 h).
   '0 3 * * *': [
     { name: 'loyalty-daily', run: () => loyaltyAutomationService.runDailyAutomation() },
+    // LAZY-LOAD-COST-STANDARD-1221: the day's D1 rows, DO calls per request class against the class budgets, and the cost per 100 stores per month.
+    { name: 'request-cost-rollup', run: () => runRequestCostRollup() },
     // The assistant's weekly digest of questions the help guides could not answer (Monday UTC only, once per ISO week, info level).
     {
       name: 'assistant-weekly-unanswered',

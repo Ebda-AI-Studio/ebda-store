@@ -30,6 +30,7 @@ import { createClearanceCouponFromFlag } from '../services/accounting/deadstock-
 import { acknowledgeProfitAnomaly } from '../services/accounting/profit-anomaly.service';
 import { runInStoreCtx } from '../lib/jobs/store-db';
 import { stockScanNow } from '../middleware/stock-scan-now';
+import { adminReadLimiter } from '../middleware/security';
 import { stockScanGate, type StockScanKind } from '../services/inventory/stock-scan-gate';
 
 /** What the screen shows: the button only when the rule the scan itself asks says yes, else the plan that has the check (or none). */
@@ -286,6 +287,7 @@ const anomalyListSchema = paginationSchema.extend({
 router.get(
   '/:storeId/finance/anomalies',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
