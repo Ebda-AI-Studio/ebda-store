@@ -67,7 +67,15 @@ if [ -n "$gate_files" ]; then
   fi
 fi
 [ "$has_repo" = 1 ] || extra+=(--repo Ebda-AI-Studio/ebda-store)
-[ "$has_wf" = 1 ] || extra+=(--workflows "$here/../../.github/workflows")
+if [ "$has_wf" != 1 ]; then
+  extra+=(--workflows "$here/../../.github/workflows")
+  # the Store's list = the derived one plus the AI review (scripts/ci/merge-gate-required.mjs); the vendored gate alone would not ask for it
+  if [ -z "${MERGE_GATE_REQUIRED_JSON:-}" ]; then
+    MERGE_GATE_REQUIRED_JSON="$(node "$here/merge-gate-required.mjs" "$here/../../.github/workflows")" && [ -n "$MERGE_GATE_REQUIRED_JSON" ] ||
+      { echo "merge-gate: could not derive the Store's required checks; refusing" >&2; exit 2; }
+    export MERGE_GATE_REQUIRED_JSON
+  fi
+fi
 if [ -z "${MERGE_GATE_MERGE_CMD:-}" ]; then
   # eval'd by the vendored gate, which defines $repo, $pr and $sha there; the script path is absolute (resolved from this file)
   export MERGE_GATE_MERGE_CMD="bash '$here/merge-queue-enqueue.sh' \"\$repo\" \"\$pr\" \"\$sha\""
