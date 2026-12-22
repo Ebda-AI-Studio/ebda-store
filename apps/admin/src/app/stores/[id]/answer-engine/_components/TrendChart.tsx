@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
+import { chartGapClass, chartLabelStep } from '@/components/chart-columns';
 import { formatPercent, type AnswerEngineTrendPoint } from './types';
 
 interface TrendChartProps {
@@ -24,14 +25,14 @@ export function TrendChart({ trend }: TrendChartProps) {
   return (
     <div className="bg-card rounded-md border border-border p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-foreground mb-4">{t('trendTitle')}</h2>
-      <div className="flex items-end gap-2 h-32">
-        {trend.map(point => {
+      <div className={`flex items-end h-32 ${chartGapClass(trend.length)}`}>
+        {trend.map((point, i) => {
           const height = maxRate > 0 ? ((point.citedRate ?? 0) / maxRate) * 100 : 0;
           return (
             <div
               key={point.weekStart}
               data-chart-column
-              className="flex-1 h-full flex flex-col justify-end items-center gap-1 group"
+              className="min-w-0 flex-1 h-full flex flex-col justify-end items-center gap-1 group"
             >
               <div
                 data-chart-bar
@@ -39,9 +40,13 @@ export function TrendChart({ trend }: TrendChartProps) {
                 style={{ height: `${Math.max(height, 2)}%` }}
                 title={`${point.weekStart}: ${formatPercent(point.totalChecks > 0 ? point.citedRate : null)} (${point.citedCount}/${point.totalChecks})`}
               />
-              <span className="text-xs text-muted-foreground -rotate-45 origin-top-left rtl:origin-top-right whitespace-nowrap">
-                {point.weekStart.slice(5)}
-              </span>
+              {i % chartLabelStep(trend.length) === 0 ? (
+                <span className="text-xs text-muted-foreground -rotate-45 origin-top-left rtl:origin-top-right whitespace-nowrap">
+                  {point.weekStart.slice(5)}
+                </span>
+              ) : (
+                <span aria-hidden="true" className="h-4 shrink-0" />
+              )}
             </div>
           );
         })}
