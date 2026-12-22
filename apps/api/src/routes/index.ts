@@ -32,6 +32,7 @@ import uploadRoutes from './upload.routes';
 import adminRoutes from './admin.routes';
 import adminAnswerEngineRoutes from './admin-answer-engine.routes';
 import platformTaxRoutes from './platform-tax.routes';
+import adminClosedStoresRoutes from './admin-closed-stores.routes';
 import providerActivationRoutes, {
   adminProviderActivationRoutes,
 } from './provider-activation.routes';
@@ -212,6 +213,8 @@ router.use('/admin', tenantContext, adminAnswerEngineRoutes);
 // Mounted BEFORE adminRoutes for reachability past its catch-all MFA gate; it
 // carries its own authenticate → requireMfaEnrolled → authorize('super_admin').
 router.use('/admin', platformTaxRoutes);
+// Super-admin closed-stores view + owner contact: own authenticate → MFA → authorize('super_admin') chain.
+router.use('/admin', adminClosedStoresRoutes);
 router.use('/admin', fiscalArchiveRoutes);
 // Super-admin placement echo (Ruling PERF-AUTHSTATE-1, off unless DO_COLO_ECHO=on): own auth chain, BEFORE adminRoutes' catch-all gate.
 router.use('/admin', adminDoColoRoutes);

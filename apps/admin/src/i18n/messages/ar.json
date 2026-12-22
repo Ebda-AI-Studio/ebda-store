@@ -7227,6 +7227,7 @@
       "navPlatformPlans": "الباقات (المنصة)",
       "navPlatformBillingEvents": "سجل الفوترة (المنصة)",
       "navPlatformTaxVerification": "توثيق ضريبة القيمة المضافة (المنصة)",
+      "navPlatformClosedStores": "المتاجر المقفولة (المنصة)",
       "navPlatformTaxArchive": "الأرشيف الضريبي (المنصة)",
       "navPlatformPolicyUpdates": "تحديثات السياسات",
       "navPlatformSettings": "إعدادات المنصة",
@@ -12068,6 +12069,33 @@
     "searchPlaceholder": "دوّر برقم المستند أو الطلب",
     "dateFrom": "من",
     "dateTo": "إلى"
+  },
+  "closedStores": {
+    "title": "المتاجر المقفولة",
+    "subtitle": "متاجر قفلها أصحابها",
+    "columns": {
+      "store": "المتجر",
+      "plan": "الباقة",
+      "created": "تاريخ الإنشاء",
+      "closed": "تاريخ الإغلاق",
+      "owner": "صاحب المتجر",
+      "contact": "التواصل",
+      "purge": "أقرب موعد للحذف"
+    },
+    "ownerGone": "حساب صاحب المتجر محذوف",
+    "ownerUnavailable": "معرفناش نجيب بيانات صاحب المتجر، جرّب تاني",
+    "noPhone": "مفيش رقم تليفون",
+    "purgeDue": "{date} (جه ميعاده)",
+    "purgeNotYetDue": "لسه ماجاش ميعاده",
+    "purgeUnknown": "معرفناش نقراها",
+    "purgeHint": "كلّم صاحب المتجر قبل ما بياناته تتمسح نهائيًا. المسح بعد 90 يوم من القفل، أو 7 سنين بعد آخر سجل ضريبي لو فيه. صاحب المتجر بيتبلّغ قبلها بـ 30 يوم.",
+    "empty": "مفيش متاجر مقفولة. المتجر اللي صاحبه يقفله بيظهر هنا لحد ما يتمسح نهائيًا.",
+    "loading": "جارٍ التحميل…",
+    "loadFailed": "معرفناش نحمّل المتاجر المقفولة. جرّب تاني.",
+    "retry": "جرّب تاني",
+    "previous": "السابق",
+    "next": "التالي",
+    "paginationShowing": "عرض {from} لحد {to} من {total} متجر"
   },
   "taxReview": {
     "title": "توثيق ضريبة القيمة المضافة",
