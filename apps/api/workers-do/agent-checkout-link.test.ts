@@ -215,8 +215,27 @@ describe('agent checkout link on a real StoreDO', () => {
       redeemed: true,
       added: 0,
       unavailable: 1,
+      unavailableNames: [{ name: 'Widget', nameAr: null }],
     });
     expect(await num(A, 'SELECT inventory AS n FROM products')).toBe(3);
+  });
+
+  it('a product that no longer exists is counted, with no name', async () => {
+    await sql(
+      B,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('shop-b-gone', ?, 'Gone', 'gone', 5000, 5, 'active')`,
+      B
+    );
+    const r = await run(() =>
+      mintAgentCheckoutLink(B, [{ productId: 'shop-b-gone', quantity: 1 }])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    await sql(B, "DELETE FROM products WHERE id = 'shop-b-gone'");
+    expect(await run(() => redeemAgentCheckout(B, r.token, 'sess-gone'))).toEqual({
+      redeemed: true,
+      added: 0,
+      unavailable: 1,
+    });
   });
 
   it('a price change is picked up when the shopper opens it (the token carries no price)', async () => {
@@ -246,6 +265,7 @@ describe('agent checkout link on a real StoreDO', () => {
       added: 1,
       unavailable: 1,
       personalise: [{ name: 'Engraved', nameAr: null }],
+      unavailableNames: [{ name: 'Engraved', nameAr: null }],
     });
     expect(await qtyIn(B, 'sess-text')).toBe(1);
   });

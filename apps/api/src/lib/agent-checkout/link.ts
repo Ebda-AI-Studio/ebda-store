@@ -12,7 +12,7 @@
  *  - opening a link only ADDS lines to the shopper's own cart (never replaces or removes one) and is idempotent.
  */
 import { storeRepo, storeDb } from '../repo-factory';
-import { awaitingText, skippedLines } from '../cart-landed';
+import { describeMissed, skippedLines } from '../cart-landed';
 import { CartService } from '../../services/cart.service';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { redis } from '../../services/redis.service';
@@ -239,6 +239,7 @@ type AgentRedeemResult =
       added: number;
       unavailable: number;
       personalise?: Array<{ name: string; nameAr: string | null }>;
+      unavailableNames?: Array<{ name: string; nameAr: string | null }>;
     }
   | { redeemed: false; reason: 'invalid' };
 
@@ -312,12 +313,16 @@ async function addLinkLines(
   // Lines that fail to resolve now (deleted since): buy what still exists.
   let lines = p.i;
   let unavailable = 0;
+  const unsold: string[] = [];
   if (!r.ok) {
     lines = [];
     for (const l of p.i) {
       const one = await resolve([{ productId: l.p, variantId: l.v, quantity: l.q }]);
       if (one.ok) lines.push(l);
-      else unavailable += 1;
+      else {
+        unavailable += 1;
+        unsold.push(l.p);
+      }
     }
   }
   const db = await storeDb(storeId);
@@ -372,11 +377,11 @@ async function addLinkLines(
       }
     }
   }
-  const personalise = await awaitingText(storeId, skipped);
+  const described = await describeMissed(storeId, skipped, unsold);
   return {
     redeemed: true,
     added,
     unavailable,
-    ...(personalise.length > 0 ? { personalise } : {}),
+    ...described,
   };
 }

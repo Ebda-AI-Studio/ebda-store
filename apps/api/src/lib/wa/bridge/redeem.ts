@@ -4,7 +4,7 @@
  * re-prices every line from the Store's own rows. Idempotent (a line already in the cart is not added again), so a refresh or a
  * double mount never doubles a quantity. The buyer key stays inside the token; nothing about the buyer is returned.
  */
-import { awaitingText, skippedLines } from '../../cart-landed';
+import { describeMissed, skippedLines } from '../../cart-landed';
 import { storeDb } from '../../repo-factory';
 import { CartService } from '../../../services/cart.service';
 import { verifyCheckoutToken } from './checkout-token';
@@ -15,6 +15,7 @@ export type RedeemResult =
       added: number;
       unavailable: number;
       personalise?: Array<{ name: string; nameAr: string | null }>;
+      unavailableNames?: Array<{ name: string; nameAr: string | null }>;
     }
   | { redeemed: false; reason: 'invalid' };
 
@@ -41,13 +42,13 @@ export async function redeemWaCheckout(
   const vProduct = new Map(variants.map(v => [v.id, v.productId]));
   const simpleIds = new Set(simple.map(s => s.id));
   const lines: Array<{ productId: string; variantId?: string; quantity: number }> = [];
-  let unavailable = 0;
+  const unsold: string[] = [];
   for (const it of p.items) {
     const productId = vProduct.get(it.variantId);
     if (productId) lines.push({ productId, variantId: it.variantId, quantity: it.quantity });
     else if (simpleIds.has(it.variantId))
       lines.push({ productId: it.variantId, quantity: it.quantity });
-    else unavailable += 1;
+    else unsold.push(it.variantId);
   }
   const mine = await db.cart.findFirst({ where: { storeId, sessionId }, select: { id: true } });
   const have = new Set(
@@ -69,11 +70,11 @@ export async function redeemWaCheckout(
     skipped = skippedLines(cart, missing);
   }
   // a line the cart skipped (required personal text, for one) is told to the shopper like any other they did not get
-  const personalise = await awaitingText(storeId, skipped);
+  const described = await describeMissed(storeId, skipped, unsold);
   return {
     redeemed: true,
     added: missing.length - skipped.length,
-    unavailable: unavailable + skipped.length,
-    ...(personalise.length > 0 ? { personalise } : {}),
+    unavailable: unsold.length + skipped.length,
+    ...described,
   };
 }
