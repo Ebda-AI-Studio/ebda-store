@@ -230,8 +230,18 @@ describe('CartService', () => {
       const cartWithMultipleItems = {
         ...mockCart,
         items: [
-          { id: 'item-1', productId: 'prod-1', quantity: 2, product: { price: 5000 } },
-          { id: 'item-2', productId: 'prod-2', quantity: 3, product: { price: 3000 } },
+          {
+            id: 'item-1',
+            productId: 'prod-1',
+            quantity: 2,
+            product: { price: 5000, status: 'active' },
+          },
+          {
+            id: 'item-2',
+            productId: 'prod-2',
+            quantity: 3,
+            product: { price: 3000, status: 'active' },
+          },
         ],
       };
       vi.mocked(prisma.cart.findFirst).mockResolvedValue(cartWithMultipleItems as any);
@@ -250,13 +260,13 @@ describe('CartService', () => {
             id: 'item-1',
             productId: 'prod-1',
             quantity: 2,
-            product: { price: 5000, deletedAt: null },
+            product: { price: 5000, status: 'active', deletedAt: null },
           },
           {
             id: 'item-2',
             productId: 'prod-gone',
             quantity: 3,
-            product: { price: 3000, deletedAt: new Date('2026-09-20T00:00:00Z') },
+            product: { price: 3000, status: 'active', deletedAt: new Date('2026-09-20T00:00:00Z') },
           },
         ],
       };
