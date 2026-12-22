@@ -67,7 +67,19 @@ vi.mock('../src/services/store.service', async importOriginal => {
   };
 });
 
+/** Stores whose status copy was queued again. */
+const retries = vi.hoisted(() => [] as string[]);
+vi.mock('../src/lib/store-update-retry', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  reportAndRetryStoreUpdate: async (storeId: string) => {
+    retries.push(storeId);
+    return { enqueued: true };
+  },
+}));
+
 import { withStore } from '@ebda/database';
+import { StoreDO } from '../src/cf/store-do/store-do';
+import { syncStoreEntitlement } from '../src/lib/repo-factory';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import '../src/services/platform/router';
 import '../src/lib/store-scope-resolver';
@@ -469,6 +481,49 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
       changeStatusAsAdmin({ storeId: id, status: 'suspended', actor: admin })
     ).rejects.toMatchObject({ statusCode: 400, code: 'SUSPENSION_REASON_REQUIRED' });
     expect((await row(id)).status).toBe('active');
+  });
+
+  /** Every write to the store's own object fails while `step` runs; D1 keeps working. */
+  async function withCopyDown(step: () => Promise<unknown>) {
+    const down = vi
+      .spyOn(StoreDO.prototype, 'applySettings')
+      .mockRejectedValue(new Error('object unreachable'));
+    retries.length = 0;
+    try {
+      await step();
+    } finally {
+      down.mockRestore();
+    }
+  }
+  const inD1 = (id: string) =>
+    e.PLATFORM_DB.prepare(
+      'SELECT status, billing_suspended_reason AS bill, platform_suspended_reason AS hold FROM stores WHERE id = ?1'
+    )
+      .bind(id)
+      .first();
+
+  it.each(WAYS)(
+    'the store copy fails while %s is confirmed: it opens all the same, and never counts as our suspension',
+    async (_way, settle) => {
+      const { id } = await shop();
+      await suspendForBilling(id, 'unpaid', NOW);
+      clears.length = 0;
+      await withCopyDown(() => settle(id));
+      expect(await inD1(id)).toEqual({ status: 'active', bill: null, hold: null });
+      expect(clears.filter(c => c.id === id).map(c => c.status)).toContain('active');
+      expect(retries).toContain(id);
+      await syncStoreEntitlement(id); // what the queued retry runs, with no person involved
+      expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null }); // row() compares the copy too
+    }
+  );
+
+  it('the store copy fails while we suspend: the suspension stands and the copy is retried', async () => {
+    const { id } = await shop();
+    await withCopyDown(() => suspend(id));
+    expect(await inD1(id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
+    expect(retries).toContain(id);
+    await syncStoreEntitlement(id);
+    expect((await row(id)).hold).toBe('admin');
   });
 
   // store-writes-purge-lookup exempts the holds writer: its caller clears the shop's caches. Proof for the billing caller.

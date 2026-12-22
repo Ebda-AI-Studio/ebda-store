@@ -2776,7 +2776,12 @@ export async function storeUpdateOnDo(
   // the ONE D1 Store writer (NZ-D20); no row matched = unknown store: fail closed, never a blind DO write
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(data))) === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
-  await copyStoreSettings(storeId, data);
+  // D1 has a plan or status change now: a failed copy is retried, as for the deferred write, and does not stop the caller. A
+  // throw here stopped a payment before it reopened the store.
+  await copyStoreSettings(storeId, data).catch(async err => {
+    if (!touchesEntitlement(data)) throw err;
+    await reportAndRetryStoreUpdate(storeId, err);
+  });
   return readStoreRowOnDo(storeId, args);
 }
 
@@ -3130,7 +3135,9 @@ export async function storeUpdate<A extends Prisma.StoreUpdateArgs>(
 
 export async function storeUpdateMany(
   db: StoreUpdateManyClient,
-  args: Prisma.StoreUpdateManyArgs & { where: { id: string } }
+  args: Prisma.StoreUpdateManyArgs & { where: { id: string } },
+  /** A caller that must go on once D1 took the write: a failed DO copy is handed here instead of thrown. */
+  onCopyFailure?: (err: unknown) => Promise<unknown>
 ): Promise<Prisma.BatchPayload> {
   if (await storeWritesToDo(args.where.id)) {
     // Ruling NZ-D18: a compare-and-set returns its count NOW, so it cannot be deferred past a transaction's commit: refused for a
@@ -3161,7 +3168,10 @@ export async function storeUpdateMany(
     } as Prisma.BatchPayload;
     if (res.count > 0) {
       await mirrorEntitlementToPg(args.where.id, data); // NZ-D21
-      await copyStoreSettings(args.where.id, data);
+      await copyStoreSettings(args.where.id, data).catch(async err => {
+        if (!onCopyFailure) throw err;
+        await onCopyFailure(err);
+      });
     }
     return res;
   }

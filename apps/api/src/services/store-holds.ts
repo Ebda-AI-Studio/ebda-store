@@ -11,6 +11,7 @@
 import { withStore, type Prisma } from '@ebda/database';
 import { heldByPlatform } from '../lib/platform-hold';
 import { storeUpdateMany } from '../lib/repo-factory';
+import { reportAndRetryStoreUpdate } from '../lib/store-update-retry';
 import { AppError } from '../middleware/error-handler';
 import { guardStatusChange } from './store-opening';
 
@@ -25,7 +26,11 @@ async function write(
   data: Prisma.StoreUpdateManyMutationInput
 ): Promise<boolean> {
   const { count } = await withStore(storeId, tx =>
-    storeUpdateMany(tx, { where: { ...where, id: storeId }, data })
+    // Once D1 has the change, the caches and notices must still run. A throw here left a paid store closed: the retry saw no pause
+    // left to end, and the hourly repair then copied the old `suspended` back into D1, where it reads as our suspension.
+    storeUpdateMany(tx, { where: { ...where, id: storeId }, data }, err =>
+      reportAndRetryStoreUpdate(storeId, err)
+    )
   );
   return count > 0;
 }
