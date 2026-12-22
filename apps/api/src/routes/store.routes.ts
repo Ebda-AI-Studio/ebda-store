@@ -28,6 +28,7 @@ import { DomainClaimService } from '../services/domain-claim.service';
 import { assertStoreCreationBudget, withStoreCreationLock } from '../services/store-creation-limit';
 import { merchantSenderPrefixInput } from '../services/email-sender';
 import { AppError } from '../middleware/error-handler';
+import { ALL_STORES } from '../lib/store-owner';
 import logger from '../lib/logger';
 import { insertAuditLog } from '../lib/definer';
 import { getAuthUser } from '../utils/store-helpers';
@@ -640,7 +641,7 @@ router.get(
         StoreService.list({
           page: page ? parseInt(page as string) : undefined,
           limit: limit ? parseInt(limit as string) : undefined,
-          ownerId: req.user!.role === 'store_admin' ? req.user!.userId : undefined,
+          ownerId: req.user!.role === 'super_admin' ? ALL_STORES : req.user!.userId,
         })
       );
 

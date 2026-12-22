@@ -1,6 +1,7 @@
 import { acrossStores, acrossStoresFlat, withUser } from '@ebda/database';
 import { ownedStoreIds as definerOwnedStoreIds } from './definer';
 import { hubFanoutStoreIds, hubOnD1 } from './platform-hub';
+import { ALL_STORES, ownerFilter, type StoreOwner } from './store-owner';
 
 /**
  * Merge helpers for reads that span stores (super-admin dashboards, platform
@@ -51,7 +52,7 @@ export async function pageAcrossStores<T>(args: {
   const window = args.skip + args.take;
   // NEON-ZERO (Ruling NZ-C-4): no Postgres directory once the platform families are on D1 - the store list is D1's (capped).
   const storeIds =
-    args.storeIds ?? ((await hubOnD1()) ? (await hubFanoutStoreIds()).ids : undefined);
+    args.storeIds ?? ((await hubOnD1()) ? (await hubFanoutStoreIds(ALL_STORES)).ids : undefined);
   const parts = await acrossStores(() => args.fetch(window), { storeIds, abortOnError: true });
   const rows = dedupeById(parts.flatMap(p => p.value.rows));
   const key = (r: T): number => {
@@ -67,9 +68,10 @@ export async function pageAcrossStores<T>(args: {
   };
 }
 
-/** The ids of the stores a store admin owns (all stores for `undefined`). */
-export async function ownedStoreIds(ownerId: string | undefined): Promise<string[] | undefined> {
-  if (!ownerId) return undefined;
+/** The ids of a store admin's stores; `undefined` (no limit) for `ALL_STORES`. */
+export async function ownedStoreIds(owner: StoreOwner): Promise<string[] | undefined> {
+  const ownerId = ownerFilter(owner);
+  if (ownerId === undefined) return undefined;
   // `stores` is under RLS (R-EBDA-005): read the owner's store ids AS that owner, through the
   // guarded definer (the acting user must be `ownerId` or a super_admin).
   return withUser(ownerId, () => definerOwnedStoreIds(ownerId));

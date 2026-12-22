@@ -7,6 +7,7 @@
  */
 import { storeMoney } from './repo-factory';
 import { hubFanout, hubFanoutStoreIds } from './platform-hub';
+import { ALL_STORES } from './store-owner';
 
 /**
  * The store-level metric names and docs, mirrored from packages/repo/src/do/do-metrics.ts (the API does not import @ebda/repo; the
@@ -82,7 +83,7 @@ async function storeMetric(
 ): Promise<StoreCounts> {
   const hit = cache.get(name);
   if (hit && now() - hit.at < DO_METRICS_CACHE_MS) return hit;
-  const { ids, truncated } = await hubFanoutStoreIds();
+  const { ids, truncated } = await hubFanoutStoreIds(ALL_STORES);
   const failed: string[] = [];
   const parts = await hubFanout(
     ids,
