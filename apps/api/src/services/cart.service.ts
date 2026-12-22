@@ -250,12 +250,12 @@ export class CartService {
     buyer: BuyerIdentity = ANONYMOUS_BUYER,
     opts: { skipPricing?: boolean } = {}
   ) {
-    // #1766 / row 3691: keep soft-deleted and archived products visible for
-    // removal, but exclude them from the subtotal. Checkout already refuses
-    // these products. The raw `deletedAt` stays inside this service.
+    // #1766 / rows 3691, 3837: keep lines whose product is soft-deleted or not
+    // `active` (draft, archived) visible for removal, but exclude them from the
+    // subtotal. Checkout already refuses these products. The raw `deletedAt` stays inside this service.
     const items = cart.items.map(item => {
       const { deletedAt, ...product } = item.product;
-      return { ...item, product, unavailable: deletedAt != null || product.status === 'archived' };
+      return { ...item, product, unavailable: deletedAt != null || product.status !== 'active' };
     });
 
     // Every available loose line is priced by the ONE resolver for this buyer (Ruling B3b/B4): the variant price (or the
