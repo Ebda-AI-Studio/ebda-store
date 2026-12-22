@@ -13,6 +13,7 @@ import {
 } from './warehouse-route';
 import { assertGoldLinesPriceable, type GoldGateLine } from './gold';
 import { indexEntity } from './payments';
+import { resolvePersonalisation } from './personalisation';
 import { assertMoqSatisfied, resolveCartPrices, type Buyer } from './pricing';
 import {
   cartItemsForTargeting,
@@ -48,7 +49,8 @@ const ADMIN_ORDER_PLACED_EVENT = 'admin_order_placed';
 
 export interface AdminOrderInput {
   storeId: string;
-  lines: Array<{ productId: string; variantId?: string; quantity: number }>;
+  /** `note`: the buyer's own text for a product that takes one */
+  lines: Array<{ productId: string; variantId?: string; quantity: number; note?: string }>;
   customerId?: string;
   buyer?: Buyer;
   wholesaleEntitled?: boolean;
@@ -174,6 +176,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
         quantity: Math.max(1, Math.floor(it.quantity)),
       };
     });
+    const notes = resolvePersonalisation(db, storeId, input.lines, { enforceLength: true });
 
     // ---- price (tiers, group, wholesale), gold gate, MOQ ----------------------------------------------------------
     const priced = resolveCartPrices(db, {
@@ -428,7 +431,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
       const itemId = crypto.randomUUID();
       itemIds.push(itemId);
       db.run(
-        'INSERT INTO order_items (id, order_id, product_id, variant_id, product_name, variant_name, variant_name_ar, sku, quantity, price, cost_price, total, list_price, price_source, price_tier_min_qty, price_group_applied, tier_ladder, gold_snapshot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO order_items (id, order_id, product_id, variant_id, product_name, variant_name, variant_name_ar, sku, quantity, price, cost_price, total, list_price, price_source, price_tier_min_qty, price_group_applied, tier_ladder, gold_snapshot, personalisation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           itemId,
           orderId,
@@ -448,6 +451,7 @@ export function placeAdminOrder(db: SyncSql, input: AdminOrderInput): AdminOrder
           s.priceGroupApplied ? 1 : 0,
           s.tierLadder ? JSON.stringify(s.tierLadder) : null,
           gold?.snapshotJson.get(l.key) ?? null,
+          notes[Number(l.key)] ?? null,
         ]
       );
     }

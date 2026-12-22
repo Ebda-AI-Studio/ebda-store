@@ -115,6 +115,8 @@ interface PersonalisationRefusal {
   nameAr?: string | null;
   label?: string;
   labelAr?: string;
+  /** a piece of a box: the box has no field for its text */
+  inBox?: boolean;
 }
 
 /**
@@ -142,7 +144,11 @@ export function personalisationRequiredCopy(
     // The product NAME is content (falls back across languages); the field LABEL is a
     // control word inside a sentence, so it never borrows the other language (F4): an
     // empty active-language label reads "your personalisation" / "التخصيص".
-    .map(p => ({ label: (ar ? p.labelAr : p.label) || '', product: pick(p.name, p.nameAr) }))
+    .map(p => ({
+      label: (ar ? p.labelAr : p.label) || '',
+      product: pick(p.name, p.nameAr),
+      inBox: p.inBox === true,
+    }))
     .filter(p => p.product);
   if (parts.length === 0) {
     return t(
@@ -152,10 +158,15 @@ export function personalisationRequiredCopy(
   }
   return parts
     .map(p =>
-      t(
-        `Add “${p.label || 'your personalisation'}” for ${p.product} on its product page.`,
-        `اكتب ${p.label || 'التخصيص'} لـ ${p.product} من صفحة المنتج.`
-      )
+      p.inBox
+        ? t(
+            `The personalisation for ${p.product} cannot be added inside a bundle. Remove the bundle and order the item on its own.`,
+            `التخصيص بتاع «${p.product}» مش بيتكتب جوه باقة. شيل الباقة واطلب المنتج ده لوحده.`
+          )
+        : t(
+            `Add “${p.label || 'your personalisation'}” for ${p.product} on its product page.`,
+            `اكتب ${p.label || 'التخصيص'} لـ ${p.product} من صفحة المنتج.`
+          )
     )
     .join(' ');
 }

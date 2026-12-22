@@ -13,6 +13,8 @@ import {
   roundToMinor,
   REGION,
   searchQueryHeaders,
+  activePersonalisation,
+  personalisationLabel,
 } from '@ebda/shared';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { apiGet, apiPost } from '../../../../../lib/api';
@@ -44,6 +46,8 @@ interface ProductSearchResult {
   hasVariants?: boolean;
   variantCount?: number;
   variants?: ProductVariant[];
+  /** The buyer's own text this product asks for (stored config). */
+  personalisation?: unknown;
 }
 
 interface LineItem {
@@ -52,6 +56,19 @@ interface LineItem {
   productName: string;
   unitPrice: number;
   quantity: number;
+  /** Set when the product takes the buyer's own text. */
+  textField?: { label: string; max: number; required: boolean };
+  text?: string;
+}
+
+function textFieldOf(p: ProductSearchResult, lang: 'ar' | 'en'): LineItem['textField'] {
+  const cfg = activePersonalisation(p.personalisation);
+  if (!cfg) return undefined;
+  return {
+    label: personalisationLabel(cfg, lang),
+    max: cfg.maxLength,
+    required: cfg.required,
+  };
 }
 
 interface CustomerSearchResult {
@@ -258,7 +275,16 @@ export default function NewOrderPage() {
           it.productId === p.id && !it.variantId ? { ...it, quantity: it.quantity + 1 } : it
         );
       }
-      return [...prev, { productId: p.id, productName: locName, unitPrice: p.price, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          productId: p.id,
+          productName: locName,
+          unitPrice: p.price,
+          quantity: 1,
+          textField: textFieldOf(p, isRtl ? 'ar' : 'en'),
+        },
+      ];
     });
   };
 
@@ -285,6 +311,7 @@ export default function NewOrderPage() {
           productName: lineItemName,
           unitPrice: effectiveVariantPrice(variant.price, product.price),
           quantity: 1,
+          textField: textFieldOf(product, isRtl ? 'ar' : 'en'),
         },
       ];
     });
@@ -294,6 +321,14 @@ export default function NewOrderPage() {
   const removeItem = (productId: string, variantId?: string) => {
     setItems(prev =>
       prev.filter(it => !(it.productId === productId && it.variantId === variantId))
+    );
+  };
+
+  const updateText = (productId: string, text: string, variantId?: string) => {
+    setItems(prev =>
+      prev.map(it =>
+        it.productId === productId && it.variantId === variantId ? { ...it, text } : it
+      )
     );
   };
 
@@ -377,6 +412,7 @@ export default function NewOrderPage() {
           productId: it.productId,
           quantity: it.quantity,
           ...(it.variantId ? { variantId: it.variantId } : {}),
+          ...(it.text?.trim() ? { note: it.text.trim() } : {}),
         })),
         notes: notes || undefined,
         couponCode: couponCode || undefined,
@@ -398,15 +434,21 @@ export default function NewOrderPage() {
       }>(`/api/v1/stores/${storeId}/orders/admin`, payload);
       if (apiError?.code === 'INSUFFICIENT_STOCK') setStockShort(true);
       if (apiError || !data) {
+        // The personal-text refusals carry their own sentence in both languages.
+        const own = apiError?.code.startsWith('PERSONALISATION_')
+          ? (apiError.details?.[isRtl ? 'messageAr' : 'messageEn'] as string | undefined)
+          : undefined;
         toastError(
           t('errors.createFailed'),
-          apiError?.code === 'VARIANT_REQUIRED'
-            ? t('errors.variantRequired')
-            : apiError?.code === 'VARIANT_INACTIVE'
-              ? t('errors.variantInactive')
-              : apiError?.code === 'INSUFFICIENT_STOCK'
-                ? t('errors.insufficientStock')
-                : (apiError?.message ?? '')
+          own
+            ? own
+            : apiError?.code === 'VARIANT_REQUIRED'
+              ? t('errors.variantRequired')
+              : apiError?.code === 'VARIANT_INACTIVE'
+                ? t('errors.variantInactive')
+                : apiError?.code === 'INSUFFICIENT_STOCK'
+                  ? t('errors.insufficientStock')
+                  : (apiError?.message ?? '')
         );
         return;
       }
@@ -762,34 +804,50 @@ export default function NewOrderPage() {
           ) : (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {items.map(it => (
-                <li
-                  key={`${it.productId}-${it.variantId ?? 'base'}`}
-                  className="flex items-center gap-3 p-3 text-sm"
-                >
-                  <span className="flex-1 font-medium text-foreground">{it.productName}</span>
-                  <span className="text-xs text-muted-foreground">{formatPrice(it.unitPrice)}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    value={it.quantity}
-                    onChange={e =>
-                      updateQuantity(it.productId, Number(e.target.value), it.variantId)
-                    }
-                    className={`${FIELD_CLASSES} w-16 text-center`}
-                  />
-                  <span className="w-24 text-end font-semibold text-foreground">
-                    {formatPrice(it.unitPrice * it.quantity)}
-                  </span>
-                  <Button
-                    type="button"
-                    onClick={() => removeItem(it.productId, it.variantId)}
-                    aria-label={t('productsSection.removeItemAria')}
-                    className="text-destructive-ink"
-                    variant="ghost"
-                    size="icon-sm"
-                  >
-                    ✕
-                  </Button>
+                <li key={`${it.productId}-${it.variantId ?? 'base'}`} className="p-3 text-sm">
+                  <div className="flex items-center gap-3">
+                    <span className="flex-1 font-medium text-foreground">{it.productName}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {formatPrice(it.unitPrice)}
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={it.quantity}
+                      onChange={e =>
+                        updateQuantity(it.productId, Number(e.target.value), it.variantId)
+                      }
+                      className={`${FIELD_CLASSES} w-16 text-center`}
+                    />
+                    <span className="w-24 text-end font-semibold text-foreground">
+                      {formatPrice(it.unitPrice * it.quantity)}
+                    </span>
+                    <Button
+                      type="button"
+                      onClick={() => removeItem(it.productId, it.variantId)}
+                      aria-label={t('productsSection.removeItemAria')}
+                      className="text-destructive-ink"
+                      variant="ghost"
+                      size="icon-sm"
+                    >
+                      ✕
+                    </Button>
+                  </div>
+                  {it.textField && (
+                    <label className="mt-3 block text-sm text-muted-foreground">
+                      {it.textField.label}
+                      {it.textField.required ? ' *' : ''}
+                      <input
+                        type="text"
+                        dir="auto"
+                        maxLength={it.textField.max}
+                        required={it.textField.required}
+                        value={it.text ?? ''}
+                        onChange={e => updateText(it.productId, e.target.value, it.variantId)}
+                        className={`${FIELD_CLASSES} mt-1 w-full`}
+                      />
+                    </label>
+                  )}
                 </li>
               ))}
             </ul>

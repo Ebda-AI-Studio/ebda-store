@@ -68,6 +68,7 @@ import { AppError } from '../middleware/error-handler';
 import { variantRequiredError } from '../lib/variant-required';
 import { resolveOrderDeliveryNote } from '../lib/order-delivery-slot';
 import { CartService } from './cart.service';
+import { resolveLineNote } from '../lib/line-note';
 import { resolveBundle } from './bundle.service';
 import { STOREFRONT_PRODUCT_SELECT } from './product.service';
 import { CouponService, type CouponRuleViolation } from './coupon.service';
@@ -4308,6 +4309,7 @@ export class OrderService {
         productId: i.productId,
         ...(i.variantId ? { variantId: i.variantId } : {}),
         quantity: i.quantity,
+        ...(i.note ? { note: i.note } : {}),
       })),
       customerId: data.customerId,
       buyer: pricingOpts.buyer ?? ANONYMOUS_BUYER,
@@ -4596,6 +4598,8 @@ export class OrderService {
         productId: string;
         variantId?: string;
         quantity: number;
+        /** the buyer's own text, for a product that takes one */
+        note?: string;
       }>;
       paymentMethod?: 'online' | 'cod';
       paymentProvider?: 'paymob' | 'kashier' | 'fawry' | 'geidea' | 'instapay' | 'cod';
@@ -4754,7 +4758,13 @@ export class OrderService {
         variantTitleAr = variant.titleAr || null;
       }
       const quantity = Math.max(1, Math.floor(it.quantity));
+      const text = resolveLineNote(product.personalisation, it.note);
+      if ('error' in text)
+        throw new AppError(400, text.error, `Personalisation text is wrong for ${product.name}`, {
+          productIds: [product.id],
+        });
       return {
+        note: text.note,
         productId: product.id,
         productName: product.name,
         productNameAr: product.nameAr ?? null,
@@ -5164,6 +5174,7 @@ export class OrderService {
               costPrice: r.costPrice,
               quantity: r.quantity,
               total: r.lineTotal,
+              ...(r.note ? { personalisation: r.note } : {}),
             })),
           },
         },
