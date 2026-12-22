@@ -62,9 +62,8 @@ export function FirstOrderDetails({
         <div>
           <dt className="text-muted-foreground">{t('Address', 'العنوان')}</dt>
           {lines.map((line, i) => (
-            <dd key={i} dir="auto">
-              {line}
-            </dd>
+            // no `dir`: a phone or an email keeps its own reading order and sits with the page, as under "Shipping to"
+            <dd key={i}>{line}</dd>
           ))}
         </div>
         <div>
