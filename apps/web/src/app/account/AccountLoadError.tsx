@@ -12,7 +12,8 @@ const SIGNED_OUT = new Set(['UNAUTHORIZED', 'TOKEN_INVALID', 'TOKEN_REVOKED', 'T
 
 export function loadFailure(code: string | undefined): LoadFailure {
   if (SIGNED_OUT.has(code ?? '')) return 'signed-out';
-  return code === 'NETWORK_ERROR' || code === 'TIMEOUT' ? 'offline' : 'failed';
+  const offline = ['NETWORK_ERROR', 'TIMEOUT', 'RENEWAL_UNANSWERED'];
+  return offline.includes(code ?? '') ? 'offline' : 'failed';
 }
 
 const ACTION =
