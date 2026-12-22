@@ -260,9 +260,10 @@
           "slugRequired": "URL slug is required",
           "slugInvalid": "Slug must be lowercase, alphanumeric, with hyphens only",
           "slugTooShort": "Slug must be at least 3 characters",
-          "slugTooLong": "Slug must be less than 50 characters",
-          "slugTaken": "This slug is already in use"
+          "slugTooLong": "Slug can be up to 40 characters",
+          "saveFailed": "Could not save. Try again."
         },
+        "slugSavedAs": "That slug was taken, so it was saved as {slug}.",
         "activateCta": "Activate store",
         "edit": "Edit"
       },
