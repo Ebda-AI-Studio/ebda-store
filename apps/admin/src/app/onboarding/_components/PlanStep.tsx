@@ -144,7 +144,12 @@ export function PlanStep({
           </Button>
         ))}
       </div>
-      <div role="radiogroup" aria-label={t('cardsLabel')} className="grid gap-4 md:grid-cols-3">
+      {/* From lg the wizard sits beside the intro and is too narrow for three priced columns. */}
+      <div
+        role="radiogroup"
+        aria-label={t('cardsLabel')}
+        className="grid gap-4 md:grid-cols-3 lg:grid-cols-1"
+      >
         {plans.map(p => {
           const price = selection.interval === 'yearly' ? p.priceYearlyMinor : p.priceMonthlyMinor;
           const chosen = selection.planCode === p.code;
