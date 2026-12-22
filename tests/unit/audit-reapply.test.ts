@@ -381,7 +381,14 @@ describe('re-apply parked audit rows', () => {
 });
 
 describe('POST /admin/audit-dead-letter/reapply', () => {
-  const app = express().use('/admin', adminAuditReapplyRoutes).use(errorHandler);
+  const app = express().use('/admin/audit-dead-letter', adminAuditReapplyRoutes).use(errorHandler);
+  it('routes/index.ts mounts it on demand at the same path, with no static import', () => {
+    const src = readFileSync(path.resolve(__dirname, '../../apps/api/src/routes/index.ts'), 'utf8');
+    expect(src).not.toMatch(/^import [^;]*admin-audit-reapply\.routes/m);
+    expect(src).toMatch(
+      /'\/admin\/audit-dead-letter',\s*lazyRouter\(\(\) => import\('\.\/admin-audit-reapply\.routes\.js'\)/
+    );
+  });
   const post = (q = '', role?: string) => {
     const r = request(app).post(`/admin/audit-dead-letter/reapply${q}`);
     return role ? r.set('x-test-role', role) : r;

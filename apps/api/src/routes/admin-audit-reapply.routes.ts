@@ -36,7 +36,7 @@ const query = z.object({
 export const adminAuditReapplyRoutes = Router();
 
 adminAuditReapplyRoutes.post(
-  '/audit-dead-letter/reapply',
+  '/reapply', // mounted at /admin/audit-dead-letter
   ...superAdmin,
   reapplyLimiter,
   async (req: Request, res: Response, next: NextFunction) => {

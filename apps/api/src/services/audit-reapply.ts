@@ -25,8 +25,10 @@ import {
 
 const AUDIT_DEAD_LETTER_PREFIX = 'audit-dead-letter/';
 /** Files per call: each one costs a few reads and writes, and the caller pages with the cursor. */
+// pq-allow(unused-export): test seam, imported by tests/unit/audit-reapply.test.ts
 export const AUDIT_REAPPLY_PAGE = 20;
 /** The archive job's RETENTION_DAYS (lib/inngest/functions/audit-log-archive.ts); a test keeps the two equal. */
+// pq-allow(unused-export): test seam, imported by tests/unit/audit-reapply.test.ts
 export const AUDIT_REAPPLY_MAX_AGE_DAYS = 90;
 
 type Leg = 'do' | 'd1';
