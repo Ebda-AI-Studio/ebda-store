@@ -41,6 +41,9 @@ import {
   nextOutboxAttempt,
   deadLetterReport,
   ensureMoneyOpsSchema,
+  claimBooksDue,
+  nextBooksDue,
+  settleBooksDue,
   type MoneyAnswer,
   applyStoreSettings,
   patchStoreSettings,
@@ -147,6 +150,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const INDEX_DRAIN_TIMEOUT_MS = 3000;
 /** Ruling NZ-MONEY-2: the earliest index-retry alarm after a failed write (env STORE_DO_INDEX_RETRY_MS overrides it). */
 const INDEX_RETRY_FLOOR_MS = 30_000;
+/** Orders whose books one alarm posts; the rest follow in the next one, at once. */
+const BOOKS_PER_ALARM = 25;
+/** One line in the Worker's log for a books fault: this object has no logger, the console is its log (as everywhere in this file). */
+function booksFault(message: string, err?: unknown): void {
+  // eslint-disable-next-line no-console
+  console.error(message, err ?? '');
+}
 /** An alarm this close to the backup due date runs the backup (an alarm fires a little early or late). */
 const BACKUP_DUE_SLACK_MS = 60_000;
 
@@ -337,11 +347,13 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       });
       if (closed) return closed;
       // Prisma null sentinels arrive tagged (they cannot be structured-cloned, Ruling PRISMA-NULL-RPC-1)
-      return await runWrites(
+      const answer = await runWrites(
         await this.lite(storeId),
         doSqlRunner(this.ctx.storage),
         revivePrismaNulls(m)
       );
+      this.armBooks();
+      return answer;
     } catch (e) {
       if (e instanceof StoreMismatch)
         return { ok: false, code: 'STORE_MISMATCH', message: e.message };
@@ -369,7 +381,9 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       message: 'store is closed',
     });
     if (closed) return closed;
-    return answerStockOp(this.sync, storeId, op, argsJson, key);
+    const answer = answerStockOp(this.sync, storeId, op, argsJson, key);
+    this.armBooks();
+    return answer;
   }
 
   /**
@@ -429,6 +443,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     if (closed) return closed;
     const before = outboxHighWater(this.sync);
     const answer = answerMoneyOp(this.sync, storeId, op, argsJson, key);
+    this.armBooks();
     // The section above queued the id -> store rows of what it created (orders, payments, gateway references) in `d1_outbox`.
     // They are written to D1 `entity_index` BEFORE the answer, so the shopper's next call (POST /payments/create by order id)
     // and the gateway's webhook (by reference) resolve this store (Ruling NZ-MONEY-2).
@@ -594,6 +609,56 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     await this.ensureBackupDue();
     const cur = await this.ctx.storage.getAlarm();
     if (!cur || cur > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  /**
+   * Books rows wait (BOOKS-SELF-CORRECT-1): bring the alarm forward to the first due one. Called with NO `await` after the operation,
+   * so the money, its row and the alarm are saved together. The pending alarm is not read (that would await): the time set is the
+   * earliest of everything an alarm serves, so nothing else is delayed. Switch off = one read, nothing set. Never throws: the
+   * money is recorded, and the next operation or the hourly job arms it again.
+   */
+  private armBooks(): void {
+    try {
+      const books = nextBooksDue(this.sync);
+      if (books === null) return;
+      const now = Date.now();
+      // the backup keeps its own due date: an alarm brought forward for the books must not be taken for the nightly one
+      if (this.backupDueAt() === null) this.setBackupDueAt(now + DAY_MS);
+      // the index retry keeps its floor: a row that D1 refuses must not wake the store in a loop
+      const index = nextOutboxAttempt(this.sync);
+      const at = Math.min(
+        books,
+        this.backupDueAt() ?? books,
+        index === null ? books : Math.max(index, now + INDEX_RETRY_FLOOR_MS)
+      );
+      this.ctx.storage
+        .setAlarm(Math.max(at, now))
+        .catch((err: unknown) => booksFault('books alarm not set', err));
+    } catch (err) {
+      booksFault('books alarm not set', err);
+    }
+  }
+
+  /**
+   * The ONLY place that posts from `books_outbox`: at the end of `alarm()`, after the backup and with the next alarm already set.
+   * Each try is saved before its work, so an order that kills the object backs off and the others go on. Never throws.
+   */
+  private async runBooks(): Promise<void> {
+    try {
+      const storeId = this.boundStoreId();
+      if (!storeId || isStoreClosed(this.sync)) return;
+      for (let i = 0; i < BOOKS_PER_ALARM; i++) {
+        const due = claimBooksDue(this.sync);
+        if (!due) break;
+        await this.ctx.storage.sync();
+        const r = settleBooksDue(this.sync, storeId, due.orderId);
+        if (!r.ok)
+          booksFault(`books: order ${due.orderId}, try ${due.attempts}: ${r.code}`, r.error);
+      }
+      this.armBooks();
+    } catch (err) {
+      booksFault('books run failed', err);
+    }
   }
 
   /** When the next nightly backup is due (epoch ms) or null when never recorded (a DO armed before the due date existed). */
@@ -975,6 +1040,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       await this.ctx.storage.setAlarm(this.backupDueAt() ?? now + DAY_MS);
       // and the index retry, when rows are still queued (it only ever moves the alarm EARLIER)
       await this.armIndexRetry();
+      await this.runBooks();
     }
   }
 

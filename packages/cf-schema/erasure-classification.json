@@ -1127,6 +1127,14 @@
     "subjectKeys": [],
     "note": ""
   },
+  "store-do:books_outbox": {
+    "db": "store-do",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "order ids whose books entry is still to be posted, and the error code of a failed try; no personal data"
+  },
   "store-do:d1_outbox": {
     "db": "store-do",
     "class": "no-pii",

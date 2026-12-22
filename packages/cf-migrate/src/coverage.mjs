@@ -22,9 +22,14 @@ export const CF_ONLY_TABLES = {
     why: 'DO-to-D1 directory outbox; rows exist only once the DO is live',
     acceptable: [[]],
   },
+  'store-do:books_outbox': {
+    how: 'starts-empty',
+    why: 'money facts of live traffic only, and only while the store switch books_self_correct is on; the import raises do_flags.books_load, so it writes none',
+    acceptable: [[]],
+  },
   'store-do:do_flags': {
     how: 'flags-down',
-    why: 'the import raises do_flags.gold_reprice inside its own transaction and clears it; nothing else may be set',
+    why: 'the import raises do_flags.gold_reprice (or books_load) inside its own transaction and clears it; nothing else may be set',
     acceptable: [[], [['gold_reprice', 0]]],
   },
   'd1:entity_index': {

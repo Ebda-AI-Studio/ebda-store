@@ -553,6 +553,18 @@ declare module '@ebda-src/repo' {
     key?: string
   ): MoneyAnswer;
   export function ensureMoneyOpsSchema(db: SyncSql): void;
+  export function holdBooksTriggers(sql: { exec(q: string): unknown }, hold: boolean): void;
+  export function nextBooksDue(db: SyncSql): number | null;
+  export function claimBooksDue(
+    db: SyncSql,
+    now?: number
+  ): { orderId: string; attempts: number } | null;
+  export function settleBooksDue(
+    db: SyncSql,
+    storeId: string,
+    orderId: string,
+    now?: number
+  ): { ok: boolean; code?: string; error?: unknown };
   export type MoneyOpName = string;
   export const MONEY_OP_NAMES: readonly MoneyOpName[];
   export type StockOpName = string;

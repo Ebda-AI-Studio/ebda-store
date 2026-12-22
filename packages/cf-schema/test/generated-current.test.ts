@@ -39,7 +39,14 @@ describe('generated schema is current', () => {
       'cf-0013_order_delivery_unset',
       'cf-0014_auto_book_existing_off',
       'cf-0015_newsletter_welcome_email_status',
+      'cf-0017_books_outbox',
+      'cf-0018_books_outbox_triggers',
     ]);
+    const sqlOf = (id: string) => STORE_MIGRATIONS.find(m => m.id === id)?.sql;
+    expect(sqlOf('cf-0017_books_outbox')).toBe(read('migrations/store/0017_books_outbox.sql'));
+    expect(sqlOf('cf-0018_books_outbox_triggers')).toBe(
+      read('migrations/store/0018_books_outbox_triggers.sql')
+    );
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
     expect(STORE_MIGRATIONS[3].sql).toBe(read('migrations/store/0004_template_current.sql'));

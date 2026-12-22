@@ -186,10 +186,17 @@ async function seed(o: Opts = {}) {
     });
     for (const status of ['approved', 'received'])
       await op('returnStatus', { returnId, status, userId: 'u1' });
+    /** the figure the server gives the refund dialog for a refund outside the card (no delivery choice), read before paying */
+    const { outside } = await op('analyticsReturnFigures', { returnId });
     const args = { returnId, refundMethod: method, walletFeature };
     await op('returnClaim', args);
     const done = await op('returnFinish', { ...args, userId: 'u1' });
-    return { returnId: returnId as string, amount: done.refundAmount as number, which };
+    return {
+      returnId: returnId as string,
+      amount: done.refundAmount as number,
+      dialog: (outside.outside + outside.wallet) as number,
+      which,
+    };
   };
   type Ret = Awaited<ReturnType<typeof finishReturn>>;
   const wholeEvent = async () => {
@@ -586,6 +593,22 @@ describe('a return of every line of an order with a coupon', () => {
       expect((await f.docs()).map(d => d.total)).toEqual([10000]);
       expect(await f.refunded()).toBe(10000);
       expect(await f.cash()).toBe(method === 'store_credit' ? 16000 : 6000);
+      await f.balanced();
+    });
+
+  // Row 3299: "the dialog says 180 while 120 is recorded" (18000 paid = 12000 of goods + 6000 delivery) and "a full cash return
+  // books the goods before the coupon". The dialog, the return, the receipt and the cash that left the books are one amount.
+  for (const [discount, back] of [
+    [0, 12000],
+    [2000, 10000],
+  ] as const)
+    it(`every line back in cash, coupon ${discount}: the figure given to the dialog, the record and the books all say ${back}`, async () => {
+      const f = await seed({ discount });
+      const r = await f.finishReturn(['a', 'b'], 'cash');
+      await f.returnEvent(r);
+      expect([r.dialog, r.amount]).toEqual([back, back]);
+      expect((await f.docs()).map(d => d.total)).toEqual([back]);
+      expect(f.total - (await f.cash())).toBe(back);
       await f.balanced();
     });
 

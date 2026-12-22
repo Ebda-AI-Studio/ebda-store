@@ -84,6 +84,9 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
   blog_posts: {
     kind: 'no-pii',
   },
+  books_outbox: {
+    kind: 'no-pii',
+  },
   bulk_ai_jobs: {
     kind: 'store-owned',
   },

@@ -29,6 +29,9 @@ export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 // restores rows verbatim from the former source of truth, so inside its own transaction it raises the same
 // do_flags.gold_reprice flag the repricer raises, and clears it before the transaction ends.
 const GOLD_GUARDED = new Set(['products', 'product_variants']);
+// Triggers on these tables (store/0018) queue a books entry for every new money fact while the store's switch is on. Imported
+// rows are history: do_flags.books_load keeps the triggers silent inside the import's own transaction, as a restore does.
+const BOOKS_FACTS = new Set(['orders', 'returns', 'order_events']);
 const IDENT = /^[a-z][a-z0-9_]*$/;
 
 const json = (body, status = 200) =>
@@ -175,16 +178,21 @@ async function doImport(request, { sql, transactionSync }) {
   // (categories.parent_id) within one page; ACROSS tables the caller must send parents first: GET __fks gives the dependency order.
   sql.exec('PRAGMA foreign_keys = OFF');
   try {
-    const gold =
-      GOLD_GUARDED.has(table) &&
+    const flags =
+      (GOLD_GUARDED.has(table) || BOOKS_FACTS.has(table)) &&
       sql.exec(`SELECT 1 FROM pragma_table_info('do_flags')`).toArray().length > 0;
+    const gold = flags && GOLD_GUARDED.has(table);
+    const books = flags && BOOKS_FACTS.has(table);
     transactionSync(() => {
       sql.exec('PRAGMA defer_foreign_keys = ON');
       if (gold)
         sql.exec(
           `INSERT INTO do_flags (name, value) VALUES ('gold_reprice', 1) ON CONFLICT (name) DO UPDATE SET value = 1`
         );
+      if (books)
+        sql.exec(`INSERT OR REPLACE INTO do_flags (name, value) VALUES ('books_load', 1)`);
       for (const r of rows) sql.exec(stmt, ...r);
+      if (books) sql.exec(`DELETE FROM do_flags WHERE name = 'books_load'`);
       if (gold) sql.exec(`UPDATE do_flags SET value = 0 WHERE name = 'gold_reprice'`);
       sql.exec(
         `INSERT INTO cf_import_ledger (batch, tbl, page, rows, body_sha256, applied_at) VALUES (?, ?, ?, ?, ?, ?)`,

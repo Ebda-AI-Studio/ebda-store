@@ -191,6 +191,56 @@ describe('__import', () => {
     ).toThrow(/GOLD_PRICE_MANAGED/);
   });
 
+  it('imported paid orders are history: a store that posts its own books entries queues none of them, a new payment it does', async () => {
+    const ctx = storeDo();
+    ctx.db.exec(`INSERT INTO do_flags (name, value) VALUES ('books_self_correct', 1)`);
+    const cols = [
+      'id',
+      'store_id',
+      'order_number',
+      'status',
+      'payment_status',
+      'subtotal',
+      'total',
+      'shipping_address',
+      'billing_address',
+    ];
+    const order = (id: string, pay: string) => [
+      id,
+      's1',
+      `ORD-${id}`,
+      'delivered',
+      pay,
+      100,
+      100,
+      '{}',
+      '{}',
+    ];
+    const head = { batch: 'cut-books-1', table: 'orders', page: 0, columns: cols, pk: ['id'] };
+    const r = await post(
+      ctx,
+      '__import',
+      ndjson(head, [order('o1', 'paid'), order('o2', 'unpaid')])
+    );
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(200);
+    // the same rows again in a new batch: the update path (unpaid -> paid) is silent too
+    const again = await post(
+      ctx,
+      '__import',
+      ndjson({ ...head, batch: 'cut-books-2' }, [order('o1', 'paid'), order('o2', 'paid')])
+    );
+    expect(again.status).toBe(200);
+    const queued = () => ctx.db.prepare('SELECT kind, order_id FROM books_outbox').all();
+    expect(queued()).toEqual([]);
+    expect(ctx.db.prepare('SELECT name, value FROM do_flags').all()).toEqual([
+      { name: 'books_self_correct', value: 1 },
+    ]);
+    // the flag is down again: a live payment is queued
+    ctx.db.exec(`UPDATE orders SET payment_status = 'unpaid' WHERE id = 'o2'`);
+    ctx.db.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'o2'`);
+    expect(queued()).toEqual([{ kind: 'sale', order_id: 'o2' }]);
+  });
+
   it('refuses every import after __seal (the DO is live)', async () => {
     const ctx = storeDo();
     await post(ctx, '__import', ndjson(headOf(), [['c1', 's1', 'A', 'a', null]]));

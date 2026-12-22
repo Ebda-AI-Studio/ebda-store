@@ -53,6 +53,7 @@ export {
 } from './rpc/settings';
 export { runStockOp, ensureStockOpsSchema, STOCK_OP_NAMES, type StockOpName } from './do/stock-ops';
 export { answerStockOp, type StockAnswer } from './rpc/stock';
+export { claimBooksDue, holdBooksTriggers, nextBooksDue, settleBooksDue } from './do/books-outbox';
 export { runMoneyOp, ensureMoneyOpsSchema, MONEY_OP_NAMES, type MoneyOpName } from './do/money-ops';
 export {
   DO_METRICS,

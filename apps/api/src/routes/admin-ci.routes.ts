@@ -9,6 +9,8 @@ import {
 } from '../lib/accounting/refund-journal-repair';
 import { backfillImageVariants } from '../services/image-variants.service';
 import { runRefundExcessRepair } from '../lib/accounting/refund-excess-repair';
+import { storeMoney } from '../lib/repo-factory';
+import { featureService } from '../services/feature.service';
 import { AppError } from '../middleware/error-handler';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
@@ -275,6 +277,37 @@ router.post(
           resumed: !!body.cursor,
           done: r.nextCursor === null,
         },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      res.json({ success: true, data: r });
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+const booksSelfCorrectBody = z.object({ storeId: z.string().uuid(), on: z.boolean() }).strict();
+
+// POST /admin/accounting/books-self-correct: one store's switch (BOOKS-REPAIR-STEP1-1222). Every store starts off. On: the store itself
+// posts the books entry of each NEW payment and refund. Off works at once and always; the queued jobs go on in both states.
+router.post(
+  '/accounting/books-self-correct',
+  ...superAdmin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, on } = parseInput(booksSelfCorrectBody, req.body);
+      if (on && !(await featureService.isFeatureEnabled(storeId, 'accounting.basic')))
+        throw new AppError(409, 'ACCOUNTING_OFF', 'The plan of this store has no books');
+      const money = await storeMoney(storeId);
+      if (!money) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      const r = await money.booksSelfCorrect({ on });
+      await auditLog({
+        action: 'accounting.books_self_correct',
+        userId: req.user!.userId,
+        resourceType: 'store',
+        resourceId: storeId,
+        details: { on: r.on },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
