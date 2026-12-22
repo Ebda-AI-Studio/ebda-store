@@ -1225,7 +1225,8 @@ router.post(
           .json({ success: false, error: { code: 'CART_LINK_INVALID', message: 'Link expired' } });
         return;
       }
-      res.json({ success: true, data: { added: result.added, unavailable: result.unavailable } });
+      const { redeemed: _redeemed, ...data } = result;
+      res.json({ success: true, data });
     } catch (error) {
       next(error);
     }

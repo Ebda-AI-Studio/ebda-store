@@ -400,6 +400,7 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       ],
       buyer,
     });
+    expect(link.ok).toBe(true); // the engraved product is a real, sellable one: only the cart turns it down
     const token = new URL(
       (link as { value: { checkoutUrl: string } }).value.checkoutUrl
     ).searchParams.get('t')!;
@@ -408,7 +409,12 @@ describe('WhatsAppBridge on a real StoreDO', () => {
         () => createPostgresRemovedClient(() => undefined),
         () => redeemWaCheckout(B, token, 'sess-text')
       )
-    ).toEqual({ redeemed: true, added: 1, unavailable: 1 });
+    ).toEqual({
+      redeemed: true,
+      added: 1,
+      unavailable: 1,
+      personalise: [{ name: 'Engraved', nameAr: null }],
+    });
   });
 });
 

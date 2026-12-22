@@ -86,6 +86,24 @@ describe('/cart/from-wa', () => {
     expect(h.router.replace).toHaveBeenCalledWith('/cart');
   });
 
+  it('names the product that only needs personal text, and says so instead of "not available"', async () => {
+    const personalise = [{ name: 'Engraved', nameAr: 'محفور' }];
+    h.post.mockResolvedValue({ success: true, data: { added: 1, unavailable: 1, personalise } });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'اكتب التخصيص الأول', message: 'محفور' })
+    );
+  });
+
+  it('keeps the general notice when something else is missing too', async () => {
+    const personalise = [{ name: 'Engraved', nameAr: null }];
+    h.post.mockResolvedValue({ success: true, data: { added: 0, unavailable: 2, personalise } });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'في منتجات مش متاحة دلوقتي' })
+    );
+  });
+
   it('says when some products are gone', async () => {
     h.post.mockResolvedValue({ success: true, data: { added: 1, unavailable: 1 } });
     await open(true);

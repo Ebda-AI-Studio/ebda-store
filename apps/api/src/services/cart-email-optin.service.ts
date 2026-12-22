@@ -12,7 +12,7 @@
  * form, so a deliberate "no" must not be undone by a stranger's checkbox.
  */
 import { z } from 'zod/v3';
-import { landedCount } from '../lib/cart-landed';
+import { skippedLines } from '../lib/cart-landed';
 import { verifyCartRestoreToken } from '../lib/cart-restore-token';
 import logger from '../lib/logger';
 import { CartService } from './cart.service';
@@ -172,7 +172,7 @@ export async function restoreCartIntoSession(
         })),
         customerId
       );
-      added += landedCount(cart, missingItems);
+      added += missingItems.length - skippedLines(cart, missingItems).length;
     } catch (err) {
       logger.warn({ err, storeId }, '[CartRestore] adding lines failed');
     }
