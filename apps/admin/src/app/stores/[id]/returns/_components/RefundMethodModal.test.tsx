@@ -239,6 +239,80 @@ describe('RefundMethodModal', () => {
     expect(screen.getByText('alreadyFullyRefundedNotice')).toBeTruthy();
   });
 
+  it('"record only" shows what the card was sent and has its own confirm button', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        preview: {
+          isFullReturn: false,
+          recordedAmount: 1200,
+          sentToCard: 1800,
+          walletBack: 0,
+          gateway: {
+            available: false,
+            amount: null,
+            refundableRemaining: null,
+            unavailableReason: 'REFUND_ALREADY_ISSUED',
+          },
+        },
+      },
+      error: null,
+    });
+    const onConfirm = renderModal();
+    await waitFor(() => expect(radio('manual')).not.toBeNull());
+    fireEvent.click(radio('manual')!);
+    fireEvent.click(screen.getByRole('button', { name: 'continue' }));
+    expect(screen.getByText(/confirmRecordOnly .*18\.00/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'refundMethodConfirm' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'confirmRecordOnlyButton' }));
+    expect(onConfirm).toHaveBeenCalledWith('manual', undefined, undefined, true);
+  });
+
+  const sentPreview = (extra: Record<string, unknown>, alreadyPaidToCustomer = true) =>
+    apiGet.mockResolvedValue({
+      data: {
+        preview: {
+          isFullReturn: false,
+          recordedAmount: 1200,
+          gateway: {
+            available: false,
+            amount: null,
+            refundableRemaining: null,
+            unavailableReason: 'REFUND_ALREADY_ISSUED',
+            alreadyPaidToCustomer,
+          },
+          ...extra,
+        },
+      },
+      error: null,
+    });
+
+  it('"record only" names what goes back to the wallet in the same step', async () => {
+    sentPreview({ sentToCard: 1800, recordWallet: 600 });
+    renderModal();
+    await waitFor(() => expect(radio('manual')).not.toBeNull());
+    fireEvent.click(radio('manual')!);
+    fireEvent.click(screen.getByRole('button', { name: 'continue' }));
+    expect(screen.getByText(/confirmRecordOnlyWallet .*18\.00.*6\.00/)).toBeTruthy();
+  });
+
+  it.each([
+    ['sent and waiting to be recorded', { sentToCard: 1800 }, true],
+    ['unanswered and too early', { recordFrom: '2026-12-25T10:00:00.000Z' }, false],
+  ])('a card refund %s: no other way to pay can be chosen', async (_, extra, offered) => {
+    sentPreview(extra, offered);
+    renderModal();
+    await waitFor(() => expect(radio('cash')?.disabled).toBe(true));
+    expect(radio('bank_transfer')?.disabled).toBe(true);
+    expect(radio('store_credit')?.disabled).toBe(true);
+  });
+
+  it('while the payment company has not answered, it says from when it can be recorded', async () => {
+    sentPreview({ recordFrom: '2026-12-25T10:00:00.000Z' }, false);
+    renderModal();
+    await waitFor(() => expect(screen.getByText(/recordWaitNotice .*2026/)).toBeTruthy());
+    expect(radio('manual')).toBeNull();
+  });
+
   it('issue 2003 — never offers "record only" when money is still owed', async () => {
     previewWith({
       available: false,

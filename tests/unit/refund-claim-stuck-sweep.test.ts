@@ -141,6 +141,18 @@ describe('handleStuckRefundClaimSweep', () => {
     }
   );
 
+  // The provider confirmed late, but the return that owns the refund is still open: a person has to record it.
+  it('a late confirmation that left its return open keeps being raised until it is recorded', async () => {
+    const late = event('refund_completed', 'c1', minutesAgo(59));
+    late.details.returnOpen = true;
+    h.events = [event('refund_initiated', 'c1', minutesAgo(60)), late];
+
+    expect((await handleStuckRefundClaimSweep(stepStub)).stuck).toBe(1);
+
+    h.events.push(event('refund_reconciled', 'c1', minutesAgo(1)));
+    expect((await handleStuckRefundClaimSweep(stepStub)).stuck).toBe(0);
+  });
+
   it('a claim still inside its request window is not raised', async () => {
     h.events = [event('refund_initiated', 'c1', minutesAgo(1))];
 
