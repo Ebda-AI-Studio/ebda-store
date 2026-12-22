@@ -410,6 +410,8 @@ describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TA
     'scripts/ci/merge-queue-gate.mjs',
     'scripts/ci/merge-queue-enqueue.sh',
     'scripts/ci/mq-scope.mjs',
+    'scripts/ci/guard-marks.mjs',
+    'scripts/ci/changed-tests-run.mjs',
     'scripts/ci/tested-tree.mjs',
     'scripts/ci-affected.mjs',
     'tests/unit/ops/merge-gate.test.ts',
