@@ -49,6 +49,24 @@ vi.mock('../src/services/billing/billing-notify', async importOriginal => {
   };
 });
 
+/** Every clear of a shop's caches asked from outside store.service, with the status D1 held at that moment. */
+const clears = vi.hoisted(() => [] as Array<{ id: string; status: string }>);
+vi.mock('../src/services/store.service', async importOriginal => {
+  const real = await importOriginal<typeof import('../src/services/store.service')>();
+  return {
+    ...real,
+    bustStoreCaches: async (...a: Parameters<typeof real.bustStoreCaches>) => {
+      const db = (env as unknown as { PLATFORM_DB: D1Database }).PLATFORM_DB;
+      const now = await db
+        .prepare('SELECT id, status FROM stores WHERE id = ?1')
+        .bind(a[0])
+        .first<(typeof clears)[number]>();
+      if (now) clears.push(now);
+      return real.bustStoreCaches(...a);
+    },
+  };
+});
+
 import { withStore } from '@ebda/database';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import '../src/services/platform/router';
@@ -75,6 +93,9 @@ import {
 import { changeStatusAsAdmin } from '../src/services/admin-store-status';
 import { planService } from '../src/services/plan.service';
 import { getSuspension, type TrustDb } from '../src/services/trust-requests.service';
+import { lookupStoreCached } from '../src/lib/store-directory';
+import { heldByPlatform } from '../src/lib/platform-hold';
+import { suspendedWriteBlock } from '../src/middleware/store-access';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -83,7 +104,6 @@ const e = env as unknown as {
 };
 const DAY = 86_400_000;
 const NOW = new Date();
-const GROWTH = DEFAULT_PLAN_SEEDS.find(p => p.code === 'growth')!;
 const stub = new StubBillingProvider();
 let seq = 0;
 
@@ -162,20 +182,54 @@ const oldRelease = (
   data: { status: 'active' | 'inactive' | 'suspended'; billingSuspendedReason?: string | null }
 ) => withStore(storeId, tx => storeUpdateMany(tx, { where: { id: storeId }, data }));
 
-const pay = (storeId: string, method: 'instapay' | 'bank') =>
+/** A store the previous release paused for its bill two days ago: no hold column written. */
+async function pausedBefore(id: string) {
+  await oldRelease(id, { status: 'suspended', billingSuspendedReason: 'unpaid' });
+  await run(
+    'UPDATE stores SET billing_suspended_at = ?1 WHERE id = ?2',
+    NOW.getTime() - 2 * DAY,
+    id
+  );
+}
+/** What the platform database can hold about a person's decision, `days` from now. */
+async function record(id: string, what: 'note' | 'suspended' | 'active', days: number) {
+  const at = NOW.getTime() + days * DAY;
+  if (what === 'note')
+    return run(
+      "INSERT INTO trust_requests (id, kind, store_id, user_id, created_at, updated_at) VALUES (?1, 'suspension', ?2, 'admin-1', ?3, ?3)",
+      crypto.randomUUID(),
+      id,
+      at
+    );
+  return run(
+    "INSERT INTO platform_audit_log (id, action, target_type, target_id, meta, created_at) VALUES (?1, 'store.status.updated', 'store', ?2, ?3, ?4)",
+    crypto.randomUUID(),
+    id,
+    JSON.stringify({ details: { newStatus: what } }),
+    at
+  );
+}
+async function mark() {
+  const marking = e.TEST_PLATFORM_MIGRATIONS.find(m => m.name.startsWith('0032_'))!;
+  for (const q of marking.queries) await run(q);
+}
+type Plan = 'growth' | 'business';
+const priceOf = (code: Plan) => DEFAULT_PLAN_SEEDS.find(p => p.code === code)!.priceMonthlyMinor!;
+
+const pay = (storeId: string, method: 'instapay' | 'bank', planCode: Plan = 'growth') =>
   recordManualPayment({
     storeId,
-    planCode: 'growth',
+    planCode,
     interval: 'monthly',
-    amountMinor: GROWTH.priceMonthlyMinor!,
+    amountMinor: priceOf(planCode),
     method,
     reference: String(700_000_000_000 + ++seq * 7919),
     paidAt: NOW,
     actorId: admin.userId,
     now: NOW,
   });
-async function payByCard(storeId: string) {
-  const { billingEventId } = await startCheckout({ storeId, planCode: 'growth', provider: stub });
+async function payByCard(storeId: string, planCode: Plan = 'growth') {
+  const { billingEventId } = await startCheckout({ storeId, planCode, provider: stub });
   const event = await e.PLATFORM_DB.prepare(
     'SELECT amount_minor AS amount FROM billing_events WHERE id = ?1'
   )
@@ -402,13 +456,47 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     expect((await row(id)).status).toBe('active');
   });
 
+  // store-writes-purge-lookup exempts the holds writer: its caller clears the shop's caches. Proof for the billing caller.
+  it('every change billing makes clears the shop cache, after the write is in', async () => {
+    const { id } = await shop();
+    const after = async (step: () => Promise<unknown>) => {
+      clears.length = 0;
+      await step();
+      return clears.filter(c => c.id === id).map(c => c.status);
+    };
+    expect(await after(() => suspendForBilling(id, 'unpaid', NOW))).toEqual(['suspended']);
+    // nothing changes, nothing is cleared: a second run, and the end of a pause that is not on the row
+    expect(await after(() => suspendForBilling(id, 'unpaid', NOW))).toEqual([]);
+    expect(await after(() => restoreFromBilling(id, 'over_store_limit'))).toEqual([]);
+    expect(await after(() => restoreFromBilling(id, 'unpaid'))).toEqual(['active']);
+    await suspendForBilling(id, 'unpaid', NOW);
+    expect(await after(() => undoUnpaidPause(id))).toEqual(['active']);
+
+    // held by us: it stays suspended, and the cache is still cleared because the bill left the row
+    await suspendForBilling(id, 'unpaid', NOW);
+    await suspend(id);
+    expect(await after(() => restoreFromBilling(id, 'unpaid'))).toEqual(['suspended']);
+    await suspendForBilling(id, 'unpaid', NOW);
+    expect(await after(() => undoUnpaidPause(id))).toEqual(['suspended']);
+  });
+
+  // ...and for the admin caller (StoreService.setStatus), read through the cached lookup the storefront uses.
+  it('an admin suspending and lifting is seen by the cached shop lookup at once', async () => {
+    const { id } = await shop();
+    expect((await lookupStoreCached({ id }, ['active']))?.id).toBe(id);
+    await suspend(id);
+    expect(await lookupStoreCached({ id }, ['active'])).toBeNull();
+    await lift(id);
+    expect((await lookupStoreCached({ id }, ['active']))?.id).toBe(id);
+  });
+
   describe('rows the previous release wrote between the migration and the deploy', () => {
     it('suspended by an admin, no reason anywhere: held, also after a bill and its payment', async () => {
       const { id } = await shop();
       await oldRelease(id, { status: 'suspended' });
       expect(await restoreFromBilling(id, 'unpaid')).toBe(false);
       await suspendForBilling(id, 'unpaid', NOW);
-      // `admin`, because that is certain: `unknown` would let its owner refund
+      // `admin`: only an admin suspends without writing a bill
       expect(await row(id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: 'admin' });
       await pay(id, 'instapay');
       expect(await row(id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
@@ -440,33 +528,103 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     });
   });
 
-  it('the marking (0032) holds every store suspended today, touches no other, and can run twice', async () => {
+  it('the marking (0032) holds a store with no bill, leaves a bill alone without a record, and can run twice', async () => {
     const billed = await shop();
     const plain = await shop();
     const open = await shop();
-    await oldRelease(billed.id, { status: 'suspended', billingSuspendedReason: 'unpaid' });
+    await pausedBefore(billed.id);
     await oldRelease(plain.id, { status: 'suspended' });
-    const marking = e.TEST_PLATFORM_MIGRATIONS.find(m => m.name.startsWith('0032_'))!;
     for (let i = 0; i < 2; i++) {
-      for (const q of marking.queries) await run(q);
-      expect(await row(billed.id)).toEqual({
-        status: 'suspended',
-        bill: 'unpaid',
-        hold: 'unknown',
-      });
+      await mark();
+      expect(await row(billed.id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: null });
       expect(await row(plain.id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
       expect(await row(open.id)).toEqual({ status: 'active', bill: null, hold: null });
     }
-    // an admin who suspends it now makes it certain: `admin`, so its owner cannot refund any more
-    const judged = await shop();
-    await oldRelease(judged.id, { status: 'suspended', billingSuspendedReason: 'unpaid' });
-    for (const q of marking.queries) await run(q);
-    await suspend(judged.id);
-    expect(await row(judged.id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: 'admin' });
-    // the safe default: paying alone does not open it, an admin does
-    await pay(billed.id, 'instapay');
-    expect((await row(billed.id)).status).toBe('suspended');
-    await lift(billed.id);
-    expect((await row(billed.id)).status).toBe('active');
   });
+
+  it.each([
+    ['a suspension note after the pause', [['note', -1]], 'admin'],
+    ['an admin suspension in the audit log after the pause', [['suspended', -1]], 'admin'],
+    ['a note from an episode before this pause', [['note', -5]], null],
+    [
+      'a note and then a reactivation',
+      [
+        ['note', -1.5],
+        ['active', -1],
+      ],
+      null,
+    ],
+    [
+      'an audit suspension and then a reactivation',
+      [
+        ['suspended', -1.5],
+        ['active', -1],
+      ],
+      null,
+    ],
+  ] as const)('paused for a bill before the marking, %s', async (_n, records, hold) => {
+    const { id } = await shop();
+    await pausedBefore(id);
+    for (const [what, days] of records) await record(id, what, days);
+    await mark();
+    expect((await row(id)).hold).toBe(hold);
+  });
+
+  describe.each(WAYS)('paused before the marking, then %s', (_way, settle) => {
+    it('opens at once when only its bill had closed it: the shop, the cached answer and the message', async () => {
+      const { id } = await shop();
+      await pausedBefore(id);
+      await mark();
+      expect(await lookupStoreCached({ id }, ['active'])).toBeNull();
+      out.effects.length = 0;
+      await settle(id);
+      expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null });
+      expect((await lookupStoreCached({ id }, ['active']))?.id).toBe(id);
+      expect(out.effects.filter(x => x.storeId === id).map(x => x.kind)).toContain(
+        'store_restored'
+      );
+    });
+
+    it('stays closed when our record says we suspended it', async () => {
+      const { id } = await shop();
+      await pausedBefore(id);
+      await record(id, 'note', -1);
+      await mark();
+      await settle(id);
+      expect(await row(id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
+      expect(await lookupStoreCached({ id }, ['active'])).toBeNull();
+    });
+  });
+
+  it('held first, billed later: the owner cannot delete the store (the row #1693 must read)', async () => {
+    const { id } = await shop();
+    await suspend(id);
+    await suspendForBilling(id, 'unpaid', NOW);
+    const r = await row(id);
+    const store = {
+      status: r.status,
+      billingSuspendedReason: r.bill,
+      platformSuspendedReason: r.hold,
+    };
+    expect(heldByPlatform(store)).toBe(true);
+    expect(
+      suspendedWriteBlock(store, 'store_admin', 'DELETE', `/api/v1/stores/${id}`)
+    ).toMatchObject({ statusCode: 403, code: 'STORE_SUSPENDED' });
+  });
+
+  it.each(['card', 'instapay'] as const)(
+    'a %s payment opens the second shop that went down with the first',
+    async method => {
+      const main = await shop({ age: 9 });
+      const extra = await shop({ owner: main.owner, age: 5 });
+      await run("UPDATE store_subscriptions SET plan_code = 'business' WHERE id = ?1", main.subId);
+      await pausedBefore(main.id);
+      await pausedBefore(extra.id);
+      await mark();
+      if (method === 'card') await payByCard(main.id, 'business');
+      else await pay(main.id, 'instapay', 'business');
+      for (const { id } of [main, extra])
+        expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null });
+    }
+  );
 });

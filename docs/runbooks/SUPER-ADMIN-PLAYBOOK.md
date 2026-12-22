@@ -134,7 +134,7 @@ Staff notices (support request, appeal, address claim, store-limit request): the
 
 Same UI, the button reads "Reactivate Store" in green when status is suspended. Click → confirm → `status` flips to `active`. Storefront returns immediately on the next request. Reactivating also marks the store's open appeal `resolved`.
 
-Our suspension and an unpaid bill are separate (Ruling SUSPEND-TWO-HOLDS-1222). Paying never lifts our suspension: you get an alert "A store paid, but it stays suspended by an admin" and decide. Reactivating never cancels a bill: a store that also owes stays `suspended` for the bill and opens when it pays. A store that only its bill had closed opens at once when you reactivate it; billing can pause it again.
+Our suspension and an unpaid bill are separate (Ruling SUSPEND-TWO-HOLDS-1222). Paying never lifts our suspension: you get an alert "A store paid, but it stays suspended by an admin" and decide. Reactivating never cancels a bill: a store that also owes stays `suspended` for the bill and opens when it pays. A store that only its bill had closed opens at once when you reactivate it; billing can pause it again. A store paused only for its bill opens in the payment confirmation itself; if that keeps failing you get a p1 "A store paid or changed plan and may still be closed": reopen it.
 
 ## Requests merchants send you
 

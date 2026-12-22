@@ -16,8 +16,8 @@ export function heldByPlatform(store: {
 
 /**
  * May the merchant of a suspended store give customers their money back on their own (SUSPEND-REFUND-1)? Not when an admin suspended
- * it. Yes for a billing pause, and for a store marked `unknown`: it had a bill when the two were first kept apart (0032), so most of
- * them are ordinary billing pauses. It stays closed either way; a shopper's money never waits for our missing record.
+ * it. Yes for a billing pause. `unknown` is written by nothing any more (PAY-REOPENS-NOW-1222); a row that carries it anyway keeps
+ * its refunds, because a shopper's money never waits for our missing record.
  */
 export function mayGiveMoneyBack(store: Parameters<typeof heldByPlatform>[0]): boolean {
   return !heldByPlatform(store) || store.platformSuspendedReason === 'unknown';

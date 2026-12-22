@@ -1893,7 +1893,8 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
   } else {
     // A replay of a recorded payment (a retry after a half-finished run, the stuck sweep) ends with the same guarantee: a store that
     // paid is not left suspended. Idempotent: it only lifts an `unpaid` suspension once the subscription is in good standing.
-    await reconcileStoreAccess(input.storeId).catch(() => undefined);
+    // Through the effect, so it is tried again and we are told when it keeps failing (PAY-REOPENS-NOW-1222).
+    await runBillingEffects([{ kind: 'payment_recorded', storeId: input.storeId }]);
   }
   // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
   if (result.reopened) await runBillingEffects([{ kind: 'plan_changed', storeId: input.storeId }]);

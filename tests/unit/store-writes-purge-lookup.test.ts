@@ -51,6 +51,11 @@ const EXEMPT: Record<string, { writes: number; via?: string; why: string }> = {
     via: 'services/store.service.ts',
     why: 'repeats the `tx.store.update` of its caller on the store object: each caller is checked',
   },
+  'services/store-holds.ts#write': {
+    writes: 1,
+    via: 'services/billing/account.service.ts',
+    why: 'the one writer of the two holds: account.service runs `afterStatusChange`, StoreService.setStatus `bustStoreCaches`',
+  },
   // A claim that is not verified yet writes `domainStatus` only; the lookup neither filters on it nor returns it.
   ...Object.fromEntries(
     ['claim', 'cancelPending', 'release', 'sync', 'activate'].map(fn => [

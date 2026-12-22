@@ -125,7 +125,7 @@ describe('every way to open a store asks for the delivery price', () => {
     expect(readFileSync(join(SRC, HOLDS), 'utf8').match(/storeUpdateMany\(tx,/g)).toHaveLength(1);
   });
 
-  it('only the backfill writes the hold `unknown`, the one that lets a held store refund (mayGiveMoneyBack)', () => {
+  it('nothing writes the hold `unknown` (PAY-REOPENS-NOW-1222): a hold is ours by record, or there is none', () => {
     // the one writer (test above) puts nothing but `admin` or null there
     const holds = readFileSync(join(SRC, HOLDS), 'utf8');
     expect(holds).toContain("platformSuspendedReason: 'admin'");
@@ -146,10 +146,7 @@ describe('every way to open a store asks for the delivery price', () => {
             .some(s => s.includes('platform_suspended_reason') && s.includes("'unknown'"))
         )
     );
-    expect(writers.sort()).toEqual([
-      'packages/cf-schema/migrations/platform/0032_store_platform_hold_backfill.sql',
-      'packages/database/prisma/migrations/20261222100000_store_platform_hold/migration.sql',
-    ]);
+    expect(writers).toEqual([]);
   });
 
   it('no store is created open', () => {
