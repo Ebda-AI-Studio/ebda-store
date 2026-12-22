@@ -47,7 +47,8 @@ describe('ci.yml wiring', () => {
     expect(gate).toBeTruthy();
     expect(gate).toContain('name: Merge queue gate');
     expect(gate).toContain(
-      "if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+      // on a PR a cancelled (superseded) run ends at once; in the queue the gate still runs, and fails, when the group was cancelled
+      "if: always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !cancelled()))"
     );
   });
 
@@ -61,15 +62,25 @@ describe('ci.yml wiring', () => {
     const lightest = {
       heavy: 'false',
       docsOnly: 'true',
-      marketing: 'false',
       builder: 'false',
-      web: 'false',
-      admin: 'false',
+      dryRunApps: '[]',
     };
     for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
       const v = verdict('merge_group', { ...ok(['guards']), 'first-shop': { result } }, lightest);
       expect(v.ok, String(result)).toBe(false);
     }
+  });
+
+  it('CI-SPEED-2: a red storefront tap-target check fails the queue (no pull request runs it any more)', () => {
+    expect(gate.match(/needs:\s*\[([\s\S]*?)\]/)![1]).toMatch(/\btap-targets-gate,/);
+    const at = (result: string, heavy: string) =>
+      verdict('merge_group', { ...ok(['guards']), 'tap-targets-gate': { result } }, { heavy }).ok;
+    expect(at('success', 'true')).toBe(true);
+    for (const result of ['failure', 'cancelled', 'skipped'])
+      expect(at(result, 'true'), result).toBe(false);
+    // a light group (marketing / docs / help / status only) skips it on purpose; a failure is still red
+    expect(at('skipped', 'false')).toBe(true);
+    expect(at('failure', 'false')).toBe(false);
   });
 
   it('every job that runs on a merge group is a dependency of the gate (a new full-lane job cannot be forgotten)', () => {
@@ -83,9 +94,6 @@ describe('ci.yml wiring', () => {
       'unit-gate',
       'app-build',
       'app-builds',
-      // TAP-TARGETS-PR-1 / row 902: path-filtered on a PR, also run (informational, not a gate dependency) on a merge group and the nightly
-      'tap-targets',
-      'tap-targets-gate',
       'mutation',
       'notify-failure',
       'merge-queue-gate',

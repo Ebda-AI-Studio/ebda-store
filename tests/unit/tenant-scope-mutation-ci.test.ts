@@ -5,7 +5,12 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import yaml from 'js-yaml';
+import {
+  fileStartReporter,
+  reportersWithFileStart,
+} from '../../scripts/ci/vitest-file-start-reporter.mjs';
 import {
   MUTATIONS,
   TESTS,
@@ -65,5 +70,39 @@ describe('tenant scope mutation proof', () => {
     expect(suite).toBeGreaterThan(0);
     expect(mutation).toBeGreaterThan(suite);
     expect(mutation).toBeLessThan(job.indexOf('Release the heavy-job host lock'));
+  });
+
+  it('a stalled workerd suite fails at its own step limit, and its log names every file it started', () => {
+    // The parsed step, not the file's text: a comment may name the key, and the key may sit after `run:`.
+    const ci = yaml.load(read('.github/workflows/ci.yml')) as {
+      jobs: Record<string, { steps: Array<Record<string, unknown>> }>;
+    };
+    const step = ci.jobs['workerd-integration'].steps.find(
+      s => s.name === 'StoreDO / D1 / R2 integration tests'
+    );
+    expect(step).toMatchObject({ run: 'npm run cf:test:do -w apps/api', 'timeout-minutes': 16 });
+    expect(step).not.toHaveProperty('continue-on-error');
+
+    const printed: string[] = [];
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(chunk => {
+      printed.push(String(chunk));
+      return true;
+    });
+    try {
+      fileStartReporter.onTestModuleQueued({ relativeModuleId: 'workers-do/a.test.ts' });
+    } finally {
+      write.mockRestore();
+    }
+    expect(printed).toEqual(['[file start] workers-do/a.test.ts\n']);
+
+    expect(reportersWithFileStart({ GITHUB_ACTIONS: 'true' })).toEqual([
+      'default',
+      'github-actions',
+      fileStartReporter,
+    ]);
+    expect(reportersWithFileStart({})).toEqual(['default', fileStartReporter]);
+    expect(read('apps/api/vitest.workers-do.config.mts')).toContain(
+      'reporters: reportersWithFileStart()'
+    );
   });
 });

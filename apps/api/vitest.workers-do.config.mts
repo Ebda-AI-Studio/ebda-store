@@ -1,3 +1,4 @@
+import { reportersWithFileStart } from '../../scripts/ci/vitest-file-start-reporter.mjs';
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
 import { fileURLToPath } from 'node:url';
@@ -96,6 +97,7 @@ export default defineConfig(async () => {
       setupFiles: ['./workers-do/outbound-setup.ts'],
       testTimeout: 30_000,
       hookTimeout: 30_000,
+      reporters: reportersWithFileStart(),
     },
   };
 });

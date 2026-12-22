@@ -1,0 +1,4 @@
+{
+  "_doc": "Quarantined flaky test files (retro-1222 item 3). Pull request and queue lanes skip them; main, the nightly and RUN_QUARANTINED=1 still run them. Every entry has an owner, a reason and an expiry at most 30 days after it was added: an expired entry fails tests/unit/flake-quarantine.test.ts until the test is fixed (remove the entry) or re-judged (new expiry, new date). Evidence is the flake ledger line in the step summary (scripts/ci/flake-retry.mjs): add an entry at the second event for a file.",
+  "entries": []
+}

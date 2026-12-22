@@ -84,7 +84,16 @@ describe('AI review target', () => {
   };
   const target = async (
     repo: string,
-    o: { labels?: string[]; stamped?: string; ours?: boolean; verdicts?: string[] } = {}
+    o: {
+      labels?: string[];
+      stamped?: string;
+      ours?: boolean;
+      verdicts?: string[];
+      /** how the review and the verdict of the PR's EARLIER head ended */
+      earlierHead?: { review: string; verdict: string };
+      /** how the `AI review` job of this head's earlier run ended */
+      review?: string;
+    } = {}
   ) => {
     const run = runOf(TWO, repo, at(12));
     const mine = pull(7, repo, o.labels);
@@ -109,19 +118,31 @@ describe('AI review target', () => {
             },
           ];
         if (p.startsWith('/commits/')) return p.includes(o.stamped ?? 'none') ? [stamp] : [];
+        // the PR's own commits: the script reads them to find verdicts of its earlier heads
+        if (p === '/pulls/7/commits') return [{ sha: ONE }, { sha: TWO }];
         if (p === '/actions/runs')
           return { workflow_runs: [runOf(TWO, repo, at(10)), runOf(TWO, repo, at(12))] };
         if (p === '/actions/workflows/ai-review.yml/runs')
           return {
-            workflow_runs: (o.verdicts ?? []).map((from, i) => ({
-              id: i + 1,
-              display_title: `AI review ${from} ${TWO}`,
-            })),
+            workflow_runs: [
+              ...(o.verdicts ?? []).map((from, i) => ({
+                id: i + 1,
+                display_title: `AI review ${from} ${TWO}`,
+              })),
+              ...(o.earlierHead ? [{ id: 50, display_title: `AI review ${repo} ${ONE}` }] : []),
+            ],
           };
-        if (/^\/actions\/runs\/\d+\/jobs$/.test(p))
+        if (p === `/compare/${ONE}...${TWO}`)
+          return { files: [{ filename: 'docs/a.md', status: 'modified' }] };
+        if (/^\/actions\/runs\/\d+\/jobs$/.test(p)) {
+          const h = p.includes('/50/') ? o.earlierHead! : { review: o.review, verdict: 'failure' };
           return {
-            jobs: [{ name: 'AI review verdict', conclusion: 'failure', completed_at: at(10) }],
+            jobs: [
+              { name: 'AI review', conclusion: h.review ?? 'failure', completed_at: at(10) },
+              { name: 'AI review verdict', conclusion: h.verdict, completed_at: at(10) },
+            ],
           };
+        }
         return undefined;
       },
       { GITHUB_EVENT_PATH: eventFile, GITHUB_RUN_ID: '99', GITHUB_RUN_ATTEMPT: '1' }
@@ -150,6 +171,19 @@ describe('AI review target', () => {
   it('an earlier verdict stands only for a PR from the same repository', async () => {
     expect((await target(REPO, { verdicts: ['fork/r'] })).mode).toBe('review');
     expect((await target(REPO, { verdicts: [REPO] })).mode).toBe('fail');
+  });
+  it('a verdict of an earlier head is carried, unless a person stamped that one commit', async () => {
+    const earlierHead = { review: 'success', verdict: 'success' };
+    expect((await target(REPO, { earlierHead })).mode).toBe('pass');
+    // a stamp counts for one head only: the next head is reviewed itself
+    expect((await target(REPO, { earlierHead, stamped: ONE })).mode).toBe('review');
+  });
+  it('a review a newer push cancelled is no verdict, on an earlier head or on this one', async () => {
+    const failed = { review: 'failure', verdict: 'failure' };
+    const cancelled = { review: 'cancelled', verdict: 'failure' };
+    expect((await target(REPO, { earlierHead: failed })).mode).toBe('fail');
+    expect((await target(REPO, { earlierHead: cancelled })).mode).toBe('review');
+    expect((await target(REPO, { verdicts: [REPO], review: 'cancelled' })).mode).toBe('review');
   });
   it('the run name it looks for is the one ai-review.yml writes', () => {
     expect(readFileSync(path.join(ROOT, '.github/workflows/ai-review.yml'), 'utf8')).toContain(

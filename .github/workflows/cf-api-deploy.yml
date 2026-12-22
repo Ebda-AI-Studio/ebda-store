@@ -101,6 +101,8 @@ jobs:
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     environment: production
+    outputs:
+      live: ${{ steps.live.outcome }}
     # Throwaway Postgres for the pre-deploy workerd smoke (Ruling DEPLOY-SAFETY-1); never production.
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -165,8 +167,10 @@ jobs:
         working-directory: apps/api
         # DO_COLO_ECHO (Ruling DO-COLO-ECHO-1): from the repo variable of the same name, `off` when unset (the route 404s unless it is `on`).
         run: |
+          # STARTUP-REAL-NUMBER-1221: keep wrangler's output so a later step can read Cloudflare's own "Worker Startup Time" (tee; pipefail keeps wrangler's exit code)
+          set -o pipefail
           export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs" # UTF-8 bundle, same as the CI dry-run and the smoke
-          npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}" --var "DO_COLO_ECHO:${{ vars.DO_COLO_ECHO || 'off' }}"
+          npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}" --var "DO_COLO_ECHO:${{ vars.DO_COLO_ECHO || 'off' }}" 2>&1 | tee "$RUNNER_TEMP/wrangler-deploy.log"
       - name: Verify the live API, roll back automatically if it is unhealthy
         # M-007: `wrangler deploy` can upload the new version and still exit non-zero ("Some triggers failed to deploy"). The
         # verify/rollback step MUST still run then, or a half-deployed Worker is neither verified nor rolled back.
@@ -186,6 +190,24 @@ jobs:
             --probe "https://api.ebda.app/api/v1/public/stores/ebda-deploy-probe-nonexistent|404" \
             --rollback-probe "https://api.ebda.app/health|200" \
             --rollback-probe "https://api.ebda.app/api/v1/public/stores/ebda-deploy-probe-nonexistent|404"
+      - name: Live check (commit and security headers)
+        # scripts/ci/live-check.mjs: public GETs only, the deploy key is taken away. Red = alarm; it never rolls back.
+        # The live cron list needs a key, so it is read by cf-api-deploy-verify.yml (every 6 hours), not here.
+        id: live
+        timeout-minutes: 8
+        env:
+          CLOUDFLARE_API_TOKEN: ''
+        run: node scripts/ci/live-check.mjs --app api --sha "$GITHUB_SHA"
+
+      - name: Check Cloudflare's real Worker startup time
+        # STARTUP-REAL-NUMBER-1221 (Ahmad): local workerd numbers are not Cloudflare's; the real number is the "Worker Startup Time: N ms"
+        # line `wrangler deploy` prints. >= 400 ms: ::warning. >= 600 ms: red check + the existing failure alert.
+        # It runs AFTER verify/rollback and the live check, so a slow startup never skips either, and it never rolls back:
+        # a Worker that starts and passes the live probes is serving; undoing a healthy deploy because startup read 1 ms
+        # over the line costs more than the alert (a slow-startup trend needs a trim PR, not a revert). A missing line is a
+        # ::warning, never a silent pass.
+        if: always() && steps.deploy.conclusion != 'skipped'
+        run: node scripts/ci/startup-time-gate.mjs "$RUNNER_TEMP/wrangler-deploy.log"
 
   # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;
   # no secrets configured = skip, never fail.
@@ -208,4 +230,4 @@ jobs:
           [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
           curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
-            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. Production did not change (or rolled back). ${RUN_URL}" >/dev/null || true
+            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. ${{ needs.deploy.outputs.live == 'failure' && 'The new version IS live, but the live check found a fault. Nothing was rolled back.' || 'Production did not change (or rolled back).' }} ${RUN_URL}" >/dev/null || true

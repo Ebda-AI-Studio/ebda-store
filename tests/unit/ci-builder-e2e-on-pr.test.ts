@@ -20,12 +20,19 @@ const cond: string = String(job.if);
 /** Evaluate the job's `if:` for an event, with the given outputs (tiny evaluator for exactly the operators the condition uses). */
 function jobRuns(
   event: string,
-  o: { builder_e2e?: string; skip?: string; heavy?: string; builder?: string }
+  o: {
+    builder_e2e?: string;
+    router_proof?: string;
+    skip?: string;
+    heavy?: string;
+    builder?: string;
+  }
 ) {
   const ctx: Record<string, unknown> = {
     'github.event_name': event,
     'needs.tested-tree.result': 'success',
     'needs.changes.outputs.builder_e2e': o.builder_e2e ?? '',
+    'needs.changes.outputs.router_proof': o.router_proof ?? '',
     'needs.tested-tree.outputs.skip': o.skip ?? 'false',
     'needs.tested-tree.outputs.heavy': o.heavy ?? 'true',
     'needs.tested-tree.outputs.builder': o.builder ?? 'true',
@@ -41,17 +48,34 @@ function jobRuns(
 }
 
 describe('Builder E2E on pull requests (BUILDER-E2E-PR-1)', () => {
-  it('the job exists with 2 shards and waits for the PR path detection', () => {
+  it('the job exists with 4 shards (CI-SPEED-1) and waits for the PR path detection', () => {
     expect(job).toBeTruthy();
-    expect(job.strategy.matrix.shard).toEqual([1, 2]);
+    expect(job.strategy.matrix.shard).toEqual([1, 2, 3, 4]);
+    expect(job.name).toContain('shard {0}/4');
+    expect(JSON.stringify(job.steps)).toContain('--shard=${{ matrix.shard }}/4');
     expect(job.needs).toEqual(expect.arrayContaining(['tested-tree', 'changes']));
     expect(job.if).toMatch(/always\(\)/); // `changes` is skipped off-PR; without always() the job would never run in the queue
   });
 
-  it('runs on pull_request when the path filter matched, and is skipped when it did not', () => {
-    expect(jobRuns('pull_request', { builder_e2e: 'true' })).toBe(true);
+  // CI-SPEED-2 (D06-005, Ahmad CANON-NOW-1221): the builder suite is a merge_group / main / dispatch job. A pull request never runs it, whatever its
+  // diff; the one exception is the router-proof host (that job runs ONLY the router proof on a PR, the suite step below is skipped).
+  it('does not run the builder suite on pull_request, even when the path filter matched', () => {
+    expect(jobRuns('pull_request', { builder_e2e: 'true' })).toBe(false);
     expect(jobRuns('pull_request', { builder_e2e: 'false' })).toBe(false);
     expect(jobRuns('pull_request', {})).toBe(false);
+    expect(jobRuns('pull_request', { router_proof: 'true' })).toBe(true); // the router-proof host only, see the suite step's own if
+    const suite = job.steps.find((s: { run?: string }) =>
+      /playwright\.builder\.config/.test(s.run ?? '')
+    );
+    expect(suite.if).toBe("github.event_name != 'pull_request'");
+    expect(String(job.if)).not.toContain('needs.changes.outputs.builder_e2e');
+  });
+
+  it('the required checks of the queue ruleset are not this job, so a skipped run on a PR blocks nothing', () => {
+    // ruleset ebda-store-merge-queue requires only these three names; none is a builder shard (checked live with gh api rulesets, 2026-12-21)
+    const required = ['Repo guards', 'API Worker boots on workerd', 'Merge queue gate'];
+    expect(required).not.toContain(job.name);
+    expect(ci.jobs['merge-queue-gate'].name).toBe('Merge queue gate');
   });
 
   it('still runs in the merge queue and on main, and keeps its scope skips', () => {
