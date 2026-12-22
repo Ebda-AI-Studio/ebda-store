@@ -95,6 +95,8 @@ describe('io tally', () => {
       'do-other': 0,
       accounts: 1,
       kv: 1,
+      ai: 0,
+      vectorize: 0,
     });
     expect(t.waves).toBe(4);
     const st = formatIoTiming(t).join(', ');
