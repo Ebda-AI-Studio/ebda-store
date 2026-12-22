@@ -57,6 +57,8 @@ interface PushSendResult {
   recipients: number;
   delivered: number;
   failed: number;
+  /** The `notification_logs` row of this send, when one was written. */
+  logId?: string;
 }
 
 interface PushSendOptions {
@@ -164,7 +166,25 @@ class PushService {
 
     if (subscriptions.length === 0) {
       logger.debug({ storeId }, '[PushService] No push subscriptions for store, skipping');
-      return { skipped: 'no_subscribers', recipients: 0, delivered: 0, failed: 0 };
+      // the merchant's own send stays in "recent broadcasts" with its zero; an order push with no device is not an event
+      const logId =
+        options.logEvent === 'push_broadcast'
+          ? await this.writeLog(storeId, {
+              storeId,
+              channel: 'push',
+              event: options.logEvent,
+              status: 'failed',
+              error: 'no_subscribers',
+              metadata: { title, tokenCount: 0, successCount: 0, failureCount: 0 },
+            })
+          : undefined;
+      return {
+        skipped: 'no_subscribers',
+        recipients: 0,
+        delivered: 0,
+        failed: 0,
+        ...(logId ? { logId } : {}),
+      };
     }
 
     // 4. Build payload
@@ -229,20 +249,13 @@ class PushService {
     // 8. Log result — shape matches previous FCM implementation so the admin notifications page still works
     const status = successCount > 0 ? 'sent' : 'failed';
 
-    // notification_logs is under FORCE-RLS too — bypass so the write succeeds
-    // from non-tenant-context fan-out.
-    const pushLog = {
+    const logId = await this.writeLog(storeId, {
       storeId,
       channel: 'push',
       event: options.logEvent ?? 'push_send',
       status,
       metadata: { title, tokenCount: subscriptions.length, successCount, failureCount },
-    };
-    await analyticsWrite(
-      storeId,
-      w => w.notificationLog.create({ data: pushLog }),
-      () => withStore(storeId, tx => tx.notificationLog.create({ data: pushLog }))
-    ).catch(err => logger.error({ err }, '[PushService] Failed to write NotificationLog'));
+    });
 
     logger.info(
       { storeId, successCount, failureCount, title },
@@ -252,7 +265,34 @@ class PushService {
       recipients: subscriptions.length,
       delivered: successCount,
       failed: failureCount,
+      ...(logId ? { logId } : {}),
     };
+  }
+
+  /** One send's row in `notification_logs`; its id, or undefined when the write failed (logged, never thrown). */
+  private async writeLog(
+    storeId: string,
+    data: {
+      storeId: string;
+      channel: string;
+      event: string;
+      status: string;
+      error?: string;
+      metadata: { title: string; tokenCount: number; successCount: number; failureCount: number };
+    }
+  ): Promise<string | undefined> {
+    try {
+      // under FORCE-RLS: the store scope is entered here, so the write also succeeds from non-tenant-context fan-out
+      const row = await analyticsWrite(
+        storeId,
+        w => w.notificationLog.create({ data }),
+        () => withStore(storeId, tx => tx.notificationLog.create({ data }))
+      );
+      return (row as { id?: string } | undefined)?.id;
+    } catch (err) {
+      logger.error({ err }, '[PushService] Failed to write NotificationLog');
+      return undefined;
+    }
   }
 
   /**

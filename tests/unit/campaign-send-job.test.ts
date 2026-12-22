@@ -368,6 +368,30 @@ describe('campaign-send', () => {
     expect(sentTo().sort()).toEqual(emails.slice(5).sort());
   });
 
+  it("a RESUME does not reserve the cap for the campaign's own queued recipients", async () => {
+    // cap 10, audience 8, all 8 still queued by THIS campaign (paused before the first send). Only OTHER sending campaigns
+    // reserve: counting its own rows too would leave room for 2 and refuse.
+    process.env.CAMPAIGN_DAILY_SEND_CAP = '10';
+    const emails = Array.from({ length: 8 }, (_, i) => `u${i}@x.test`);
+    seed(emails);
+    for (const e of emails)
+      db.recipients.push({
+        id: uuid(),
+        campaignId,
+        storeId: STORE_A,
+        email: e,
+        subscriberId: db.subscribers.find(s => s.email === e)!.id,
+        status: 'queued',
+        sentAt: null,
+        error: null,
+      });
+
+    await runJob();
+
+    expect(campaign().lastError).not.toBe('DAILY_CAP_EXCEEDED');
+    expect(sentTo().sort()).toEqual(emails);
+  });
+
   it("a resume with OTHER campaigns' sends today: cap 10, others 4, own 5 sent, audience 8 -> need 3 > headroom 1, refused", async () => {
     process.env.CAMPAIGN_DAILY_SEND_CAP = '10';
     const emails = Array.from({ length: 8 }, (_, i) => `u${i}@x.test`);
