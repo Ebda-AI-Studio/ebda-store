@@ -72,6 +72,18 @@ describe('a press that began before the cookie bar appeared', () => {
     vi.useRealTimers();
   });
 
+  it('does not click it when the finger went down on the cover and lifts after it is gone', async () => {
+    vi.useFakeTimers();
+    render(<CookieConsentBanner />);
+    const reject = await show();
+    fireEvent.pointerDown(document.querySelector('[data-cookie-arming]')!);
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(document.querySelector('[data-cookie-arming]')).toBeNull();
+    fireEvent.click(reject, { detail: 1 });
+    expect(setConsent).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it('asks for room below the page while it shows, and gives it back', async () => {
     const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(79);
     const view = render(<CookieConsentBanner />);

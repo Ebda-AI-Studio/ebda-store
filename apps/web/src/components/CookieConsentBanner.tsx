@@ -77,7 +77,9 @@ export function CookieConsentBanner() {
   useEffect(() => {
     let began = false;
     const down = (e: Event) => {
-      began = !(e.target instanceof Element && e.target.closest('[data-cookie-banner]'));
+      // A press on the cover began before the bar took presses, though the cover is inside the bar.
+      const t = e.target instanceof Element ? e.target : null;
+      began = !t?.closest('[data-cookie-banner]') || t.closest('[data-cookie-arming]') !== null;
     };
     const cancel = () => {
       began = false;
