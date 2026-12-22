@@ -23,6 +23,7 @@ tests/unit/legal-followups-1130.test.tsx
 tests/unit/admin-i18n-route-namespaces.test.ts
 # == every other scanner (code PRs only; a docs-only PR does not run these) ==
 apps/admin/src/app/__tests__/admin-chrome-early-return.test.ts
+apps/admin/src/app/__tests__/no-centred-tab-scroll.test.ts
 packages/cf-migrate/test/tmp-files.test.ts
 tests/unit/deploy-gap.test.ts
 tests/unit/deploy-plan-alerts.test.ts
