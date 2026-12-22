@@ -255,6 +255,7 @@ export default function OrderDetailPage() {
                 storeId={storeId}
                 isUpdating={isUpdating}
                 canRefund={canRefund}
+                hideMarkPaid={user?.role === 'super_admin'}
                 onStatusChange={requestStatusChange}
                 onMarkPaid={handleMarkPaid}
                 onRefetch={fetchOrder}

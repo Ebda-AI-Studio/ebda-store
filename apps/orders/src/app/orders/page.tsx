@@ -147,6 +147,8 @@ export default function OrdersListPage() {
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
   const canManage = can(user, 'orders:manage');
+  // Selecting orders exists only to mark them paid, which the API refuses to a platform super-admin.
+  const canMarkPaid = canManage && user?.role !== 'super_admin';
   // Bumped after an order changes: the list of paid orders without a receipt may have changed too.
   const [receiptsKey, setReceiptsKey] = useState(0);
 
@@ -586,7 +588,7 @@ export default function OrdersListPage() {
         )}
 
         {/* ── Bulk action bar ── */}
-        {canManage && selectedOrders.size > 0 && (
+        {canMarkPaid && selectedOrders.size > 0 && (
           <div className="mb-4 flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3">
             <span className="flex-1 text-sm font-medium text-foreground">
               {interpolate(t.bulk.selected, { count: selectedOrders.size })}
@@ -680,7 +682,7 @@ export default function OrdersListPage() {
         {!isLoading && !blocked && visibleOrders.length > 0 && (
           <>
             {/* Select-all row when there are selectable (COD/unpaid) orders */}
-            {canManage && selectableIds.size > 0 && (
+            {canMarkPaid && selectableIds.size > 0 && (
               <div className="mb-2 flex items-center gap-2 px-1">
                 <input
                   type="checkbox"
@@ -699,7 +701,7 @@ export default function OrdersListPage() {
 
             <div className="space-y-3">
               {visibleOrders.map(order => {
-                const selectable = canManage && isCodUnpaid(order);
+                const selectable = canMarkPaid && isCodUnpaid(order);
                 const isChecked = selectedOrders.has(order.id);
                 return (
                   <div key={order.id} className="relative">

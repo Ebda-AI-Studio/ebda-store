@@ -48,6 +48,7 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+import { OrdersBulkBar } from './OrdersBulkBar';
 import { OrdersTable } from './OrdersTable';
 import type { Order } from './types';
 
@@ -207,5 +208,57 @@ describe('OrdersTable status dropdown (renders the real DOM via jsdom)', () => {
     renderTable([order]);
 
     expect(statusOptionValues()).toEqual(['refunded']);
+  });
+});
+
+describe('mark paid in the list (row 3882)', () => {
+  const unpaid = baseOrder({
+    id: 'o1',
+    status: 'confirmed',
+    paymentStatus: 'unpaid',
+    payments: [{ provider: 'cod' }] as Order['payments'],
+  });
+  const table = (hideMarkPaid: boolean) => (
+    <OrdersTable
+      orders={[unpaid]}
+      isLoading={false}
+      hasActiveFilters={false}
+      updatingId={null}
+      selectedOrders={new Set()}
+      canRefund
+      hideMarkPaid={hideMarkPaid}
+      onStatusChange={() => {}}
+      onMarkPaid={() => {}}
+      onOpenInvoice={() => {}}
+      onToggleSelected={() => {}}
+    />
+  );
+
+  it('is offered to the store team and hidden from a platform super-admin', () => {
+    render(table(false));
+    expect(screen.getByText('actions.markPaid')).toBeTruthy();
+    cleanup();
+    render(table(true));
+    expect(screen.queryByText('actions.markPaid')).toBeNull();
+  });
+});
+
+describe('mark paid in the bulk bar (row 3882)', () => {
+  const bar = (hideMarkPaid: boolean) => (
+    <OrdersBulkBar
+      selectedCount={2}
+      isProcessing={false}
+      hideMarkPaid={hideMarkPaid}
+      onMarkPaid={() => {}}
+      onClearSelection={() => {}}
+    />
+  );
+
+  it('is offered to the store team and hidden from a platform super-admin', () => {
+    render(bar(false));
+    expect(screen.getByText('markPaid')).toBeTruthy();
+    cleanup();
+    render(bar(true));
+    expect(screen.queryByText('markPaid')).toBeNull();
   });
 });

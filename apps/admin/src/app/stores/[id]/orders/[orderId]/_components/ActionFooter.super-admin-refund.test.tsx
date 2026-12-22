@@ -113,3 +113,15 @@ describe('refund actions belong to the store team, not to a platform super-admin
     expect(ownerHas).toBe(true);
   });
 });
+
+describe('mark paid belongs to the store team (row 3882)', () => {
+  const unpaid = order({ status: 'confirmed', paymentStatus: 'unpaid' });
+
+  it('the owner is offered it, a platform super-admin is not', () => {
+    render(footer(unpaid, 'store_admin'));
+    expect(screen.getByText('markPaid')).toBeTruthy();
+    cleanup();
+    render(footer(unpaid, 'super_admin'));
+    expect(screen.queryByText('markPaid')).toBeNull();
+  });
+});
