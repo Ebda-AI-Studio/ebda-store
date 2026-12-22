@@ -83,7 +83,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/cashew">كاجو</a>
+<a tabindex="-1" href="/products/cashew">
+<span>كاجو</span>
+</a>
 </h3>
 <p>
 <span>250 ج.م</span>
@@ -118,7 +120,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/medjool">مجدول</a>
+<a tabindex="-1" href="/products/medjool">
+<span>مجدول</span>
+</a>
 </h3>
 <p>
 <span>180 ج.م</span>
@@ -143,7 +147,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/pistachio">فستق</a>
+<a tabindex="-1" href="/products/pistachio">
+<span>فستق</span>
+</a>
 </h3>
 <p>
 <span>من 420 ج.م</span>
@@ -313,7 +319,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/cashew">Cashew</a>
+<a tabindex="-1" href="/products/cashew">
+<span>Cashew</span>
+</a>
 </h3>
 <p>
 <span>EGP 250</span>
@@ -348,7 +356,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/medjool">Medjool</a>
+<a tabindex="-1" href="/products/medjool">
+<span>Medjool</span>
+</a>
 </h3>
 <p>
 <span>EGP 180</span>
@@ -373,7 +383,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/pistachio">Pistachio</a>
+<a tabindex="-1" href="/products/pistachio">
+<span>Pistachio</span>
+</a>
 </h3>
 <p>
 <span>From EGP 420</span>
