@@ -250,6 +250,13 @@ export default defineConfig(async () => {
                     if (String(id).startsWith('statefail-')) throw new TypeError('upstream text that must stay inside'); // identity-unavailable.test.ts
                     // the first read of a 'heldstate-' account takes 1.5 s (identity-cancelled-request.test.ts)
                     if (String(id).startsWith('heldstate-') && !held.has(id)) { held.add(id); await new Promise(r => setTimeout(r, 1500)); }
+                    // workers-test/impersonate-route.test.ts (that route takes uuids only): a shopper has no identity account,
+                    // '5afe0000-' is a super admin, '50500ff0-' a suspended merchant
+                    if (String(id).startsWith('c0c0c0c0-')) return null;
+                    if (String(id).startsWith('5afe0000-') || String(id).startsWith('50500ff0-'))
+                      return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: false, mfaEnrolledAt: null,
+                        status: String(id).startsWith('5afe') ? 'active' : 'suspended', role: String(id).startsWith('5afe') ? 'super_admin' : 'store_admin',
+                        firstName: 'T', lastName: 'T', phone: null, language: 'en' };
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
                       mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
                       firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };
