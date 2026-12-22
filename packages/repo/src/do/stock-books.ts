@@ -439,6 +439,11 @@ export function createPurchaseOrder(db: SyncSql, storeId: string, a: Args) {
     variantIds: items.flatMap(i => (i.variantId ? [i.variantId] : [])),
     supplierIds: [supplierId],
   });
+  // Row 437: the one place every draft passes (by hand, from a suggestion, by the assistant). A removed supplier gets none.
+  if (
+    db.all('SELECT 1 FROM suppliers WHERE id = ? AND deleted_at IS NOT NULL', [supplierId]).length
+  )
+    fail('SUPPLIER_NOT_FOUND', 'Supplier not found', 404);
   // Issue 2145: a disabled variant is not stock
   const variantIds = [...new Set(items.flatMap(i => (i.variantId ? [i.variantId] : [])))];
   if (

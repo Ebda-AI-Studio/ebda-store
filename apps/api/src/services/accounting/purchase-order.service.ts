@@ -10,6 +10,7 @@ import { AppError } from '../../middleware/error-handler';
 import { effectiveInventory } from '../../lib/effective-inventory';
 import { invalidateStoreProductCaches } from '../../lib/public-cache';
 import { healBackorderStockDebt } from './backorder-stock-heal';
+import { ruleSupplierId } from './reorder-rule-supplier';
 import { storeDb, storeStock } from '../../lib/repo-factory';
 
 export interface CreatePoInput {
@@ -618,8 +619,9 @@ export async function cancelPurchaseOrder(storeId: string, id: string) {
 
 /**
  * One-click "Draft PO from suggestion" factory used by the Reorder admin page
- * (Batch 3 Task 7). Reads the ReorderSuggestion, resolves the supplier (rule's
- * preferredSupplier > last PO supplier for this product > throw), creates a
+ * (Batch 3 Task 7). Reads the ReorderSuggestion, resolves the supplier (the one
+ * the scan stored on it and the card shows > the reorder rule's preferred
+ * supplier as it is NOW > last PO supplier for this product > throw), creates a
  * draft PO for the suggestion's unit — its variant, for a variant product —
  * with the suggested qty at that row's current cost (variant.costPrice ??
  * product.costPrice), and marks the suggestion accepted with the resulting
@@ -662,13 +664,20 @@ export async function createPoFromSuggestion(
       'This suggestion predates per-variant reordering. Run the reorder scan again to get one suggestion per variant.'
     );
 
-  const supplierId = sug.supplierId ?? (await pickLastSupplierForProduct(sug.productId, storeId));
+  // The rule is read here, not only by the scan: the refusal below sends the merchant to it, and the open suggestion was
+  // written before they got there (row 437).
+  // A supplier removed since the scan is none, wherever it is still named.
+  const supplierId =
+    (await liveSupplier(storeId, sug.supplierId)) ??
+    (await ruleSupplier(storeId, sug.productId, sug.variantId)) ??
+    (await pickLastSupplierForProduct(sug.productId, storeId));
   if (!supplierId) {
-    throw new AppError(
-      400,
-      'SUPPLIER_REQUIRED',
-      'This product has no supplier yet. Add a supplier (Inventory → Suppliers) or set the product’s reorder rule preferred supplier, then draft the PO.'
-    );
+    // Both languages in `details`: the admin shows them as they are. An English message alone reached no Arabic merchant.
+    const messageEn =
+      'This item has no supplier yet. Open Reorder rules and choose a preferred supplier on an active rule for this variant or for “Whole product” (add the rule if there is none), then press “Create purchase order” again. If you have no supplier yet, add one under Suppliers first.';
+    const messageAr =
+      'الصنف ده لسه ملوش مورد. افتح «قواعد إعادة الطلب» واختار «المورد المفضّل» في قاعدة مفعّلة للنوع ده أو لـ«المنتج كله» (ولو مفيش قاعدة ضيف واحدة)، وبعدين دوس «إنشاء أمر شراء» تاني. ولو لسه معندكش مورد، ضيفه الأول من «الموردون».';
+    throw new AppError(400, 'SUPPLIER_REQUIRED', messageEn, { messageEn, messageAr });
   }
 
   const po = await createPurchaseOrder({
@@ -701,6 +710,34 @@ export async function createPoFromSuggestion(
   return po;
 }
 
+/** `ruleSupplierId` over the item's active reorder rules, as they are now. */
+async function ruleSupplier(
+  storeId: string,
+  productId: string,
+  variantId: string | null
+): Promise<string | null> {
+  const rules = await (
+    await storeDb(storeId)
+  ).reorderRule.findMany({
+    where: { storeId, productId, isActive: true },
+    select: {
+      variantId: true,
+      preferredSupplierId: true,
+      preferredSupplier: { select: { deletedAt: true } },
+    },
+  });
+  return ruleSupplierId(rules, variantId);
+}
+
+/** `id`, unless it names a supplier that was removed (or nothing). */
+async function liveSupplier(storeId: string, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const found = await (
+    await storeDb(storeId)
+  ).supplier.findFirst({ where: { id, storeId, deletedAt: null }, select: { id: true } });
+  return found ? id : null;
+}
+
 /**
  * Used by createPoFromSuggestion fallback supplier resolution + by reorder-scan
  * candidate enrichment when no ReorderRule.preferredSupplierId is set.
@@ -714,7 +751,7 @@ export async function pickLastSupplierForProduct(
 ): Promise<string | null> {
   const db = storeId ? await storeDb(storeId) : prisma;
   const lastPoItem = await db.purchaseOrderItem.findFirst({
-    where: { productId },
+    where: { productId, po: { supplier: { deletedAt: null } } },
     select: { po: { select: { supplierId: true } } },
     orderBy: { po: { createdAt: 'desc' } },
   });
