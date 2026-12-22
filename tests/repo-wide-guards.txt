@@ -25,6 +25,7 @@ tests/unit/admin-i18n-route-namespaces.test.ts
 apps/admin/src/app/__tests__/admin-chrome-early-return.test.ts
 packages/cf-migrate/test/tmp-files.test.ts
 tests/unit/deploy-gap.test.ts
+tests/unit/deploy-plan-alerts.test.ts
 tests/unit/ai-review-credential.test.ts
 tests/unit/ai-review-verdict.test.mjs
 tests/unit/cf-routes-store-zone.test.ts

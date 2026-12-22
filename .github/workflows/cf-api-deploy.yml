@@ -52,6 +52,27 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --sha "$GITHUB_SHA"
+
+  # A planning job that fails or times out leaves `order` and `deploy` skipped: notify-failure says nothing and the push is not live.
+  notify-plan-failure:
+    name: Notify when the deploy could not be planned
+    needs: [plan]
+    if: always() && (needs.plan.result == 'failure' || needs.plan.result == 'cancelled')
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 2
+    steps:
+      - name: Send Telegram alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
+            --data-urlencode text="DEPLOY NOT STARTED: ${WORKFLOW} at ${SHA:0:9}. The planning job failed or was stopped, so nothing was deployed. ${RUN_URL}" >/dev/null || true
   # Ruling DEPLOY-ORDER-1: accounts (identity) must be live with every accounts change up to THIS sha before the API deploys, also one from an
   # earlier push (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
   # Fails (never skips silently) if accounts is behind or not healthy for the whole window; no build here, only a checkout and /health polls.
