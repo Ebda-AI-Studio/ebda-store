@@ -462,6 +462,7 @@ describe('raw-transaction guard', () => {
       'apps/api/src/routes/admin.routes.ts',
       'apps/api/src/routes/staff-invite.routes.ts',
       'apps/api/src/routes/staff.routes.ts',
+      'apps/api/src/services/order-alert-audience.ts',
       'apps/api/src/services/page-builder.service.ts',
       'apps/api/src/services/plan-limit.service.ts',
       'apps/api/src/services/staff-invite.service.ts',
