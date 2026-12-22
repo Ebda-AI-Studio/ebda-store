@@ -1,5 +1,6 @@
 -- READ-ONLY, run BEFORE migration 0032 and the deploy (PAY-REOPENS-NOW-1222). Two SELECTs, nothing is written:
---   npx wrangler d1 execute ebda-platform --remote --file scripts/ops/store-holds-before-deploy.sql
+--   npx wrangler d1 execute ebda-platform --remote --json --command="$(cat scripts/ops/store-holds-before-deploy.sql)"
+-- (--command prints the rows; with --remote, --file prints a summary only.)
 -- It prints store ids, addresses and states only: no owner, no customer, no amount.
 
 -- 1. How many stores are suspended with a bill today.

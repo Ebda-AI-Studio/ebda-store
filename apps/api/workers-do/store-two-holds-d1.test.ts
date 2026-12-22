@@ -448,6 +448,21 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     expect(seen).toMatchObject({ suspended: true, kind: 'policy', reason: 'Selling copies' });
   });
 
+  // All three admin routes suspend through changeStatusAsAdmin, so the note other code reads is written whichever one is used.
+  it('bill first, then our suspension: a note is written, and paying does not reopen the store', async () => {
+    const { id } = await shop();
+    await suspendForBilling(id, 'unpaid', NOW);
+    await suspend(id, 'Selling copies');
+    const note = await e.PLATFORM_DB.prepare(
+      "SELECT message FROM trust_requests WHERE store_id = ?1 AND kind = 'suspension'"
+    )
+      .bind(id)
+      .first<{ message: string }>();
+    expect(note?.message).toBe('Selling copies');
+    await pay(id, 'instapay');
+    expect(await row(id)).toEqual({ status: 'suspended', bill: null, hold: 'admin' });
+  });
+
   it('a suspension without a reason is refused and changes nothing', async () => {
     const { id } = await shop();
     await expect(
