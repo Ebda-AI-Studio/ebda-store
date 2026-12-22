@@ -1686,10 +1686,41 @@ class ShippingCarrierService {
       );
     }
 
+    // Register 3998: the shipment is already saved as finished, so no later poll asks again. An order that cannot follow it has
+    // to reach somebody now; the error still goes on to the caller.
+    const orderMustFollow = async (move: () => Promise<void>) => {
+      try {
+        await move();
+      } catch (err) {
+        // a merchant moving a manual shipment sees the refusal on screen
+        if (source !== 'merchant_manual') {
+          void sendAlert({
+            level: 'p1',
+            scope: 'store',
+            store: { id: shipment.storeId, name: shipment.storeId },
+            source: 'shipping.order_not_updated',
+            title: 'Order did not follow its shipment',
+            body: 'The shipment is saved with the carrier status, the order was not moved and it is not retried. Check the order.',
+            context: {
+              storeId: shipment.storeId,
+              orderId: shipment.orderId,
+              shipmentId,
+              carrierStatus: nextStatus,
+              code: (err as { code?: string }).code ?? 'UNKNOWN',
+            },
+            throttleBy: shipmentId,
+          });
+        }
+        throw err;
+      }
+    };
+
     if (nextStatus === 'delivered' && prevStatus !== 'delivered') {
       // The order's delivered fan-out sends the customer notification
       // (dispatch-delivered); sending it here too told them twice.
-      await setOrderStatusGuarded(prisma, shipment.storeId, shipment.orderId, 'delivered');
+      await orderMustFollow(() =>
+        setOrderStatusGuarded(prisma, shipment.storeId, shipment.orderId, 'delivered')
+      );
     }
 
     // Return to origin (refused COD, failed delivery): the parcel is back with
@@ -1699,7 +1730,9 @@ class ShippingCarrierService {
     // refund is then owed (the cancel fan-out issues the credit note and tells
     // the customer their refund is being processed).
     if (nextStatus === 'returned' && prevStatus !== 'returned') {
-      await this.handleReturnToOrigin(shipment.storeId, shipment.orderId, extra.restock);
+      await orderMustFollow(() =>
+        this.handleReturnToOrigin(shipment.storeId, shipment.orderId, extra.restock)
+      );
     }
 
     return { shipment: updated, applied: true };
