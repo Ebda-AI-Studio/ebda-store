@@ -98,6 +98,16 @@ if (inThisPart())
     ]);
     const product = await page.goto(`${ORIGIN}/products/silk-shawl`);
     expect(product?.status(), 'seeded product document').toBe(200);
+    // Add to cart is in the server HTML, enabled, before React listens to it: a click until then is lost and no
+    // request ever leaves. Wait for React, and record how long the button was still dead after the load event.
+    const loaded = Date.now();
+    await page.waitForFunction(() => {
+      const button = document.querySelector('[data-testid="pdp-add"]');
+      return !!button && Object.keys(button).some(key => key.startsWith('__reactProps$'));
+    });
+    const dead = Date.now() - loaded;
+    console.log(`add to cart was still dead ${dead} ms after the load event (next dev)`);
+    test.info().annotations.push({ type: 'add-to-cart-dead-ms', description: String(dead) });
     const [cartAdded] = await Promise.all([
       page.waitForResponse(
         r =>
