@@ -88,6 +88,8 @@ describe('explicit allowlist: only KV-cached catalogue reads take the native pat
     ['/tags', {}],
     ['/products', {}],
     ['/products', { page: '2', limit: '24', sort: 'price' }],
+    ['/products', { featured: 'true', limit: '8' }],
+    ['/products', { featured: 'false' }],
     ['/products/linen-abaya', {}],
     ['/size-charts', {}],
     ['/redirects/resolve', { type: 'product', slug: 'old-slug' }],
@@ -97,6 +99,9 @@ describe('explicit allowlist: only KV-cached catalogue reads take the native pat
   });
   it.each([
     ['/products', { search: 'abaya' }],
+    ['/products', { featured: 'yes' }],
+    ['/products', { featured: ['true', 'true'] }],
+    ['/categories', { featured: 'true' }],
     ['/products', { q: 'abaya' }],
     ['/products', { category: 'abayas' }],
     ['/products', { tag: 'oily' }],

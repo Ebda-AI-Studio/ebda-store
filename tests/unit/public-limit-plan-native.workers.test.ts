@@ -188,7 +188,12 @@ describe('AuthState calls per public read (native bindings present)', () => {
   });
 
   it('browser catalogue read: ONE AuthState call (the store-miss peek), no hits and no give-back', async () => {
-    for (const path of ['/products', '/products?limit=24', '/products/abaya']) {
+    for (const path of [
+      '/products',
+      '/products?limit=24',
+      '/products?featured=true&limit=8',
+      '/products/abaya',
+    ]) {
       as.calls = [];
       const res = await get(path, '203.0.113.11', shopper);
       expect(res.status).toBe(200);
