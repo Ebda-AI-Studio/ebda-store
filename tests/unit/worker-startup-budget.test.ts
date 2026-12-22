@@ -5,6 +5,7 @@ import {
   activeMs,
   bannedInputProblems,
   budgetProblems,
+  bundleGrowthLine,
   cpuGate,
   headroomNotice,
   HEADROOM_WARN_SHARE,
@@ -377,5 +378,14 @@ describe('headroom notice: warn from 95% of the gzipped budget, never fail', () 
     expect(budgetProblems({ ...ok, bundleGzipBytes: B + 1 }, { ...adminBudget }).join()).toMatch(
       /gzipped bundle size/
     );
+  });
+});
+
+describe('what a change adds to the bundle is printed', () => {
+  it('says the difference from the base built in the same job, with its sign', () => {
+    expect(bundleGrowthLine('api', 2_370_000, 2_360_000, 'origin/main')).toBe(
+      'api gzipped bundle vs origin/main: +10000 B (origin/main 2360000 B)'
+    );
+    expect(bundleGrowthLine('api', 2_359_000, 2_360_000, 'origin/main')).toContain(': -1000 B');
   });
 });

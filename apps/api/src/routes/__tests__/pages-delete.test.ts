@@ -31,6 +31,7 @@ vi.mock('../../middleware/tenant-context', () => ({
 vi.mock('../../middleware/security', () => ({
   auditLog: (...a: unknown[]) => audit(...a),
   publicLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
+  writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
 }));
 vi.mock('../../lib/revalidate-storefront', () => ({
   revalidateStorefront: (...a: unknown[]) => purge(...a),
