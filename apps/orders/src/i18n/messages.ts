@@ -53,6 +53,7 @@ export interface Messages {
     mfaAction: string;
     refresh: string;
     items: string;
+    oneItem: string;
     newOrderToast: string;
   };
   dateRange: {
@@ -340,6 +341,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       mfaAction: 'Set up now',
       refresh: 'Refresh',
       items: 'items',
+      oneItem: '1 item',
       newOrderToast: 'New order received',
     },
     dateRange: {
@@ -664,6 +666,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       mfaAction: 'فعّله الآن',
       refresh: 'تحديث',
       items: 'منتجات',
+      oneItem: 'منتج واحد',
       newOrderToast: 'تم استلام طلب جديد',
     },
     dateRange: {

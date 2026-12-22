@@ -62,9 +62,7 @@ export function OrderCard({
           <div className="text-xs leading-relaxed text-muted-foreground">
             <p>{formatDateTime(order.createdAt, locale)}</p>
             {itemCount > 0 && (
-              <p>
-                {itemCount} {t.orders.items}
-              </p>
+              <p>{itemCount === 1 ? t.orders.oneItem : `${itemCount} ${t.orders.items}`}</p>
             )}
           </div>
           <div className="text-end">
