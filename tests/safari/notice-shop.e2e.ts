@@ -52,6 +52,8 @@ async function appearOver(target: Locator) {
       await new Promise(requestAnimationFrame);
     const r = reject.getBoundingClientRect();
     const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+    // A short page cannot scroll an element down to the notice: give it a screen of room above and below first.
+    document.body.style.paddingBlock = `${window.innerHeight}px`;
     const before = el.getBoundingClientRect();
     window.scrollBy({ top: before.y + before.height / 2 - y, behavior: 'instant' });
     const after = el.getBoundingClientRect();
