@@ -62,7 +62,7 @@ const qtyIn = (id: string, session: string) =>
 const run = <T>(f: () => Promise<T>) =>
   runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
 
-async function seedStore(id: string, slug: string, stock: number, price: number) {
+async function seedStore(id: string, slug: string, stock: number, price: number, second = false) {
   const T = Date.now();
   await e.PLATFORM_DB.prepare(
     "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'owner', 'do', 'active', ?4, ?4)"
@@ -84,6 +84,22 @@ async function seedStore(id: string, slug: string, stock: number, price: number)
         createdAt: T,
         updatedAt: T,
       },
+      ...(second
+        ? [
+            {
+              id: `${slug}-p2`,
+              storeId: id,
+              name: 'Gadget',
+              slug: 'gadget',
+              price,
+              inventory: stock,
+              status: 'active',
+              hasVariants: false,
+              createdAt: T,
+              updatedAt: T,
+            },
+          ]
+        : []),
     ],
   });
 }
@@ -154,6 +170,31 @@ describe('agent checkout link on a real StoreDO', () => {
       added: 0,
     });
     expect(await qtyIn(A, 'sess-own')).toBe(1);
+  });
+
+  it('a bulk add that fails after saving a line leaves the asked quantities, not more', async () => {
+    const C = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c';
+    await seedStore(C, 'shop-c', 50, 10000, true);
+    const r = await run(() =>
+      mintAgentCheckoutLink(C, [
+        { productId: 'shop-c-p1', quantity: 2 },
+        { productId: 'shop-c-p2', quantity: 3 },
+      ])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    const bulk = CartService.addItems.bind(CartService);
+    const spy = vi
+      .spyOn(CartService, 'addItems')
+      .mockImplementationOnce(async (store, session, items, customer) => {
+        await bulk(store, session, items.slice(0, 1), customer);
+        throw new Error('failed after the first line');
+      });
+    expect(await run(() => redeemAgentCheckout(C, r.token, 'sess-part'))).toMatchObject({
+      added: 2,
+      unavailable: 0,
+    });
+    spy.mockRestore();
+    expect(await qtyIn(C, 'sess-part')).toBe(5);
   });
 
   it('holds no stock: more than is on the shelf is flagged at mint, refused at open, shelf untouched', async () => {
