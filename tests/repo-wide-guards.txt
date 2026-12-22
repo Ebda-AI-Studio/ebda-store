@@ -57,6 +57,7 @@ tests/unit/check-changed-tests-ran.test.ts
 tests/unit/ci-draft-lane.test.ts
 apps/admin/src/app/__tests__/admin-chrome-early-return.test.ts
 apps/admin/src/app/__tests__/no-centred-tab-scroll.test.ts
+apps/admin/src/app/__tests__/search-request-guard.test.ts
 packages/cf-migrate/test/tmp-files.test.ts
 tests/unit/deploy-gap.test.ts
 tests/unit/deploy-plan-alerts.test.ts
