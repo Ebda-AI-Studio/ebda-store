@@ -3,12 +3,13 @@
  * no secret, and a red run must reach the owner. Reads the workflow from disk (tests/repo-wide-guards.txt).
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { buildStorefrontCsp } from '../../apps/web/src/lib/csp';
 
 const wf = readFileSync('.github/workflows/headers-live.yml', 'utf8');
 const code = wf.replace(/(^|\s)#.*$/gm, '$1');
 const policy = JSON.parse(readFileSync('scripts/foundation/headers-live.policy.json', 'utf8')) as {
-  classes: Record<string, unknown>;
+  classes: Record<string, { frameAncestorsAllow: string[] }>;
 };
 
 describe('headers-live is wired as a scheduled check', () => {
@@ -22,8 +23,20 @@ describe('headers-live is wired as a scheduled check', () => {
 
   it('probes a URL for each wired host class, and every class name exists in the policy', () => {
     const urls = [...code.matchAll(/--url\s+([a-z-]+)=(https:\/\/\S+)/g)];
-    expect(urls.map(m => m[1]).sort()).toEqual(['admin', 'myebda']);
+    expect(urls.map(m => m[1]).sort()).toEqual(['admin', 'slug-host']);
     for (const m of urls) expect(Object.keys(policy.classes)).toContain(m[1]);
+  });
+
+  it('the class given to a storefront admits every frame-ancestor the storefront sends in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('STOREFRONT_FRAME_ANCESTORS', undefined);
+    const sent = /frame-ancestors ([^;]+)/.exec(buildStorefrontCsp('n'))![1].split(' ');
+    vi.unstubAllEnvs();
+    expect(sent).toContain('https://store.ebda.app');
+    const storefronts = [...code.matchAll(/--url\s+([a-z-]+)=https:\/\/\S+\.myebda\.com/g)];
+    expect(storefronts.length).toBeGreaterThan(0);
+    for (const [, cls] of storefronts)
+      expect(policy.classes[cls].frameAncestorsAllow).toEqual(expect.arrayContaining(sent));
   });
 
   it('the probe uses no secret, only the notifier is handed its two, and it is read-only', () => {
