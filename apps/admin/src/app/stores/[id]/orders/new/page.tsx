@@ -315,7 +315,7 @@ export default function NewOrderPage() {
     setSelectedCustomerId(c.isGuest ? null : c.id);
     setFirstName(c.firstName);
     setLastName(c.lastName);
-    setEmail(c.email);
+    setEmail(shownEmail(c.email));
     setPhone(c.phone ?? '');
     setCustomerSearch(
       c.isGuest
@@ -508,7 +508,9 @@ export default function NewOrderPage() {
                 renderOption={(c, hl) => (
                   <>
                     <span className="font-medium">{hl(customerName(c))}</span>
-                    {c.email && <span className="ms-2 text-muted-foreground">{hl(c.email)}</span>}
+                    {shownEmail(c.email) && (
+                      <span className="ms-2 text-muted-foreground">{hl(c.email)}</span>
+                    )}
                     {c.phone && (
                       <span className="ms-2 text-muted-foreground" dir="ltr">
                         {hl(c.phone)}
