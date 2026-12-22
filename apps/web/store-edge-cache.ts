@@ -1,6 +1,6 @@
 import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from '@ebda/shared';
 import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
-import { noteDefinitiveMiss } from './resolve-miss-memo';
+import { MISS_MEMO_TTL_MS, noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { carryCompleteness, renderWasComplete } from './render-completeness';
 import { EdgeDeadlineError, withEdgeDeadline } from './edge-deadline';
@@ -122,8 +122,8 @@ export interface StoreVerdict {
   /** `settings.defaultLanguage` resolved (unset = the region default), for the edge locale redirect. */
   defaultLanguage?: 'ar' | 'en';
   /**
-   * The resolver answered a DEFINITIVE 404 ("no store owns this host"). Carried on the verdict itself, because the verdict is
-   * remembered for 60 s while the shared miss memo lives 10 s: a request that reads the remembered verdict must still see the miss
+   * The resolver answered a DEFINITIVE 404 ("no store owns this host"). Carried on the verdict itself, so a request that reads the
+   * remembered verdict sees the miss without reading the shared memo
    * (row 3735: the legacy-host redirect read the memo only and bounced every later request to a 404).
    */
   miss?: boolean;
@@ -796,6 +796,7 @@ export async function storeVerdict(
   const known = verdicts.get(host);
   if (known && known.until > now) return known.v;
   let v: StoreVerdict = { ok: false };
+  let ttl = 60_000;
   try {
     // A lookup that never answers is "could not ask" (the catch below), never an unbounded wait for the page or the redirect.
     const res = await withEdgeDeadline(
@@ -819,6 +820,8 @@ export async function storeVerdict(
     if (res.status === 404) {
       noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
       v = { ok: false, miss: true };
+      // Never keep a verdict longer than its definitive-miss proof.
+      ttl = MISS_MEMO_TTL_MS;
     }
     if (res.ok) {
       const store = (
@@ -851,7 +854,7 @@ export async function storeVerdict(
     verdicts.set(host, { v: { ok: false }, until: now + memory, at: known?.at ?? 0 });
     return { ok: false };
   }
-  verdicts.set(host, { v, until: now + 60_000, at: now });
+  verdicts.set(host, { v, until: now + ttl, at: now });
   return v;
 }
 
