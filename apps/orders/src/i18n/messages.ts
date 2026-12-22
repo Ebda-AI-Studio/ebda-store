@@ -96,6 +96,7 @@ export interface Messages {
     stillMissing: string;
     stillMissingNote: string;
     retryFailed: string;
+    loadFailed: string;
   };
   perPage: {
     label: string;
@@ -385,6 +386,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       stillMissing: 'Receipts still not issued: {count}.',
       stillMissingNote: 'The orders stay paid. Ebda Store tries again every hour.',
       retryFailed: 'The retry did not go through. Check your connection and try again.',
+      loadFailed: 'Could not check for paid orders without a receipt.',
     },
     perPage: {
       label: 'per page',
@@ -710,6 +712,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       stillMissing: 'إيصالات لسه ما اتصدرتش: {count}.',
       stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، وEbda Store بتجرّب تاني كل ساعة.',
       retryFailed: 'إعادة المحاولة ما تمّتش. اتأكد من النت وجرّب تاني.',
+      loadFailed: 'معرفناش نشوف لو فيه طلبات مدفوعة من غير إيصال.',
     },
     perPage: {
       label: 'لكل صفحة',
