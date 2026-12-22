@@ -23,7 +23,7 @@ describe('Store split', () => {
     const all = [...b.d1Only, ...b.mirror, ...b.profile, ...b.config];
     expect(all.sort()).toEqual([...scalars].sort());
     expect(new Set(all).size).toBe(scalars.length);
-    expect(scalars.length).toBe(97); // pinned: a new Store column must be placed consciously (97 = 95 + ci_sharing + ci_sharing_changed_at, CI-1)
+    expect(scalars.length).toBe(99); // pinned: a new Store column must be placed consciously (99 = 97 + platform_suspended_reason + platform_suspended_at, SUSPEND-TWO-HOLDS-1222)
     for (const n of [...STORE_D1_ONLY, ...STORE_MIRROR, ...STORE_PROFILE])
       expect(scalars, n).toContain(n);
   });

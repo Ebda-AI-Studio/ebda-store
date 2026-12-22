@@ -96,7 +96,7 @@ const base = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec(
-    ['0001_init.sql', '0002_invariants.sql']
+    ['0001_init.sql', '0002_invariants.sql', '0031_store_platform_hold.sql']
       .map(f =>
         fs.readFileSync(
           new URL(`../../packages/cf-schema/migrations/platform/${f}`, import.meta.url),
