@@ -298,7 +298,15 @@ export async function eraseUserAccess(userId: string, email: string | null): Pro
       .map(b => b.toString(16).padStart(2, '0'))
       .join('');
     logger.info({ pseudonym, subjectHash }, '[erasure] consent evidence pseudonym recorded');
-  } catch {
+  } catch (e) {
+    // The caller only sees a retry answer, so the cause is logged here. A database message may quote a value: the person's id and
+    // address are cut out first.
+    let cause = e instanceof Error ? e.message : String(e);
+    for (const value of [userId, email]) {
+      const pattern = value?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (pattern) cause = cause.replace(new RegExp(pattern, 'gi'), '[person]');
+    }
+    logger.error({ cause }, '[erasure] platform access cleanup failed');
     throw new AppError(
       503,
       'ERASURE_ACCESS_INCOMPLETE',
