@@ -132,10 +132,10 @@ describe('seo tools', () => {
         m.row = c.row;
         await expect(
           tool(c.name).preview!(ctx('staff'), parse(c.name, c.args))
-        ).rejects.toBeInstanceOf(MerchantForbidden);
+        ).rejects.toBeInstanceOf(ToolForbidden);
         await expect(
           tool(c.name).preview!(ctx('super_admin'), parse(c.name, c.args))
-        ).rejects.toBeInstanceOf(MerchantForbidden);
+        ).rejects.toBeInstanceOf(ToolForbidden);
       });
 
       it('the seo plan feature off is refused at PREVIEW too (mutation: delete the feature gate)', async () => {

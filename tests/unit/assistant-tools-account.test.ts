@@ -25,7 +25,6 @@ vi.mock('@api/services/auth.service', () => ({
   AuthService: { getProfile: m.getProfile, updateProfile: m.updateProfile },
 }));
 
-import { MerchantForbidden } from '@api/mcp/run-as-merchant';
 import { applyThenUndo } from './helpers/undo-roundtrip';
 import { accountTools } from '@api/smart-layer/tools/account.tools';
 
@@ -163,7 +162,7 @@ describe('profile_update', () => {
 
   it('a platform super admin gets no card at preview (the only role this route refuses)', async () => {
     await expect(t().preview!(ctx('super_admin'), parse({ lastName: 'x' }))).rejects.toBeInstanceOf(
-      MerchantForbidden
+      ToolForbidden
     );
   });
 });
