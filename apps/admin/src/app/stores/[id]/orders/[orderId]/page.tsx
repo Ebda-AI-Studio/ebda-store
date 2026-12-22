@@ -112,7 +112,8 @@ export default function OrderDetailPage() {
   // Choosing "Refunded" only RECORDS a refund: no money moves (that is
   // "Refund via provider"). Confirm first, the same as the order list (#762) —
   // the footer offers it as the primary action on a paid, cancelled order.
-  const canRefund = !!user && user.role !== 'staff';
+  // refunds are the store's own owner's (not staff, not a platform super-admin: the API answers FORBIDDEN)
+  const canRefund = !!user && user.role !== 'staff' && user.role !== 'super_admin';
   const requestStatusChange = (newStatus: string) => {
     if (newStatus === 'refunded') {
       if (canRefund) setConfirmRefundOpen(true);

@@ -127,18 +127,7 @@ describe('web middleware on the store zone (flag on)', () => {
     middleware(new NextRequest(`https://${host}${path}`, { headers: { host } }));
   it('a reserved first-level word is a 404: never a store, never the platform app, no store identity forwarded', () => {
     setZone(true);
-    for (const l of [
-      'admin',
-      'store',
-      'api',
-      'www',
-      'chat',
-      'wa',
-      'invite',
-      'go',
-      'shop',
-      'accounts',
-    ]) {
+    for (const l of ['admin', 'store', 'api', 'chat', 'wa', 'invite', 'go', 'shop', 'accounts']) {
       const res = get(`${l}.myebda.com`);
       expect(res.status, l).toBe(404);
       expect(res.headers.get('x-middleware-request-x-store-identifier'), l).toBeNull();
@@ -147,11 +136,25 @@ describe('web middleware on the store zone (flag on)', () => {
   });
   it('the apex is not a store: a redirect to the ONE configured page, whatever the path asks for', () => {
     setZone(true);
-    for (const h of ['myebda.com', 'MYEBDA.COM', 'myebda.com.']) {
+    for (const h of [
+      'myebda.com',
+      'MYEBDA.COM',
+      'myebda.com.',
+      'www.myebda.com',
+      'WWW.MYEBDA.COM.',
+    ]) {
       const res = get(h, '/ar/products/x?next=https://evil.com');
       expect(res.status, h).toBe(302);
       expect(res.headers.get('location'), h).toBe(BRAND.hosts.storeZoneApexRedirect);
+      expect(res.headers.get('x-middleware-request-x-store-identifier'), h).toBeNull();
     }
+  });
+  it('www. is answered for the bare zone only: other hosts keep their 404, and so does the zone while the flag is off', () => {
+    setZone(true);
+    for (const h of ['www.www.myebda.com', 'www.admin.myebda.com', 'www.amelia.myebda.com'])
+      expect(get(h).status, h).toBe(404);
+    setZone(false);
+    expect(get('www.myebda.com').status).toBe(404);
   });
   it('multi-label, empty-label and look-alike hosts are never a store', () => {
     setZone(true);

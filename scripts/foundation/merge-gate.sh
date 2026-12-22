@@ -27,11 +27,12 @@
 set -uo pipefail
 pr="${1:?usage: merge-gate.sh <pr> <expected-head-sha> [--repo R] [--polls N] [--interval S] [--max-wait-min M] [--dry-run]}"
 want="${2:?expected head sha required}"; shift 2
-repo=""; wfdir=""; polls=3; interval=30; maxmin=180; dry=0
+repo=""; wfdir=""; polls=3; interval=30; maxmin=180; dry=0; protected_review=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo) repo="$2"; shift 2 ;; --workflows) wfdir="$2"; shift 2 ;; --polls) polls="$2"; shift 2 ;; --interval) interval="$2"; shift 2 ;;
     --max-wait-min) maxmin="$2"; shift 2 ;; --dry-run) dry=1; shift ;;
+    --protected-review) protected_review=1; shift ;;
     *) echo "merge-gate: unknown option $1" >&2; exit 64 ;;
   esac
 done
@@ -66,7 +67,7 @@ fi
 #       `Approval-Entry: <REG-, DEC-, RULING- or STAMP- id, e.g. STAMP-RULINGS-1> quote: "<Ahmad's words, 12+ chars>" head=<first 7 of the head sha>` on its own line, so a later push needs a fresh approval (the id names a register / DECISIONS entry that quotes him; the gate cannot read the
 #       register, so WHO may post it is the control: Ahmad, or the Opus main session ONLY when such an entry covers the PR or class, constitution rule 11).
 #       No bypass label waives either. Sensitive = MERGE_GATE_SENSITIVE_RE (default: auth, payments, billing, refunds, payouts, checkout, ledger, gateway,
-#       login/mfa/oauth/password/rbac code) outside tests/, test/, docs/, fixtures/, __fixtures__ at the repo or package root (apps|packages|services|libs/<x>/), *.md and
+#       login/mfa/oauth/password/rbac code, and the whole identity service apps/accounts: src, migrations, scripts, wrangler.jsonc) outside tests/, test/, docs/, fixtures/, __fixtures__ at the repo or package root (apps|packages|services|libs/<x>/), *.md and
 #       *.test.* files; a migration (migrations/, drizzle/, *.sql) is sensitive when its added lines hold DROP, RENAME, TRUNCATE, DELETE FROM or UPDATE without WHERE,
 #       when it only removes lines or is deleted/renamed, or when its diff cannot be read (additive ADD COLUMN / CREATE TABLE / CREATE
 #       INDEX is covered by the migration guard). The refusal lists every file that triggered it.
@@ -90,6 +91,32 @@ canon_run() { # canon_run <seam var> <gh command...>: the seam if set, empty in 
   local sv="$1"; shift
   if [ -n "${!sv:-}" ]; then eval "${!sv}"; elif [ -n "${MERGE_GATE_VIEW_CMD:-}" ]; then return 0; else "$@"; fi
 }
+# --protected-review enables this check only for a verified review verdict.
+# Run the verifier only from the immutable protected base.
+read_protected_review() (
+  local base_branch encoded_branch base target_root snapshot result
+  [[ "$repo" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || return 1
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  base_branch="$(bounded gh api "repos/$repo" --jq .default_branch)" || return 1
+  [ -n "$base_branch" ] || return 1
+  encoded_branch="$(jq -nr --arg branch "$base_branch" '$branch | @uri')" || return 1
+  base="$(bounded gh api "repos/$repo/branches/$encoded_branch" --jq .commit.sha)" || return 1
+  [[ "$base" =~ ^[0-9a-f]{40}$ ]] || return 1
+  # --workflows locates the consumer checkout even when the caller is in Foundation.
+  target_root="$(git -C "$wfdir" rev-parse --show-toplevel)" || return 1
+  if ! git -C "$target_root" cat-file -e "$base^{commit}" 2>/dev/null; then
+    bounded git -C "$target_root" fetch --no-tags --no-recurse-submodules "https://github.com/$repo.git" "$base" >&2 || return 1
+  fi
+  git -C "$target_root" cat-file -e "$base:.github/protected-review-provenance.json" 2>/dev/null || return 1
+  snapshot="$(mktemp -d)" || return 1
+  trap 'rm -rf -- "$snapshot"' EXIT
+  local files=(scripts/ci/protected-review.mjs scripts/ci/review-policy-github.mjs
+    scripts/ci/review-provenance.mjs scripts/foundation/protected-provenance-policy.mjs)
+  git -C "$target_root" archive "$base" "${files[@]}" | tar -xf - -C "$snapshot" || return 1
+  result="$(bounded node "$snapshot/scripts/ci/protected-review.mjs" "$repo" "$pr" "$sha")" || return 1
+  jq -e --arg base "$base" '.ok == true and .baseCommit == $base' <<<"$result" >/dev/null
+)
+
 canon_verdict() {
   local labels mwf runs last issues
   # test mode: a faked PR view (MERGE_GATE_VIEW_CMD) with neither canon seam has no gh to ask; production never sets MERGE_GATE_VIEW_CMD.
@@ -116,6 +143,21 @@ canon_verdict() {
       || { echo "refuse:could not parse the open main-red issues (fails closed); only PRs labelled fixes-main-red may merge (canon M02)"; return 0; }
     [ -z "$last" ] || { echo "refuse:main is red (open main-red issue $last); only PRs labelled fixes-main-red may merge (canon M02). After the fix merges, a green full run closes the issue: gh workflow run ci.yml --repo $repo --ref main -f mutation=true"; return 0; }
   fi
+  local protected_ok=0 review_description
+  if [ "$protected_review" = 1 ]; then
+    review_description="$(bounded gh api "repos/$repo/commits/$sha/status" \
+      --jq '[.statuses[] | select(.context == "AI review")][0].description // ""' 2>/dev/null)" ||
+      { echo "wait:could not read exact-head protected review status"; return 0; }
+    case "$review_description" in
+      "Verified protected review: "*)
+        if ! read_protected_review 2>/dev/null; then
+          echo "refuse:protected review is no longer valid on this exact head"
+          return 0
+        fi
+        protected_ok=1
+        ;;
+    esac
+  fi
   # D05-002 Ahmad-final on money/auth paths and destructive migrations
   local files cand excl mig sens diff comments logins
   files="$(canon_run MERGE_GATE_FILES_CMD gh pr view "$pr" --repo "$repo" --json files --jq '.files[].path' 2>/dev/null)" || { echo "wait:could not read the PR files"; return 0; }
@@ -123,7 +165,7 @@ canon_verdict() {
   files="$(grep -Eiv "$excl" <<<"$files")"
   # static assets: under a public/ dir only static extensions are excluded (allowlist; anything else there stays sensitive), and nothing under migrations/ drizzle/ db/ supabase/ is ever excluded
   files="$(printf '%s\n%s\n' "$(grep -Eiv '(^|/)public/' <<<"$files" || true)" "$(grep -Ei '(^|/)public/' <<<"$files" | grep -Eiv '(^|/)(migrations?|drizzle|db|supabase)/' | grep -Eiv '[.](svg|png|webp|jpe?g|gif|ico|avif|woff2?|ttf|otf|eot|html?|txt|map|webmanifest|xml|pdf|mp4|webm|mp3|json)$' || true; grep -Ei '(^|/)public/' <<<"$files" | grep -Ei '(^|/)(migrations?|drizzle|db|supabase)/' || true)")"
-  cand="$(grep -Eis "${MERGE_GATE_SENSITIVE_RE:-(^|/)(auth|payments?|billing|refunds?|payouts?|checkout|ledger|paymob|kashier|fawry|instapay)([/.-]|$)|(^|/)(login|mfa|oauth|password|rbac)[^/]*[.](ts|tsx|js|mjs)$}" <<<"$files")"
+  cand="$(grep -Eis "${MERGE_GATE_SENSITIVE_RE:-(^|/)(auth|payments?|billing|refunds?|payouts?|checkout|ledger|paymob|kashier|fawry|instapay)([/.-]|$)|(^|/)(login|mfa|oauth|password|rbac)[^/]*[.](ts|tsx|js|mjs)$|(^|/)apps/accounts/(src|migrations|scripts)/|(^|/)apps/accounts/wrangler[.]jsonc$}" <<<"$files")"
   mig="$(grep -Eis '(^|/)(migrations?|drizzle)/|[.]sql$' <<<"$files")"
   sens="$cand"
   if [ -n "$mig" ]; then
@@ -158,6 +200,8 @@ canon_verdict() {
       echo "refuse:needs-ahmad is on, but no comment from [$logins] has the line 'Approval-Entry: <REG|DEC-id> quote: \"<Ahmad's words, 12+ chars>\" head=$hd' for THIS head (files: $sens) (canon D05-002, rule 11)"; return 0
     fi
   fi
+  # Fresh protected evidence already authenticated separate author and reviewer identities.
+  [ "$protected_ok" = 1 ] && return 0
   # D05-002 reviewer session is never the author session (fail closed)
   # gh status is checked on the capture itself (a pipe to sed would hide a failing gh and read as "no session" = pass): fail closed.
   local araw rraw author reviewer

@@ -1,0 +1,49 @@
+name: Deploy gap (does production serve every merged change)
+# Ruling DEPLOY-GAP-1222. Every 30 minutes: for each app, does the live commit hold every change to that app on main? (scripts/ci/deploy-gap.mjs)
+# An app that lacks one, with no deploy run waiting or running, makes this run red, and the notifier alerts. It only reads: it never deploys.
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cf-deploy-gap
+  cancel-in-progress: false
+jobs:
+  check:
+    name: Every app serves main
+    if: github.repository == 'Ebda-AI-Studio/ebda-store' && github.ref == 'refs/heads/main'
+    # short-job: a checkout, a few GETs and git diffs (RUNNER-ANY-1)
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the deploy runs of each app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Compare what is live with main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/deploy-gap.mjs --sha "$GITHUB_SHA"
+  notify-failure:
+    name: Notify on a deploy gap
+    needs: [check]
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: Deploy gap (a merged change is not live)
+      result: ${{ needs.check.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

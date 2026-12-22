@@ -65,6 +65,7 @@ import { AppError } from '../middleware/error-handler';
 import { maskEmail } from '../lib/pii-mask';
 import logger from '../lib/logger';
 import { cfWaitUntil } from '../cf/bindings';
+import { notifyMerchantOfSelfErase } from '../lib/customer-self-erased-notify';
 import { passwordSchema } from '../services/merchant-signup.service';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import { WalletService } from '../services/wallet.service';
@@ -1170,6 +1171,10 @@ router.post(
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });
+
+      // ERASE-NOTICE-1221: the merchant hears that a customer closed their account, never which one. Not awaited; it cannot throw.
+      if (req.user!.role === 'customer' && req.user!.storeId)
+        cfWaitUntil(notifyMerchantOfSelfErase(req.user!.storeId));
 
       // Best-effort clear both auth cookies. The access token itself is
       // already dead: eraseAccount bumps tokenVersion and pushes it into the

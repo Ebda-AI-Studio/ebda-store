@@ -137,6 +137,39 @@ export function checkMigrationOrder({
 }
 
 /**
+ * D1 and Durable Object migrations are numbered files (`0029_name.sql`), one sequence per folder. Two PRs can both take the next number and
+ * each is clean on its own (#1596 and #1676, 2026-12-22); only the merged tree holds both, so this runs in the merge queue too (the Repo
+ * guards job). `files` = repo paths; returns one violation per shared number.
+ */
+export function duplicateNumbers(files) {
+  const seen = new Map();
+  for (const f of files) {
+    const m = /^(.*\/migrations(?:\/[^/]+)*)\/(\d{4})_[^/]+\.sql$/.exec(f);
+    if (!m) continue;
+    const key = `${m[1]}/${m[2]}`;
+    seen.set(key, [...(seen.get(key) ?? []), path.posix.basename(f)]);
+  }
+  return [...seen]
+    .filter(([, names]) => names.length > 1)
+    .map(
+      ([key, names]) =>
+        `number ${key.slice(-4)} is used ${names.length} times in ${key.slice(0, -5)} (${names.sort().join(', ')}). ` +
+        `Give the newer one the next free number.`
+    );
+}
+
+/** Repo paths of every .sql file in the working tree, tracked or new. Throws when git cannot list them. */
+function sqlFiles() {
+  const res = spawnSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.sql'],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+  );
+  if (res.status !== 0) throw new Error((res.stderr || '').trim());
+  return [...new Set(res.stdout.split('\0').filter(Boolean))];
+}
+
+/**
  * `git fetch` arguments for refreshing origin/main (`--fetch`).
  *
  * `--depth` ONLY inside GitHub Actions. Every worktree on a developer or agent
@@ -215,6 +248,12 @@ function main(argv) {
   }
   const headNames = listHead(dir);
   const violations = checkMigrationOrder({ baseNames, headNames });
+  try {
+    violations.push(...duplicateNumbers(sqlFiles()));
+  } catch (err) {
+    console.error(`migration-order: cannot list the numbered migrations: ${err.message}`);
+    return 2;
+  }
   const added = headNames.filter(n => !baseNames.includes(n));
   if (violations.length) {
     for (const v of violations) console.error(`::error::migration-order: ${v}`);

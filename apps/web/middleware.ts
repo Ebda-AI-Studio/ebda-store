@@ -685,16 +685,22 @@ function routeStorefront(request: NextRequest) {
 
   const parsedHost = parseStoreHost(hostname, { allowDevSuffixes: devSuffixesAllowed() });
 
+  // The bare store zone (`myebda.com`, only parsed this way with EBDA_STORE_ZONE_ENABLED on) is not a store: a temporary redirect to
+  // the ONE configured page (BRAND.hosts.storeZoneApexRedirect), never a render and never a request-supplied target. People also type
+  // `www.` before it; that word stays reserved for everything else (parseStoreHost refuses it), so it is answered here only.
+  const isStoreZoneApex = (h: ReturnType<typeof parseStoreHost>) =>
+    h.kind === 'platform' && h.app === 'storeZoneApex';
+  if (
+    isStoreZoneApex(parsedHost) ||
+    (parsedHost.kind === 'invalid' &&
+      isStoreZoneApex(parseStoreHost(hostname.trim().replace(/^www\./i, ''))))
+  )
+    return NextResponse.redirect(BRAND.hosts.storeZoneApexRedirect, 302);
+
   // An IP, `localhost`, a reserved label with no surface (`store.ebda.app`), a
   // multi-label name under `.ebda.app` or any malformed Host is never a store
   // and never a page: 404, with no store lookup and nothing cacheable.
   if (parsedHost.kind === 'invalid') return unservedHostResponse(request, hostname);
-
-  // The bare store zone (`myebda.com`, only parsed this way with EBDA_STORE_ZONE_ENABLED on) is not a store: a temporary redirect to
-  // the ONE configured page (BRAND.hosts.storeZoneApexRedirect), never a render and never a request-supplied target.
-  if (parsedHost.kind === 'platform' && parsedHost.app === 'storeZoneApex') {
-    return NextResponse.redirect(BRAND.hosts.storeZoneApexRedirect, 302);
-  }
 
   // Safety net for the worker-entry redirect (same pure rule, same flag; Ruling DOMAINS-1): a free store host on the old
   // base domain 301s to the canonical host, keeping path + query. Machine/API paths and non-GET are never redirected.

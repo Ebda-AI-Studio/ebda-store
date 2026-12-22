@@ -7,13 +7,18 @@ name: AI review request
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions: {}
 
 jobs:
   request:
     name: AI review request
+    # A draft is not reviewed, so its request is skipped and costs no runner; `ready_for_review` sends the real one. The merge gate needs a
+    # SUCCESS of this check and of the `AI review` status by name (scripts/ci/merge-gate-required.mjs), so a skipped request never lets a PR in.
     # fork-guard-exempt: forks must be announced too (ai-review.yml holds them for a maintainer); nothing from the PR is read or run
+    if: github.event.pull_request.draft == false || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:

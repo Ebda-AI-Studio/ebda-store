@@ -138,6 +138,10 @@ const BUDGET: Record<string, { remote: number; waves: number }> = {
   'customer sign-in': { remote: 13, waves: 7 },
   'customer /auth/me': { remote: 3, waves: 3 },
   'merchant order list': { remote: 4, waves: 4 },
+  // SCALE-31 E: search and the other two admin lists. First ceilings: tighten them to the measured line this test logs.
+  'product search': { remote: 8, waves: 7 },
+  'merchant product list': { remote: 8, waves: 7 },
+  'merchant customer list': { remote: 8, waves: 7 },
 };
 async function measure(name: string, res: Response): Promise<{ tally: Tally; body: string }> {
   const body = await res.text();
@@ -343,10 +347,22 @@ describe.skipIf(e.E2E_DB === '1')('latency budgets: remote calls per hot request
       })
     );
 
+    await settled('product search', () =>
+      api('/public/products?search=Budget&limit=24', { headers: shopper })
+    );
+    const merchant = { authorization: `Bearer ${ownerTok}` };
+    await twice('merchant product list', () =>
+      api(`/stores/${storeId}/products?limit=20`, { headers: merchant })
+    );
+    await twice('merchant customer list', () =>
+      api(`/stores/${storeId}/customers?limit=20`, { headers: merchant })
+    );
+
     // one line per route so a re-measure is a read, not a guess: `name: remote calls / serial waves`
     const summary = Object.entries(measured)
       .map(([name, t]) => `${name}: ${remote(t)} / ${t['io-waves']}`)
       .join('\n');
+    console.log(`latency budgets measured (remote calls / serial waves):\n${summary}`);
     const over = Object.entries(BUDGET).flatMap(([name, b]) => {
       const t = measured[name];
       if (!t) return [`${name}: not measured`];
