@@ -359,12 +359,14 @@ export function r2ReferencesOp(
   const have = new Set(
     db.all(`SELECT name FROM pragma_table_info('${table}')`, []).map(r => String(r.name))
   );
-  if (!have.has('id') || (columns as string[]).some(c => !have.has(c)))
-    return { missing: true, rows: [], last: null };
   const scoped = have.has('store_id');
+  // `store_profile` and `store_config` hold one row a store and are keyed by `store_id`.
+  const pageKey = have.has('id') ? 'id' : scoped ? 'store_id' : null;
+  if (!pageKey || (columns as string[]).some(c => !have.has(c)))
+    return { missing: true, rows: [], last: null };
   const select = (columns as string[]).map(c => `CAST("${c}" AS TEXT) AS "${c}"`).join(', ');
   const rows = db.all(
-    `SELECT "id" AS id, ${select} FROM "${table}" WHERE "id" > ?1 ${scoped ? 'AND "store_id" = ?3' : ''} ORDER BY "id" ASC LIMIT ?2`,
+    `SELECT "${pageKey}" AS id, ${select} FROM "${table}" WHERE "${pageKey}" > ?1 ${scoped ? 'AND "store_id" = ?3' : ''} ORDER BY "${pageKey}" ASC LIMIT ?2`,
     scoped ? [after, limit, storeId] : [after, limit]
   ) as Array<Record<string, string | null>>;
   return {
