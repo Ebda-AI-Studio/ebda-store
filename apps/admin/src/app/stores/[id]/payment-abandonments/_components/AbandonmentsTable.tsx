@@ -165,7 +165,10 @@ export function AbandonmentsTable({
       {records.length > 0 && meta.totalPages > 1 && (
         <div className="flex items-center justify-between px-6 py-4 rounded-md border border-border bg-card">
           <p className="text-sm text-muted-foreground">
-            {meta.page} / {meta.totalPages} ({meta.total})
+            <bdi dir="ltr">
+              {meta.page} / {meta.totalPages}
+            </bdi>{' '}
+            ({meta.total})
           </p>
           <div className="flex items-center gap-2">
             <Button

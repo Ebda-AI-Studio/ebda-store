@@ -106,7 +106,9 @@ function CharCount({ value, max }: { value: string; max: number }) {
             : 'text-muted-foreground'
       }`}
     >
-      {len}/{max}
+      <bdi dir="ltr">
+        {len}/{max}
+      </bdi>
     </span>
   );
 }

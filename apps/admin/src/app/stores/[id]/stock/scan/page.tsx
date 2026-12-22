@@ -670,7 +670,9 @@ function PickMode({ storeId }: { storeId: string }) {
                   return (
                     <span className={`font-mono text-xs ${done ? 'opacity-60' : ''}`}>
                       <span className={done ? 'text-success-ink font-semibold' : ''}>
-                        {item.pickedQty}/{item.quantity}
+                        <bdi dir="ltr">
+                          {item.pickedQty}/{item.quantity}
+                        </bdi>
                       </span>
                       {done && ' ✓'}
                     </span>

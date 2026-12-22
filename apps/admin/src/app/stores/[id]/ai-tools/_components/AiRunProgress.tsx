@@ -186,7 +186,9 @@ function Bar({ totals, label }: { totals: Totals; label: string }) {
     <div className="mb-3">
       <div className="mb-1 flex items-center justify-between text-xs">
         <span className="font-medium tabular-nums">
-          {fmt(totals.processed)} / {fmt(totals.total)}
+          <bdi dir="ltr">
+            {fmt(totals.processed)} / {fmt(totals.total)}
+          </bdi>
         </span>
         <span className="tabular-nums text-muted-foreground">{fmt(pct)}%</span>
       </div>

@@ -104,6 +104,7 @@ tests/unit/admin-no-emoji-in-controls.test.ts
 tests/unit/admin-no-onesignal.test.ts
 tests/unit/admin-one-money-and-date-format.test.ts
 tests/unit/admin-route-feature-gates.test.ts
+tests/unit/admin-rtl-ratios-and-terms.test.ts
 tests/unit/admin-search-no-pii-in-url.test.ts
 tests/unit/admin-sibling-meta-lists-use-apigetpage.test.ts
 tests/unit/admin-tint-ink-contrast.test.ts
@@ -397,3 +398,4 @@ tests/unit/web-first-load-sdks.test.ts
 tests/unit/accounts-log-no-message.test.ts
 tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
+tests/unit/customers-truncated-notice.test.ts

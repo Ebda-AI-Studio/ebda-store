@@ -821,7 +821,9 @@ function FillRateCard({
     <div className="rounded-lg border bg-muted/30 px-3 py-2.5 text-center">
       <div className={`text-2xl font-bold ${color}`}>{percentage}%</div>
       <div className="mt-0.5 text-xs text-muted-foreground">
-        {filled}/{total}
+        <bdi dir="ltr">
+          {filled}/{total}
+        </bdi>
       </div>
       <div className="mt-1 text-xs font-medium text-foreground">{label}</div>
       {/* Thin fill-rate bar */}

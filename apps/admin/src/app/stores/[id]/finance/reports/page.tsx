@@ -295,7 +295,9 @@ function TrialBalanceTab({ storeId, timeZone }: { storeId: string; timeZone: str
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/20 px-3 py-2 text-sm font-semibold">
             <span>{tb('totals')}</span>
             <span className="font-mono">
-              {major(totals.debit)} / {major(totals.credit)}
+              <bdi dir="ltr">
+                {major(totals.debit)} / {major(totals.credit)}
+              </bdi>
             </span>
             {balanced && <span className="text-xs text-success-ink">{tb('balanced')}</span>}
           </div>

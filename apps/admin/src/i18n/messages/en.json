@@ -117,6 +117,7 @@
       "newStore": "New Store",
       "retry": "Retry",
       "loadFailed": "Failed to load dashboard data.",
+      "partialStores": "Not all stores are included: orders and revenue cover only the newest 500.",
       "statTotalStores": "Total Stores",
       "statTotalUsers": "Total Users",
       "statTotalOrders": "Total Orders",
@@ -2228,7 +2229,7 @@
       "countSingular": "{count} customer",
       "countPlural": "{count} customers",
       "paginationShowing": "Showing {from} to {to} of {total} customers",
-      "truncatedNotice": "This store is very large — the customer list is partial: it covers the most recent orders and the newest sign-ups who have not ordered yet. Use the export for a fuller picture, or use Contact Ebda Store.",
+      "truncatedNotice": "This store is very large — the list and the totals above cover only the most recent orders and the newest sign-ups who have not ordered yet. The export has the same limit. Looking for an older customer? Search by name, phone or email.",
       "searchTruncatedNotice": "This search matches more customers than can be listed. Showing the first {shown} — narrow it by typing more of the name, phone or email.",
       "previous": "Previous",
       "next": "Next",
@@ -2423,6 +2424,7 @@
       "totalProfit": "Total Profit",
       "totalOrders": "Total Orders",
       "totalCustomers": "Total Customers",
+      "buyersPartial": "Your store has a lot of guest orders, so some older buyers without an account may be counted twice.",
       "avgOrderValue": "Avg Order Value",
       "vsLastPeriod": "vs last period",
       "newVsPrevious": "New",
@@ -8633,6 +8635,7 @@
       "asOf": "As of",
       "repeatPurchaseBasis": "of {count, plural, one {{count, number, latn} buyer} other {{count, number, latn} buyers}} re-ordered (last 30 days)",
       "repeatPurchaseUnknown": "No identifiable buyers in the last 30 days",
+      "buyersPartial": "Your store has a lot of guest orders, so some older buyers without an account may be counted twice.",
       "cartToOrder": "Cart to order",
       "colSku": "SKU",
       "colName": "Name",
@@ -8956,6 +8959,7 @@
       "title": "AI Usage (platform)",
       "subtitle": "Platform-wide AI call consumption across all stores.",
       "loadError": "Failed to load platform AI usage data.",
+      "partialStores": "Not all stores are included: these figures cover only the newest 500.",
       "statCards": {
         "today": "AI Calls Today (platform)",
         "thisMonth": "Calls This Month (platform)",
@@ -11202,7 +11206,6 @@
           "cart": "Win back shoppers who left their cart",
           "productsUnlimited": "Unlimited products",
           "products": "Up to {n} products",
-          "supportPriority": "Priority support",
           "branding": "Remove the {product} badge from your store",
           "domain": "Your own domain"
         }

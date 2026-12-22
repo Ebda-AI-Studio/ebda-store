@@ -49,6 +49,7 @@ interface InsightsDashboard {
   /** Fraction 0..1 over identifiable buyers (customer or guest contact); null = unknown. */
   repeatPurchaseRate: number | null;
   repeatPurchaseBuyers?: number;
+  buyersPartial?: boolean;
   topSegment: TopSegment | null;
   topSkus: TopSku[];
   /** Store took guest orders in the last 30d — funnel checkouts miss guest carts. */
@@ -222,6 +223,9 @@ export default function InsightsDashboardPage() {
                 ? t('repeatPurchaseUnknown')
                 : t('repeatPurchaseBasis', { count: data.repeatPurchaseBuyers ?? 0 })}
             </p>
+            {data.buyersPartial && (
+              <p className="text-sm text-muted-foreground">{t('buyersPartial')}</p>
+            )}
           </div>
 
           {/* Top segment */}

@@ -140,12 +140,14 @@ export async function hubStoresById(ids: string[]): Promise<HubStore[]> {
  */
 export async function hubFanoutStoreIds(
   storeOwner: StoreOwner,
-  only?: string[]
+  only?: string[],
+  /** Skip the newest `offset` stores, for a caller that reads on to the older ones. */
+  offset = 0
 ): Promise<{ ids: string[]; truncated: boolean }> {
   const owner = ownerFilter(storeOwner);
   if (only) return { ids: only.slice(0, HUB_FANOUT_CAP), truncated: only.length > HUB_FANOUT_CAP };
   const rows = await d1All<{ id: string }>(
-    `SELECT id FROM stores WHERE deleted_at IS NULL ${owner ? 'AND owner_id = ?1' : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}`,
+    `SELECT id FROM stores WHERE deleted_at IS NULL ${owner ? 'AND owner_id = ?1' : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}${offset ? ` OFFSET ${Math.trunc(offset)}` : ''}`,
     ...(owner ? [owner] : [])
   );
   return {

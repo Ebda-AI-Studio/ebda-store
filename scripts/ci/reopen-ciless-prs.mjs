@@ -20,13 +20,23 @@ export function findCilessPrs(prs, runsBySha, nowMs, minutes = 10) {
 
 const gh = (...args) => JSON.parse(execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }) || 'null');
 
+/** Every open PR: GitHub answers 100 a page, and a short page is the last one. */
+export function listOpenPrs(api, repo) {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const batch = api('api', `repos/${repo}/pulls?state=open&per_page=100&page=${page}`);
+    all.push(...batch);
+    if (batch.length < 100) return all;
+  }
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const opt = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
   const repo = opt('--repo', 'Ebda-AI-Studio/ebda-store');
   const minutes = Number(opt('--minutes', '10'));
   const dry = argv.includes('--dry-run');
-  const list = gh('api', `repos/${repo}/pulls?state=open&per_page=100`);
+  const list = listOpenPrs(gh, repo);
   const prs = list.map(p => ({
     number: p.number,
     draft: p.draft,

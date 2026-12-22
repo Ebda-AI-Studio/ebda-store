@@ -149,6 +149,8 @@ export default defineConfig(async () => {
         miniflare: {
           compatibilityDate: '2026-08-01',
           compatibilityFlags: ['nodejs_compat'],
+          // Every Worker here goes out through `gateway-stub`, so what a TEST file fetches is blocked like what the API fetches.
+          outboundService: 'gateway-stub',
           bindings: {
             // No Postgres in the Worker (NEON-ZERO N-17): the DB-backed describes are permanently skipped.
             E2E_DB: '0',
@@ -199,6 +201,7 @@ export default defineConfig(async () => {
               name: 'mailbox',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: 'gateway-stub',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
                 const mails = [];
@@ -228,6 +231,7 @@ export default defineConfig(async () => {
               name: 'accounts-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: 'gateway-stub',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
                 // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),

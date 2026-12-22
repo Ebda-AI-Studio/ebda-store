@@ -6,11 +6,10 @@ import { Response } from 'miniflare';
 import { outboundGuard } from './workers-outbound';
 
 /** Answered only when the lane's outbound worker is in place (workers-do/outbound-guard.test.ts asks it). */
-export const PROBE_URL = 'https://outbound-guard.invalid/__probe';
+export { PROBE_URL } from './workers-outbound';
 
 /** The recorder's side, in the vitest Node process. */
 export function doOutbound(request: { url: string; method: string }): Response {
-  if (request.url === PROBE_URL) return Response.json({ guard: true });
   return outboundGuard(request);
 }
 
