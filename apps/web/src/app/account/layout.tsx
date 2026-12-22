@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { AccountLoadError, loadFailure } from './AccountLoadError';
 import Link from '../../components/StoreLink';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
@@ -64,7 +65,7 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
   const pathname = usePathname();
   const router = useRouter();
   const storeUrl = useStoreUrl();
-  const { user, isLoading, isAuthenticated, logout } = useAuth();
+  const { user, isLoading, isAuthenticated, logout, sessionFailure, recheckSession } = useAuth();
   const { isEnabled } = useFeatures();
   const { t } = useLanguage();
   const { wallet, errorCode: walletUnread } = useWallet();
@@ -83,12 +84,22 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
   //   page → logs in → lands on the home page instead of their
   //   orders.
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    // Only a real "no" leads there: a check with no answer leaves the shopper where they are.
+    if (!isLoading && !isAuthenticated && !sessionFailure) {
       const target = `${pathname || '/account'}`;
       const loginUrl = `${storeUrl('/auth/login')}?redirect=${encodeURIComponent(target)}`;
       router.replace(loginUrl);
     }
-  }, [isLoading, isAuthenticated, router, storeUrl, pathname]);
+  }, [isLoading, isAuthenticated, sessionFailure, router, storeUrl, pathname]);
+
+  // A spinner that stays says why (the same promise as the "slow forms" sentence).
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!isLoading) return;
+    const timer = setTimeout(() => setSlow(true), 6_000);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
 
   async function handleLogout() {
     await logout();
@@ -97,9 +108,30 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+        {slow && (
+          <p role="status" className="max-w-xs text-sm text-muted-foreground">
+            {t(
+              'Your account is still loading. If this does not change, check your connection.',
+              'حسابك لسه بيحمّل. لو فضل كده، اتأكد من الإنترنت.'
+            )}
+          </p>
+        )}
       </div>
+    );
+  }
+
+  if (!isAuthenticated && sessionFailure) {
+    return (
+      <ShopChrome>
+        <div className="mx-auto max-w-xl px-4 py-8">
+          <AccountLoadError
+            failure={loadFailure(sessionFailure)}
+            onRetry={() => void recheckSession?.()}
+          />
+        </div>
+      </ShopChrome>
     );
   }
 

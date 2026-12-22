@@ -4,7 +4,7 @@
  * again at once, and a renewal with no answer is not the server saying "signed out".
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { api } from './api';
+import { api, getProfileWithMountRetries } from './api';
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -66,7 +66,7 @@ it('asks once more when a renewal is never answered, and the second answer count
       ? never(signal)
       : Promise.resolve(answer(200, { success: true, data: { refreshed: true } }))
   );
-  expect((await call(21_000)).success).toBe(true);
+  expect((await call(11_000)).success).toBe(true);
   expect(renewals).toBe(2);
   expect(store.get('hadSession')).toBe('1');
 });
@@ -74,9 +74,42 @@ it('asks once more when a renewal is never answered, and the second answer count
 it('gives up after two unanswered renewals, and keeps the sign-in', async () => {
   vi.useFakeTimers();
   serve(never);
-  expect((await call(41_000)).success).toBe(false);
+  expect(await call(26_000)).toMatchObject({ error: { code: 'RENEWAL_UNANSWERED' } });
   expect(renewals).toBe(2);
   expect(store.get('hadSession')).toBe('1');
+});
+
+it.each([
+  ['the connection is off', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ['the server is failing', async () => answer(503, { success: false })],
+])('is not "signed out" when %s', async (_why, renewal) => {
+  vi.useFakeTimers();
+  serve(renewal);
+  expect(await call(1_000)).toMatchObject({ error: { code: 'RENEWAL_UNANSWERED' } });
+});
+
+it('words that answer in the language of the page', async () => {
+  vi.useFakeTimers();
+  serve(() => Promise.reject(new TypeError('Failed to fetch')));
+  document.documentElement.lang = 'ar';
+  const result = await call(1_000);
+  document.documentElement.lang = '';
+  expect(result).toMatchObject({ error: { message: expect.stringContaining('اتصالك') } });
+});
+
+it('still says signed out when the server refuses the renewal', async () => {
+  vi.useFakeTimers();
+  serve(async () => answer(401, { success: false, error: { code: 'TOKEN_INVALID' } }));
+  expect(await call(1_000)).toMatchObject({ error: { code: 'TOKEN_EXPIRED' } });
+});
+
+it('the page-load check does not start the two tries again', async () => {
+  vi.useFakeTimers();
+  serve(never);
+  const result = getProfileWithMountRetries();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(await result).toMatchObject({ error: { code: 'RENEWAL_UNANSWERED' } });
+  expect(renewals).toBe(2);
 });
 
 it('does not ask again when the server answered', async () => {

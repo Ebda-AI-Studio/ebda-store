@@ -547,6 +547,12 @@ const COOKIE_ROTATED = 'cookie-rotated';
  */
 const SESSION_ENDED = 'session-ended';
 
+/** Returned by refreshAccessToken() when the server gave no word on the session: no answer at all, or it failed (5xx). */
+const NO_WORD = 'no-word';
+
+/** The error code a request carries then. It is not "signed out", and it is not in the mount ladder's list: the renewal has had its two tries. */
+export const RENEWAL_UNANSWERED = 'RENEWAL_UNANSWERED';
+
 /**
  * JS-visible record that a real session was once established in THIS browser.
  * Written at login, on every successful `/auth/me`, and on every successful
@@ -772,14 +778,16 @@ class ApiClient {
       // That residue is cleared here so it is not carried forward.
       const storedRefreshToken = legacyRefreshToken();
 
-      // Row 3526: every caller waits on this one renewal, so it has to end. A try with no answer is cut after 20 s and sent
-      // once more at once: a renewal that went through unheard is only accepted again for a short while. No
-      // AbortSignal.timeout: Safari 15 lacks it.
+      // Row 3526: every caller waits on this one renewal, so it has to end. A try with no answer is cut and sent once more
+      // at once. A renewal that went through unheard is accepted again for 30 s only (ROTATION_RACE_GRACE_MS), so the
+      // first try gets 10 s and the second is sent well inside. It gets 15 s, for a slow network. A "Try Again" tapped
+      // more than about 5 s after that can still find the old token refused, when the server did renew and both
+      // answers were lost. No AbortSignal.timeout: Safari 15 lacks it.
       const limits: ReturnType<typeof setTimeout>[] = [];
-      const send = () => {
+      const send = (ms: number) => {
         const limit = new AbortController();
         // cleared only at the end, so the limit also covers reading the body
-        limits.push(setTimeout(() => limit.abort(), 20_000));
+        limits.push(setTimeout(() => limit.abort(), ms));
         return fetch(`${this.baseUrl}/auth/refresh`, {
           signal: limit.signal,
           method: 'POST',
@@ -794,7 +802,7 @@ class ApiClient {
       };
       try {
         // only a try that got NO answer is repeated: a 429, 401 or 400 is an answer
-        const res = await send().catch(send);
+        const res = await send(10_000).catch(() => send(15_000));
         if (res.status === 429) throw new RefreshThrottledError();
         // 401 (the presented token failed, or none was presented: NO_REFRESH_TOKEN
         // since FU46-2) and 400 (the same no-token answer from an API deployed
@@ -813,7 +821,7 @@ class ApiClient {
           clearSessionEvidence();
           return SESSION_ENDED;
         }
-        if (!res.ok) return null;
+        if (!res.ok) return res.status >= 500 ? NO_WORD : null;
         const json = await res.json();
         if (json.success && json.data) {
           // A server that rotated this session is proof one exists here.
@@ -851,7 +859,7 @@ class ApiClient {
         // or the blanket `return null` here re-collapses 429 into the caller's
         // original 401 and AuthContext renders a signed-in customer as a guest.
         if (error instanceof RefreshThrottledError) throw error;
-        return null;
+        return NO_WORD;
       } finally {
         limits.forEach(clearTimeout);
       }
@@ -1003,7 +1011,21 @@ class ApiClient {
         // that healed it. A 401 is NOT retried on that answer: the session is
         // gone and the same request would only 401 again. Still one retry at
         // most, so a genuinely broken session cannot loop.
-        const refreshed = newToken !== null && newToken !== SESSION_ENDED;
+        // Only the server's "no" may send the 401 on. A refused write (CSRF) keeps its own answer.
+        if (newToken === NO_WORD && !csrfRejected) {
+          return {
+            success: false,
+            // many pages show `message` as it is, so it is in the page's language
+            error: {
+              code: RENEWAL_UNANSWERED,
+              message:
+                pageLanguage() === 'ar'
+                  ? 'معرفناش نتأكد إنك داخل بحسابك. اتأكد من اتصالك بالإنترنت وجرّب تاني.'
+                  : 'We could not check your sign-in. Check your connection and try again.',
+            },
+          };
+        }
+        const refreshed = newToken !== null && newToken !== SESSION_ENDED && newToken !== NO_WORD;
         if (refreshed || (csrfRejected && newToken === SESSION_ENDED)) {
           // Rebuild headers to pick up any new CSRF token set during refresh
           const retryHeaders = { ...this.buildHeaders(options), ...orderHeaders };
