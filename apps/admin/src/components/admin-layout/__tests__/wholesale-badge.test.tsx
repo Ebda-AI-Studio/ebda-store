@@ -16,13 +16,20 @@ vi.mock('next-intl', () => {
   );
   return { useTranslations: () => t, useLocale: () => 'en' };
 });
-vi.mock('next/link', () => ({
-  default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => (
-    <a href={href} {...r}>
-      {children}
-    </a>
-  ),
-}));
+// The real Link hands its ref to the anchor; under React 18 a plain function mock would drop it and the strip could never scroll.
+vi.mock('next/link', async () => {
+  const { forwardRef } = await import('react');
+  type Props = { href: string; children: React.ReactNode };
+  return {
+    default: forwardRef<HTMLAnchorElement, Props>(function Link({ href, children, ...r }, ref) {
+      return (
+        <a ref={ref} href={href} {...r}>
+          {children}
+        </a>
+      );
+    }),
+  };
+});
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'store-1' }),
   usePathname: () => '/stores/store-1/orders',
