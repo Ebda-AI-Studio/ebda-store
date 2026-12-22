@@ -31,7 +31,7 @@ export default function GuestReturnForm() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!orderNumber.trim() || !contact.trim() || !reason) {
+    if (!orderNumber.trim() || !contact.trim()) {
       setError(t('Please fill in every field.', 'املأ كل الخانات.'));
       return;
     }
@@ -141,7 +141,7 @@ export default function GuestReturnForm() {
         />
       </label>
       <label className="block text-sm font-medium text-foreground">
-        {t('Reason', 'السبب')}
+        {t('Reason (optional)', 'السبب (اختياري)')}
         <select className={field} value={reason} onChange={e => setReason(e.target.value)}>
           <option value="">{t('Select a reason', 'اختار السبب')}</option>
           {REASONS.map(([value, en, ar]) => (

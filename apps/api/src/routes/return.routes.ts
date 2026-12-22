@@ -60,7 +60,8 @@ const createReturnSchema = z
   .object({
     orderId: z.string().uuid(),
     type: z.enum(['return', 'exchange', 'refund']),
-    reason: z.string().min(1).max(500),
+    // RETURN-REASON-88-1222: a shopper needs no reason; '' is what the row holds then.
+    reason: z.string().trim().max(500).default(''),
     reasonDetail: z.string().max(2000).optional(),
     customerNotes: z.string().max(2000).optional(),
     // Individual (non-bundle) order lines. Now optional — a request may

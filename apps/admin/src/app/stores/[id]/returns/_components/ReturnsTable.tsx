@@ -87,9 +87,11 @@ export function ReturnsTable({
                       </>
                     ) : null}
                   </p>
-                  <p className="text-sm text-muted-foreground">
-                    <span className="font-medium">{t('reasonLabel')}:</span> {ret.reason}
-                  </p>
+                  {ret.reason ? (
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-medium">{t('reasonLabel')}:</span> {ret.reason}
+                    </p>
+                  ) : null}
                   <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
                     <span>{formatDate(ret.createdAt)}</span>
                     <span>{t('itemCount', { count: ret.items.length })}</span>
