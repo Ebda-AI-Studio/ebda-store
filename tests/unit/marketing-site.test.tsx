@@ -118,7 +118,7 @@ describe('marketing nav', () => {
       expect(html).not.toContain('chat.ebda.app');
       // the Store's CTA is the header's own (one primary action); the product bar does not repeat it
       expect(html).toMatch(
-        /<a href="https:\/\/store\.ebda\.app\/signup" class="btn btn-primary header-start">/
+        /<a href="https:\/\/store\.ebda\.app\/signup(\?lang=en)?" class="btn btn-primary header-start">/
       );
       expect(html).not.toContain('product-cta');
     }
@@ -158,7 +158,7 @@ describe('marketing hero and structure', () => {
       expect(hero).toContain(h1);
       expect(hero).toContain(job);
       expect(hero.match(/class="btn btn-primary btn-lg"/g)).toHaveLength(1);
-      expect(hero).toContain(`href="${SIGNUP_URL}"`);
+      expect(hero).toContain(`href="${SIGNUP_URL}${html === en ? '?lang=en' : ''}"`);
       // the main button, the free-setup line's WhatsApp link and ONE quiet link to a live demo store, nothing else (book audit, changes 1, 2 and 5)
       expect(hero.match(/<a /g)).toHaveLength(3);
       expect(hero).toMatch(/<p class="setup-help">[^<]+<a href="https:\/\/wa\.me\/\d+\?text=/);
@@ -305,9 +305,10 @@ describe('marketing honesty', () => {
   it('each plan card links to signup with its plan and both intervals', () => {
     for (const html of [en, ar]) {
       const s = section(html);
+      const lang = html === en ? '&amp;lang=en' : '';
       for (const id of ['basic', 'growth', 'business']) {
-        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=month"`);
-        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=year"`);
+        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=month${lang}"`);
+        expect(s).toContain(`href="${SIGNUP_URL}?plan=${id}&amp;interval=year${lang}"`);
       }
     }
     expect(section(en)).toContain('Start with Growth');

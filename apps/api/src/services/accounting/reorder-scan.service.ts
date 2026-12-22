@@ -34,6 +34,7 @@
  */
 
 import { prisma, withStore } from '@ebda/database';
+import { localizeVariantTitle } from '@ebda/shared';
 import { storeDb, storeMoney } from '../../lib/repo-factory';
 import logger from '../../lib/logger';
 import { callGemini } from './gemini-ai.service';
@@ -463,7 +464,9 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
         product,
         variantId: v.id,
         name: `${product.name} — ${v.title}`,
-        nameAr: product.nameAr ? `${product.nameAr} — ${v.titleAr ?? v.title}` : null,
+        nameAr: product.nameAr
+          ? `${product.nameAr} — ${localizeVariantTitle(v.title, v.titleAr, true)}`
+          : null,
         sku: v.sku ?? product.sku,
         // Variant rows are floored at 0 (inventory-model.md).
         onHand: Math.max(v.inventory ?? 0, 0),

@@ -733,8 +733,8 @@ export function whatsappPackageName(
 }
 
 /**
- * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = the button opens our WhatsApp with the
- * chosen package in the message, because a new merchant cannot connect a number alone yet. Set it to true when they can: the buttons,
+ * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = Ebda Chat is not open to merchants yet
+ * (CHAT-OPENS-SOON-1222), so the button opens the contact form on "tell me when it opens". Set it to true when they can: the buttons,
  * their labels and the closing line switch back to the Chat app together. Log-in links never depend on it.
  */
 export const CHAT_SELF_START: boolean = false;
@@ -752,47 +752,29 @@ export function chatStart(
     const withPlan = ar ? `ابدأ بباقة ${name}` : `Start with ${name}`;
     return { href: `https://${BRAND.hosts.chat}`, label: pkg ? withPlan : start };
   }
-  if (pkg)
-    return {
-      href: whatsappUrl(
-        ar
-          ? `أهلًا، مهتم بباقة ${name}. (من صفحة ابدأ شات)`
-          : `Hi, I'm interested in the ${name} plan. (from the Ebda Chat page)`
-      ),
-      label: ar ? 'اختار الباقة وكلّمنا' : 'Choose this plan and message us',
-    };
   return {
-    href: whatsappUrl(
-      ar
-        ? 'أهلًا، مهتم بابدأ شات. (من صفحة ابدأ شات)'
-        : "Hi, I'm interested in Ebda Chat. (from the Ebda Chat page)"
-    ),
-    label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
+    href: `${BRAND_MARKETING_URL}${ar ? '' : '/en'}/contact/?topic=want-chat`,
+    label: ar ? 'عرّفني أول ما يفتح' : 'Tell me when it opens',
   };
 }
 /**
- * The line on top of every Ebda Chat guide while a new merchant cannot connect a number alone (same setting as `chatStart`).
- * `guide` is the page's title, so the message says where the question comes from. null = the guide stands without the line.
+ * The line on top of every Ebda Chat guide while Ebda Chat is not open to merchants (same setting as `chatStart`).
+ * null = the guide stands without the line. `_guide` (the page's title) was for the WhatsApp message; the callers still pass it.
  */
 // pq-allow(unused-export): imported by .mjs builders (packages/site-kit/src/build/shell.mjs, apps/api/scripts/build-help-corpus.mjs)
 export function chatGuideStart(
   lang: 'ar' | 'en',
-  guide: string,
+  _guide: string,
   selfStart: boolean = CHAT_SELF_START
 ): { text: string; href: string; label: string } | null {
   if (selfStart) return null;
-  const { label } = chatStart(lang, undefined, false);
-  return lang === 'ar'
-    ? {
-        text: 'عايز تبدأ مع ابدأ شات؟ ابعتلنا على واتساب، وهنوصّل رقمك معاك.',
-        href: whatsappUrl(`أهلًا، مهتم بابدأ شات. (من دليل «${guide}»)`),
-        label,
-      }
-    : {
-        text: 'Want to start with Ebda Chat? Message us on WhatsApp, and we will connect your number with you.',
-        href: whatsappUrl(`Hi, I'm interested in Ebda Chat. (from the guide "${guide}")`),
-        label,
-      };
+  return {
+    text:
+      lang === 'ar'
+        ? 'ابدأ شات هيفتح قريب. سيب لنا بياناتك ونعرّفك أول ما يفتح.'
+        : 'Ebda Chat opens soon. Leave us your details and we will tell you when it does.',
+    ...chatStart(lang, undefined, false),
+  };
 }
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
@@ -903,8 +885,8 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
       id: 'whatsapp',
       blurb: L(
         lang,
-        'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
-        'Sell and support your customers on WhatsApp from one place'
+        'صندوق واحد لرسايل عملائك على واتساب. هيفتح قريب',
+        'One shared inbox for your WhatsApp messages. Opens soon'
       ),
     },
   ];
@@ -953,10 +935,10 @@ export function siteNavStudio(lang: NavLang): NavLink[] {
     // the About page lives on the company site only (DOMAIN-SPLIT-CLEAN-1): an absolute link, no path on ebda.app
     {
       id: 'about',
-      label: L(lang, 'عن الستوديو', 'About the studio'),
+      label: L(lang, 'عن الاستوديو', 'About the studio'),
       href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en'}/about/`,
     },
-    mlink(lang, 'contact', L(lang, 'تواصل معنا', 'Contact'), '/contact/'),
+    mlink(lang, 'contact', L(lang, 'تواصل معانا', 'Contact'), '/contact/'),
   ];
 }
 
@@ -1011,7 +993,7 @@ export const siteNavLabels = (lang: NavLang) => ({
   nav: L(lang, 'التنقل الرئيسي', 'Main navigation'),
   products: L(lang, 'المنتجات', 'Products'),
   resources: L(lang, 'المصادر', 'Resources'),
-  studio: L(lang, 'الستوديو', 'Studio'),
+  studio: L(lang, 'الاستوديو', 'Studio'),
   menu: L(lang, 'القائمة', 'Menu'),
 });
 
@@ -1159,13 +1141,7 @@ export function siteFooter(
           {
             id: 'company',
             label: L(lang, 'ابدأ ستوديو', 'Ebda AI Studio'), // C3-allow: the company-site link text, the design brief's exact wording
-            href: `https://${BRAND.hosts.company}`,
-          },
-          {
-            id: 'security-txt',
-            label: 'security.txt',
-            href: `${BRAND_MARKETING_URL}/.well-known/security.txt`,
-            path: '/.well-known/security.txt',
+            href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en/'}`,
           },
         ],
       },

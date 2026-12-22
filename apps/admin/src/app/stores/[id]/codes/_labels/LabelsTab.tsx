@@ -7,6 +7,7 @@ import {
   RECEIPT_BARCODE_SHAPES,
   labelPresetById,
   layoutLabel,
+  localizeVariantTitle,
   shapePrintability,
   type ShapePrintability,
 } from '@ebda/shared';
@@ -215,8 +216,11 @@ export function LabelsTab({ storeId }: { storeId: string }) {
                 {L.items.map(i => {
                   const pick = L.selected[i.id];
                   const name = locale === 'ar' && i.nameAr ? i.nameAr : i.name;
-                  const variant =
-                    locale === 'ar' && i.variantTitleAr ? i.variantTitleAr : i.variantTitle;
+                  const variant = localizeVariantTitle(
+                    i.variantTitle,
+                    i.variantTitleAr,
+                    locale === 'ar'
+                  );
                   return (
                     <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                       <input

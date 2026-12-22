@@ -63,7 +63,16 @@ const row = {
     city: 'المعادي',
     country: 'EG',
   },
-  items: [{ productName: 'Shirt', variantName: 'Large', variantNameAr: 'كبير', quantity: 2 }],
+  items: [
+    {
+      productName: 'Shirt',
+      product: { nameAr: 'قميص' },
+      variantName: 'Large',
+      variantNameAr: 'كبير',
+      quantity: 2,
+    },
+    { productName: 'Scarf', variantName: 'Small', variantNameAr: null, quantity: 1 },
+  ],
 };
 
 function app(limiter?: ReturnType<typeof orderStatusLimiter>) {
@@ -129,7 +138,10 @@ describe('GET /public/order-status/:token', () => {
       total: 75_050,
       currency: 'EGP',
       area: 'المعادي',
-      items: [{ name: 'Shirt', variant: 'كبير', quantity: 2 }],
+      items: [
+        { name: 'قميص', variant: 'كبير', quantity: 2 },
+        { name: 'Scarf', variant: 'صغير', quantity: 1 },
+      ],
     });
   });
   it('G54: an InstaPay order waiting for the transfer is payable from the page; any other order is not', async () => {

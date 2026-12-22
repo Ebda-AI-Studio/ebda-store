@@ -7,6 +7,7 @@ import { SearchInput } from '@/components/SearchInput';
 import { DataTable } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
+import { localizeVariantTitle } from '@ebda/shared';
 import { productLabel } from '@/lib/product-label';
 import { ArrowStart, ArrowEnd } from '@/components/ArrowStart';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
@@ -29,6 +30,7 @@ interface StockRow {
   productNameAr?: string | null;
   productSku: string | null;
   variantTitle: string | null;
+  variantTitleAr: string | null;
   variantSku: string | null;
 }
 
@@ -327,7 +329,19 @@ export default function WarehouseStockPage() {
                 header: t('colVariant'),
                 cell: row => (
                   <span className="text-muted-foreground">
-                    {row.variantTitle ? <VariantText title={row.variantTitle} /> : '—'}
+                    {row.variantTitle ? (
+                      <VariantText
+                        title={
+                          localizeVariantTitle(
+                            row.variantTitle,
+                            row.variantTitleAr,
+                            locale === 'ar'
+                          )!
+                        }
+                      />
+                    ) : (
+                      '—'
+                    )}
                   </span>
                 ),
               },
@@ -471,7 +485,15 @@ export default function WarehouseStockPage() {
               {adjustModal.row.variantTitle && (
                 <>
                   {' · '}
-                  <VariantText title={adjustModal.row.variantTitle} />
+                  <VariantText
+                    title={
+                      localizeVariantTitle(
+                        adjustModal.row.variantTitle,
+                        adjustModal.row.variantTitleAr,
+                        locale === 'ar'
+                      )!
+                    }
+                  />
                 </>
               )}
             </p>

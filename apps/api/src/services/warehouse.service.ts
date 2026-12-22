@@ -93,6 +93,7 @@ export interface WarehouseStockRow {
   productName: string;
   productSku: string | null;
   variantTitle: string | null;
+  variantTitleAr: string | null;
   variantSku: string | null;
 }
 
@@ -499,7 +500,7 @@ export class WarehouseService {
           quantity: true,
           updatedAt: true,
           product: { select: { name: true, nameAr: true, sku: true } },
-          variant: { select: { title: true, sku: true } },
+          variant: { select: { title: true, titleAr: true, sku: true } },
         },
         orderBy: [{ product: { name: 'asc' } }, { variantId: 'asc' }],
         skip,
@@ -520,6 +521,7 @@ export class WarehouseService {
         productNameAr: r.product.nameAr ?? null,
         productSku: r.product.sku,
         variantTitle: r.variant?.title ?? null,
+        variantTitleAr: r.variant?.titleAr ?? null,
         variantSku: r.variant?.sku ?? null,
       })),
       total,

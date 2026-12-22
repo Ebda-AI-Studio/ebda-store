@@ -97,7 +97,9 @@ describe('validation at the edge', () => {
     ['marketing', 'Marketing'],
     ['design', 'Design'],
     ['events', 'Events'],
-  ])('accepts the company-site service-line topic %s with its label', async (topic, label) => {
+    ['open-store', 'I want to open a store'],
+    ['want-chat', 'Tell me when Ebda Chat opens'],
+  ])('accepts the service-line or buying topic %s with its label', async (topic, label) => {
     const res = await post({ ...good(), topic });
     expect(res.status).toBe(200);
     expect(m.send.mock.calls[0][0].topicLabel).toBe(label);

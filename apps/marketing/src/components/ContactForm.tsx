@@ -274,6 +274,8 @@ export function ContactForm({ locale }: { locale: Locale }) {
               <option value="" disabled>
                 {f.topicPlaceholder}
               </option>
+              <option value="open-store">{label('open-store')}</option>
+              <option value="want-chat">{label('want-chat')}</option>
               <optgroup label={f.topicSupport}>
                 {support.map(t => (
                   <option key={t} value={t}>

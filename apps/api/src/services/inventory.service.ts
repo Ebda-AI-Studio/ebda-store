@@ -1119,7 +1119,10 @@ export class InventoryService {
     const db = await storeDb(storeId);
     const items = await db.wishlistItem.findMany({
       where: { productId, wishlist: { storeId } },
-      select: { wishlist: { select: { userId: true } }, product: { select: { slug: true } } },
+      select: {
+        wishlist: { select: { userId: true } },
+        product: { select: { slug: true, nameAr: true } },
+      },
     });
     const userIds = [...new Set(items.map(i => i.wishlist.userId))];
     const customers = userIds.length
@@ -1155,7 +1158,7 @@ export class InventoryService {
       const store = await withStore(storeId, tx =>
         tx.store.findUnique({
           where: { id: storeId },
-          select: { name: true, slug: true, domain: true },
+          select: { name: true, nameAr: true, slug: true, domain: true },
         })
       );
 
@@ -1184,7 +1187,7 @@ export class InventoryService {
                   },
                 },
                 product: {
-                  select: { slug: true },
+                  select: { slug: true, nameAr: true },
                 },
               },
             });
@@ -1202,8 +1205,8 @@ export class InventoryService {
       for (const item of wishlistItems) {
         const user = item.wishlist.user;
         const productUrl = `${storeBase}/products/${item.product.slug}`;
-        const customerName =
-          [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Valued Customer';
+        // Empty when unnamed: the message template greets in its own language.
+        const customerName = [user.firstName, user.lastName].filter(Boolean).join(' ');
 
         notificationDispatcher.dispatch(storeId, 'back_in_stock', {
           customerName,
@@ -1215,7 +1218,9 @@ export class InventoryService {
           dedupeKey: `${productId}_${user.id}_${new Date().toISOString().slice(0, 10)}`,
           storeId,
           storeName: store.name,
+          storeNameAr: store.nameAr,
           productName,
+          productNameAr: item.product.nameAr,
           productUrl,
         });
       }

@@ -47,6 +47,7 @@ export * from './bundle-pricing';
 export * from './region';
 export * from './page-slugs';
 export * from './order-lines';
+export * from './localized-name';
 export * from './order-tax';
 export * from './order-action-visibility';
 export * from './order-payment-summary';

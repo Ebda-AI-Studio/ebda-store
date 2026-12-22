@@ -103,7 +103,7 @@ describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1)', () => {
     const html = renderToStaticMarkup(<Home locale={l} />);
     it(`${l}: the Store sign-up in the hero, Ebda Chat only through the menu and footer, CRM/ERP nowhere`, () => {
       const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-      expect(main).toContain('href="https://store.ebda.app/signup"');
+      expect(main).toContain(`href="https://store.ebda.app/signup${l === 'en' ? '?lang=en' : ''}"`);
       // Chat has its own page: no link, section or teaser for it inside the page body
       expect(main).not.toContain(`href="${pagePath(l, 'whatsapp')}"`);
       expect(main).not.toMatch(/id="chat"|wa-teaser|chat-line/);

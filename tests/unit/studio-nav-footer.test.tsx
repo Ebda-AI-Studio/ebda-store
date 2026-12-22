@@ -114,11 +114,11 @@ describe('brand module nav data', () => {
       for (const kind of ['store', 'chat'] as const) {
         const b = productBar(kind, lang);
         for (const l of b.links) expect(l.path, l.id).toMatch(/\/(#[a-z]+)?$/);
-        // Ebda Chat: our WhatsApp with a ready message until a new merchant can connect a number alone (CHAT_SELF_START)
-        expect(b.cta.href).toMatch(
+        // Ebda Chat is not open to merchants yet (CHAT_SELF_START): the button asks to be told when it opens
+        expect(b.cta.href).toBe(
           kind === 'store'
-            ? /^https:\/\/store\.ebda\.app\/signup$/
-            : /^https:\/\/wa\.me\/\d+\?text=.{20,}/
+            ? 'https://store.ebda.app/signup'
+            : `https://ebda.app${lang === 'en' ? '/en' : ''}/contact/?topic=want-chat`
         );
       }
     });
@@ -131,7 +131,11 @@ describe('brand module nav data', () => {
       // a phone gets one «all legal pages» link in place of the long list (the desktop-only links keep the Chat documents reachable)
       expect(f.columns.find(c => c.id === 'legal')!.links.filter(l => l.phoneOnly)).toHaveLength(1);
       // the company site is one footer link (Ruling DOMAINS-1130)
-      expect(col('studio')).toContain(`https://${BRAND.hosts.company}`);
+      expect(col('studio')).toContain(
+        `https://${BRAND.hosts.company}${lang === 'en' ? '/en/' : ''}`
+      );
+      // security.txt is for security researchers, not a footer link; the file and the security address stay
+      expect(flat.map(l => l.id)).not.toContain('security-txt');
       // the Chat documents are reachable from the footer (audit P1-4)
       for (const d of ['whatsapp-terms', 'whatsapp-privacy', 'whatsapp-dpa'])
         expect(
