@@ -381,6 +381,8 @@ export async function reconcileStoreDirectory(
   const pgLive = deps.pgLive ?? (async () => storeDirectory(undefined, { postgresOnly: true }));
   const d1Select = `SELECT id, slug, status, plan, lower(domain) AS domain, lower(pending_domain) AS pending_domain, (domain IS NOT NULL) AS has_domain, (pending_domain IS NOT NULL) AS has_pending_domain,
               (deleted_at IS NOT NULL) AS deleted, storage_backend AS backend, name, name_ar, template, look, billing_suspended_reason FROM stores`;
+  const directoryRows = async (): Promise<D1Row[]> =>
+    (await d1.prepare(d1Select).bind().all<D1Row>()).results ?? [];
   let all: Awaited<ReturnType<typeof pgAll>>;
   let live: Awaited<ReturnType<typeof pgLive>>;
   try {
@@ -398,10 +400,9 @@ export async function reconcileStoreDirectory(
         '[store-directory] Postgres directory unavailable: reconciling D1 against the StoreDOs only'
       );
     report.postgresSkipped = true;
-    const { results: d1Rows } = await d1.prepare(d1Select).bind().all<D1Row>();
     await reconcileDoSide(
       d1,
-      d1Rows ?? [],
+      await directoryRows(),
       report,
       deps.doRecord ?? readDoRecord,
       deps.repairMirror ?? repairDoMirror
@@ -410,8 +411,7 @@ export async function reconcileStoreDirectory(
     return report;
   }
   const liveIds = new Set(live.map(s => s.id));
-  const { results } = await d1.prepare(d1Select).bind().all<D1Row>();
-  const d1ById = new Map((results ?? []).map(r => [r.id, r]));
+  const d1ById = new Map((await directoryRows()).map(r => [r.id, r]));
   const pgIds = new Set(all.map(s => s.id));
   report.checked = all.length;
 
