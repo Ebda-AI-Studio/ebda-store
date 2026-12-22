@@ -142,7 +142,7 @@ export interface EmailStoreContext {
   phone?: string | null;
   address?: string | null;
   defaultLanguage?: 'en' | 'ar';
-  /** Omit the "Powered by Ebda" footer line (plan `brandingRemoval` -> `remove_branding`). */
+  /** Omit the "Powered by Ebda" footer line (plan `brandingRemoval` -> `remove_branding`). Mail with the platform logo never has it. */
   hidePoweredBy?: boolean;
   /**
    * The inbox preview line (hidden preheader). Without one a mail client builds the preview from the first body text, which
@@ -213,6 +213,9 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   // A relative / non-https logo cannot load in a mail client (it paints as an empty square): fall back to the wordmark.
   const logoSrc = store.logo && /^https:\/\//i.test(store.logo.trim()) ? store.logo.trim() : null;
   const platformMark = logoSrc === BRAND_EMAIL_LOGO_URL;
+  // Our own mail already says who we are in the header and the copyright line: "Powered by <us>" under it names us twice
+  // (register row 3291). Decided here, not per sender, so a new platform mail cannot forget it.
+  const hidePowered = store.hidePoweredBy || platformMark;
   // Merchant logos retain their own identity. The platform mark is abbreviated,
   // so it also displays the full localized product name.
   const header = logoSrc
@@ -286,7 +289,7 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
               ${contactBlock}
               <p class="copyright" style="${footerP}color:${c.inkSoft};font-weight:500;">© ${year} ${storeName}</p>
               ${footerLines.map(l => `<p style="${footerP}">${l}</p>`).join('\n              ')}
-              ${store.hidePoweredBy ? '' : `<p class="powered" style="margin:14px 0 0;font-size:11px;color:${c.inkMute};">${poweredByBrand(isArabic ? 'ar' : 'en')}</p>`}
+              ${hidePowered ? '' : `<p class="powered" style="margin:14px 0 0;font-size:11px;color:${c.inkMute};">${poweredByBrand(isArabic ? 'ar' : 'en')}</p>`}
             </td>
           </tr>
         </table>
