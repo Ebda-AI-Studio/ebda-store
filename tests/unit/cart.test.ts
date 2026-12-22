@@ -230,8 +230,18 @@ describe('CartService', () => {
       const cartWithMultipleItems = {
         ...mockCart,
         items: [
-          { id: 'item-1', productId: 'prod-1', quantity: 2, product: { price: 5000 } },
-          { id: 'item-2', productId: 'prod-2', quantity: 3, product: { price: 3000 } },
+          {
+            id: 'item-1',
+            productId: 'prod-1',
+            quantity: 2,
+            product: { price: 5000, status: 'active' },
+          },
+          {
+            id: 'item-2',
+            productId: 'prod-2',
+            quantity: 3,
+            product: { price: 3000, status: 'active' },
+          },
         ],
       };
       vi.mocked(prisma.cart.findFirst).mockResolvedValue(cartWithMultipleItems as any);
@@ -250,13 +260,13 @@ describe('CartService', () => {
             id: 'item-1',
             productId: 'prod-1',
             quantity: 2,
-            product: { price: 5000, deletedAt: null },
+            product: { price: 5000, status: 'active', deletedAt: null },
           },
           {
             id: 'item-2',
             productId: 'prod-gone',
             quantity: 3,
-            product: { price: 3000, deletedAt: new Date('2026-09-20T00:00:00Z') },
+            product: { price: 3000, status: 'active', deletedAt: new Date('2026-09-20T00:00:00Z') },
           },
         ],
       };
@@ -299,6 +309,37 @@ describe('CartService', () => {
       expect(result?.subtotal).toBe(10000);
       const args = vi.mocked(prisma.cart.findFirst).mock.calls[0][0] as any;
       expect(args.include.items.include.product.select.status).toBe(true);
+    });
+
+    const readLineWithStatus = async (status: 'draft' | 'archived' | 'active') => {
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({
+        ...mockCartWithItems,
+        items: [{ ...mockCartWithItems.items[0]!, product: { ...mockProduct, status } }],
+      } as any);
+      return CartService.view(mockStoreId, mockSessionId);
+    };
+
+    it.each([
+      ['draft', true, 0],
+      ['archived', true, 0],
+      ['active', false, 10000],
+    ] as const)(
+      'row 3837: a %s product in the cart has unavailable=%s and subtotal %i',
+      async (status, unavailable, subtotal) => {
+        const result = await readLineWithStatus(status);
+
+        expect(result?.items).toMatchObject([{ unavailable }]);
+        expect(result?.subtotal).toBe(subtotal);
+      }
+    );
+
+    it('row 3837: a product put back to active while in the cart is a normal line again', async () => {
+      const whileDraft = await readLineWithStatus('draft');
+      expect(whileDraft?.items).toMatchObject([{ unavailable: true }]);
+
+      const putBack = await readLineWithStatus('active');
+      expect(putBack?.items).toMatchObject([{ unavailable: false }]);
+      expect(putBack?.subtotal).toBe(10000);
     });
 
     it('#1766 — the cart read selects deletedAt so the flag can be derived', async () => {
