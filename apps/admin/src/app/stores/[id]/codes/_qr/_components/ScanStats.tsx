@@ -2,9 +2,18 @@
 
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 import type { QrStatRow } from '../_hooks/useQr';
 
-export function ScanStats({ rows }: { rows: QrStatRow[] | null }) {
+export function ScanStats({
+  rows,
+  error,
+  onRetry,
+}: {
+  rows: QrStatRow[] | null;
+  error?: string | null;
+  onRetry?: () => void;
+}) {
   const t = useT('qr.stats');
   const locale = useLocale();
   return (
@@ -15,7 +24,9 @@ export function ScanStats({ rows }: { rows: QrStatRow[] | null }) {
         </h2>
         <span className="text-xs text-muted-foreground">{t('last30')}</span>
       </div>
-      {!rows || rows.length === 0 ? (
+      {error != null ? (
+        <ErrorState compact message={error} onRetry={onRetry} />
+      ) : !rows || rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('empty')}</p>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border">

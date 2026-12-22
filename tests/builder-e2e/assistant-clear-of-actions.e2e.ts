@@ -114,6 +114,24 @@ async function open(page: Page, path: string, lang: string, baseURL: string) {
     if (path === '/orders')
       return r.fulfill(json({ orders, meta: { page: 1, limit: 20, total: 12, totalPages: 1 } }));
     if (path === `/products/${PRODUCT}`) return r.fulfill(json({ product }));
+    // the returns table with rows, so its filters and row buttons are checked too
+    if (path === '/returns/admin/list') {
+      const returns = ['pending', 'approved', 'received', 'pending', 'approved', 'received'].map(
+        (status, i) => ({
+          id: `ret-${i + 1}`,
+          returnNumber: `RET-TEST-${i + 1}`,
+          type: 'return',
+          status,
+          reason: 'other',
+          refund: { outside: 0, wallet: 0 },
+          createdAt: '2026-01-01T00:00:00.000Z',
+          order: { orderNumber: `ORD-TEST-${i + 1}`, total: 45000 },
+          customer: { id: 'c1', email: 'a@example.com', firstName: 'Test', lastName: 'Buyer' },
+          items: [{ id: `item-${i + 1}`, productName: 'Test shirt', quantity: 1 }],
+        })
+      );
+      return r.fulfill(json({ returns, meta: { page: 1, limit: 20, total: 6, totalPages: 1 } }));
+    }
     if (path === '/categories') return r.fallback();
     // the shipping screen shows its error box, not the price form, when this read is refused
     if (path === '/shipping/area-rates') return r.fulfill(json({ rates: [] }));

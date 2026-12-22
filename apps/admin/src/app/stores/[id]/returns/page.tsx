@@ -25,6 +25,7 @@ import { useReturns } from './_hooks/useReturns';
 import { Button } from '@/components/ui/Button';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { useFeatures } from '../../../../hooks/useFeatures';
+import { ErrorState } from '../../../../components/ErrorState';
 
 type StringResolver = (value: string | null) => void;
 
@@ -110,6 +111,7 @@ export default function ReturnsPage() {
     returns,
     stats,
     isLoading,
+    loadError,
     filter,
     meta,
     approve,
@@ -167,20 +169,24 @@ export default function ReturnsPage() {
 
       <ReturnStatusFilter value={filter} onChange={changeFilter} />
 
-      <ReturnsTable
-        returns={returns}
-        meta={meta}
-        isLoading={isLoading}
-        onSelect={ret => {
-          setSelectedReturn(ret);
-          setShowDetails(true);
-        }}
-        onApprove={handleApprove}
-        onReject={handleReject}
-        onMarkReceived={handleMarkReceived}
-        onComplete={handleComplete}
-        onPageChange={setPage}
-      />
+      {loadError !== null ? (
+        <ErrorState message={loadError} onRetry={refresh} />
+      ) : (
+        <ReturnsTable
+          returns={returns}
+          meta={meta}
+          isLoading={isLoading}
+          onSelect={ret => {
+            setSelectedReturn(ret);
+            setShowDetails(true);
+          }}
+          onApprove={handleApprove}
+          onReject={handleReject}
+          onMarkReceived={handleMarkReceived}
+          onComplete={handleComplete}
+          onPageChange={setPage}
+        />
+      )}
 
       <ReturnDetailsDrawer
         record={selectedReturn}

@@ -21,6 +21,7 @@ import { useFeatures } from '../../../../../../../hooks/useFeatures';
 import { checkTierDraft, type DraftProblem } from './tier-draft';
 
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { PlusGlyph } from '@ebda/ui';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 interface TierRow extends TierInput {
@@ -67,12 +68,15 @@ export function WholesalePricingCard(props: Props) {
   const [audience, setAudience] = useState(props.audience);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const base = `/api/v1/stores/${storeId}/products/${productId}`;
 
   const loadTiers = useCallback(async () => {
-    const { data } = await apiGet<{ tiers: TierRow[] }>(`${base}/price-tiers`);
-    setTiers(data?.tiers ?? []);
+    const { data, error } = await apiGet<{ tiers: TierRow[] }>(`${base}/price-tiers`);
+    // A failed load is its own state: it must never read as "no price breaks".
+    setLoadError(error ? error.message : null);
+    if (!error) setTiers(data?.tiers ?? []);
   }, [base]);
 
   useEffect(() => {
@@ -220,7 +224,9 @@ export function WholesalePricingCard(props: Props) {
         </p>
       ) : null}
 
-      {tiers.length > 0 ? (
+      {loadError !== null ? (
+        <ErrorState compact message={loadError} onRetry={() => void loadTiers()} />
+      ) : tiers.length > 0 ? (
         <table className="mb-4 w-full text-start text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">

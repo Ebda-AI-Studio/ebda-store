@@ -18,6 +18,7 @@ import { RowActions } from '@/components/RowActions';
 import { BottomSheet } from '@/components/mobile/BottomSheet';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { dateTimeLocalValue } from '@/lib/form-text';
 import { ScopePicker } from '../_components/ScopePicker';
@@ -112,15 +113,23 @@ export default function PromotionsPage() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   useInlineFormGuard(showModal, form, editing?.id ?? null);
 
+  // A failed load is its own state: it must never read as "you have no promotions".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchPromotions = useCallback(async () => {
     try {
-      const { data } = await apiGet<{ promotions: Promotion[] }>(
+      const { data, error: apiError } = await apiGet<{ promotions: Promotion[] }>(
         `/api/v1/stores/${storeId}/promotions`
       );
+      if (apiError) {
+        setLoadError(apiError.message || t('loadFailed'));
+        return;
+      }
       setPromotions(data?.promotions ?? []);
+      setLoadError(null);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('loadFailed'));
+      setLoadError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -340,6 +349,14 @@ export default function PromotionsPage() {
 
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
+        ) : loadError ? (
+          <ErrorState
+            message={loadError}
+            onRetry={() => {
+              setLoading(true);
+              void fetchPromotions();
+            }}
+          />
         ) : promotions.length === 0 ? (
           <div className="rounded-md border border-dashed py-12 text-center">
             <p className="text-sm font-medium">{t('emptyTitle')}</p>
