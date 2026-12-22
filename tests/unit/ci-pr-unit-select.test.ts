@@ -86,6 +86,13 @@ describe('pr-unit-select: related selection', () => {
       'tests/unit/api-node-build-imports.test.ts',
     ]);
   });
+  it('CI-SPEED-1: a new money-looking source file runs the provenance walker (it ejected two queue runs on unit shard 2/3)', () => {
+    const r = select(['apps/api/src/services/payouts/new-money.service.ts'], none);
+    expect(r.files).toContain('tests/unit/review-provenance-ci.test.ts');
+    expect(select(['apps/web/src/app/page.tsx'], none).files).not.toContain(
+      'tests/unit/review-provenance-ci.test.ts'
+    );
+  });
   it('needles: full path, extensionless path and the parent dir of a deep file', () => {
     expect(needles(['apps/api/src/routes/order.routes.ts'])).toEqual([
       'apps/api/src/routes/order.routes.ts',
@@ -166,6 +173,7 @@ describe('pr-unit-select: scope = what the full unit job runs (derived, not copi
     expect(r.files).toEqual([
       'apps/api/src/lib/warehouse.ts',
       'tests/unit/api-node-build-imports.test.ts',
+      'tests/unit/review-provenance-ci.test.ts',
     ]);
   });
   it('a changed integration test file is not listed for the unit job either; unit ones are', () => {

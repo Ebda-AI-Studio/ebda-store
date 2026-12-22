@@ -70,6 +70,13 @@ export const ALWAYS_WITH = [
     when: /^apps\/api\/(src\/|wrangler\.jsonc$)/,
     test: 'tests/unit/api-node-build-imports.test.ts',
   },
+  // CI-SPEED-1: the provenance fixture suite (scripts/ci/test-review-provenance.mjs, run by review-provenance-ci.test.ts through a child process, so
+  // neither the import graph nor a text reference finds it) walks every non-test source file under the money dirs and fails on a money-looking one
+  // that is not on scripts/ci/deploy-change-paths.json. A PR that adds such a file passed its lane and ejected two queue runs (unit shard 2/3).
+  {
+    when: /^(apps\/api\/src\/(services|lib)\/|packages\/(shared\/src|repo\/src\/do)\/|scripts\/ci\/(review-provenance|test-review-provenance|deploy-change-paths))/,
+    test: 'tests/unit/review-provenance-ci.test.ts',
+  },
 ];
 
 const isTestFile = f => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);

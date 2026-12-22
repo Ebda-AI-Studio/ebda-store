@@ -8,7 +8,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error - plain .mjs script, no type declarations
 import { inUnitScope, loadScope } from '../../scripts/ci/unit-scope.mjs';
@@ -24,9 +24,12 @@ const slowRaw = lines('tests/repo-wide-slow.txt');
 const slow = slowRaw.map(l => l.replace(/\s*#.*/, ''));
 
 /** What makes a test a repo scanner: it lists directories or the git tree (a test that also makes a temp dir can still scan the repo). */
-const SCANS = /readdirSync|globSync|\bglob\(|ls-files|git['",\s]+grep|['"`]grep['"`]|\bwalk\(/;
+const SCANS =
+  /readdirSync|\breaddir\(|globSync|\bglob\(|ls-files|git['",\s]+grep|['"`]grep['"`]|\bwalk\(/;
+const SHELL_SCANS = /git ls-files|git grep|grep -[a-zA-Z]*r|\bfind /;
 const UNIT_TEST = /\.test\.(ts|tsx|mjs|js)$/;
-const NOT_UNIT = /^tests\/(integration|e2e)\/|workers-do|workers-test|^tests\/router-proof\//;
+// the workerd lanes are folders: unanchored, the names also dropped unit tests such as workers-test-split.test.ts
+const NOT_UNIT = /^tests\/(integration|e2e)\/|(^|\/)workers-(do|test)\/|^tests\/router-proof\//;
 
 const tracked = (...globs: string[]) =>
   execFileSync('git', ['ls-files', '-z', '--', ...globs], {
@@ -66,11 +69,58 @@ const importsScanningHelper = (src: string) =>
     ).test(src)
   );
 
+/**
+ * A test can also scan through a module it imports, or a script it runs, outside a helpers folder: env-docs-parity reads all code for
+ * setting names through scripts/ci/env-docs-check.mjs, was green on its PR without running and ejected it from the merge queue. So the
+ * imports and named scripts of a test are followed through the tooling folders (product source is found by the related run).
+ */
+const TOOLING = /^(scripts|ops|tests|\.github)\//;
+const SPEC = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"]+)['"]/gm;
+const NAMED = /(?:scripts|ops|\.github)\/[A-Za-z0-9_./-]+\.(?:mjs|cjs|js|ts|sh)/g;
+/** A test can build a script's path in pieces (`'../../scripts/ci/' + file`): a bare file name is tried in the script folders. */
+const BARE = /['"]([\w.-]+\.(?:mjs|sh))['"]/g;
+const EXTENSIONS = ['', '.ts', '.tsx', '.mjs', '.js', '.cjs', '/index.ts', '/index.mjs'];
+const allTracked = new Set(tracked());
+
+/** The tooling modules a source imports; for a test, also the scripts it names (`'scripts', 'ci', 'x.mjs'` counts too). */
+function refs(file: string, src: string, isTest: boolean): string[] {
+  const imported = [...src.matchAll(SPEC)].map(m => {
+    const base = posix.join(posix.dirname(file), m[1]!);
+    return EXTENSIONS.map(e => base + e).find(p => allTracked.has(p));
+  });
+  const named = isTest ? [...src.replace(/['"],\s*['"]/g, '/').matchAll(NAMED)].map(m => m[0]) : [];
+  const bare = isTest
+    ? [...src.matchAll(BARE)].flatMap(m => [`scripts/ci/${m[1]}`, `scripts/${m[1]}`])
+    : [];
+  return [...imported, ...named, ...bare].filter(
+    (f): f is string =>
+      !!f &&
+      allTracked.has(f) &&
+      TOOLING.test(f) &&
+      !UNIT_TEST.test(f) &&
+      !(/\/helpers\//.test(f) && posix.basename(f).replace(/\.(ts|mjs)$/, '') in NOT_TREE_SCANNERS)
+  );
+}
+
+function reachesScanner(test: string, src: string): boolean {
+  const seen = new Set<string>();
+  const queue = refs(test, src, true);
+  for (let f = queue.pop(); f; f = queue.pop()) {
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const body = readFileSync(join(ROOT, f), 'utf8');
+    const shell = f.endsWith('.sh');
+    if ((shell ? SHELL_SCANS : SCANS).test(body)) return true;
+    if (!shell) queue.push(...refs(f, body, false));
+  }
+  return false;
+}
+
 const scanners = tracked('*.test.ts', '*.test.tsx', '*.test.mjs')
   .filter(f => UNIT_TEST.test(f) && !NOT_UNIT.test(f) && inUnitScope(f, loadScope()))
   .filter(f => {
     const src = readFileSync(join(ROOT, f), 'utf8');
-    return SCANS.test(src) || importsScanningHelper(src);
+    return SCANS.test(src) || importsScanningHelper(src) || reachesScanner(f, src);
   });
 
 describe('every repo-scanning unit test is in the fast list or the slow list', () => {
@@ -103,6 +153,18 @@ describe('every repo-scanning unit test is in the fast list or the slow list', (
       true
     );
     expect(importsScanningHelper("import { x } from './helpers/rate-limit-walk';")).toBe(false);
+  });
+
+  it('finds a scanner that reaches the tree through a script it imports or runs', () => {
+    for (const f of [
+      'tests/unit/env-docs-parity.test.ts',
+      'tests/unit/clear-on-empty-gate.test.ts',
+      'tests/unit/ops/host-lock.test.ts',
+      'tests/unit/review-provenance-ci.test.ts',
+      'tests/unit/workers-test-lane.test.ts',
+      'tests/unit/workers-test-split.test.ts',
+    ])
+      expect(scanners, f).toContain(f);
   });
 
   it('every exempt helper still exists, once (a renamed or duplicated helper cannot keep a stale exemption)', () => {

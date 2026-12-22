@@ -52,6 +52,8 @@ const PR_LANE = [
   'typecheck',
   'unit',
   'unit-gate',
+  // OPTIMIZE-1221 #3: proves every added or changed test file ran (PR and merge queue only)
+  'changed-tests-ran',
   'worker-dry-run',
   // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
   'tap-targets',
@@ -221,6 +223,7 @@ describe('ci.yml lanes', () => {
     'typecheck',
     'unit',
     'unit-gate',
+    'changed-tests-ran',
     'app-build',
     'app-builds',
     // TAP-TARGETS-PR-1: a PR guard on the storefront paths (row 902: also a merge group and the nightly; never a push)
@@ -276,11 +279,12 @@ describe('ci.yml lanes', () => {
   });
 
   it('the nightly cron runs the full lane, the Sunday cron adds mutation, neither depends on EBDA_RUNS_ON', () => {
-    // register row 902: the storefront tap-target guard also runs on both crons (not on a push, not on a manual dispatch)
+    // register row 902: the storefront tap-target guard also runs on both crons and a manual dispatch (not on a push)
     const TAP = ['tap-targets', 'tap-targets-gate'];
     expect(runsOn('schedule', '17 1 * * 1-6')).toEqual([...FULL_LANE, ...TAP].sort());
     expect(runsOn('schedule', '17 1 * * 0')).toEqual([...FULL_LANE, ...TAP, 'mutation'].sort());
-    expect(runsOn('workflow_dispatch')).toEqual(FULL_LANE);
+    // CI-SPEED-2 (D06-005): a manual dispatch runs the tap-target guard too
+    expect(runsOn('workflow_dispatch')).toEqual([...FULL_LANE, ...TAP].sort());
     // Ruling CI-HOSTED-1's scheduled no-op is retired
     expect(raw).not.toMatch(/vars\.EBDA_RUNS_ON != ''/);
   });
@@ -391,8 +395,16 @@ describe('scripts/ci-affected.mjs', () => {
     expect(r.lint).toEqual(['-w apps/admin']);
     expect(r.typecheck).toEqual(['apps/admin/tsconfig.json']);
     expect(r.unit).toEqual(['tests/unit', 'apps/admin/src']);
-    // Ordinary source changes do not dry-run the Worker (~9 billed minutes)...
-    expect(r.workers).toEqual([]);
+    // Ordinary source changes do not dry-run the Worker (~9 billed minutes)... except the merchant admin (CI-SPEED-1, below)
+    expect(r.workers).toEqual(['admin']);
+    expect(run('apps/web/src/app/page.tsx').workers).toEqual([]);
+  });
+
+  it('CI-SPEED-1: a PR that reaches apps/admin dry-runs the admin Worker, as the merge queue does (and never web or orders from it)', () => {
+    expect(run('apps/admin/src/app/page.tsx').workers).toEqual(['admin']);
+    expect(run('packages/ui/src/button.tsx').workers).toEqual(['admin']);
+    expect(run('apps/api/src/x.ts').workers).not.toContain('admin');
+    expect(run('tests/unit/x.test.ts').workers).toEqual([]);
   });
 
   it('...but a change to the Worker own config does', () => {

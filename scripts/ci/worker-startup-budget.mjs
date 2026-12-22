@@ -15,7 +15,8 @@
  *                                              [--baseline-ref origin/main] [--cpu-report-only]
  *
  * Two modes. ABSOLUTE (default, nightly/main on a quiet runner): startup CPU must stay under the
- * ceiling in the JSON. RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
+ * ceiling in the JSON, when it has one (the API has none since STARTUP-REAL-NUMBER-1221: its real number is read from
+ * Cloudflare after every deploy, scripts/ci/startup-time-gate.mjs). RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
  * profiled in the SAME job on the SAME runner, samples alternate PR/base, and the PR fails only
  * when the MEDIAN of its samples is slower than the base's median by more than `relative.ratio` plus `relative.slackMs`
  * (relativeEstimate; CI takes 15 pairs; docs/design/startup-budget-relative-estimator.md). A loaded
@@ -101,7 +102,9 @@ export function budgetProblems(measured, budget, { skipCpu = false } = {}) {
         `${label} ${Math.round(measured[key])}${unit} is over the budget of ${budget[key]}${unit}`
       );
   };
-  if (!skipCpu) check('startupCpuMs', 'startup CPU', ' ms');
+  // an app whose budget has no startupCpuMs (the API since STARTUP-REAL-NUMBER-1221) has no absolute CPU ceiling
+  if (!skipCpu && typeof budget.startupCpuMs === 'number')
+    check('startupCpuMs', 'startup CPU', ' ms');
   check('bundleBytes', 'bundle size', ' B');
   check('bundleGzipBytes', 'gzipped bundle size', ' B');
   return problems;
@@ -178,8 +181,16 @@ export function verdict({ measured, budget, banned = [], gate, baselineMs, prMs 
     throw new Error(
       'relative startup CPU comparison without a PR estimate (prMs): refusing to compare the PR minimum with the baseline median'
     );
+  // the promise above ("the absolute ceiling stays in force") needs a ceiling: the API has none, so no baseline means no CPU check at all
+  const unchecked =
+    gate.mode === 'absolute-baseline-unavailable' && typeof budget.startupCpuMs !== 'number';
   return [
     ...budgetProblems(measured, budget, { skipCpu: skip }),
+    ...(unchecked
+      ? [
+          'startup CPU was NOT checked: the baseline could not be built and this app has no absolute ceiling',
+        ]
+      : []),
     ...banned,
     ...(gate.mode === 'relative' ? relativeProblems(prMs, baselineMs, budget.relative) : []),
   ];
@@ -331,6 +342,61 @@ export function printOnDiskContributors(dir, top = 40) {
   console.log(
     `on-disk biggest own files:\n${fmt(files.sort((a, b) => b[1] - a[1]).slice(0, top))}`
   );
+}
+
+/**
+ * QUEUE-RED-ROOTS / OPTIMIZE-1221. Report only: the top contributors to the GZIPPED Worker size, measured for real (each file under the OpenNext
+ * output is gzipped on its own, then grouped by package), because the raw-byte reports above rank by weight that gzips away and the
+ * prebundled OpenNext handler hides its inputs from the metafile. `.open-next/assets` (static files, not in the Worker) is skipped.
+ * Returns { found, pkgs, files } (rows of [name, gzipBytes]) and prints them; a missing directory prints one line saying so.
+ */
+export function printGzipContributors(dir, top = 30, log = console.log) {
+  const byPkg = new Map();
+  const files = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (!(d === dir && (e.name === 'assets' || e.name === 'cache'))) walk(p);
+      } else if (e.isFile() && /\.(m?js|cjs|json|wasm|bin)$/.test(e.name)) {
+        const gz = gzipSync(readFileSync(p)).length;
+        files.push([path.relative(dir, p), gz]);
+        const m = p.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+        const pkg = m ? m[m.length - 1].replace(/^node_modules\/|\/$/g, '') : '(own code)';
+        byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + gz);
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    log(`gzip contributors: ${dir} is not there (nothing to report)`);
+    return { found: false, pkgs: [], files: [] };
+  }
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  const pkgs = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top);
+  const biggest = files.sort((a, b) => b[1] - a[1]).slice(0, top);
+  log(
+    `gzip contributors by package (top ${top}, gzip bytes of each file, under ${dir}):\n${fmt(pkgs)}`
+  );
+  log(`gzip contributors by file (top ${top}):\n${fmt(biggest)}`);
+  return { found: true, pkgs, files: biggest };
+}
+
+/** OPTIMIZE-1221: a size inside the ceiling but past `pct` of it is a warning (the next PR will trip it); over the ceiling is the blocking problem already. */
+export function nearCeilingWarnings(measured, budget, pct = 0.95) {
+  const out = [];
+  for (const [key, label] of [
+    ['bundleBytes', 'bundle size'],
+    ['bundleGzipBytes', 'gzipped bundle size'],
+  ]) {
+    const used = measured[key] / budget[key];
+    if (measured[key] <= budget[key] && used >= pct)
+      out.push(
+        `${label} is at ${(used * 100).toFixed(1)}% of the ceiling (${measured[key]} of ${budget[key]} B); keep it under ${pct * 100}%`
+      );
+  }
+  return out;
 }
 
 /**
@@ -636,6 +702,7 @@ async function main() {
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
     printBundleContributors(metafile, BUNDLE_NAME);
     printOnDiskContributors(path.join(API, '.open-next', 'server-functions'));
+    printGzipContributors(path.join(API, '.open-next'));
     printChunkConsumers(path.join(API, '.open-next', 'server-functions'), 'messages/ar.json');
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
@@ -675,9 +742,9 @@ async function main() {
           // say so loudly, enforce the size budgets, and skip the CPU comparison (no baseline to compare with).
           baselineFailed = true;
           baselineError = String(err);
-          // Loud: the FULL error (annotation-escaped); the absolute ceiling is enforced instead (see cpuGate).
+          // Loud: the FULL error (annotation-escaped). The absolute ceiling is enforced instead where the app has one; else the verdict is red.
           console.warn(
-            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling (${budget.startupCpuMs} ms) is enforced instead.`
+            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling is enforced instead (${budget.startupCpuMs ?? 'this app has none, so the check is red'}).`
           );
           console.error(`baseline ${baselineRef} did not build, full error:\n${baselineError}`);
         }
@@ -739,7 +806,7 @@ async function main() {
     if (process.env.GITHUB_STEP_SUMMARY) {
       writeFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
+        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs === undefined ? 'none (relative + deploy gate)' : `${budget.startupCpuMs} ms`} |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
         { flag: 'a' }
       );
     }
@@ -761,6 +828,8 @@ async function main() {
       problems,
       process.argv.includes('--cpu-report-only')
     );
+    for (const w of nearCeilingWarnings(measured, budget))
+      console.log(`::warning title=${APP_NAME} Worker size near its ceiling::${w}`);
     if (reported.length)
       console.log(
         `::warning title=${APP_NAME} startup CPU (report only, not blocking)::${reported.join('; ')}`

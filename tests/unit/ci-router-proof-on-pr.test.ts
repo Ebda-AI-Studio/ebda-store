@@ -31,9 +31,9 @@ describe('router proof in CI', () => {
     expect(fs.existsSync(path.join(ROOT, 'playwright.router-proof.config.ts'))).toBe(true);
   });
 
-  it('a pull request that matched only the router proof does not run the builder suite; every other event does', () => {
+  it('a pull request never runs the builder suite (CI-SPEED-2); every other event does', () => {
     expect(builder?.if).toContain("github.event_name != 'pull_request'");
-    expect(builder?.if).toContain("needs.changes.outputs.builder_e2e == 'true'");
+    expect(builder?.if).not.toContain('builder_e2e'); // CI-SPEED-2: the path-filtered PR run of the builder suite is gone
   });
 
   it.each([
