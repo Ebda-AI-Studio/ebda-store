@@ -94,13 +94,14 @@ const PARITY: Record<string, Verdict> = {
       'the wallet row stays with balance 0 (the ledger is a financial record); the registry deletes it, Postgres does not',
   },
   returns: {
-    how: 'kept',
-    reason: 'money history; Postgres eraseAccount does not touch returns, the PDPL job scrubs them',
+    how: 'handled',
+    pg: 'not touched (retired path)',
+    do: 'row kept as money history, the text the shopper typed goes',
   },
   shipments: {
-    how: 'kept',
-    reason:
-      'tracking and outcome; Postgres eraseAccount does not touch shipments, the PDPL job overwrites the address JSON',
+    how: 'handled',
+    pg: 'not touched (retired path)',
+    do: 'row kept (tracking, outcome), the delivery address is overwritten',
   },
   audit_logs: {
     how: 'kept',

@@ -1,6 +1,7 @@
 import { applyWalletEntry } from './refund';
 import { scrubReceiptsForOrders } from './instapay-receipts';
 import { redactCards } from './redact-cards';
+import { refreshCustomerIndex } from './search-customers';
 import { ensureSmartLayerSchema, runSmartLayerOp } from './smart-layer';
 import { MoneyError, type SyncSql } from './sync-sql';
 
@@ -21,7 +22,11 @@ import { MoneyError, type SyncSql } from './sync-sql';
  * here, kept like Postgres keeps it (with the reason), or not a shopper's data.
  *
  *  orders            kept for the tax record (Egypt MOF >= 5y): customer link, both address snapshots, customer notes, buyer
- *                    key and area key go; totals, lines, number stay
+ *                    key, area key and checkout network address go; totals, lines, number stay. The network address only feeds the
+ *                    24 h limit on open unpaid orders; a shopper's own closure is refused while an order is open (the merchant route
+ *                    and the retention job are not)
+ *  shipments         kept (tracking, outcome), the delivery address goes
+ *  returns           kept (money history), the text the shopper typed goes
  *  reviews           kept (anonymous review is valid content), author link goes
  *  webhook payloads  `data.customer` removed from the shopper's orders' deliveries and from any with their e-mail
  *  instapay receipts personal fields scrubbed and marked so the screenshots are deleted (the ids come back for the R2 delete)
@@ -82,6 +87,33 @@ const OPEN_ORDER_STATUSES = [
 const OPEN_RETURN_STATUSES = ['pending', 'approved', 'shipped', 'received', 'inspecting'] as const;
 
 export const ANONYMIZED_ADDRESS = '{"anonymized":true}';
+
+/**
+ * What an order's shipments and returns hold about the person: the delivery address and area, the link to the printed label, the
+ * courier's free text (booking message, return reason text, description and place of each status step), and the text the shopper
+ * typed on a return.
+ * The rows stay (tracking, amounts, each status with its time, the reason codes are the store's record). Used by the account
+ * erasure and by the 5-year order clean-up, so the two cannot drift. Idempotent.
+ */
+export function scrubOrderCopies(db: SyncSql, storeId: string, orderIds: string[]): void {
+  if (orderIds.length === 0) return;
+  const ids = JSON.stringify(orderIds);
+  db.run(
+    `UPDATE shipments SET delivery_address = ?, area_key = NULL, error = NULL, return_reason_raw = NULL,
+            label_url = NULL,
+            status_history = (
+              SELECT json_group_array(json_remove(h.value, '$.description', '$.location'))
+                FROM json_each(shipments.status_history) h WHERE h.type = 'object'
+            )
+      WHERE store_id = ? AND order_id IN (SELECT value FROM json_each(?))`,
+    [ANONYMIZED_ADDRESS, storeId, ids]
+  );
+  db.run(
+    `UPDATE returns SET reason_detail = NULL, customer_notes = NULL
+      WHERE store_id = ? AND order_id IN (SELECT value FROM json_each(?))`,
+    [storeId, ids]
+  );
+}
 
 export interface EraseShopperInput {
   storeId: string;
@@ -346,9 +378,11 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     // 4. orders keep money history, lose identity
     db.run(
       `UPDATE orders SET customer_id = NULL, shipping_address = ?, billing_address = ?, customer_notes = NULL,
-              buyer_key = NULL, area_key = NULL, checkout_request_hash = NULL WHERE store_id = ? AND customer_id = ?`,
+              buyer_key = NULL, area_key = NULL, checkout_ip = NULL, checkout_request_hash = NULL
+       WHERE store_id = ? AND customer_id = ?`,
       [ANONYMIZED_ADDRESS, ANONYMIZED_ADDRESS, storeId, userId]
     );
+    scrubOrderCopies(db, storeId, orderIds);
 
     // 5. reviews keep the body, lose the author
     db.run('UPDATE reviews SET customer_id = NULL WHERE store_id = ? AND customer_id = ?', [
@@ -361,6 +395,19 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     // onesignal_subscriptions: admin/staff push devices live on the platform D1 (Ruling NZ-C-11); a shopper has none.
     db.run('DELETE FROM abandoned_carts WHERE store_id = ? AND customer_id = ?', [storeId, userId]);
     db.run('DELETE FROM carts WHERE store_id = ? AND customer_id = ?', [storeId, userId]);
+    // carts without this account that carry its PROVEN e-mail (typed for cart reminders): the address goes, the cart stays
+    if (email1) {
+      db.run(
+        `UPDATE carts SET guest_email = NULL, guest_email_consent_at = NULL
+          WHERE store_id = ? AND lower(guest_email) = lower(?)`,
+        [storeId, email1.trim()]
+      );
+      db.run(
+        `UPDATE abandoned_carts SET customer_email = NULL
+          WHERE store_id = ? AND lower(customer_email) = lower(?)`,
+        [storeId, email1.trim()]
+      );
+    }
     db.run('DELETE FROM wishlists WHERE store_id = ? AND user_id = ?', [storeId, userId]);
     db.run('DELETE FROM push_subscriptions WHERE store_id = ? AND customer_id = ?', [
       storeId,
@@ -440,6 +487,8 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
       }
       out.crmRowsScrubbed = ids.size;
     }
+    // 8b. the customer search index follows in the same section
+    refreshCustomerIndex(db, { customerIds: crmIds, orderIds });
 
     // 9. newsletter + campaign mail
     if (a.email) {
