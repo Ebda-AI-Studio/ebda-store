@@ -22,9 +22,12 @@ const ACTION =
 export function AccountLoadError({
   failure,
   onRetry,
+  part = false,
 }: {
   failure: LoadFailure;
   onRetry: () => void;
+  /** The rest of the page did load: say that a part of it did not. */
+  part?: boolean;
 }) {
   const { t } = useLanguage();
   const storeUrl = useStoreUrl();
@@ -40,12 +43,14 @@ export function AccountLoadError({
             'This order is not in your account. Sign in with the account you ordered with.',
             'الطلب ده مش في حسابك. ادخل بالحساب اللي طلبت بيه.'
           )
-        : failure === 'offline'
-          ? t(
-              'This did not load. Check your connection and try again.',
-              'الصفحة متحمّلتش. اتأكد من اتصالك بالإنترنت وجرّب تاني.'
-            )
-          : t('This did not load. Try again.', 'الصفحة متحمّلتش. جرّب تاني.');
+        : part
+          ? t('This part did not load. Try again.', 'الجزء ده متحمّلش. جرّب تاني.')
+          : failure === 'offline'
+            ? t(
+                'This did not load. Check your connection and try again.',
+                'الصفحة متحمّلتش. اتأكد من اتصالك بالإنترنت وجرّب تاني.'
+              )
+            : t('This did not load. Try again.', 'الصفحة متحمّلتش. جرّب تاني.');
 
   return (
     <div

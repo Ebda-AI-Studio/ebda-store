@@ -12,6 +12,7 @@ import { useLanguage } from '../../../contexts/LanguageContext';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { checkoutPhoneError } from '../../checkout/_lib/phoneField';
 import { TapCheckbox } from '../../../components/TapCheckbox';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
 
 type Status = Awaited<ReturnType<typeof api.getWholesaleStatus>>;
 type CatalogProduct = NonNullable<
@@ -33,9 +34,22 @@ export default function WholesaleClient() {
   const [form, setForm] = useState({ businessName: '', commercialRegNo: '', phone: '', notes: '' });
   const [phoneError, setPhoneError] = useState<string | undefined>(undefined);
 
+  // A failed status read must not show the application form to somebody who may already be approved.
+  const [loadError, setLoadError] = useState<LoadFailure | null>(null);
+  const [catalogError, setCatalogError] = useState<LoadFailure | null>(null);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const load = async () => {
-    const res = await api.getWholesaleStatus();
-    if (res.success && res.data) setStatus(res.data);
+    try {
+      const res = await api.getWholesaleStatus();
+      if (res.success && res.data) {
+        setStatus(res.data);
+        setLoadError(null);
+      } else {
+        setLoadError(loadFailure(res.error?.code));
+      }
+    } catch {
+      setLoadError('offline');
+    }
     setLoading(false);
   };
   useEffect(() => {
@@ -45,16 +59,20 @@ export default function WholesaleClient() {
   useEffect(() => {
     if (!status?.isWholesale) return;
     let cancelled = false;
+    setCatalogError(null);
     void api
       .getWholesaleProducts({ limit: 24 })
       .then(res => {
-        if (!cancelled && res.success && res.data) setCatalog(res.data.products);
+        if (cancelled) return;
+        if (res.success && res.data) setCatalog(res.data.products);
+        // NOT_FOUND is an answer (a paused group has no list), not a failed read.
+        else if (res.error?.code !== 'NOT_FOUND') setCatalogError(loadFailure(res.error?.code));
       })
-      .catch(() => undefined);
+      .catch(() => !cancelled && setCatalogError('offline'));
     return () => {
       cancelled = true;
     };
-  }, [status?.isWholesale]);
+  }, [status?.isWholesale, catalogAttempt]);
 
   const messageFor = (code?: string, fallback?: string) => {
     switch (code) {
@@ -109,6 +127,20 @@ export default function WholesaleClient() {
         aria-label={t('Loading', 'بيحمّل')}
         className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent"
       />
+    );
+
+  if (loadError)
+    return (
+      <div className="max-w-xl space-y-4" data-testid="wholesale-account">
+        <h1 className="text-xl font-semibold">{t('Wholesale account', 'حساب الجملة')}</h1>
+        <AccountLoadError
+          failure={loadError}
+          onRetry={() => {
+            setLoading(true);
+            void load();
+          }}
+        />
+      </div>
     );
 
   const app = status?.application;
@@ -242,6 +274,13 @@ export default function WholesaleClient() {
               : t('Apply for a wholesale account', 'التقديم على حساب جملة')}
           </Button>
         </form>
+      ) : null}
+      {status?.isWholesale && catalogError ? (
+        <AccountLoadError
+          part
+          failure={catalogError}
+          onRetry={() => setCatalogAttempt(n => n + 1)}
+        />
       ) : null}
       {status?.isWholesale && catalog.length > 0 ? (
         <section aria-labelledby="wholesale-catalog-title" data-testid="wholesale-catalog">

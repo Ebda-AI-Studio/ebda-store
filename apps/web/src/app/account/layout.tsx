@@ -44,8 +44,9 @@ const accountNav: Array<{ name: string; nameAr?: string; href: string; icon: str
     icon: 'M3 7h18M5 7v12a1 1 0 001 1h12a1 1 0 001-1V7M9 11h6M9 15h6M8 7V5a1 1 0 011-1h6a1 1 0 011 1v2',
   },
   {
-    // Customer wallet (store credit, D1). Shown only when the API confirms the
-    // wallet for this store (see useWallet) — never on enabledFeatures alone.
+    // Customer wallet (store credit, D1). Shown when the API confirms the wallet
+    // for this store, or when that read failed (see useWallet) — never on
+    // enabledFeatures alone.
     name: 'Wallet',
     nameAr: 'المحفظة',
     href: '/account/wallet',
@@ -66,7 +67,7 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
   const { user, isLoading, isAuthenticated, logout } = useAuth();
   const { isEnabled } = useFeatures();
   const { t } = useLanguage();
-  const { wallet } = useWallet();
+  const { wallet, errorCode: walletUnread } = useWallet();
   const loyaltyLink = useLoyaltyLink();
 
   // Redirect to login if not authenticated once loading completes.
@@ -129,7 +130,8 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
                   .filter(item => {
                     if (item.href === '/account/loyalty') return loyaltyLink !== null;
                     if (item.href === '/account/returns') return isEnabled('returns');
-                    if (item.href === '/account/wallet') return wallet !== null;
+                    // A failed read keeps the way to the page, which says so and retries.
+                    if (item.href === '/account/wallet') return wallet !== null || !!walletUnread;
                     if (item.href === '/account/wholesale') return isEnabled('b2b.wholesale');
                     return true;
                   })
