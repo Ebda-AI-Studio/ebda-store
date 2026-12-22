@@ -210,30 +210,46 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export const SUPER_ADMIN_FANOUT_CAP = 500;
 export async function boundedFanoutStoreIds(ids?: string[]): Promise<string[]> {
+  return (await boundedFanout(ids)).ids;
+}
+
+/** `boundedFanoutStoreIds` with whether stores were left out, which a view built on them has to say. */
+async function boundedFanout(ids?: string[]): Promise<{ ids: string[]; truncated: boolean }> {
   // NEON-ZERO (Ruling NZ-C-4): the hub lists stores from D1 (already capped, newest first).
-  if (!ids && (await hubOnD1())) return (await hubFanoutStoreIds(ALL_STORES)).ids;
+  if (!ids && (await hubOnD1())) return hubFanoutStoreIds(ALL_STORES);
   const all = ids ?? (await storeDirectory()).map(s => s.id);
-  if (all.length <= SUPER_ADMIN_FANOUT_CAP) return all;
+  if (all.length <= SUPER_ADMIN_FANOUT_CAP) return { ids: all, truncated: false };
   logger.warn(
     { stores: all.length, cap: SUPER_ADMIN_FANOUT_CAP },
     '[admin] cross-store fan-out truncated to the cap'
   );
-  return all.slice(0, SUPER_ADMIN_FANOUT_CAP);
+  return { ids: all.slice(0, SUPER_ADMIN_FANOUT_CAP), truncated: true };
 }
 
-async function findProductStoreOnHub(productId: string): Promise<string | null> {
-  const { ids } = await hubFanoutStoreIds(ALL_STORES);
-  const hits = await hubFanout(
-    ids,
-    async sid =>
-      (await (
-        await storeDb(sid)
-      ).product.findUnique({ where: { id: productId }, select: { id: true } }))
-        ? sid
-        : null,
-    () => undefined
-  );
-  return hits.find(h => h.value)?.value ?? null;
+/** The last row of an order export that did not read every store. */
+const STORES_LEFT_OUT = `NOTE: not all stores are included; only the newest ${SUPER_ADMIN_FANOUT_CAP} stores were read.`;
+
+/** Newest stores first, a batch at a time until one holds the product: an older store's product is found too. */
+// pq-allow(unused-export): test seam, imported by tests/unit/admin-store-cap.test.ts
+export async function findProductStoreOnHub(productId: string): Promise<string | null> {
+  // step by what came back: the hub's page size is its own constant
+  for (let offset = 0; ; ) {
+    const { ids, truncated } = await hubFanoutStoreIds(ALL_STORES, undefined, offset);
+    const hits = await hubFanout(
+      ids,
+      async sid =>
+        (await (
+          await storeDb(sid)
+        ).product.findUnique({ where: { id: productId }, select: { id: true } }))
+          ? sid
+          : null,
+      () => undefined
+    );
+    const found = hits.find(h => h.value)?.value;
+    if (found) return found;
+    if (!truncated) return null;
+    offset += ids.length;
+  }
 }
 
 /** On the hub the `store` relation is not a join (DO read clients cannot reach D1): attach {id,name,slug} from the directory. */
@@ -2264,7 +2280,10 @@ router.get(
       // aggregate is assembled store by store (`acrossStores`: one short tenant
       // transaction per store) and merged here. A store admin's dashboard spans
       // only the stores they own.
-      const dashboardStoreIds = await boundedFanoutStoreIds(await ownedStoreIds(owner));
+      // Reading every store for four tiles costs too much past the cap, so the answer says they are partial.
+      const { ids: dashboardStoreIds, truncated: storesTruncated } = await boundedFanout(
+        await ownedStoreIds(owner)
+      );
       // NEON-ZERO (Ruling NZ-C-4): store / account counts and the recent-stores card come from D1 + identity.
       const onHub = await hubOnD1();
       const [storeCount, userCount, orderTotals, recentStores, recentOrdersPage] =
@@ -2369,6 +2388,7 @@ router.get(
             users: userCount,
             orders: orderCount,
             revenue: revenueResult._sum.total || 0,
+            ...(storesTruncated ? { storesTruncated } : {}),
           },
           recentStores,
           recentOrders,
@@ -2401,7 +2421,11 @@ router.get(
       // products is RLS-protected; this is a cross-store super-admin list, so it
       // is read store by store and merged (see lib/cross-store.ts). The `storeId`
       // query filter narrows which stores are visited.
-      const { rows: productRows, total } = await pageAcrossStores({
+      const {
+        rows: productRows,
+        total,
+        storesTruncated,
+      } = await pageAcrossStores({
         storeIds: storeIdsFromFilter(storeId),
         skip,
         take: limit,
@@ -2446,6 +2470,7 @@ router.get(
             limit,
             total,
             totalPages: Math.ceil(total / limit),
+            storesTruncated,
           },
         },
       });
@@ -2546,7 +2571,11 @@ router.get(
 
       // orders is RLS-protected; this is a cross-store super-admin list, read
       // store by store and merged (see lib/cross-store.ts).
-      const { rows: orderRows, total } = await pageAcrossStores({
+      const {
+        rows: orderRows,
+        total,
+        storesTruncated,
+      } = await pageAcrossStores({
         storeIds: storeIdsFromFilter(storeId),
         skip,
         take: limit,
@@ -2586,6 +2615,7 @@ router.get(
             limit,
             total,
             totalPages: Math.ceil(total / limit),
+            storesTruncated,
           },
         },
       });
@@ -2621,7 +2651,11 @@ router.get(
 
       // customers is RLS-protected; this is a cross-store super-admin list, read
       // store by store and merged (see lib/cross-store.ts).
-      const { rows: customerRows, total } = await pageAcrossStores({
+      const {
+        rows: customerRows,
+        total,
+        storesTruncated,
+      } = await pageAcrossStores({
         storeIds: storeIdsFromFilter(storeId),
         skip,
         take: limit,
@@ -2662,6 +2696,7 @@ router.get(
             limit,
             total,
             totalPages: Math.ceil(total / limit),
+            storesTruncated,
           },
         },
       });
@@ -2745,7 +2780,7 @@ router.get(
   async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const { planCapsReport } = await import('../services/plan-caps-report.js');
-      const ids = await boundedFanoutStoreIds();
+      const { ids, truncated } = await boundedFanout();
       const report = await planCapsReport(ids);
       const meta = report.over.length
         ? (await hubOnD1())
@@ -2760,7 +2795,7 @@ router.get(
         success: true,
         data: {
           ...report,
-          truncated: ids.length >= SUPER_ADMIN_FANOUT_CAP,
+          truncated,
           over: report.over.map(r => ({
             ...r,
             slug: byId.get(r.storeId)?.slug ?? null,
@@ -2860,7 +2895,7 @@ router.get(
           }));
           return { today, month, cached, stats };
         };
-        const storeIdsForAi = await boundedFanoutStoreIds();
+        const { ids: storeIdsForAi, truncated: storesTruncated } = await boundedFanout();
         // `ai_usage` on D1 has no RLS: one plain pass, no Postgres transaction per store. Before the cutover it is store by store
         // (`acrossStores`, one short tenant transaction each) because the Postgres table is strict-RLS.
         const perStore = (await platformFamilyOnD1('ai-usage'))
@@ -2992,6 +3027,7 @@ router.get(
             // the UI must say so instead of implying the difference was free.
             monthUnpricedCalls: platformUnpricedCalls,
             ratesConfigured: hasAnyRateConfigured(),
+            ...(storesTruncated ? { storesTruncated } : {}),
           },
           stores: storeRows,
         };
@@ -3251,13 +3287,14 @@ router.get(
       // cursor loop fetches one page, streams it to the response, then closes the
       // transaction, which keeps lifetimes <1s even on large exports (a single
       // long one would blow the 30s budget).
+      const filtered = storeIdsFromFilter(storeId);
+      const hub = !filtered && (await hubOnD1()) ? await hubFanoutStoreIds(ALL_STORES) : undefined;
       const exportStoreIds =
-        storeIdsFromFilter(storeId) ??
-        ((await hubOnD1())
-          ? (await hubFanoutStoreIds(ALL_STORES)).ids
-          : (await prisma.store.findMany({ select: { id: true }, orderBy: { id: 'asc' } })).map(
-              st => st.id
-            ));
+        filtered ??
+        hub?.ids ??
+        (await prisma.store.findMany({ select: { id: true }, orderBy: { id: 'asc' } })).map(
+          st => st.id
+        );
       for (const exportStoreId of exportStoreIds) {
         let cursor: string | undefined;
         while (true) {
@@ -3323,6 +3360,8 @@ router.get(
         }
       }
 
+      if (hub?.truncated) res.write(csvField(STORES_LEFT_OUT) + '\n');
+
       logger.info(
         { userId: req.user?.userId, totalRows, storeId, status, paymentStatus },
         'admin: order export completed'
@@ -3373,13 +3412,15 @@ router.get(
 
       // Per store (each in its own tenant transaction), merged oldest-first and
       // cut to the same 50 000-row ceiling as before.
-      const orders = (
+      const filtered = storeIdsFromFilter(storeId);
+      const hub = !filtered && (await hubOnD1()) ? await hubFanoutStoreIds(ALL_STORES) : undefined;
+      const all = (
         await acrossStoresFlat(
           async sid =>
             (await storeDb(sid)).order.findMany({
               where: { ...where, storeId: sid },
               orderBy: { createdAt: 'asc' },
-              take: 50000,
+              take: 50001, // one past the ceiling, so a single cut store is noticed too
               select: {
                 id: true,
                 orderNumber: true,
@@ -3397,15 +3438,12 @@ router.get(
             }),
           {
             // the cap is the hub's (D1 list); off the hub no filter still means every store, as before
-            storeIds:
-              storeIdsFromFilter(storeId) ??
-              ((await hubOnD1()) ? await boundedFanoutStoreIds() : undefined),
+            storeIds: filtered ?? hub?.ids,
             abortOnError: true,
           }
         )
-      )
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-        .slice(0, 50000);
+      ).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      const orders = all.slice(0, 50000);
 
       const rows = (await attachCustomerRel(await attachStoreRel(orders, HUB_ON), HUB_ON)).map(
         o => {
@@ -3444,6 +3482,17 @@ router.get(
         userAgent: req.headers['user-agent'],
       });
 
+      const notes = [
+        ...(hub?.truncated ? [STORES_LEFT_OUT] : []),
+        ...(all.length > orders.length
+          ? ['NOTE: not all orders are included; only the oldest 50,000 are.']
+          : []),
+      ];
+      const sheetRows: Array<Record<string, unknown>> = [
+        ...rows,
+        ...notes.map(orderNumber => ({ orderNumber })),
+      ];
+
       const date = new Date().toISOString().slice(0, 10);
       await streamXlsxResponse(res, {
         filename: `orders-export-${date}.xlsx`,
@@ -3467,7 +3516,7 @@ router.get(
           { header: 'Shipping Area', key: 'shippingArea', width: 18 },
           { header: 'Created At', key: 'createdAt', width: 26 },
         ],
-        rows,
+        rows: sheetRows,
       });
     } catch (error) {
       next(error);

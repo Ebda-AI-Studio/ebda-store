@@ -383,7 +383,9 @@ export default function ReorderPage() {
               <ArrowStart />
             </Button>
             <span className="text-muted-foreground">
-              {meta.page} / {meta.totalPages}
+              <bdi dir="ltr">
+                {meta.page} / {meta.totalPages}
+              </bdi>
             </span>
             <Button
               type="button"

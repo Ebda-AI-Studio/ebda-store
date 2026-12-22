@@ -7,6 +7,7 @@ export interface DashboardStats {
   totalRevenue: number;
   totalOrders: number;
   totalCustomers: number;
+  buyersPartial?: boolean;
   totalProducts: number;
   averageOrderValue: number;
   revenueChange: number;

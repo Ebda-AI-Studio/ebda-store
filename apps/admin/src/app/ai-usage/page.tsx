@@ -48,6 +48,8 @@ interface PlatformTotals {
   /** False when AI_MODEL_RATES is unset — lets the UI explain an empty column
    *  instead of showing a confident zero. */
   ratesConfigured: boolean;
+  /** True when the totals cover only the newest 500 stores. */
+  storesTruncated?: boolean;
 }
 
 interface StoreUsageRow {
@@ -336,6 +338,10 @@ function PlatformAiUsagePageInner() {
           {t('unpricedCallsBody')}
         </div>
       ) : null}
+
+      {platform.storesTruncated && (
+        <p className="mb-6 text-sm text-warning-ink">{t('partialStores')}</p>
+      )}
 
       {platform.monthCostMicros > 0 && (
         <p className="mb-6 text-sm text-muted-foreground">{t('spendCurrencyNote')}</p>

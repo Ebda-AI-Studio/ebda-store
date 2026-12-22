@@ -650,7 +650,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',
-      mfaTitle: 'المصادقة الثنائية',
+      mfaTitle: 'التحقق بخطوتين',
       mfaSubtitle: 'اكتب الكود المكوّن من 6 أرقام من تطبيق المصادقة (أو كود احتياطي).',
       mfaCodeLabel: 'رمز المصادقة',
       mfaVerify: 'تحقّق',

@@ -126,6 +126,24 @@ describe('PlanStep', () => {
       expect(card(code).textContent).not.toContain('productsUnlimited');
   });
 
+  it('GROWTH-SUPPORT-SAME-1222: no plan card names a support level, every plan has the same support', async () => {
+    setup();
+    for (const code of ['basic', 'growth', 'business'])
+      expect(card(code).textContent).not.toMatch(/support/i);
+    // Business keeps four lines: its fourth is now the same perk line as Growth.
+    expect(card('business').querySelectorAll('li')[3]!.textContent).toBe(
+      card('growth').querySelectorAll('li')[3]!.textContent
+    );
+    // Nor does any admin string, in either language, promise a plan faster or better support.
+    for (const messages of [
+      (await import('../../../i18n/messages/en.json')).default,
+      (await import('../../../i18n/messages/ar.json')).default,
+    ])
+      expect(JSON.stringify(messages)).not.toMatch(
+        /priority support|dedicated support|دعم بالأولوية|أولوية (في )?الدعم|دعم مميز/i
+      );
+  });
+
   it('selecting a card saves at once with the existing trial-plan call and remembers it', async () => {
     const { onPlanSaved } = setup();
     fireEvent.click(plan(/Business/));

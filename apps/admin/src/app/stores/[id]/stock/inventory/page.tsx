@@ -17,6 +17,10 @@ import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { collectOpenStockFlags } from '@/lib/collect-pages';
+import { useFeatures } from '@/hooks/useFeatures';
+import { navFeatureState } from '@/lib/nav-lock';
+import { featureForStorePath } from '@/lib/route-feature-gates';
+import { LockBadge } from '@/components/admin-layout/LockBadge';
 
 // ─── Select-all checkbox (indeterminate-aware) ─────────────────────────────────
 
@@ -97,6 +101,12 @@ export default function StockInventoryPage() {
   const locale = useLocale();
   const t = useT('stock.inventory');
   const tc = useT('common');
+  const { isEnabled, isLoading: featuresLoading } = useFeatures();
+  // The same verdict as the «تسويات» tab: a lock where an upgrade would open the page, nothing where no plan would.
+  const adjust = navFeatureState(
+    featureForStorePath(`/stores/${storeId}/stock/adjustments/new`, storeId),
+    { isEnabled, isLoading: featuresLoading, isSuperAdmin: false }
+  );
 
   // ?filter= is set when navigating from a KPI card in InventoryStatsCards.
   // Accepted values: 'low_stock' | 'out_of_stock'. Applied client-side so we
@@ -530,20 +540,22 @@ export default function StockInventoryPage() {
                   alignEnd: true,
                   mobileActions: true,
                   className: 'w-28',
-                  cell: p => (
-                    <Button
-                      type="button"
-                      onClick={() =>
-                        router.push(
-                          `/stores/${storeId}/stock/adjustments/new?productId=${p.id}&newQty=${p.totalInventory ?? p.inventory}`
-                        )
-                      }
-                      variant="link"
-                      size="sm"
-                    >
-                      {t('quickAdjust')}
-                    </Button>
-                  ),
+                  cell: p =>
+                    adjust === 'hidden' ? null : (
+                      <Button
+                        type="button"
+                        onClick={() =>
+                          router.push(
+                            `/stores/${storeId}/stock/adjustments/new?productId=${p.id}&newQty=${p.totalInventory ?? p.inventory}`
+                          )
+                        }
+                        variant="link"
+                        size="sm"
+                      >
+                        {t('quickAdjust')}
+                        {adjust === 'locked' && <LockBadge />}
+                      </Button>
+                    ),
                 },
               ];
               return (

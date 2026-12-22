@@ -22,11 +22,18 @@ const h = vi.hoisted(() => ({
   payFindMany: vi.fn(),
   // the SQL customer match behind `?search=` (Search P2: matchingCustomers, a store-scoped definer)
   matching: vi.fn(),
+  // set for a store whose registered customers live in its Durable Object
+  authCall: null as null | ((op: string, args: { limit: number }) => Promise<unknown>),
   // The store's snapshot rows; the two mocks below query them faithfully.
   rfmRows: [] as Array<{ customerId: string; segment: string }>,
   caller: { role: 'store_admin' as string, userId: 'admin-a' },
 }));
 
+vi.mock('@api/lib/customer-auth', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  customerAuthRoute: async () =>
+    h.authCall ? { kind: 'do', client: { call: h.authCall } } : { kind: 'pg' },
+}));
 vi.mock('@api/lib/customer-groups-store', async () => {
   const { CustomerGroups } = await import('@api/lib/customer-groups');
   return { loadCustomerGroups: async () => new CustomerGroups([]) };
@@ -153,6 +160,7 @@ const noMatches = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.matching.mockResolvedValue(noMatches);
+  h.authCall = null;
   h.caller = { role: 'store_admin', userId: 'admin-a' };
   h.returnGroupBy.mockResolvedValue([]);
   h.returnFindMany.mockResolvedValue([]);
@@ -345,6 +353,25 @@ describe('zero-order union (issue 2051)', () => {
     const res = await request(app).get(`/api/v1/stores/${STORE}/customers`);
     expect(res.body.data.meta.truncated).toBe(true);
     expect(res.body.data.meta.total).toBe(MAX_ZERO_ORDER_CUSTOMERS);
+  });
+
+  it('says so when a Durable Object store has more sign-ups than the cap', async () => {
+    h.orderFindMany.mockResolvedValue([]);
+    let signups = MAX_ZERO_ORDER_CUSTOMERS + 1;
+    // answers like the DO's `newest`: never more than asked for
+    h.authCall = async (_op, { limit }) =>
+      Array.from({ length: Math.min(signups, limit) }, (_, i) => ({
+        id: `z${i}`,
+        email: `z${i}@x.test`,
+        firstName: 'Z',
+        lastName: `${i}`,
+        phone: null,
+      }));
+    const more = await request(app).get(`/api/v1/stores/${STORE}/customers`);
+    expect(more.body.data.meta.truncated).toBe(true);
+    signups = MAX_ZERO_ORDER_CUSTOMERS;
+    const all = await request(app).get(`/api/v1/stores/${STORE}/customers`);
+    expect(all.body.data.meta.truncated).toBe(false);
   });
 
   it('still unions zero-order users when the ORDER scan was truncated (the query is exact)', async () => {

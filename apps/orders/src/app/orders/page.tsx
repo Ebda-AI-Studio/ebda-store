@@ -768,7 +768,9 @@ export default function OrdersListPage() {
               {dir === 'rtl' ? '›' : '‹'}
             </button>
             <span className="flex-1 text-center text-sm text-muted-foreground">
-              {pagination.page} / {pagination.totalPages}
+              <bdi dir="ltr">
+                {pagination.page} / {pagination.totalPages}
+              </bdi>
             </span>
             <button
               type="button"

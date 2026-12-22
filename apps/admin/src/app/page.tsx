@@ -125,6 +125,9 @@ export default function DashboardPage() {
     >
       {/* Stats Grid */}
       <StatsGrid stats={stats} isLoading={isLoading} />
+      {stats?.storesTruncated && !isLoading ? (
+        <p className="mt-2 text-sm text-warning-ink">{t('partialStores')}</p>
+      ) : null}
 
       <ReferralCard referrals={stats?.referrals} />
 

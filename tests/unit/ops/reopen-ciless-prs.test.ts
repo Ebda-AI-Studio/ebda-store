@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script, no types
-import { findCilessPrs } from '../../../scripts/ci/reopen-ciless-prs.mjs';
+import { findCilessPrs, listOpenPrs } from '../../../scripts/ci/reopen-ciless-prs.mjs';
 
 const NOW = Date.parse('2026-11-16T14:30:00Z');
 const old = '2026-11-16T14:01:15Z';
@@ -34,5 +34,16 @@ describe('reopen-ciless-prs (G56)', () => {
   });
   it('ignores drafts and non-main bases', () => {
     expect(findCilessPrs([pr({ draft: true }), pr({ base: 'x' })], {}, NOW)).toHaveLength(0);
+  });
+});
+
+describe('listOpenPrs', () => {
+  it('reads past the first page of 100', () => {
+    const open = Array.from({ length: 101 }, (_, n) => ({ number: n + 1 }));
+    const api = (_cmd: string, path: string) => {
+      const page = Number(/[&?]page=(\d+)/.exec(path)?.[1] ?? 1);
+      return open.slice((page - 1) * 100, page * 100);
+    };
+    expect(listOpenPrs(api, 'o/r')).toHaveLength(101);
   });
 });

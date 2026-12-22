@@ -51,14 +51,12 @@ function planLines(t: Translate, locale: 'ar' | 'en', l: PlanLimits): string[] {
         : l.maxProducts === null
           ? t('feat.productsUnlimited')
           : t('feat.products', { n: n(l.maxProducts) });
-  const fourth =
-    l.supportTier === 'priority'
-      ? t('feat.supportPriority')
-      : l.brandingRemoval
-        ? t('feat.branding', {
-            product: locale === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn,
-          })
-        : t('feat.domain');
+  // No card names a support level: every plan has the same support (GROWTH-SUPPORT-SAME-1222).
+  const fourth = l.brandingRemoval
+    ? t('feat.branding', {
+        product: locale === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn,
+      })
+    : t('feat.domain');
   return [orders, staff, third, fourth];
 }
 
