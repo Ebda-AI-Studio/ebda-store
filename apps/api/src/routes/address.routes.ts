@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { prisma } from '@ebda/database';
 import { storeWriter } from '../lib/repo-factory';
+import { createAddress, removeAddress, updateAddress } from '../lib/address-book';
 import { AppError } from '../middleware/error-handler';
 import { egyptAddressSchema, isBlankPhone } from '@ebda/shared';
 import { omitUnchangedLegacyPhones } from '../lib/legacy-phone';
@@ -20,7 +21,7 @@ const VALIDATED_STORE = Symbol('ebda.addressStore');
  *    absent is fine, present must be ONE well-formed id equal to the token's store, otherwise 403 (an array, a duplicate that
  *    Node joins with a comma, or any other shape is a 400). A customer token with no store is a 400 `STORE_REQUIRED`.
  *  - every other role is refused 400 `ADDRESS_BOOK_CUSTOMER_ONLY` (Ruling NZ-INTEG-ADDR-1).
- * The one validated id is what `userContext` and `storeWriter` both receive.
+ * The one validated id is what `userContext`, `storeWriter` (reads) and `lib/address-book.ts` (writes) receive.
  */
 function resolveAddressStore(req: Request, _res: Response, next: NextFunction): void {
   try {
@@ -62,6 +63,13 @@ async function addressDb(req: Request) {
   const storeId = addressStoreId(req);
   if (!storeId) return prisma;
   return (await storeWriter(storeId)) as unknown as typeof prisma;
+}
+
+/** Every write goes to the store's own database as one operation (lib/address-book.ts), so it always needs the validated store. */
+function requiredStoreId(req: Request): string {
+  const storeId = addressStoreId(req);
+  if (!storeId) throw new AppError(400, 'STORE_REQUIRED', 'Store is required for the address book');
+  return storeId;
 }
 
 // RLS cutover Phase 1c (docs/plans/done/2026-07-02-rls-cutover.md) — this router
@@ -157,46 +165,28 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 
     const data = parsed.data;
 
-    // If this address is being set as default, unset all other defaults first
-    if (data.isDefault) {
-      await (
-        await addressDb(req)
-      ).address.updateMany({
-        where: { userId, isDefault: true },
-        data: { isDefault: false },
-      });
-    }
-
-    // If this is the user's first address, make it default automatically
-    const existingCount = await (await addressDb(req)).address.count({ where: { userId } });
-    const isDefault = data.isDefault ?? existingCount === 0;
-
-    const address = await (
-      await addressDb(req)
-    ).address.create({
-      data: {
-        userId,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        address1: data.address1,
-        address2: data.address2,
-        city: data.city,
-        governorate: data.governorate ?? '',
-        governorateAr: data.governorateAr ?? '',
-        // `state` is required by the DB but optional in the API since Egypt
-        // doesn't really use it. Persist an empty string when omitted.
-        state: data.state ?? '',
-        area: data.area,
-        areaAr: data.areaAr ?? '',
-        street: data.street,
-        building: data.building,
-        floor: data.floor,
-        apartment: data.apartment,
-        postalCode: data.postalCode,
-        country: data.country,
-        phone: data.phone,
-        isDefault,
-      },
+    // The store decides which address ends up as the one default, in the same step as the write.
+    const address = await createAddress(requiredStoreId(req), userId, {
+      firstName: data.firstName,
+      lastName: data.lastName,
+      address1: data.address1,
+      address2: data.address2,
+      city: data.city,
+      governorate: data.governorate ?? '',
+      governorateAr: data.governorateAr ?? '',
+      // `state` is required by the DB but optional in the API since Egypt
+      // doesn't really use it. Persist an empty string when omitted.
+      state: data.state ?? '',
+      area: data.area,
+      areaAr: data.areaAr ?? '',
+      street: data.street,
+      building: data.building,
+      floor: data.floor,
+      apartment: data.apartment,
+      postalCode: data.postalCode,
+      country: data.country,
+      phone: data.phone,
+      isDefault: data.isDefault,
     });
 
     res.status(201).json({
@@ -250,44 +240,29 @@ router.put('/:id', async (req: Request, res: Response, next: NextFunction) => {
 
     const data = parsed.data;
 
-    // If setting this address as default, unset others
-    if (data.isDefault) {
-      await (
-        await addressDb(req)
-      ).address.updateMany({
-        where: { userId, isDefault: true, id: { not: id } },
-        data: { isDefault: false },
-      });
-    }
-
-    const address = await (
-      await addressDb(req)
-    ).address.update({
-      where: { id, userId },
-      data: {
-        ...(data.firstName !== undefined && { firstName: data.firstName }),
-        ...(data.lastName !== undefined && { lastName: data.lastName }),
-        ...(data.address1 !== undefined && { address1: data.address1 }),
-        ...(data.address2 !== undefined && { address2: data.address2 }),
-        ...(data.city !== undefined && { city: data.city }),
-        ...(data.governorate !== undefined && { governorate: data.governorate }),
-        ...(data.governorateAr !== undefined && { governorateAr: data.governorateAr }),
-        ...(data.state !== undefined && { state: data.state }),
-        ...(data.area !== undefined && { area: data.area }),
-        ...(data.areaAr !== undefined && { areaAr: data.areaAr }),
-        ...(data.street !== undefined && { street: data.street }),
-        ...(data.building !== undefined && { building: data.building }),
-        ...(data.floor !== undefined && { floor: data.floor }),
-        ...(data.apartment !== undefined && { apartment: data.apartment }),
-        ...(data.postalCode !== undefined && { postalCode: data.postalCode }),
-        ...(data.country !== undefined && { country: data.country }),
-        // Blank means "remove the number" on an edit (null); a number is stored normalised. Never ''.
-        ...(data.phone !== undefined && { phone: data.phone }),
-        ...(data.phone === undefined &&
-          typeof body?.phone === 'string' &&
-          isBlankPhone(body.phone) && { phone: null }),
-        ...(data.isDefault !== undefined && { isDefault: data.isDefault }),
-      },
+    const address = await updateAddress(requiredStoreId(req), userId, id, {
+      ...(data.firstName !== undefined && { firstName: data.firstName }),
+      ...(data.lastName !== undefined && { lastName: data.lastName }),
+      ...(data.address1 !== undefined && { address1: data.address1 }),
+      ...(data.address2 !== undefined && { address2: data.address2 }),
+      ...(data.city !== undefined && { city: data.city }),
+      ...(data.governorate !== undefined && { governorate: data.governorate }),
+      ...(data.governorateAr !== undefined && { governorateAr: data.governorateAr }),
+      ...(data.state !== undefined && { state: data.state }),
+      ...(data.area !== undefined && { area: data.area }),
+      ...(data.areaAr !== undefined && { areaAr: data.areaAr }),
+      ...(data.street !== undefined && { street: data.street }),
+      ...(data.building !== undefined && { building: data.building }),
+      ...(data.floor !== undefined && { floor: data.floor }),
+      ...(data.apartment !== undefined && { apartment: data.apartment }),
+      ...(data.postalCode !== undefined && { postalCode: data.postalCode }),
+      ...(data.country !== undefined && { country: data.country }),
+      // Blank means "remove the number" on an edit (null); a number is stored normalised. Never ''.
+      ...(data.phone !== undefined && { phone: data.phone }),
+      ...(data.phone === undefined &&
+        typeof body?.phone === 'string' &&
+        isBlankPhone(body.phone) && { phone: null }),
+      ...(data.isDefault !== undefined && { isDefault: data.isDefault }),
     });
 
     res.json({
@@ -323,22 +298,8 @@ router.delete('/:id', async (req: Request, res: Response, next: NextFunction) =>
       return;
     }
 
-    await (await addressDb(req)).address.delete({ where: { id, userId } });
-
-    // If the deleted address was default, promote the most recently created address
-    if (existing.isDefault) {
-      const next = await (
-        await addressDb(req)
-      ).address.findFirst({
-        where: { userId },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (next) {
-        await (
-          await addressDb(req)
-        ).address.update({ where: { id: next.id, userId }, data: { isDefault: true } });
-      }
-    }
+    // If it was the default, the store promotes the newest remaining address in the same step.
+    await removeAddress(requiredStoreId(req), userId, id);
 
     res.json({
       success: true,

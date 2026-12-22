@@ -105,6 +105,7 @@ export type {
   SmartLayerAnswer,
   SmartLayerOp,
 } from './do/smart-layer';
+export { answerAddressOp, type AddressAnswer, type AddressBookClient } from './do/address-book';
 export { scrubUserFromStoreDo } from './platform-erasure';
 export type { ReceiptRow as InstapayReceiptRow } from './do/instapay-receipts';
 export type { VectorWork, VectorizeLike, EmbeddingProviderLike } from './do/search-vectors';

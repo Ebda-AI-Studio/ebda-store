@@ -174,6 +174,8 @@ export default function AddressesClient() {
       const result = await api.delete(`/addresses/${deleteTargetId}`);
       if (result.success) {
         setAddresses(prev => prev.filter(a => a.id !== deleteTargetId));
+        // The store may have made another address the default: show the list as it is saved.
+        void fetchAddresses();
         success(
           t('Address deleted', 'العنوان اتمسح'),
           t('The address has been removed.', 'العنوان اتشال.')

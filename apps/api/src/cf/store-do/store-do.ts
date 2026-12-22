@@ -58,6 +58,9 @@ import {
   runSmartLayerOp,
   SMART_LAYER_RETENTION_MS,
   type SmartLayerAnswer,
+  answerAddressOp,
+  type AddressAnswer,
+  type AddressBookClient,
   purgeCustomerAuth,
   type AuthAnswer,
   ensureIdempotencySchema,
@@ -653,6 +656,24 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     if (isStoreClosed(this.sync) && !/^(eraseStore|eraseUser|purgeBefore)$/.test(op))
       return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
     return answerSmartLayerOp(this.sync, op, argsJson);
+  }
+
+  /**
+   * A shopper's address book (packages/repo/src/do/address-book.ts): one named write = one transaction, which also decides the single
+   * default address. A refusal is an ANSWER. A closed store refuses every write.
+   */
+  async addressOp(storeId: string, op: string, argsJson: string): Promise<AddressAnswer> {
+    try {
+      this.bind(storeId);
+    } catch (e) {
+      if (e instanceof StoreMismatch)
+        return { ok: false, code: 'STORE_MISMATCH', status: 403, message: e.message };
+      return { ok: false, code: 'STORE_NOT_FOUND', status: 404, message: 'store not found' };
+    }
+    if (isStoreClosed(this.sync))
+      return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
+    const client = (await this.lite(storeId)) as unknown as AddressBookClient;
+    return answerAddressOp(client, op, argsJson);
   }
 
   /**
