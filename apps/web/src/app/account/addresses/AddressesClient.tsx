@@ -9,6 +9,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { saveErrorText } from '../save-error';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
 import { optionalPhoneError } from '../../checkout/_lib/phoneField';
 import { TapCheckbox } from '../../../components/TapCheckbox';
 
@@ -76,6 +77,7 @@ export default function AddressesClient() {
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [loadError, setLoadError] = useState<LoadFailure | null>(null);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -88,9 +90,13 @@ export default function AddressesClient() {
       const result = await api.get<{ addresses: Address[] }>('/addresses');
       if (result.success && result.data) {
         setAddresses(result.data.addresses || []);
+        setLoadError(null);
+      } else {
+        // A failed read is not an empty address book.
+        setLoadError(loadFailure(result.error?.code));
       }
     } catch {
-      // Silently fail - user may not have any addresses yet
+      setLoadError('offline');
     } finally {
       setIsLoading(false);
     }
@@ -268,7 +274,7 @@ export default function AddressesClient() {
             {t('Manage your delivery addresses', 'إدارة عناوين التوصيل')}
           </p>
         </div>
-        {!isAdding && (
+        {!isAdding && !loadError && (
           <Button onClick={() => setIsAdding(true)}>
             <svg className="me-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -427,6 +433,17 @@ export default function AddressesClient() {
         </div>
       )}
 
+      {loadError && (
+        <AccountLoadError
+          part={addresses.length > 0}
+          failure={loadError}
+          onRetry={() => {
+            setIsLoading(true);
+            void fetchAddresses();
+          }}
+        />
+      )}
+
       {addresses.length > 0 ? (
         <div className="grid gap-4 sm:grid-cols-2">
           {addresses.map(address => (
@@ -482,7 +499,7 @@ export default function AddressesClient() {
             </div>
           ))}
         </div>
-      ) : !isAdding ? (
+      ) : !isAdding && !loadError ? (
         <div className="rounded-xl border bg-card p-12 text-center shadow-sm">
           <svg
             className="mx-auto h-12 w-12 text-muted-foreground"
