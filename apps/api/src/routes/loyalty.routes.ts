@@ -9,6 +9,7 @@ import { tenantContext } from '../middleware/tenant-context';
 import { rangeOrLegacyDays } from '../lib/report-range';
 import { assertStoreCustomer } from '../lib/store-customer';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
+import { loyaltyJoinLimiter } from '../middleware/public-form-limiter';
 
 // TWO routers, deliberately. The admin half is mounted ONLY at the bare
 // '/stores' prefix; the customer half is the only thing mounted at '/public'
@@ -406,6 +407,7 @@ publicRouter.get(
 // POST /public/:storeId/loyalty/join - Join loyalty program
 publicRouter.post(
   '/:storeId/loyalty/join',
+  loyaltyJoinLimiter,
   authenticate,
   requireCustomerStoreMatch,
   requireFeature('loyalty'), // BE:S-29 / D7

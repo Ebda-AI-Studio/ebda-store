@@ -14,6 +14,7 @@ import {
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { refuseDemoStore } from '../middleware/demo-store';
+import { pushSubscribeLimiter, pushUnsubscribeLimiter } from '../middleware/public-form-limiter';
 import { featureService } from '../services/feature.service';
 import { notificationConfigService } from '../services/notification-config.service';
 import { pushService } from '../services/push.service';
@@ -452,6 +453,7 @@ router.get(
 // the storefront sends.
 publicRouter.post(
   '/:storeId/push/subscribe',
+  pushSubscribeLimiter,
   refuseDemoStore,
   requireFeature('push_notifications'),
   // Ruling PUSH-AUDIENCE-1: bind the device to the logged-in CUSTOMER (a guest stays unbound and so is never addressable
@@ -489,6 +491,7 @@ publicRouter.post(
 // Remove a push subscription
 publicRouter.post(
   '/:storeId/push/unsubscribe',
+  pushUnsubscribeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { endpoint } = pushUnsubscribeSchema.parse(req.body);
