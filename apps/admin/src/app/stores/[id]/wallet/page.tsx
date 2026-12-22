@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { useCustomerName } from '@/lib/people';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet } from '../../../../lib/api';
 import { DataTable } from '../../../../components/mobile/DataTable';
@@ -185,7 +185,7 @@ export default function WalletPage() {
                       header: t('colContact'),
                       cell: row => (
                         <span className="text-muted-foreground" dir="ltr">
-                          {row.customer.phone || row.customer.email || '—'}
+                          {row.customer.phone || shownEmail(row.customer.email) || '—'}
                         </span>
                       ),
                     },

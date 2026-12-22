@@ -179,6 +179,7 @@ tests/unit/effective-inventory.test.ts
 tests/unit/email-client-safe-layout.test.ts
 tests/unit/email-domain-allowlist.test.ts
 tests/unit/embed-doc-callers.test.ts
+tests/unit/erased-person-never-raw.test.ts
 tests/unit/export-formula-injection-sweep.test.ts
 tests/unit/external-fetch-has-timeout.test.ts
 tests/unit/finance-tz-lookup-no-extra-tx.test.ts
@@ -254,6 +255,7 @@ tests/unit/ops/cf-backup.test.ts
 tests/unit/ops/zod-root-alias.test.ts
 tests/unit/order-event-labels.test.ts
 tests/unit/order-tax-resolver-gating.test.ts
+tests/unit/orders-erased-customer-name.test.ts
 tests/unit/password-policy.test.ts
 tests/unit/payment-settings-purge-storefront.test.ts
 tests/unit/pending-change-set.test.ts

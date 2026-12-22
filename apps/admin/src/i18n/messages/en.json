@@ -1,6 +1,7 @@
 {
   "common": {
     "deletedAccount": "Deleted account",
+    "deletedCustomer": "Deleted customer",
     "connection": {
       "line": "No connection, we are trying again.",
       "opensByItself": "This page opens by itself when the connection is back.",

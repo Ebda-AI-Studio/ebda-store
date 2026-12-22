@@ -1,6 +1,7 @@
 {
   "common": {
     "deletedAccount": "حساب محذوف",
+    "deletedCustomer": "عميل محذوف",
     "connection": {
       "line": "مفيش اتصال، وبنحاول تاني.",
       "opensByItself": "الصفحة هتفتح لوحدها أول ما الاتصال يرجع.",

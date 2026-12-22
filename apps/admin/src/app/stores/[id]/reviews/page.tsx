@@ -131,11 +131,12 @@ export default function ReviewsPage() {
         review.product.name.toLowerCase().includes(q) ||
         review.body.toLowerCase().includes(q) ||
         (review.customer
-          ? `${review.customer.firstName} ${review.customer.lastName}`.toLowerCase().includes(q) ||
+          ? // the name as it is shown, so an erased account is found by its own words
+            customerName(review.customer).toLowerCase().includes(q) ||
             review.customer.email.toLowerCase().includes(q)
           : false)
     );
-  }, [reviews, search]);
+  }, [reviews, search, customerName]);
 
   // Latest-request-wins: a slower response for a previous filter/page must not repaint its rows.
   const beginRequest = useLatestRequest();

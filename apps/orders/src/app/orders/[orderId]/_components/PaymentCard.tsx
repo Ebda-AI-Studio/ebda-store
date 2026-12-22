@@ -1,6 +1,6 @@
 'use client';
 
-import { orderPaymentSummary } from '@ebda/shared';
+import { gatewayTransactionId, orderPaymentSummary } from '@ebda/shared';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatMoney, fmt } from '@/lib/format';
 import type { OrderDetail } from '@/lib/orders';
@@ -30,6 +30,8 @@ export function PaymentCard({ order }: PaymentCardProps) {
       (a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime()
     )[0] ??
     null;
+
+  const transactionId = gatewayTransactionId(detailPayment?.transactionId);
 
   const providerLabel = (() => {
     if (!detailPayment) return null;
@@ -103,15 +105,14 @@ export function PaymentCard({ order }: PaymentCardProps) {
                 <dt className="text-muted-foreground">{t.detail.paymentMethod}</dt>
                 <dd className="font-medium text-foreground">{providerLabel}</dd>
               </div>
-              {detailPayment?.transactionId &&
-                !detailPayment.transactionId.startsWith('instapay_') && (
-                  <div className="flex flex-wrap items-baseline justify-between gap-3">
-                    <dt className="text-muted-foreground">{t.detail.paymentTransactionId}</dt>
-                    <dd className="break-all text-end font-mono text-xs text-foreground">
-                      {detailPayment.transactionId}
-                    </dd>
-                  </div>
-                )}
+              {transactionId && (
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <dt className="text-muted-foreground">{t.detail.paymentTransactionId}</dt>
+                  <dd className="break-all text-end font-mono text-xs text-foreground">
+                    {transactionId}
+                  </dd>
+                </div>
+              )}
             </dl>
           )}
 

@@ -10,7 +10,7 @@ import { ReturnLifecycleTimeline } from '../../../../../components/return-timeli
 import type { ReturnItem, ReturnRecord } from './types';
 
 import { formatPrice, localName } from '@/lib/format';
-import { useCustomerName } from '@/lib/people';
+import { shownEmail, useCustomerName } from '@/lib/people';
 function formatCurrency(amount: number) {
   return formatPrice(amount);
 }
@@ -149,7 +149,7 @@ export function ReturnDetailsDrawer({
             <p className="text-sm text-muted-foreground">
               {record.customer ? customerName(record.customer) : '-'}
             </p>
-            <p className="text-sm text-muted-foreground">{record.customer?.email}</p>
+            <p className="text-sm text-muted-foreground">{shownEmail(record.customer?.email)}</p>
             {record.customer?.phone ? (
               <p dir="ltr" className="text-sm text-muted-foreground">
                 {record.customer.phone}

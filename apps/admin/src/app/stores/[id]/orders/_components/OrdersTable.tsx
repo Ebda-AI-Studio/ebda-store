@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
-import { useCustomerName } from '@/lib/people';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { orderActionKey } from './order-action';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -151,7 +151,7 @@ export function OrdersTable({
         const custName = customerName(order.customer);
         const guestName = `${addr?.firstName ?? ''} ${addr?.lastName ?? ''}`.trim();
         const displayName = custName || guestName || '—';
-        const displayEmail = order.customer?.email || addr?.email || '';
+        const displayEmail = shownEmail(order.customer?.email || addr?.email);
         return (
           <div>
             <p className="font-medium text-foreground">{displayName}</p>

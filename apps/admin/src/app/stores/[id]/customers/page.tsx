@@ -11,6 +11,7 @@ import { AdminSkeletonTable } from '../../../../components/AdminSkeleton';
 import { apiGet, apiFetch } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '@/i18n/useT';
+import { initials, shownEmail, useCustomerName } from '@/lib/people';
 import { RowActions } from '../../../../components/RowActions';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -81,6 +82,7 @@ export default function StoreCustomersPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('customers.page');
+  const personName = useCustomerName();
   const tPrivacy = useT('customers.detail.privacy');
   const tc = useT('common');
   const locale = useLocale();
@@ -282,7 +284,7 @@ export default function StoreCustomersPage() {
       primaryOnMobile: true,
       cell: customer => {
         const badgeKey = badgeKeyFor(customer, customer.segment ?? undefined);
-        const name = `${customer.firstName} ${customer.lastName}`.trim();
+        const name = personName(customer);
         return (
           // Explicit page direction: DataTable wraps every cell in <bdi>, which
           // auto-detects direction from the first strong character — an
@@ -294,8 +296,7 @@ export default function StoreCustomersPage() {
               className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary-ink"
               aria-hidden="true"
             >
-              {customer.firstName?.[0]}
-              {customer.lastName?.[0]}
+              {initials(customer)}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -304,7 +305,7 @@ export default function StoreCustomersPage() {
                   dir="auto"
                   className="truncate text-sm font-medium text-foreground hover:text-primary hover:underline"
                 >
-                  {name || customer.email || customer.phone}
+                  {name || shownEmail(customer.email) || customer.phone}
                 </Link>
                 <span
                   className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${SEGMENT_BADGE_CLASSES[badgeKey]}`}

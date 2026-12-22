@@ -2,23 +2,34 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gatewayTransactionId, isErasedPerson } from '../../packages/shared/src/people';
 
-describe('shopper order page', () => {
-  it('never shows the internal InstaPay key', () => {
-    const page = readFileSync(
-      join(__dirname, '../../apps/web/src/app/account/orders/[id]/OrderDetailClient.tsx'),
-      'utf8'
+const read = (p: string) => readFileSync(join(__dirname, '../..', p), 'utf8');
+
+describe('internal keys', () => {
+  it('are not transaction numbers', () => {
+    expect(gatewayTransactionId('txn_1')).toBe('txn_1');
+    expect(gatewayTransactionId('instapay_0d3f:instapay')).toBeNull();
+    expect(gatewayTransactionId('cod_0d3f')).toBeNull();
+  });
+  it('are filtered on both invoices', () => {
+    const invoice = read('apps/api/src/services/invoice.service.ts');
+    expect(invoice.match(/gatewayTransactionId\(payment\.transactionId\)/g)).toHaveLength(2);
+  });
+  it('are filtered on the shopper page and the staff card', () => {
+    expect(read('apps/web/src/app/account/orders/[id]/OrderDetailClient.tsx')).toContain(
+      'gatewayTransactionId(payment.transactionId)'
     );
-    expect(page).toContain("!payment.transactionId.startsWith('instapay_')");
+    expect(read('apps/orders/src/app/orders/[orderId]/_components/PaymentCard.tsx')).toContain(
+      'gatewayTransactionId(detailPayment?.transactionId)'
+    );
   });
 });
 
-describe('staff payment card', () => {
-  it('never shows the internal InstaPay key', () => {
-    const card = readFileSync(
-      join(__dirname, '../../apps/orders/src/app/orders/[orderId]/_components/PaymentCard.tsx'),
-      'utf8'
-    );
-    expect(card).toContain("!detailPayment.transactionId.startsWith('instapay_')");
+describe('an erased person', () => {
+  it('is recognised under both stored names', () => {
+    expect(isErasedPerson({ firstName: 'Deleted', lastName: 'User' })).toBe(true);
+    expect(isErasedPerson({ firstName: 'Erased', lastName: 'User' })).toBe(true);
+    expect(isErasedPerson({ firstName: 'Erased', lastName: 'Tapes' })).toBe(false);
   });
 });

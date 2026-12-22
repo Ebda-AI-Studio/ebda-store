@@ -1,7 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
-import { customerFullName, useCustomerName } from '@/lib/people';
+import { customerFullName, shownEmail, useCustomerName } from '@/lib/people';
 import { useLocale } from 'next-intl';
 import { formatAddressLines, formatDateTime, type AddressLabels } from './format';
 import type { OrderDetail } from './types';
@@ -40,7 +40,7 @@ export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
   const shipName = [ship?.firstName, ship?.lastName].filter(Boolean).join(' ').trim();
   const recipientName = shipName || customerName(order.customer);
   const recipientPhone = ship?.phone || order.customer?.phone || '';
-  const recipientEmail = ship?.email || order.customer?.email || '';
+  const recipientEmail = shownEmail(ship?.email || order.customer?.email);
   const deliveryNotes = ship?.notes?.trim() || order.customerNotes?.trim() || '';
 
   const phoneDigits = recipientPhone.replace(/\D/g, '');

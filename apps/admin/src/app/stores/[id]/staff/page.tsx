@@ -12,6 +12,7 @@ import { FieldError } from '../../../../components/FieldError';
 import { useAuth } from '../../../../lib/auth';
 import { useRouter } from 'next/navigation';
 import { useT } from '@/i18n/useT';
+import { initials, useAccountName } from '@/lib/people';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { intlLocaleForUi } from '@/lib/format';
@@ -44,6 +45,7 @@ export default function StoreStaffPage() {
   const { user } = useAuth();
   const { success: toastSuccess, error: toastError } = useToast();
   const t = useT('staff');
+  const accountName = useAccountName();
 
   // Only store owners and super_admin can manage staff
   useEffect(() => {
@@ -208,15 +210,10 @@ export default function StoreStaffPage() {
       cell: member => (
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-warning/10 text-warning-ink">
-            <span className="text-sm font-bold">
-              {member.firstName[0]}
-              {member.lastName[0]}
-            </span>
+            <span className="text-sm font-bold">{initials(member)}</span>
           </div>
           <div>
-            <p className="font-medium text-foreground">
-              {member.firstName} {member.lastName}
-            </p>
+            <p className="font-medium text-foreground">{accountName(member)}</p>
             <p className="text-sm text-muted-foreground">{member.email}</p>
           </div>
         </div>
@@ -474,7 +471,7 @@ export default function StoreStaffPage() {
       >
         <p className="text-sm text-muted-foreground">
           {t.rich('removeBody', {
-            name: `${removeTarget?.firstName ?? ''} ${removeTarget?.lastName ?? ''}`.trim(),
+            name: accountName(removeTarget),
             email: removeTarget?.email ?? '',
             b: chunks => <strong>{chunks}</strong>,
           })}

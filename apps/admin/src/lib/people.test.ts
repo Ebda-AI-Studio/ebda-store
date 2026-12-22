@@ -8,10 +8,10 @@ const store = join(__dirname, '../app/stores/[id]');
 const read = (p: string) => readFileSync(join(store, p), 'utf8');
 
 describe('customerFullName', () => {
-  it('names an erased account in the screen language, not "Deleted User"', () => {
-    expect(customerFullName({ firstName: 'Deleted', lastName: 'User' }, 'حساب محذوف')).toBe(
-      'حساب محذوف'
-    );
+  it('names an erased person in the screen language, under either stored name', () => {
+    for (const firstName of ['Deleted', 'Erased']) {
+      expect(customerFullName({ firstName, lastName: 'User' }, 'عميل محذوف')).toBe('عميل محذوف');
+    }
   });
   it('leaves every other name alone', () => {
     expect(customerFullName({ firstName: 'Mona', lastName: 'Ali' }, 'x')).toBe('Mona Ali');
@@ -29,6 +29,13 @@ describe('customerFullName', () => {
       'wallet/page.tsx',
       'orders/_components/OrdersTable.tsx',
       'orders/[orderId]/_components/CustomerCard.tsx',
+      'loyalty/_components/MembersTable.tsx',
+      'loyalty/_components/AwardPointsModal.tsx',
+      'loyalty/transactions/page.tsx',
+      'abandoned-carts/_components/AbandonedCartsTable.tsx',
+      'payment-abandonments/_components/AbandonmentsTable.tsx',
+      'wholesale-applications/page.tsx',
+      'customers/[customerKey]/page.tsx',
     ]) {
       expect(read(file), file).toContain('useCustomerName()');
     }

@@ -2,7 +2,7 @@
 
 import { buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { customerFullName, useCustomerName } from '@/lib/people';
+import { customerFullName, shownEmail, useCustomerName } from '@/lib/people';
 import type { OrderDetail } from './types';
 import { useMessageCustomerHref } from './useMessageCustomer';
 
@@ -24,7 +24,7 @@ export function CustomerCard({ order }: CustomerCardProps) {
   // order is linked to a real customer account.
   if (!customer) return null;
 
-  const email = customer.email || order.shippingAddress?.email || '';
+  const email = shownEmail(customer.email || order.shippingAddress?.email);
 
   if (!phone && !email && !name) return null;
 

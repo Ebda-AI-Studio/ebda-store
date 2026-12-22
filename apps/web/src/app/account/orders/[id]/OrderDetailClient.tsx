@@ -26,6 +26,7 @@ import {
   intlLocale,
   orderLineVariantTitle,
   shopperVariantTitle,
+  gatewayTransactionId,
 } from '@ebda/shared';
 import {
   orderStatusLabel,
@@ -846,7 +847,7 @@ export default function OrderDetailClient() {
                           {paymentStatusLabel(status, language)}
                         </span>
                       </div>
-                      {payment.transactionId && !payment.transactionId.startsWith('instapay_') && (
+                      {gatewayTransactionId(payment.transactionId) && (
                         <p className="text-muted-foreground">
                           {t('Transaction ID', 'رقم المعاملة')}:{' '}
                           <span className="font-mono text-foreground">{payment.transactionId}</span>

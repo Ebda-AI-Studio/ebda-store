@@ -5,6 +5,8 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
+import { isErasedPerson } from '@ebda/shared';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPut, apiPost } from '../../../../lib/api';
@@ -33,6 +35,7 @@ export default function LoyaltySettingsPage() {
   const storeId = params.id as string;
   const tPage = useT('loyalty.page');
   const tToast = useT('loyalty.toast');
+  const customerName = useCustomerName();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -179,7 +182,11 @@ export default function LoyaltySettingsPage() {
       if (!error) {
         toastSuccess(
           tToast('awardedTitle'),
-          tToast('awardedDescription', { name: selectedMember.customer.firstName })
+          tToast('awardedDescription', {
+            name: isErasedPerson(selectedMember.customer)
+              ? customerName(selectedMember.customer)
+              : selectedMember.customer.firstName,
+          })
         );
         setShowAwardModal(false);
         setSelectedMember(null);

@@ -9,6 +9,7 @@ export * from './billing-review-note';
 export * from './buyer-key';
 export * from './order-event-labels';
 export * from './guest-return';
+export * from './people';
 export * from './whatsapp-optin-wording';
 export * from './server-owned-settings';
 export * from './agent-price-guard';

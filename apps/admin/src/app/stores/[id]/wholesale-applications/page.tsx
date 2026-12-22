@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
@@ -56,6 +57,7 @@ export default function WholesaleApplicationsPage() {
   const params = useParams();
   const storeId = params.id as string;
   const t = useT('wholesale.applications');
+  const customerName = useCustomerName();
 
   const [status, setStatus] = useState<ApplicationStatus>('pending');
   const [rows, setRows] = useState<WholesaleApplicationRow[]>([]);
@@ -195,9 +197,9 @@ export default function WholesaleApplicationsPage() {
                         <bdi>{row.businessName}</bdi>
                       </p>
                       <p className="text-sm text-muted-foreground">
-                        <bdi>{`${row.user.firstName} ${row.user.lastName}`.trim()}</bdi>
+                        <bdi>{customerName(row.user)}</bdi>
                         <Sep />
-                        <bdi dir="ltr">{row.user.email}</bdi>
+                        <bdi dir="ltr">{shownEmail(row.user.email)}</bdi>
                       </p>
                       <p className="text-sm text-muted-foreground">
                         <bdi dir="ltr">{row.phone}</bdi>

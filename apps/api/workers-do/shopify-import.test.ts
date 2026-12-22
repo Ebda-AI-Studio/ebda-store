@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { createPostgresRemovedClient, runInStoreScope, runWithRequestDb } from '@ebda/database';
 import '../src/lib/store-scope-resolver';
@@ -10,6 +10,7 @@ import { setHostResolver } from '../src/lib/safe-fetch';
 import { InventoryService } from '../src/services/inventory.service';
 import { VariantService } from '../src/services/variant.service';
 import { recommendationService } from '../src/services/recommendation.service';
+import { StoreService } from '../src/services/store.service';
 import { createReorderRule } from '../src/services/accounting/reorder-rule.service';
 import { upsertModel } from '../src/services/product-model.service';
 import { shopifyImportRun } from '../src/lib/inngest/functions/shopify-import-run';
@@ -3639,7 +3640,13 @@ describe('recommended products on a real store database', () => {
           target,
           type
         );
+    // Only the store's own settings are stood in for: its full payload asks the sign-in service, which this pool has none
+    // of. The products are read from the real store database.
+    const settings = vi
+      .spyOn(StoreService, 'getById')
+      .mockResolvedValue({ settings: {} } as Awaited<ReturnType<typeof StoreService.getById>>);
     const got = await inStore(S, () => recommendationService.getProductRecommendations(S, 'seen'));
+    settings.mockRestore();
     const ids = (list: unknown[]) => (list as { id: string }[]).map(p => p.id);
     expect([ids(got.crossSell), ids(got.upsell)]).toEqual([['open'], ['open']]);
   });
