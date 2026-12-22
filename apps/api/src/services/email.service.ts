@@ -74,6 +74,10 @@ import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/li
 import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
 import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
 import {
+  storeContactMessageTemplate,
+  type StoreContactMessageData,
+} from './email-templates/store-contact-message';
+import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
 } from './email-templates/subscription-billing';
@@ -1462,12 +1466,19 @@ export class EmailService {
   static async sendStoreContactMessage(
     storeId: string,
     to: string,
-    data: { name: string; email: string; subject: string; message: string }
+    data: StoreContactMessageData
   ): Promise<void> {
+    const store = await withStore(storeId, tx =>
+      tx.store.findUnique({ where: { id: storeId }, select: { settings: true } })
+    );
+    const lang = resolveDefaultLanguage(
+      (store?.settings as { defaultLanguage?: string } | null)?.defaultLanguage
+    );
     await this.sendForStore(storeId, {
       to,
-      subject: `Contact Form: ${oneLine(data.subject)}`,
-      content: this.contactFormTemplate(data),
+      subject: storeContactMessageTemplate.subject(oneLine(data.subject), lang),
+      content: storeContactMessageTemplate.content(data, lang),
+      language: lang,
       replyTo: data.email,
     });
   }
@@ -1524,26 +1535,6 @@ export class EmailService {
       <p style="text-align: center; margin: 24px 0;">
         <a href="${config.adminUrl}/orders" class="button">View Details</a>
       </p>
-    `;
-  }
-
-  /**
-   * Contact Form Template
-   */
-  private static contactFormTemplate(d: {
-    name: string;
-    email: string;
-    subject: string;
-    message: string;
-  }): string {
-    return `
-      <h2>New Contact Form Submission</h2>
-      <p><strong>From:</strong> ${escapeHtml(d.name)} (${escapeHtml(d.email)})</p>
-      <p><strong>Subject:</strong> ${escapeHtml(d.subject)}</p>
-      <div style="background: #f9f9f9; padding: 16px; border-radius: 4px; margin: 16px 0; white-space: pre-wrap;">${escapeHtml(
-        d.message
-      )}</div>
-      <p style="font-size: 14px; color: #666;">You can reply directly to this email to respond to the sender.</p>
     `;
   }
 

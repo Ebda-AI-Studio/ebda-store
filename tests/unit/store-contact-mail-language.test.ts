@@ -58,4 +58,25 @@ describe('contact message to the shop', () => {
     expect(sent[0]!.subject).toBe('Contact Form: Size <b>');
     expect(sent[0]!.content).toContain('New Contact Form Submission');
   });
+  it('is Arabic for a shop with no language set', async () => {
+    store.settings = {};
+    await EmailService.sendStoreContactMessage('s1', 'shop@example.test', message);
+    expect(sent[0]!.language).toBe('ar');
+    expect(sent[0]!.content).toContain('وصلتك رسالة من صفحة التواصل');
+  });
+  it.each(['ar', 'en'])('escapes every word the shopper typed (%s)', async lang => {
+    store.settings = { defaultLanguage: lang };
+    const typed = {
+      name: '<img src=x>',
+      email: '"><a>@example.test',
+      subject: '<script>s</script>',
+      message: '<a href="//x">m</a> & more',
+    };
+    await EmailService.sendStoreContactMessage('s1', 'shop@example.test', typed);
+    const html = sent[0]!.content;
+    expect(html).not.toMatch(/<img|<script|<a[ >]/);
+    expect(html).toContain('&lt;img src=x&gt;');
+    expect(html).toContain('&lt;script&gt;s&lt;/script&gt;');
+    expect(html).toContain('&amp; more');
+  });
 });
