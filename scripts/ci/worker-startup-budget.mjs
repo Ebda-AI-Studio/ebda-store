@@ -242,6 +242,10 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'zod non-English locales (a value import of the `zod` root namespace; apps/api/src/cf/stubs/zod-root.ts, Ruling BUNDLE-BUDGET-9)',
   },
   {
+    re: /(node_modules\/@modelcontextprotocol\/sdk\/|\/cf\/modules\/mcp-sdk\.mjs$)/,
+    why: 'the MCP server SDK bundled into worker.js; it ships as apps/api/src/cf/modules/mcp-sdk.mjs, loaded on the first MCP call through loadMcpSdk (apps/api/src/lib/lazy-modules.ts)',
+  },
+  {
     re: /\/cf\/modules\/barcode-shape-masks\.mjs$/,
     why: 'the barcode shape masks (94 KB of base64) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shape-masks.mjs, loaded on first use (design note docs/design/api-bundle-barcode-masks-lazy-module.md)',
   },

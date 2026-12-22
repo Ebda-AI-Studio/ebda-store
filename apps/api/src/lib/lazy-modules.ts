@@ -15,6 +15,35 @@ export const loadExcelJS = async () => {
   const spec = nav?.userAgent === 'Cloudflare-Workers' ? './cf/modules/exceljs.cjs' : 'exceljs';
   return ((await import(/* @vite-ignore */ spec)) as { default: typeof import('exceljs') }).default;
 };
+/**
+ * The MCP server SDK ships as its own ES Worker module too (row 3841: apps/api/src/cf/modules/mcp-sdk.mjs, built by
+ * scripts/ci/gen-mcp-sdk-module.mjs), loaded on the first MCP call. A load that fails throws, so the request answers 5xx.
+ */
+export interface McpSdk {
+  McpServer: typeof import('@modelcontextprotocol/sdk/server/mcp.js').McpServer;
+  StreamableHTTPServerTransport: typeof import('@modelcontextprotocol/sdk/server/streamableHttp.js').StreamableHTTPServerTransport;
+}
+export const loadMcpSdk = async (): Promise<McpSdk> => {
+  const nav = (globalThis as { navigator?: { userAgent?: string } }).navigator;
+  if (nav?.userAgent === 'Cloudflare-Workers') {
+    // Bundled, the uploaded module is named relative to src/; unbundled (the vitest workers pools) it is relative to this file.
+    let failure: unknown;
+    for (const spec of ['./cf/modules/mcp-sdk.mjs', '../cf/modules/mcp-sdk.mjs']) {
+      try {
+        return ((await import(/* @vite-ignore */ spec)) as { default: McpSdk }).default;
+      } catch (err) {
+        failure ??= err;
+      }
+    }
+    throw failure;
+  }
+  const specs = [
+    '@modelcontextprotocol/sdk/server/mcp.js',
+    '@modelcontextprotocol/sdk/server/streamableHttp.js',
+  ];
+  const [server, transport] = await Promise.all(specs.map(s => import(/* @vite-ignore */ s)));
+  return { ...server, ...transport } as McpSdk;
+};
 export const loadS3 = () => import('./s3-bundle.js');
 export const loadS3Presigner = loadS3;
 // WebAuthn verification pulls in the @peculiar X.509/ASN.1 stack (attestation formats): only the passkey

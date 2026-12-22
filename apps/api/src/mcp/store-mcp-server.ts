@@ -1,4 +1,5 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpSdk } from '../lib/lazy-modules';
 import type { McpStore } from './resolve-store';
 import { storeMcpServerName } from './server-name';
 import { registerCatalogTools } from './tools/catalog.tools';
@@ -16,8 +17,12 @@ import { applyToolPolicy } from './tool-policy';
  * stateless Streamable HTTP transport requires a fresh server+transport pair
  * per request (see mcp.routes.ts).
  */
-export function buildStoreMcpServer(store: McpStore, opts: { searcher?: string } = {}): McpServer {
-  const server = new McpServer({ name: storeMcpServerName(store.slug), version: '1.0.0' });
+export function buildStoreMcpServer(
+  sdk: McpSdk,
+  store: McpStore,
+  opts: { searcher?: string } = {}
+): McpServer {
+  const server = new sdk.McpServer({ name: storeMcpServerName(store.slug), version: '1.0.0' });
   applyToolPolicy(server, store);
   registerCatalogTools(server, store, { searcher: opts.searcher });
   registerCartTools(server, store);
