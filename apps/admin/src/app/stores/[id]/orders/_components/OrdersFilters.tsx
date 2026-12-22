@@ -34,7 +34,8 @@ export function OrdersFilters({
       <div
         ref={strip}
         data-tap48=""
-        className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto"
+        // scroll padding: the chosen filter stops short of the edge, so the next one peeks in
+        className="flex items-center gap-1 rounded-md bg-muted p-1 overflow-x-auto [scroll-padding-inline:2.5rem]"
       >
         {STATUS_FILTERS.map(status => (
           <Button

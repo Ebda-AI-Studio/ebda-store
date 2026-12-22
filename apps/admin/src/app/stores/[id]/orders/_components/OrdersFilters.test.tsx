@@ -36,4 +36,19 @@ describe('OrdersFilters strip', () => {
     );
     expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' });
   });
+
+  // `nearest` alone leaves the chosen filter flush at the edge, with nothing saying that more follow. jsdom has no layout,
+  // so this holds the strip's scroll padding, which the browser adds to the distance it scrolls.
+  it('keeps room beside the chosen filter for the next one to show', () => {
+    const { container } = render(
+      <OrdersFilters
+        statusFilter="confirmed"
+        onStatusFilterChange={() => {}}
+        search=""
+        onSearchChange={() => {}}
+      />
+    );
+    const strip = container.querySelector('[aria-pressed="true"]')!.parentElement!;
+    expect(strip.className).toContain('[scroll-padding-inline:2.5rem]');
+  });
 });
