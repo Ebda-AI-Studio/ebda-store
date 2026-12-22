@@ -1,0 +1,52 @@
+name: Live security headers per host class
+# Register row 839 (CSP-STRICT-1, canon D09-045 / D07-011): scripts/foundation/headers-live.mjs (vendored, never edited here) existed but ran
+# nowhere. Every 6 hours, and on demand, it probes the live hosts with read-only GETs: an ENFORCED strict CSP, HSTS, frame-ancestors, the
+# required headers, and that the CSP blocks none of the third parties the class uses. The probe needs no secret (only the notifier is
+# handed its two), and nothing here runs from a PR (tests/unit/deploy-secrets-never-on-pr.test.ts). A red run reaches the owner through the shared scheduled-failure notifier.
+# Host classes wired now: admin (store.ebda.app) and myebda (a storefront on the storefront zone). NOT wired yet, listed in the PR: the
+# slug-host class (the old <slug>.ebda.app now 302/301-redirects to myebda), accounts, custom-domain and embed hosts (no stable probe
+# address is recorded), and the 'unsafe-inline' removal on ebda.app (a separate change).
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: headers-live
+  cancel-in-progress: false
+jobs:
+  probe:
+    name: Live headers (admin, myebda)
+    if: github.repository == 'Ebda-AI-Studio/ebda-store'
+    # short-job: two GETs (RUNNER-ANY-1)
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: headers-live (one URL per host class)
+        run: >
+          node scripts/foundation/headers-live.mjs
+          --policy scripts/foundation/headers-live.policy.json
+          --url admin=https://store.ebda.app/
+          --url myebda=https://storedemo.myebda.com/
+
+  notify-failure:
+    name: Notify on scheduled failure
+    needs: [probe]
+    # A red scheduled run must reach the owner (tests/unit/ci-scheduled-notify.test.ts). Off main a manual run only dry-runs the alert.
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: Live security headers per host class
+      result: ${{ needs.probe.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

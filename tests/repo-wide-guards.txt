@@ -188,6 +188,7 @@ tests/unit/form-field-input-boundary.test.ts
 tests/unit/forms-ready-guard.test.ts
 tests/unit/foundation-legal.test.ts
 tests/unit/gold-gate-every-order-path.test.ts
+tests/unit/headers-live-wired.test.ts
 tests/unit/heavy-lock-wait-budget.test.ts
 tests/unit/pdp-link-hit-areas.test.ts
 tests/unit/help-docs-old-addresses.test.ts
@@ -389,6 +390,7 @@ tests/unit/ai-neuron-report.test.ts
 tests/unit/payment-event-insert-sites.test.ts
 tests/unit/layout-cache-writers.test.ts
 tests/unit/webkit-pin-matches-playwright.test.ts
+apps/web/src/contexts/CartContext.add-pixel.test.tsx
 tests/unit/web-first-load-sdks.test.ts
 tests/unit/accounts-log-no-message.test.ts
 tests/unit/workers-do-outbound.test.ts

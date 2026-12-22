@@ -163,6 +163,22 @@ describe('/features has no duplicated capability and keeps all the AI in one pla
       expect(new Set(all).size).toBe(all.length);
     });
   }
+  it("follows the owner's day: store first, payment (cash and InstaPay) right after it, the AI details after selling (register 3424)", () => {
+    const order = THEMES.map(t => t.id);
+    expect(order.slice(0, 2)).toEqual(['store', 'ops']);
+    expect(order.indexOf('ai')).toBeGreaterThan(order.indexOf('sell'));
+    expect(order.indexOf('sell')).toBeGreaterThan(order.indexOf('ops'));
+    // payment is the FIRST card after the store theme, and its text names cash and InstaPay in the first sentence
+    expect(THEMES[1]!.ids[0]).toBe('payments');
+    const firstSentence = CAPABILITIES.en.payments.d.split('. ')[0]!;
+    expect(firstSentence).toMatch(/Cash on delivery and InstaPay/);
+    // the rendered page puts that card before the selling and AI cards
+    const html = renderToStaticMarkup(<FeaturesPage locale="en" />);
+    const at = (id: string) => html.indexOf(`data-capability="${id}"`);
+    expect(at('payments')).toBeGreaterThan(at('builder'));
+    expect(at('payments')).toBeLessThan(at('loyalty'));
+    expect(at('loyalty')).toBeLessThan(at('ai'));
+  });
   it('the AI theme contains every capability tagged ai, and only those', () => {
     const tagged = (Object.keys(REGISTRY) as CapabilityId[]).filter(id => REGISTRY[id].ai).sort();
     const aiTheme = THEMES.find(t => t.id === 'ai')!;

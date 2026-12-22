@@ -121,6 +121,12 @@ export interface StoreVerdict {
   id?: string;
   /** `settings.defaultLanguage` resolved (unset = the region default), for the edge locale redirect. */
   defaultLanguage?: 'ar' | 'en';
+  /**
+   * The resolver answered a DEFINITIVE 404 ("no store owns this host"). Carried on the verdict itself, because the verdict is
+   * remembered for 60 s while the shared miss memo lives 10 s: a request that reads the remembered verdict must still see the miss
+   * (row 3735: the legacy-host redirect read the memo only and bounced every later request to a 404).
+   */
+  miss?: boolean;
 }
 export interface StoreEdgeDeps {
   allow: Set<string>;
@@ -801,14 +807,19 @@ export async function storeVerdict(
     );
     // Ruling RESOLVE-BULLETPROOF-1: a 429/5xx is "could not ask", not "not a store": keep the last verdict.
     if (known && !res.ok && res.status !== 404 && now - known.at < VERDICT_STALE_MAX_MS) {
-      verdicts.set(host, { v: known.v, until: now + 60_000, at: known.at });
-      return known.v;
+      // an outage never extends a remembered MISS (row 3735 review): only a real 404 is a miss; the lookup erred, so it stays "unknown"
+      const kept: StoreVerdict = known.v.miss ? { ok: false } : known.v;
+      verdicts.set(host, { v: kept, until: now + 60_000, at: known.at });
+      return kept;
     }
     if (!res.ok && res.status !== 404) {
       verdicts.set(host, { v, until: now + 60_000, at: known?.at ?? 0 });
       return v;
     }
-    if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
+    if (res.status === 404) {
+      noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
+      v = { ok: false, miss: true };
+    }
     if (res.ok) {
       const store = (
         (await withEdgeDeadline(res.json())) as {
@@ -833,8 +844,9 @@ export async function storeVerdict(
     // A missed deadline (a cold API can take 3-8 s) is remembered briefly, so the next page asks again; a real "not ok" keeps 60 s.
     const memory = err instanceof EdgeDeadlineError ? MISSED_DEADLINE_MEMORY_MS : 60_000;
     if (known && now - known.at < VERDICT_STALE_MAX_MS) {
-      verdicts.set(host, { v: known.v, until: now + memory, at: known.at });
-      return known.v;
+      const kept: StoreVerdict = known.v.miss ? { ok: false } : known.v;
+      verdicts.set(host, { v: kept, until: now + memory, at: known.at });
+      return kept;
     }
     verdicts.set(host, { v: { ok: false }, until: now + memory, at: known?.at ?? 0 });
     return { ok: false };

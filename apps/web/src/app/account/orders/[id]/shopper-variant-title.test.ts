@@ -1,6 +1,5 @@
-import { orderLineVariantTitle } from '@ebda/shared';
+import { orderLineVariantTitle, shopperVariantTitle } from '@ebda/shared';
 import { describe, expect, it } from 'vitest';
-import { shopperVariantTitle } from './shopper-variant-title';
 
 function titleFor(item: Parameters<typeof orderLineVariantTitle>[0], ar: boolean) {
   return shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);

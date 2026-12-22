@@ -6,6 +6,7 @@ import { useToast } from '@ebda/ui';
 import type { PublicGoldPricing } from '@ebda/shared';
 import { api } from '@/lib/api';
 import { randomUuid } from '@/lib/uuid';
+import { trackConfirmedAdd, trackConfirmedBundleAdd } from '@/lib/track-cart-add';
 import { classifyBundleCartError, bundleCartErrorCopy } from '@/lib/bundle-cart-errors';
 import { useLanguage } from './LanguageContext';
 import { useStore } from './StoreContext';
@@ -131,7 +132,12 @@ interface CartContextType {
   removeItem: (id: string) => Promise<void>;
   updateQuantity: (id: string, quantity: number) => Promise<void>;
   /** Add a bundle to the cart as its own row (never expanded into items). */
-  addBundle: (bundleId: string, quantity?: number) => Promise<boolean>;
+  addBundle: (
+    bundleId: string,
+    quantity?: number,
+    /** for the AddToCart pixel: the bundle's name + unit price (integer minor units) */
+    pixel?: { name: string; price: number }
+  ) => Promise<boolean>;
   /** Remove one bundle line — `id` is the CartBundle row id, not bundleId. */
   removeBundle: (id: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -537,7 +543,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (!landed) linkToastsRef.current = linkToastsRef.current.filter(l => l.id !== messageId);
     closeAdd(pendingLinesRef.current, line, quantity, landed);
     endAdd(mark.id, landed ? outcome.cart : null);
-    if (landed) return true;
+    if (landed) {
+      // the ONE AddToCart pixel for every add path: only after a confirmed add
+      trackConfirmedAdd({
+        productId,
+        variantId: item.variantId,
+        name: item.name,
+        priceMinor: item.price,
+        quantity,
+      });
+      return true;
+    }
 
     // Centralized failure feedback: every storefront add-to-cart call site is fire-and-forget, so this returns false
     // instead of throwing; a caller that cares (e.g. the PDP conversion pixel) can branch on the result.
@@ -675,7 +691,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // every non-platform origin (i.e. every real merchant storefront) in
   // production. See public.routes.ts's comment on those two routes for the
   // full story.
-  const addBundleNow = async (bundleId: string, quantity: number = 1): Promise<boolean> => {
+  const addBundleNow = async (
+    bundleId: string,
+    quantity: number = 1,
+    pixel?: { name: string; price: number }
+  ): Promise<boolean> => {
     if (!hasStore) return false;
     const had = bundles.reduce((sum, b) => (b.bundleId === bundleId ? sum + b.quantity : sum), 0);
     const label = { en: 'The bundle', ar: 'الباقة' };
@@ -696,6 +716,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
     endAdd(mark.id, outcome.is === 'landed' ? outcome.cart : null);
     if (outcome.is === 'landed') {
+      trackConfirmedBundleAdd({
+        bundleId,
+        name: pixel?.name ?? bundleId,
+        priceMinor: pixel?.price,
+        quantity,
+      });
       toast.success(
         t('Added to cart', 'اتضاف للسلة'),
         t('Bundle added to your cart', 'الباقة اتضافت لسلتك')
@@ -718,7 +744,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const addBundleRef = useRef(addBundleNow);
   addBundleRef.current = addBundleNow;
   const addBundle = useCallback(
-    (bundleId: string, quantity?: number) => addBundleRef.current(bundleId, quantity),
+    (bundleId: string, quantity?: number, pixel?: { name: string; price: number }) =>
+      addBundleRef.current(bundleId, quantity, pixel),
     []
   );
 

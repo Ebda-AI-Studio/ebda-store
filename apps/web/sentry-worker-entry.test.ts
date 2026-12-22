@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRAND } from '@ebda/shared';
+import { clearMissMemo } from './resolve-miss-memo';
 
 const next = vi.hoisted(() => ({
   seen: [] as string[],
@@ -212,6 +213,19 @@ describe('legacy host redirect asks the resolver first (G8)', () => {
     expect(res.status).not.toBe(302);
     expect(res.headers.get('location')).toBeNull();
     expect(next.seen).toEqual(['https://ghost-g8-a.ebda.app/']); // Next renders its 404 on this very request
+  });
+
+  it('a repeat request for an unknown host (verdict remembered, 10 s miss memo gone) still gets no redirect hop (row 3735)', async () => {
+    resolver.mockImplementationOnce(async () => new Response('no store', { status: 404 }));
+    const first = await ask('https://ghost-g8-d.ebda.app/ar');
+    expect(first.status).not.toBe(302);
+    // the memo expires after 10 s, the remembered verdict (60 s) does not: simulate the gap
+    clearMissMemo('ghost-g8-d.ebda.app');
+    const asked = seenHosts();
+    const again = await ask('https://ghost-g8-d.ebda.app/ar');
+    expect(again.status).not.toBe(302);
+    expect(again.headers.get('location')).toBeNull();
+    expect(seenHosts()).toBe(asked); // answered from the remembered verdict, no new resolver call
   });
 
   it('a host that resolves to a store is still redirected to the new base (OLD-SHOP-REDIRECT-1 unchanged)', async () => {

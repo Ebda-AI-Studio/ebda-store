@@ -12,7 +12,6 @@ import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage, translations } from '../../../contexts/LanguageContext';
 import { useNumerals } from '../../../hooks/useNumerals';
 import { ShopChrome } from '../../../components';
-import { trackAddToCart } from '../../../components/MarketingPixels';
 import { OosImageDim, OutOfStockRibbon } from '../../../templates/shared/ProductCardCta';
 import {
   pickBundleName,
@@ -20,7 +19,6 @@ import {
   pickBundleComponentNames,
 } from '@/lib/bundle-locale';
 
-import { fromMinor, REGION } from '@ebda/shared';
 import { Breadcrumbs } from '../../../components/Breadcrumbs';
 import { MinusIcon, PlusIcon } from '../../../templates/shared/icons';
 function BundleSkeleton() {
@@ -147,16 +145,9 @@ export default function BundleDetailClient({ initialBundle }: BundleDetailClient
 
   const handleAddToCart = async () => {
     setIsAdding(true);
-    const added = await addBundle(bundle.id, quantity);
+    const added = await addBundle(bundle.id, quantity, { name: bundle.name, price: bundle.price });
     setIsAdding(false);
     if (!added) return;
-    trackAddToCart({
-      contentId: bundle.id,
-      contentName: bundle.name,
-      quantity,
-      value: fromMinor(bundle.price),
-      currency: REGION.currency,
-    });
   };
 
   return (
