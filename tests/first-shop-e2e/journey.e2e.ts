@@ -92,6 +92,13 @@ test('the built pages answer: the sign-up page with its scripts, and an unknown 
   expect(unknown!.status(), 'the production entry of the shop pages').toBe(404);
   // the rendered page for an unknown shop, not the bare text for a host that is no shop address at all
   expect(unknown!.headers()['content-type']).toContain('text/html');
+  for (const path of ['/ar/returns', '/en/privacy', '/ar/cart']) {
+    const missing = await merchant.goto(`https://no-such-first-shop.myebda.com${path}`);
+    expect(missing?.status(), `${path} must not render a policy or cart for a missing shop`).toBe(
+      404
+    );
+    await expect(merchant.locator('html')).toHaveAttribute('lang', path.split('/')[1]);
+  }
   const signup = await merchant.goto(`${ADMIN}/signup`, { waitUntil: 'load' });
   expect(signup!.status()).toBe(200);
   expect(broken, 'static files of the pages').toEqual([]);
