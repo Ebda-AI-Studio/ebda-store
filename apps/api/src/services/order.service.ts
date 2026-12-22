@@ -1,5 +1,11 @@
-import { createHash } from 'node:crypto';
-import { orderPhoneSearchVariants } from '@ebda/shared';
+import { createHash, createHmac } from 'node:crypto';
+import {
+  checkoutConflictDetails,
+  checkoutIntentText,
+  checkoutReplayVerdict,
+  orderPhoneSearchVariants,
+} from '@ebda/shared';
+import { derivedSecret } from '../lib/derived-secret';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { orderSearchIds, ORDER_SEARCH_CUSTOMER_ID_CAP } from '../lib/order-search-ids';
 import { matchingCustomers, type CustomerMatches } from './admin-search.service';
@@ -190,36 +196,24 @@ function checkoutIdempotencyHash(sessionId: string, key: string | null | undefin
   return createHash('sha256').update(`${sessionId}|${key}`).digest('hex');
 }
 
-/** Key-sorted JSON, so the same request always hashes the same. */
-function canonicalJson(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
-  if (v && typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o)
-      .filter(k => o[k] !== undefined)
-      .sort()
-      .map(k => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(v ?? null);
-}
-
 /**
- * What the shopper ASKED for (address, payment method, coupon, points, wallet, notes, delivery slot). Stored beside the
- * checkout key: a retry that changes any of it under the SAME key is a different request and gets 409 IDEMPOTENCY_CONFLICT,
- * never the first order (which would have been COD for a shopper who has since chosen a card). `expectedTotal` is a guard,
- * not intent, and is left out.
+ * What the shopper ASKED for (address, payment method, coupon, points, wallet, notes, delivery slot; `checkoutIntentText`). Stored
+ * beside the checkout key: a retry that changes any of it under the SAME key is a different request and gets 409
+ * IDEMPOTENCY_CONFLICT, never the first order (which would have been COD for a shopper who has since chosen a card).
+ * A KEYED fingerprint: an address can be guessed, so a plain hash of it would not hide it.
  */
 function checkoutRequestHash(data: CreateOrderData): string {
-  const { expectedTotal: _ignored, ...intent } = data as unknown as Record<string, unknown>;
-  return createHash('sha256').update(canonicalJson(intent)).digest('hex');
+  return createHmac('sha256', derivedSecret('ebda:checkout-request-mac:v1'))
+    .update(checkoutIntentText(data))
+    .digest('hex');
 }
 
-const IDEMPOTENCY_CONFLICT = () =>
+const IDEMPOTENCY_CONFLICT = (details?: Record<string, unknown>) =>
   new AppError(
     409,
     'IDEMPOTENCY_CONFLICT',
-    'This checkout was already submitted with different details. Review it and place the order again.'
+    'This checkout was already submitted with different details.',
+    details
   );
 
 const ORDER_PAYMENT_SELECT = {
@@ -1074,8 +1068,8 @@ export class OrderService {
 
     // Checkout idempotency (audit M-012). The stored value is a hash of (session, key), so only the SAME session can replay a key.
     const idemHash = checkoutIdempotencyHash(sessionId, requestContext?.idempotencyKey);
-    const reqHash = checkoutRequestHash(data);
-    if (idemHash) {
+    const reqHash = idemHash ? checkoutRequestHash(data) : null;
+    if (idemHash && reqHash) {
       const prior = await OrderService.findCheckoutReplay(storeId, idemHash, reqHash);
       if (prior) return prior;
     }
@@ -1094,7 +1088,8 @@ export class OrderService {
 
     if (cart.items.length === 0 && cartBundles.length === 0) {
       // A keyed retry of an order the DO already placed: the first request consumed the cart, so the retry finds it empty. The
-      // order is read back by its key (scoped to this cart, like the engine's own replay) instead of failing EMPTY_CART.
+      // order is read back by its key (scoped to this cart, like the engine's own replay) instead of failing EMPTY_CART. It is
+      // returned only to the same customer asking for the same thing (Ruling P07-1 b): a changed address or payment method is 409.
       const idemKey = requestContext?.idempotencyKey;
       if (idemKey && (await storeMoney(storeId))) {
         const prior = await (
@@ -1104,9 +1099,43 @@ export class OrderService {
             storeId,
             idempotencyKey: `${cart.id}:${checkoutIdempotencyHash(cart.id, idemKey)}`,
           },
-          select: { id: true },
+          select: {
+            id: true,
+            orderNumber: true,
+            customerId: true,
+            checkoutRequestHash: true,
+            shippingAddress: true,
+            manualHoldAdmitted: true,
+            paymentStatus: true,
+          },
         });
         if (prior) {
+          const verdict = checkoutReplayVerdict(
+            {
+              customerId: prior.customerId,
+              requestHash: prior.checkoutRequestHash,
+              shippingAddress: prior.shippingAddress,
+              manualHold: prior.manualHoldAdmitted,
+              paid: prior.paymentStatus === 'paid',
+            },
+            {
+              customerId,
+              requestHash: reqHash,
+              shippingAddress: data.shippingAddress,
+              paymentMethod: data.paymentMethod,
+            }
+          );
+          if (verdict !== 'same') {
+            // the order and the reason only: never what was typed
+            logger.info(
+              { storeId, orderId: prior.id, reason: verdict },
+              '[Order] checkout key reused with other details: refused'
+            );
+            throw IDEMPOTENCY_CONFLICT({
+              ...checkoutConflictDetails(verdict, prior.orderNumber),
+              cartClaimed: true,
+            });
+          }
           const replay = await OrderService.loadCreatedOrder(storeId, prior.id);
           if (replay) return replay;
         }
@@ -2275,7 +2304,7 @@ export class OrderService {
               customerId,
               orderNumber,
               checkoutIdempotencyKey: idemHash,
-              checkoutRequestHash: idemHash ? reqHash : null,
+              checkoutRequestHash: reqHash,
               // A fully wallet-paid order has no gateway step to wait for — it is
               // created paid, the same end state a completed gateway webhook
               // leaves (payment-confirm.service: confirmed + paid).
@@ -2577,7 +2606,7 @@ export class OrderService {
       const winnerId =
         err instanceof CheckoutReplay
           ? err.orderId
-          : idemHash && (err as { code?: string })?.code === 'P2002'
+          : idemHash && reqHash && (err as { code?: string })?.code === 'P2002'
             ? ((await OrderService.findCheckoutReplay(storeId, idemHash, reqHash))?.id ?? null)
             : null;
       if (winnerId) {
@@ -2796,6 +2825,7 @@ export class OrderService {
       idempotencyKey: c.requestContext?.idempotencyKey
         ? (checkoutIdempotencyHash(c.cart.id, c.requestContext.idempotencyKey) ?? undefined)
         : undefined,
+      requestHash: c.requestContext?.idempotencyKey ? checkoutRequestHash(data) : undefined,
       shippingAddress: data.shippingAddress,
       billingAddress: data.billingAddress,
       checkoutIp: c.requestContext?.checkoutIp ?? undefined,

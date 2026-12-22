@@ -346,7 +346,7 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
     // 4. orders keep money history, lose identity
     db.run(
       `UPDATE orders SET customer_id = NULL, shipping_address = ?, billing_address = ?, customer_notes = NULL,
-              buyer_key = NULL, area_key = NULL WHERE store_id = ? AND customer_id = ?`,
+              buyer_key = NULL, area_key = NULL, checkout_request_hash = NULL WHERE store_id = ? AND customer_id = ?`,
       [ANONYMIZED_ADDRESS, ANONYMIZED_ADDRESS, storeId, userId]
     );
 

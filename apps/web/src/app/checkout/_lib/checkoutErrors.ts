@@ -41,6 +41,75 @@ export function tooManyOpenOrdersCopy(code: string, t: (en: string, ar: string) 
   );
 }
 
+/** The page never learned what became of these: the order may exist. Any other code is an answer, and no order came of it. */
+export function orderOutcomeUnknown(code: string | undefined): boolean {
+  return (
+    code === 'TIMEOUT' ||
+    code === 'NETWORK_ERROR' ||
+    code === 'INVALID_RESPONSE' ||
+    code === 'UNKNOWN' ||
+    code === 'INTERNAL_ERROR'
+  );
+}
+
+/** What the shopper can do about `IDEMPOTENCY_CONFLICT`: this checkout already made an order, and now asks for something else. */
+export interface CheckoutConflict {
+  message: string;
+  /** the same, for a page that cannot offer the button (the shopper signed in or out since); only set next to `canFinish` */
+  messageWithoutFinish?: string;
+  /** the first order took the cart: only that order can go on, so the page keeps its key */
+  cartClaimed: boolean;
+  /** the first details are still known here, so the first order can be finished as it is */
+  canFinish: boolean;
+}
+
+/** Null for an answer without a reason (an older API): the caller then keeps its general sentence. */
+export function checkoutConflict(
+  details: unknown,
+  firstDetailsKnown: boolean,
+  t: (en: string, ar: string) => string
+): CheckoutConflict | null {
+  const d = (details ?? {}) as { reason?: string; orderNumber?: string; cartClaimed?: boolean };
+  const cartClaimed = d.cartClaimed === true;
+  if (d.reason === 'other-customer') {
+    return {
+      message: t(
+        'An order was already placed from this checkout before you signed in or out, so no new order was placed. Contact the shop to check it.',
+        'فيه طلب اتسجل من الصفحة دي قبل ما تسجّل دخول أو خروج، فمتسجلش طلب جديد. كلّم المتجر يراجعه.'
+      ),
+      cartClaimed,
+      canFinish: false,
+    };
+  }
+  if (d.reason !== 'changed' || !d.orderNumber) return null;
+  const n = d.orderNumber;
+  if (!cartClaimed) {
+    return {
+      message: t(
+        `You already placed order ${n} from this page. Place the order again only if you want a second, separate order.`,
+        `إنت سجلت الطلب رقم ${n} من الصفحة دي قبل كده. أكّد الطلب تاني بس لو عايز طلب تاني منفصل.`
+      ),
+      cartClaimed,
+      canFinish: false,
+    };
+  }
+  const messageWithoutFinish = t(
+    `Order ${n} was already placed with the details you sent first, so your changes were not applied. Contact the shop about the change.`,
+    `طلبك رقم ${n} اتسجل قبل كده بالبيانات اللي بعتها الأول، والتعديل ده متطبقش. كلّم المتجر بخصوص التعديل.`
+  );
+  return {
+    message: firstDetailsKnown
+      ? t(
+          `Order ${n} was already placed with the details you sent first, so your changes were not applied. Finish that order as it is, or contact the shop about the change.`,
+          `طلبك رقم ${n} اتسجل قبل كده بالبيانات اللي بعتها الأول، والتعديل ده متطبقش. كمّل الطلب زي ما هو، أو كلّم المتجر بخصوص التعديل.`
+        )
+      : messageWithoutFinish,
+    messageWithoutFinish,
+    cartClaimed,
+    canFinish: firstDetailsKnown,
+  };
+}
+
 interface PersonalisationRefusal {
   name?: string;
   nameAr?: string | null;

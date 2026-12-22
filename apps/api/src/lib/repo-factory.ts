@@ -1749,6 +1749,8 @@ export interface CreateOrderArgs {
   paymentMethod?: string;
   currency?: string;
   idempotencyKey?: string;
+  /** the keyed fingerprint of what the shopper asked for, compared when the key comes again (Ruling P07-1 b) */
+  requestHash?: string;
   cart?: { id: string };
   /** Ruling CF-FINAL-1: the cart state claimed atomically with the order (the cart rows are on Postgres) */
   cartClaim?: { id: string; fingerprint: string };
