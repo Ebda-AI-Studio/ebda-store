@@ -208,6 +208,42 @@ describe('SLOP-VENDORED-1', () => {
       expect(vendoredExemption(pr, config, base, offline).dir).toBeNull();
     });
 
+    // main bumped the foundation after this branch was cut: the tip's lock differs, but the PR changed neither the lock nor the folder
+    const oldBranch = (touched: string[] = [], paths = ['foundation.lock.json']) => {
+      const { root: base, config } = checkout();
+      const pr = cloneRoot(base);
+      editLock(base, l => {
+        l.tag = 'v0.9.0';
+      });
+      const mb = { dir: '', touched: new Set(touched), paths: new Set(paths) };
+      return { pr, base, config, mb };
+    };
+
+    it('an old branch that left the lock and the vendored folder alone keeps the exemption', () => {
+      const { pr, base, config, mb } = oldBranch(['apps/api/src/own.ts']);
+      expect(vendoredExemption(pr, config, base, offline, mb).dir).toBe(DIR);
+    });
+
+    it.each([
+      ['it changed the lock', ['foundation.lock.json'], undefined],
+      ['it changed a vendored file', [`${DIR}/helpers.ts`], undefined],
+      ['the merge base had no lock', [], []],
+    ])('an old branch gets no exemption when %s', (_why, touched, paths) => {
+      const { pr, base, config, mb } = oldBranch(touched, paths);
+      expect(vendoredExemption(pr, config, base, offline, mb).dir).toBeNull();
+    });
+
+    it('a hand edit in the vendored folder stays red even if it were left off the touched list', () => {
+      const { pr, base, config, mb } = oldBranch();
+      writeFileSync(join(pr, `${DIR}/helpers.ts`), 'export const SNEAKED_IN = 1;\n');
+      expect(vendoredExemption(pr, config, base, offline, mb).why).toContain('does not byte-match');
+    });
+
+    it('with no merge base the tip comparison stands (fail closed)', () => {
+      const { pr, base, config } = oldBranch();
+      expect(vendoredExemption(pr, config, base, offline, null).dir).toBeNull();
+    });
+
     it('a base without a lock has nothing to trust: no exemption', () => {
       const { root: base, config } = checkout();
       const pr = cloneRoot(base);
