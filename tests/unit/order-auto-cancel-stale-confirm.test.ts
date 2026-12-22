@@ -430,6 +430,17 @@ describe('order-auto-cancel-unpaid: the nightly held list', () => {
     ]);
   });
 
+  it('Postgres: a store with a full list does not push another store out of the reminder', async () => {
+    h.stores.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+    h.findMany.mockResolvedValue([]);
+    const full = Array.from({ length: 100 }, (_, i) => heldRow(`a${i}`));
+    h.heldPg.mockImplementation(async (a: { where: { order: { storeId: string } } }) =>
+      a.where.order.storeId === 's1' ? full : [heldRow('b1')]
+    );
+    await h.handler!({ step });
+    expect(reminders().map(a => a.store?.id)).toEqual(['s1', 's2']);
+  });
+
   it('no held payment: no reminder', async () => {
     h.findMany.mockResolvedValue([]);
     await h.handler!({ step });
