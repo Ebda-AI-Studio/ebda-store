@@ -50,7 +50,11 @@ function ClosedStoresInner() {
 
   const fmt = (iso: string | null) =>
     iso
-      ? new Date(iso).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', withNumerals())
+      ? // Many stores on one platform page, so no store's clock: the platform's own, Cairo.
+        new Date(iso).toLocaleDateString(
+          locale === 'ar' ? 'ar-EG' : 'en-GB',
+          withNumerals({ timeZone: 'Africa/Cairo' })
+        )
       : '—';
 
   const load = useCallback(async () => {

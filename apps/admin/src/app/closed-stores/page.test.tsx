@@ -77,6 +77,27 @@ describe('closed stores page', () => {
       expect(el.closest('.ph-no-capture')).not.toBeNull();
   });
 
+  it('shows the date in Cairo, whatever clock the browser has', async () => {
+    apiGet.mockResolvedValue({
+      data: {
+        // 00:30 on 2 December in Cairo, still 1 December in UTC
+        stores: [
+          {
+            ...base,
+            closedAt: '2026-12-01T22:30:00Z',
+            id: 's2',
+            name: 'Late',
+            slug: 'late',
+            owner: null,
+          },
+        ],
+      },
+      error: null,
+    });
+    render(<ClosedStoresPage />);
+    expect((await screen.findAllByText('02/12/2026')).length).toBeGreaterThan(0);
+  });
+
   it('asks for the next page only when there is one', async () => {
     apiGet.mockResolvedValue({ data: { stores: [], total: 25, pageSize: 20 }, error: null });
     render(<ClosedStoresPage />);

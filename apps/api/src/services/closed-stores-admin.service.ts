@@ -13,7 +13,7 @@ import { CLOSED_STORES_WHERE_SQL, purgeDueAt } from '../lib/closed-store-purge';
  * Rows per page, nearest their purge first. Each row costs one call to the accounts Worker, and one request may make at most 32
  * Worker invocations (Cloudflare service-binding limit), so the page stays well under that.
  */
-export const CLOSED_STORES_PAGE_SIZE = 20;
+const CLOSED_STORES_PAGE_SIZE = 20;
 /** How many closed stores are dated to choose them: the same oldest 500 the purge job works through. */
 const DATED = 500;
 const OWNER_LOOKUP_CONCURRENCY = 8;

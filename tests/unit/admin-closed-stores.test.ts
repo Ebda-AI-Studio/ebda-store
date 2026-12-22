@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   fiscalSummary: vi.fn(),
   platformRecordsLastAt: vi.fn(),
   auditLogStrict: vi.fn(),
+  mfa: vi.fn(),
 }));
 
 vi.mock('@api/middleware/auth', async () => {
@@ -36,7 +37,7 @@ vi.mock('@api/middleware/auth', async () => {
   };
 });
 const pass = (_req: unknown, _res: unknown, next: () => void) => next();
-vi.mock('@api/middleware/require-mfa', () => ({ requireMfaEnrolled: pass }));
+vi.mock('@api/middleware/require-mfa', () => ({ requireMfaEnrolled: h.mfa }));
 vi.mock('@api/middleware/security', () => ({
   adminReadLimiter: pass,
   auditLogStrict: h.auditLogStrict,
@@ -125,6 +126,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.mfa.mockImplementation(pass);
   seed();
   h.getAccountState.mockResolvedValue({
     id: 'o-1',
@@ -147,6 +149,14 @@ describe('GET /admin/closed-stores', () => {
       const res = await request(app).get('/admin/closed-stores').set('x-test-role', role);
       expect(res.status).toBe(403);
     }
+    expect(h.auditLogStrict).not.toHaveBeenCalled();
+    expect(h.getAccountState).not.toHaveBeenCalled();
+  });
+
+  it('asks a super_admin for the second step first; without it nothing is read', async () => {
+    h.mfa.mockImplementation((_req: unknown, res: express.Response) => res.status(403).end());
+    const res = await request(app).get('/admin/closed-stores').set('x-test-role', 'super_admin');
+    expect(res.status).toBe(403);
     expect(h.auditLogStrict).not.toHaveBeenCalled();
     expect(h.getAccountState).not.toHaveBeenCalled();
   });

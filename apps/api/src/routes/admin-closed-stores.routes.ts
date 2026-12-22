@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { adminReadLimiter, auditLogStrict } from '../middleware/security';
 import { parseInput } from '../lib/parse-input';
 import { listClosedStores } from '../services/closed-stores-admin.service';
