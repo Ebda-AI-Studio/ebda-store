@@ -195,6 +195,36 @@ test('checkout refuses an unknown code, applies a coupon and restores the total 
     await summary.getByRole('button', { name: 'تطبيق', exact: true }).tap();
   };
 
+  /** Prints whether the page is wider than the screen, where it stands and what sticks out. Returns the pixels too wide. */
+  const widths = async (when: string) => {
+    const seen = await page.evaluate(() => {
+      const clientWidth = document.documentElement.clientWidth;
+      const wide = [...document.body.querySelectorAll('*')]
+        .map(e => ({ e, r: e.getBoundingClientRect() }))
+        .filter(
+          ({ r }) => r.width > 0 && (r.left + scrollX < -1 || r.right + scrollX > clientWidth + 1)
+        )
+        .slice(0, 8)
+        .map(({ e, r }) => ({
+          el: e.tagName.toLowerCase(),
+          class: (e.getAttribute('class') ?? '').slice(0, 80),
+          left: Math.round(r.left),
+          right: Math.round(r.right),
+          width: Math.round(r.width),
+        }));
+      return {
+        scrollX,
+        offsetLeft: window.visualViewport?.offsetLeft,
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth,
+        wide,
+      };
+    });
+    console.log(`checkout width, ${when}: ${JSON.stringify(seen)}`);
+    return seen.scrollWidth - seen.clientWidth;
+  };
+
+  await widths('payment step');
   await totalIs(full);
   await apply('SAFARI-NOT-A-COUPON');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -206,6 +236,8 @@ test('checkout refuses an unknown code, applies a coupon and restores the total 
   await expect(applied).toBeVisible();
   await expect(summary.getByRole('alert')).toBeHidden();
   await totalIs(discounted);
+  // soft: the test fails, and still goes on to the removal
+  expect.soft(await widths('coupon applied'), 'checkout is wider than the screen').toBeLessThan(2);
 
   // The applied coupon's X has no accessible name yet. Scope the tap to its badge.
   const remove = applied.getByRole('button');
@@ -252,8 +284,10 @@ test('checkout refuses an unknown code, applies a coupon and restores the total 
   });
   console.log(`coupon X: ${JSON.stringify(at)}`);
   expect(at.onTopIsTheX, 'the X is on top at its centre').toBe(true);
-  await page.touchscreen.tap(at.x, at.y);
+  // Aimed at the centre, a touch arrived left of it by exactly scrollX, at the X's edge: add it back. "coupon touch" shows where it landed.
+  await page.touchscreen.tap(at.x + at.scroll[0]!, at.y);
   await page.waitForTimeout(1_500);
+  await widths('after the touch');
   const touches = await page.evaluate(
     () => (window as unknown as { couponTouches: object[] }).couponTouches
   );
