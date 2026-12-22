@@ -333,6 +333,7 @@ const storefrontPaths = () => [
 const MERCHANT_EMAIL_TEMPLATES = [
   '_layout.ts',
   '_util.ts',
+  'customer-self-erased.ts',
   'legal-notice.ts',
   'low-stock-alert.ts',
   'plan-limit-reached.ts',
