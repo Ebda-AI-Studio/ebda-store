@@ -40,12 +40,15 @@ const recorded = {
   orderNumber: 'ORD-1',
   payments: [{ status: 'refunded' }],
 };
-const effects = vi.spyOn(OrderService, 'applyRefundEffects');
+// made anew for each case: the shared setup restores every spy after a case
+const spyOnEffects = () =>
+  vi.spyOn(OrderService, 'applyRefundEffects').mockResolvedValue(undefined);
+let effects: ReturnType<typeof spyOnEffects>;
 
 describe('a full refund whose money was recorded just before the status flip', () => {
   beforeEach(() => {
     h.send.mockClear();
-    effects.mockReset().mockResolvedValue(undefined);
+    effects = spyOnEffects();
     h.before = { ...recorded };
   });
 
