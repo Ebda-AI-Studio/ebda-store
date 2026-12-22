@@ -95,6 +95,16 @@ describe('/cart/from-wa', () => {
     );
   });
 
+  it('names a product once when two of its sizes wait for text', async () => {
+    const one = { name: 'Engraved', nameAr: 'محفور' };
+    h.post.mockResolvedValue({
+      success: true,
+      data: { added: 0, unavailable: 2, personalise: [one, one] },
+    });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'محفور' }));
+  });
+
   it('keeps the general notice when something else is missing too', async () => {
     const personalise = [{ name: 'Engraved', nameAr: null }];
     h.post.mockResolvedValue({ success: true, data: { added: 0, unavailable: 2, personalise } });

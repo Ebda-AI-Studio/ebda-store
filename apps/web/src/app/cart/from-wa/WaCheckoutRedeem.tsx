@@ -94,8 +94,9 @@ export default function WaCheckoutRedeem() {
         duration: 15000,
         title: t('Personalise it first', 'اكتب التخصيص الأول'),
         message: t(
-          waiting.map(p => p.name).join(', '),
-          waiting.map(p => p.nameAr || p.name).join('، ')
+          // two sizes of one product are two entries (the count above needs both): one name
+          [...new Set(waiting.map(p => p.name))].join(', '),
+          [...new Set(waiting.map(p => p.nameAr || p.name))].join('، ')
         ),
       });
     } else if (outcome !== 'added') {
