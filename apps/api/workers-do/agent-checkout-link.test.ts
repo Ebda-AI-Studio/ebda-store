@@ -266,6 +266,18 @@ describe('agent checkout link on a real StoreDO', () => {
     });
   });
 
+  it('two openings of one link at the same moment leave the asked quantity', async () => {
+    const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 1 }]));
+    if (!r.ok) throw new Error('mint failed');
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(A, 'sess-twice'));
+    await Promise.all([
+      run(() => redeemAgentCheckout(A, r.token, 'sess-twice')),
+      run(() => redeemAgentCheckout(A, r.token, 'sess-twice')),
+    ]);
+    expect(await qtyIn(A, 'sess-twice')).toBe(1);
+  });
+
   it('a database error on open answers an error (retry), never "unavailable" items', async () => {
     const r = await run(() => mintAgentCheckoutLink(B, [{ productId: 'shop-b-p1', quantity: 1 }]));
     if (!r.ok) throw new Error('mint failed');
