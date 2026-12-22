@@ -161,7 +161,9 @@ test('the cart keeps the chosen size and its own price', async ({ page }: { page
   const line = boxOf(page, VARIANT_PRODUCT.name, page.getByRole('button', { name: PLUS }));
   await expect(line).toContainText(large.nameAr);
   await expect(line).not.toContainText(small.nameAr);
-  await expect(line.locator('[data-zone="productPrice"]')).toHaveText(egp(large.price));
+  // the looks' own carts carry no price label: the line shows its total, and at one piece no other amount
+  await expect(line).toContainText(egp(large.price));
+  await expect(line).not.toContainText(egp(small.price));
   expect(await amount(page, VARIANT_PRODUCT.name)).toBe(1);
   await fits(page);
 });
@@ -206,7 +208,29 @@ test('checkout refuses an unknown code, applies a coupon and restores the total 
   await totalIs(discounted);
 
   // The applied coupon's X has no accessible name yet. Scope the tap to its badge.
-  await applied.getByRole('button').tap();
+  const remove = applied.getByRole('button');
+  // Printed for the log, asserts nothing: where the X is and what lies on top at its centre. The badge on top there is a fault a shopper
+  // meets; the X or its drawing on top, with a tap that still fails, leaves the fault unproven.
+  const seen = await remove.evaluate(button => {
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const box = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height].map(Math.round);
+    };
+    const r = button.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return {
+      x: box(button),
+      badge: box(button.parentElement!),
+      onTop: top ? `${top.tagName.toLowerCase()} ${top.getAttribute('class') ?? ''}` : null,
+      onTopIsTheX: button.contains(top),
+      onTopIsTheBadge: top === button.parentElement,
+      scroll: [scrollX, scrollY],
+      screen: [innerWidth, innerHeight],
+    };
+  });
+  console.log(`coupon X: ${JSON.stringify(seen)}`);
+  await remove.tap();
   await expect(applied).toBeHidden();
   await expect(field).toHaveValue('');
   await totalIs(full);
