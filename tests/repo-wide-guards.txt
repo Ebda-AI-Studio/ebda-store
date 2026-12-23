@@ -163,6 +163,7 @@ tests/unit/ai-true-facts-wiring.test.ts
 tests/unit/ai-writers-use-guarded-write.test.ts
 tests/unit/api-cache-keys-tenant-scoped.test.ts
 tests/unit/api-error-envelope-registry.test.ts
+tests/unit/api-shop-redirects-exist.test.ts
 tests/unit/arabic-accessible-names.test.tsx
 tests/unit/assistant-tools-products-confirm.test.ts
 tests/unit/audit-meta-redaction.test.ts
@@ -303,6 +304,7 @@ tests/unit/order-event-labels.test.ts
 tests/unit/order-tax-resolver-gating.test.ts
 tests/unit/orders-erased-customer-name.test.ts
 tests/unit/password-policy.test.ts
+tests/unit/payment-pay-check.test.ts
 tests/unit/payment-settings-purge-storefront.test.ts
 tests/unit/pending-change-set.test.ts
 tests/unit/phone-field-class.test.ts
@@ -388,6 +390,7 @@ tests/unit/support-sites-no-ornament.test.ts
 tests/unit/support-surfaces-live.test.ts
 tests/unit/support-wa-docs-drift.test.ts
 tests/unit/support-wa-help-drift.test.ts
+tests/unit/tap-area-not-clipped.test.ts
 tests/unit/trial-end-text.test.ts
 tests/unit/trust-requests-d1-filter.test.ts
 tests/unit/ui-client-hooks-marked.test.ts

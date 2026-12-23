@@ -28,7 +28,6 @@ import {
   allocateBundlePrice,
   codFeeForOrder,
   computeOrderAmounts,
-  fromMinor,
   minorToDecimalString,
   normalizePhoneForStorage,
   normalizeArabicSearch,

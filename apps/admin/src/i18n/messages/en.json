@@ -2191,6 +2191,9 @@
       "linkCopied": "Link copied to clipboard",
       "clipboardError": "Could not access clipboard — copy the link manually",
       "issueFailed": "Failed to issue payment link",
+      "notConfirmed": "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+      "sameLink": "This is the link you already have. No new one was made.",
+      "inProgress": "This order is being processed. Wait a moment and try again.",
       "copyAria": "Copy payment link",
       "openAria": "Open payment link",
       "issueNewLink": "Issue a new link",
@@ -2207,7 +2210,7 @@
       "successGenerated": "✓ Payment link generated",
       "paymentUrlLabel": "Payment URL",
       "copyButton": "Copy",
-      "paidAutoUpdateNote": "The customer can pay anytime from this link. Once paid, the order's payment status updates automatically via webhook.",
+      "paidAutoUpdateNote": "The link works for a limited time (with Paymob and Kashier: 60 minutes from when it was made). Once the customer pays, the order's payment status updates by itself.",
       "doneButton": "Done"
     }
   },

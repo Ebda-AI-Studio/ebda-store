@@ -15,7 +15,7 @@ import { notificationConfigService } from './notification-config.service';
 import { smsQueue } from './sms-queue.service';
 import { pushService } from './push.service';
 import { redis } from './redis.service';
-import { prisma, withStore } from '@ebda/database';
+import { withStore } from '@ebda/database';
 import { storeRepo } from '../lib/repo-factory';
 import logger from '../lib/logger';
 import { isStoreGoneError } from '../lib/jobs/store-gone';

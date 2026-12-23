@@ -2445,6 +2445,15 @@ async function doClients(storeId: string): Promise<{
     const alerts = (out as { moneyAlerts?: unknown } | null)?.moneyAlerts;
     if (Array.isArray(alerts) && alerts.length > 0)
       cfWaitUntil(sendMoneyAlerts(storeId, op, alerts as Parameters<typeof sendMoneyAlerts>[2]));
+    // a payment webhook's own alerts: the ones the merchant must act on reach their bell and mail. Handed to waitUntil:
+    // the gateway's answer and the after-payment steps do not wait, and the Worker stays alive until the mail is queued.
+    const applied = (out as { alerts?: unknown } | null)?.alerts;
+    if (Array.isArray(applied) && applied.length > 0)
+      cfWaitUntil(
+        import('./online-on-cash-notify.js').then(m =>
+          m.tellMerchantOfOnlineOnCash(storeId, applied)
+        )
+      );
     return out;
   };
   const callSmartLayer: SmartLayerClient = async (op, args) => {

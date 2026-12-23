@@ -70,6 +70,7 @@ import {
   type PlanLimitReachedData,
 } from './email-templates/plan-limit-reached';
 import { customerSelfErasedTemplate } from './email-templates/customer-self-erased';
+import { onlineOnCashTemplate, type OnlineOnCashKind } from './email-templates/online-on-cash';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
 import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
@@ -1331,6 +1332,45 @@ export class EmailService {
     );
   }
 
+  /** Merchant warning: online money arrived on a cash order (PAY-CHECK-BEFORE-RETRY-1222). */
+  static async sendOnlineOnCash(
+    storeId: string,
+    data: {
+      to: string;
+      kind: OnlineOnCashKind;
+      storeName: string;
+      orderNumber: string;
+      orderId: string;
+      language: 'en' | 'ar';
+      /** The payment company's own reference, where the text asks the merchant to look it up. */
+      reference?: string;
+    }
+  ): Promise<void> {
+    await this.sendMerchantNotice(
+      storeId,
+      {
+        to: data.to,
+        subject: onlineOnCashTemplate.subject(
+          data.kind,
+          data.language,
+          data.storeName,
+          data.orderNumber
+        ),
+        content: onlineOnCashTemplate.content(
+          data.kind,
+          data.language,
+          data.orderNumber,
+          `${config.adminUrl}/stores/${storeId}/orders/${data.orderId}`,
+          data.reference
+        ),
+        language: data.language,
+        // the shop's own contact block is left out: the owner is the reader
+        ownerMail: true,
+      },
+      { queue: true }
+    );
+  }
+
   /** Merchant notice: a webhook endpoint was switched off after repeated failures. */
   static async sendWebhookDisabledNotice(
     storeId: string,
@@ -1557,16 +1597,5 @@ export class EmailService {
         <a href="${config.adminUrl}/orders" class="button">View Details</a>
       </p>
     `;
-  }
-
-  /**
-   * Convert HTML to plain text
-   */
-  private static htmlToText(html: string): string {
-    return html
-      .replace(/<style[^>]*>.*?<\/style>/gs, '')
-      .replace(/<[^>]+>/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
   }
 }

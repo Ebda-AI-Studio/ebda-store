@@ -1,4 +1,4 @@
-import { prisma, withStore, type Prisma } from '@ebda/database';
+import { withStore, type Prisma } from '@ebda/database';
 import { withSavepoint } from '../lib/savepoint';
 import { sendAlert } from './alerts.service';
 import { RETENTION_YEARS } from '../config/retention';

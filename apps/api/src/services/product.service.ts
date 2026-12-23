@@ -41,7 +41,6 @@ import { markProductEdited } from '../lib/mark-product-edited';
 import { AppError } from '../middleware/error-handler';
 import { effectiveInventory, enrichStockFlags } from '../lib/effective-inventory';
 import {
-  slugify,
   slugifyWithFallback,
   cleanSearchTerms,
   AI_AUTOFILL_FIELD_NAMES,
