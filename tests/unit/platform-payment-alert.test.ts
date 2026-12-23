@@ -206,14 +206,12 @@ describe('the alert reaches the operator', () => {
         scope: 'store',
         store: { id: STORE, name: 'Cairo Candles', slug: 'cairo-candles' },
         throttleBy: CLAIM,
-        body: expect.stringMatching(
-          /1,490.*https:\/\/store\.ebda\.app\/billing-events\?tab=claims/
-        ),
+        body: expect.stringMatching(/1,490.*https:\/\/store\.ebda\.app\/billing-events$/),
       })
     );
   });
 
-  it('push: every super admin device, never the merchant, opening the claims tab', async () => {
+  it('push: every super admin device, never the merchant, opening the billing page', async () => {
     answer({ id: 'n1' });
     expect(await run(platformPaymentAlert, waiting.name)).toMatchObject({ push: 'sent' });
     expect(h.devices.mock.calls).toEqual([['super_admin', null]]);
@@ -222,7 +220,7 @@ describe('the alert reaches the operator', () => {
       app_id: 'admin-app',
       include_player_ids: ['phone', 'mac'],
       idempotency_key: CLAIM,
-      url: 'https://store.ebda.app/billing-events?tab=claims',
+      url: 'https://store.ebda.app/billing-events',
       contents: { en: expect.stringContaining('Cairo Candles paid 1490.00 EGP for its plan') },
     });
   });

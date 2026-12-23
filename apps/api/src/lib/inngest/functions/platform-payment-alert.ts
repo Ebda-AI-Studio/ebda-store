@@ -8,8 +8,8 @@ import logger from '../../logger';
 import { PLATFORM_PAYMENT_WAITING_EVENT } from '../../platform-payment-alert';
 import { inngest } from '../client';
 
-/** Where the operator reviews it: the "Payment claims" tab of the super-admin billing page. */
-const reviewUrl = () => new URL('/billing-events?tab=claims', config.adminUrl).toString();
+/** The super-admin billing page; the receipt waits in its "Payment claims" tab. */
+const reviewUrl = () => new URL('/billing-events', config.adminUrl).toString();
 
 /**
  * A store's InstaPay payment to Ebda waits for a person: alert the platform operator at once, on the two channels every other operator
@@ -62,7 +62,7 @@ export const platformPaymentAlert: JobDef = inngest.createFunction(
         store: { id: storeId, name: payment.storeName, slug: payment.slug },
         source: 'billing.instapay_receipt_waiting',
         title: 'A store paid by InstaPay: review the receipt',
-        body: `${formatMoney(payment.amountMinor, 'en')} for ${payment.addon ? 'an add-on' : 'its plan'}. Nothing is activated until you approve it: ${reviewUrl()}`,
+        body: `${formatMoney(payment.amountMinor, 'en')} for ${payment.addon ? 'an add-on' : 'its plan'}. Nothing is activated until you approve it in Payment claims: ${reviewUrl()}`,
         throttleBy: claimId,
       })
     );

@@ -431,13 +431,6 @@ function BillingEventsInner() {
   const [refundTarget, setRefundTarget] = useState<ManualRefundTarget | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  // `?tab=claims`: the operator's "a store paid by InstaPay" alert opens the receipts that wait, not the ledger.
-  useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get('tab');
-    const known = TABS.find(k => k === asked);
-    if (known) setTab(known);
-  }, []);
-
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
       <div className="p-4 sm:p-6">
