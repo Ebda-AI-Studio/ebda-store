@@ -89,26 +89,38 @@ describe('generated schema is current', () => {
     ).toEqual(['gateway_payout_lines', 'gateway_payouts']);
     expect(payouts).not.toMatch(/\b(DROP|ALTER|DELETE|UPDATE\s+")/);
     expect(typeof emitStoreMigrationsTs).toBe('function');
-    expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
-    expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
-    expect(STORE_MIGRATIONS[3].sql).toBe(read('migrations/store/0004_template_current.sql'));
-    expect(STORE_MIGRATIONS[4].sql).toBe(
+    expect(sqlOf('cf-0001_init')).toBe(read('migrations/store/0001_init.sql'));
+    expect(sqlOf('cf-0002_invariants')).toBe(read('migrations/store/0002_invariants.sql'));
+    expect(sqlOf('cf-0004_template_current')).toBe(
+      read('migrations/store/0004_template_current.sql')
+    );
+    expect(sqlOf('cf-0005_reorder_rules_one_per_item')).toBe(
       read('migrations/store/0005_reorder_rules_one_per_item.sql')
     );
-    expect(STORE_MIGRATIONS[6].sql).toBe(read('migrations/store/0007_journal_sources.sql'));
-    expect(STORE_MIGRATIONS[9].sql).toBe(read('migrations/store/0011_shopify_import_limits.sql'));
-    expect(STORE_MIGRATIONS[10].sql).toBe(
+    expect(sqlOf('cf-0007_journal_sources')).toBe(
+      read('migrations/store/0007_journal_sources.sql')
+    );
+    expect(sqlOf('cf-0011_shopify_import_limits')).toBe(
+      read('migrations/store/0011_shopify_import_limits.sql')
+    );
+    expect(sqlOf('cf-0012_shopify_import_currency_gate')).toBe(
       read('migrations/store/0012_shopify_import_currency_gate.sql')
     );
-    expect(STORE_MIGRATIONS[11].sql).toBe(read('migrations/store/0013_order_delivery_unset.sql'));
+    expect(sqlOf('cf-0013_order_delivery_unset')).toBe(
+      read('migrations/store/0013_order_delivery_unset.sql')
+    );
     expect(read('migrations/store/0013_order_delivery_unset.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 13, 'StoreDO: columns added after 0001 (migration 13)')
     );
-    expect(STORE_MIGRATIONS[12].sql).toBe(read('migrations/store/0014_auto_book_existing_off.sql'));
-    expect(STORE_MIGRATIONS[13].sql).toBe(
+    expect(sqlOf('cf-0014_auto_book_existing_off')).toBe(
+      read('migrations/store/0014_auto_book_existing_off.sql')
+    );
+    expect(sqlOf('cf-0015_newsletter_welcome_email_status')).toBe(
       read('migrations/store/0015_newsletter_welcome_email_status.sql')
     );
-    expect(STORE_MIGRATIONS[14].sql).toBe(read('migrations/store/0016_gold_rates_append_only.sql'));
+    expect(sqlOf('cf-0016_gold_rates_append_only')).toBe(
+      read('migrations/store/0016_gold_rates_append_only.sql')
+    );
     expect(read('migrations/store/0015_newsletter_welcome_email_status.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 15, 'StoreDO: columns added after 0001 (migration 15)')
     );
