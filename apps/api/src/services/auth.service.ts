@@ -337,12 +337,12 @@ async function dropFailedMessages(
     await sendAlert({
       level: 'p1',
       source: 'auth.eraseAccount',
-      title: 'An erased account kept its failed mails and texts',
+      title: 'An erased account kept its failed mails',
       // one page per account: a Redis outage during the nightly sweep must not show only the first
       throttleBy: userId,
       body:
-        'The erasure succeeded but `email:failed` / `sms:failed` could not be cleaned, and these lists have no ' +
-        "time limit. Remove that account's entries in that store by hand.",
+        'The erasure succeeded but `email:failed` could not be cleaned. Do not remove anything by hand unless the mail ' +
+        "in that store is addressed to nobody but the account's verified address; keep every other message.",
       context,
     }).catch(() => undefined);
   }

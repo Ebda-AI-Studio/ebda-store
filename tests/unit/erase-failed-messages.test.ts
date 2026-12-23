@@ -1,6 +1,6 @@
 /**
- * A mail or text that failed to send is kept with its recipient and body (`email:failed`, `sms:failed`). Erasing a customer of a
- * store on its Durable Object drops them once the store has agreed to the erasure.
+ * A mail that failed to send is kept with its recipient and body (`email:failed`). Erasing a customer of a store on its Durable
+ * Object drops the mails to their verified address once the store has agreed to the erasure.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -83,7 +83,7 @@ beforeEach(() => {
   );
 });
 
-describe('erasing a customer drops their failed mails and texts', () => {
+describe('erasing a customer drops the failed mails to their verified address', () => {
   const run = () => AuthService.eraseAccount('u1', { actorId: 'admin-1', storeHint: 'store-1' });
   const who = { storeId: 'store-1', verifiedEmail: 'a@b.co' };
 

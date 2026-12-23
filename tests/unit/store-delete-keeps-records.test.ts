@@ -39,15 +39,18 @@ vi.mock('@api/services/redis.service', () => ({
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => 'sent') }));
 vi.mock('@ebda/database', () => ({ prisma: {}, withStore: async () => null }));
 
+import { cfBindings } from '@api/cf/bindings';
+import { mediaSurface } from '@api/cf/erasure/surfaces';
+import type { R2BucketLike } from '@api/cf/erasure/types';
 import { anonymiseDeletedStore } from '@api/lib/store-delete-post-commit';
 import { storeErasureDeps } from '@api/lib/store-erasure-deps';
 
 const files = {
-  'a transfer picture': 'stores/s1/instapay/transfer.jpg',
-  'a refund screenshot': 'stores/s1/refunds/proof.jpg',
+  'a transfer picture': 'stores/s1/instapay-receipts/transfer.jpg',
+  'a refund screenshot': 'stores/s1/instapay-refunds/proof.jpg',
   'a tax paper': 'stores/s1/tax-documents/card.pdf',
   'an expense receipt': 'stores/s1/receipts/bill.jpg',
-  'an import file': 'stores/s1/imports/products.csv',
+  'an import file': 'stores/s1/catalogimport-j1/products.csv',
 };
 
 async function runSteps(): Promise<void> {
@@ -60,6 +63,19 @@ async function runSteps(): Promise<void> {
 }
 
 describe('a deleted store keeps its private records', () => {
+  // the control: the in-memory bucket does delete when an erasure surface is pointed at it
+  it('would lose them if a step erased the private bucket', async () => {
+    h.objects.add(files['a tax paper']);
+    const bucket = (cfBindings() as unknown as { STORE_BACKUPS: R2BucketLike }).STORE_BACKUPS;
+    await mediaSurface(bucket).eraseSubject({
+      kind: 'merchant',
+      requestId: 'r1',
+      storeId: 's1',
+      ownerUserId: 'u1',
+    });
+    expect(h.objects.has(files['a tax paper'])).toBe(false);
+  });
+
   it.each(Object.entries(files))('keeps %s', async (_name, key) => {
     await runSteps();
     expect(h.objects.has(key)).toBe(true);
