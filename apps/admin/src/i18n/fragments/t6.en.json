@@ -57,7 +57,7 @@
       }
     },
     "inventory": {
-      "backorderObject": "Backorder on {count} products",
+      "backorderObject": "Backorder on all active products",
       "backorderEnableConsequence": "Customers can order these products even when they are out of stock.",
       "backorderDisableConsequence": "Out-of-stock products can no longer be ordered.",
       "backorderEnableFailed": "Could not enable backorder. Try again.",
@@ -70,8 +70,8 @@
       "counting": {
         "closeObject": "Close the count ({count} items counted)",
         "closeConsequence": "You cannot add more items to this count once it is closed.",
-        "reconcileObject": "Approve count differences: {count} items differ, net {units} units",
-        "reconcileConsequence": "Stock is adjusted for every item that differs and is recorded in the accounts. This cannot be undone.",
+        "reconcileObject": "Approve count differences: {count, plural, one {{count, number, latn} item differs} other {{count, number, latn} items differ}}, net {units} units",
+        "reconcileConsequence": "This count was started on {date}. The difference found then is applied to today's stock, so do not approve if you already corrected it by hand. It is recorded in the accounts and cannot be undone.",
         "reconcileAction": "Approve differences"
       }
     },

@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
+import { customerFullName, shownEmail, useCustomerName } from '@/lib/people';
 import { useLocale } from 'next-intl';
 import { formatAddressLines, formatDateTime, type AddressLabels } from './format';
 import type { OrderDetail } from './types';
@@ -15,6 +16,7 @@ interface DeliveryCardProps {
 
 export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
   const t = useT('orders.detail');
+  const customerName = useCustomerName();
   const currentLocale = useLocale();
   const isRtl = currentLocale === 'ar';
 
@@ -35,16 +37,17 @@ export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
   // physically receives the package — the customer record is a fallback
   // for guest orders or where the shipping address omitted them).
   const ship = order.shippingAddress;
-  const recipientName =
-    [ship?.firstName, ship?.lastName].filter(Boolean).join(' ').trim() ||
-    [order.customer?.firstName, order.customer?.lastName].filter(Boolean).join(' ').trim();
+  const shipName = [ship?.firstName, ship?.lastName].filter(Boolean).join(' ').trim();
+  const recipientName = shipName || customerName(order.customer);
   const recipientPhone = ship?.phone || order.customer?.phone || '';
-  const recipientEmail = ship?.email || order.customer?.email || '';
-  const deliveryNotes = ship?.notes?.trim() || order.customerNotes?.trim() || '';
+  const recipientEmail = shownEmail(ship?.email || order.customer?.email);
+  // the address's own note; the order's `customerNotes` has its place in NotesCard and is shown once
+  const deliveryNotes = ship?.notes?.trim() || '';
 
   const phoneDigits = recipientPhone.replace(/\D/g, '');
   const callHref = phoneDigits ? `tel:${phoneDigits}` : null;
-  const waHref = useMessageCustomerHref(order, recipientPhone, recipientName);
+  const waName = shipName || customerFullName(order.customer, '');
+  const waHref = useMessageCustomerHref(order, recipientPhone, waName);
   const mailHref = recipientEmail ? `mailto:${recipientEmail}` : null;
 
   return (

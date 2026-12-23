@@ -29,26 +29,28 @@ export const ORDER_STATUS_TRANSITIONS: Readonly<Record<string, readonly string[]
 };
 
 /**
- * The status options to offer for one order. `refunded` from pending or
- * cancelled only applies to an order that captured a payment; the API rejects
- * it otherwise (ORDER_NOT_PAID), so it is not offered.
+ * The status options to offer for one order. `refunded` only applies to an order
+ * that captured a payment (paid, or a completed payment row); the API rejects it
+ * otherwise (ORDER_NOT_PAID), so it is not offered. Same rule as the API's
+ * `hasCapturedPayment`.
  */
 export function orderStatusOptions(order: {
   status: string;
   paymentStatus?: string | null;
   /** From the order detail: completed returns gave back every unit and all the money, so the API refuses `refunded`. */
   nothingLeftToRefund?: boolean | null;
+  /** Payment rows, where the screen has them. */
+  payments?: ReadonlyArray<{ status?: string | null }> | null;
 }): string[] {
   const all = [...(ORDER_STATUS_TRANSITIONS[order.status] ?? [])];
   // An awaiting-confirmation order becomes `confirmed` only through the
   // "payment received" action (it must also record the payment), never from the
   // generic status picker.
   if (order.status === 'awaiting_payment_confirmation') return all.filter(s => s !== 'confirmed');
-  const unpaid = order.paymentStatus !== 'paid';
-  if (
-    order.nothingLeftToRefund ||
-    (unpaid && (order.status === 'pending' || order.status === 'cancelled'))
-  ) {
+  const captured =
+    order.paymentStatus === 'paid' ||
+    (order.payments?.some(p => p.status === 'completed') ?? false);
+  if (order.nothingLeftToRefund || !captured) {
     return all.filter(s => s !== 'refunded');
   }
   return all;

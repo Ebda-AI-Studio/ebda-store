@@ -25,7 +25,11 @@ describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1): /store redir
   it('no redirect rule points at a /store page any more, and the fragment links land on the home', () => {
     for (const r of rules) expect(r[1]).not.toMatch(/^\/(en\/)?store/);
     expect(rules.find(r => r[0] === '/pricing')).toEqual(['/pricing', '/#pricing', '301']);
-    expect(rules.find(r => r[0] === '/en/for/')).toEqual(['/en/for/', '/en/#looks', '301']);
+    expect(rules.find(r => r[0] === '/en/for/')).toEqual([
+      '/en/for/',
+      '/en/features/#looks',
+      '301',
+    ]);
   });
   it('there is no /store route and no hash-forward file left that would loop or shadow the redirect', () => {
     expect(existsSync(resolve(root, 'marketing/src/app/(ar)/store'))).toBe(false);

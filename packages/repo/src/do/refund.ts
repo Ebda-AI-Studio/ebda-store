@@ -54,6 +54,8 @@ import { MoneyError, type SyncSql } from './sync-sql';
 
 const PARTIAL_RESTORE_MARKER = 'partial_return_restored';
 const PARTIAL_REFUND_MARKER = 'partial_refund_recorded';
+/** Not a status: the delivery fee held for a card refund (`holdRefundFee`). The order timeline leaves it out. */
+export const REFUND_FEE_HELD_MARKER = 'refund_fee_held';
 const BACKORDER_CANCEL_MARKER = 'backorder_line_cancelled';
 const BACKORDER_RELEASE_HEAL_MARKER = 'backorder_release_healed';
 const LEGACY_ROLLBACK_REASON = 'Order rollback — payment step failed';
@@ -185,6 +187,172 @@ export function applyWalletEntry(
       now,
     });
     return { balance: w.balance as number, replayed: false };
+  });
+}
+
+/**
+ * Delivery fee already paid back (the `shipping` of the order's refund events), piastres (REFUND-LIKE-SHOPIFY-1221): merchant-booked
+ * refunds, and the fee a card refund holds from before the provider call (`holdRefundFee`).
+ */
+export function shippingRefunded(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  /** the refund asking: the fee its own card hold carries is still its to send */
+  ownKey = ''
+): number {
+  return Number(
+    db.all(
+      `SELECT COALESCE(SUM(json_extract(metadata, '$.shipping')), 0) AS s FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status IN (?3, ?4, ?5)
+          AND NOT (to_status = ?5 AND json_extract(metadata, '$.refundKey') = ?6)`,
+      [
+        storeId,
+        orderId,
+        PARTIAL_RESTORE_MARKER,
+        PARTIAL_REFUND_MARKER,
+        REFUND_FEE_HELD_MARKER,
+        ownKey,
+      ]
+    )[0]?.s ?? 0
+  );
+}
+
+/** The fee is within what is left of the shipping the order paid, or nothing is written (money out fails closed). */
+function assertShippingLeft(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  shipping: number,
+  ownKey?: string
+) {
+  const paid = Number(
+    db.all('SELECT shipping FROM orders WHERE id = ?1 AND store_id = ?2', [orderId, storeId])[0]
+      ?.shipping ?? 0
+  );
+  const left = Math.max(0, paid - shippingRefunded(db, storeId, orderId, ownKey));
+  if (shipping > left)
+    throw new MoneyError(
+      'SHIPPING_EXCEEDS_PAID',
+      'more shipping than is left to refund on this order',
+      409,
+      { shippingLeft: left }
+    );
+}
+
+const feeHoldOf = (db: SyncSql, storeId: string, orderId: string, refundKey: string) =>
+  db.all(
+    `SELECT id, json_extract(metadata, '$.shipping') AS shipping, json_array_length(metadata, '$.claimedItems') AS claimed, json_extract(metadata, '$.claimedItems') AS items FROM order_events
+      WHERE store_id = ? AND order_id = ? AND to_status = ? AND json_extract(metadata, '$.refundKey') = ?`,
+    [storeId, orderId, REFUND_FEE_HELD_MARKER, refundKey]
+  )[0];
+
+/** The lines a refund by amount closes must still be open: each at most once, never more than is left of it. */
+function assertClaimable(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  items: PartialLine[],
+  refundKey: string
+) {
+  const open = new Map(loadItems(db, orderId).map(i => [i.id, i.quantity]));
+  const given = givenBackByItem(db, storeId, orderId, refundKey);
+  for (const l of items) {
+    const quantity = open.get(l.orderItemId);
+    if (quantity === undefined)
+      throw new MoneyError('UNKNOWN_LINE', 'a listed line does not belong to this order', 400);
+    const left = quantity - (given.get(l.orderItemId) ?? 0);
+    if (!Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > left)
+      throw new MoneyError(
+        'INVALID_QUANTITY',
+        'Quantity exceeds what is left to give back on this line',
+        409
+      );
+    open.set(l.orderItemId, quantity - l.quantity);
+  }
+}
+
+/**
+ * The delivery fee a card refund is about to send back, and the lines it closes, recorded BEFORE the provider call, so neither can
+ * be offered or paid twice, whatever happens to the call. `held: false` = an earlier attempt of this refund already holds them
+ * (and alone may release).
+ */
+export function holdRefundFee(
+  db: SyncSql,
+  a: {
+    storeId: string;
+    orderId: string;
+    refundKey: string;
+    shipping: number;
+    /** the order lines this refund closes (no restock) */
+    items?: PartialLine[];
+    /** the provider claim's attempt key: releasing that claim releases this hold (`releaseRefund`) */
+    attemptKey?: string;
+    now?: number;
+  }
+): { held: boolean } {
+  id(a.storeId, 'storeId');
+  id(a.orderId, 'orderId');
+  const items = a.items ?? [];
+  if (!Number.isSafeInteger(a.shipping) || a.shipping < 0 || (a.shipping === 0 && !items.length))
+    throw new MoneyError('BAD_AMOUNT', 'shipping must be a positive integer of piastres', 400);
+  const now = a.now ?? Date.now();
+  return db.transactionSync(() => {
+    const o = loadOrder(db, a.storeId, a.orderId);
+    const row = feeHoldOf(db, a.storeId, o.id, a.refundKey);
+    if (row && (Number(row.shipping) > 0 || Number(row.claimed) > 0)) {
+      // A retry may ask for another fee or other lines than the try that holds them: what is held only ever grows, so nothing
+      // that may be sent is left open to be paid again.
+      const lines = new Map(
+        (JSON.parse(String(row.items ?? '[]')) as PartialLine[]).map(l => [
+          l.orderItemId,
+          l.quantity,
+        ])
+      );
+      for (const l of items)
+        lines.set(l.orderItemId, Math.max(l.quantity, lines.get(l.orderItemId) ?? 0));
+      const merged = [...lines].map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
+      const shipping = Math.max(Number(row.shipping), a.shipping);
+      if (shipping > Number(row.shipping))
+        assertShippingLeft(db, a.storeId, o.id, shipping, a.refundKey);
+      assertClaimable(db, a.storeId, o.id, merged, a.refundKey);
+      db.run(
+        "UPDATE order_events SET metadata = json_set(metadata, '$.shipping', ?, '$.claimedItems', json(?)) WHERE id = ?",
+        [shipping, JSON.stringify(merged), row.id as string]
+      );
+      return { held: false };
+    }
+    assertShippingLeft(db, a.storeId, o.id, a.shipping);
+    assertClaimable(db, a.storeId, o.id, items, a.refundKey);
+    const metadata = {
+      refundKey: a.refundKey,
+      shipping: a.shipping,
+      ...(items.length ? { claimedItems: items } : {}),
+      ...(a.attemptKey ? { attemptKey: a.attemptKey } : {}),
+    };
+    if (row)
+      db.run('UPDATE order_events SET metadata = ? WHERE id = ?', [
+        JSON.stringify(metadata),
+        row.id as string,
+      ]);
+    else addEvent(db, a.storeId, o.id, o.status, REFUND_FEE_HELD_MARKER, metadata, now);
+    return { held: true };
+  });
+}
+
+/** Nothing went to the card (the provider refused, or was never asked): the fee is refundable again. */
+export function releaseRefundFee(
+  db: SyncSql,
+  a: { storeId: string; orderId: string; refundKey: string }
+): { released: boolean } {
+  return db.transactionSync(() => {
+    const row = feeHoldOf(db, a.storeId, a.orderId, a.refundKey);
+    if (!row) return { released: false };
+    db.run(
+      "UPDATE order_events SET metadata = json_remove(json_set(metadata, '$.shipping', 0), '$.claimedItems') WHERE id = ?",
+      [row.id as string]
+    );
+    return { released: true };
   });
 }
 
@@ -469,7 +637,7 @@ function givenBackByItem(
   orderId: string,
   exceptKey: string
 ): Map<string, number> {
-  const out = lineRefundedByItem(db, storeId, orderId);
+  const out = lineRefundedByItem(db, storeId, orderId, exceptKey);
   const add = (itemId: unknown, q: unknown) => {
     if (typeof itemId === 'string' && Number(q) > 0)
       out.set(itemId, (out.get(itemId) ?? 0) + Number(q));
@@ -488,6 +656,39 @@ function givenBackByItem(
   ))
     add(r.id, r.q);
   return out;
+}
+
+/**
+ * reverse-coupon: its OWN marker, so a restoreInventory-less / untracked order still releases the use exactly once.
+ * `legacy`: an old payment-failure rollback already released it in its stock row and wrote no event (#1946).
+ */
+function releaseCoupon(
+  db: SyncSql,
+  storeId: string,
+  o: OrderRow,
+  now: number,
+  into: RefundResult,
+  legacy: boolean
+): void {
+  if (!o.coupon_code || legacy) return;
+  const marker = db.all(
+    `SELECT id FROM order_events WHERE store_id = ? AND order_id = ? AND to_status = 'coupon_reversed'`,
+    [storeId, o.id]
+  )[0];
+  if (marker) return;
+  db.run(
+    'UPDATE coupons SET usage_count = usage_count - 1, updated_at = ?3 WHERE store_id = ?1 AND code = ?2 AND usage_count > 0',
+    [storeId, o.coupon_code, now]
+  );
+  addEvent(db, storeId, o.id, null, 'coupon_reversed', {}, now);
+  into.couponUnclaimed = true;
+}
+
+function legacyRollbackRan(db: SyncSql, storeId: string, orderId: string): boolean {
+  return !!db.all(
+    `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND type = 'adjustment' AND reason = ?`,
+    [storeId, orderId, LEGACY_ROLLBACK_REASON]
+  )[0];
 }
 
 /** Whole-order reversal: every step is individually idempotent (see the file header). */
@@ -514,10 +715,7 @@ function reverseWholeOrder(
       [now, o.id, storeId]
     );
 
-  const legacy = db.all(
-    `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND type = 'adjustment' AND reason = ?`,
-    [storeId, o.id, LEGACY_ROLLBACK_REASON]
-  )[0];
+  const legacy = legacyRollbackRan(db, storeId, o.id);
 
   // restore-inventory
   if (restoreInventory && !wholeRestoreRan(db, storeId, o.id)) {
@@ -541,21 +739,7 @@ function reverseWholeOrder(
     }
   }
 
-  // reverse-coupon: its OWN marker, so a restoreInventory-less / untracked order still releases the use exactly once
-  if (o.coupon_code) {
-    const marker = db.all(
-      `SELECT id FROM order_events WHERE store_id = ? AND order_id = ? AND to_status = 'coupon_reversed'`,
-      [storeId, o.id]
-    )[0];
-    if (!marker && !legacy) {
-      db.run(
-        'UPDATE coupons SET usage_count = usage_count - 1, updated_at = ?3 WHERE store_id = ?1 AND code = ?2 AND usage_count > 0',
-        [storeId, o.coupon_code, now]
-      );
-      addEvent(db, storeId, o.id, null, 'coupon_reversed', {}, now);
-      into.couponUnclaimed = true;
-    }
-  }
+  releaseCoupon(db, storeId, o, now, into, legacy);
 
   // reverse-loyalty (no-op for a guest order)
   if (o.customer_id) {
@@ -759,6 +943,14 @@ export function refundOrder(
     refuseIfNothingLeft?: boolean;
     /** partial `lines` only: order items whose goods are NOT going back on the shelf (the merchant's per-line choice, STORE-QA-76). */
     skipRestock?: ReadonlySet<string>;
+    /** REFUND-LIKE-SHOPIFY-1221: the part of this refund that is the delivery fee (piastres); bounded by what is left of the shipping paid. */
+    shipping?: number;
+    /** REFUND-LIKE-SHOPIFY-1221: how the merchant paid it back (cash, bank_transfer, manual, store_credit); the books pick the account from it. */
+    method?: string;
+    /** REFUND-LIKE-SHOPIFY-1221: the loyalty clawback is proportional to THIS amount (piastres) instead of the lines' gross value. */
+    loyaltyAmount?: number;
+    /** a refund sized by amount (no `lines`): the order lines it closes, with nothing restocked. */
+    claimItems?: PartialLine[];
     now?: number;
   }
 ): RefundResult {
@@ -844,6 +1036,13 @@ export function refundOrder(
     a.walletCredit === undefined ? undefined : amountOk(a.walletCredit, 'walletCredit');
   if (a.lines === undefined && amount === undefined && walletCredit === undefined)
     throw new MoneyError('BAD_REFUND', 'nothing to refund', 400);
+  const shipping = a.shipping === undefined ? undefined : amountOk(a.shipping, 'shipping');
+  if (shipping !== undefined && shipping > (amount ?? 0) + (walletCredit ?? 0))
+    throw new MoneyError(
+      'BAD_SHIPPING',
+      'the shipping part cannot be more than the refund itself',
+      400
+    );
 
   return db.transactionSync(() => {
     const o = loadOrder(db, a.storeId, a.orderId);
@@ -887,6 +1086,8 @@ export function refundOrder(
         ? o.total
         : (o.wallet_amount ?? 0);
     const bal = refundableBalance(db, a.storeId, a.orderId);
+    if (shipping !== undefined && !a.external)
+      assertShippingLeft(db, a.storeId, a.orderId, shipping);
     // an EXTERNAL amount is already mirrored on payments.refunded_amount (counted in `bal`); a merchant-booked one is not
     const adds = (a.external ? 0 : (amount ?? 0)) + (walletCredit ?? 0);
     if (priorAmount + (amount ?? 0) > captured || adds > bal.refundable || bal.refundable < 0) {
@@ -902,6 +1103,8 @@ export function refundOrder(
     // money that may already have left without being counted limits what we give, never what the provider reports (external)
     const held = a.external || adds <= 0 ? 0 : heldBack(db, a.storeId, a.orderId);
     if (held > 0 && adds > bal.refundable - held) throw refundHeld(held, bal.refundable - held);
+    const claimItems = a.lines === undefined ? (a.claimItems ?? []) : [];
+    if (claimItems.length) assertClaimable(db, a.storeId, o.id, claimItems, key);
 
     const restored: Array<{ orderItemId: string; quantity: number }> = [];
     // REFUNDED quantities per line (what the customer is given back), independent of restock: a line the merchant
@@ -1013,6 +1216,9 @@ export function refundOrder(
           : {}),
         ...(amount !== undefined ? { amount } : {}),
         ...(walletCredit !== undefined ? { walletCredit } : {}),
+        ...(shipping !== undefined ? { shipping } : {}),
+        ...(claimItems.length ? { claimedItems: claimItems } : {}),
+        ...(typeof a.method === 'string' && a.method.length <= 40 ? { method: a.method } : {}),
         // mirrored on payments.refunded_amount: refundableBalance must not count this amount a second time
         ...(a.external ? { external: true } : {}),
         ...(review ? { review } : {}),
@@ -1034,16 +1240,29 @@ export function refundOrder(
             value += Math.floor((Number(it.total) * refundedQty) / Number(it.quantity));
         }
       } else value = amount ?? walletCredit ?? 0;
+      // REFUND-LIKE-SHOPIFY-1221: proportional to the money refunded, unless this refund takes every last unit (then what is left of the earn goes)
+      const byAmount = a.lines === undefined || (a.loyaltyAmount !== undefined && !everythingBack);
+      if (a.lines !== undefined && a.loyaltyAmount !== undefined && !everythingBack)
+        value = a.loyaltyAmount;
       const e = reverseEarnedPointsPartial(db, {
         storeId: a.storeId,
         orderId: o.id,
         refundKey: key,
         value,
-        kind: a.lines !== undefined ? 'lines' : 'amount',
+        kind: byAmount ? 'amount' : 'lines',
         everythingBack,
         now,
       });
       out.loyalty = { ...out.loyalty, earnedReversed: e?.pointsReversed ?? 0 };
+    }
+    // The last part of an order came back: release what only the whole-order path released. The coupon's total limit is freed;
+    // the per-shopper limit still counts this order, whose status does not change.
+    if (everythingBack) {
+      releaseCoupon(db, a.storeId, o, now, out, legacyRollbackRan(db, a.storeId, o.id));
+      if (o.customer_id) {
+        const r = reverseRedeemedPointsFromOrder(db, { storeId: a.storeId, orderId: o.id, now });
+        out.loyalty = { ...out.loyalty, redeemedRecredited: r?.pointsRecredited ?? 0 };
+      }
     }
     if (review) out.review = review;
     return out;

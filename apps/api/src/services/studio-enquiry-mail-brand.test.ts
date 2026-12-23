@@ -78,12 +78,12 @@ describe('studio enquiry mail speaks for the company', () => {
     expect(sent[0].html).not.toContain(PRODUCT_EN);
   });
 
-  it('another platform mail is unchanged: product header, copyright, Powered by, product From', async () => {
+  it('another platform mail: product header, copyright and From, and no Powered by either (row 3291)', async () => {
     await EmailService.sendAdminRefund({ to: 'owner@example.test', orderNumber: '1', amount: 100 });
     const o = queued[0].options as { html: string; fromName?: string };
     expect(o.fromName).toBeUndefined();
     // the platform default language is Arabic
     expect(o.html).toContain(`© ${year} ${PRODUCT_AR}</p>`);
-    expect(o.html).toContain(`مدعوم من ${PRODUCT_AR}`);
+    expect(o.html).not.toMatch(POWERED);
   });
 });

@@ -100,11 +100,13 @@ export function ActionFooter({
   const {
     showMarkPaid,
     showPaymentLink,
-    showManualMarkPaid,
+    showManualMarkPaid: orderTakesMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
     showRefreshRefundStatus,
   } = orderActionVisibility(order);
+  // Marking paid is the store team's: the API refuses a platform super-admin.
+  const showManualMarkPaid = canRunWorkflow && orderTakesMarkPaid;
   // InstaPay refund RECORD: the store owner only, for a paid InstaPay payment.
   const instapayPayment = (order.payments ?? []).find(
     p =>
@@ -115,13 +117,23 @@ export function ActionFooter({
   const instapayRemaining = instapayPayment
     ? Math.max(0, instapayPayment.amount - (instapayPayment.refundedAmount ?? 0))
     : 0;
+  // With no primary action the bar holds only «…»: it then sits in the page instead of floating over it.
+  const hasPrimaryAction =
+    (showConfirmInstapay && !!onConfirmInstapay && userRole !== 'super_admin') ||
+    (!!nextStatus && !isFinal) ||
+    showPaymentLink ||
+    showManualMarkPaid;
 
   return (
     // Lifted above the fixed MobileBottomNav (h-14 = 56px) on mobile so the
     // action buttons aren't hidden behind it — rule 6 "fixed-bottom UI" recipe.
     // md:bottom-0 because the nav is md:hidden (desktop = sidebar).
     <div
-      className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-4 mt-6 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:bg-card sm:p-3 print:hidden"
+      className={
+        hasPrimaryAction
+          ? 'sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-4 mt-6 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:bg-card sm:p-3 print:hidden'
+          : 'mt-6 print:hidden'
+      }
       role="toolbar"
       aria-label={t('toolbarLabel')}
     >

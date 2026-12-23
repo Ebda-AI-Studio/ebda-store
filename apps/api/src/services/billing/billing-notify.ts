@@ -27,6 +27,17 @@ import {
 import { ensureEmailBarcode } from '../barcode-image.service';
 import type { EmailBarcode } from '../email-templates/_barcode';
 import { notReceivedText } from '../email-templates/subscription-billing';
+import { resolveBillingProviderName } from './index';
+
+/** Resolving the provider throws exactly when no card can be charged (BILLING_PROVIDER=none, or unset in production). */
+function cardBillingOff(): boolean {
+  try {
+    resolveBillingProviderName();
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 export type BillingEffect =
   | { kind: 'plan_changed'; storeId: string }
@@ -332,7 +343,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
     socketService.notifyStore(effect.storeId, {
       type: 'billing_instapay_not_received',
       title: lang === 'ar' ? 'الدفع ما وصلش' : 'Your payment did not arrive',
-      message: notReceivedText(graceOn, lang),
+      message: notReceivedText(graceOn, lang, cardBillingOff()),
       data: { storeId: effect.storeId, url, graceUntil: effect.graceUntil.toISOString() },
       createdAt: new Date(),
     });
@@ -347,6 +358,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
           amountMinor: 0,
           billingUrl: `${config.adminUrl ?? ''}${url}`,
           graceUntil: graceOn,
+          cardsOff: cardBillingOff(),
           whatsappUrl: supportContact(store.name).whatsappUrl,
           supportEmail: supportContact(store.name).email,
         },

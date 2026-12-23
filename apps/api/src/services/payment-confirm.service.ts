@@ -62,7 +62,7 @@ import { orderContact } from '../lib/order-contact';
  * us), so adding a non-human source needs no change at either branch site —
  * `auto_cancel_sweep` is a reconciliation by exactly that definition.
  */
-export type ConfirmSource = 'admin_refresh' | 'guest_verify' | 'auto_cancel_sweep';
+export type ConfirmSource = 'admin_refresh' | 'guest_verify' | 'auto_cancel_sweep' | 'pay_retry';
 
 /** Money-integrity F3 (2026-07-02 audit): reconciliation tolerance for a
  *  provider-reported paid amount vs the expected `Payment.amount`. Both
@@ -534,8 +534,21 @@ async function confirmOnDo(input: ConfirmPaymentInput): Promise<ConfirmPaymentRe
       providerStatus: status,
       statusChanged: false,
     };
-  if (status === 'completed' && order.paymentStatus === 'paid')
-    return { paymentStatus: 'paid', providerStatus: status, statusChanged: false };
+  // A paid order is settled, but ANOTHER attempt on it that the gateway now calls captured is a second lot of money: it
+  // goes to the engine, which records it and tells the merchant. The caller read its row BEFORE it asked the gateway, and
+  // this same capture may have landed since: only the row as stored NOW says it is another one.
+  if (status === 'completed' && order.paymentStatus === 'paid') {
+    const uncaptured = ['pending', 'processing', 'failed', 'expired', 'cancelled'];
+    const stored = uncaptured.includes(payment.status)
+      ? (
+          await (
+            await storeDb(order.storeId)
+          ).payment.findUnique({ where: { id: payment.id }, select: { status: true } })
+        )?.status
+      : payment.status;
+    if (!stored || !uncaptured.includes(stored))
+      return { paymentStatus: 'paid', providerStatus: status, statusChanged: false };
+  }
   if (failure && order.paymentStatus !== 'unpaid')
     return {
       paymentStatus:

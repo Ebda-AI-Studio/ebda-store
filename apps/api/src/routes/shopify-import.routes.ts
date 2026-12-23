@@ -3,7 +3,7 @@
  *
  * Mounted at the bare `/stores` prefix; every route declares its own `/:storeId/...` path.
  * Chain on every route: authenticate -> authorize('store_admin','super_admin') -> requireStoreAccess -> requireFeature('bulk_operations').
- * `storeId` comes ONLY from the route param; nothing in a body names a store or an entity. Writes sit behind `writeLimiter` and
+ * `storeId` comes ONLY from the route param; no body names a store or an entity (restore names an import item of the job). Writes sit behind `writeLimiter` and
  * the per-store hourly limiter.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
@@ -12,9 +12,19 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
-import { adminReadLimiter, writeLimiter, shopifyImportStoreLimiter } from '../middleware/security';
+import {
+  adminReadLimiter,
+  auditLog,
+  writeLimiter,
+  shopifyImportStoreLimiter,
+} from '../middleware/security';
 import * as svc from '../services/shopify-import.service';
-import { publishImport } from '../services/shopify-import-extras.service';
+import {
+  listRemoved,
+  publishImport,
+  restoreRemoved,
+  undoImport,
+} from '../services/shopify-import-extras.service';
 
 const router = Router();
 router.param('storeId', tenantContext);
@@ -139,6 +149,47 @@ router.post(
       success: true,
       data: await publishImport(req.params.storeId, req.params.jobId, body),
     });
+  })
+);
+
+// Undo by batch: soft-deletes the untouched drafts this import made; reports what it kept and why (always its collections and pages).
+router.post(
+  '/:storeId/shopify-import/:jobId/undo',
+  ...admin,
+  writeLimiter,
+  wrap(async (req, res) => {
+    res.json({ success: true, data: await undoImport(req.params.storeId, req.params.jobId) });
+  })
+);
+
+// What that undo removed and can still come back (30 days; nothing is purged), and bringing one back.
+router.get(
+  '/:storeId/shopify-import/:jobId/removed',
+  ...admin,
+  adminReadLimiter,
+  wrap(async (req, res) => {
+    res.json({ success: true, data: await listRemoved(req.params.storeId, req.params.jobId) });
+  })
+);
+
+router.post(
+  '/:storeId/shopify-import/:jobId/restore',
+  ...admin,
+  writeLimiter,
+  wrap(async (req, res) => {
+    const { itemId } = z.object({ itemId: z.string().uuid() }).parse(req.body ?? {});
+    const { name } = await restoreRemoved(req.params.storeId, req.params.jobId, itemId);
+    await auditLog({
+      action: 'product.restored',
+      userId: req.user!.userId,
+      storeId: req.params.storeId,
+      resourceType: 'shopify_import_item',
+      resourceId: itemId,
+      details: { name },
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+    res.json({ success: true, data: { restored: true } });
   })
 );
 

@@ -19,6 +19,14 @@ const h = vi.hoisted(() => ({
   resolve: vi.fn(),
 }));
 
+// the SET NX client withIdempotencyKey uses (#628): every request here brings its own key
+vi.mock('@api/services/redis.service', () => ({
+  redis: {
+    isAvailable: () => true,
+    getClient: () => ({ set: async () => 'OK', get: async () => null, del: async () => 1 }),
+  },
+}));
+
 vi.mock('@ebda/database', () => ({
   prisma: {
     payment: {
@@ -51,7 +59,10 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/rbac', () => ({
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   paymentLimiter: (_req: any, _res: any, next: any) => next(),
   instapayReadLimiter: (_req: any, _res: any, next: any) => next(),
   uploadLimiter: (_req: any, _res: any, next: any) => next(),
@@ -115,6 +126,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     const res = await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 3000 });
 
     expect(res.status).toBe(200);
@@ -130,6 +142,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
 
     expect(h.recordPaymentEvent).toHaveBeenCalledWith(
@@ -146,6 +159,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     const res = await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
 
     expect(res.status).toBe(200);
@@ -161,6 +175,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     const res = await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
 
     expect(res.status).toBeGreaterThanOrEqual(500);
@@ -175,6 +190,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     const res = await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
 
     expect(res.status).toBe(503);
@@ -194,6 +210,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
 
     expect(order).toEqual(['payment.refund_requested', 'MONEY', 'payment.refunded']);
@@ -207,6 +224,7 @@ describe('POST /payments/refund — audit toStatus', () => {
 
     const res = await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
 
     expect(res.status).toBe(200);
@@ -221,6 +239,7 @@ describe('payment lookups by provider reference stay inside the named provider (
     h.refund.mockResolvedValue({ transactionId: 'txn_1', refundId: 'rf_1', amount: 2000 });
     await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000, provider: 'kashier' });
     expect(h.resolve).toHaveBeenCalledWith({ transactionId: 'txn_1', provider: 'kashier' });
   });
@@ -230,6 +249,7 @@ describe('payment lookups by provider reference stay inside the named provider (
     h.refund.mockResolvedValue({ transactionId: 'txn_1', refundId: 'rf_1', amount: 2000 });
     await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000 });
     expect(h.resolve).toHaveBeenCalledWith({ transactionId: 'txn_1', provider: undefined });
   });
@@ -237,6 +257,7 @@ describe('payment lookups by provider reference stay inside the named provider (
   it('refund: an unknown provider name is refused before any lookup', async () => {
     const res = await request(app)
       .post('/api/v1/payments/refund')
+      .set('Idempotency-Key', 'attempt-0001')
       .send({ transactionId: 'txn_1', amount: 2000, provider: 'tap' });
     expect(res.status).toBe(400);
     expect(h.resolve).not.toHaveBeenCalled();

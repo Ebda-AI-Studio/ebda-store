@@ -112,6 +112,27 @@ describe.skipIf(!hasDb)('order delivery date (Ruling B4-7)', () => {
     expect(read.notes).toBe(`${expectedLine}\nبدون بصل`);
   });
 
+  it('a note the page also sends alone is stored apart, under neither store kind lost', async () => {
+    const dated = await place(
+      dateStore,
+      dish,
+      { deliveryDate: '2026-10-23', deliveryWindowId: 'dinner' },
+      { notes: 'بدون بصل', customerNotes: 'بدون بصل' }
+    );
+    const read = await OrderService.getById(dateStore.storeId, dated.id);
+    expect(read.notes).toBe('التوصيل: الجمعة 23 أكتوبر، عشا (6:00 م–8:00 م)');
+    expect(read.customerNotes).toBe('بدون بصل');
+
+    const line = 'Delivery: Today, Lunch (12:00 PM–2:00 PM)';
+    const windowed = await place(
+      legacyStore,
+      legacyDish,
+      {},
+      { notes: `${line}\nplease ring`, customerNotes: 'please ring' }
+    );
+    expect(windowed).toMatchObject({ notes: line, customerNotes: 'please ring' });
+  });
+
   it('an English order gets the English line; a pick with no customer note is just the line', async () => {
     const order = await place(
       dateStore,

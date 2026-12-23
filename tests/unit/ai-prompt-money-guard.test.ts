@@ -9,6 +9,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { mcpSdk } from '../helpers/mcp-sdk';
 
 const h = vi.hoisted(() => ({
   prompt: '',
@@ -107,7 +108,7 @@ const store = { id: 's1', name: 'A', slug: 'shop-a', currency: 'EGP', domain: nu
 type Handler = (a: unknown, extra: unknown) => Promise<{ content: { text: string }[] }>;
 const call = async (name: string, args: unknown) => {
   const tools = (
-    buildStoreMcpServer(store as never) as unknown as {
+    buildStoreMcpServer(mcpSdk, store as never) as unknown as {
       _registeredTools: Record<string, { handler: Handler }>;
     }
   )._registeredTools;

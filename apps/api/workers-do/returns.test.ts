@@ -183,6 +183,20 @@ describe('StoreDO.moneyOp returns', () => {
     expect(await num(stub, `SELECT count(*) AS n FROM returns`)).toBe(1);
   });
 
+  it('a return with an empty reason is opened and the row holds it (RETURN-REASON-88-1222)', async () => {
+    const stub = await seed('ret-noreason');
+    val(
+      await op(stub, 'ret-noreason', 'returnCreate', {
+        orderId: 'o1',
+        customerId: 'cust',
+        type: 'return',
+        reason: '',
+        items: [tee(1)],
+      })
+    );
+    expect(await num(stub, `SELECT count(*) AS n FROM returns WHERE reason = ''`)).toBe(1);
+  });
+
   it('a double partial return books once: 30 concurrent journals of one refundKey post one adjustment and one COGS entry', async () => {
     const stub = await seed('ret-journal');
     const id = await received(stub, 'ret-journal', [tee(1)]);

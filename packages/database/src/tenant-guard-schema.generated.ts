@@ -1114,6 +1114,12 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     },
   },
   {
+    name: 'BillingCycleRun',
+    table: 'billing_cycle_runs',
+    storeId: false,
+    relations: {},
+  },
+  {
     name: 'StoreFaq',
     table: 'store_faqs',
     storeId: true,

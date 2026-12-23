@@ -12,6 +12,8 @@ export const PAGE_NOT_READY_COPY = {
     back: 'ارجع للصفحة',
     waiting:
       'الصفحة لسه بتحمّل، والزرار هيشتغل لما تخلص. لو فضلت كده، اتأكد من الإنترنت وحمّل الصفحة من جديد.',
+    waitingSearch:
+      'الصفحة لسه بتحمّل، والبحث هيشتغل لما تخلص. لو فضلت كده، اتأكد من الإنترنت وحمّل الصفحة من جديد.',
     noScript:
       'الصفحة دي محتاجة JavaScript عشان تشتغل. شغّله من إعدادات المتصفح وحمّل الصفحة من جديد.',
   },
@@ -21,6 +23,8 @@ export const PAGE_NOT_READY_COPY = {
     back: 'Back to the page',
     waiting:
       'The page is still loading, and the button will work when it is done. If this does not change, check your connection and reload the page.',
+    waitingSearch:
+      'The page is still loading, and search will work when it is done. If this does not change, check your connection and reload the page.',
     noScript:
       'This page needs JavaScript to work. Turn it on in your browser settings and reload the page.',
   },

@@ -18,8 +18,10 @@ import { RowActions } from '@/components/RowActions';
 import { BottomSheet } from '@/components/mobile/BottomSheet';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
-import { dateTimeLocalValue } from '@/lib/form-text';
+import { dateFieldValue, dateTimeLocalValue } from '@/lib/form-text';
 import { ScopePicker } from '../_components/ScopePicker';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
@@ -112,31 +114,36 @@ export default function PromotionsPage() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   useInlineFormGuard(showModal, form, editing?.id ?? null);
 
+  // A failed load is its own state: it must never read as "you have no promotions".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchPromotions = useCallback(async () => {
     try {
-      const { data } = await apiGet<{ promotions: Promotion[] }>(
+      const { data, error: apiError } = await apiGet<{ promotions: Promotion[] }>(
         `/api/v1/stores/${storeId}/promotions`
       );
+      if (apiError) {
+        setLoadError(apiError.message || t('loadFailed'));
+        return;
+      }
       setPromotions(data?.promotions ?? []);
+      setLoadError(null);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('loadFailed'));
+      setLoadError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoading(false);
     }
   }, [storeId, t]);
 
-  const fetchGroups = useCallback(async () => {
-    const { data } = await apiGet<{ groups: CustomerGroup[] }>(
-      `/api/v1/stores/${storeId}/customer-groups`
-    );
-    setGroups(data?.groups ?? []);
-  }, [storeId]);
+  const groupsLoad = useLoad<{ groups: CustomerGroup[] }>(
+    `/api/v1/stores/${storeId}/customer-groups`,
+    data => setGroups(data?.groups ?? [])
+  );
 
   useEffect(() => {
     void fetchPromotions();
-    void fetchGroups();
-  }, [fetchPromotions, fetchGroups]);
+  }, [fetchPromotions]);
 
   const groupName = (groupId: string | null) => {
     if (!groupId) return null;
@@ -196,8 +203,8 @@ export default function PromotionsPage() {
         maxDiscount: form.maxDiscount ? roundToMinor(parseFloat(form.maxDiscount)) : null,
         priority: form.priority ? parseInt(form.priority, 10) : 0,
         isActive: form.isActive,
-        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
-        expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        startsAt: dateFieldValue(form.startsAt, 'update'),
+        expiresAt: dateFieldValue(form.expiresAt, 'update'),
         customerGroupId: form.customerGroupId || null,
         firstOrderOnly: form.firstOrderOnly,
         minOrderAmount: form.minOrderAmount ? roundToMinor(parseFloat(form.minOrderAmount)) : null,
@@ -340,6 +347,14 @@ export default function PromotionsPage() {
 
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
+        ) : loadError ? (
+          <ErrorState
+            message={loadError}
+            onRetry={() => {
+              setLoading(true);
+              void fetchPromotions();
+            }}
+          />
         ) : promotions.length === 0 ? (
           <div className="rounded-md border border-dashed py-12 text-center">
             <p className="text-sm font-medium">{t('emptyTitle')}</p>
@@ -534,6 +549,9 @@ export default function PromotionsPage() {
                       </option>
                     ))}
                   </select>
+                  {groupsLoad.loadError && (
+                    <ErrorState compact message={groupsLoad.loadError} onRetry={groupsLoad.retry} />
+                  )}
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium">{t('minOrderAmount')}</span>

@@ -17,6 +17,7 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { apiGet, apiPost } from '../../lib/api';
 import { useT } from '../../i18n/useT';
+import { storeDayRange, toStoreInput } from '@/lib/store-time';
 
 const KINDS = ['support', 'suspension_appeal', 'slug_claim', 'store_cap'] as const;
 const STATUSES = ['open', 'resolved', 'rejected'] as const;
@@ -54,8 +55,10 @@ const query = (f: Filters, cursor?: string) => {
   if (f.kind) p.set('kind', f.kind);
   if (f.status) p.set('status', f.status);
   if (UUID.test(f.storeId.trim())) p.set('storeId', f.storeId.trim());
-  if (f.from) p.set('from', new Date(`${f.from}T00:00:00`).toISOString());
-  if (f.to) p.set('to', new Date(`${f.to}T23:59:59`).toISOString());
+  // A platform page: the days are Cairo's, like the dates it shows.
+  const range = storeDayRange(f.from, f.to);
+  if (range && f.from) p.set('from', range.startDate.toISOString());
+  if (range && f.to) p.set('to', range.endDate.toISOString());
   if (cursor) p.set('cursor', cursor);
   return p.toString();
 };
@@ -118,7 +121,7 @@ function Inner() {
     await load();
   };
 
-  const when = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace('T', ' ');
+  const when = (iso: string) => toStoreInput(new Date(iso)).replace('T', ' ');
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters(f => ({ ...f, [k]: v }));
 
   return (

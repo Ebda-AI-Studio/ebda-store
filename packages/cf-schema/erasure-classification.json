@@ -1135,6 +1135,14 @@
     "subjectKeys": [],
     "note": ""
   },
+  "store-do:backorder_fills": {
+    "db": "store-do",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "ids, quantities and unit costs of a delivery that filled a backorder; no personal data"
+  },
   "d1:staff_invites": {
     "db": "d1",
     "class": "merchant-pii",
@@ -1851,6 +1859,15 @@
       "calls",
       "created_at"
     ]
+  },
+  "d1:billing_cycle_runs": {
+    "db": "d1",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "BILLING-SWEEPS-1221: per day and mode, the pass counts of the daily billing sweeps; counts only, no store data and no person",
+    "reviewedNotPii": ["day", "mode", "started_at", "finished_at", "summary_json"]
   },
   "d1:ai_call_meter_daily": {
     "db": "d1",

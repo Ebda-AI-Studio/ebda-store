@@ -13,6 +13,9 @@ interface ConfirmActionModalProps {
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  /** a question the person has to answer before they can confirm */
+  children?: React.ReactNode;
+  confirmDisabled?: boolean;
 }
 
 /**
@@ -31,10 +34,13 @@ export function ConfirmActionModal({
   onConfirm,
   onClose,
   isLoading = false,
+  children,
+  confirmDisabled = false,
 }: ConfirmActionModalProps) {
   return (
     <Modal isOpen={open} onClose={onClose} title={title} size="sm" layer="top">
       <p className="text-sm text-muted-foreground">{description}</p>
+      {children}
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="outline" onClick={onClose} disabled={isLoading}>
           {cancelLabel}
@@ -42,7 +48,7 @@ export function ConfirmActionModal({
         <Button
           variant={variant === 'destructive' ? 'destructive' : 'default'}
           onClick={onConfirm}
-          disabled={isLoading}
+          disabled={isLoading || confirmDisabled}
           isLoading={isLoading}
         >
           {confirmLabel}

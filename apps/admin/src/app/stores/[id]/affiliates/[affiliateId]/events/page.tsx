@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
@@ -168,9 +169,12 @@ export default function AffiliateEventsPage() {
     setLoading(true);
     setError(null);
     try {
-      const { data } = await apiGet<{ events: AffiliateEvent[]; affiliate: AffiliateInfo }>(
-        `/api/v1/stores/${storeId}/affiliates/${affiliateId}/events`
-      );
+      // apiGet answers a failure in `error`, it does not throw: unread, a refusal looked like "no events yet".
+      const { data, error: apiError } = await apiGet<{
+        events: AffiliateEvent[];
+        affiliate: AffiliateInfo;
+      }>(`/api/v1/stores/${storeId}/affiliates/${affiliateId}/events`);
+      if (apiError) setError(apiError.message || t('eventsLoadFailed'));
       if (data) {
         setEvents(data.events ?? []);
         setAffiliate(data.affiliate ?? null);
@@ -324,6 +328,7 @@ export default function AffiliateEventsPage() {
                       {new Date(event.at).toLocaleString(intlLocaleForUi(), {
                         dateStyle: 'medium',
                         timeStyle: 'short',
+                        timeZone: storeTimeZone(),
                       })}
                     </time>
                   </div>

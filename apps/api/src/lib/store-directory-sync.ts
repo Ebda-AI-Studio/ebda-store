@@ -11,7 +11,8 @@
  *   - `scheduleStoreDirectorySync(storeId)`: called by `copyStoreSettings` (the one chokepoint behind storeUpdate /
  *     storeUpdateMany / updateStoreThrough). Inside a request it is DEFERRED until the tenant transaction commits and DROPPED on
  *     rollback (`deferAfterTenantCommit`); the creating paths call `syncStoreDirectoryFromPg` after their own commit.
- *   - `reconcileStoreDirectory()` (lib/store-directory-reconcile.ts, hourly cron) repairs any drift fail-closed.
+ *   - `reconcileStoreDirectory()` (lib/store-directory-reconcile.ts, hourly cron) repairs drift of a `pg` store fail-closed; for
+ *     a `do` store it writes no status or deletion and only alerts.
  * A failed post-commit sync is an error log plus an alert (deferred work is loud) and is repaired by the next reconcile.
  * D1 `storage_backend` is never written here (D1 owns it).
  * No-op when PLATFORM_DB is unbound (Node, unit tests, local dev).

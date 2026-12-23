@@ -136,6 +136,47 @@ describe('super-admin user edit: role', () => {
   });
 });
 
+describe('super-admin user edit: account status', () => {
+  const statusSelect = () =>
+    (screen.getAllByRole('combobox') as HTMLSelectElement[]).find(s =>
+      Array.from(s.options).some(o => o.value === 'suspended')
+    )!;
+
+  const stored = { ...user('customer'), status: 'pending', isActive: false };
+
+  it('an unsupported stored status renders as unknown (never active) and a name save leaves it alone', async () => {
+    apiGet.mockResolvedValue({ data: { user: stored }, error: null });
+    apiPut.mockResolvedValue({ data: { user: stored }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    expect(statusSelect().value).toBe('unknown');
+    fireEvent.change(screen.getByDisplayValue('Sara'), { target: { value: 'Sarah' } });
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect(apiPut.mock.calls[0][1]).not.toHaveProperty('status');
+    expect(apiPut.mock.calls[0][1]).not.toHaveProperty('isActive');
+  });
+
+  it('the super admin can still set one of the three over an unsupported status', async () => {
+    apiGet.mockResolvedValue({ data: { user: stored }, error: null });
+    apiPut.mockResolvedValue({ data: { user: stored }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    fireEvent.change(statusSelect(), { target: { value: 'suspended' } });
+    expect(statusSelect().value).toBe('suspended');
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    expect(apiPut.mock.calls[0][1]).toHaveProperty('status', 'suspended');
+  });
+
+  it('a supported status stays editable', async () => {
+    apiGet.mockResolvedValue({ data: { user: user('customer') }, error: null });
+    render(<UserDetailPage />);
+    await screen.findByText('editUser');
+    expect(statusSelect().value).toBe('active');
+  });
+});
+
 describe('super-admin user profile: registered phone', () => {
   const registeredPhone = '+12025550143';
 

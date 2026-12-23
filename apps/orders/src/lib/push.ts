@@ -79,22 +79,120 @@ export async function enableOrderPush(
       return 'denied';
     }
 
+    // Link to the person FIRST: the phone is turned on only after the link succeeds. The server takes the tag off a
+    // removed person by this id, and OneSignal discards an anonymous phone's tags when the person already exists.
+    // A failed link means 'error' below.
+    if (userId) await linkPhone(userId);
     // Ensure the device is opted in (creates the push subscription).
     await OneSignal.User?.PushSubscription?.optIn?.();
-
-    // Tag + external-id so the backend can target this store's staff. The
-    // backend filters on `store_id`; `login` links the device to the user
-    // for future per-user revocation without depending on tags. addTag is
-    // synchronous (returns void) in the v16 SDK — don't await it.
+    // addTag is synchronous (returns void) in the v16 SDK — don't await it.
     OneSignal.User.addTag('store_id', storeId);
-    if (userId) {
-      await OneSignal.login(userId).catch(() => undefined);
-    }
 
     return 'subscribed';
   } catch {
     return 'error';
   }
+}
+
+/**
+ * A failed sign-out opts the phone out. Permission stays granted, so the enable banner stays hidden, and init does not
+ * run its opt-in again without a page reload: the next sign-in opts back in here, or it would get no alerts unnoticed.
+ */
+async function restoreOptIn(): Promise<void> {
+  if (pushSupport() !== 'supported' || Notification.permission !== 'granted') return;
+  try {
+    const subscription = OneSignal.User?.PushSubscription;
+    if (subscription && !subscription.optedIn) await subscription.optIn?.();
+  } catch {
+    // best-effort: the next shop switch or page load tries again
+  }
+}
+
+/** Who this phone was last linked to, so that a change of person is seen. */
+const LINKED_PERSON_KEY = 'ebda-orders-push-person';
+
+function rememberPerson(userId: string | null): void {
+  try {
+    if (userId) localStorage.setItem(LINKED_PERSON_KEY, userId);
+    else localStorage.removeItem(LINKED_PERSON_KEY);
+  } catch {
+    // no storage: every link is then treated as a change of person, the safe side
+  }
+}
+
+/** How long a link may take before the person is told their alerts are off (`login` may never settle offline). */
+const LINK_TIMEOUT_MS = 10_000;
+
+/** Wait before the next try: 5 s, doubling, at most a minute. */
+export function retryDelay(attempt: number): number {
+  return Math.min(5_000 * 2 ** attempt, 60_000);
+}
+
+async function switchTo(userId: string, expired: () => boolean): Promise<void> {
+  let linked: string | null = null;
+  try {
+    linked = localStorage.getItem(LINKED_PERSON_KEY);
+  } catch {
+    // treated as a change of person
+  }
+  // Only OUR record, written after a confirmed login, may keep alerts on. The SDK's local value is set even when the
+  // server never took the link, so it may add an opt-out and never prevent one.
+  const sdkPerson = OneSignal.User?.externalId;
+  if (linked !== userId || (sdkPerson && sdkPerson !== userId)) {
+    await OneSignal.User?.PushSubscription?.optOut?.();
+  }
+  if (expired()) return;
+  // An earlier try the server refused leaves the SDK naming this person, and a repeat `login` with the same id sends
+  // nothing: start over, so a retry really is one. Only while the phone is off, so a working phone is never unlinked.
+  const user = OneSignal.User;
+  if (user?.externalId === userId && !user.onesignalId && !user.PushSubscription?.optedIn) {
+    await OneSignal.logout();
+    if (expired()) return;
+  }
+  await OneSignal.login(userId);
+}
+
+async function linkWithinLimit(userId: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const session = signOuts;
+  try {
+    await Promise.race([
+      switchTo(userId, () => expired || session !== signOuts),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          reject(new Error('push link timed out'));
+        }, LINK_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  // `login` does not reject when the server refuses or is not reached, and sets the external id before the server
+  // answers. The OneSignal id is what only a confirmed link has.
+  if (session !== signOuts) throw new Error('signed out while linking');
+  if (!OneSignal.User?.onesignalId) throw new Error('push link not confirmed');
+  rememberPerson(userId);
+}
+
+/** Init and the shop sync both link at start-up: one attempt at a time, or each would restart the other's. */
+let linking: { userId: string; done: Promise<void> } | null = null;
+/** Counts sign-outs: a link started before one must not reach the SDK after it. */
+let signOuts = 0;
+
+/**
+ * Link this phone to the signed-in person. When the person changes, alerts go off FIRST and come back only after the
+ * new link is confirmed, so a phone only ever shows the alerts of the person linked to it.
+ * Throws when the link fails; the caller then leaves the phone off.
+ */
+export function linkPhone(userId: string): Promise<void> {
+  if (linking?.userId === userId) return linking.done;
+  const done = linkWithinLimit(userId).finally(() => {
+    if (linking?.done === done) linking = null;
+  });
+  linking = { userId, done };
+  return done;
 }
 
 /**
@@ -109,24 +207,46 @@ export async function enableOrderPush(
  * never prompts; OneSignal tags are single-valued, so this overwrites (a device
  * is only ever tagged to ONE store = the one currently open).
  */
-export async function syncStoreTag(storeId: string | null | undefined): Promise<void> {
-  if (!storeId) return;
-  if (!(await isSubscribed())) return;
+export async function syncStoreTag(
+  storeId: string | null | undefined,
+  userId?: string
+): Promise<boolean> {
+  // True means: this phone should get alerts and does not. The caller says so and tries again.
+  const granted = pushSupport() === 'supported' && Notification.permission === 'granted';
   try {
-    OneSignal.User.addTag('store_id', storeId);
+    // Link first, then opt in (see `linkPhone`), with or without a shop selected. A phone that cannot be linked is not
+    // tagged either (the server could never take the tag off it).
+    if (userId && granted) {
+      await linkPhone(userId);
+      await restoreOptIn();
+    }
+    if (storeId && (await isSubscribed())) OneSignal.User.addTag('store_id', storeId);
   } catch {
-    // best-effort — a failed re-tag just means the next page load retries
+    // reported below; a phone still linked to this person stays on
   }
+  return !!userId && granted && !OneSignal.User?.PushSubscription?.optedIn;
 }
 
-/** Tear down the device opt-in + clear the store tag. Best-effort. */
+/**
+ * Sign-out: this phone stops getting the shop's order alerts (they show the customer's name and the total).
+ *
+ * The phone is opted out FIRST: after `logout` the SDK is on a local anonymous record and a later opt-out waits in its
+ * queue, so the server would not be told to stop. The next sign-in opts back in (`restoreOptIn`).
+ *
+ * `store_id` is a tag on the PERSON, so it is removed only after the phone was unlinked (removing it before would also
+ * silence their other phones).
+ */
 export async function disableOrderPush(): Promise<void> {
   if (pushSupport() !== 'supported') return;
+  signOuts += 1;
+  linking = null;
+  await OneSignal.User?.PushSubscription?.optOut?.()?.catch?.(() => undefined);
   try {
-    await OneSignal.User?.PushSubscription?.optOut?.();
+    await OneSignal.logout();
     // removeTag is synchronous (returns void) in the v16 SDK — don't await.
     OneSignal.User.removeTag('store_id');
+    rememberPerson(null);
   } catch {
-    // best-effort
+    // Still linked to the person, so the tag stays; the phone is already off.
   }
 }

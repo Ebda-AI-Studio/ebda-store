@@ -107,19 +107,20 @@ describe('CI-CAPACITY-1: the marketing dry-run only runs for a group that can mo
     expect(marketing(['apps/api/src/a.ts'], ['ci:full'])).toBe(true);
     expect(marketing([])).toBe(true);
   });
-  it('the gate accepts a skipped worker-dry-run only when marketing, web AND admin are all false, and never a failed one', () => {
+  it('the gate accepts a skipped worker-dry-run only when mq-scope selected no app at all, and never a failed one', () => {
     const ids = ['guards', 'worker-dry-run', 'security'];
     const n = (dry: string) =>
       Object.fromEntries(ids.map(i => [i, { result: i === 'worker-dry-run' ? dry : 'success' }]));
-    const none = { heavy: 'true', marketing: 'false', web: 'false', admin: 'false' };
+    const none = { heavy: 'true', dryRunApps: '[]' };
     expect(verdict('merge_group', n('skipped'), none).ok).toBe(true);
-    expect(verdict('merge_group', n('skipped'), { ...none, marketing: 'true' }).ok).toBe(false);
-    expect(verdict('merge_group', n('skipped'), { ...none, web: 'true' }).ok).toBe(false);
-    expect(verdict('merge_group', n('skipped'), { ...none, admin: 'true' }).ok).toBe(false);
+    for (const app of ['marketing', 'web', 'admin', 'orders', 'docs', 'help', 'status'])
+      expect(
+        verdict('merge_group', n('skipped'), { ...none, dryRunApps: JSON.stringify([app]) }).ok,
+        app
+      ).toBe(false);
+    // a missing output fails closed
     expect(verdict('merge_group', n('skipped'), { heavy: 'true' }).ok).toBe(false);
-    expect(verdict('merge_group', n('skipped'), { heavy: 'true', marketing: 'false' }).ok).toBe(
-      false // web / admin outputs missing: fails closed
-    );
+    expect(verdict('merge_group', n('skipped'), { heavy: 'true', dryRunApps: '' }).ok).toBe(false);
     expect(verdict('merge_group', n('failure'), none).ok).toBe(false);
     expect(verdict('merge_group', n('cancelled'), none).ok).toBe(false);
   });
@@ -146,7 +147,7 @@ describe('MQ-WEB-DRYRUN-1: the merge group dry-runs web / admin from its own dif
   it('selects admin for apps/admin and both for a shared package that both import', () => {
     expect(apps(['apps/admin/src/app/page.tsx'])).toEqual(['admin']);
     expect(apps(['packages/ui/src/button.tsx'])).toEqual(expect.arrayContaining(['web', 'admin']));
-    expect(apps(['packages/shared/src/a.ts'])).toEqual(['marketing', 'web', 'admin']);
+    expect(apps(['packages/shared/src/a.ts'])).toEqual(['marketing', 'web', 'admin', 'orders']);
   });
   it.each([
     'scripts/ci/worker-startup-budget.mjs',
@@ -164,8 +165,19 @@ describe('MQ-WEB-DRYRUN-1: the merge group dry-runs web / admin from its own dif
     expect(apps(['apps/marketing/src/a.ts'])).toEqual(['marketing']);
   });
   it('fails closed: the ci:full label and an empty diff select every app', () => {
-    expect(apps(['apps/api/src/a.ts'], ['ci:full'])).toEqual(['marketing', 'web', 'admin']);
-    expect(apps([])).toEqual(['marketing', 'web', 'admin']);
+    const every = ['marketing', 'web', 'admin', 'orders'];
+    expect(apps(['apps/api/src/a.ts'], ['ci:full'])).toEqual(every);
+    expect(apps([])).toEqual(every);
+  });
+  it('DRAFT-LANE-1222: a light group builds the docs, help and status apps it touches (Build, which builds them, is skipped there)', () => {
+    expect(apps(['apps/docs/content/ar/index.mdx'])).toEqual(['docs']);
+    expect(apps(['apps/help/scripts/build.mjs', 'apps/marketing/src/a.ts'])).toEqual([
+      'marketing',
+      'help',
+    ]);
+    expect(apps(['apps/status/src/index.ts'])).toEqual(['status']);
+    // on the full tier Build runs the same command for them: no second leg
+    expect(apps(['apps/docs/content/ar/index.mdx', 'apps/api/src/a.ts'])).toEqual([]);
   });
   it('GUARD: ci.yml feeds the merge-group matrix from mq-scope and tested-tree exports web, admin and dry_run_apps (fails if web is dropped)', () => {
     expect(ci).toContain('dry_run_apps: ${{ steps.scope.outputs.dry_run_apps }}');
@@ -178,7 +190,7 @@ describe('MQ-WEB-DRYRUN-1: the merge group dry-runs web / admin from its own dif
     for (const app of ['web', 'admin'])
       expect(ci).toMatch(
         new RegExp(
-          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref origin/main`
+          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+base="\\$\\(bash scripts/ci/startup-base\\.sh\\)"\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref "\\$base"`
         )
       );
     // main push also measures both
@@ -284,8 +296,8 @@ describe('ci.yml wiring', () => {
       expect(j, id).toContain("needs.tested-tree.outputs.skip != 'true'");
     }
   });
-  it('CRITICAL-PATH-1: Integration, E2E, Builder E2E and Orphan tests do NOT need Build (they build what they use) and start with the unit shards', () => {
-    for (const id of ['test-integration', 'test-e2e', 'builder-e2e', 'orphan-tests']) {
+  it('CRITICAL-PATH-1: Integration, E2E and Builder E2E do NOT need Build (they build what they use) and start with the unit shards', () => {
+    for (const id of ['test-integration', 'test-e2e', 'builder-e2e']) {
       const j = job(id);
       expect(j, id).toMatch(/\n {4}needs: \[tested-tree(, changes)?\]/);
       expect(j, id).not.toMatch(/needs: \[[^\]]*\bbuild\b/);
@@ -294,15 +306,15 @@ describe('ci.yml wiring', () => {
       expect(j, id).not.toContain('download-artifact');
     }
   });
-  it('CRITICAL-PATH-1: the two longest jobs run as 2 shards that together cover everything', () => {
+  it('CRITICAL-PATH-1: the two longest jobs run as shards that together cover everything', () => {
     const integ = job('test-integration');
     expect(integ).toContain('shard: [1, 2]');
     expect(integ).toContain("SHARDS: '2'");
     expect(integ).toContain('--shard="$SHARD/$SHARDS"'); // the parallel pass
     expect(integ).toContain('scripts/ci/shard-lines.sh "$SHARD" "$SHARDS"'); // the serial planner lane
     const builder = job('builder-e2e');
-    expect(builder).toContain('shard: [1, 2]');
-    expect(builder).toContain('--shard=${{ matrix.shard }}/2');
+    expect(builder).toContain('shard: [1, 2, 3, 4]'); // CI-SPEED-1: Builder E2E is 4 shards, Integration stays 2
+    expect(builder).toContain('--shard=${{ matrix.shard }}/4');
   });
   it('the workerd dry-run is skipped by a STRICT docs-only scope only, and the gate is told', () => {
     const j = job('worker-dry-run');

@@ -42,7 +42,7 @@
       "suggestionMode": "The assistant is in suggestion mode: it prepares the preview but does not apply. Applying opens later.",
       "needsConfirm": "This change needs your explicit confirmation before it is applied.",
       "failed": {
-        "forbidden": "Your role does not allow this change. Ask the store owner.",
+        "forbidden": "Your role does not allow this change. Ask the owner for it.",
         "expired": "This preview expired. Ask the assistant to prepare it again.",
         "killed": "The assistant is paused right now. Nothing was changed.",
         "error": "I could not apply it. Nothing was changed, try again."

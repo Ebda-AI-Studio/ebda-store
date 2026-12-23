@@ -24,6 +24,7 @@ import type { CheckoutDeliverySettings, CheckoutDeliveryWindow } from '@ebda/sha
 import { minorToDecimalString } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
+import { ErrorState } from '@/components/ErrorState';
 const DEFAULT_CONFIG: CheckoutDeliverySettings = {
   note: { enabled: false, text: '', textAr: '' },
   windows: { enabled: false, items: [] },
@@ -74,13 +75,18 @@ export default function CheckoutDeliveryPage() {
   const [isSaving, setIsSaving] = useState(false);
   const { success: toastSuccess, error: toastError } = useToast();
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchSettings = useCallback(async () => {
     if (!storeId) return;
     setIsLoading(true);
     try {
-      const { data } = await apiGet<{
+      const { data, error } = await apiGet<{
         store?: { settings?: Record<string, unknown> };
       }>(`/api/v1/stores/${storeId}`);
+      // A failed load must not show blank defaults: saving them would overwrite the shop's real settings.
+      setLoadError(error ? error.message : null);
+      if (error) return;
       const settings = data?.store?.settings ?? {};
       setPackingSlipNote(settings.packingSlipNote as string | undefined);
       const existing = settings.checkoutDelivery as CheckoutDeliverySettings | undefined;
@@ -242,6 +248,15 @@ export default function CheckoutDeliveryPage() {
         <div className="animate-pulse space-y-4">
           <div className="h-40 rounded-md bg-muted" />
         </div>
+      </AdminLayout>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={tHub('title')}>
+        <ShippingTabs />
+        <ErrorState message={loadError} onRetry={() => void fetchSettings()} />
       </AdminLayout>
     );
   }

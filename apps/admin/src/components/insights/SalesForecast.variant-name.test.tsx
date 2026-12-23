@@ -37,7 +37,7 @@ const answer = (r: object) =>
 describe('SalesForecast variant name', () => {
   it.each([
     ['ar', 'كبير / أحمر', 'قميص - كبير / أحمر'],
-    ['ar', null, 'قميص - Large / Red'],
+    ['ar', null, 'قميص - كبير / Red'],
     ['en', 'كبير / أحمر', 'Shirt - Large / Red'],
   ])('%s with Arabic name %s reads %s', async (locale, ar, text) => {
     h.locale = locale;

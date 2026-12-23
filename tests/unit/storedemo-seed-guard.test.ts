@@ -30,6 +30,14 @@ import { QAMAR_PRODUCTS } from '../../scripts/qamar-demo/catalogue.mjs';
 const pg = (rest: string) => ['postgresql', '://', rest].join('');
 
 describe('storedemo seed guard', () => {
+  it('seeds the Arabic-default Dahab showroom reviews with Arabic sample copy', () => {
+    const reviews = TEMPLATE_SPECS.dahab.reviews as [string, number, string, string][];
+    expect(reviews).toHaveLength(6);
+    for (const [, , body, language] of reviews) {
+      expect(language).toBe('ar');
+      expect(body).toMatch(/\p{Script=Arabic}/u);
+    }
+  });
   it('allows loopback hosts', () => {
     for (const u of [pg('a:b@localhost:5432/x'), pg('a:b@127.0.0.1/x'), pg('a:b@[::1]:5432/x')])
       expect(guard(u, []).ok).toBe(true);

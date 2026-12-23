@@ -3,6 +3,7 @@ import { authenticate, authorize, rejectImpersonated } from '../middleware/auth'
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
+import { adminReadLimiter } from '../middleware/security';
 import { EtaReceiptService } from '../services/eta-receipt.service';
 import { AppError } from '../middleware/error-handler';
 
@@ -27,6 +28,7 @@ const actor = (req: Request) => ({
 router.get(
   '/:storeId/eta/connection',
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({
@@ -79,6 +81,7 @@ router.post(
 router.get(
   '/:storeId/orders/:orderId/eta',
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({

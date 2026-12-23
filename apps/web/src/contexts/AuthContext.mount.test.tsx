@@ -164,6 +164,29 @@ describe('AuthProvider mount check', () => {
 
     expect(latest!.user).toBeNull();
   });
+
+  it('a check with no answer on mount is "unknown", and recheckSession asks again', async () => {
+    mocks.getProfileWithMountRetries.mockResolvedValue({
+      success: false,
+      error: { code: 'RENEWAL_UNANSWERED', message: 'x' },
+    });
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    await act(async () => {});
+    expect(latest!.sessionFailure).toBe('RENEWAL_UNANSWERED');
+
+    let settle!: (v: unknown) => void;
+    mocks.getProfile.mockReturnValue(new Promise(r => (settle = r)));
+    act(() => void latest!.recheckSession!());
+    expect(latest!.isLoading).toBe(true);
+    await act(async () => settle(CUSTOMER));
+
+    expect(latest!.sessionFailure).toBeUndefined();
+    expect(latest!.user?.id).toBe('u1');
+  });
 });
 
 describe('AuthProvider asks only when it can matter (audit 2026-11-03 #15)', () => {

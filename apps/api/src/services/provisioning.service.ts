@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { inviteIdentity } from '../lib/identity-client';
 import { hubFanout, hubOnD1, hubOwners, hubStorePage } from '../lib/platform-hub';
+import { ownerFilter, type StoreOwner } from '../lib/store-owner';
 import bcrypt from 'bcryptjs';
 import {
   prisma,
@@ -500,23 +501,28 @@ export class ProvisioningService {
   /**
    * List all stores (admin only)
    */
-  static async listStores(
-    options: {
-      page?: number;
-      limit?: number;
-      status?: string;
-      search?: string;
-      /** When set, only stores owned by this user are returned (store_admin scoping). */
-      ownerId?: string;
-    } = {}
-  ) {
-    const { page = 1, limit = 20, status, search, ownerId } = options;
+  static async listStores(options: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+    /** A user id returns only that owner's stores (store_admin scoping); `ALL_STORES` the whole platform. */
+    ownerId: StoreOwner;
+  }) {
+    const { page = 1, limit = 20, status, search } = options;
+    const ownerId = ownerFilter(options.ownerId);
     const skip = (page - 1) * limit;
 
     // NEON-ZERO (Ruling NZ-C-4): one D1 page of the directory, the owners from the identity service and the per-store counts
     // from each store's own backend (bounded pool, at most one page = `limit` <= 100 stores).
     if (await hubOnD1()) {
-      const { rows, total } = await hubStorePage({ search, status, ownerId, skip, take: limit });
+      const { rows, total } = await hubStorePage({
+        search,
+        status,
+        ownerId: options.ownerId,
+        skip,
+        take: limit,
+      });
       const [owners, counts] = await Promise.all([
         hubOwners(rows.map(s => s.ownerId)),
         hubFanout(

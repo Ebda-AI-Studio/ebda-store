@@ -166,4 +166,14 @@ describe('PLAN_LIMIT_REACHED copy', () => {
     }
     expect(planLimitMessage('maxProducts', 50, 'en')).toContain('50');
   });
+  it('does not say "upgrade" at a count no plan on sale raises', () => {
+    for (const k of ['maxProducts', 'maxStaff', 'maxStorageMb', 'maxStores'] as const) {
+      expect(planLimitMessage(k, 5, 'en', true)).not.toMatch(/upgrade/i);
+      expect(planLimitMessage(k, 5, 'en', true)).toMatch(/up to 5 .*\. If you need more/);
+      expect(planLimitMessage(k, 5, 'ar', true)).not.toContain('بالترقية');
+      expect(planLimitMessage(k, 5, 'ar', true)).toContain('5');
+      expect(planLimitMessage(k, 5, 'ar')).toContain('بالترقية');
+      expect(planLimitMessage(k, 5, 'en')).toMatch(/upgrade/i);
+    }
+  });
 });

@@ -4,12 +4,15 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../../components/AdminLayout';
+import { LoadedList } from '../../../../../components/LoadedList';
 import { apiGet } from '../../../../../lib/api';
 import { useRequireFeature } from '../../../../../hooks/useRequireFeature';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
-import { localDayRange, reportRangeParams, withNumerals } from '@ebda/shared';
+import { shownEmail, useCustomerName } from '@/lib/people';
+import { reportRangeParams, withNumerals } from '@ebda/shared';
+import { storeDayRange, storeTimeZone } from '@/lib/store-time';
 import { intlLocaleForUi } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { SignedNumber } from '@ebda/ui';
@@ -94,6 +97,7 @@ function PointsCell({ points }: { points: number }) {
 export default function LoyaltyTransactionsPage() {
   const { gate } = useRequireFeature('loyalty');
   const t = useT('loyalty.transactions');
+  const customerName = useCustomerName();
 
   const params = useParams();
   const storeId = params?.id as string;
@@ -125,8 +129,8 @@ export default function LoyaltyTransactionsPage() {
       qs.set('limit', '50');
       if (typeFilter !== 'all') qs.set('type', typeFilter);
       if (customerFilter.trim()) qs.set('customerId', customerFilter.trim());
-      // The picked days in the viewer's timezone (shared report-range contract).
-      const range = localDayRange(dateFrom, dateTo);
+      // The picked days on the store's calendar (shared report-range contract).
+      const range = storeDayRange(dateFrom, dateTo);
       if (range) for (const [k, v] of Object.entries(reportRangeParams(range))) qs.set(k, v);
 
       const { data, error: apiError } = await apiGet<{
@@ -170,9 +174,9 @@ export default function LoyaltyTransactionsPage() {
       cell: tx => (
         <div>
           <div className="text-sm font-medium text-foreground">
-            {[tx.customer.firstName, tx.customer.lastName].filter(Boolean).join(' ') || '—'}
+            {customerName(tx.customer) || '—'}
           </div>
-          <div className="text-xs text-muted-foreground">{tx.customer.email ?? ''}</div>
+          <div className="text-xs text-muted-foreground">{shownEmail(tx.customer.email)}</div>
         </div>
       ),
     },
@@ -190,7 +194,10 @@ export default function LoyaltyTransactionsPage() {
       header: t('colDate'),
       cell: tx => (
         <span className="text-sm text-muted-foreground whitespace-nowrap">
-          {new Date(tx.createdAt).toLocaleDateString(intlLocaleForUi(), { dateStyle: 'medium' })}
+          {new Date(tx.createdAt).toLocaleDateString(intlLocaleForUi(), {
+            dateStyle: 'medium',
+            timeZone: storeTimeZone(),
+          })}
         </span>
       ),
     },
@@ -232,7 +239,10 @@ export default function LoyaltyTransactionsPage() {
       cell: tx => (
         <span className="text-sm text-muted-foreground whitespace-nowrap">
           {tx.expiresAt
-            ? new Date(tx.expiresAt).toLocaleDateString(intlLocaleForUi(), { dateStyle: 'medium' })
+            ? new Date(tx.expiresAt).toLocaleDateString(intlLocaleForUi(), {
+                dateStyle: 'medium',
+                timeZone: storeTimeZone(),
+              })
             : '—'}
         </span>
       ),
@@ -306,40 +316,29 @@ export default function LoyaltyTransactionsPage() {
           </form>
         </div>
 
-        {/* A failed read is an error with a retry, never "no transactions". */}
-        {loadFailed && !loading && (
-          <div
-            role="alert"
-            className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink"
-          >
-            {t('loadFailed')}
-            <button
-              type="button"
-              className="ms-4 font-medium underline"
-              onClick={fetchTransactions}
-            >
-              {t('retry')}
-            </button>
-          </div>
-        )}
-
-        {/* Table */}
+        {/* Table. A failed read is an error with a retry, never "no transactions". */}
         {loading ? (
           <div className="flex items-center justify-center py-16 rounded-lg border border-border bg-card">
             <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
           </div>
         ) : (
-          <DataTable
-            ariaLabel={t('title')}
-            columns={columns}
-            rows={transactions}
-            rowKey={tx => tx.id}
-            emptyState={
-              <div className="p-12 text-center">
-                <p className="text-muted-foreground">{t('noTransactions')}</p>
-              </div>
-            }
-          />
+          <LoadedList
+            error={loadFailed ? t('loadFailed') : null}
+            onRetry={fetchTransactions}
+            hasRows={transactions.length > 0}
+          >
+            <DataTable
+              ariaLabel={t('title')}
+              columns={columns}
+              rows={transactions}
+              rowKey={tx => tx.id}
+              emptyState={
+                <div className="p-12 text-center">
+                  <p className="text-muted-foreground">{t('noTransactions')}</p>
+                </div>
+              }
+            />
+          </LoadedList>
         )}
 
         {meta && meta.totalPages > 1 && (

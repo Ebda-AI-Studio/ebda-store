@@ -1,0 +1,3 @@
+# ERASE-NOTICE-1221
+
+Ruling ERASE-NOTICE-1221 - when a shopper erases their own account, the merchant gets a short neutral notice in the admin bell and by email, in the store's language: «عميل مسح حسابه. بياناته الشخصية اتمسحت، وطلباته اتحفظت من غير اسم للحسابات.» No name, contact, id or order number is shown. Only the shopper's own request (`POST /auth/me/erase`) sends it: an erasure the merchant started, the retention job and the daily sweep that finishes a half-done closure do not, because those records do not say the shopper asked. Evidence: `tests/unit/customer-self-erased-notice.test.ts`. Cost if wrong: one extra mail per closed account, or a merchant who does not hear about a closure the sweep finished.

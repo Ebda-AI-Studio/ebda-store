@@ -10,7 +10,10 @@ import { apiGet, apiPut, apiPost, apiFetch } from '../../../../../lib/api';
 import { useAuth } from '../../../../../lib/auth';
 import { EraseCustomerModal } from './_components/EraseCustomerModal';
 import { CustomerWalletCard } from './_components/CustomerWalletCard';
+import { CustomerSignInCard } from './_components/CustomerSignInCard';
 import { useFeatures } from '../../../../../hooks/useFeatures';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
 interface CustomerGroupOption {
@@ -41,6 +44,8 @@ interface CustomerDetail {
   country: string;
   postalCode: string;
   accountCreatedAt: string | null;
+  /** Registered customers only: `active`, `inactive` or `suspended`. */
+  accountStatus?: string | null;
   // Null for a registered shopper who has never placed an order (#1882) —
   // the aggregation is otherwise entirely order-derived.
   firstOrderDate: string | null;
@@ -107,6 +112,7 @@ interface OrderRow {
 import { formatDate, formatPrice } from '../../../../../lib/format';
 import { ERASURE_REVIEW_PARAM } from '../_components/customerSegments';
 import { useT } from '../../../../../i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 function formatMajor(piastres: number): string {
@@ -160,6 +166,7 @@ export default function CustomerDetailPage() {
   const [isErasing, setIsErasing] = useState(false);
   const [showEraseModal, setShowEraseModal] = useState(false);
   const t = useT('customers.detail');
+  const personName = useCustomerName();
   const tPrivacy = useT('customers.detail.privacy');
   const { user } = useAuth();
   const { success: toastSuccess, error: toastError, addToast } = useToast();
@@ -170,9 +177,21 @@ export default function CustomerDetailPage() {
   // Customer wallet (D1): the card renders only once the feature map has
   // loaded AND `customer_wallet` is on — never on the loading default — so a
   // store without the feature sees this page exactly as before.
-  const { isEnabled: isFeatureEnabled, isLoading: featuresLoading } = useFeatures();
+  const {
+    isEnabled: isFeatureEnabled,
+    isLoading: featuresLoading,
+    refresh: refreshFeatures,
+  } = useFeatures();
   const walletEnabled = !featuresLoading && isFeatureEnabled('customer_wallet');
-  const [walletBalance, setWalletBalance] = useState(0);
+  // Kept with the customer it was read for. Unknown (null) is never zero: erasing writes the credit off.
+  const [walletRead, setWalletRead] = useState<{
+    id: string;
+    balance: number | 'failed' | null;
+  } | null>(null);
+  const walletBalance = walletRead && walletRead.id === customer?.id ? walletRead.balance : null;
+  const eraseBlocked = featuresLoading || (walletEnabled && typeof walletBalance !== 'number');
+  const walletReadFailed = walletEnabled && walletBalance === 'failed';
+  const [walletTry, setWalletTry] = useState(0);
   const tWallet = useT('customers.detail.wallet');
 
   const fetchDetail = useCallback(async () => {
@@ -208,19 +227,12 @@ export default function CustomerDetailPage() {
   // contact details. A fully anonymous guest (neither) has nothing to key on.
   const canGroup = Boolean(customer && (customer.phone || customer.email));
 
-  useEffect(() => {
-    if (!storeId || !canGroup) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await apiGet<{ groups: CustomerGroupOption[] }>(
-        `/api/v1/stores/${storeId}/customer-groups`
-      );
-      if (!cancelled && data) setGroups(data.groups);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId, canGroup]);
+  const groupsLoad = useLoad<{ groups: CustomerGroupOption[] }>(
+    storeId && canGroup ? `/api/v1/stores/${storeId}/customer-groups` : null,
+    data => {
+      if (data) setGroups(data.groups);
+    }
+  );
 
   const assignGroup = useCallback(
     async (groupId: string | null) => {
@@ -348,8 +360,8 @@ export default function CustomerDetailPage() {
 
   const displayName =
     customer && (customer.firstName || customer.lastName)
-      ? `${customer.firstName} ${customer.lastName}`.trim()
-      : customer?.email || customer?.phone || t('displayFallback');
+      ? personName(customer)
+      : shownEmail(customer?.email) || customer?.phone || t('displayFallback');
 
   // Inactive groups are hidden from the picker (schema convention) — but if
   // this customer is already in one, keep it selectable so it still displays.
@@ -515,7 +527,7 @@ export default function CustomerDetailPage() {
                     <div className="flex items-baseline justify-between gap-4">
                       <dt className="text-muted-foreground">{t('fieldName')}</dt>
                       <dd className="font-medium text-foreground text-end">
-                        {customer.firstName} {customer.lastName}
+                        {personName(customer)}
                         {customer.isGuest && (
                           <span className="ms-2 inline-flex items-center rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink">
                             {t('guestBadge')}
@@ -526,7 +538,7 @@ export default function CustomerDetailPage() {
                     <div className="flex items-baseline justify-between gap-4">
                       <dt className="text-muted-foreground">{t('fieldEmail')}</dt>
                       <dd className="font-medium text-foreground text-end" dir="ltr">
-                        {customer.email ? (
+                        {shownEmail(customer.email) ? (
                           <a href={`mailto:${customer.email}`} className="hover:underline">
                             {customer.email}
                           </a>
@@ -576,6 +588,13 @@ export default function CustomerDetailPage() {
                           </select>
                         </dd>
                       </div>
+                    )}
+                    {canGroup && groupsLoad.loadError && (
+                      <ErrorState
+                        compact
+                        message={groupsLoad.loadError}
+                        onRetry={groupsLoad.retry}
+                      />
                     )}
                     {groupError && (
                       <p className="text-end text-xs text-destructive-ink">{groupError}</p>
@@ -755,12 +774,25 @@ export default function CustomerDetailPage() {
                   a guest has no account to hold a balance. */}
               {walletEnabled && !customer.isGuest && (
                 <CustomerWalletCard
+                  key={walletTry}
                   storeId={storeId}
                   customerId={customer.id}
                   canAdjust={canManagePrivacy}
-                  onBalance={setWalletBalance}
+                  onBalance={balance => setWalletRead({ id: customer.id, balance })}
                 />
               )}
+
+              {/* Sign-in: block or unblock a registered customer (owner only, row 3807). */}
+              {!customer.isGuest &&
+                canManagePrivacy &&
+                (customer.accountStatus === 'active' || customer.accountStatus === 'suspended') && (
+                  <CustomerSignInCard
+                    storeId={storeId}
+                    customerId={customer.id}
+                    status={customer.accountStatus}
+                    onChanged={accountStatus => setCustomer(c => (c ? { ...c, accountStatus } : c))}
+                  />
+                )}
 
               {/* Privacy & data — merchant-initiated erasure/export.
                   Registered customers only: a guest has no User row for
@@ -798,13 +830,40 @@ export default function CustomerDetailPage() {
                         <p className="text-sm text-muted-foreground">
                           {tPrivacy('eraseDescription')}
                         </p>
-                        {walletEnabled && walletBalance > 0 && (
+                        {walletEnabled &&
+                          typeof walletBalance === 'number' &&
+                          walletBalance > 0 && (
+                            <p className="mt-1 text-sm font-medium text-destructive-ink">
+                              {tWallet('forfeitWarning', { amount: formatMajor(walletBalance) })}
+                            </p>
+                          )}
+                        {eraseBlocked && !walletReadFailed && (
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            {tWallet('balanceChecking')}
+                          </p>
+                        )}
+                        {walletReadFailed && (
                           <p className="mt-1 text-sm font-medium text-destructive-ink">
-                            {tWallet('forfeitWarning', { amount: formatMajor(walletBalance) })}
+                            {tWallet('balanceUnknown')}{' '}
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              onClick={() => {
+                                void refreshFeatures();
+                                setWalletTry(n => n + 1);
+                              }}
+                            >
+                              {t('retry')}
+                            </Button>
                           </p>
                         )}
                       </div>
-                      <Button variant="destructive" onClick={() => setShowEraseModal(true)}>
+                      <Button
+                        variant="destructive"
+                        disabled={eraseBlocked}
+                        onClick={() => setShowEraseModal(true)}
+                      >
                         {tPrivacy('eraseButton')}
                       </Button>
                     </div>
@@ -819,7 +878,7 @@ export default function CustomerDetailPage() {
       {customer && (
         <EraseCustomerModal
           isOpen={showEraseModal}
-          confirmValue={customer.email || customer.phone || customer.id}
+          confirmValue={shownEmail(customer.email) || customer.phone || customer.id}
           isErasing={isErasing}
           onClose={() => setShowEraseModal(false)}
           onConfirm={handleEraseConfirm}

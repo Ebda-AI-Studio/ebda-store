@@ -6,8 +6,8 @@ name: Verify the API deploy from the outside
 # never a PASS. Red = a deploy that did not happen or half happened (or a missed cron), which a green merge never shows; it never rolls back
 # (deploy-guard.mjs did that inside the deploy). It is a schedule, not a workflow_run, on purpose: a deploy secret must never be reachable from a
 # PR-adjacent trigger (tests/unit/deploy-secrets-never-on-pr.test.ts), and a cron also catches a deploy that silently stopped running.
-# Not wired here (needs foundation or a production change first, listed in the PR): the company site (a static Worker with no /health
-# commit), zone-probe (not vendored yet), a visual gate.
+# zone-probe (canon M09) runs here too, with its own read-only token. The company site (a static Worker with no /health commit) is checked
+# by its deploy's live-check (scripts/ci/live-check.mjs --app company); the visual gate runs in pr-quality.yml.
 on:
   schedule:
     - cron: '23 */6 * * *'
@@ -51,6 +51,17 @@ jobs:
           if [ -z "$sha" ]; then echo "::error::no successful API deploy run found in the last 20 runs on main: the deploy has not shipped anything"; exit 1; fi
           echo "the last shipped API commit is $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: zone-probe (every host in the brand config sits in a zone of OUR Cloudflare account, canon M09)
+        # A read-only token (Zone:Read), its own secret, NOT the deploy key. Unset = a SKIP with its reason, never a pass.
+        env:
+          CF_ZONE_READ_TOKEN: ${{ secrets.CF_ZONE_READ_TOKEN }}
+        run: |
+          if [ -z "${CF_ZONE_READ_TOKEN:-}" ]; then
+            echo "::warning::zone-probe SKIPPED: secret CF_ZONE_READ_TOKEN (read-only Zone:Read) is not set"
+            exit 0
+          fi
+          node scripts/foundation/zone-probe.mjs --brand packages/shared/src/brand/index.ts --cf-token-env CF_ZONE_READ_TOKEN
+          node scripts/foundation/zone-probe.mjs --brand scripts/ci/owned-zone-hosts.json --cf-token-env CF_ZONE_READ_TOKEN
       - name: deploy-verify (deploy run green, /health commit, live schedules, one tick)
         env:
           RUN_SHA: ${{ steps.last.outputs.sha }}
@@ -72,3 +83,6 @@ jobs:
       workflow-name: Verify the API deploy from the outside
       result: ${{ needs.verify.result }}
       dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

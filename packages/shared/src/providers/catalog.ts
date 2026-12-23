@@ -177,7 +177,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
         label: { en: 'Secret key', ar: 'المفتاح السري (Secret key)' },
         help: {
           en: 'Authorises Ebda Store to create payments and refunds on your Paymob account.',
-          ar: 'بيسمح لابدأ ستور تعمل عمليات دفع واسترداد على حساب باي موب بتاعك.',
+          ar: 'بيسمح لمنصة ابدأ ستور تعمل عمليات دفع واسترداد على حساب باي موب بتاعك.',
         },
         whereToFind: {
           en: 'Paymob Accept dashboard > Settings > API Keys (under Developers) > View next to "Secret Key". Starts with sk_test_ in test mode and sk_live_ in live mode.',
@@ -536,7 +536,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
         label: { en: 'API key', ar: 'مفتاح الـ API' },
         help: {
           en: 'Lets Ebda Store create deliveries, print labels and read tracking on your Bosta account. Give it Read/Write access, or Full access if you want Ebda Store to cancel deliveries.',
-          ar: 'بيسمح لابدأ ستور تعمل شحنات وتطبع بوالص وتتابع التتبع على حسابك في بوسطة. اديله صلاحية Read/Write، أو Full لو عايز ابدأ ستور تلغي الشحنات.',
+          ar: 'بيسمح لمنصة ابدأ ستور تعمل شحنات وتطبع بوالص وتتابع التتبع على حسابك في بوسطة. اديله صلاحية Read/Write، أو Full لو عايز ابدأ ستور تلغي الشحنات.',
         },
         whereToFind: {
           en: 'Bosta dashboard > Settings > API Integration > Request OTP > Create API key. Bosta shows the key once: copy it straight away.',
@@ -606,7 +606,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
         label: { en: 'API key', ar: 'مفتاح الـ API' },
         help: {
           en: 'Lets Ebda Store book parcels, print labels and read tracking on your ShipBlu account.',
-          ar: 'بيسمح لابدأ ستور تحجز الشحنات وتطبع البوالص وتتابع التتبع على حسابك في شيب بلو.',
+          ar: 'بيسمح لمنصة ابدأ ستور تحجز الشحنات وتطبع البوالص وتتابع التتبع على حسابك في شيب بلو.',
         },
         whereToFind: {
           en: 'ShipBlu merchant dashboard (shipblu.com) > Integrations tab > the (+) button at the top right. The sandbox key is separate: email tech@shipblu.com with your business account name to get a staging account.',

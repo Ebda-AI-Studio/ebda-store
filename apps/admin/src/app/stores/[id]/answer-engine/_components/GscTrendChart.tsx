@@ -1,6 +1,8 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
+import { ChartAxis } from '@/components/ChartAxis';
+import { chartGapClass } from '@/components/chart-columns';
 import { formatPercent, formatPosition, type GscTrendPoint } from './types';
 import { withNumerals } from '@ebda/shared';
 
@@ -27,7 +29,7 @@ export function GscTrendChart({ trend }: GscTrendChartProps) {
   return (
     <div className="bg-card rounded-md border border-border p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-foreground mb-4">{t('trendTitle')}</h2>
-      <div className="flex items-end gap-2 h-32">
+      <div className={`flex items-end h-32 ${chartGapClass(trend.length)}`}>
         {trend.map(point => {
           const impressionsHeight = (point.impressions / maxImpressions) * 100;
           const clicksHeight = point.impressions > 0 ? (point.clicks / maxImpressions) * 100 : 0;
@@ -35,7 +37,7 @@ export function GscTrendChart({ trend }: GscTrendChartProps) {
             <div
               key={point.date}
               data-chart-column
-              className="flex-1 h-full flex flex-col justify-end items-center gap-1 group"
+              className="min-w-0 flex-1 h-full flex flex-col justify-end group"
             >
               <div
                 data-chart-bar
@@ -48,13 +50,11 @@ export function GscTrendChart({ trend }: GscTrendChartProps) {
                   style={{ height: `${Math.max(clicksHeight, clicksHeight > 0 ? 2 : 0)}%` }}
                 />
               </div>
-              <span className="text-xs text-muted-foreground -rotate-45 origin-top-left rtl:origin-top-right whitespace-nowrap">
-                {point.date.slice(5)}
-              </span>
             </div>
           );
         })}
       </div>
+      <ChartAxis labels={trend.map(p => p.date.slice(5))} />
       <div className="mt-3 flex items-center gap-4 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span className="inline-block h-2 w-2 rounded-sm bg-primary/20" /> {t('impressions')}

@@ -4,6 +4,9 @@
 import type { TableClass } from './registry';
 
 export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
+  _analytics_import: {
+    kind: 'no-pii',
+  },
   abandoned_cart_configs: {
     kind: 'no-pii',
   },
@@ -72,6 +75,9 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
       user_agent: null,
     },
   },
+  backorder_fills: {
+    kind: 'no-pii',
+  },
   backorder_lines: {
     kind: 'no-pii',
   },
@@ -136,6 +142,12 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
     kind: 'store-owned',
   },
   categories: {
+    kind: 'no-pii',
+  },
+  cf_import_ledger: {
+    kind: 'no-pii',
+  },
+  cf_import_state: {
     kind: 'no-pii',
   },
   ci_hint_logs: {
@@ -213,6 +225,13 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
     kind: 'no-pii',
   },
   erasure_ledger: {
+    kind: 'customer-pii',
+    match: {
+      userId: 'user_id',
+    },
+    action: 'delete',
+  },
+  erasure_retry: {
     kind: 'customer-pii',
     match: {
       userId: 'user_id',

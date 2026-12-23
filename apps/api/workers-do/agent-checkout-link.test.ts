@@ -11,6 +11,7 @@ import {
   takeAgentLinkQuota,
   LINK_CALLER_HOURLY_CAP,
 } from '../src/lib/agent-checkout/link';
+import { tamper } from '../../../tests/helpers/tamper';
 
 // AGENT-CHECKOUT-LINK-1 on a real StoreDO (workerd): two stores, one link per store, nothing held, nothing overwritten.
 vi.mock('../src/lib/derived-secret', () => ({ derivedSecret: () => Buffer.alloc(32, 7) }));
@@ -32,8 +33,18 @@ vi.mock('../src/lib/repo-factory', async orig => {
 });
 const counters = new Map<string, number>();
 const limiter = { up: true, fail: false };
+const locks = new Set<string>();
 vi.mock('../src/services/redis.service', () => ({
   redis: {
+    acquireLock: async (k: string) => {
+      if (limiter.fail) throw new Error('redis down');
+      if (locks.has(k)) return false;
+      locks.add(k);
+      return true;
+    },
+    releaseLock: async (k: string) => {
+      locks.delete(k);
+    },
     isAvailable: () => limiter.up,
     incrementFixedWindow: async (k: string) => {
       if (limiter.fail) throw new Error('redis down');
@@ -62,7 +73,7 @@ const qtyIn = (id: string, session: string) =>
 const run = <T>(f: () => Promise<T>) =>
   runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
 
-async function seedStore(id: string, slug: string, stock: number, price: number) {
+async function seedStore(id: string, slug: string, stock: number, price: number, second = false) {
   const T = Date.now();
   await e.PLATFORM_DB.prepare(
     "INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at) VALUES (?1, ?2, ?3, 'owner', 'do', 'active', ?4, ?4)"
@@ -84,6 +95,22 @@ async function seedStore(id: string, slug: string, stock: number, price: number)
         createdAt: T,
         updatedAt: T,
       },
+      ...(second
+        ? [
+            {
+              id: `${slug}-p2`,
+              storeId: id,
+              name: 'Gadget',
+              slug: 'gadget',
+              price,
+              inventory: stock,
+              status: 'active',
+              hasVariants: false,
+              createdAt: T,
+              updatedAt: T,
+            },
+          ]
+        : []),
     ],
   });
 }
@@ -133,9 +160,9 @@ describe('agent checkout link on a real StoreDO', () => {
     });
     expect(await run(() => redeemAgentCheckout(A, r.token, 'sess-1'))).toMatchObject({ added: 0 });
     expect(await qtyIn(A, 'sess-1')).toBe(2);
-    expect(
-      await run(() => redeemAgentCheckout(A, r.token.slice(0, -3) + 'AAA', 'sess-2'))
-    ).toMatchObject({ redeemed: false });
+    expect(await run(() => redeemAgentCheckout(A, tamper(r.token), 'sess-2'))).toMatchObject({
+      redeemed: false,
+    });
     const chat = signCheckoutToken({
       storeId: A,
       items: [{ variantId: 'shop-a-p1', quantity: 1 }],
@@ -156,6 +183,31 @@ describe('agent checkout link on a real StoreDO', () => {
     expect(await qtyIn(A, 'sess-own')).toBe(1);
   });
 
+  it('a bulk add that fails after saving a line leaves the asked quantities, not more', async () => {
+    const C = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c';
+    await seedStore(C, 'shop-c', 50, 10000, true);
+    const r = await run(() =>
+      mintAgentCheckoutLink(C, [
+        { productId: 'shop-c-p1', quantity: 2 },
+        { productId: 'shop-c-p2', quantity: 3 },
+      ])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    const bulk = CartService.addItems.bind(CartService);
+    const spy = vi
+      .spyOn(CartService, 'addItems')
+      .mockImplementationOnce(async (store, session, items, customer) => {
+        await bulk(store, session, items.slice(0, 1), customer);
+        throw new Error('failed after the first line');
+      });
+    expect(await run(() => redeemAgentCheckout(C, r.token, 'sess-part'))).toMatchObject({
+      added: 2,
+      unavailable: 0,
+    });
+    spy.mockRestore();
+    expect(await qtyIn(C, 'sess-part')).toBe(5);
+  });
+
   it('holds no stock: more than is on the shelf is flagged at mint, refused at open, shelf untouched', async () => {
     const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 5 }]));
     expect(r).toMatchObject({ ok: true, preview: [{ inStock: false }] });
@@ -164,8 +216,27 @@ describe('agent checkout link on a real StoreDO', () => {
       redeemed: true,
       added: 0,
       unavailable: 1,
+      unavailableNames: [{ name: 'Widget', nameAr: null }],
     });
     expect(await num(A, 'SELECT inventory AS n FROM products')).toBe(3);
+  });
+
+  it('a product that no longer exists is counted, with no name', async () => {
+    await sql(
+      B,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('shop-b-gone', ?, 'Gone', 'gone', 5000, 5, 'active')`,
+      B
+    );
+    const r = await run(() =>
+      mintAgentCheckoutLink(B, [{ productId: 'shop-b-gone', quantity: 1 }])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    await sql(B, "DELETE FROM products WHERE id = 'shop-b-gone'");
+    expect(await run(() => redeemAgentCheckout(B, r.token, 'sess-gone'))).toEqual({
+      redeemed: true,
+      added: 0,
+      unavailable: 1,
+    });
   });
 
   it('a price change is picked up when the shopper opens it (the token carries no price)', async () => {
@@ -175,6 +246,29 @@ describe('agent checkout link on a real StoreDO', () => {
     await run(() => redeemAgentCheckout(B, r.token, 'sess-price'));
     const cart = await run(() => CartService.view(B, 'sess-price'));
     expect(cart.subtotal).toBe(30000);
+  });
+
+  it('a product that needs personal text is not counted as added, and is named', async () => {
+    await sql(
+      B,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, personalisation) VALUES ('shop-b-text', ?, 'Engraved', 'engraved', 5000, 5, 'active', '{"enabled":true,"required":true,"label":"Name","maxLength":20}')`,
+      B
+    );
+    const r = await run(() =>
+      mintAgentCheckoutLink(B, [
+        { productId: 'shop-b-p1', quantity: 1 },
+        { productId: 'shop-b-text', quantity: 1 },
+      ])
+    );
+    if (!r.ok) throw new Error('mint failed');
+    expect(await run(() => redeemAgentCheckout(B, r.token, 'sess-text'))).toEqual({
+      redeemed: true,
+      added: 1,
+      unavailable: 1,
+      personalise: [{ name: 'Engraved', nameAr: null }],
+      unavailableNames: [{ name: 'Engraved', nameAr: null }],
+    });
+    expect(await qtyIn(B, 'sess-text')).toBe(1);
   });
 
   it('the same product twice is one line; the sum obeys the quantity limit', async () => {
@@ -242,6 +336,32 @@ describe('agent checkout link on a real StoreDO', () => {
         },
       ],
     });
+  });
+
+  it('two openings of one link at the same moment leave the asked quantity', async () => {
+    const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 1 }]));
+    if (!r.ok) throw new Error('mint failed');
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(A, 'sess-twice'));
+    await Promise.all([
+      run(() => redeemAgentCheckout(A, r.token, 'sess-twice')),
+      run(() => redeemAgentCheckout(A, r.token, 'sess-twice')),
+    ]);
+    expect(await qtyIn(A, 'sess-twice')).toBe(1);
+    expect(locks.size).toBe(0);
+  });
+
+  it('a lock service that is down does not stop a link from opening', async () => {
+    const r = await run(() => mintAgentCheckoutLink(A, [{ productId: 'shop-a-p1', quantity: 1 }]));
+    if (!r.ok) throw new Error('mint failed');
+    limiter.fail = true;
+    try {
+      const out = await run(() => redeemAgentCheckout(A, r.token, 'sess-nolock'));
+      expect(out).toMatchObject({ redeemed: true, added: 1 });
+    } finally {
+      limiter.fail = false;
+    }
+    expect(await qtyIn(A, 'sess-nolock')).toBe(1);
   });
 
   it('a database error on open answers an error (retry), never "unavailable" items', async () => {

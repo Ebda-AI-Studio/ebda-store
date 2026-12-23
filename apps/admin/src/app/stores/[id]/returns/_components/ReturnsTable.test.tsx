@@ -89,3 +89,23 @@ describe('ReturnsTable guest return', () => {
     expect(lines.some(l => !l.includes(' · ') && l.includes('Mona Ali'))).toBe(true);
   });
 });
+
+describe('ReturnsTable return with no reason (RETURN-REASON-88-1222)', () => {
+  it('shows no empty "reason" line', () => {
+    render(
+      <ReturnsTable
+        returns={[{ ...guestReturn, reason: '' }]}
+        meta={{ page: 1, limit: 20, total: 1, totalPages: 1 }}
+        isLoading={false}
+        onSelect={vi.fn()}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onMarkReceived={vi.fn()}
+        onComplete={vi.fn()}
+        onPageChange={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/Mona Ali/)).toBeTruthy();
+    expect(screen.queryByText(/reasonLabel/)).toBeNull();
+  });
+});

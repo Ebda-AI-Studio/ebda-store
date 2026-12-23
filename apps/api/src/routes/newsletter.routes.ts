@@ -5,7 +5,7 @@ import { csvField } from '@ebda/shared';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { writeLimiter, exportLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter, exportLimiter } from '../middleware/security';
 import { exportFilename, isTruncated, markExportTruncated } from '../lib/exports/truncation';
 import { streamXlsxResponse } from '../lib/exports/xlsx';
 import {
@@ -31,6 +31,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

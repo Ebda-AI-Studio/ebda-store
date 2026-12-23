@@ -35,11 +35,14 @@ import {
 } from '../src/services/billing/instapay-auto-confirm.service';
 import { getAutoMode, setAutoMode } from '../src/services/billing/instapay-auto-settings';
 import {
+  instapayDetails,
+  listClaimsForAdmin,
   recordManualPayment,
   recordManualRefund,
   rejectClaim,
   suspendForBilling,
 } from '../src/services/billing/account.service';
+import { getSubscriptionBillingState } from '../src/services/billing/subscription-billing.service';
 import { withStore } from '@ebda/database';
 
 // InstaPay auto-confirm on workerd + the REAL platform D1 and the REAL dedupe D1 (Rule M11; the node twin is
@@ -291,6 +294,86 @@ describe('InstaPay auto-confirm: the claim take, crashes and readiness (platform
     process.env.EBDA_INSTAPAY_HANDLE = HANDLE;
     process.env.INSTAPAY_BRIDGE_SECRET = 'workers-do-bridge-secret-0123456789';
     process.env.BRAIN_BRIDGE_URL = 'https://brain.invalid/api/instapay/notify';
+  });
+
+  it('a higher plan inside a paid period: screen, queue and automatic confirmation read the same difference and period', async () => {
+    const full = expectedMinor;
+    const upgrading = async () => {
+      const s = await store();
+      // an hour past the middle: the claim is dated a second back, and a started day counts, so exactly 15 days would be 16 for it
+      const middle = Date.now() - 3_600_000;
+      const [from, to] = [middle - 15 * 86_400_000, middle + 15 * 86_400_000];
+      await run(
+        "UPDATE store_subscriptions SET plan_code = 'basic', status = 'active', billing_interval = 'monthly', current_period_start = ?2, current_period_end = ?3, pending_plan_code = 'growth', payment_reference = ?4 WHERE store_id = ?1",
+        s,
+        from,
+        to,
+        `EBD-UP${next()}`
+      );
+      await run(
+        "INSERT INTO billing_events (id, store_id, type, plan_code, billing_interval, for_period_end, amount_minor, provider, idempotency_key, status, created_at, updated_at) VALUES (?1, ?2, 'manual_payment', 'basic', 'monthly', ?3, 99999999, 'manual', ?1, 'succeeded', ?4, ?4)",
+        crypto.randomUUID(),
+        s,
+        to,
+        from
+      );
+      return { s, to };
+    };
+    const { s, to } = await upgrading();
+    const quoted = (await instapayDetails(s))!.amountMinor!;
+    expect(quoted).toBeGreaterThan(1);
+    expect(quoted).toBeLessThan(full);
+    expect((await getSubscriptionBillingState(s)).instapay.amountMinor).toBe(quoted);
+    try {
+      // one piastre too little or too much waits for a person (PLAN-UPGRADE-EXACT-1663-1222)
+      for (const off of [-1, 1]) {
+        expectedMinor = quoted + off;
+        const other = await upgrading();
+        const wrong = await seedClaim(other.s);
+        const decided = await decide(other.s, wrong.claimId);
+        expect(decided.state).not.toBe('auto_confirmed');
+        expect(decided.reasons).toContain('AMOUNT_MISMATCH');
+      }
+
+      expectedMinor = quoted;
+      const c = await seedClaim(s);
+      const queued = (await listClaimsForAdmin('pending')).find(x => x.id === c.claimId)!;
+      expect(new Date(queued.suggestedPeriodEnd!).getTime()).toBe(to);
+      expect((await decide(s, c.claimId)).state).toBe('auto_confirmed');
+
+      // the same receipt a second time, for another store: the right amount does not help it
+      const again = await upgrading();
+      const reused = await seedClaim(again.s, { sha: c.sha });
+      const second = await decide(again.s, reused.claimId);
+      expect(second.state).not.toBe('auto_confirmed');
+      expect(second.reasons).toContain('DUPLICATE_IMAGE');
+
+      // an older quote: sent before this period began, so today's difference is not what it was quoted
+      const late = await upgrading();
+      const stale = await seedClaim(late.s);
+      await run(
+        'UPDATE manual_payment_claims SET created_at = ?2 WHERE id = ?1',
+        stale.claimId,
+        Date.now() - 16 * 86_400_000
+      );
+      const old = await decide(late.s, stale.claimId);
+      expect(old.state).not.toBe('auto_confirmed');
+      expect(old.reasons).toContain('AMOUNT_MISMATCH');
+
+      // the plan is assigned without money while the claim waits: the difference it paid no longer buys anything
+      const moved = await upgrading();
+      const waiting = await seedClaim(moved.s);
+      await run(
+        "UPDATE store_subscriptions SET plan_code = 'growth', updated_at = ?2 WHERE store_id = ?1",
+        moved.s,
+        Date.now() + 1000
+      );
+      const after = await decide(moved.s, waiting.claimId);
+      expect(after.state).not.toBe('auto_confirmed');
+      expect(after.reasons).toContain('AMOUNT_MISMATCH');
+    } finally {
+      expectedMinor = full;
+    }
   });
 
   it('control: a matching receipt confirms ONCE (one ledger row, the claim confirmed, the plan active)', async () => {

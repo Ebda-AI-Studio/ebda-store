@@ -18,12 +18,17 @@
  * every other React-adjacent test here also tests the underlying pure logic
  * directly rather than mounting a component.
  */
-export type BundleCartErrorCode = 'bundle_not_purchasable' | 'insufficient_stock' | 'unknown';
+export type BundleCartErrorCode =
+  | 'bundle_not_purchasable'
+  | 'insufficient_stock'
+  | 'bundle_needs_text'
+  | 'unknown';
 
 export function classifyBundleCartError(rawError: unknown): BundleCartErrorCode {
   const code = String(rawError ?? '');
   if (code === 'bundle_not_purchasable') return 'bundle_not_purchasable';
   if (code === 'insufficient_stock') return 'insufficient_stock';
+  if (code === 'bundle_needs_text') return 'bundle_needs_text';
   return 'unknown';
 }
 
@@ -58,6 +63,14 @@ export function bundleCartErrorCopy(
         message: t(
           'Not enough stock to add this quantity right now.',
           'الكمية المطلوبة مش متوفرة دلوقتي.'
+        ),
+      };
+    case 'bundle_needs_text':
+      return {
+        title: t('This bundle cannot be added', 'الباقة دي مينفعش تتضاف'),
+        message: t(
+          'It holds an item that needs your personalisation. Order that item on its own.',
+          'فيها منتج محتاج تخصيص. اطلب المنتج ده لوحده.'
         ),
       };
     default:

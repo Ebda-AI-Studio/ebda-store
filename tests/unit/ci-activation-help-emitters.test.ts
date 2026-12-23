@@ -11,7 +11,9 @@ const { sendHelp, STATUS, STORE } = vi.hoisted(() => ({
   STORE: '3f6f0a52-6b0a-4c55-8e38-2b2b6b1c8a10',
 }));
 vi.mock('../../apps/api/src/lib/ci/emit', () => ({ sendOnboardingHelpToCi: sendHelp }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn(async () => undefined),
 }));
 vi.mock('../../apps/api/src/services/platform/access-d1', () => ({
@@ -83,7 +85,7 @@ describe('assistant_used help signal (ai routes)', () => {
       "router.use(authenticate, authorize('store_admin', 'super_admin'), requireStoreAccess);"
     );
     const hook = src.indexOf("sendOnboardingHelpToCi(storeId, 'assistant_used')");
-    const firstRoute = src.indexOf("router.get('/settings'");
+    const firstRoute = src.search(/router\.get\(\s*'\/settings'/);
     expect(auth).toBeGreaterThan(-1);
     expect(hook).toBeGreaterThan(auth);
     expect(hook).toBeLessThan(firstRoute);

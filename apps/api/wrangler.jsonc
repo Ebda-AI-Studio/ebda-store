@@ -29,6 +29,8 @@
   // No `__name(fn, "name")` wrapper per function/class (Ruling BUNDLE-BUDGET-5): -243 KB. Nothing in first-party code reads
   // `fn.name` / `constructor.name` (grepped); DO and entrypoint exports keep their export names; stack traces never used it.
   "keep_names": false,
+  // row 3841: the barcode shape outlines leave worker.js (packages/shared/src/barcode/shapes.ts, apps/api/src/lib/barcode-shapes.ts)
+  "define": { "EBDA_BARCODE_SHAPES_AS_MODULE": "true" },
   "upload_source_maps": true,
   // Launch traffic: Workers Logs head-sample 10% (cost). Logpush below is the full archive; Sentry catches 100% of errors.
   // TRACES-WINDOW-1: Workers traces at 1% (docs/rulings/TRACES-WINDOW-1.md), free until 2026-12-01; keep-or-revert decided by 2026-11-28.
@@ -63,12 +65,12 @@
       "migrations_dir": "../../packages/cf-schema/migrations/platform",
     },
     // Ruling INSTAPAY-AUTO-1a: the platform-global InstaPay duplicate index, ONE D1 `ebda-instapay-dedupe` shared with Ebda Chat
-    // (separate database per environment). Its own placeholder id: scripts/ebda-cf-api-config.mjs substitutes EBDA_INSTAPAY_DEDUPE_D1_ID,
-    // or drops this binding from the deploy config while the variable is unset (the code then fails closed: every receipt waits for a person).
+    // (separate database per environment). The id is the production database's own (not a secret); EBDA_INSTAPAY_DEDUPE_D1_ID, when set, overrides it in the deploy config,
+    // and a placeholder id is dropped from the deploy config (the code then fails closed: every receipt waits for a person). Its migrations run in cf-api-deploy.yml.
     {
       "binding": "INSTAPAY_DEDUPE_DB",
       "database_name": "ebda-instapay-dedupe",
-      "database_id": "11111111-1111-1111-1111-111111111111",
+      "database_id": "2b86d92e-f14a-4270-a646-225d8b2766f6",
       "migrations_dir": "../../packages/cf-schema/migrations/instapay-dedupe",
     },
   ],
@@ -398,6 +400,10 @@
     // Billing is InstaPay-only until Kashier is approved (Rulings EBDA-FUNNEL-17, BILLING-NONE-1): "none" acknowledges it, so
     // an unset provider no longer pages a P1 at every boot (M-032). Card billing refuses cleanly; set "kashier" to turn cards on.
     "BILLING_PROVIDER": "none",
+    // Daily billing sweeps (BILLING-SWEEPS-1221, register row 3504; plan docs/plans/2026-12-21-billing-cycle-caller.md): off | shadow | live.
+    // "shadow" counts what each of the six passes WOULD do and writes only its own billing_cycle_runs row. "live" is a separate yes from Ahmad
+    // and a deploy-change PR (tests/unit/billing-sweeps.test.ts, block (15), pins this value to "shadow" unless a ruling file names live).
+    "BILLING_SWEEPS_MODE": "shadow",
     // PDPL erasure job (cf/erasure/job.ts): "true" since Ahmad's approval of 2026-11-20 (register row 33, M-024). Closure of a merchant /
     // staff account (POST /auth/me/close-account) then erases instead of recording + answering 503 ERASURE_NOT_ENABLED. A wrangler var on
     // purpose: a dashboard var is wiped by the next deploy. Verify after deploy: super-admin /health checks.pdplErasure=true.

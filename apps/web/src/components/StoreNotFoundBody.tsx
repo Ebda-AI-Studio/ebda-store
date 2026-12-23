@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from './StoreLink';
 import { useRouter } from 'next/navigation';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { api, type Category } from '../lib/api';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useStoreUrl } from '../contexts/StoreContext';
@@ -56,7 +57,11 @@ export function StoreNotFoundBody() {
     setSurpriseNone(false);
     try {
       const slug = await findSurpriseSlug(async (page, limit) => {
-        const res = await api.getProducts({ page: String(page), limit: String(limit) });
+        const res = await api.getProducts({
+          page: String(page),
+          limit: String(limit),
+          facets: '0',
+        });
         if (!res.success || !res.data) return null;
         return { products: res.data.products ?? [], total: res.data.meta?.total ?? 0 };
       });
@@ -86,7 +91,7 @@ export function StoreNotFoundBody() {
         </p>
       </div>
 
-      <form onSubmit={submit} role="search" className="relative">
+      <ReadyForm searchOnly onSubmit={submit} role="search" className="relative">
         <label htmlFor="store-404-search" className="sr-only">
           {t('Search the store', 'دوّر في المتجر')}
         </label>
@@ -100,7 +105,8 @@ export function StoreNotFoundBody() {
           className="h-12 w-full rounded-xl border border-input bg-background px-4 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
         <SearchAutocomplete query={query} onSelect={() => setQuery('')} />
-      </form>
+        <ReadySubmit hidden />
+      </ReadyForm>
 
       <div className="flex flex-wrap items-center justify-center gap-3">
         <Link href={storeUrl('/')} className={`${button} bg-primary text-primary-foreground`}>

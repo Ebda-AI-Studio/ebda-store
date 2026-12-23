@@ -1,9 +1,8 @@
 # Security headers for the static export (Workers Static Assets serves these;
 # the file itself is never served). Mirrors apps/web + apps/orders.
-# CSP (S6, 2026-11-12 audit): the live header had no default-src/script-src. This is a STATIC export, so a per-request
-# nonce is impossible (the nonce CSP of apps/web|admin|orders needs a server) and Next's inline bootstrap/flight
-# scripts differ per page (hundreds of hashes would blow Cloudflare's 2000-char _headers line limit). Residual,
-# documented: script-src keeps 'unsafe-inline' (no unsafe-eval, no remote script host, no inline event attributes),
+# CSP (S6, 2026-11-12 audit): the live header had no default-src/script-src. Next's static export has inline bootstrap/flight
+# scripts that differ per page (hundreds of hashes would blow Cloudflare's 2000-char _headers line limit). The Worker adds
+# a per-request nonce policy in Report-Only on HTML; until browser checks pass, the enforced script-src keeps 'unsafe-inline',
 # plus 'wasm-unsafe-eval' (WebAssembly compile only, never eval) for the 3D viewer's meshopt decoder (QA-109 class; tests/unit/csp-wasm-unsafe-eval.test.ts),
 # so an HTML-injection bug could still run inline script; there is no user-generated HTML on this site.
 # CSP tracker hosts (marketing ships Meta Pixel + PostHog after consent, plus the host's Cloudflare Web Analytics beacon): exactly
@@ -34,5 +33,8 @@
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 /3d/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/og-en.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
 /og.png
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800

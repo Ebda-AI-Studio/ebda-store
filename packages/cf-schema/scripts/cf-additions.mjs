@@ -59,16 +59,11 @@ export const LATE_COLUMN_MIGRATIONS = {
   20: 'subscription_cancel_requested_at',
   21: 'provider_activation_claim_token',
   23: 'store_feature_expiry',
-  31: 'store_platform_hold',
-  33: 'store_status_revision',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
 // (0001 is emitted without them, the numbered migration adds each once), exactly like an `extraColumns` entry. `{ Model: { field: n } }`.
 export const latePrismaColumns = {
-  // SUSPEND-TWO-HOLDS-1222: the platform's own hold on a store, kept apart from the billing pause. Filled by the hand-written 0032.
-  // The revision that orders status copies to the StoreDO; moved by the hand-written 0034 trigger, never by code.
-  Store: { platformSuspendedReason: 31, platformSuspendedAt: 31, statusRevision: 33 },
   // Ruling RECEIPT-THEN-CANCEL-1: when the merchant last pressed cancel (before or after an InstaPay receipt).
   StoreSubscription: { pendingBillingInterval: 19, cancelRequestedAt: 20 },
   // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
@@ -84,12 +79,16 @@ export const latePrismaColumns = {
 export const STORE_LATE_COLUMN_MIGRATIONS = {
   13: 'order_delivery_unset',
   15: 'newsletter_welcome_email_status',
+  19: 'ai_write_marks',
 };
 export const lateStorePrismaColumns = {
   // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
   Order: { deliveryUnset: 13 },
   // Row 3638: the outcome of the signup welcome mail (sent / failed / skipped) and when it was recorded. NULL = before this was kept.
   NewsletterSubscriber: { welcomeEmailStatus: 15, welcomeEmailAt: 15 },
+  // Row 1058: what only the AI wrote on a product, so the undo of an import does not take it for the merchant's edit. NULL = not known.
+  Product: { aiOnlyUpdatedAt: 19 },
+  ProductCategory: { source: 19 },
 };
 
 export const extraColumns = {
@@ -263,6 +262,25 @@ export const extraModels = {
       ],
       uniques: [],
       indexes: [{ fields: [{ field: 'doneAt' }, { field: 'nextAttemptAt' }], map: null }],
+    },
+    {
+      name: 'BackorderFill',
+      dbName: 'backorder_fills',
+      note: 'Register 3903: one row per delivery that filled part of a backorder line, written with the fill. The books post only (unit_cost - estimate_unit_cost) x qty from it, also when the event was lost.',
+      id: null,
+      fields: [
+        f('id', 'String', { id: true }),
+        f('storeId', 'String'),
+        f('backorderLineId', 'String'),
+        f('poId', 'String'),
+        f('poItemId', 'String'),
+        f('qty', 'Int'),
+        f('unitCost', 'Int', { note: 'piastres, what the delivery cost' }),
+        f('estimateUnitCost', 'Int', { note: 'piastres, what the sale booked; 0 = none' }),
+        f('receivedAt', 'DateTime'),
+      ],
+      uniques: [],
+      indexes: [{ fields: [{ field: 'storeId' }, { field: 'poId' }], map: null }],
     },
   ],
   d1: [

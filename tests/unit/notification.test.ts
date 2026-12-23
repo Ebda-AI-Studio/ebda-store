@@ -119,7 +119,8 @@ describe('renderSmsTemplate', () => {
       'Track: {tracking} Reason: {reason} Total: {total}',
       minimalData
     );
-    expect(result).toBe('Track:  Reason:  Total: ');
+    // "Reason:" goes together with its missing fact, so no empty label is left in the middle
+    expect(result).toBe('Track: Total: ');
   });
 });
 

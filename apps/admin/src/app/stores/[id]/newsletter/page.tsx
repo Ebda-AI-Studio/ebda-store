@@ -1,6 +1,7 @@
 'use client';
 
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { storeIsoDay } from '@/lib/store-time';
 import { formatDate } from '@/lib/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -123,7 +124,7 @@ export default function NewsletterPage() {
       // the server's file name (a partial list is named as partial) and a visible notice when it is not complete
       const saved = await saveExportResponse(
         response,
-        `newsletter-${storeId}-${new Date().toISOString().slice(0, 10)}.xlsx`
+        `newsletter-${storeId}-${storeIsoDay(new Date())}.xlsx`
       );
       setExportTruncatedAt(saved.truncatedAt);
     } catch {

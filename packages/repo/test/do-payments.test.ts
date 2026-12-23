@@ -406,6 +406,35 @@ describe('payment webhook', () => {
     expect(f.one('SELECT payment_status ps FROM orders').ps).toBe('paid');
   });
 
+  // part of the first payment still sits with the merchant, so two payments are held: a FULL refund would leave one
+  it.each(['partially_refunded', 'disputed', 'refunded'])(
+    'a second capture after a %s first payment: told while money of the first is still held',
+    async status => {
+      const f = fx();
+      const p = await f.paid();
+      createPayment(f.db, {
+        storeId: 's1',
+        orderId: p.orderId,
+        provider: 'paymob',
+        amount: p.total,
+        transactionId: 'T2',
+      });
+      f.raw.prepare(`UPDATE payments SET status = ? WHERE id = ?`).run(status, p.paymentId);
+      const r = await applyPaymentEvent(
+        f.db,
+        wh({
+          providerRef: 'T2',
+          eventId: 'dup',
+          kind: 'payment',
+          status: 'completed',
+          amount: p.total,
+          currency: 'EGP',
+        })
+      );
+      expect(r.alerts.map(a => a.kind).includes('duplicate_capture')).toBe(status !== 'refunded');
+    }
+  );
+
   it('a second captured payment on one order raises a duplicate-capture alert', async () => {
     const f = fx();
     const p = await f.paid();
@@ -428,6 +457,93 @@ describe('payment webhook', () => {
       })
     );
     expect(r.alerts.map(a => a.kind)).toContain('duplicate_capture');
+  });
+
+  it('a link paid after the parcel was booked to collect cash is alerted', async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T4',
+    });
+    f.raw
+      .prepare(
+        `INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES ('sh4','s1',?,'bosta','TN4','picked_up',?,'{}','{}')`
+      )
+      .run(o.orderId, o.total);
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T4',
+        eventId: 'late-booked',
+        kind: 'payment',
+        status: 'completed',
+        amount: o.total,
+        currency: 'EGP',
+      })
+    );
+    expect(r.alerts.map(a => a.kind)).toContain('paid_online_on_cash_order');
+  });
+
+  // Ahmad's card: "A cash order that gets paid online now also alerts the merchant". No parcel here does not mean no cash:
+  // a shop that delivers itself never books one.
+  it('a cash order paid online with no parcel booked gets the calm alert, not the courier one', async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T3',
+    });
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'cod',
+      amount: o.total,
+      transactionId: 'C3',
+    });
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T3',
+        eventId: 'late',
+        kind: 'payment',
+        status: 'completed',
+        amount: o.total,
+        currency: 'EGP',
+      })
+    );
+    expect(r.alerts.map(a => a.kind)).toEqual(['paid_online_cash_chosen']);
+    expect(f.one(`SELECT status s FROM payments WHERE provider = 'paymob'`).s).toBe('completed');
+  });
+
+  it('an ordinary online payment, with no cash chosen, alerts nobody', async () => {
+    const f = fx();
+    const o = f.order();
+    createPayment(f.db, {
+      storeId: 's1',
+      orderId: o.orderId,
+      provider: 'paymob',
+      amount: o.total,
+      transactionId: 'T5',
+    });
+    const r = await applyPaymentEvent(
+      f.db,
+      wh({
+        providerRef: 'T5',
+        eventId: 'plain',
+        kind: 'payment',
+        status: 'completed',
+        amount: o.total,
+        currency: 'EGP',
+      })
+    );
+    expect(r.alerts).toEqual([]);
   });
 });
 

@@ -5,6 +5,7 @@ import { useLocalePrice } from '../hooks/useLocalePrice';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useNumerals } from '../hooks/useNumerals';
 import { MissingImage } from '../templates/shared/MissingImage';
+import { CartLineUnavailableNotice } from '../templates/shared/CartLineUnavailable';
 
 /** Exported for reuse by `bundles/BundleCard.tsx` (the `/bundles` index
  *  grid) — same "no image yet" glyph everywhere a bundle can render
@@ -71,6 +72,8 @@ export interface BundleLineProps {
    * a 64px cart/checkout thumbnail).
    */
   available?: number;
+  /** Checkout refuses this box: it says so in the words a refused product line uses. */
+  unavailable?: boolean;
   /** Cart-only — omit on read-only surfaces (checkout summary). */
   onRemove?: () => void;
   isRtl?: boolean;
@@ -109,6 +112,7 @@ export function BundleLine({
   isRtl: isRtlProp,
   testId = 'cart-line',
   available,
+  unavailable,
 }: BundleLineProps) {
   const { isRtl: ctxIsRtl, t } = useLanguage();
   const { localize } = useNumerals();
@@ -134,7 +138,9 @@ export function BundleLine({
     </span>
   );
 
-  const outOfStockNote = stockNote ? (
+  const outOfStockNote = unavailable ? (
+    <CartLineUnavailableNotice />
+  ) : stockNote ? (
     <p data-bundle-stock-note="" className="mt-1 text-xs font-semibold text-destructive-ink">
       {stockNote}
     </p>

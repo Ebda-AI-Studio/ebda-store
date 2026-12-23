@@ -40,7 +40,10 @@ vi.mock('@api/lib/repo-factory', async importOriginal => ({
     storeTaxDocument: { count: async () => (h.profiles.get(id) as P | undefined)?.docs ?? 0 },
   }),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: async () => undefined }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: async () => undefined,
+}));
 vi.mock('@api/services/storage.service', () => ({ StorageService: {} }));
 vi.mock('@api/services/store.service', () => ({ bustStoreCachesById: async () => undefined }));
 vi.mock('@api/lib/logger', () => ({

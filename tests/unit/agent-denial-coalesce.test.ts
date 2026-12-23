@@ -72,7 +72,10 @@ vi.mock('@api/lib/definer', () => ({
     }),
 }));
 
-vi.mock('@api/middleware/security', () => ({ auditLog: (...a: unknown[]) => mockAuditLog(...a) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: (...a: unknown[]) => mockAuditLog(...a),
+}));
 
 vi.mock('@api/services/redis.service', () => ({
   redis: {

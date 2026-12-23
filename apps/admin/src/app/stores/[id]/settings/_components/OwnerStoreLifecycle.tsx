@@ -1,8 +1,11 @@
 'use client';
 
+import { storeDeletionHeld } from '@ebda/shared';
 import { useCallback, useEffect, useState } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { Input, Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiDelete, apiFetch, apiGet, apiPost } from '@/lib/api';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
@@ -28,6 +31,7 @@ interface Preview {
 interface Reason {
   code: string;
   message: string;
+  details?: { paidUntil?: string };
 }
 
 export function slugMatches(typed: string, slug: string): boolean {
@@ -36,6 +40,7 @@ export function slugMatches(typed: string, slug: string): boolean {
 
 /** Every code the API can put on a refusal or on `lastBlock`; an unknown code reads as "held, support has it", never as another reason. */
 const REASON_KEYS: Record<string, string> = {
+  STORE_SUSPENDED_BY_PLATFORM: 'reasonSuspended',
   STORE_HAS_MONEY_IN_FLIGHT: 'reasonMoney',
   STORE_HAS_BILLED_SUBSCRIPTION: 'reasonBilling',
   STORE_IS_BILLING_PARENT: 'reasonParent',
@@ -45,9 +50,18 @@ const REASON_KEYS: Record<string, string> = {
   EXECUTION_EXHAUSTED: 'reasonExecutionExhausted',
 };
 const reasonKey = (code: string) => REASON_KEYS[code] ?? 'reasonUnknown';
+/** The day in Cairo, as the API's refusal says it: the UTC date is a day early after 22:00 UTC. */
+const cairoDay = (iso: string, locale: string) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    timeZone: 'Africa/Cairo',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(iso));
 
 export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const t = useT('storeLifecycle');
+  const locale = useLocale();
   const { success: toastSuccess } = useToast();
   const [visible, setVisible] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
@@ -66,6 +80,8 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const { markClean } = useInlineFormGuard(open, { typed }, request?.id ?? null);
 
   const base = `/api/v1/stores/${storeId}`;
+  // LEGAL-STOP-1223: a request is only recorded while the hold is on, so no screen gives a date.
+  const held = storeDeletionHeld();
 
   const loadStatus = useCallback(async () => {
     const { data, error: err } = await apiGet<{
@@ -127,13 +143,17 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       return;
     }
     toastSuccess(
-      t('scheduledToast'),
-      t('scheduledToastBody', { date: (data?.executeAfter ?? '').slice(0, 10) })
+      t(held ? 'heldToast' : 'scheduledToast'),
+      held
+        ? t('heldToastBody')
+        : t('scheduledToastBody', {
+            date: data?.executeAfter ? storeIsoDay(new Date(data.executeAfter)) : '',
+          })
     );
     markClean(); // the typed address is spent: the dialog closes without a prompt
     setOpen(false);
     await loadStatus();
-  }, [preview, base, typed, t, toastSuccess, openDialog, loadStatus, markClean]);
+  }, [preview, base, typed, t, toastSuccess, openDialog, loadStatus, markClean, held]);
 
   const cancel = useCallback(async () => {
     setBusy(true);
@@ -206,7 +226,9 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {request ? (
           <>
             <p className="mt-1 text-sm text-foreground">
-              {t('pendingBody', { date: request.executeAfter.slice(0, 10) })}
+              {held
+                ? t('heldPendingBody')
+                : t('pendingBody', { date: storeIsoDay(new Date(request.executeAfter)) })}
             </p>
             {request.lastBlock && (
               <p role="status" className="mt-2 text-sm text-destructive-ink">
@@ -228,7 +250,9 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
           </>
         ) : (
           <>
-            <p className="mt-1 text-sm text-muted-foreground">{t('deleteBody')}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t(held ? 'heldDeleteBody' : 'deleteBody')}
+            </p>
             <div className="mt-4">
               <Button variant="destructive" onClick={openDialog}>
                 {t('deleteButton')}
@@ -252,9 +276,15 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {reasons.length > 0 && (
           <div className="space-y-3">
             <p className="text-sm font-medium text-foreground">{t('refusedTitle')}</p>
+            {held && <p className="text-sm text-destructive-ink">{t('heldRefusal')}</p>}
             <ul className="list-disc space-y-1 ps-5 text-sm text-destructive-ink">
               {reasons.map(r => (
-                <li key={r.code}>{t(reasonKey(r.code))}</li>
+                <li key={r.code}>
+                  {/* cancelled already: "cancel it first" would send them back to a done step, so name the day */}
+                  {r.details?.paidUntil
+                    ? t('reasonBillingEnds', { date: cairoDay(r.details.paidUntil, locale) })
+                    : t(reasonKey(r.code))}
+                </li>
               ))}
             </ul>
           </div>
@@ -262,7 +292,12 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {preview && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              {t('consequence', { name: preview.storeName, days: String(preview.coolingOffDays) })}
+              {held
+                ? t('heldConsequence', { name: preview.storeName })
+                : t('consequence', {
+                    name: preview.storeName,
+                    days: String(preview.coolingOffDays),
+                  })}
             </p>
             <div>
               <label
@@ -289,7 +324,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
               isLoading={busy}
               onClick={submit}
             >
-              {t('submit')}
+              {t(held ? 'heldSubmit' : 'submit')}
             </Button>
           </div>
         )}

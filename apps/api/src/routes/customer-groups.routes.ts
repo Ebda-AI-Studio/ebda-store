@@ -11,6 +11,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { tenantContext } from '../middleware/tenant-context';
+import { adminReadLimiter } from '../middleware/security';
 import { CustomerGroupService } from '../services/customer-group.service';
 import { assertWholesaleEntitled, enablesWholesale } from '../lib/b2b-invalidate';
 
@@ -57,6 +58,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const groups = await CustomerGroupService.list(req.params.storeId);
@@ -73,6 +75,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const group = await CustomerGroupService.get(req.params.storeId, req.params.id);

@@ -253,4 +253,17 @@ describe('payment returns keep the pixels on and fire Purchase once', () => {
     expect(redirecting.length).toBeGreaterThan(0);
     for (const name of redirecting) expect(Object.keys(GATEWAY_RETURNS), name).toContain(name);
   });
+
+  it('a vendor that throws reaches no caller, and the other networks still fire', () => {
+    consentValue = { marketing: true };
+    mount();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    spies.fbq.mockImplementation(() => {
+      throw new Error('fbq blew up');
+    });
+    expect(() => fireEveryEvent()).not.toThrow();
+    expect(fireEveryEvent()).toBe(true);
+    expect(spies.gtag).toHaveBeenCalledWith('event', 'purchase', expect.anything());
+    spies.fbq.mockReset();
+  });
 });

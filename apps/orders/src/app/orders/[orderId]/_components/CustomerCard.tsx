@@ -1,6 +1,7 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
+import { personName, shownEmail } from '@/lib/format';
 import type { OrderDetail } from '@/lib/orders';
 
 interface CustomerCardProps {
@@ -14,13 +15,13 @@ interface CustomerCardProps {
  * synthetic WhatsApp placeholder email is hidden.
  */
 export function CustomerCard({ order }: CustomerCardProps) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const customer = order.customer;
   if (!customer) return null;
 
   const phone = customer.phone || order.shippingAddress?.phone || '';
-  const email = customer.email || order.shippingAddress?.email || '';
-  const name = `${customer.firstName ?? ''} ${customer.lastName ?? ''}`.trim();
+  const email = shownEmail(customer.email || order.shippingAddress?.email);
+  const name = personName(customer.firstName, customer.lastName, locale);
 
   if (!phone && !email && !name) return null;
 

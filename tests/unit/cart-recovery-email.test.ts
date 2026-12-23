@@ -649,6 +649,13 @@ describe('renderCartRecoveryEmail', () => {
     expect(html).toContain('Leather belt');
   });
 
+  it('a saved Arabic name reaches the Arabic mail', () => {
+    const items = [
+      { productName: 'Linen shirt', productNameAr: 'قميص كتان', price: 100, quantity: 1 },
+    ];
+    expect(renderCartRecoveryEmail({ ...base, items, locale: 'ar' }).html).toContain('قميص كتان');
+  });
+
   it('escapes product names and carries a live unsubscribe link in both languages', () => {
     for (const locale of ['ar', 'en'] as const) {
       const { html } = renderCartRecoveryEmail({ ...base, locale });

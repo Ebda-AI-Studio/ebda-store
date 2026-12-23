@@ -169,3 +169,16 @@ describe('orders list — manual "Refunded" needs confirmation', () => {
     expect(values).toContain('processing');
   });
 });
+
+describe('orders list — a failed load', () => {
+  it('shows the error alone: no empty table box under it', async () => {
+    api.apiGet.mockResolvedValue({ data: null, error: { message: 'down' } });
+    const { container } = render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    expect(await screen.findByText('down')).toBeTruthy();
+    expect(container.querySelector('.shadow-sm.overflow-hidden')).toBeNull();
+  });
+});

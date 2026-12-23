@@ -96,13 +96,7 @@ const base = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec(
-    [
-      '0001_init.sql',
-      '0002_invariants.sql',
-      '0031_store_platform_hold.sql',
-      '0033_store_status_revision.sql',
-      '0034_store_status_revision_trigger.sql',
-    ]
+    ['0001_init.sql', '0002_invariants.sql']
       .map(f =>
         fs.readFileSync(
           new URL(`../../packages/cf-schema/migrations/platform/${f}`, import.meta.url),
@@ -374,7 +368,7 @@ describe('a store on its Durable Object is never mirrored from Postgres (plan N-
     const down = async () => {
       throw new Error('connect ECONNREFUSED');
     };
-    // the DO says inactive: D1 (active) is less restrictive, so it is closed
+    // the DO says inactive: the copy alone never closes the store, it is alerted
     const r = await reconcileStoreDirectory({
       pgAll: down,
       pgLive: down,
@@ -382,8 +376,9 @@ describe('a store on its Durable Object is never mirrored from Postgres (plan N-
       alert: t => void alerts.push(t),
     });
     expect(r.postgresSkipped).toBe(true);
-    expect(r.corrected.map(c => c.id)).toEqual([A]);
-    expect(d1Status()).toBe('inactive');
+    expect(r.corrected).toEqual([]);
+    expect(r.alertOnly.map(c => c.id)).toEqual([A]);
+    expect(d1Status()).toBe('active');
     expect(alerts).toHaveLength(1);
     // an unreadable DO is reported, never thrown
     const r2 = await reconcileStoreDirectory({
@@ -395,29 +390,6 @@ describe('a store on its Durable Object is never mirrored from Postgres (plan N-
       alert: () => undefined,
     });
     expect(r2.alertOnly.map(c => c.id)).toEqual([A]);
-  });
-
-  it('a DO that still says suspended never closes an open store: the copy is re-pushed from D1', async () => {
-    sqlite.prepare("UPDATE stores SET status='active' WHERE id=?").run(A);
-    const pushed: Array<Record<string, unknown>> = [];
-    const down = async () => {
-      throw new Error('connect ECONNREFUSED');
-    };
-    const r = await reconcileStoreDirectory({
-      pgAll: down,
-      pgLive: down,
-      // the DO takes the push
-      doRecord: async () => ({ slug: 'alpha', status: pushed.length ? 'active' : 'suspended' }),
-      repairMirror: async (_id, f) => void pushed.push(f),
-      alert: () => undefined,
-    });
-    expect(d1Status()).toBe('active');
-    expect(pushed).toContainEqual({
-      status: 'active',
-      billingSuspendedReason: null,
-      platformSuspendedReason: null,
-    });
-    expect(r.corrected.map(c => c.id)).toEqual([A]);
   });
 
   it('a stale suspended row in Postgres never suspends an open do store', async () => {
@@ -441,39 +413,37 @@ describe('a store on its Durable Object is never mirrored from Postgres (plan N-
     expect(r.alertOnly.map(c => c.id)).toEqual([A]);
   });
 
-  it('PG says inactive or deleted for a do store: the RESTRICTIVE direction is applied (status / deleted_at only) and alerted (NZ-D14)', async () => {
-    sqlite.prepare("UPDATE stores SET status='active' WHERE id=?").run(A);
-    const alerts: string[] = [];
-    const pgRow = (status: string) => [
-      { id: A, slug: 'alpha', status, plan: 'starter', hasDomain: false, hasPendingDomain: false },
-    ];
-    let r = await reconcileStoreDirectory({
-      pgAll: async () => pgRow('inactive'),
-      pgLive: async () => [{ id: A }],
-      alert: t => void alerts.push(t),
-    });
-    expect(r.corrected.map(c => c.id)).toEqual([A]);
-    expect(d1Status()).toBe('inactive');
-    expect(d1Backend()).toBe('do');
-    expect(await lookupStore({ slug: 'alpha' })).toBeNull();
-    expect(alerts).toHaveLength(1);
-    // Postgres deleted: the D1 row gets a deleted_at and stops resolving
-    sqlite.prepare("UPDATE stores SET status='active' WHERE id=?").run(A);
-    r = await reconcileStoreDirectory({
-      pgAll: async () => pgRow('active'),
-      pgLive: async () => [],
-      alert: t => void alerts.push(t),
-    });
-    expect(r.corrected).toHaveLength(1);
-    expect(await lookupStore({ id: A }, ['active', 'inactive', 'suspended'])).toBeNull();
-    expect(
-      (
-        sqlite.prepare('SELECT deleted_at FROM stores WHERE id=?').get(A) as {
-          deleted_at: number | null;
-        }
-      ).deleted_at
-    ).not.toBeNull();
-  });
+  const pgRow = (status: string) => [
+    { id: A, slug: 'alpha', status, plan: 'starter', hasDomain: false, hasPendingDomain: false },
+  ];
+  it.each([
+    ['inactive', 'inactive', [{ id: A }]],
+    ['deleted', 'active', []],
+  ])(
+    'an old Postgres row that says %s never closes an open do store: alerted, naming it',
+    async (said, status, live) => {
+      sqlite.prepare("UPDATE stores SET status='active' WHERE id=?").run(A);
+      const alerts: string[] = [];
+      const r = await reconcileStoreDirectory({
+        pgAll: async () => pgRow(status),
+        pgLive: async () => live,
+        doRecord: async () => ({ slug: 'alpha', status: 'active' }),
+        alert: (_title, body) => void alerts.push(body),
+      });
+      expect(r.corrected).toEqual([]);
+      expect(r.alertOnly).toEqual([
+        { id: A, why: expect.stringContaining(`Postgres says ${said}, D1 says active`) },
+      ]);
+      expect(d1Status()).toBe('active');
+      expect(d1Backend()).toBe('do');
+      expect((await lookupStore({ slug: 'alpha' }))?.id).toBe(A);
+      expect(sqlite.prepare('SELECT deleted_at FROM stores WHERE id=?').get(A)).toMatchObject({
+        deleted_at: null,
+      });
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toContain(A);
+    }
+  );
   it('a do store ABSENT from Postgres: D1 untouched, alert only (never a delete)', async () => {
     const alerts: string[] = [];
     const r = await reconcileStoreDirectory({
@@ -566,27 +536,19 @@ describe('a store on its Durable Object is never mirrored from Postgres (plan N-
       domain: 'mine.example.com',
     });
   });
-  it('NZ-D21: closing a do row for a deleted Postgres store never LOOSENS a stricter D1 status', async () => {
+  it('a deleted Postgres row leaves a suspended do store as it is: still suspended, alerted', async () => {
     sqlite.prepare("UPDATE stores SET status='suspended' WHERE id=?").run(A);
-    await reconcileStoreDirectory({
-      pgAll: async () => [
-        {
-          id: A,
-          slug: 'alpha',
-          status: 'active',
-          plan: 'starter',
-          hasDomain: false,
-          hasPendingDomain: false,
-        },
-      ],
+    const r = await reconcileStoreDirectory({
+      pgAll: async () => pgRow('active'),
       pgLive: async () => [], // deleted in Postgres, status still `active` there
+      doRecord: async () => ({ slug: 'alpha', status: 'suspended' }),
       alert: () => undefined,
     });
     expect(d1Status()).toBe('suspended');
-    expect(
-      (sqlite.prepare('SELECT deleted_at FROM stores WHERE id=?').get(A) as { deleted_at: unknown })
-        .deleted_at
-    ).not.toBeNull();
+    expect(r.alertOnly.map(c => c.id)).toEqual([A]);
+    expect(sqlite.prepare('SELECT deleted_at FROM stores WHERE id=?').get(A)).toMatchObject({
+      deleted_at: null,
+    });
   });
 });
 

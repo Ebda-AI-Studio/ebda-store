@@ -58,6 +58,9 @@ export default function NewSupplierPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(isEdit);
+  // An edit whose supplier did not load shows no form: saving the blank one sent null for every field it had.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!isEdit || !storeId || !supplierId) return;
@@ -66,9 +69,9 @@ export default function NewSupplierPage() {
     // undefined and the edit form never populated (#831 sweep).
     apiGet<Supplier>(`/api/v1/stores/${storeId}/suppliers/${supplierId}`).then(
       ({ data, error: apiError }) => {
-        if (apiError) {
-          setError(apiError.message);
-        } else if (data) {
+        if (apiError || !data) {
+          setLoadError(apiError?.message ?? '');
+        } else {
           const s = data;
           setName(s.name);
           setNameAr(s.nameAr ?? '');
@@ -84,7 +87,7 @@ export default function NewSupplierPage() {
         setLoading(false);
       }
     );
-  }, [isEdit, storeId, supplierId]);
+  }, [isEdit, storeId, supplierId, attempt]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -145,14 +148,35 @@ export default function NewSupplierPage() {
 
   if (loading) {
     return (
-      <AdminLayout title={tNew('title')}>
+      <AdminLayout title={tNew('editTitle')}>
         <div className="p-6 text-muted-foreground text-sm">{tCommon('loading')}</div>
       </AdminLayout>
     );
   }
 
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={tNew('editTitle')}>
+        <div role="alert" className="page-reading space-y-3">
+          <p className="text-destructive-ink text-sm">{loadError || t('loadFailed')}</p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setLoadError(null);
+              setLoading(true);
+              setAttempt(n => n + 1);
+            }}
+          >
+            {tCommon('retry')}
+          </Button>
+        </div>
+      </AdminLayout>
+    );
+  }
+
   return (
-    <AdminLayout title={tNew('title')}>
+    <AdminLayout title={isEdit ? tNew('editTitle') : tNew('title')}>
       <form onSubmit={handleSubmit} className="page-reading space-y-5">
         {/* Name + NameAr */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -303,7 +327,7 @@ export default function NewSupplierPage() {
 
         <div className="flex gap-2 flex-wrap">
           <Button type="submit" disabled={submitting} variant="default">
-            {submitting ? tCommon('saving') : tNew('submit')}
+            {submitting ? tCommon('saving') : isEdit ? tCommon('save') : tNew('submit')}
           </Button>
           <Button
             type="button"

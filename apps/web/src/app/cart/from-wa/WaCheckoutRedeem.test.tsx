@@ -86,9 +86,65 @@ describe('/cart/from-wa', () => {
     expect(h.router.replace).toHaveBeenCalledWith('/cart');
   });
 
+  it('names the product that only needs personal text, and says so instead of "not available"', async () => {
+    const personalise = [{ name: 'Engraved', nameAr: 'محفور' }];
+    h.post.mockResolvedValue({ success: true, data: { added: 1, unavailable: 1, personalise } });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'اكتب التخصيص الأول', message: 'محفور' })
+    );
+  });
+
+  it('names a product once when two of its sizes wait for text', async () => {
+    const one = { name: 'Engraved', nameAr: 'محفور' };
+    h.post.mockResolvedValue({
+      success: true,
+      data: { added: 0, unavailable: 2, personalise: [one, one] },
+    });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'محفور' }));
+  });
+
+  it('keeps the general notice when something else is missing too', async () => {
+    const personalise = [{ name: 'Engraved', nameAr: null }];
+    h.post.mockResolvedValue({ success: true, data: { added: 0, unavailable: 2, personalise } });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'في منتجات مش متاحة دلوقتي' })
+    );
+  });
+
   it('says when some products are gone', async () => {
     h.post.mockResolvedValue({ success: true, data: { added: 1, unavailable: 1 } });
     await open(true);
     expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+  });
+
+  it('names the sold-out product that was not added', async () => {
+    const unavailableNames = [{ name: 'Earrings', nameAr: 'حلق' }];
+    h.post.mockResolvedValue({
+      success: true,
+      data: { added: 1, unavailable: 1, unavailableNames },
+    });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'warning',
+        title: 'في منتجات مش متاحة دلوقتي',
+        message: 'اللي متضافش للسلة: حلق. راجع السلة قبل ما تطلب.',
+      })
+    );
+  });
+
+  it('a product with no name to give gets the plain sentence', async () => {
+    const unavailableNames = [{ name: 'Earrings', nameAr: 'حلق' }];
+    h.post.mockResolvedValue({
+      success: true,
+      data: { added: 0, unavailable: 2, unavailableNames },
+    });
+    await open(true);
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'راجع السلة قبل ما تطلب.' })
+    );
   });
 });

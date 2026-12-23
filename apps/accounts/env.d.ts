@@ -19,12 +19,16 @@ export interface MailerRpc {
       | 'staff_invite'
       | 'factor_enrol'
       | 'chat_invite'
-      | 'login_code';
+      | 'login_code'
+      | 'mfa_recovery'
+      | 'mfa_recovery_cancel';
     code: string;
     language: 'en' | 'ar';
     firstName: string;
     ttlMinutes: number;
     storeName?: string;
+    /** Lost-device mails only: the account has a passkey and no authenticator app. */
+    passkeyOnly?: boolean;
   }): Promise<void>;
   /** A security notice with no code (a sign-in method was added; the recovery codes were regenerated; a member was added to a Chat workspace). */
   sendNotice(
@@ -38,7 +42,7 @@ export interface MailerRpc {
       /** ID-06: a recovery-relevant credential changed and the other sessions were signed out. */
       | {
           kind: 'credential_changed';
-          change: 'mfa_disabled' | 'passkey_removed' | 'phone_changed';
+          change: 'mfa_disabled' | 'passkey_removed' | 'all_passkeys_removed' | 'phone_changed';
         }
       | { kind: 'recovery_codes_changed' }
     )

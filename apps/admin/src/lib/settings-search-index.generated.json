@@ -348,6 +348,16 @@
     "synAr": "مخزون كمية جرد"
   },
   {
+    "id": "page:/stock/history",
+    "kind": "page",
+    "route": "/stock/history",
+    "access": "staff",
+    "en": "Stock history",
+    "ar": "سجل المخزون",
+    "synEn": "stock movements changes log",
+    "synAr": "حركة المخزون سجل التغييرات"
+  },
+  {
     "id": "page:/stock/warehouses",
     "kind": "page",
     "route": "/stock/warehouses",

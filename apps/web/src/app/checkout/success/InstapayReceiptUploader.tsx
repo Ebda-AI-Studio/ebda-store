@@ -100,7 +100,8 @@ export function InstapayReceiptUploader({
   const [uploading, setUploading] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [sent, setSent] = useState(false);
+  // The receipt just sent, by id: once the store refuses THAT one, "nothing else to do" is no longer true.
+  const [sentId, setSentId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const polls = useRef(0);
@@ -281,7 +282,7 @@ export function InstapayReceiptUploader({
         note: opt(form.note),
       });
       if (res.success) {
-        setSent(true);
+        setSentId(receipt.id);
         setReceipt(null);
         onSubmitted();
       } else if (res.error?.code === 'DUPLICATE_REFERENCE') {
@@ -296,7 +297,8 @@ export function InstapayReceiptUploader({
     }
   }
 
-  const reviewing = sent || proof?.status === 'submitted';
+  const refused = proof?.status === 'rejected' && proof.receiptId === sentId;
+  const reviewing = (sentId !== null && !refused) || proof?.status === 'submitted';
   if (reviewing) {
     return (
       <div className="mt-4 rounded-lg border bg-muted/40 p-3" data-testid="instapay-review-notice">
@@ -392,8 +394,8 @@ export function InstapayReceiptUploader({
           </p>
           <p className="mt-1 text-xs text-muted-foreground" data-testid="instapay-receipt-notice">
             {t(
-              "We read only the amount, reference and time from the image, plus a yes or no on whether it was sent to the store's InstaPay account, on our own hosting provider (Cloudflare), never by a third-party AI service. The image is deleted once the store approves your payment.",
-              'بنقرا من الصورة المبلغ والرقم المرجعي والوقت بس، وكمان إجابة بنعم أو لأ: التحويل راح لحساب إنستاباي بتاع المتجر ولا لأ، على مزوّد الاستضافة بتاعنا (Cloudflare)، ومن غير أي خدمة ذكاء اصطناعي تانية. الصورة بتتمسح أول ما المتجر يوافق على دفعتك.'
+              "We read only the amount, reference and time from the image, plus a yes or no on whether it was sent to the store's InstaPay account, on our own hosting provider (Cloudflare), never by a third-party AI service. The store keeps the image with the order as proof of payment, for as long as the law requires.",
+              'بنقرا من الصورة المبلغ والرقم المرجعي والوقت بس، وكمان إجابة بنعم أو لأ: التحويل راح لحساب إنستاباي بتاع المتجر ولا لأ، على مزوّد الاستضافة بتاعنا (Cloudflare)، ومن غير أي خدمة ذكاء اصطناعي تانية. المتجر بيحتفظ بالصورة مع الطلب كإثبات للدفع، للمدة اللي القانون بيطلبها.'
             )}
           </p>
           {uploading && (

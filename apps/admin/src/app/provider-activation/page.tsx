@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useLocale } from 'next-intl';
 import { Badge, Modal, ModalBody, ModalFooter, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -77,7 +78,10 @@ function ActivationRequestsInner() {
   const [noteError, setNoteError] = useState(false);
 
   const fmt = (iso: string) =>
-    new Date(iso).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', withNumerals());
+    new Date(iso).toLocaleString(
+      locale === 'ar' ? 'ar-EG' : 'en-GB',
+      withNumerals({ timeZone: storeTimeZone() })
+    );
   const providerName = (code: string) =>
     PROVIDER_CATALOG.find(p => p.code === code)?.name[locale] ?? code;
 

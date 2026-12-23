@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useLoad } from '@/hooks/useLoad';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useToast } from '@ebda/ui';
 import type { FormEvent } from 'react';
@@ -8,7 +9,6 @@ import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { PageState } from '../../../../components/PageState';
-import { apiGet } from '../../../../lib/api';
 import { CouponFormModal } from './_components/CouponFormModal';
 import { CouponsFilters } from './_components/CouponsFilters';
 import { CouponsTable } from './_components/CouponsTable';
@@ -40,12 +40,10 @@ export default function CouponsPage() {
 
   const [customerGroups, setCustomerGroups] = useState<CustomerGroupOption[]>([]);
 
-  useEffect(() => {
-    if (!storeId) return;
-    apiGet<{ groups: CustomerGroupOption[] }>(`/api/v1/stores/${storeId}/customer-groups`).then(
-      ({ data }) => setCustomerGroups(data?.groups ?? [])
-    );
-  }, [storeId]);
+  const groupsLoad = useLoad<{ groups: CustomerGroupOption[] }>(
+    storeId ? `/api/v1/stores/${storeId}/customer-groups` : null,
+    data => setCustomerGroups(data?.groups ?? [])
+  );
 
   const {
     coupons,
@@ -215,6 +213,8 @@ export default function CouponsPage() {
               onClose={closeModal}
               storeId={storeId}
               customerGroups={customerGroups}
+              groupsError={groupsLoad.loadError}
+              onRetryGroups={groupsLoad.retry}
             />
           )}
         </div>

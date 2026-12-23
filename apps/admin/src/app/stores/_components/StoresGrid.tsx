@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
+import { initials, useAccountName } from '@/lib/people';
 import { getStoreDisplayUrl } from '@/lib/store-url';
 import { RowActions } from '@/components/RowActions';
 import { StoreAvatar } from './StoreAvatar';
@@ -15,6 +16,7 @@ interface StoresGridProps {
 
 export function StoresGrid({ stores, onDelete }: StoresGridProps) {
   const t = useT('stores.list');
+  const accountName = useAccountName();
 
   return (
     <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 stagger-animation">
@@ -59,14 +61,11 @@ export function StoresGrid({ stores, onDelete }: StoresGridProps) {
               {/* Owner Info */}
               <div className="flex items-center gap-2 mb-4 pb-4 border-b border-border/50">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-xs font-medium text-muted-foreground">
-                  {store.owner?.firstName?.[0]}
-                  {store.owner?.lastName?.[0]}
+                  {initials(store.owner)}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">
-                    {store.owner
-                      ? [store.owner.firstName, store.owner.lastName].filter(Boolean).join(' ')
-                      : t('ownerUnavailable')}
+                    {store.owner ? accountName(store.owner) : t('ownerUnavailable')}
                   </p>
                   <p className="text-xs text-muted-foreground truncate">{store.owner?.email}</p>
                 </div>

@@ -12,7 +12,7 @@
  * Theme colours are stored as HSL triplets; the colour field speaks hex.
  */
 import { Button } from '@/components/ui/Button';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import {
   DEFAULT_THEME,
@@ -56,6 +56,9 @@ export interface EffectiveTypography {
   zones: Record<string, ZoneOverride | undefined>;
 }
 
+/** A typed or switched edit reaches the draft by itself after this quiet moment (3751). */
+const PENDING_APPLY_MS = 800;
+
 export function ThemeSettingsPanel({
   theme,
   onSave,
@@ -66,7 +69,13 @@ export function ThemeSettingsPanel({
   onTypography,
   onApplyPalette,
   storeTemplate,
+  panelFlush,
+  onPendingChange,
 }: {
+  /** True while the panel holds a value that is not in the draft yet, so the top bar and the leave warning know. */
+  onPendingChange?: (pending: boolean) => void;
+  /** Filled by the panel: puts a typed edit still waiting in it into the draft now. The editor calls it before Publish. */
+  panelFlush?: React.MutableRefObject<() => void>;
   theme: StoreTheme | undefined;
   storeId?: string;
   /** The store's look; null/absent = legacy skin, no override tracking. */
@@ -128,10 +137,11 @@ export function ThemeSettingsPanel({
   };
   const save = async () => {
     setState('saving');
-    const ok = await onSave(patch);
-    if (!ok) return setState('error');
+    // Cleared before the write: the choice is in the document as soon as `onSave` is called, so a flush during the write
+    // must not send it a second time (that would be a second Undo step).
     setPatch({});
-    setState('saved');
+    const ok = await onSave(patch);
+    setState(ok ? 'saved' : 'error');
   };
   /**
    * A one-click choice (preset tile, density, corners, font style) goes straight into the draft document, so it is ONE
@@ -153,6 +163,34 @@ export function ThemeSettingsPanel({
     if (call !== applySeq.current) return; // a newer choice is on its way (or done): it reports the state
     setState(ok ? 'saved' : 'error');
   };
+
+  // Nothing waits for the Save button (3751): a switch applies at once; a list, a colour or typed text goes into the draft
+  // after a quiet moment, when focus leaves it, when the panel is closed, and before Publish (`panelFlush`: Safari and
+  // Firefox do not move focus to a clicked button, so leaving the control cannot be relied on).
+  const flushPending = useRef<() => void>(() => {});
+  flushPending.current = () => {
+    if (Object.keys(patch).length > 0) void applyNow({});
+  };
+  if (panelFlush) panelFlush.current = () => flushPending.current();
+  const hasPending = Object.keys(patch).length > 0;
+  const reportPending = useRef(onPendingChange);
+  reportPending.current = onPendingChange;
+  useEffect(() => {
+    reportPending.current?.(hasPending);
+  }, [hasPending]);
+  useEffect(() => () => reportPending.current?.(false), []);
+  useEffect(() => {
+    if (Object.keys(patch).length === 0) return;
+    const timer = window.setTimeout(() => flushPending.current(), PENDING_APPLY_MS);
+    return () => window.clearTimeout(timer);
+  }, [patch]);
+  useEffect(
+    () => () => {
+      flushPending.current();
+      if (panelFlush) panelFlush.current = () => {};
+    },
+    [panelFlush]
+  );
 
   // Only the controls a renderer of this store's template reads (Ruling EP-1); a group left empty is not drawn.
   // `density` scales the look's section rhythm, so only a store with a look is offered it.
@@ -254,7 +292,7 @@ export function ThemeSettingsPanel({
             <span>{label}</span>
             <Toggle
               checked={typeof v === 'boolean' ? v : s.default === true}
-              onChange={on => set(s.id, on)}
+              onChange={on => void applyNow(borderEditPatch(current, s.id, on))}
               label={label}
             />
           </label>
@@ -548,7 +586,11 @@ export function ThemeSettingsPanel({
   };
 
   return (
-    <div className="flex h-full flex-col" data-testid="theme-settings">
+    <div
+      className="flex h-full flex-col"
+      data-testid="theme-settings"
+      onBlur={() => flushPending.current()}
+    >
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <div className="flex items-center gap-2">
           <input

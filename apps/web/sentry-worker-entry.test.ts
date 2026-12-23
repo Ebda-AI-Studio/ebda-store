@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BRAND } from '@ebda/shared';
+import { clearMissMemo } from './resolve-miss-memo';
 
 const next = vi.hoisted(() => ({
   seen: [] as string[],
@@ -85,6 +86,49 @@ async function walk(url: string): Promise<string[]> {
 const KEEP = 'utm_source=ig&fbclid=f1&q=linen&lang=en&token=t1&returnTo=%2Fcart';
 
 const ZONE = BRAND.hosts.storeZone;
+describe('documents on an unknown storefront host', () => {
+  it.each(['/ar/returns', '/en/privacy', '/ar/cart'])(
+    'returns a localized 404 for %s',
+    async path => {
+      resolver.mockImplementationOnce(async () => new Response('no store', { status: 404 }));
+      const lang = path.split('/')[1];
+      next.respond = async req => {
+        if (new URL(req.url).pathname === `/${lang}/ebda-not-found-marker`) {
+          return new Response(`<html lang="${lang}">Store not found</html>`, {
+            status: 404,
+            headers: { 'content-type': 'text/html' },
+          });
+        }
+        return new Response('generic storefront fallback', {
+          headers: { 'content-type': 'text/html' },
+        });
+      };
+      const host = `ghost-${path.split('/').at(-1)}.${ZONE}`;
+      const res = await ask(`https://${host}${path}`);
+      expect(res.status).toBe(404);
+      expect(res.headers.get('cache-control')).toBe('private, no-store');
+      expect(await res.text()).toContain(`<html lang="${lang}">Store not found`);
+    }
+  );
+
+  it('does not change the status of a document on a resolved shop', async () => {
+    next.respond = async () =>
+      new Response('shop policy', { headers: { 'content-type': 'text/html' } });
+    const res = await ask(`https://known-policy.${ZONE}/ar/returns`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('shop policy');
+  });
+
+  it('does not turn a resolver outage into a missing shop', async () => {
+    resolver.mockImplementationOnce(async () => new Response('busy', { status: 503 }));
+    next.respond = async () =>
+      new Response('try again', { headers: { 'content-type': 'text/html' } });
+    const res = await ask(`https://busy-policy.${ZONE}/ar/returns`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('try again');
+  });
+});
+
 // [host, where a normal visit to /products/x goes]
 const HOSTS: [string, string[]][] = [
   ['one.ebda.app', [`https://one.${ZONE}/products/x`, `https://one.${ZONE}/ar/products/x`]],
@@ -211,7 +255,52 @@ describe('legacy host redirect asks the resolver first (G8)', () => {
     const res = await ask('https://ghost-g8-a.ebda.app/');
     expect(res.status).not.toBe(302);
     expect(res.headers.get('location')).toBeNull();
-    expect(next.seen).toEqual(['https://ghost-g8-a.ebda.app/']); // Next renders its 404 on this very request
+    expect(res.status).toBe(404); // the same answer as an unknown shop on the new base, on this very request
+    expect(next.seen).toEqual(['https://ghost-g8-a.ebda.app/ebda-not-found-marker']);
+  });
+
+  it('a repeat request for an unknown host (verdict remembered, 10 s miss memo gone) still gets no redirect hop (row 3735)', async () => {
+    resolver.mockImplementationOnce(async () => new Response('no store', { status: 404 }));
+    const first = await ask('https://ghost-g8-d.ebda.app/ar');
+    expect(first.status).not.toBe(302);
+    // memo and verdict both last 10 s; a purge can clear the memo while the verdict still says no
+    clearMissMemo('ghost-g8-d.ebda.app');
+    const asked = seenHosts();
+    const again = await ask('https://ghost-g8-d.ebda.app/ar');
+    expect(again.status).not.toBe(302);
+    expect(again.headers.get('location')).toBeNull();
+    expect(seenHosts()).toBe(asked); // answered from the remembered verdict, no new resolver call
+    expect(again.status).toBe(404); // the remembered "no" answers even with the memo gone
+  });
+
+  it.each(['/ar/returns', '/ar/cart', '/en/privacy'])(
+    'answers %s on an unknown old address with the 404, never a policy or cart page',
+    async path => {
+      resolver.mockImplementationOnce(async () => new Response('no store', { status: 404 }));
+      next.respond = async req =>
+        new Response('<html>page</html>', {
+          status: req.url.endsWith('/ebda-not-found-marker') ? 404 : 200,
+          headers: { 'content-type': 'text/html' },
+        });
+      const res = await ask(`https://ghost-x${path.split('/').at(-1)}.ebda.app${path}`);
+      expect(res.status).toBe(404);
+      expect(res.headers.get('location')).toBeNull();
+    }
+  );
+
+  it('a shop opened after a "no" is redirected again once the ten seconds are over', async () => {
+    vi.useFakeTimers();
+    try {
+      resolver.mockImplementationOnce(async () => new Response('no store', { status: 404 }));
+      const url = 'https://late-g8-e.ebda.app/ar';
+      expect((await ask(url)).status).not.toBe(302);
+      await vi.advanceTimersByTimeAsync(9_900);
+      await ask(url); // reading the remembered "no" must not make it last longer
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await ask(url)).status).toBe(302);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a host that resolves to a store is still redirected to the new base (OLD-SHOP-REDIRECT-1 unchanged)', async () => {

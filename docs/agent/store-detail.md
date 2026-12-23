@@ -24,12 +24,12 @@ Every new feature: does it strengthen a pillar (if not → minimum-bar table sta
 
 ## Ebda AI Studio rules (mirrored from `~/Desktop/projects/Ebda-AI-Studio/CLAUDE.md` so task worktrees carry them)
 
-- **impeccable v4.7.0 is the ONLY design skill.** Run `impeccable` polish/critique/audit on every UI change before commit. Don't install other design skills (Taste, React Bits, GSAP skills, transitions.dev, designlang, playwright-cli were vetted 2026-10-22: reference-only or skip).
+- **impeccable is the ONLY design skill.** Run `impeccable` polish/critique/audit on every UI change before commit. Don't install other design skills (Taste, React Bits, GSAP skills, transitions.dev, designlang, playwright-cli were vetted 2026-10-22: reference-only or skip).
 - **Arabic-first + RTL:** never use per-letter text animations (they break Arabic joining); mirror any slide/tab transition for RTL.
 - **Motion:** CSS/Tailwind by default. GSAP only for pinned scroll stories, SVG morphs or editor FLIP transitions, after reading its licence.
 - **Ebda palette:** no orange in Ebda's own defaults, templates, demos or marketing (merchants may choose any colour; never validate merchant colours). Brass/antique gold count as metal and are allowed (Ruling METAL-1).
 - **Copy:** Egyptian Arabic for full sentences, neutral buttons, formal legal pages. Never name providers (Cloudflare, Gemini, vector DB…) in marketing.
-- **Usage:** LEAN mode. Screenshots only at audit gates; never send screenshots to Ahmad.
+- **Screenshots:** only at audit gates and before/after for Ahmad's visual approval; no routine screenshots to Ahmad.
 
 ## Sizing — read `design.md` FIRST
 
@@ -160,4 +160,6 @@ Knowledge graph at `graphify-out/`. ALWAYS read `graphify-out/GRAPH_REPORT.md` b
 
 ## Cross-project standing rules
 
-The global `~/.claude/CLAUDE.md` + its memory pointers govern here too (blast-radius D-GATE, fix-the-class, the 15 code-quality gates, memory pipeline after every commit, worktree-per-task, documentation parity). They are intentionally not restated in this file.
+The global `~/.claude/CLAUDE.md` and its memory pointers govern here too, and win wherever this file disagrees (ONE-TRUTH-1222). They are intentionally not restated in this file.
+
+Still in force here: documentation parity (`os/standard/docs-parity.md` in ebda-foundation) and the 15 code-quality gates (their text is in the global memory file `reference-claude-md-detail`).

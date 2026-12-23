@@ -14,6 +14,7 @@ import {
   unwrapObject,
 } from '../../../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 // "أسئلة وأجوبة": the FAQ and how-to guides the storefront shows and Google/AI answers read. They moved here from the
@@ -113,6 +114,8 @@ export default function StoreFaqsPage() {
   const [howtoDraft, setHowtoDraft] = useState<Omit<StoreHowto, 'id'>>(EMPTY_HOWTO);
   const [isSavingHowto, setIsSavingHowto] = useState(false);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchAll = useCallback(async () => {
     if (!storeId) return;
     setIsLoading(true);
@@ -121,6 +124,7 @@ export default function StoreFaqsPage() {
         apiGet<StoreFaq[]>(`/api/v1/stores/${storeId}/faqs`),
         apiGet<StoreHowto[]>(`/api/v1/stores/${storeId}/howtos`),
       ]);
+      setLoadError((faqsRes.error ?? howtosRes.error)?.message ?? null);
       if (faqsRes.data) setFaqs(unwrapList<StoreFaq>(faqsRes.data));
       if (howtosRes.data) setHowtos(unwrapList<StoreHowto>(howtosRes.data));
     } catch (err) {
@@ -268,6 +272,14 @@ export default function StoreFaqsPage() {
           <div className="h-64 rounded-md bg-muted" />
           <div className="h-64 rounded-md bg-muted" />
         </div>
+      </AdminLayout>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={tPage('title')}>
+        <ErrorState message={loadError} onRetry={() => void fetchAll()} />
       </AdminLayout>
     );
   }

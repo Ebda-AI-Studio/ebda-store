@@ -11,6 +11,7 @@ import { SetupHelp } from './SetupHelp';
 import {
   demoLookUrl,
   FIRST_MERCHANT,
+  pagePath,
   SECTION_ORDER,
   SIGNUP_URL,
   type Locale,
@@ -22,12 +23,11 @@ import { JsonLd } from './JsonLd';
 import { Reveal, ScrollFx } from './Motion';
 import { Notice } from './Notice';
 import { StickyCta } from './StickyCta';
-import { StoryPlay } from './StoryPlay';
-import { LooksShowcase } from './LooksShowcase';
+import { Journey } from './Journey';
 import { BillingToggle } from './BillingToggle';
 import { Phone } from './Devices';
 import { STORY_FRAMES } from '../lib/story-frames';
-import { initialLooksFragment } from '../lib/looks-initial';
+import { PageLink } from './PageLink';
 import { SiteLink } from './SiteLink';
 import { WhatsApp } from './WhatsApp';
 import { FeatureVisuals } from './FeatureVisuals';
@@ -82,7 +82,6 @@ function Section({
 
 export function Home({ locale }: { locale: Locale }) {
   const c = COPY[locale];
-  const rtl = locale === 'ar';
   // yearly saving across the plans (annual total vs 12 monthly payments), shown on the yearly toggle; 0 when pricing is unpublished
   const yearlySaving = PRICING_PUBLISHED
     ? Math.min(
@@ -92,11 +91,9 @@ export function Home({ locale }: { locale: Locale }) {
       )
     : 0;
   const renderers: Record<SectionId, () => React.ReactNode> = {
-    story: () => <StoryPlay copy={c.story} sampleNote={c.hero.sampleNote} />,
-    looks: () => (
-      <Section id="looks" title={c.looks.title} className="looks">
-        <p className="lead">{c.looks.lead}</p>
-        <LooksShowcase copy={c.looks} rtl={rtl} initialHtml={initialLooksFragment()} />
+    journey: () => (
+      <Section id="journey" title={c.journey.title}>
+        <Journey steps={c.journey.steps} label={c.journey.label} />
       </Section>
     ),
     features: () => (
@@ -143,29 +140,41 @@ export function Home({ locale }: { locale: Locale }) {
                 <p className="muted small" data-bill="month">
                   {c.pricing.annual}: {egp(locale, p.annualMinor / 100)}
                 </p>
+                <p className="muted small plan-norefund" data-bill="year">
+                  {c.pricing.noRefund}{' '}
+                  <PageLink href={`${pagePath(locale, 'refund')}/`}>
+                    {c.pricing.refundLink}
+                  </PageLink>
+                </p>
                 <ul className="plan-features">
                   {p.features[locale].map(f => (
                     <li key={f}>{f}</li>
                   ))}
                 </ul>
-                <SiteLink
-                  href={`${SIGNUP_URL}?plan=${p.id}&interval=month`}
-                  locale={locale}
-                  className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
-                  data-plan-cta={p.id}
-                >
-                  {
-                    // "باقة النمو" is a noun pair; "الأساسية" is an adjective, so it reads "بالباقة الأساسية"
-                    locale === 'ar' && p.name.ar.endsWith('ية')
-                      ? c.pricing.planCta.replace('بباقة {plan}', `بالباقة ${p.name.ar}`)
-                      : c.pricing.planCta.replace('{plan}', p.name[locale])
-                  }
-                </SiteLink>
+                {/* one main button per billing period, so the sign-up matches the price on screen (CSS picks one) */}
+                {(['month', 'year'] as const).map(period => (
+                  <span key={period} className="plan-go" data-bill={period}>
+                    <SiteLink
+                      href={`${SIGNUP_URL}?plan=${p.id}&interval=${period}`}
+                      locale={locale}
+                      className={`btn ${p.id === 'growth' ? 'btn-primary' : 'btn-ghost'}`}
+                      data-plan-cta={period === 'month' ? p.id : `${p.id}-yearly`}
+                    >
+                      {
+                        // "باقة النمو" is a noun pair; "الأساسية" is an adjective, so it reads "بالباقة الأساسية"
+                        locale === 'ar' && p.name.ar.endsWith('ية')
+                          ? c.pricing.planCta.replace('بباقة {plan}', `بالباقة ${p.name.ar}`)
+                          : c.pricing.planCta.replace('{plan}', p.name[locale])
+                      }
+                    </SiteLink>
+                  </span>
+                ))}
                 <SiteLink
                   href={`${SIGNUP_URL}?plan=${p.id}&interval=year`}
                   locale={locale}
                   className="plan-annual"
                   data-plan-cta-annual={p.id}
+                  data-bill="month"
                 >
                   {c.pricing.planCtaAnnual}
                 </SiteLink>
@@ -222,6 +231,11 @@ export function Home({ locale }: { locale: Locale }) {
               </tbody>
             </table>
           </div>
+          {/* the table carries a yearly price row too */}
+          <p className="muted small table-norefund" data-bill="year">
+            {c.pricing.noRefund}{' '}
+            <PageLink href={`${pagePath(locale, 'refund')}/`}>{c.pricing.refundLink}</PageLink>
+          </p>
         </details>
       </Section>
     ),

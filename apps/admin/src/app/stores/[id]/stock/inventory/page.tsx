@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { SearchInput } from '@/components/SearchInput';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { SkuText } from '@/components/SkuText';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { productLabel } from '@/lib/product-label';
@@ -12,11 +13,16 @@ import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { apiGet, apiPost } from '@/lib/api';
 import { formatPrice } from '@/lib/format';
 import { useToast } from '@ebda/ui';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonVariants } from '@/components/ui/Button';
+import Link from 'next/link';
 import { RowActions } from '@/components/RowActions';
 import { useConfirm } from '@/hooks/useConfirm';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { collectOpenStockFlags } from '@/lib/collect-pages';
+import { useFeatures } from '@/hooks/useFeatures';
+import { navFeatureState } from '@/lib/nav-lock';
+import { featureForStorePath } from '@/lib/route-feature-gates';
+import { LockBadge } from '@/components/admin-layout/LockBadge';
 
 // ─── Select-all checkbox (indeterminate-aware) ─────────────────────────────────
 
@@ -58,6 +64,7 @@ interface ProductRow {
   /** Variant-aware stock total from the API (variant sum for variant products, else `inventory`). */
   totalInventory?: number;
   hasVariants?: boolean;
+  variantCount?: number;
   lowStockThreshold: number;
   allowBackorder: boolean;
   status: string;
@@ -97,6 +104,13 @@ export default function StockInventoryPage() {
   const locale = useLocale();
   const t = useT('stock.inventory');
   const tc = useT('common');
+  const th = useT('stock.history');
+  const { isEnabled, isLoading: featuresLoading } = useFeatures();
+  // The same verdict as the «تسويات» tab: a lock where an upgrade would open the page, nothing where no plan would.
+  const adjust = navFeatureState(
+    featureForStorePath(`/stores/${storeId}/stock/adjustments/new`, storeId),
+    { isEnabled, isLoading: featuresLoading, isSuperAdmin: false }
+  );
 
   // ?filter= is set when navigating from a KPI card in InventoryStatsCards.
   // Accepted values: 'low_stock' | 'out_of_stock'. Applied client-side so we
@@ -171,7 +185,8 @@ export default function StockInventoryPage() {
   const handleBulkSetBackorder = async (enabled: boolean) => {
     if (!products || products.length === 0) return;
     const confirmed = await askConfirm({
-      object: t('backorderObject', { count: products.length }),
+      // the server changes every active product, not the rows loaded here: no count is claimed
+      object: t('backorderObject'),
       consequence: enabled ? t('backorderEnableConsequence') : t('backorderDisableConsequence'),
       confirmLabel: enabled ? t('bulkBackorderEnable') : t('bulkBackorderDisable'),
       tone: 'default',
@@ -193,8 +208,8 @@ export default function StockInventoryPage() {
           ? t('backorderEnabledDone', { count: updated })
           : t('backorderDisabledDone', { count: updated })
       );
-      // Optimistic UI update — no need to re-fetch the whole list
-      setProducts(prev => (prev ? prev.map(p => ({ ...p, allowBackorder: enabled })) : prev));
+      // re-read: only active products changed, drafts and archived ones keep their setting
+      setRefreshKey(k => k + 1);
     } catch (err) {
       toastError(enabled ? t('backorderEnableFailed') : t('backorderDisableFailed'));
     } finally {
@@ -331,6 +346,12 @@ export default function StockInventoryPage() {
             placeholder={t('searchPlaceholder')}
             className="w-full sm:w-72"
           />
+          <Link
+            href={`/stores/${storeId}/stock/history`}
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+          >
+            {th('link')}
+          </Link>
           {selectedIds.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/30 p-2">
               <span className="text-xs text-muted-foreground">
@@ -436,9 +457,12 @@ export default function StockInventoryPage() {
                 },
                 {
                   header: t('sku'),
-                  className: 'w-28',
+                  className: 'w-28 whitespace-nowrap',
                   cell: p => (
-                    <span className="font-mono text-xs text-muted-foreground">{p.sku ?? '—'}</span>
+                    <SkuText
+                      text={p.sku ?? '—'}
+                      className="font-mono text-xs text-muted-foreground md:max-w-28 2xl:max-w-48"
+                    />
                   ),
                 },
                 {
@@ -449,7 +473,13 @@ export default function StockInventoryPage() {
                     const hasDead = deadSet.has(p.id);
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate max-w-40">{productLabel(p, locale)}</span>
+                        {/* The whole name, on two lines when it must; the SKU gives way, and the action stays pinned. */}
+                        <span className="md:min-w-40">{productLabel(p, locale)}</span>
+                        {!!p.variantCount && (
+                          <span className="text-xs text-info-ink shrink-0">
+                            {t('variantCount', { count: p.variantCount })}
+                          </span>
+                        )}
                         {hasReorder && (
                           <span className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-destructive/10 text-destructive-ink shrink-0">
                             {t('badgeReorder')}
@@ -496,7 +526,7 @@ export default function StockInventoryPage() {
                 {
                   header: t('cost'),
                   alignEnd: true,
-                  className: 'w-24',
+                  className: 'w-24 whitespace-nowrap',
                   cell: p => (
                     <span className="font-mono text-xs text-muted-foreground">
                       {p.costPrice == null ? '—' : formatPrice(p.costPrice)}
@@ -506,7 +536,7 @@ export default function StockInventoryPage() {
                 {
                   header: t('price'),
                   alignEnd: true,
-                  className: 'w-24',
+                  className: 'w-24 whitespace-nowrap',
                   cell: p => <span className="font-mono text-xs">{formatPrice(p.price)}</span>,
                 },
                 {
@@ -529,21 +559,25 @@ export default function StockInventoryPage() {
                   header: '',
                   alignEnd: true,
                   mobileActions: true,
+                  pinEnd: true,
                   className: 'w-28',
-                  cell: p => (
-                    <Button
-                      type="button"
-                      onClick={() =>
-                        router.push(
-                          `/stores/${storeId}/stock/adjustments/new?productId=${p.id}&newQty=${p.totalInventory ?? p.inventory}`
-                        )
-                      }
-                      variant="link"
-                      size="sm"
-                    >
-                      {t('quickAdjust')}
-                    </Button>
-                  ),
+                  cell: p =>
+                    adjust === 'hidden' ? null : (
+                      <Button
+                        type="button"
+                        onClick={() =>
+                          router.push(
+                            `/stores/${storeId}/stock/adjustments/new?productId=${p.id}&newQty=${p.totalInventory ?? p.inventory}`
+                          )
+                        }
+                        variant="link"
+                        size="sm"
+                        className="whitespace-nowrap"
+                      >
+                        {t('quickAdjust')}
+                        {adjust === 'locked' && <LockBadge />}
+                      </Button>
+                    ),
                 },
               ];
               return (
@@ -560,6 +594,7 @@ export default function StockInventoryPage() {
                     />
                   </div>
                   <DataTable<ProductRow>
+                    dense
                     ariaLabel={t('title')}
                     columns={inventoryColumns}
                     rows={visibleProducts}

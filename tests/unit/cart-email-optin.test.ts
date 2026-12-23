@@ -17,7 +17,8 @@ const h = vi.hoisted(() => {
       subs: [] as Row[],
       configs: [] as Row[],
     },
-    addItems: vi.fn(async (..._a: unknown[]) => ({})),
+    // the real one answers the cart; here every line asked for lands
+    addItems: vi.fn(async (..._a: unknown[]) => ({ items: _a[2] as Row[] })),
     addBundle: vi.fn(async (..._a: unknown[]) => ({ ok: true })),
     feature: vi.fn(async (..._a: unknown[]) => true),
   };
@@ -246,9 +247,25 @@ describe('restoreCartIntoSession', () => {
       STORE_A,
       'sess_new',
       [{ productId: 'p1', variantId: undefined, quantity: 2, note: null }],
-      undefined
+      undefined,
+      undefined,
+      { onlyIfMissing: true }
     );
-    expect(h.addBundle).toHaveBeenCalledWith(STORE_A, 'sess_new', 'b1', 1, undefined);
+    expect(h.addBundle).toHaveBeenCalledWith(STORE_A, 'sess_new', 'b1', 1, undefined, undefined, {
+      onlyIfMissing: true,
+    });
+  });
+
+  it('does not count a line the cart skipped', async () => {
+    const src = mkCart({ sessionId: 'sess_old' });
+    db.items.push({ id: uuid(), cartId: src.id, productId: 'p1', variantId: null, quantity: 1 });
+    h.addItems.mockResolvedValueOnce({ items: [] });
+    const r = await restoreCartIntoSession(
+      STORE_A,
+      signCartRestoreToken(STORE_A, src.id),
+      'sess_new'
+    );
+    expect(r).toEqual({ restored: true, added: 0 });
   });
 
   it('is idempotent: lines the visiting cart already has are not added again', async () => {

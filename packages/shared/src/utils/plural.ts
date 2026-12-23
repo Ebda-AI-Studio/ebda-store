@@ -23,9 +23,11 @@ export interface CountedNoun {
   ar: PluralForms;
 }
 
-const RULES: Record<PluralLang, Intl.PluralRules> = {
-  ar: new Intl.PluralRules('ar'),
-  en: new Intl.PluralRules('en'),
+// LAZY-LOAD-COST-STANDARD-1221: built on first use, never at import (two Intl.PluralRules cost ~3 ms of a Worker's startup CPU).
+const rules: Partial<Record<PluralLang, Intl.PluralRules>> = {};
+const RULES = {
+  select: (lang: PluralLang, count: number): string =>
+    (rules[lang] ??= new Intl.PluralRules(lang)).select(count),
 };
 
 /**
@@ -40,7 +42,7 @@ export function plural(
   forms: PluralForms,
   display: string = String(count)
 ): string {
-  const category = RULES[lang].select(count) as keyof PluralForms;
+  const category = RULES.select(lang, count) as keyof PluralForms;
   let form = forms[category] ?? forms.other;
   const isRange = /[–-]/.test(display);
   if (isRange && !form.includes('{n}')) form = forms.few ?? forms.other;

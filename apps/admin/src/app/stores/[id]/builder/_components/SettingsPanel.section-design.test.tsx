@@ -19,7 +19,8 @@ vi.mock('../../../../../lib/api', () => ({
 }));
 
 import { SettingsPanel } from './SettingsPanel';
-import { nextTypography, typographyRolesFor } from './SectionTypographyField';
+import { typographyRolesFor } from './SectionTypographyField';
+import { nextTypography } from './section-typography';
 import { dividerSlotsFor } from './DividersField';
 
 const doc = layoutToDefinition(resolveLayoutSettings({}, 'qamar'));

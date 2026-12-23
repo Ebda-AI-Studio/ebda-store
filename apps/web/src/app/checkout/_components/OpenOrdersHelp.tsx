@@ -46,6 +46,11 @@ export function OpenOrdersNextSteps({ signedIn }: { signedIn: boolean }) {
           {t('Email the shop', 'ابعت إيميل للمتجر')}
         </a>
       )}
+      {!whatsapp && !store.phone && !store.email && (
+        <StoreLink href={storeUrl('/contact')} className={LINK}>
+          {t('Contact the shop', 'كلّم المتجر')}
+        </StoreLink>
+      )}
     </div>
   );
 }

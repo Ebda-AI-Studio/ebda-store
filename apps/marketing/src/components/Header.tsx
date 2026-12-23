@@ -13,7 +13,7 @@ import {
   type NavLink,
 } from '@ebda/shared/brand';
 import { COPY } from '../lib/content';
-import { NOT_FOUND } from '../lib/not-found-copy';
+import { NOT_FOUND, sourcesAttr } from '../lib/not-found-copy';
 import { questionUrl } from '../lib/setup-help';
 import { NavBehavior } from './NavBehavior';
 import { SiteLink } from './SiteLink';
@@ -133,17 +133,21 @@ export function Header({
               <span className="menu-label">{t.menu}</span>
             </summary>
             <ul>
-              {/* a phone's bar has no room for search: a plain GET form to the help search, no script needed */}
+              {/* a phone's bar has no room for search: the header's live search (class "search", same sources); still a
+                  plain GET form to the help search without script */}
               <li className="menu-search">
                 <form
+                  className="search"
                   role="search"
                   action={`https://${BRAND.domains.help}${locale === 'ar' ? '' : '/en'}/search/`}
+                  data-sources={sourcesAttr(locale)}
                 >
                   <input
                     name="q"
                     type="search"
-                    aria-label={search.helpSearchLabel}
-                    placeholder={search.helpSearchLabel}
+                    aria-label={search.searchLabel}
+                    placeholder={search.searchPlaceholder}
+                    autoComplete="off"
                     enterKeyHint="search"
                   />
                   <button type="submit">{search.searchButton}</button>

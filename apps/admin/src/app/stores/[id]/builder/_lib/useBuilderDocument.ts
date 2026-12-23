@@ -21,6 +21,7 @@ import {
   redo as redoHistory,
   resetHistory,
   reduceDocument,
+  withChromeSections,
   type BuilderIssue,
   type DocumentAction,
   type History,
@@ -32,6 +33,10 @@ export const AUTOSAVE_MS = 1200;
 export const HOME_PAGE = 'home';
 
 export type SaveState = 'loading' | 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
+/** `ok` only when the server accepted the publish; `nothing` when it had no draft to publish. */
+/** `unsaved` = the draft write before the publish failed (nothing was sent); `failed` = the draft is saved, the publish was not. */
+/** `blocked` = the server refused and named what to fix: the editor lists it, so no «try again» message goes beside it. */
+type PublishOutcome = 'ok' | 'nothing' | 'unsaved' | 'failed' | 'blocked' | 'conflict';
 
 export interface PageState {
   rev: number;
@@ -40,6 +45,10 @@ export interface PageState {
   draftRev: number | null;
   publishedRev: number | null;
 }
+
+/** A draft the shop does not show yet. A later publish (a restore) leaves an older draft behind: that one is not newer. */
+const isDraftAhead = (s: Pick<PageState, 'draftRev' | 'publishedRev'>) =>
+  s.draftRev != null && (s.publishedRev == null || s.draftRev > s.publishedRev);
 
 /** Settings whose change needs the canvas to refetch data (new products, reviews). */
 const DATA_KEYS = new Set([
@@ -82,6 +91,7 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   );
   const [rev, setRev] = useState(0);
   const [publishedRev, setPublishedRev] = useState<number | null>(null);
+  const [draftAhead, setDraftAhead] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('loading');
   const [errors, setErrors] = useState<BuilderIssue[]>([]);
   const [conflict, setConflict] = useState<PageState | null>(null);
@@ -92,6 +102,8 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   // A publish request was refused (422, network failure, lost answer): the draft IS saved (`savedRef` is untouched, so nothing
   // counts as unsaved), but the next Publish must send the publish request again whatever the draft's state.
   const publishRetryRef = useRef(false);
+  // the same fact for the screen: the top bar must not call a saved draft «Not saved» (3696)
+  const [publishRefused, setPublishRefused] = useState(false);
   const revRef = useRef(0);
   // One queue owns draft saves AND publication so our own writes never race.
   const pendingSave = useRef<Promise<boolean> | null>(null);
@@ -108,10 +120,13 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
       return;
     }
     setLoadError(false);
-    savedRef.current = res.data.definition;
-    setHistory(resetHistory(res.data.definition));
+    // the header and footer are always there to edit (385); not «unsaved», so savedRef holds the same object
+    const loaded = withChromeSections(res.data.definition);
+    savedRef.current = loaded;
+    setHistory(resetHistory(loaded));
     setRev(res.data.rev);
     setPublishedRev(res.data.publishedRev);
+    setDraftAhead(isDraftAhead(res.data));
     setConflict(null);
     setErrors([]);
     setSaveState('saved');
@@ -163,6 +178,7 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   const saveNow = useCallback(
     async (definition: PageDefinition, baseRev: number): Promise<boolean> => {
       setSaveState('saving');
+      setPublishRefused(false);
       const res = await apiPut<{ rev: number; warnings: BuilderIssue[] }>(`${base}/draft`, {
         baseRev,
         definition,
@@ -186,6 +202,7 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
       savedRef.current = definition;
       setRev(res.data!.rev);
       revRef.current = res.data!.rev;
+      setDraftAhead(true);
       setErrors([]);
       setSaveState(s => (s === 'saving' ? 'saved' : s));
       if (pendingReload.current) {
@@ -239,16 +256,25 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- saveState transitions must not re-arm the timer
   }, [doc, enqueueSave]);
 
-  const publish = useCallback(async (): Promise<'ok' | 'failed' | 'conflict'> => {
+  const publish = useCallback(async (): Promise<PublishOutcome> => {
     setPublishing(true);
     try {
-      let outcome: 'ok' | 'failed' | 'conflict' = 'failed';
+      let outcome: PublishOutcome = 'failed';
       await enqueueWrite(async () => {
         if (!(await saveLatest())) {
-          outcome = saveStateRef.current === 'conflict' ? 'conflict' : 'failed';
+          outcome = saveStateRef.current === 'conflict' ? 'conflict' : 'unsaved';
           return false;
         }
         const res = await apiPost<{ rev: number }>(`${base}/publish`, { baseRev: revRef.current });
+        const accepted = (published: number) => {
+          publishRetryRef.current = false;
+          setPublishRefused(false);
+          setSaveState(s => (s === 'error' ? 'saved' : s));
+          setPublishedRev(published);
+          setDraftAhead(false);
+          outcome = 'ok';
+          return true;
+        };
         if (res.error) {
           if (res.error.code === 'REV_CONFLICT') {
             setConflict((res.error.details as { latest?: PageState } | undefined)?.latest ?? null);
@@ -256,11 +282,19 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
             outcome = 'conflict';
             return false;
           }
-          // Nothing to publish: the draft equals what is live.
+          // No draft on the server, so this press published nothing. Never «Published» (3842): only an accepted publish is.
           if (res.error.code === 'NO_DRAFT') {
+            // Unless an earlier press was published and only its answer was lost: ask the server what is live.
+            if (publishRetryRef.current) {
+              const state = await apiGet<PageState>(base);
+              // Still unknown: the next press asks again.
+              if (state.error || !state.data) return false;
+              if (state.data.publishedRev === revRef.current) return accepted(revRef.current);
+            }
             publishRetryRef.current = false;
+            setDraftAhead(false);
             setSaveState(s => (s === 'error' ? 'saved' : s));
-            outcome = 'ok';
+            outcome = 'nothing';
             return true;
           }
           // e.g. INVALID_DEFINITION / MISSING_IMAGE: the draft saved fine (it's
@@ -269,18 +303,18 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
           // highlights the exact slide/field instead of a bare "publish failed"
           // toast with no indication of what to fix.
           const errs = (res.error.details as { errors?: BuilderIssue[] } | undefined)?.errors ?? [];
-          if (errs.length > 0) setErrors(errs);
+          if (errs.length > 0) {
+            setErrors(errs);
+            outcome = 'blocked';
+          }
           setSaveState('error');
           // The publish must be SENT again (it never stays "failed" without sending anything). `savedRef` is left alone: the
           // draft write succeeded, so the server holds the document and nothing is unsaved.
           publishRetryRef.current = true;
+          setPublishRefused(true);
           return false;
         }
-        publishRetryRef.current = false;
-        setSaveState(s => (s === 'error' ? 'saved' : s));
-        setPublishedRev(res.data!.rev);
-        outcome = 'ok';
-        return true;
+        return accepted(res.data!.rev);
       });
       return outcome;
     } finally {
@@ -291,9 +325,12 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
   /** Conflict choice 1: drop my edits, open the server's latest. */
   const takeTheirs = useCallback(() => {
     if (!conflict) return void load();
-    savedRef.current = conflict.definition;
-    setHistory(resetHistory(conflict.definition));
+    const theirs = withChromeSections(conflict.definition);
+    savedRef.current = theirs;
+    setHistory(resetHistory(theirs));
     setRev(conflict.rev);
+    setPublishedRev(conflict.publishedRev);
+    setDraftAhead(isDraftAhead(conflict));
     setConflict(null);
     setSaveState('saved');
   }, [conflict, load, setHistory]);
@@ -319,10 +356,12 @@ export function useBuilderDocument(storeId: string, pageKey: string = HOME_PAGE)
     doc,
     rev,
     publishedRev,
+    draftAhead,
     saveState: shownSaveState,
     errors,
     conflict,
     publishing,
+    publishRefused: publishRefused && saveState === 'error',
     loadError,
     dataEpoch,
     dirty,

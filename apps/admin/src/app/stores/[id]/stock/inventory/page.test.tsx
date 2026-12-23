@@ -16,7 +16,14 @@ const { apiGet, apiPost, calls } = vi.hoisted(() => ({
   calls: [] as Array<{ url: string; resolve: (v: unknown) => void }>,
 }));
 
+const plan = vi.hoisted(() => ({ adjustments: true }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+vi.mock('@/hooks/useFeatures', () => ({
+  useFeatures: () => ({
+    isEnabled: (key: string) => key !== 'inventory.bulk_adjustments' || plan.adjustments,
+    isLoading: false,
+  }),
+}));
 vi.mock('@/lib/api', () => ({ apiGet, apiPost }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'store-1' }),
@@ -46,9 +53,16 @@ vi.mock('@/components/mobile/DataTable', () => ({
     columns,
   }: {
     rows: Array<Record<string, unknown>>;
-    columns: Array<{ cell: (r: Record<string, unknown>) => React.ReactNode }>;
+    columns: Array<{
+      header: string;
+      className?: string;
+      cell: (r: Record<string, unknown>) => React.ReactNode;
+    }>;
   }) => (
     <div>
+      {columns.map((c, i) => (
+        <i key={i} data-col={c.header} data-class={c.className ?? ''} />
+      ))}
       {rows.map(r => (
         <div key={String(r.id)}>
           {columns.map((c, i) => (
@@ -99,6 +113,29 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('inventory columns', () => {
+  it('keeps every column at every width: none is hidden by a class', async () => {
+    const { container } = render(<StockInventoryPage />);
+    await waitFor(() => expect(productCalls()).toHaveLength(1));
+    await act(async () => respond(productCalls()[0]));
+    await screen.findByText('PROD-all-1');
+    const cols = [...container.querySelectorAll('[data-col]')];
+    expect(cols.map(c => c.getAttribute('data-col'))).toEqual([
+      '',
+      'sku',
+      'name',
+      'onHand',
+      'lowStockThreshold',
+      'cost',
+      'price',
+      'salesQuantity',
+      'allowsBackorder',
+      '',
+    ]);
+    expect(cols.filter(c => /hidden/.test(c.getAttribute('data-class') ?? ''))).toEqual([]);
+  });
+});
+
 describe('inventory — one request per change, latest wins (issues 2441, 2443)', () => {
   it('a search from page 2 issues exactly ONE products request, for page 1', async () => {
     render(<StockInventoryPage />);
@@ -146,5 +183,24 @@ describe('inventory — one request per change, latest wins (issues 2441, 2443)'
 
     expect(screen.getByText('PROD-mug-1')).toBeTruthy();
     expect(screen.queryByText('PROD-all-1')).toBeNull();
+  });
+});
+
+describe('quick adjust opens a page that the plan may not include', () => {
+  async function row() {
+    render(<StockInventoryPage />);
+    await waitFor(() => expect(productCalls()).toHaveLength(1));
+    await act(async () => respond(productCalls()[0]));
+    return screen.findByRole('button', { name: /quickAdjust/ });
+  }
+
+  it('carries the lock sign when it does not', async () => {
+    plan.adjustments = false;
+    expect((await row()).querySelector('[aria-label="lockedAria"]')).toBeTruthy();
+  });
+
+  it('carries none when it does', async () => {
+    plan.adjustments = true;
+    expect((await row()).querySelector('[aria-label="lockedAria"]')).toBeNull();
   });
 });

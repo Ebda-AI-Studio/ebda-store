@@ -26,6 +26,7 @@ import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { useLocale } from 'next-intl';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
+import { ErrorState } from '../../../../../../components/ErrorState';
 import { apiGet, apiPut } from '../../../../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { useDndA11y } from '@/hooks/useDndA11y';
@@ -290,15 +291,6 @@ export default function CategoryProductOrderPage() {
         </div>
       }
     >
-      {error && (
-        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
-          {error}
-          <button type="button" className="ms-4 font-medium underline" onClick={fetchProducts}>
-            {t('backToCategories')}
-          </button>
-        </div>
-      )}
-
       {!isLoading && products.length > 0 && (
         <div className="mb-4 flex items-center gap-2">
           <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
@@ -331,6 +323,9 @@ export default function CategoryProductOrderPage() {
             </div>
           ))}
         </div>
+      ) : error !== null ? (
+        // The products are read once, on opening: a failed read never has rows to keep.
+        <ErrorState message={error} onRetry={fetchProducts} />
       ) : products.length === 0 ? (
         <div className="rounded-md border bg-card p-12 shadow-sm text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-lg bg-muted">

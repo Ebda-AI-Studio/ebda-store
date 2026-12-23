@@ -37,7 +37,7 @@ export async function loadPanel(
   const panel = findLookPanel(def, sectionId, blockId);
   if (!panel) return null;
   const list = await fetchWithDeadline(
-    `${API_URL}/public/products?ids=${encodeURIComponent(panel.productIds.join(','))}&limit=4`,
+    `${API_URL}/public/products?ids=${encodeURIComponent(panel.productIds.join(','))}&limit=4&facets=0`,
     { next: { revalidate: 60, tags: [`products:${store.id}`] }, headers: storeHeaders }
   )
     .then(r => (r.ok ? r.json() : null))

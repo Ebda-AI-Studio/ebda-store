@@ -1,7 +1,10 @@
 /** BE:S-19: a flood of bad billing-webhook signatures cannot grow audit_logs without bound. */
 import { describe, it, expect, vi } from 'vitest';
 
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/lib/logger', () => ({ default: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@api/services/billing', () => ({ BillingSignatureError: class extends Error {} }));
 vi.mock('@api/services/billing/subscription-billing.service', () => ({

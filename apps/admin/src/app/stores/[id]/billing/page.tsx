@@ -18,6 +18,7 @@
  */
 
 import Link from 'next/link';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
@@ -40,6 +41,9 @@ import { useAuth } from '../../../../lib/auth';
 import { useT } from '../../../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { DataTable } from '@/components/mobile/DataTable';
+import { LoadedList } from '@/components/LoadedList';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { ProviderLogo } from '@/components/ProviderLogo';
 import { InstapayPanel } from '../../../../components/billing/InstapayPanel';
 import { AutoConfirmStatus } from '../../../../components/billing/AutoConfirmStatus';
@@ -197,6 +201,7 @@ export default function StoreBillingPage() {
   const [selectedPlan, setSelectedPlan] = useState('');
   const [assigning, setAssigning] = useState(false);
   const [charges, setCharges] = useState<Charge[]>([]);
+  const [chargesError, setChargesError] = useState<string | null>(null);
   const [interval, setInterval] = useState<'monthly' | 'yearly'>('monthly');
   const [busy, setBusy] = useState<string | null>(null);
   const [receiptFor, setReceiptFor] = useState<string | null>(null);
@@ -205,6 +210,7 @@ export default function StoreBillingPage() {
     'idle'
   );
   const [claims, setClaims] = useState<PaymentClaim[]>([]);
+  const [claimsError, setClaimsError] = useState<string | null>(null);
   const [quote, setQuote] = useState<InstapayQuote | null>(null);
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [goLiveError, setGoLiveError] = useState('');
@@ -224,17 +230,20 @@ export default function StoreBillingPage() {
   }, [storeId]);
 
   const loadCharges = useCallback(async () => {
-    const { data: d } = await apiGet<{ charges: Charge[] }>(
+    const { data: d, error: e } = await apiGet<{ charges: Charge[] }>(
       `/api/v1/stores/${storeId}/billing/invoices`
     );
+    setChargesError(e ? e.message : null);
     if (d) setCharges(d.charges ?? []);
   }, [storeId]);
 
   const loadClaims = useCallback(async () => {
-    const { data: d } = await apiGet<{ claims?: PaymentClaim[] }>(
+    const { data: d, error: e } = await apiGet<{ claims?: PaymentClaim[] }>(
       `/api/v1/stores/${storeId}/billing/payment-claims`
     );
-    setClaims(d?.claims ?? []);
+    // proofs that could not be read are not "you sent none": the merchant could pay twice
+    setClaimsError(e ? e.message : null);
+    if (!e) setClaims(d?.claims ?? []);
   }, [storeId]);
 
   useEffect(() => {
@@ -303,12 +312,12 @@ export default function StoreBillingPage() {
     };
   }, [storeId, load, loadCharges]);
 
-  useEffect(() => {
-    if (!isSuperAdmin) return;
-    apiGet<{ plans: PlanSummary[] }>('/api/v1/admin/plans').then(({ data: d }) => {
+  const plansLoad = useLoad<{ plans: PlanSummary[] }>(
+    isSuperAdmin ? '/api/v1/admin/plans' : null,
+    d => {
       if (d) setAllPlans(d.plans);
-    });
-  }, [isSuperAdmin]);
+    }
+  );
 
   async function assign() {
     setAssigning(true);
@@ -562,6 +571,7 @@ export default function StoreBillingPage() {
             day: 'numeric',
             month: 'long',
             year: 'numeric',
+            timeZone: storeTimeZone(),
           })
         )
       : null;
@@ -680,6 +690,7 @@ export default function StoreBillingPage() {
       !!instapay?.available ||
       instapayChosen ||
       claims.length > 0 ||
+      claimsError !== null ||
       !!info.card);
 
   const currentMonth = new Date().toISOString().slice(0, 7);
@@ -690,7 +701,7 @@ export default function StoreBillingPage() {
       <p className="mb-4 text-sm">
         <Link
           href={`/stores/${storeId}/billing/addons`}
-          className="font-medium underline"
+          className="inline-flex min-h-11 items-center font-medium underline"
           data-testid="billing-addons-link"
         >
           {t('addonsLink')}
@@ -720,7 +731,7 @@ export default function StoreBillingPage() {
               </p>
               <Link
                 href={`/stores/${payOnOtherStore}/billing`}
-                className="mt-2 inline-block font-medium underline"
+                className="mt-2 inline-flex min-h-11 items-center font-medium underline"
               >
                 {t('payOnStoreLink')}
               </Link>
@@ -740,7 +751,10 @@ export default function StoreBillingPage() {
               {noticeCopy.body && <p className="mt-1">{noticeCopy.body}</p>}
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
                 {notice === 'overStoreLimit' && (
-                  <a href="#plans" className="font-medium underline">
+                  <a
+                    href="#plans"
+                    className="inline-flex min-h-11 items-center font-medium underline"
+                  >
                     {tNotice('seePlans')}
                   </a>
                 )}
@@ -812,7 +826,10 @@ export default function StoreBillingPage() {
                 })}
               </p>
               {!payOnOtherStore && (
-                <a href="#plans" className="mt-2 inline-block font-medium underline">
+                <a
+                  href="#plans"
+                  className="mt-2 inline-flex min-h-11 items-center font-medium underline"
+                >
                   {tNotice('seePlans')}
                 </a>
               )}
@@ -1190,6 +1207,9 @@ export default function StoreBillingPage() {
                 </div>
               )}
 
+              {claimsError !== null && (
+                <ErrorState compact message={claimsError} onRetry={() => void loadClaims()} />
+              )}
               {claims.length > 0 && (
                 <div className="space-y-2 border-t pt-4">
                   <h3 className="text-sm font-medium">{t('claims.title')}</h3>
@@ -1233,7 +1253,7 @@ export default function StoreBillingPage() {
                         {c.status === 'rejected' && instapayChosen && !checkingReceipt && (
                           <a
                             href="#instapay-upload"
-                            className="mt-1 inline-block text-sm font-medium text-primary-ink underline"
+                            className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary-ink underline"
                           >
                             {t('claims.uploadRight')}
                           </a>
@@ -1476,7 +1496,14 @@ export default function StoreBillingPage() {
               ) : null;
             })()}
             {charges.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t('invoicesEmpty')}</p>
+              <LoadedList
+                compact
+                error={chargesError}
+                onRetry={() => void loadCharges()}
+                hasRows={false}
+              >
+                <p className="text-sm text-muted-foreground">{t('invoicesEmpty')}</p>
+              </LoadedList>
             ) : (
               <DataTable<Charge>
                 ariaLabel={t('invoicesTitle')}
@@ -1567,6 +1594,9 @@ export default function StoreBillingPage() {
               className="scroll-mt-20 rounded-lg border border-dashed bg-card p-4 sm:p-6"
             >
               <h2 className="mb-3 text-base font-semibold">{t('adminTitle')}</h2>
+              {plansLoad.loadError && (
+                <ErrorState compact message={plansLoad.loadError} onRetry={plansLoad.retry} />
+              )}
               <div className="flex flex-wrap items-end gap-3">
                 <div className="w-full sm:w-64">
                   <Select

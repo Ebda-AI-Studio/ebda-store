@@ -26,6 +26,7 @@ import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 
 import { roundToMinor, REGION } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 type TabKey = 'affiliates' | 'config';
 
@@ -112,13 +113,22 @@ export default function AffiliatesPage() {
 
   // ---- Data Fetching ----
 
+  const [statsError, setStatsError] = useState<string | null>(null);
   const fetchStats = useCallback(async () => {
-    const { data } = await apiGet<StatsEnvelope>(`/api/v1/stores/${storeId}/affiliates/stats`);
+    const { data, error } = await apiGet<StatsEnvelope>(
+      `/api/v1/stores/${storeId}/affiliates/stats`
+    );
+    setStatsError(error ? error.message : null);
     if (data) setStats(data.stats ?? data.data?.stats ?? null);
   }, [storeId]);
 
+  // A config that could not be read must not be shown as the defaults: Save would write them over the real one.
+  const [configError, setConfigError] = useState<string | null>(null);
   const fetchConfig = useCallback(async () => {
-    const { data } = await apiGet<ConfigEnvelope>(`/api/v1/stores/${storeId}/affiliates/config`);
+    const { data, error } = await apiGet<ConfigEnvelope>(
+      `/api/v1/stores/${storeId}/affiliates/config`
+    );
+    setConfigError(error ? error.message : null);
     if (data) {
       const cfg = data.config ?? data.data?.config;
       if (cfg) setConfig({ ...DEFAULT_CONFIG, ...cfg });
@@ -127,13 +137,17 @@ export default function AffiliatesPage() {
 
   // Latest-request-wins: a slower response for the previous filter/page must not repaint its rows.
   const beginRequest = useLatestRequest();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const fetchAffiliates = useCallback(async () => {
     const isLatest = beginRequest();
     const qs = new URLSearchParams({ page: String(page), limit: '20' });
     if (statusFilter !== 'all') qs.set('status', statusFilter);
 
-    const { data } = await apiGet<AffiliatesEnvelope>(`/api/v1/stores/${storeId}/affiliates?${qs}`);
+    const { data, error } = await apiGet<AffiliatesEnvelope>(
+      `/api/v1/stores/${storeId}/affiliates?${qs}`
+    );
     if (!isLatest()) return;
+    setLoadError(error ? error.message : null);
     if (data) {
       const payload = data.affiliates !== undefined ? data : (data.data ?? data);
       setAffiliates(payload.affiliates ?? []);
@@ -325,8 +339,13 @@ export default function AffiliatesPage() {
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>
+      ) : loadError !== null || configError !== null ? (
+        <ErrorState message={loadError ?? configError ?? ''} onRetry={() => void fetchAll()} />
       ) : (
         <>
+          {statsError !== null && (
+            <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
+          )}
           {stats && <AffiliateStatsCards stats={stats} />}
 
           <div className="flex gap-2 mb-6">

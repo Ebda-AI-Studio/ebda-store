@@ -15,7 +15,7 @@ Legal-record rules are the Postgres function's, not the registry's. The registry
 
 - Anonymised, never deleted: orders (identity fields only), reviews (author link), the wallet ledger (notes, balance written off), the merchant CRM row (single-row match only), campaign recipients SENT inside the send-cap window (so erasure cannot reset the store's cap).
 - Deleted: addresses, carts, abandoned carts, wishlists, push subscriptions, loyalty points and transactions, B2B applications, newsletter subscription, SMS consent, WhatsApp consent (except an unlinked STOP opt-out), every other campaign recipient row of the address.
-- R2: receipt screenshots of the shopper's orders are deleted after the commits (ids returned by the op); the avatar as before.
+- R2: receipt screenshots of the shopper's orders are kept (the ids the op returns reach `deleteImage`, which refuses every status); the avatar as before.
 - Admin accounts: refused 403 (the role gate runs in the service and again in the op).
 
 ## Residuals

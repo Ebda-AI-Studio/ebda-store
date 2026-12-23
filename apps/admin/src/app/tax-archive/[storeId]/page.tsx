@@ -8,6 +8,7 @@ import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../../components/RequireSuperAdmin';
+import { ErrorState } from '../../../components/ErrorState';
 import { SearchInput } from '../../../components/SearchInput';
 import { FiscalDocumentsTable } from '../../../components/fiscal/FiscalDocumentsTable';
 import { apiGet } from '../../../lib/api';
@@ -40,9 +41,11 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
   const [documents, setDocuments] = useState<FiscalDocument[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [summary, setSummary] = useState<ArchiveStoreSummary | null>(null);
+  const [summaryError, setSummaryError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // a filter change starts a new list: a load-more answer that was in flight for the OLD filters is dropped
   const listGen = useRef(0);
 
@@ -77,19 +80,22 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [fetchPage]);
+  }, [fetchPage, attempt]);
 
   useEffect(() => {
     let cancelled = false;
+    setSummaryError(false);
     void apiGet<{ summary: ArchiveStoreSummary | null }>(
       `/api/v1/admin/fiscal-archive/${storeId}?limit=1&summary=1`
-    ).then(({ data }) => {
-      if (!cancelled) setSummary(data?.summary ?? null);
+    ).then(({ data, error }) => {
+      if (cancelled) return;
+      setSummaryError(!!error);
+      setSummary(data?.summary ?? null);
     });
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
   const loadMore = async () => {
     if (!nextCursor) return;
@@ -111,6 +117,11 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
         {t('backToStores')}
       </Link>
       <p className="text-sm text-muted-foreground">{t('retention')}</p>
+
+      {/* When the list failed too, its error below says it; either retry reads both again. */}
+      {summaryError && !loadError && (
+        <ErrorState compact message={t('loadFailed')} onRetry={() => setAttempt(a => a + 1)} />
+      )}
 
       {summary && (
         <dl
@@ -207,18 +218,13 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
       </div>
 
       {loadError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-4 text-center text-sm text-destructive-ink"
-        >
-          {t('loadFailed')}
-        </div>
+        <ErrorState compact message={t('loadFailed')} onRetry={() => setAttempt(a => a + 1)} />
       )}
       {loading ? (
         <div className="rounded-lg border border-border px-3 py-6 text-center text-muted-foreground">
           {t('loading')}
         </div>
-      ) : (
+      ) : loadError && documents.length === 0 ? null : (
         <FiscalDocumentsTable
           extended
           documents={documents}

@@ -18,6 +18,7 @@ import { withStore } from '@ebda/database';
 import { storeDb, storePatchOnDo, storeUpdate, storeWritesToDo } from '../lib/repo-factory';
 import { sendEventAfterCommit } from '../lib/inngest/send-after-commit';
 import { AppError } from '../middleware/error-handler';
+import { noteAdminSuspension } from './store-suspender';
 
 const MESSAGE_EN = 'Set a delivery price or choose free delivery before your store goes live';
 
@@ -36,12 +37,20 @@ async function readStatus(storeId: string) {
     await storeDb(storeId)
   ).store.findUnique({
     where: { id: storeId },
-    select: { status: true, settings: true, billingSuspendedReason: true },
+    select: {
+      status: true,
+      settings: true,
+      billingSuspendedReason: true,
+      billingSuspendedAt: true,
+    },
   });
   if (!row) return null;
   const settings = (row.settings as Record<string, unknown> | null) ?? {};
   return {
+    id: storeId,
     status: row.status,
+    billingSuspendedReason: row.billingSuspendedReason,
+    billingSuspendedAt: row.billingSuspendedAt,
     settings,
     pausedByBilling: row.billingSuspendedReason != null,
     // billing pauses open stores only (services/store-holds.ts), so the end of its pause always gives back an open store
@@ -110,8 +119,10 @@ async function allowedStatus<S extends 'active' | 'inactive' | 'suspended'>(
     await assertDeliveryBeforeOpening(storeId);
     return next;
   }
+  if (!store) return next;
   // suspended twice: the first note stands. Paused by billing: it was open, whatever an older note says.
-  if (!store || (store.status === 'suspended' && !store.pausedByBilling)) return next;
+  if (store.status === 'suspended' && !store.pausedByBilling) return next;
+  await noteAdminSuspension(store);
   const suspendedWhileClosed = store.status === 'inactive';
   if ((store.settings.suspendedWhileClosed === true) === suspendedWhileClosed) return next;
   if (await storeWritesToDo(storeId)) {

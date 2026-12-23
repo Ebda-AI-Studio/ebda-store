@@ -30,6 +30,9 @@ export function variantFor(src: string, width: number): string {
     return src;
   }
   if (!MEDIA_ORIGINS.has(u.origin) || !canHaveVariants(u.pathname)) return src;
+  // The demo shops' photos (scripts/*-demo) are put in storage as they are: no resized copy exists, and the backfill
+  // only walks stores/.
+  if (u.pathname.startsWith('/demo/')) return src;
   // The variant's name drops the original's extension, so it travels in the fragment (never sent to the server, same cache entry).
   return `${variantUrl(src.split('#')[0], snapWidth(width))}#${u.pathname.split('.').pop()}`;
 }

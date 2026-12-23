@@ -10,7 +10,7 @@ import { redis } from './redis.service';
 import logger from '../lib/logger';
 import { maskEmail } from '../lib/pii-mask';
 import { AppError } from '../middleware/error-handler';
-import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, formatMoney, fromMinor } from '@ebda/shared';
+import { JWT_AUDIENCES_ACCEPTED, JWT_ISSUERS_ACCEPTED, formatMoney } from '@ebda/shared';
 import { isWorkers } from '../lib/runtime';
 import { cfBindings, cfWaitUntil } from '../cf/bindings';
 // UiRefreshEvent is defined in lib/socket-broadcast and re-exported; we inline

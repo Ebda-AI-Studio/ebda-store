@@ -7,6 +7,7 @@ import {
   PURGE_RETRY_DELAYS_MS,
   revalidateStorefrontWithRetry,
 } from '../../apps/api/src/lib/revalidate-storefront';
+import { purgeShopShipping } from '../../apps/api/src/lib/shop-purge';
 
 const env = { ...process.env };
 const fetchMock = vi.fn();
@@ -37,6 +38,20 @@ describe('revalidateStorefrontWithRetry', () => {
     );
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(sleep.mock.calls.map(c => c[0])).toEqual(PURGE_RETRY_DELAYS_MS);
+  });
+
+  // Review finding on the shipping purge: it goes through this retry, so one short 502 does not keep the old page.
+  it('a shipping purge that meets one 502 is sent again', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockResolvedValueOnce(res(502)).mockResolvedValueOnce(res(200));
+      await purgeShopShipping('store-id-1');
+      await vi.advanceTimersByTimeAsync(PURGE_RETRY_DELAYS_MS[0]!);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(fetchMock.mock.calls[1]![1].body).tags).toEqual(['shipping:store-id-1']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('retries a 429', async () => {

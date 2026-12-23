@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { useLocale } from 'next-intl';
 import { useToast } from '@ebda/ui';
 import { buttonVariants } from '@/components/ui/Button';
 import { RowActions } from '../../../../components/RowActions';
@@ -15,7 +16,8 @@ import { ManualRefundModal } from '../../../../components/ManualRefundModal';
 import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { REGION, exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { storeIsoDay, storeTzOffset } from '@/lib/store-time';
 import { MissingReceipts } from './_components/MissingReceipts';
 import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersBulkBar } from './_components/OrdersBulkBar';
@@ -58,6 +60,8 @@ export default function StoreOrdersPage() {
   // Staff cannot record a refund (the API needs orders:refund): hide the option, not just fail it.
   const { user } = useAuth();
   const canRefund = !!user && user.role !== 'staff';
+  // Marking paid is the store team's: the API refuses a platform super-admin.
+  const hideMarkPaid = user?.role === 'super_admin';
   // The API answers 403 to staff (customers:export is owner-only), so do not offer the button.
   const canExport = !!user && user.role !== 'staff';
 
@@ -89,6 +93,7 @@ export default function StoreOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
   const [search, setSearch] = useState(initialSearch);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const locale = useLocale();
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState>({
@@ -190,7 +195,7 @@ export default function StoreOrdersPage() {
       // Same filters as the list on screen; tzOffset lets the file name the
       // range in the viewer's days.
       const { params: qs, headers } = moveSearchToHeader(filterParams());
-      qs.set('tzOffset', String(-new Date().getTimezoneOffset()));
+      qs.set('tzOffset', String(storeTzOffset()));
       const res = await apiFetch(`/api/v1/stores/${storeId}/orders/export.xlsx?${qs}`, { headers });
       if (!res.ok) {
         showError(t('export.failed'));
@@ -201,7 +206,8 @@ export default function StoreOrdersPage() {
         const cd = res.headers.get('content-disposition') ?? '';
         const match = cd.match(/filename="?([^"]+)"?/i);
         return (
-          match?.[1] ?? exportFilename('orders', resolveDateRange(period, customRange), 'xlsx')
+          match?.[1] ??
+          exportFilename('orders', resolveDateRange(period, customRange), 'xlsx', storeIsoDay)
         );
       })();
       const url = window.URL.createObjectURL(blob);
@@ -363,28 +369,31 @@ export default function StoreOrdersPage() {
   const executeBulkMarkPaid = async (ids: string[]) => {
     setIsBulkProcessing(true);
     try {
-      const { data, error: apiError } = await apiPost<{ updated: number; skipped: number }>(
-        `/api/v1/stores/${storeId}/orders/bulk-mark-paid`,
-        { orderIds: ids }
-      );
+      const { data, error: apiError } = await apiPost<{
+        updated: number;
+        skipped: number;
+        updatedOrderIds?: string[];
+        voidedMessage?: { messageAr: string; messageEn: string };
+      }>(`/api/v1/stores/${storeId}/orders/bulk-mark-paid`, { orderIds: ids });
       if (!apiError && data) {
         toastSuccess(
           t('toast.bulkUpdateTitle'),
           t('toast.bulkUpdateDescription', { count: data.updated })
         );
-        // Optimistic update for every selected order (same shape as single
-        // mark-paid above) so the bulk-bar mark-paid buttons hide instantly.
-        const idSet = new Set(ids);
+        if (data.voidedMessage)
+          showError(
+            t('toast.errorTitle'),
+            locale === 'ar' ? data.voidedMessage.messageAr : data.voidedMessage.messageEn
+          );
+        // A stale selection may include voided or otherwise ineligible orders; never show those as paid.
+        const idSet = new Set(data.updatedOrderIds ?? (data.skipped === 0 ? ids : []));
         setOrders(prev =>
           prev.map(o =>
             idSet.has(o.id)
               ? {
                   ...o,
                   paymentStatus: 'paid',
-                  status: 'confirmed',
-                  payments: o.payments?.map(p =>
-                    p.provider === 'cod' ? { ...p, status: 'completed' } : p
-                  ),
+                  status: o.status === 'pending' ? 'confirmed' : o.status,
                 }
               : o
           )
@@ -515,37 +524,47 @@ export default function StoreOrdersPage() {
         selectedIds={Array.from(selectedOrders)}
         selectedCount={selectedOrders.size}
         isProcessing={isBulkProcessing}
+        hideMarkPaid={hideMarkPaid}
         onMarkPaid={handleBulkMarkPaid}
         onClearSelection={() => setSelectedOrders(new Set())}
       />
 
-      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
-        <OrdersTable
-          orders={filteredOrders}
-          isLoading={isLoading}
-          hasActiveFilters={hasActiveFilters}
-          updatingId={updatingId}
-          selectedOrders={selectedOrders}
-          canRefund={canRefund}
-          onStatusChange={handleStatusChange}
-          onMarkPaid={handleMarkPaid}
-          onOpenInvoice={openInvoice}
-          onToggleSelected={handleToggleSelected}
-        />
+      {/* A failed load is not "no orders": the error banner above says so and offers the retry.
+          The box goes too — empty, its border is a stray line under the banner. */}
+      {(!error || filteredOrders.length > 0) && (
+        <div className="rounded-md border bg-card shadow-sm overflow-hidden">
+          <OrdersTable
+            orders={filteredOrders}
+            isLoading={isLoading}
+            hasActiveFilters={hasActiveFilters}
+            updatingId={updatingId}
+            selectedOrders={selectedOrders}
+            canRefund={canRefund}
+            hideMarkPaid={hideMarkPaid}
+            onStatusChange={handleStatusChange}
+            onMarkPaid={handleMarkPaid}
+            onOpenInvoice={openInvoice}
+            onToggleSelected={handleToggleSelected}
+          />
 
-        <OrdersPagination
-          pagination={pagination}
-          onPageChange={updater => setPagination(prev => ({ ...prev, page: updater(prev.page) }))}
-          onLimitChange={limit => {
-            if (limitStorageKey) window.localStorage.setItem(limitStorageKey, String(limit));
-            setPagination(prev => ({ ...prev, limit, page: 1 }));
-          }}
-        />
-      </div>
+          <OrdersPagination
+            pagination={pagination}
+            onPageChange={updater => setPagination(prev => ({ ...prev, page: updater(prev.page) }))}
+            onLimitChange={limit => {
+              if (limitStorageKey) window.localStorage.setItem(limitStorageKey, String(limit));
+              setPagination(prev => ({ ...prev, limit, page: 1 }));
+            }}
+          />
+        </div>
+      )}
 
       <ManualRefundModal
         open={confirmState.open && confirmState.type === 'manualRefund'}
         orderStatus={confirmState.order?.status}
+        storeId={storeId}
+        orderId={confirmState.order?.id ?? null}
+        currency={REGION.currency}
+        onPartRecorded={() => void fetchOrders()}
         onConfirm={input =>
           confirmState.order
             ? executeManualRefund(confirmState.order, input)

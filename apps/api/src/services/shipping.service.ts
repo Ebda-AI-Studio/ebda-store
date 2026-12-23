@@ -1,6 +1,7 @@
 import { Prisma } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
+import { purgeShopShipping } from '../lib/shop-purge';
 import {
   EGYPT_GOVERNORATES,
   isAddedArea,
@@ -269,6 +270,7 @@ export class ShippingService {
           skipDuplicates: true,
         });
     }
+    await purgeShopShipping(storeId);
     const saved = await this.deliveryChoice(storeId);
     if (!sameDeliveryChoice(saved, answer)) throw deliveryChanged(saved);
     return saved;
@@ -302,6 +304,7 @@ export class ShippingService {
     // Every statement is an upsert on the unique key, so a retry after a failed chunk writes the same rows again.
     for (let i = 0; i < ops.length; i += DO_BATCH_MAX)
       await w.$transaction(ops.slice(i, i + DO_BATCH_MAX));
+    await purgeShopShipping(storeId);
   }
 
   /**
@@ -354,6 +357,7 @@ export class ShippingService {
       },
       data,
     });
+    if (count > 0) await purgeShopShipping(storeId);
     const rate = await db.shippingAreaRate.findFirst({ where: { id, storeId } });
     if (count > 0) return rate;
     if (rate && needsPrice) throw areaNeedsPrice();
@@ -458,6 +462,7 @@ export class ShippingService {
       },
     });
 
+    await purgeShopShipping(storeId);
     return zone;
   }
 
@@ -490,6 +495,7 @@ export class ShippingService {
       },
     });
 
+    await purgeShopShipping(storeId);
     return zone;
   }
 
@@ -500,6 +506,7 @@ export class ShippingService {
     await w.shippingZone.delete({
       where: { id: zoneId, storeId },
     });
+    await purgeShopShipping(storeId);
   }
 
   static async toggleActive(storeId: string, zoneId: string) {
@@ -511,6 +518,7 @@ export class ShippingService {
       data: { isActive: !zone.isActive },
     });
 
+    await purgeShopShipping(storeId);
     return updatedZone;
   }
 
@@ -536,6 +544,7 @@ export class ShippingService {
       )
     );
 
+    await purgeShopShipping(storeId);
     return this.list(storeId);
   }
 

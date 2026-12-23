@@ -59,7 +59,10 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: m.auditLog }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: m.auditLog,
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled, setFeature: m.setFeature },
 }));
@@ -1083,7 +1086,12 @@ describe('every ops tool: role gate at preview and apply, plan feature gate', ()
     m.featureEnabled.mockImplementation(
       async (_s: string, k: string) => k !== 'payment_abandonment'
     );
-    await expect(tool('payment_abandonments_list').read!(ctx(), {})).rejects.toThrow();
+    const err = await tool('payment_abandonments_list').read!(ctx(), {}).then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect((err as Error).message).toMatch(/FORBIDDEN: feature payment_abandonment/);
+    expect(err).not.toBeInstanceOf(ToolForbidden); // the plan refused, not the role
   });
 });
 

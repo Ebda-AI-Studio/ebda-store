@@ -30,6 +30,8 @@ import {
 const MIN_REVENUE_HISTORY_DAYS = 56;
 const MIN_SKU_HISTORY_DAYS = 28;
 const MIN_SKU_SALE_DAYS = 4;
+/** From one week to MIN_SKU_HISTORY_DAYS a product gets only a run-out WARNING from its recent rate (plan 2026-11-14, cold start). */
+const MIN_EARLY_WARNING_DAYS = 7;
 const REVENUE_WINDOW_DAYS = 182;
 const SKU_WINDOW_DAYS = 120;
 const MAX_SKUS = 300;
@@ -66,8 +68,24 @@ export interface StockoutRow {
   /** expected units over the next 30 days (middle estimate) and a cautious (P80) figure */
   demand30d: number;
   demand30dHigh: number;
-  method: ForecastMethod;
+  /** `velocity_fallback`: under 28 days of history, the recent average rate, always low confidence */
+  method: ForecastMethod | 'velocity_fallback';
   confidence: Confidence;
+}
+
+const sum = (units: number[]): number => units.reduce((a, b) => a + b, 0);
+
+/** One product's next 90 days: the backtested method once it has four weeks of history, before that the higher of its recent rates. */
+function productPath(live: number[], liveDow: number) {
+  if (live.length < MIN_SKU_HISTORY_DAYS) {
+    const perDay = Math.max(sum(live.slice(-7)) / 7, sum(live) / live.length);
+    const path: number[] = Array(90).fill(perDay);
+    return { path, method: 'velocity_fallback' as const, wape: null, spread: 0 };
+  }
+  const chosen = chooseMethod(live, liveDow);
+  const path = forecastPath(chosen.method, live, liveDow, 90);
+  const spread = likelySpread(chosen.test.residuals, 30, 0.84);
+  return { path, method: chosen.method, wape: chosen.test.wape, spread };
 }
 
 interface StockoutForecast {
@@ -184,19 +202,19 @@ export async function stockoutForecast(
     if (first < 0) continue;
     const live = c.units.slice(first);
     const saleDays = live.filter(x => x > 0).length;
-    if (live.length < MIN_SKU_HISTORY_DAYS || saleDays < MIN_SKU_SALE_DAYS) {
+    if (live.length < MIN_EARLY_WARNING_DAYS || saleDays < MIN_SKU_SALE_DAYS) {
       notEnoughSales += 1;
       continue;
     }
-    const liveDow = (startDow + first) % 7;
-    const chosen = chooseMethod(live, liveDow);
-    const path = forecastPath(chosen.method, live, liveDow, 90);
+    const { path, method, wape, spread } = productPath(live, (startDow + first) % 7);
     const idx = stockoutIndex(path, stock);
     if (idx === null || idx >= LISTED_STOCKOUT_DAYS) {
-      fineForNow += 1;
+      // Short history only ever warns: it is never enough to say a product is fine.
+      if (live.length < MIN_SKU_HISTORY_DAYS) notEnoughSales += 1;
+      else fineForNow += 1;
       continue;
     }
-    const p50 = path.slice(0, 30).reduce((a, b) => a + b, 0);
+    const p50 = sum(path.slice(0, 30));
     rows.push({
       productId: c.productId,
       variantId: c.variantId,
@@ -208,9 +226,9 @@ export async function stockoutForecast(
       stockoutDate: zonedIsoDay(regionDayStartOffset(now, idx, REGION.timezone), REGION.timezone),
       daysOfCover: idx,
       demand30d: Math.round(p50),
-      demand30dHigh: Math.round(p50 + likelySpread(chosen.test.residuals, 30, 0.84)),
-      method: chosen.method,
-      confidence: confidenceOf(live.length, chosen.test.wape),
+      demand30dHigh: Math.round(p50 + spread),
+      method,
+      confidence: confidenceOf(live.length, wape),
     });
   }
   rows.sort((a, b) => a.daysOfCover - b.daysOfCover || a.productId.localeCompare(b.productId));

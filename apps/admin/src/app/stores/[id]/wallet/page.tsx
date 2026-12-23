@@ -6,8 +6,10 @@ import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet } from '../../../../lib/api';
+import { ErrorState } from '../../../../components/ErrorState';
 import { DataTable } from '../../../../components/mobile/DataTable';
 import { formatDate, formatPrice } from '../../../../lib/format';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
@@ -47,12 +49,14 @@ export default function WalletPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('wallet');
+  const customerName = useCustomerName();
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
 
   const [data, setData] = useState<WalletsResponse | null>(null);
   const [rows, setRows] = useState<WalletRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -79,9 +83,11 @@ export default function WalletPage() {
   async function loadMore() {
     if (!data?.nextCursor) return;
     setLoadingMore(true);
-    const { data: res } = await apiGet<WalletsResponse>(
+    setMoreError(null);
+    const { data: res, error: moreFailed } = await apiGet<WalletsResponse>(
       `/api/v1/stores/${storeId}/wallets?cursor=${encodeURIComponent(data.nextCursor)}`
     );
+    if (moreFailed) setMoreError(moreFailed.message);
     if (res) {
       setRows(prev => [...prev, ...res.wallets]);
       setData(prev => (prev ? { ...prev, nextCursor: res.nextCursor } : res));
@@ -175,7 +181,7 @@ export default function WalletPage() {
                       primaryOnMobile: true,
                       cell: row => (
                         <span className="font-medium text-foreground">
-                          {`${row.customer.firstName} ${row.customer.lastName}`.trim() || '—'}
+                          {customerName(row.customer) || '—'}
                         </span>
                       ),
                     },
@@ -183,7 +189,7 @@ export default function WalletPage() {
                       header: t('colContact'),
                       cell: row => (
                         <span className="text-muted-foreground" dir="ltr">
-                          {row.customer.phone || row.customer.email || '—'}
+                          {row.customer.phone || shownEmail(row.customer.email) || '—'}
                         </span>
                       ),
                     },
@@ -220,6 +226,9 @@ export default function WalletPage() {
                 />
                 {data.nextCursor && (
                   <div className="border-t p-3 text-center">
+                    {moreError !== null && (
+                      <ErrorState compact message={moreError} onRetry={() => void loadMore()} />
+                    )}
                     <Button
                       type="button"
                       variant="outline"

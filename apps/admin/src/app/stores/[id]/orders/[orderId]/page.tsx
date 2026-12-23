@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { formatDateTime } from './_components/format';
 import { isOrderId } from '@/lib/order-id';
 import { notFound, useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
+import { ErrorState } from '@/components/ErrorState';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { apiGet, apiPut, apiPost } from '../../../../../lib/api';
@@ -28,6 +30,7 @@ import type { OrderDetail } from './_components/types';
 import { manualRefundBody, type ManualRefundInput } from '../_components/manualRefundCopy';
 import { ManualRefundModal } from '../../../../../components/ManualRefundModal';
 import { OrderDocumentsCard } from './_components/OrderDocumentsCard';
+import { BackorderPaybackCard } from './_components/BackorderPaybackCard';
 import { OrderCodRiskCard } from './_components/OrderCodRiskCard';
 import { OrderEtaCard } from './_components/OrderEtaCard';
 import { ReceiptPendingNotice } from './_components/ReceiptPendingNotice';
@@ -62,13 +65,18 @@ export default function OrderDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [confirmMarkPaidOpen, setConfirmMarkPaidOpen] = useState(false);
+  // only asked for an order with no payment row; never preselected
+  const [handMethod, setHandMethod] = useState<'cash' | 'instapay' | 'bank_transfer' | null>(null);
+  const askHowPaid = !order?.payments?.length;
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
   const [confirmInstapayOpen, setConfirmInstapayOpen] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const fetchOrder = useCallback(async () => {
     if (!storeId || !orderId) return;
     setIsLoading(true);
     setError(null);
+    setRefreshError(null);
     try {
       const { data, error: apiError } = await apiGet<{ order: OrderDetail }>(
         `/api/v1/stores/${storeId}/orders/${orderId}`
@@ -100,9 +108,10 @@ export default function OrderDetailPage() {
   const refreshOrder = useCallback(async () => {
     if (!storeId || !orderId) return;
     try {
-      const { data } = await apiGet<{ order: OrderDetail }>(
+      const { data, error: rereadFailed } = await apiGet<{ order: OrderDetail }>(
         `/api/v1/stores/${storeId}/orders/${orderId}`
       );
+      setRefreshError(rereadFailed ? rereadFailed.message : null);
       if (data?.order) setOrder(data.order);
     } catch {
       /* keep the optimistic row; the merchant can reload */
@@ -198,7 +207,7 @@ export default function OrderDetailPage() {
     try {
       const { error: apiError } = await apiPost(
         `/api/v1/stores/${storeId}/orders/${order.id}/mark-paid`,
-        {}
+        askHowPaid ? { paymentMethod: handMethod } : {}
       );
       if (apiError) {
         toastError(
@@ -222,6 +231,7 @@ export default function OrderDetailPage() {
     } finally {
       setIsUpdating(false);
       setConfirmMarkPaidOpen(false);
+      setHandMethod(null);
     }
   };
 
@@ -265,6 +275,9 @@ export default function OrderDetailPage() {
       subtitle={tList('title')}
     >
       <div className="mx-auto page-full px-4 pb-24 pt-4 sm:px-6 sm:pb-6">
+        {refreshError !== null && (
+          <ErrorState compact message={refreshError} onRetry={() => void refreshOrder()} />
+        )}
         {/* Header strip */}
         <div className="flex items-center justify-between mb-5">
           <Link
@@ -307,8 +320,15 @@ export default function OrderDetailPage() {
           <>
             {/* Status pill row */}
             <div className="mb-5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={order.status} />
+                {order.nothingLeftToRefund && !['refunded', 'cancelled'].includes(order.status) && (
+                  <OrderStatusBadge
+                    status="returned_in_full"
+                    family="orderReturn"
+                    label={t('returnedInFull')}
+                  />
+                )}
                 {order.source === 'agent' && (
                   // Reuses OrderStatusBadge's colorMap override (same
                   // pattern the returns/shipments/notifications surfaces
@@ -318,11 +338,7 @@ export default function OrderDetailPage() {
                 )}
               </div>
               <span className="text-xs text-muted-foreground">
-                {new Date(order.createdAt).toLocaleString(locale, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                  numberingSystem: 'latn', // Latin digits in both locales (issue 1971)
-                })}
+                {formatDateTime(order.createdAt, locale)}
               </span>
             </div>
 
@@ -341,6 +357,17 @@ export default function OrderDetailPage() {
               </div>
               <div className="min-w-0 space-y-4">
                 <PaymentCard order={order} userRole={user?.role} />
+                {/* The server keeps super_admin out of a store's order workflow: asking would only ever be refused. */}
+                {user && user.role !== 'super_admin' && (
+                  <BackorderPaybackCard
+                    storeId={storeId}
+                    orderId={order.id}
+                    currency={order.currency}
+                    canRefund={canRefund}
+                    onRecorded={fetchOrder}
+                    refreshKey={`${order.status}:${order.paymentStatus}`}
+                  />
+                )}
                 <OrderInstapayPanel
                   order={order}
                   storeId={storeId}
@@ -387,12 +414,42 @@ export default function OrderDetailPage() {
         <ConfirmActionModal
           open={confirmMarkPaidOpen}
           title={tList('confirm.markPaidTitle')}
-          description={tList('confirm.markPaidDescription')}
+          description={tList(
+            askHowPaid ? 'confirm.howPaidDescription' : 'confirm.markPaidDescription'
+          )}
           confirmLabel={tList('confirm.markPaidLabel')}
           cancelLabel={tList('confirm.cancel')}
+          confirmDisabled={askHowPaid && !handMethod}
           onConfirm={handleMarkPaid}
-          onClose={() => setConfirmMarkPaidOpen(false)}
-        />
+          onClose={() => {
+            setConfirmMarkPaidOpen(false);
+            setHandMethod(null);
+          }}
+        >
+          {askHowPaid && (
+            <fieldset className="mt-4">
+              <legend className="text-sm font-semibold">{tList('confirm.howPaid')}</legend>
+              {(
+                [
+                  ['cash', 'confirm.paidCash'],
+                  ['instapay', 'confirm.paidInstapay'],
+                  ['bank_transfer', 'confirm.paidBankTransfer'],
+                ] as const
+              ).map(([value, key]) => (
+                <label key={value} className="flex min-h-11 items-center gap-3 text-sm">
+                  <input
+                    type="radio"
+                    name="hand-payment-method"
+                    value={value}
+                    checked={handMethod === value}
+                    onChange={() => setHandMethod(value)}
+                  />
+                  {tList(key)}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </ConfirmActionModal>
 
         <ConfirmActionModal
           open={confirmInstapayOpen}
@@ -408,6 +465,10 @@ export default function OrderDetailPage() {
         <ManualRefundModal
           open={confirmRefundOpen}
           orderStatus={order?.status}
+          storeId={storeId}
+          orderId={order?.id ?? null}
+          currency={order?.currency ?? ''}
+          onPartRecorded={() => void fetchOrder()}
           onConfirm={handleManualRefund}
           onClose={() => setConfirmRefundOpen(false)}
         />

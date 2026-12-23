@@ -3,6 +3,7 @@
  * globbed admin pages, the Express route table (walked like public-mount-admin-route-guard.test.ts) and the merchant MCP tools.
  * Callers get a fresh module graph per call (vi.resetModules + vi.doMock of the auth middleware), so use it from beforeAll.
  */
+import { loadApiRoutes } from './resolve-lazy-routers';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { vi } from 'vitest';
@@ -109,7 +110,10 @@ export function adminPages(root = REPO_ROOT): string[] {
 /** The names the merchant MCP server registers (real registration, stub store). */
 async function merchantMcpTools(): Promise<string[]> {
   const { buildMerchantMcpServer } = await import('@api/mcp/merchant-mcp-server');
-  const server = buildMerchantMcpServer({ slug: 'capability-facts' } as never) as unknown as {
+  const { mcpSdk } = await import('./mcp-sdk');
+  const server = buildMerchantMcpServer(mcpSdk, {
+    slug: 'capability-facts',
+  } as never) as unknown as {
     _registeredTools: Record<string, unknown>;
   };
   return Object.keys(server._registeredTools).sort();
@@ -128,7 +132,7 @@ export async function storeCodeFacts(cfg: GuardConfig): Promise<CodeFacts> {
       },
     };
   });
-  const { default: apiRoutes } = await import('@api/routes');
+  const apiRoutes = await loadApiRoutes();
   const { FEATURE_KEYS_ARRAY } = await import('../../packages/shared/src/features');
   const walked = walkRoutes((apiRoutes as unknown as { stack: Layer[] }).stack);
   return {

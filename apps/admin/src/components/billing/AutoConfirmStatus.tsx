@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { REVERT_GRACE_MS } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '../../i18n/useT';
+import { toStoreInput } from '@/lib/store-time';
 import type { PaymentClaim } from './types';
 
 /** "47h 59m" style countdown to the end of the grace, from the server's `graceUntil`; null once it has passed. */
@@ -59,8 +60,9 @@ export function AutoConfirmStatus({
       >
         <p className="font-medium">{t('revertedTitle')}</p>
         <p>
-          {t('revertedBody', {
-            date: a.graceUntil ? a.graceUntil.slice(0, 16).replace('T', ' ') : '',
+          {/* no card button (card billing off) → a sentence that offers no card */}
+          {t(onPayByCard ? 'revertedBody' : 'revertedBodyNoCard', {
+            date: a.graceUntil ? toStoreInput(new Date(a.graceUntil)).replace('T', ' ') : '',
           })}
         </p>
         {left ? (

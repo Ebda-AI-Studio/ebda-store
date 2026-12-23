@@ -50,7 +50,7 @@
       "revertReason": "Why (3+ characters)",
       "revertSubmit": "Mark not received",
       "revertFailed": "Could not mark it not received.",
-      "reverted": "Marked not received. The store has 48 hours to upload a correct receipt or pay by card.",
+      "reverted": "Marked not received. The store has 48 hours to upload a correct receipt.",
       "noReasons": "All checks passed",
       "reasons": {
         "KILL_GLOBAL": "Auto-confirm is switched off",

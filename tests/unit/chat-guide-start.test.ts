@@ -1,6 +1,6 @@
 /**
- * While a new merchant cannot connect a WhatsApp number alone (CHAT_SELF_START is false), every Ebda Chat guide and the docs page
- * "connect your number" say on top how to start: message us. The line is gone when the setting is true. The guides themselves are
+ * While Ebda Chat is not open to merchants (CHAT_SELF_START is false), every Ebda Chat guide and the docs page "connect your number"
+ * say on top that it opens soon, with a button to be told. The line is gone when the setting is true. The guides themselves are
  * pinned copies, so the line is drawn by the site builders; the tests read the built pages.
  */
 import { execFileSync } from 'node:child_process';
@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CHAT_SELF_START, chatGuideStart, chatStart, whatsappUrl } from '@ebda/shared/brand';
+import { CHAT_SELF_START, chatGuideStart, chatStart } from '@ebda/shared/brand';
 // @ts-expect-error plain .mjs build helper
 import { renderChatGuideStart } from '../../packages/site-kit/src/build/shell.mjs';
 // @ts-expect-error plain .mjs build helper
@@ -19,11 +19,10 @@ const MARK = 'guide-start';
 
 describe('the line itself', () => {
   for (const lang of ['ar', 'en'] as const) {
-    it(`${lang}: off = text, the Chat page's button words and a message that names the guide; on = nothing`, () => {
+    it(`${lang}: off = "opens soon" and the Chat page's own button; on = nothing`, () => {
       const off = chatGuideStart(lang, 'Guide & title', false)!;
-      expect(off.label).toBe(chatStart(lang, undefined, false).label);
-      expect(off.href.startsWith(`${whatsappUrl()}?text=`)).toBe(true);
-      expect(decodeURIComponent(off.href)).toContain('Guide & title');
+      expect({ label: off.label, href: off.href }).toEqual(chatStart(lang, undefined, false));
+      expect(off.text).toMatch(/opens soon|هيفتح قريب/);
       // no promised time
       expect(off.text).not.toMatch(/\d|minute|hour|day|دقيق|ساع|يوم/);
       expect(renderChatGuideStart(lang, 'T', false)).toContain(MARK);

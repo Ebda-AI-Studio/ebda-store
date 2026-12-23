@@ -5,7 +5,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const audit = vi.fn(async (_e: unknown) => undefined);
-vi.mock('../../../apps/api/src/middleware/security', () => ({
+vi.mock('../../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: (e: unknown) => audit(e),
 }));
 vi.mock('../../../apps/api/src/lib/repo-factory', () => ({

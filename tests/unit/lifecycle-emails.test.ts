@@ -182,6 +182,7 @@ import {
   signLifecycleUnsubscribeToken,
   verifyLifecycleUnsubscribeToken,
 } from '@api/lib/lifecycle-unsubscribe-token';
+import { tamper } from '../helpers/tamper';
 
 const STORE = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -763,7 +764,7 @@ describe('unsubscribe token', () => {
     expect(t).not.toContain('@');
     const sig = t.split('.')[1];
     expect(verifyLifecycleUnsubscribeToken(`${OTHER}.${sig}`)).toBeNull();
-    expect(verifyLifecycleUnsubscribeToken(`${STORE}.${sig.slice(0, -1)}A`)).toBeNull();
+    expect(verifyLifecycleUnsubscribeToken(`${STORE}.${tamper(sig)}`)).toBeNull();
     expect(verifyLifecycleUnsubscribeToken(undefined)).toBeNull();
     expect(verifyLifecycleUnsubscribeToken('x'.repeat(500))).toBeNull();
   });

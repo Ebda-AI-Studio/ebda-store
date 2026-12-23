@@ -13,7 +13,7 @@ import { slugifyWithFallback } from '@ebda/shared';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { z } from 'zod/v3';
 import { AIService } from './ai.service';
-import { invalidateStoreCategoriesCaches } from '../lib/public-cache';
+import { invalidateStoreProductCaches } from '../lib/public-cache';
 import { auditLog } from '../middleware/security';
 
 export const MAX_SAMPLE_PRODUCTS = 60;
@@ -170,6 +170,11 @@ export async function applyStoreCategories(args: {
     const ids = [...new Set(c.productIds)].filter(pid => valid.has(pid));
     if (ids.length)
       ops.push(
+        // the merchant put these in a collection: their time moves (lib/mark-product-edited.ts)
+        w.product.updateMany({
+          where: { id: { in: ids }, storeId },
+          data: { updatedAt: new Date() },
+        }),
         w.productCategory.createMany({
           data: ids.map((productId, i) => ({ productId, categoryId: id, position: i })),
           skipDuplicates: true,
@@ -180,7 +185,8 @@ export async function applyStoreCategories(args: {
   await w.$transaction(ops as never);
   const created = made;
 
-  await invalidateStoreCategoriesCaches(storeId);
+  // product pages and lists show a product's collections, not only the collection list
+  await invalidateStoreProductCaches(storeId);
   await auditLog({
     action: 'category.created_from_ai_suggestion',
     userId: args.userId,

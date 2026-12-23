@@ -55,6 +55,9 @@ const i18nVersion = i18nHash.digest('hex').slice(0, 12);
 const nextConfig = {
   env: { NEXT_PUBLIC_I18N_VERSION: i18nVersion },
   reactStrictMode: true,
+  // The builder E2E run turns the `next dev` badge off: it covered buttons at 390 px. It only counts console messages there,
+  // which the specs never read from the badge.
+  ...(process.env.BUILDER_E2E_NO_DEV_BADGE ? { devIndicators: false } : {}),
   // ZAP 10037: don't advertise the framework (x-powered-by: Next.js).
   poweredByHeader: false,
 

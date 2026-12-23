@@ -7,10 +7,12 @@ vi.mock('@/i18n/useT', () => ({ useT: () => (k: string) => k }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (k: string) => k }));
 vi.mock('@/components/RowActions', () => ({ RowActions: () => null }));
 vi.mock('@/components/mobile/DataTable', () => ({
-  DataTable: ({ columns }: { columns: Array<{ header: string }> }) => (
+  DataTable: ({ columns }: { columns: Array<{ header: string; className?: string }> }) => (
     <ul>
       {columns.map((c, i) => (
-        <li key={i}>{c.header}</li>
+        <li key={i} data-class={c.className ?? ''}>
+          {c.header}
+        </li>
       ))}
     </ul>
   ),
@@ -40,7 +42,7 @@ function show(products: Product[]) {
   );
 }
 
-describe('ProductsTable columns', () => {
+describe('STORE-QA-12 ProductsTable columns (empty SKU and profit columns are hidden)', () => {
   it('hides SKU and profit while no product on the page has one', () => {
     show([product({}), product({ id: 'p2', sku: '' })]);
     expect(screen.queryByText('table.sku')).toBeNull();
@@ -52,5 +54,21 @@ describe('ProductsTable columns', () => {
     show([product({}), product({ id: 'p2', sku: 'L-1', costPrice: 0 })]);
     expect(screen.getByText('table.sku')).toBeTruthy();
     expect(screen.getByText('table.profit')).toBeTruthy();
+  });
+
+  it('keeps every column at every width: none is hidden by a class', () => {
+    show([product({ sku: 'L-1', costPrice: 0 })]);
+    const cells = screen.getAllByRole('listitem');
+    expect(cells.map(c => c.textContent)).toEqual([
+      '',
+      'table.product',
+      'table.sku',
+      'table.price',
+      'table.profit',
+      'table.inventory',
+      'table.status',
+      'table.actions',
+    ]);
+    expect(cells.filter(c => /hidden/.test(c.getAttribute('data-class') ?? ''))).toEqual([]);
   });
 });

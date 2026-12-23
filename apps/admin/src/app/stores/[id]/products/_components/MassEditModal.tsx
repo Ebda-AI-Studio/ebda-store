@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import type { Product } from './types';
 import { SizeConflict } from '../[productId]/edit/_components/SizeConflict';
 import {
@@ -239,12 +241,14 @@ export function MassEditModal({
     setInventoryMode('set');
     setInventoryValue('');
     setArmed(true);
-
-    // Fetch categories
-    apiGet<{ categories: Category[] }>(`/api/v1/stores/${storeId}/categories`).then(({ data }) => {
-      if (data?.categories) setCategories(data.categories);
-    });
   }, [isOpen, storeId]);
+
+  const categoriesLoad = useLoad<{ categories: Category[] }>(
+    isOpen ? `/api/v1/stores/${storeId}/categories` : null,
+    data => {
+      if (data?.categories) setCategories(data.categories);
+    }
+  );
 
   useEffect(() => {
     if (!isOpen || variantProductsToLoad.length === 0) return;
@@ -698,6 +702,13 @@ export function MassEditModal({
                   </option>
                 ))}
               </select>
+            )}
+            {changeCat && categoriesLoad.loadError && (
+              <ErrorState
+                compact
+                message={categoriesLoad.loadError}
+                onRetry={categoriesLoad.retry}
+              />
             )}
           </div>
 

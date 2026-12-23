@@ -35,6 +35,8 @@ const ALLOW: Record<string, string> = {
     'the one bare fetch is the company-site proxy (a pass-through of the visitor request, its own timing); the whole file is listed, so a new fetch here needs a reason of its own: see ALLOW_COUNT',
   'apps/company/src/contact.js':
     'browser script of the contact form (POST); the visitor sees the form state',
+  'apps/web/src/lib/pwa/sw-source.ts':
+    'the text of the shop service worker: its fetch( runs in the shopper browser, which has its own time limit; the server never calls it',
 };
 
 /** Files whose bare fetch count is fixed: a second one in the file needs its own review, not the file's exemption. */

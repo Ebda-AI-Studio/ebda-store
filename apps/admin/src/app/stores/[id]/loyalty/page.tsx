@@ -5,7 +5,10 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
+import { isErasedPerson } from '@ebda/shared';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
+import { ErrorState } from '../../../../components/ErrorState';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPut, apiPost } from '../../../../lib/api';
 import { useLatestRequest } from '../../../../hooks/useLatestRequest';
@@ -33,6 +36,7 @@ export default function LoyaltySettingsPage() {
   const storeId = params.id as string;
   const tPage = useT('loyalty.page');
   const tToast = useT('loyalty.toast');
+  const customerName = useCustomerName();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -57,9 +61,11 @@ export default function LoyaltySettingsPage() {
   const [awardReason, setAwardReason] = useState('');
   const [showDisableConfirm, setShowDisableConfirm] = useState(false);
   const { success: toastSuccess, error: showError } = useToast();
+  // A failed load is its own state: it must never read as "disabled" or as "no members".
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchSettings = useCallback(async () => {
-    const { data } = await apiGet<{ loyaltyEnabled: boolean; settings: LoyaltySettings }>(
+    const { data, error } = await apiGet<{ loyaltyEnabled: boolean; settings: LoyaltySettings }>(
       `/api/v1/stores/${storeId}/loyalty/settings`
     );
     if (data) {
@@ -68,12 +74,15 @@ export default function LoyaltySettingsPage() {
       setSettings(loaded);
       setSavedSettings(loaded);
     }
+    return error?.message;
   }, [storeId]);
 
+  const [statsError, setStatsError] = useState<string | null>(null);
   const fetchStats = useCallback(async () => {
-    const { data } = await apiGet<{ stats: LoyaltyStats }>(
+    const { data, error } = await apiGet<{ stats: LoyaltyStats }>(
       `/api/v1/stores/${storeId}/loyalty/stats`
     );
+    setStatsError(error ? error.message : null);
     if (data) {
       setStats(data.stats || null);
     }
@@ -84,18 +93,26 @@ export default function LoyaltySettingsPage() {
     const qs = new URLSearchParams();
     if (tierFilter !== 'all') qs.set('tier', tierFilter);
 
-    const { data } = await apiGet<{ members: LoyaltyMember[] }>(
+    const { data, error } = await apiGet<{ members: LoyaltyMember[] }>(
       `/api/v1/stores/${storeId}/loyalty/members?${qs}`
     );
     if (!isLatest()) return;
     if (data) {
       setMembers(data.members || []);
     }
+    return error?.message;
   }, [storeId, tierFilter, beginRequest]);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
-    await Promise.all([fetchSettings(), fetchStats(), fetchMembers()]);
+    setLoadError(null);
+    // Only this first load takes the page: a later refetch that fails leaves what is on screen.
+    const [settingsFailed, , membersFailed] = await Promise.all([
+      fetchSettings(),
+      fetchStats(),
+      fetchMembers(),
+    ]);
+    setLoadError(settingsFailed ?? membersFailed ?? null);
     setLoading(false);
   }, [fetchSettings, fetchStats, fetchMembers]);
 
@@ -179,7 +196,11 @@ export default function LoyaltySettingsPage() {
       if (!error) {
         toastSuccess(
           tToast('awardedTitle'),
-          tToast('awardedDescription', { name: selectedMember.customer.firstName })
+          tToast('awardedDescription', {
+            name: isErasedPerson(selectedMember.customer)
+              ? customerName(selectedMember.customer)
+              : selectedMember.customer.firstName,
+          })
         );
         setShowAwardModal(false);
         setSelectedMember(null);
@@ -208,26 +229,34 @@ export default function LoyaltySettingsPage() {
       title={tPage('title')}
       subtitle={tPage('subtitle')}
       actions={
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground">{tPage('programStatus')}</span>
-          <Button
-            variant={loyaltyEnabled ? 'soft' : 'secondary'}
-            size="md"
-            type="button"
-            onClick={handleToggleEnabled}
-            disabled={saving}
-          >
-            {loyaltyEnabled ? tPage('enabled') : tPage('disabled')}
-          </Button>
-        </div>
+        // Not while the load failed: the switch would read "disabled" for a program nobody asked about.
+        loadError ? undefined : (
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground">{tPage('programStatus')}</span>
+            <Button
+              variant={loyaltyEnabled ? 'soft' : 'secondary'}
+              size="md"
+              type="button"
+              onClick={handleToggleEnabled}
+              disabled={saving}
+            >
+              {loyaltyEnabled ? tPage('enabled') : tPage('disabled')}
+            </Button>
+          </div>
+        )
       }
     >
       {loading ? (
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
         </div>
+      ) : loadError ? (
+        <ErrorState message={loadError} onRetry={() => void fetchAll()} />
       ) : (
         <>
+          {loyaltyEnabled && statsError !== null && (
+            <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
+          )}
           {loyaltyEnabled && stats && <LoyaltyStatsCards stats={stats} />}
 
           <div className="flex gap-2 mb-6">

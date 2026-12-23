@@ -7,7 +7,7 @@ import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../../lib/api';
 
 import { tryToMinor } from '@ebda/shared';
-import { formatPrice } from '@/lib/format';
+import { formatDateTime, formatPrice } from '@/lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 type RefundMethod = 'original' | 'store_credit' | 'cash' | 'bank_transfer' | 'manual';
 
@@ -69,6 +69,12 @@ interface RefundPreview {
   recordedAmount: number;
   /** What the customer wallet gets back first, on top of `recordedAmount`, in piastres. */
   walletBack?: number;
+  /** The card was already sent money for this return: "record only" records exactly this. */
+  sentToCard?: number;
+  /** What that same step gives back to the customer's wallet, in piastres. */
+  recordWallet?: number;
+  /** The payment company has not answered: "record only" is offered from this moment. */
+  recordFrom?: string;
   /** With the customer wallet on: what store credit puts in the customer's
    *  wallet, in piastres (complete() credits exactly this). Null = wallet off. */
   storeCreditToWallet?: number | null;
@@ -112,7 +118,9 @@ interface RefundMethodModalProps {
   onConfirm: (
     method: RefundMethod,
     overrides?: RefundOverrides,
-    deliveryFee?: DeliveryFeeChoice
+    deliveryFee?: DeliveryFeeChoice,
+    /** "record only" for a card refund already sent: the merchant saw it at the payment company */
+    seenAtProvider?: boolean
   ) => void;
   onClose: () => void;
   isLoading?: boolean;
@@ -285,6 +293,7 @@ export function RefundMethodModal({
     if (!preview) return null;
     if (value === 'original') return gateway?.amount ?? null;
     if (value === 'store_credit' && storeCreditToWallet != null) return storeCreditToWallet;
+    if (value === 'manual' && preview.sentToCard != null) return preview.sentToCard;
     return preview.recordedAmount;
   };
   const gatewayReasonKey =
@@ -313,6 +322,11 @@ export function RefundMethodModal({
             {previewState === 'error' && (
               <p className="text-xs text-destructive-ink">{t('previewError')}</p>
             )}
+            {preview?.recordFrom && (
+              <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive-ink">
+                {t('recordWaitNotice', { date: formatDateTime(preview.recordFrom) })}
+              </p>
+            )}
             {alreadyPaid && (
               <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive-ink">
                 {gateway?.unavailableReason === 'REFUND_ALREADY_ISSUED'
@@ -322,7 +336,11 @@ export function RefundMethodModal({
             )}
             {visibleMethods.map(value => {
               const noWallet = value === 'store_credit' && guestReturn;
-              const disabled = (value === 'original' && !gatewayEnabled) || noWallet;
+              // a card refund sent for this return and not yet recorded: recording it is the only way
+              const held =
+                value !== 'manual' &&
+                (preview?.sentToCard != null || preview?.recordFrom !== undefined);
+              const disabled = (value === 'original' && !gatewayEnabled) || noWallet || held;
               const amount = amountFor(value);
               return (
                 <label
@@ -567,8 +585,9 @@ export function RefundMethodModal({
               </p>
             ) : method === 'manual' ? (
               <p className="text-sm text-foreground">
-                {t('confirmRecordOnly', {
+                {t(preview?.recordWallet ? 'confirmRecordOnlyWallet' : 'confirmRecordOnly', {
                   amount: chosenAmount != null ? formatCurrency(chosenAmount) : '—',
+                  walletAmount: formatCurrency(preview?.recordWallet ?? 0),
                 })}
               </p>
             ) : (
@@ -580,6 +599,8 @@ export function RefundMethodModal({
               </p>
             )}
             {method !== 'original' &&
+              // recording a card refund already sent moves no wallet money
+              !(method === 'manual' && preview?.sentToCard != null) &&
               !(method === 'store_credit' && storeCreditToWallet != null) &&
               (preview?.walletBack ?? 0) > 0 && (
                 <p className="text-sm text-foreground">
@@ -598,7 +619,9 @@ export function RefundMethodModal({
               onClick={() => {
                 if (!method) return;
                 const fee = feeApplies && deliveryFee ? deliveryFee : undefined;
-                if (overridesKey === '{}' && !fee) onConfirm(method);
+                if (method === 'manual' && preview?.sentToCard != null)
+                  onConfirm(method, undefined, undefined, true);
+                else if (overridesKey === '{}' && !fee) onConfirm(method);
                 else if (!fee) onConfirm(method, overrides);
                 else onConfirm(method, overridesKey === '{}' ? undefined : overrides, fee);
               }}
@@ -607,7 +630,11 @@ export function RefundMethodModal({
               }
               isLoading={isLoading}
             >
-              {method === 'original' ? t('confirmSendRefund') : t('refundMethodConfirm')}
+              {method === 'original'
+                ? t('confirmSendRefund')
+                : method === 'manual'
+                  ? t('confirmRecordOnlyButton')
+                  : t('refundMethodConfirm')}
             </Button>
           </div>
         </>

@@ -1,5 +1,9 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { fiscalArchiveHub, fiscalArchiveStoresHub } from '../lib/fiscal-archive-hub';
+import {
+  fiscalArchiveDocHub,
+  fiscalArchiveHub,
+  fiscalArchiveStoresHub,
+} from '../lib/fiscal-archive-hub';
 import { hubStoresById } from '../lib/platform-hub';
 import { archiveBucket, backfillOne } from '../lib/fiscal-archive-do';
 import {
@@ -14,8 +18,10 @@ import { prisma, withUser } from '@ebda/database';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { adminReadLimiter, exportLimiter } from '../middleware/security';
 import { FiscalDocumentService } from '../services/fiscal-document.service';
 import { renderFiscalDocumentHtml } from '../services/fiscal-document-render';
+import { ensureBarcodeShapesForHtml } from '../lib/barcode-shapes';
 import { fiscalArchive, fiscalArchiveStores } from '../lib/definer';
 import {
   defaultPeriod,
@@ -38,7 +44,8 @@ import { AppError } from '../middleware/error-handler';
  *   GET /:storeId/orders/:orderId/fiscal-documents      an order's documents
  *
  * Super-admin (mounted under `/admin`):
- *   GET /fiscal-archive?from&to                         stores with archived documents + period totals / tax status
+ *   GET /fiscal-archive?from&to&cursor                  stores with archived documents + period totals / tax status, in pages
+ *                                                       (`nextCursor`); `unreadable` = stores of this page that did not answer
  *   GET /fiscal-archive/:storeId?cursor&limit&docType&q&from&to[&summary=1]   a store's archive page (deleted ones too);
  *                                                       `summary=1` adds the store card for the current month
  *   GET /fiscal-archive/:storeId/:docId/html            one archived document
@@ -71,7 +78,15 @@ const listQuery = z.object({
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
 });
-const periodQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
+const periodQuery = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  /** `nextCursor` of the previous page of stores (`<created_at>_<store id>`). */
+  cursor: z
+    .string()
+    .regex(/^\d{1,15}_[\w-]{1,64}$/)
+    .optional(),
+});
 /** A live store's archive page: the Invoices filters plus `summary=1` (the store card). */
 const archiveListQuery = listQuery.extend({ summary: z.enum(['1']).optional() });
 /** Keyset list of a deleted store's archive: `cursor` is the previous page's `nextCursor`. */
@@ -116,6 +131,7 @@ export const fiscalDocumentRoutes = Router();
 fiscalDocumentRoutes.get(
   '/:storeId/fiscal-documents',
   ...merchant,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -131,6 +147,7 @@ fiscalDocumentRoutes.get(
 fiscalDocumentRoutes.get(
   '/:storeId/fiscal-documents/:docId/html',
   ...merchant,
+  exportLimiter, // a document download: the heavy-read counter, not the page-load one
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -147,15 +164,12 @@ fiscalDocumentRoutes.get(
           ? 'en'
           : 'ar');
       const eta = await etaForDocument(storeId, doc);
+      const shape = (store?.settings as { receiptBarcodeShape?: unknown } | null)
+        ?.receiptBarcodeShape;
+      await ensureBarcodeShapesForHtml(shape);
       sendFiscalHtml(
         res,
-        renderFiscalDocumentHtml(
-          doc,
-          lang,
-          store?.timezone || 'Africa/Cairo',
-          (store?.settings as { receiptBarcodeShape?: unknown } | null)?.receiptBarcodeShape,
-          eta
-        )
+        renderFiscalDocumentHtml(doc, lang, store?.timezone || 'Africa/Cairo', shape, eta)
       );
     } catch (error) {
       next(error);
@@ -166,6 +180,7 @@ fiscalDocumentRoutes.get(
 fiscalDocumentRoutes.get(
   '/:storeId/orders/:orderId/fiscal-documents',
   ...merchant,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -200,15 +215,15 @@ function archiveRowsViaDefiner(userId: string, storeId: string) {
   return withUser(userId, () => fiscalArchive(storeId));
 }
 
-async function archiveRows(userId: string, storeId: string) {
-  return (await hubOnD1())
-    ? await fiscalArchiveHub(storeId)
-    : await withUser(userId, () => fiscalArchive(storeId));
+async function archiveDocument(userId: string, storeId: string, docId: string) {
+  if (await hubOnD1()) return fiscalArchiveDocHub(storeId, docId);
+  return (await archiveRowsViaDefiner(userId, storeId)).find(r => r.id === docId);
 }
 
 fiscalArchiveRoutes.get(
   '/fiscal-archive',
   ...superAdmin,
+  exportLimiter, // a cross-store listing
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = parseInput(periodQuery, req.query);
@@ -219,8 +234,13 @@ fiscalArchiveRoutes.get(
       };
       let stores: Array<{ storeId: string }>;
       let live: string[];
+      let nextCursor: string | null = null;
+      let unreadable = 0;
       if (await hubOnD1()) {
-        const liveRows = await fiscalArchiveStoresHub();
+        const page = await fiscalArchiveStoresHub(q.cursor);
+        const liveRows = page.stores;
+        nextCursor = page.nextCursor;
+        unreadable = page.unreadable;
         const r2 = archiveBucket();
         const archived: Awaited<ReturnType<typeof listArchivedStores>>['stores'] = [];
         let cursor: string | undefined;
@@ -231,7 +251,20 @@ fiscalArchiveRoutes.get(
             cursor = page.nextCursor ?? undefined;
           } while (cursor);
         const liveIds = new Set(liveRows.map(l => l.storeId));
-        stores = [...liveRows, ...archived.filter(a => !liveIds.has(a.storeId))];
+        // A store that is live but has only archived documents is listed from its archive, on its own page.
+        const empty = new Set(page.empty);
+        const onlyArchived = archived
+          .filter(a => empty.has(a.storeId))
+          .map(a => ({ ...a, storeExists: true }));
+        // Deleted stores come with the first page. An archived store that is live may only turn up on a later page, so the
+        // directory is asked, not this page.
+        const exists = new Set(
+          q.cursor || !archived.length
+            ? []
+            : (await hubStoresById(archived.map(a => a.storeId))).map(s => s.id)
+        );
+        const deleted = q.cursor ? [] : archived.filter(a => !exists.has(a.storeId));
+        stores = [...liveRows, ...onlyArchived, ...deleted];
         live = [...liveIds];
       } else {
         const rows = await withUser(req.user!.userId, () => fiscalArchiveStores());
@@ -239,12 +272,16 @@ fiscalArchiveRoutes.get(
         live = rows.filter(s => s.storeExists).map(s => s.storeId);
       }
       // Live stores get their period totals + tax / ETA status; a deleted store has no live tables, so null.
+      // A live store whose totals fail stays on the list and is counted, so the screen says that something is missing.
       const summaries = new Map(
         (
           await hubFanout(
             live,
             id => fiscalStoreSummary(id, period),
-            (id, err) => logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed')
+            (id, err) => {
+              unreadable++;
+              logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed');
+            }
           )
         ).map(r => [r.storeId, r.value])
       );
@@ -252,6 +289,8 @@ fiscalArchiveRoutes.get(
         success: true,
         data: {
           stores: stores.map(s => ({ ...s, summary: summaries.get(s.storeId) ?? null })),
+          nextCursor,
+          unreadable,
           period,
         },
       });
@@ -264,6 +303,7 @@ fiscalArchiveRoutes.get(
 fiscalArchiveRoutes.get(
   '/fiscal-archive/:storeId',
   ...superAdmin,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -294,7 +334,7 @@ fiscalArchiveRoutes.get(
       const { summary: _summary, ...f } = parseInput(archiveListQuery, req.query);
       // A live store: keyset query on its own tables (filters: type, number, issue date); the Postgres path pages the definer rows.
       // D1 hub: the live store DB first; when it cannot be read (a store deleted without an R2 archive, a DO read failure) the
-      // retained hub rows are paged instead, exactly what the HTML viewer (archiveRows) reads, so a retained 7-year archive
+      // retained hub rows are paged instead, the same rows the HTML viewer (archiveDocument) reads, so a retained 7-year archive
       // never lists empty or 500s while its documents still open.
       let result;
       if (await hubOnD1()) {
@@ -329,6 +369,7 @@ fiscalArchiveRoutes.get(
 fiscalArchiveRoutes.get(
   '/fiscal-archive/:storeId/:docId/html',
   ...superAdmin,
+  exportLimiter, // a document download
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -341,8 +382,7 @@ fiscalArchiveRoutes.get(
         sendFiscalHtml(res, renderFiscalDocumentHtml(d, locale ?? 'ar'));
         return;
       }
-      const rows = await archiveRows(req.user!.userId, storeId);
-      const doc = rows.find(r => r.id === docId);
+      const doc = await archiveDocument(req.user!.userId, storeId, docId);
       if (!doc) throw new AppError(404, 'NOT_FOUND', 'Document not found');
       const eta = await etaForDocument(storeId, doc);
       sendFiscalHtml(

@@ -211,7 +211,12 @@ describe.skipIf(e.E2E_DB === '1')(
     /** A real storefront checkout. `affiliateRef` undefined = the shopper did not accept cookies, so none is sent. */
     async function place(
       shop: Shop,
-      opts: { affiliateRef?: unknown; idempotencyKey?: string; session?: string } = {}
+      opts: {
+        affiliateRef?: unknown;
+        idempotencyKey?: string;
+        session?: string;
+        phone?: string;
+      } = {}
     ) {
       const sess = opts.session ?? `sess-aff-${++nSession}`;
       const h: Record<string, string> = { 'x-store-id': shop.storeId, 'x-session-id': sess };
@@ -235,7 +240,7 @@ describe.skipIf(e.E2E_DB === '1')(
             address1: '1 Test St',
             city: 'Cairo',
             country: 'EG',
-            phone: `+2010${String(7_000_000 + ++nPhone).padStart(8, '0')}`,
+            phone: opts.phone ?? `+2010${String(7_000_000 + ++nPhone).padStart(8, '0')}`,
           },
           ...(opts.affiliateRef === undefined ? {} : { affiliateRef: opts.affiliateRef }),
         }),
@@ -424,10 +429,16 @@ describe.skipIf(e.E2E_DB === '1')(
       await clearClicked(A);
       const sess = `sess-aff-dup-${++nSession}`;
       expect(await click(A, A.code, sess)).toBe(200);
-      const key = crypto.randomUUID();
-      const first = await place(A, { affiliateRef: A.code, idempotencyKey: key, session: sess });
+      // the same details both times: with another phone it would be a changed request, which is refused (Ruling P07-1 b)
+      const same = {
+        affiliateRef: A.code,
+        idempotencyKey: crypto.randomUUID(),
+        session: sess,
+        phone: '+201007999999',
+      };
+      const first = await place(A, same);
       expect(first.status, first.text).toBeLessThan(300);
-      const retry = await place(A, { affiliateRef: A.code, idempotencyKey: key, session: sess });
+      const retry = await place(A, same);
       expect(retry.status, retry.text).toBeLessThan(300);
       expect(retry.orderId).toBe(first.orderId);
       const linked = (await referrals(A)).filter(r => r.orderId === first.orderId);

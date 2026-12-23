@@ -117,6 +117,10 @@ describe('buildSaleReceipt', () => {
       buildSaleReceipt(args({ total: 99999 }));
     } catch (e) {
       expect((e as EtaMapError).code).toBe('ETA_TOTAL_MISMATCH');
+      // 99999 piastres is read by a person: pounds, with the unit
+      expect((e as EtaMapError).message).toMatch(
+        /^receipt total EGP \d+\.\d\d != order total EGP 999\.99$/
+      );
     }
   });
 

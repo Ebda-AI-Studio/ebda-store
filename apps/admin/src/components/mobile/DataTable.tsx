@@ -85,6 +85,9 @@ export interface DataTableColumn<T> {
   alignEnd?: boolean;
   /** Optional CSS for the desktop `<th>` / `<td>` (e.g. width, padding). */
   className?: string;
+  /** Keep this column at the end edge of the desktop table while the others scroll (foundation TABLE-PINNED-ACTIONS-1222).
+   *  Its styles are the foundation's `.ebda-pin-end`; only the last column may take it. */
+  pinEnd?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -106,6 +109,8 @@ interface DataTableProps<T> {
    *  2200/2225) — a bare optional prop let every admin table ship with no
    *  accessible name. */
   ariaLabel: string;
+  /** Narrower cell padding below 1536px, for a table with so many columns that some would sit under the pinned one. */
+  dense?: boolean;
 }
 
 /**
@@ -141,7 +146,9 @@ export function DataTable<T>({
   onRowClick,
   alwaysCards = false,
   ariaLabel,
+  dense = false,
 }: DataTableProps<T>) {
+  const padX = dense ? 'px-2 2xl:px-4' : 'px-4';
   // Called unconditionally, before the early return below, per the rules of
   // hooks — this is also why the decision can't just live in a plain `if`.
   const isDesktop = useIsDesktopTable();
@@ -165,7 +172,13 @@ export function DataTable<T>({
     <>
       {/* Desktop table */}
       {showDesktopTable && (
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
+        <div
+          className={`overflow-x-auto rounded-md border border-border bg-card ${
+            columns.some(c => c.pinEnd)
+              ? 'ebda-table-scroll [--ebda-table-ground:hsl(var(--card))] [--ebda-table-line:hsl(var(--border))] [--ebda-layer-sticky:10]'
+              : ''
+          }`}
+        >
           <table className="w-full text-sm" aria-label={ariaLabel}>
             <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -173,9 +186,14 @@ export function DataTable<T>({
                   <th
                     key={i}
                     scope="col"
-                    className={`px-4 py-3 font-medium ${
+                    className={`${padX} py-3 font-medium ${
                       c.alignEnd ? 'text-end' : 'text-start'
-                    } ${c.className ?? ''}`}
+                    } ${c.className ?? ''} ${
+                      // the header row is tinted: the pinned header carries the same tint over an opaque ground
+                      c.pinEnd
+                        ? 'ebda-pin-end [--ebda-table-ground:color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))]'
+                        : ''
+                    }`}
                   >
                     {c.header}
                   </th>
@@ -192,9 +210,9 @@ export function DataTable<T>({
                   {columns.map((c, ci) => (
                     <td
                       key={ci}
-                      className={`px-4 py-3 ${
+                      className={`${padX} py-3 ${
                         c.alignEnd ? 'text-end' : 'text-start'
-                      } ${c.className ?? ''}`}
+                      } ${c.className ?? ''} ${c.pinEnd ? 'ebda-pin-end' : ''}`}
                     >
                       {/* bdi isolates the cell value from the surrounding
                           paragraph direction — without it, a neutral-character
@@ -215,74 +233,78 @@ export function DataTable<T>({
       {/* Mobile cards */}
       {showMobileCards && (
         <div className="space-y-3">
-          {rows.map((row, i) => (
-            <div
-              key={rowKey(row, i)}
-              onClick={onRowClick ? () => onRowClick(row, i) : undefined}
-              className={`rounded-md border border-border bg-card p-4 shadow-sm ${
-                onRowClick ? 'cursor-pointer active:bg-muted/50 transition-colors' : ''
-              }`}
-            >
-              {/* Title row: primary cell on the left, badges on the right.
+          {rows.map((row, i) => {
+            const actions = actionsColumn?.cell(row, i);
+            return (
+              <div
+                key={rowKey(row, i)}
+                onClick={onRowClick ? () => onRowClick(row, i) : undefined}
+                className={`rounded-md border border-border bg-card p-4 shadow-sm ${
+                  onRowClick ? 'cursor-pointer active:bg-muted/50 transition-colors' : ''
+                }`}
+              >
+                {/* Title row: primary cell on the left, badges on the right.
                 Wraps if the title is long so badges don't get pushed
                 off-card. */}
-              {(primaryColumn || badgeColumns.length > 0) && (
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1 text-base font-semibold text-foreground">
-                    <bdi>{primaryColumn?.cell(row, i)}</bdi>
-                  </div>
-                  {badgeColumns.length > 0 && (
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                      {badgeColumns.map((c, ci) => (
-                        <div key={ci}>
-                          <bdi>{c.cell(row, i)}</bdi>
-                        </div>
-                      ))}
+                {(primaryColumn || badgeColumns.length > 0) && (
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 text-base font-semibold text-foreground">
+                      <bdi>{primaryColumn?.cell(row, i)}</bdi>
                     </div>
-                  )}
-                </div>
-              )}
+                    {badgeColumns.length > 0 && (
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                        {badgeColumns.map((c, ci) => (
+                          <div key={ci}>
+                            <bdi>{c.cell(row, i)}</bdi>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-              {/* Label/value rows. `gap-3` natural flow (label hugs left,
+                {/* Label/value rows. `gap-3` natural flow (label hugs left,
                 value hugs label) — no more `justify-between` blowing up
                 short values to the right edge of the card. */}
-              {labelColumns.length > 0 && (
-                <dl
-                  className={`space-y-1 text-sm ${
-                    primaryColumn || badgeColumns.length > 0 ? 'mt-3' : ''
-                  }`}
-                >
-                  {labelColumns.map((c, ci) => (
-                    <div key={ci} className="flex items-baseline gap-3">
-                      <dt className="w-24 shrink-0 text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                        {c.header}
-                      </dt>
-                      <dd
-                        className={`min-w-0 flex-1 text-foreground ${
-                          c.alignEnd ? 'text-end' : 'text-start'
-                        }`}
-                      >
-                        <bdi>{c.cell(row, i)}</bdi>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+                {labelColumns.length > 0 && (
+                  <dl
+                    className={`space-y-1 text-sm ${
+                      primaryColumn || badgeColumns.length > 0 ? 'mt-3' : ''
+                    }`}
+                  >
+                    {labelColumns.map((c, ci) => (
+                      <div key={ci} className="flex items-baseline gap-3">
+                        <dt className="w-24 shrink-0 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+                          {c.header}
+                        </dt>
+                        <dd
+                          className={`min-w-0 flex-1 text-foreground ${
+                            c.alignEnd ? 'text-end' : 'text-start'
+                          }`}
+                        >
+                          <bdi>{c.cell(row, i)}</bdi>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
 
-              {/* Actions toolbar — full-width strip at the bottom of the
+                {/* Actions toolbar — full-width strip at the bottom of the
                 card, with overflow-x-auto so 4+ buttons can scroll
                 horizontally rather than wrap. The wrapped child (a
                 button/link) decides its own padding/sizing. */}
-              {actionsColumn && (
-                <div
-                  className="-mx-1 mt-3 flex items-center gap-2 overflow-x-auto px-1 pt-2 [&_*]:shrink-0 border-t border-border/40"
-                  onClick={e => e.stopPropagation()}
-                >
-                  {actionsColumn.cell(row, i)}
-                </div>
-              )}
-            </div>
-          ))}
+                {/* a row with nothing to do gets no strip and no divider */}
+                {actions != null && actions !== false && (
+                  <div
+                    className="-mx-1 mt-3 flex items-center gap-2 overflow-x-auto px-1 pt-2 [&_*]:shrink-0 border-t border-border/40"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    {actions}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </>

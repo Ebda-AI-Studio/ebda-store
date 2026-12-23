@@ -47,7 +47,10 @@ vi.mock('@api/middleware/error-handler', () => ({
     }
   },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: m.auditLog }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: m.auditLog,
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));

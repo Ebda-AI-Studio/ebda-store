@@ -17,6 +17,7 @@ import { useAttention } from '../../../../hooks/useAttention';
 import { AttentionBadge } from '../../../../components/attention/AttentionBadge';
 import { NeedsAttentionList } from '../../../../components/attention/NeedsAttentionList';
 import { ConnectChatCard } from './ConnectChatCard';
+import { ErrorState } from '@/components/ErrorState';
 
 /**
  * Fetches the store theme and surfaces the aiAutopilot flag as a small
@@ -24,27 +25,47 @@ import { ConnectChatCard } from './ConnectChatCard';
  * so the chip reflects the active state without requiring a separate API call
  * — it piggybacks on the same /api/v1/stores/:id endpoint that useBranding uses.
  */
-function AiAutopilotChip({ storeId }: { storeId: string }) {
+/**
+ * A chip draws its tile through `children`: the chip goes inside the card's link, a failed read and its retry go below
+ * it (a button inside a link opens the page too, and is not valid HTML).
+ */
+interface ChipProps {
+  storeId: string;
+  children: (chip: React.ReactNode) => React.ReactNode;
+}
+
+function AiAutopilotChip({ storeId, children }: ChipProps) {
   const t = useT('settings');
   const [autopilot, setAutopilot] = useState<boolean | null>(null);
+
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
 
   useEffect(() => {
     if (!storeId) return;
     apiGet<{ store: { theme?: Record<string, unknown> } }>(`/api/v1/stores/${storeId}`)
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        setLoadError(error ? error.message : null);
         if (data?.store) {
           // Default ON: undefined means ON per the aiAutopilot feature contract
           setAutopilot(data.store.theme?.aiAutopilot !== false);
         }
       })
-      .catch(() => {
-        // Silent — chip won't render on error
+      .catch((err: unknown) => {
+        setLoadError(err instanceof Error ? err.message : String(err));
       });
-  }, [storeId]);
+  }, [storeId, loadKey]);
 
-  if (autopilot === null) return null;
+  if (loadError !== null)
+    return (
+      <div className="flex flex-col">
+        {children(null)}
+        <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />
+      </div>
+    );
+  if (autopilot === null) return children(null);
 
-  return (
+  return children(
     <div className="mt-2 flex flex-wrap gap-1.5">
       <span
         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${
@@ -64,24 +85,36 @@ function AiAutopilotChip({ storeId }: { storeId: string }) {
 }
 
 /** Discoverability status-chip: "hide from search engines" lives on the SEO page, so its state shows on the SEO card. */
-function HideFromSearchChip({ storeId }: { storeId: string }) {
+function HideFromSearchChip({ storeId, children }: ChipProps) {
   const t = useT('settings');
   const [hidden, setHidden] = useState<boolean | null>(null);
+
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
 
   useEffect(() => {
     if (!storeId) return;
     apiGet<{ hideFromSearchEngines?: boolean }>(`/api/v1/stores/${storeId}/seo`)
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        // 403: the SEO settings are not open to this person, so there is no state to show
+        setLoadError(error && error.status !== 403 ? error.message : null);
         if (data) setHidden(data.hideFromSearchEngines === true);
       })
-      .catch(() => {
-        // Silent: the chip does not render on error
+      .catch((err: unknown) => {
+        setLoadError(err instanceof Error ? err.message : String(err));
       });
-  }, [storeId]);
+  }, [storeId, loadKey]);
 
-  if (hidden === null) return null;
+  if (loadError !== null)
+    return (
+      <div className="flex flex-col">
+        {children(null)}
+        <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />
+      </div>
+    );
+  if (hidden === null) return children(null);
 
-  return (
+  return children(
     <div className="mt-2 flex flex-wrap gap-1.5" data-testid="hide-from-search-chip">
       <span
         className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${
@@ -126,9 +159,13 @@ export default function StoreSettingsPage() {
   // Store info (plan + status) — needed for super_admin danger zone
   const [storeInfo, setStoreInfo] = useState<StoreBasicInfo | null>(null);
 
+  const [storeError, setStoreError] = useState<string | null>(null);
   const fetchStore = useCallback(async () => {
     if (!isSuperAdmin || !storeId) return;
-    const { data } = await apiGet<{ store: StoreBasicInfo }>(`/api/v1/admin/stores/${storeId}`);
+    const { data, error } = await apiGet<{ store: StoreBasicInfo }>(
+      `/api/v1/admin/stores/${storeId}`
+    );
+    setStoreError(error ? error.message : null);
     if (data?.store) setStoreInfo(data.store);
   }, [isSuperAdmin, storeId]);
 
@@ -544,34 +581,48 @@ export default function StoreSettingsPage() {
             if (groupCards.length === 0) return null;
             const grid = (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {groupCards.map(card => (
-                  <Link
-                    data-ui="tile"
-                    key={card.href}
-                    href={card.href}
-                    className="group flex min-h-20 items-start gap-4 rounded-md border bg-card p-5 shadow-sm transition-all hover:border-primary hover:shadow-md"
-                  >
-                    <div
-                      className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-md ${card.color} transition-transform group-hover:scale-110`}
+                {groupCards.map(card => {
+                  const tile = (chip: React.ReactNode) => (
+                    <Link
+                      data-ui="tile"
+                      key={card.href}
+                      href={card.href}
+                      className="group flex min-h-20 items-start gap-4 rounded-md border bg-card p-5 shadow-sm transition-all hover:border-primary hover:shadow-md"
                     >
-                      {card.icon}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="flex items-center gap-2 font-semibold text-foreground group-hover:text-primary transition-colors">
-                        {tCards(`${card.key}.title`)}
-                        <AttentionBadge
-                          count={bySection[card.href.split('/').pop() ?? ''] ?? 0}
-                          quiet={!!hasInfoBySection[card.href.split('/').pop() ?? '']}
-                        />
-                      </h3>
-                      <p className="mt-1 text-sm text-muted-foreground leading-snug">
-                        {tCards(`${card.key}.description`)}
-                      </p>
-                      {card.key === 'branding' && <AiAutopilotChip storeId={storeId} />}
-                      {card.key === 'seo' && <HideFromSearchChip storeId={storeId} />}
-                    </div>
-                  </Link>
-                ))}
+                      <div
+                        className={`flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-md ${card.color} transition-transform group-hover:scale-110`}
+                      >
+                        {card.icon}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="flex items-center gap-2 font-semibold text-foreground group-hover:text-primary transition-colors">
+                          {tCards(`${card.key}.title`)}
+                          <AttentionBadge
+                            count={bySection[card.href.split('/').pop() ?? ''] ?? 0}
+                            quiet={!!hasInfoBySection[card.href.split('/').pop() ?? '']}
+                          />
+                        </h3>
+                        <p className="mt-1 text-sm text-muted-foreground leading-snug">
+                          {tCards(`${card.key}.description`)}
+                        </p>
+                        {chip}
+                      </div>
+                    </Link>
+                  );
+                  if (card.key === 'branding')
+                    return (
+                      <AiAutopilotChip key={card.href} storeId={storeId}>
+                        {tile}
+                      </AiAutopilotChip>
+                    );
+                  if (card.key === 'seo')
+                    return (
+                      <HideFromSearchChip key={card.href} storeId={storeId}>
+                        {tile}
+                      </HideFromSearchChip>
+                    );
+                  return tile(null);
+                })}
               </div>
             );
             return group.collapsed ? (
@@ -608,6 +659,9 @@ export default function StoreSettingsPage() {
               {t('superAdmin.dangerZoneTitle')}
             </h2>
             <div className="rounded-md border-2 border-destructive/40 bg-destructive/5 p-5">
+              {storeError !== null && (
+                <ErrorState compact message={storeError} onRetry={() => void fetchStore()} />
+              )}
               {storeInfo && (
                 <StoreStatusControl
                   storeId={storeId}

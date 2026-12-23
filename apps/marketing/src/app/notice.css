@@ -1,0 +1,33 @@
+/* /features plays the story without the home's stylesheets: only the notification rules, copied line for line from the
+   foundation tech.css (a test keeps them identical). The whole of tech.css put the page over its CSS budget. */
+.ebda-notices {
+  --ebda-font-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ebda-text-caption: 12px;
+  --ebda-tech-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ebda-notice, .ebda-events li {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: 18px; background: #FAFAFA; color: #141414; box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  font: 400 0.8125rem/1.4 var(--ebda-font-ui);
+}
+.ebda-notice img, .ebda-events img { flex: none; inline-size: 36px; block-size: 36px; border-radius: 22.5%; }
+.ebda-notice > div, .ebda-events li > div { flex: 1; min-inline-size: 0; }
+.ebda-notice b, .ebda-events b, .ebda-notice b + span, .ebda-events b + span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ebda-notice b, .ebda-events b { font-weight: 600; }
+.ebda-notice-app { display: flex; justify-content: space-between; gap: 8px; margin: 0; color: #5B6160; font-size: var(--ebda-text-caption); white-space: nowrap; }
+.ebda-notice:lang(ar), .ebda-events li:lang(ar) { line-height: 1.55; }
+.ebda-notices { display: grid; margin: 0; padding: 0; list-style: none; clip-path: inset(0 -24px -24px -24px); }
+.ebda-notices > li { grid-area: 1 / 1; min-inline-size: 0; }
+.ebda-notices > li:not(:last-child) { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .ebda-notices[data-play] > li { animation-delay: calc(var(--i, 0) * 3.2s); animation-fill-mode: both; animation-play-state: paused; animation-timing-function: var(--ebda-tech-ease); }
+  .ebda-notices[data-play] > li { animation-name: ebda-notice-rest; animation-duration: 3.72s; }
+  .ebda-notices[data-play] > li:last-child { animation-name: ebda-notice-in; animation-duration: 0.52s; }
+  .ebda-notices[data-play="run"] > li { animation-play-state: running; }
+}
+@keyframes ebda-notice-in { from { transform: translateY(calc(-100% - 40px)); } to { transform: none; } }
+@keyframes ebda-notice-rest {
+  0% { opacity: 1; transform: translateY(calc(-100% - 40px)); }
+  13.98%, 99.9% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: none; }
+}

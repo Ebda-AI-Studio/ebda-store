@@ -10,7 +10,7 @@ interface ModalProps {
   title?: string;
   className?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
-  /** Accessible name of the close button (defaults to English). */
+  /** Accessible name of the close button (defaults to Arabic on an Arabic page, else English). */
   closeLabel?: string;
   /** Stacking layer (default `base`). Use `top` for a confirmation dialog that opens over another modal. */
   layer?: keyof typeof MODAL_LAYER;
@@ -43,9 +43,15 @@ export function Modal({
   title,
   className,
   size = 'md',
-  closeLabel = 'Close dialog',
+  closeLabel,
   layer = 'base',
 }: ModalProps) {
+  // Read only where it is drawn, which is while the dialog is open, so the server never renders it.
+  const closeName =
+    closeLabel ??
+    (typeof document !== 'undefined' && document.documentElement.lang.startsWith('ar')
+      ? 'إغلاق'
+      : 'Close dialog');
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -125,7 +131,7 @@ export function Modal({
               </h2>
               <button
                 onClick={onClose}
-                aria-label={closeLabel}
+                aria-label={closeName}
                 className="-m-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <svg

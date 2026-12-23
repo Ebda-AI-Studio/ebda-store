@@ -15,20 +15,16 @@ Arabic: قوالب وأشكال جاهزة ومحرر صفحات
 Every store gets a free yourname.myebda.com address, and you can connect your own domain from the dashboard. A custom domain is available on every plan.
 Arabic: لينك مجاني ودومين خاص بيك
 
-## Run the store
-Payments and shipping for Egypt, warehouses and barcodes, and the other tools you connect.
-
-### Payments and shipping the Egyptian market expects
-Cash on delivery and InstaPay from day one; card and wallet payments with your own Paymob, Kashier or FawryPay account. Shipping with Bosta, ShipBlu, Mylerz and Aramex, or deliver yourself.
-Arabic: دفع وشحن زي ما السوق المصري متعود
-
-### Multiple warehouses and purchase orders
-If you keep stock in more than one place, track inventory per warehouse, raise purchase orders to suppliers and scan product barcodes. Available on: Business plan.
-Arabic: أكتر من مخزن وأوامر شراء
+## Your orders
+A barcode on every order, warehouses, wholesale, and your store connected to your tools.
 
 ### Order barcodes and a packing slip
 Every order has a barcode you scan to open it straight away, in a choice of fun shapes. A packing slip carries the barcode, and you can print slips in bulk.
 Arabic: باركود للطلبات وبوليصة تغليف
+
+### Multiple warehouses and purchase orders
+If you keep stock in more than one place, track inventory per warehouse, raise purchase orders to suppliers and scan product barcodes. Available on: Business plan.
+Arabic: أكتر من مخزن وأوامر شراء
 
 ### Wholesale selling
 Prices that drop as quantity grows, customer groups, minimum orders, and your approval of a wholesale buyer before they can order. Available on: Business plan.
@@ -37,6 +33,24 @@ Arabic: بيع بالجملة
 ### Connect your store to your other tools
 When something happens in your store, such as a new order, it notifies the tool you choose, so you can connect it to your accounting, shipping or any other tool you work with. Available on: Growth and Business plans.
 Arabic: اربط متجرك بأدواتك التانية
+
+## Payment, the way shoppers pay in Egypt
+Cash and InstaPay from day one; cards and wallets on your own account.
+
+### Cash and InstaPay from day one
+Shoppers can pay cash on delivery or with InstaPay from day one.
+Arabic: كاش وإنستاباي من أول يوم
+
+### Cards and wallets on your own account
+Card and wallet payments with your own Paymob, Kashier or FawryPay account.
+Arabic: كارت ومحفظة بحسابك إنت
+
+## Delivering your orders
+Ship with carriers in Egypt, or deliver yourself.
+
+### Ship with carriers in Egypt, or deliver yourself
+Connect carriers that serve Egypt to your store, or deliver orders yourself.
+Arabic: اشحن مع شركات في مصر أو وصّل بنفسك
 
 ## Sell and market
 Win back shoppers who left, talk to them after they buy, and reward them for coming back.

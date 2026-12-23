@@ -8,7 +8,8 @@ import { requireFeature } from '../middleware/feature-gate';
 import { ReviewService } from '../services/review.service';
 import { moderateReview, refreshRatingCaches } from '../services/review-moderation.service';
 import { storeWriter } from '../lib/repo-factory';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { purgeShopProducts } from '../lib/shop-purge';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { draftOwnerResponse, summarizeProductReviews } from '../lib/ai/review-tools';
 import { requireAiEnabled } from '../lib/store-ai-switch';
 import { assertScalarQuery } from '../lib/query-params';
@@ -198,6 +199,7 @@ router.get(
 router.get(
   '/admin',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStore,
   requireStoreAccess,
@@ -429,6 +431,7 @@ router.put(
           ownerResponseAt: data.ownerResponse || data.ownerResponseAr ? new Date() : undefined,
         },
       });
+      await purgeShopProducts(req.storeId!);
       res.json({ success: true, data: { review } });
     } catch (error) {
       next(error);

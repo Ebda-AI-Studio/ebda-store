@@ -11,7 +11,7 @@ name: CI full tier (pre-merge)
 # full run is ~2 h of heavy-runner time (measured), so it is a deliberate pre-merge step, not a default. Same-repo PRs only.
 on:
   pull_request:
-    types: [labeled, synchronize]
+    types: [labeled, synchronize, closed]
     branches: [main]
 
 permissions:
@@ -45,3 +45,25 @@ jobs:
           [ -n "$PR_BRANCH" ] && [ "$PR_BRANCH" != main ] || { echo "not a PR branch; nothing to do"; exit 1; }
           gh workflow run ci.yml --ref "$PR_BRANCH"
           echo "dispatched ci.yml full lane on $PR_BRANCH"
+
+  # CI-DEAD-RUNS-1222: closing (or merging) a PR does not stop its runs, and they hold the queue. It lives in this workflow so
+  # the pull_request fan-out ratchet (tests/unit/ci-fanout-budget.test.ts) does not grow. Only the base branch's script is
+  # checked out; nothing from the PR is read or run. A fork PR gets a read-only token, so its cancel calls are refused.
+  cancel-dead-runs:
+    name: Cancel runs of closed PR heads
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.base_ref }}
+          persist-credentials: false
+      - name: Cancel waiting runs for commits that head no open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/cancel-dead-runs.sh "$GITHUB_REPOSITORY"

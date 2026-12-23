@@ -14,7 +14,7 @@
  *      then TOMBSTONE the directory row (frees the slug; the platform billing records that reference it SURVIVE, see store-tombstone.ts).
  *      `wipeStartedAt` is written to the ledger BEFORE the wipe: a crash in between resumes at the wipe (an already-empty DO counts as wiped).
  * DRY RUN is the default: the whole flow runs through step 3 (the export is real and idempotent) and logs `dry_run_verified`; nothing
- * is wiped. Live needs BOTH `CLOSED_STORE_PURGE_LIVE=true` and a date on or after PURGE_DRY_RUN_UNTIL (30 days after the ruling).
+ * is wiped. The purge is held: it stays a dry run whatever the flag or the date says (PURGE_HELD).
  */
 import { RETENTION_YEARS } from '../config/retention';
 
@@ -24,6 +24,12 @@ const PURGE_NO_FISCAL_DAYS = 90;
 export const PURGE_NOTICE_DAYS = 30;
 /** First 30 days after Ruling NZ-D15B (2026-11-24): dry run only, whatever the flag says. */
 export const PURGE_DRY_RUN_UNTIL = Date.UTC(2026, 11, 24);
+
+/**
+ * The ONE definition of "a closed store the purge still owns" (platform D1 `stores`): soft-deleted, a Durable Object store, not yet
+ * tombstoned. The purge job's listClosed and the super-admin closed-stores view both read it, so they can never disagree.
+ */
+export const CLOSED_STORES_WHERE_SQL = `"deleted_at" IS NOT NULL AND "storage_backend" = 'do' AND "slug" NOT LIKE '~purged~%'`;
 
 export interface ClosedStore {
   storeId: string;
@@ -115,9 +121,12 @@ export function purgeDueAt(
     : s.closedAt + PURGE_NO_FISCAL_DAYS * DAY_MS;
 }
 
-/** Live only with the explicit flag AND after the dry-run period. */
+/** The purge deletes proof files and records: it stays a dry run whatever the flag says, until a recorded decision. */
+const PURGE_HELD: boolean = true;
+
+/** Live only with the explicit flag AND after the dry-run period AND when not held. */
 export function purgeIsLive(env: { CLOSED_STORE_PURGE_LIVE?: string }, now: number): boolean {
-  return env.CLOSED_STORE_PURGE_LIVE === 'true' && now >= PURGE_DRY_RUN_UNTIL;
+  return !PURGE_HELD && env.CLOSED_STORE_PURGE_LIVE === 'true' && now >= PURGE_DRY_RUN_UNTIL;
 }
 
 // pq-allow(unused-export): test seam, imported by tests/unit/closed-store-purge.test.ts

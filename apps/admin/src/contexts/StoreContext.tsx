@@ -7,6 +7,7 @@ import { apiGet } from '@/lib/api';
 interface Store {
   id: string;
   name: string;
+  timezone?: string;
 }
 
 interface StoreContextType {
@@ -15,6 +16,9 @@ interface StoreContextType {
   setSelectedStoreId: (id: string) => void;
   selectedStore: Store | undefined;
   isLoading: boolean;
+  /** Set when the shop list could not be read: `stores` is then unknown, not empty. */
+  loadError?: string | null;
+  reload?: () => void;
 }
 
 const StoreContext = createContext<StoreContextType | null>(null);
@@ -36,12 +40,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
+  const reload = useCallback(() => {
+    setIsLoading(true);
+    setLoadKey(k => k + 1);
+  }, []);
+
   useEffect(() => {
     if (!isAuthenticated) return;
 
     async function fetchStores() {
       try {
-        const { data } = await apiGet<{ stores?: Store[] } | Store[]>('/api/v1/admin/stores');
+        const { data, error } = await apiGet<{ stores?: Store[] } | Store[]>(
+          '/api/v1/admin/stores'
+        );
+        // an answer with no readable body has no error either; '' shows the standard sentence
+        setLoadError(data ? null : (error?.message ?? ''));
         if (data) {
           const raw = (data as { stores?: Store[] }).stores || data;
           const storeList: Store[] = Array.isArray(raw) ? raw : [];
@@ -63,15 +78,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             setSelectedStoreIdState('all');
           }
         }
-      } catch {
-        // Store fetch failed — will show empty
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : String(err));
       } finally {
         setIsLoading(false);
       }
     }
 
     fetchStores();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadKey]);
 
   const selectedStore = stores.find(s => s.id === selectedStoreId);
 
@@ -83,6 +98,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSelectedStoreId,
         selectedStore,
         isLoading,
+        loadError,
+        reload,
       }}
     >
       {children}

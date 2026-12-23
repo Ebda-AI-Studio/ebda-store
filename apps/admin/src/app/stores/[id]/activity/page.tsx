@@ -1,6 +1,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
@@ -8,7 +9,7 @@ import { apiGet } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { useT } from '@/i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
-import { activityActionLabel, activityEntityLabel, humanizeAuditKey } from '@/lib/audit-labels';
+import { activityActionLabel, activityDetail, activityEntityLabel } from '@/lib/audit-labels';
 
 interface ActivityItem {
   id: string;
@@ -82,7 +83,11 @@ export default function StoreActivityPage() {
   }, [load, allowed]);
 
   const when = (iso: string) =>
-    new Date(iso).toLocaleString(intlLocaleForUi(), { dateStyle: 'medium', timeStyle: 'short' });
+    new Date(iso).toLocaleString(intlLocaleForUi(), {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: storeTimeZone(),
+    });
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>
@@ -108,8 +113,9 @@ export default function StoreActivityPage() {
       )}
       {items.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
-          <table className="w-full text-sm" aria-label={t('tableLabel')}>
-            <thead className="text-start text-xs text-muted-foreground">
+          {/* A phone has no room for four columns: each row stacks, and the headings stay for wide screens. */}
+          <table className="block w-full text-sm md:table" aria-label={t('tableLabel')}>
+            <thead className="hidden text-start text-xs text-muted-foreground md:table-header-group">
               <tr>
                 <th className="px-4 py-3 text-start font-medium">{t('colWhen')}</th>
                 <th className="px-4 py-3 text-start font-medium">{t('colWho')}</th>
@@ -117,12 +123,16 @@ export default function StoreActivityPage() {
                 <th className="px-4 py-3 text-start font-medium">{t('colNetwork')}</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block md:table-row-group">
               {items.map(i => (
-                <tr key={i.id} className="border-t border-border align-top">
-                  <td className="whitespace-nowrap px-4 py-3">{when(i.at)}</td>
-                  <td className="px-4 py-3">{i.actor?.name || t('system')}</td>
-                  <td className="px-4 py-3">
+                <tr key={i.id} className="block border-t border-border align-top md:table-row">
+                  <td className="block px-4 pt-3 text-muted-foreground md:table-cell md:whitespace-nowrap md:py-3 md:text-foreground">
+                    {when(i.at)}
+                  </td>
+                  <td className="block px-4 pt-1 md:table-cell md:py-3">
+                    {i.actor?.name || t('system')}
+                  </td>
+                  <td className="block break-words px-4 pt-1 md:table-cell md:py-3">
                     <span className="font-medium text-foreground">
                       {activityActionLabel(i.action, ta)}
                     </span>
@@ -132,13 +142,16 @@ export default function StoreActivityPage() {
                     {shownDetails(i).length > 0 && (
                       <p className="mt-1 text-sm text-muted-foreground">
                         {shownDetails(i)
-                          .map(([k, v]) => `${humanizeAuditKey(k)}: ${String(v)}`)
+                          .map(([k, v]) => activityDetail(k, v, ta))
                           .join(' · ')}
                       </p>
                     )}
                   </td>
-                  <td className="px-4 py-3 font-mono text-sm" dir="ltr">
-                    {i.ip ?? '-'}
+                  <td className="block px-4 pb-3 pt-1 text-sm md:table-cell md:py-3">
+                    <span className="text-muted-foreground md:hidden">{t('colNetwork')}: </span>
+                    <bdi dir="ltr" className="font-mono">
+                      {i.ip ?? '-'}
+                    </bdi>
                   </td>
                 </tr>
               ))}

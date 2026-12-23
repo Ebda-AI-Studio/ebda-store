@@ -58,7 +58,12 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/feature-gate', () => ({
   requireFeature: () => (_q: any, _r: any, n: any) => n(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: async () => undefined }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  auditLog: async () => undefined,
+}));
 vi.mock('@api/lib/definer', () => ({ ensureAdminUser: vi.fn(), findUserIdByEmail: vi.fn() }));
 vi.mock('@api/services/plan-limit.service', () => ({ assertWithinLimit: vi.fn() }));
 vi.mock('@api/services/platform-mailer', () => ({ sendStaffInviteEmail: vi.fn() }));

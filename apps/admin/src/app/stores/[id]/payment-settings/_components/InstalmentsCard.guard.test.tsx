@@ -16,7 +16,7 @@ afterEach(() => cleanup());
 
 describe('InstalmentsCard unsaved-changes guard', () => {
   it('is clean after loading, dirty once a field is typed, clean again after a save', async () => {
-    apiGet.mockResolvedValue({ data: { settings: {} }, error: null });
+    apiGet.mockResolvedValue({ data: { store: { settings: {} } }, error: null });
     apiPut.mockResolvedValue({ data: {}, error: null });
     render(<InstalmentsCard storeId="s1" />);
     await waitFor(() => expect(apiGet).toHaveBeenCalled());

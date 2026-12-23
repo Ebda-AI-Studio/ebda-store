@@ -273,8 +273,10 @@ const inside = (parent, child) => child === parent || child.startsWith(parent.en
  * code. No base lock = nothing to trust = no exemption. A lock that DIFFERS is trusted only through verifyBump (Ruling SLOP-VENDORED-2, below): the
  * lock's tag must exist in the public foundation repo and every vendored byte must equal that tag's file, so the PR author controls nothing it is
  * judged by. `upstream(tag)` is injectable so tests need no network.
+ * `mb` (from mergeBaseRef): main may have moved to a newer foundation after the PR branched. A lock the PR did not change since the merge-base is main's
+ * own earlier lock, so it is trusted as it stands; the byte checks below still turn the exemption off for an edited, added or missing vendored file.
  */
-export function vendoredExemption(root, config = {}, baseRoot = null, upstream = fetchUpstream) {
+export function vendoredExemption(root, config = {}, baseRoot = null, upstream = fetchUpstream, mb = null) {
   const entries = config.ruleExemptions ?? [];
   if (entries.length === 0) return { dir: null, why: 'none configured' };
   const lockPath = join(root, 'foundation.lock.json');
@@ -283,7 +285,10 @@ export function vendoredExemption(root, config = {}, baseRoot = null, upstream =
   if (baseRoot) {
     const baseLock = join(baseRoot, 'foundation.lock.json');
     if (!existsSync(baseLock)) return { dir: null, why: 'the base branch has no foundation.lock.json to trust' };
-    if (!readFileSync(baseLock).equals(readFileSync(lockPath))) {
+    const same = readFileSync(baseLock).equals(readFileSync(lockPath));
+    const untouched = !!mb && mb.paths.has('foundation.lock.json') && !mb.touched.has('foundation.lock.json');
+    if (!same && untouched) note = "this PR did not change foundation.lock.json (the base branch did, after it branched); the vendored unused-export waiver stays on";
+    else if (!same) {
       // Ruling SLOP-VENDORED-2: a changed lock is trusted only as a genuine foundation bump, proven against the foundation repo, never against the PR's own lock
       const v = verifyBump(baseLock, lockPath, upstream);
       if (!v.ok) return { dir: null, why: `foundation.lock.json differs from the base branch's and is not a verified foundation bump (${v.why})` };
@@ -452,7 +457,7 @@ function main() {
   const config = (baseRoot && readCfg(baseRoot)) || (existsSync(cfgPath) ? readJsonRegular(cfgPath) : {});
   const basePath = arg('--baseline', join(root, config.baseline ?? '.pr-quality-baseline.json'));
   // the exemption is judged ONCE per run (a hung network must not cost the 120 s fetch timeouts twice); scan and the baseline filter share the result
-  const exemption = vendoredExemption(root, config, baseRoot);
+  const exemption = vendoredExemption(root, config, baseRoot, fetchUpstream, mergeBaseRef(arg('--merge-base-root', null)));
   const current = scan({ root, config, baseRoot, exemption });
   if (a.includes('--list')) { for (const d of current.values()) console.log(d); console.log(`${current.size} violation(s)`); return; }
   // SLOP-VENDORED-1: ids the active exemption waives are ignored on BOTH sides (an old baseline entry for a waived vendored export is

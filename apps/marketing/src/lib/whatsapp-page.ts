@@ -49,6 +49,8 @@ export interface WhatsAppPage {
   pricing: WhatsAppPricingCopy;
   faqH: string;
   faq: { q: string; a: string }[];
+  /** Said while a merchant cannot connect a number (CHAT-OPENS-SOON-1222, CHAT_SELF_START is false). */
+  soon: { line: string; closeH: string };
   closeH: string;
   closeP: string;
   /** The closing line while the buttons open our WhatsApp (CHAT_SELF_START is false). */
@@ -87,16 +89,22 @@ export interface WhatsAppPricingCopy {
   ctaIncluded: string;
   members: (n: number) => string;
   aiCredits: (n: number) => string;
+  /** Said only on the packages that include campaigns. */
+  campaigns: string;
 }
 
 export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
   ar: {
     meta: {
-      title: `${AR}: بيع، ورُدّ على عملائك على واتساب`,
-      desc: `${AR} من ${STUDIO_AR}: بيع، ورُدّ على عملائك على واتساب من مكان واحد، بنفس حساب ${STORE_AR}.`,
+      title: `${AR}: صندوق واحد لرسايل عملائك على واتساب`,
+      desc: `${AR} من ${STUDIO_AR}: صندوق رسايل مشترك لفريقك وتأكيد الطلبات على واتساب، بنفس حساب ${STORE_AR}. هيفتح قريب.`,
     },
-    h1: `${AR} — بيع، ورُدّ على عملائك على واتساب`,
-    lead: `أكّد الطلبات وابعت الحملات لعملائك على واتساب من مكان واحد، ومربوط بمتجرك على ${STORE_AR}. بيشتغل على منصة واتساب للأعمال الرسمية من Meta.`,
+    h1: `${AR} — صندوق واحد لرسايل عملائك على واتساب`,
+    lead: `فريقك كله بيرد من مكان واحد، والطلبات بتتأكّد على واتساب، ومربوط بمتجرك على ${STORE_AR}. بيشتغل على منصة واتساب للأعمال الرسمية من Meta.`,
+    soon: {
+      line: 'هيفتح قريب: لسه مينفعش تربط رقم واتساب.',
+      closeH: `${AR} هيفتح قريب.`,
+    },
     facts: {
       from: 'من',
       perMonth: 'في الشهر',
@@ -151,11 +159,11 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     account: [
       {
         t: `عندك متجر على ${STORE_AR}`,
-        p: `وصّل ${AR} من إعدادات المتجر، وادخل بنفس الحساب وكلمة السر. المساعد بيقرا أرقام متجرك من غير ما تنقلها.`,
+        p: `لما يفتح، هتوصّل ${AR} من إعدادات المتجر، وتدخل بنفس الحساب وكلمة السر، والمساعد يقرا أرقام متجرك من غير ما تنقلها.`,
       },
       {
         t: 'لسه معندكش متجر',
-        p: `كلّمنا على واتساب ونفتحلك حساب في ${AR} لوحده. أسئلة المبيعات والكوبونات محتاجة متجر على ${STORE_AR}.`,
+        p: `سيب لنا بياناتك ونعرّفك أول ما ${AR} يفتح لوحده. أسئلة المبيعات والكوبونات محتاجة متجر على ${STORE_AR}.`,
       },
     ],
     pricing: {
@@ -172,7 +180,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'مضمّنة',
           short: 'مضمّنة',
-          tag: `من باقة ${BIZ.ar} وأعلى`,
+          tag: `مع باقة ${BIZ.ar}`,
         },
         starter: {
           name: whatsappPackageName('starter', 'ar'),
@@ -194,6 +202,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       includedLabel: `مضمّنة مع ${STORE_AR} ${BIZ.ar}`,
       ctaIncluded: `شوف أسعار ${STORE_AR}`,
       members: n => (n === 2 ? 'عضوين في الفريق' : `${n} ${n <= 10 ? 'أعضاء' : 'عضو'} في الفريق`),
+      campaigns: 'حملات واتساب',
       aiCredits: n => `${n.toLocaleString('en-US')} رد بالذكاء الاصطناعي في الشهر`,
     },
     faqH: 'أسئلة شائعة',
@@ -217,21 +226,25 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     ],
     closeH: 'اسأل متجرك أول سؤال.',
     closeP: `سجّل بحساب ${STUDIO_AR} وابدأ.`,
-    closePMessage: 'ابعتلنا على واتساب وقولنا الباقة اللي تناسبك.',
+    closePMessage: 'سيب لنا بياناتك ونعرّفك أول ما يفتح.',
     helpLink: 'شوف خطوات الإعداد في مركز المساعدة',
     teaser: {
       h: AR,
-      p: `عملاؤك بيكلّموك على واتساب؟ ${AR} بيجمّع المحادثات في مكان واحد، وطلبات العميل من متجرك تظهر وإنت بترد عليه.`,
+      p: `عملاؤك بيكلّموك على واتساب؟ ${AR} هيجمّع المحادثات في مكان واحد، وطلبات العميل من متجرك تظهر وإنت بترد عليه. هيفتح قريب.`,
       cta: `تعرّف على ${AR}`,
     },
   },
   en: {
     meta: {
-      title: `${EN}: Sell and support your customers on WhatsApp`,
-      desc: `${EN} by ${STUDIO_EN}: sell and support your customers on WhatsApp from one place, with your ${STORE_EN} account.`,
+      title: `${EN}: One shared inbox for your customers on WhatsApp`,
+      desc: `${EN} by ${STUDIO_EN}: a shared inbox for your team and order confirmation on WhatsApp, with your ${STORE_EN} account. Opens soon.`,
     },
-    h1: `${EN} — sell and support your customers on WhatsApp`,
-    lead: `Confirm orders and send campaigns to your customers on WhatsApp, all in one place, linked to ${STORE_EN}. Works with the WhatsApp Business Platform.`,
+    h1: `${EN} — one shared inbox for your customers on WhatsApp`,
+    lead: `Your whole team replies from one place and orders are confirmed on WhatsApp, linked to ${STORE_EN}. Works with the WhatsApp Business Platform.`,
+    soon: {
+      line: 'Opens soon: you cannot connect a WhatsApp number yet.',
+      closeH: `${EN} opens soon.`,
+    },
     facts: {
       from: 'From',
       perMonth: 'a month',
@@ -290,11 +303,11 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     account: [
       {
         t: `You have a shop on ${STORE_EN}`,
-        p: `Connect ${EN} from the shop’s settings and sign in with the same account and password. The assistant reads your shop’s figures, so you copy nothing.`,
+        p: `When it opens, you will connect ${EN} from the shop’s settings with the same account and password, and the assistant will read your shop’s figures.`,
       },
       {
         t: 'You have no shop yet',
-        p: `Message us on WhatsApp and we open an account for ${EN} alone. Questions about sales and coupons need a shop on ${STORE_EN}.`,
+        p: `Leave us your details and we will tell you when ${EN} opens on its own. Questions about sales and coupons need a shop on ${STORE_EN}.`,
       },
     ],
     pricing: {
@@ -312,7 +325,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
         'store-included': {
           name: 'Included',
           short: 'Included',
-          tag: `From the ${BIZ.en} plan and above`,
+          tag: `With the ${BIZ.en} plan`,
         },
         starter: {
           name: whatsappPackageName('starter', 'en'),
@@ -334,6 +347,7 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
       includedLabel: `Included with ${STORE_EN} ${BIZ.en}`,
       ctaIncluded: `See ${STORE_EN} pricing`,
       members: n => `${n} team members`,
+      campaigns: 'WhatsApp campaigns',
       aiCredits: n => `${n.toLocaleString('en-US')} AI replies a month`,
     },
     faqH: 'Questions',
@@ -357,11 +371,11 @@ export const WHATSAPP_PAGE: Record<Locale, WhatsAppPage> = {
     ],
     closeH: 'Ask your shop the first question.',
     closeP: `Sign up with your ${STUDIO_EN} account and start.`,
-    closePMessage: 'Message us on WhatsApp and tell us which plan suits you.',
+    closePMessage: 'Leave us your details and we will tell you when it opens.',
     helpLink: 'See the setup guides in the help centre',
     teaser: {
       h: EN,
-      p: `Do your customers message you on WhatsApp? ${EN} keeps the conversations in one place, and shows the customer’s orders from your store while you reply.`,
+      p: `Do your customers message you on WhatsApp? ${EN} will keep the conversations in one place, and show the customer’s orders from your store while you reply. Opens soon.`,
       cta: `Meet ${EN}`,
     },
   },

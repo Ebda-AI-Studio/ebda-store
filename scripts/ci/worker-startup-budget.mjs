@@ -15,7 +15,8 @@
  *                                              [--baseline-ref origin/main] [--cpu-report-only]
  *
  * Two modes. ABSOLUTE (default, nightly/main on a quiet runner): startup CPU must stay under the
- * ceiling in the JSON. RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
+ * ceiling in the JSON, when it has one (the API has none since STARTUP-REAL-NUMBER-1221: its real number is read from
+ * Cloudflare after every deploy, scripts/ci/startup-time-gate.mjs). RELATIVE (`--baseline-ref`, pull requests): the base ref is built and
  * profiled in the SAME job on the SAME runner, samples alternate PR/base, and the PR fails only
  * when the MEDIAN of its samples is slower than the base's median by more than `relative.ratio` plus `relative.slackMs`
  * (relativeEstimate; CI takes 15 pairs; docs/design/startup-budget-relative-estimator.md). A loaded
@@ -101,7 +102,9 @@ export function budgetProblems(measured, budget, { skipCpu = false } = {}) {
         `${label} ${Math.round(measured[key])}${unit} is over the budget of ${budget[key]}${unit}`
       );
   };
-  if (!skipCpu) check('startupCpuMs', 'startup CPU', ' ms');
+  // an app whose budget has no startupCpuMs (the API since STARTUP-REAL-NUMBER-1221) has no absolute CPU ceiling
+  if (!skipCpu && typeof budget.startupCpuMs === 'number')
+    check('startupCpuMs', 'startup CPU', ' ms');
   check('bundleBytes', 'bundle size', ' B');
   check('bundleGzipBytes', 'gzipped bundle size', ' B');
   return problems;
@@ -121,6 +124,12 @@ export function headroomNotice(app, gzipBytes, budgetGzipBytes) {
   const pct = (share * 100).toFixed(1);
   const line = `${app} gzipped bundle ${gzipBytes} B of ${budgetGzipBytes} B (${pct}%): headroom ${headroom} B`;
   return { line, warn: share >= HEADROOM_WARN_SHARE && headroom >= 0, share, headroom };
+}
+
+/** What this change adds to the gzipped bundle over the base built in the same job (negative: it removes). Printed, never a gate. */
+export function bundleGrowthLine(app, gzipBytes, baseGzipBytes, baseRef) {
+  const delta = gzipBytes - baseGzipBytes;
+  return `${app} gzipped bundle vs ${baseRef}: ${delta >= 0 ? '+' : ''}${delta} B (${baseRef} ${baseGzipBytes} B)`;
 }
 
 /** Relative verdict: the PR may be at most `ratio` + `slackMs` slower than the base measured beside it. */
@@ -172,8 +181,16 @@ export function verdict({ measured, budget, banned = [], gate, baselineMs, prMs 
     throw new Error(
       'relative startup CPU comparison without a PR estimate (prMs): refusing to compare the PR minimum with the baseline median'
     );
+  // the promise above ("the absolute ceiling stays in force") needs a ceiling: the API has none, so no baseline means no CPU check at all
+  const unchecked =
+    gate.mode === 'absolute-baseline-unavailable' && typeof budget.startupCpuMs !== 'number';
   return [
     ...budgetProblems(measured, budget, { skipCpu: skip }),
+    ...(unchecked
+      ? [
+          'startup CPU was NOT checked: the baseline could not be built and this app has no absolute ceiling',
+        ]
+      : []),
     ...banned,
     ...(gate.mode === 'relative' ? relativeProblems(prMs, baselineMs, budget.relative) : []),
   ];
@@ -234,6 +251,18 @@ export const BANNED_BUNDLE_INPUTS = [
   {
     re: /node_modules\/zod\/v4\/locales\/(?!en\.js$|index\.js$)[^/]+$/,
     why: 'zod non-English locales (a value import of the `zod` root namespace; apps/api/src/cf/stubs/zod-root.ts, Ruling BUNDLE-BUDGET-9)',
+  },
+  {
+    re: /(node_modules\/@modelcontextprotocol\/sdk\/|\/cf\/modules\/mcp-sdk\.mjs$)/,
+    why: 'the MCP server SDK bundled into worker.js; it ships as apps/api/src/cf/modules/mcp-sdk.mjs, loaded on the first MCP call through loadMcpSdk (apps/api/src/lib/lazy-modules.ts)',
+  },
+  {
+    re: /(node_modules\/@(aws-sdk|smithy)\/|\/cf\/modules\/aws-s3\.mjs$)/,
+    why: 'the S3 SDK (about 89 KB gzip) bundled into worker.js; it ships as apps/api/src/cf/modules/aws-s3.mjs, loaded on the first upload, signed link or bucket sweep through loadS3 (apps/api/src/lib/lazy-modules.ts)',
+  },
+  {
+    re: /\/cf\/modules\/barcode-shapes\.mjs$/,
+    why: 'the barcode shape outlines (about 30 KB gzip) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shapes.mjs, loaded on the first shaped barcode through ensureBarcodeShapes (apps/api/src/lib/barcode-shapes.ts)',
   },
   {
     re: /\/cf\/modules\/barcode-shape-masks\.mjs$/,
@@ -328,6 +357,61 @@ export function printOnDiskContributors(dir, top = 40) {
 }
 
 /**
+ * QUEUE-RED-ROOTS / OPTIMIZE-1221. Report only: the top contributors to the GZIPPED Worker size, measured for real (each file under the OpenNext
+ * output is gzipped on its own, then grouped by package), because the raw-byte reports above rank by weight that gzips away and the
+ * prebundled OpenNext handler hides its inputs from the metafile. `.open-next/assets` (static files, not in the Worker) is skipped.
+ * Returns { found, pkgs, files } (rows of [name, gzipBytes]) and prints them; a missing directory prints one line saying so.
+ */
+export function printGzipContributors(dir, top = 30, log = console.log) {
+  const byPkg = new Map();
+  const files = [];
+  const walk = d => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (!(d === dir && (e.name === 'assets' || e.name === 'cache'))) walk(p);
+      } else if (e.isFile() && /\.(m?js|cjs|json|wasm|bin)$/.test(e.name)) {
+        const gz = gzipSync(readFileSync(p)).length;
+        files.push([path.relative(dir, p), gz]);
+        const m = p.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//g);
+        const pkg = m ? m[m.length - 1].replace(/^node_modules\/|\/$/g, '') : '(own code)';
+        byPkg.set(pkg, (byPkg.get(pkg) ?? 0) + gz);
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    log(`gzip contributors: ${dir} is not there (nothing to report)`);
+    return { found: false, pkgs: [], files: [] };
+  }
+  const fmt = rows => rows.map(([k, b]) => `${String(b).padStart(10)}  ${k}`).join('\n');
+  const pkgs = [...byPkg].sort((a, b) => b[1] - a[1]).slice(0, top);
+  const biggest = files.sort((a, b) => b[1] - a[1]).slice(0, top);
+  log(
+    `gzip contributors by package (top ${top}, gzip bytes of each file, under ${dir}):\n${fmt(pkgs)}`
+  );
+  log(`gzip contributors by file (top ${top}):\n${fmt(biggest)}`);
+  return { found: true, pkgs, files: biggest };
+}
+
+/** OPTIMIZE-1221: a size inside the ceiling but past `pct` of it is a warning (the next PR will trip it); over the ceiling is the blocking problem already. */
+export function nearCeilingWarnings(measured, budget, pct = 0.95) {
+  const out = [];
+  for (const [key, label] of [
+    ['bundleBytes', 'bundle size'],
+    ['bundleGzipBytes', 'gzipped bundle size'],
+  ]) {
+    const used = measured[key] / budget[key];
+    if (measured[key] <= budget[key] && used >= pct)
+      out.push(
+        `${label} is at ${(used * 100).toFixed(1)}% of the ceiling (${measured[key]} of ${budget[key]} B); keep it under ${pct * 100}%`
+      );
+  }
+  return out;
+}
+
+/**
  * Report only: which built server chunks mention a given module path, with a little context. A duplicated module (the same
  * catalogue in two layers) shows up as several consumer chunks; the importer is then one grep away.
  */
@@ -364,6 +448,46 @@ export function bannedInputProblems(metafile, bundleName = 'worker.js') {
   return BANNED_BUNDLE_INPUTS.flatMap(({ re, why }) => {
     const hits = inputs.filter(f => re.test(f));
     return hits.length ? [`${hits.length} banned bundle input(s): ${why}; e.g. ${hits[0]}`] : [];
+  });
+}
+
+/**
+ * LAZY-LOAD-COST-STANDARD-1221: modules the API Worker must NOT evaluate in its global scope. Each is reached only through a dynamic
+ * import(), so its evaluation (measured in the startup CPU profile) is paid by the first request that needs it, not by every cold start.
+ * `staticStartupProblems` walks the esbuild metafile along STATIC imports only (`import-statement`, `require-call`) from the Worker entry.
+ */
+export const LAZY_AT_STARTUP = [
+  {
+    re: /packages\/shared\/src\/smart-layer-kit\.ts$/,
+    why: 'the Smart Layer engine loads on assistant requests and its two crons only (routes/index.ts lazyRouter, cf/cron.ts dynamic import)',
+  },
+];
+
+/** One problem per LAZY_AT_STARTUP module that a static import chain from the entry reaches, with the chain. */
+export function staticStartupProblems(
+  metafile,
+  entrySuffix = 'src/worker.ts',
+  lazy = LAZY_AT_STARTUP
+) {
+  const inputs = metafile?.inputs ?? {};
+  const entry = Object.keys(inputs).find(k => k.endsWith(entrySuffix));
+  if (!entry) return [`bundle metafile has no ${entrySuffix} input`];
+  const prev = new Map([[entry, null]]);
+  const queue = [entry];
+  while (queue.length) {
+    const f = queue.shift();
+    for (const im of inputs[f]?.imports ?? []) {
+      if (im.external || im.kind === 'dynamic-import' || prev.has(im.path)) continue;
+      prev.set(im.path, f);
+      queue.push(im.path);
+    }
+  }
+  return lazy.flatMap(({ re, why }) => {
+    const hit = [...prev.keys()].find(f => re.test(f));
+    if (!hit) return [];
+    const chain = [];
+    for (let n = hit; n; n = prev.get(n)) chain.unshift(n);
+    return [`${hit} is imported statically at startup (${why}): ${chain.join(' -> ')}`];
   });
 }
 
@@ -590,10 +714,12 @@ async function main() {
     const metafile = JSON.parse(readFileSync(path.join(outdir, 'meta.json'), 'utf8'));
     printBundleContributors(metafile, BUNDLE_NAME);
     printOnDiskContributors(path.join(API, '.open-next', 'server-functions'));
+    printGzipContributors(path.join(API, '.open-next'));
     printChunkConsumers(path.join(API, '.open-next', 'server-functions'), 'messages/ar.json');
     const banned = [
       ...bannedInputProblems(metafile, BUNDLE_NAME),
       ...standInImporterProblems(metafile),
+      ...(APP_NAME === 'api' ? staticStartupProblems(metafile) : []),
     ];
     // web, admin and api must be built with scripts/ci/esbuild-utf8.cjs: no silent fall back to the ~300-550 KB bigger escaped bundle.
     {
@@ -611,6 +737,7 @@ async function main() {
     };
     const baselineRef = arg('baseline-ref');
     let base;
+    let baseGzip;
     let baselineFailed = false;
     let baselineError;
     const samples = [];
@@ -619,15 +746,17 @@ async function main() {
       if (baselineRef) {
         try {
           base = buildBaseline(baselineRef, config);
+          // read before the base folders are removed below
+          baseGzip = gzipSync(readFileSync(path.join(base.outdir, BUNDLE_NAME))).length;
         } catch (err) {
           // The baseline borrows THIS checkout's installed deps, so a PR that REMOVES a dependency main still
           // imports cannot build main ("Could not resolve 'resend'"). The PR's own build above succeeded, so
           // say so loudly, enforce the size budgets, and skip the CPU comparison (no baseline to compare with).
           baselineFailed = true;
           baselineError = String(err);
-          // Loud: the FULL error (annotation-escaped); the absolute ceiling is enforced instead (see cpuGate).
+          // Loud: the FULL error (annotation-escaped). The absolute ceiling is enforced instead where the app has one; else the verdict is red.
           console.warn(
-            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling (${budget.startupCpuMs} ms) is enforced instead.`
+            `::warning title=baseline ${baselineRef} did not build::${baselineError.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}%0AStartup CPU is NOT compared with the baseline; the ABSOLUTE ceiling is enforced instead (${budget.startupCpuMs ?? 'this app has none, so the check is red'}).`
           );
           console.error(`baseline ${baselineRef} did not build, full error:\n${baselineError}`);
         }
@@ -668,6 +797,7 @@ async function main() {
         ? {
             baseline: {
               ref: baselineRef,
+              bundleGzipBytes: baseGzip,
               startupCpuMs: minSample(baseSamples),
               medianMs: relativeEstimate(baseSamples),
               samplesMs: baseSamples.map(s => Math.round(s * 10) / 10),
@@ -688,12 +818,14 @@ async function main() {
     if (process.env.GITHUB_STEP_SUMMARY) {
       writeFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs} ms |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
+        `### ${APP_NAME} Worker startup budget\n\n| metric | measured | budget |\n|---|---|---|\n| startup CPU (min of ${runs}) | ${measured.startupCpuMs.toFixed(1)} ms | ${budget.startupCpuMs === undefined ? 'none (relative + deploy gate)' : `${budget.startupCpuMs} ms`} |\n${base ? `| vs main, median of ${samples.length} pairs | ${relativeEstimate(samples).toFixed(1)} ms vs ${relativeEstimate(baseSamples).toFixed(1)} ms | +${(budget.relative.ratio * 100).toFixed(0)}% + ${budget.relative.slackMs} ms |\n` : ''}| bundle | ${bytes} B | ${budget.bundleBytes} B |\n| bundle gzip | ${gzip} B | ${budget.bundleGzipBytes} B |\n`,
         { flag: 'a' }
       );
     }
     const headroom = headroomNotice(APP_NAME, measured.bundleGzipBytes, budget.bundleGzipBytes);
     console.log(headroom.line);
+    if (base)
+      console.log(bundleGrowthLine(APP_NAME, measured.bundleGzipBytes, baseGzip, baselineRef));
     if (process.env.GITHUB_STEP_SUMMARY)
       writeFileSync(
         process.env.GITHUB_STEP_SUMMARY,
@@ -708,6 +840,8 @@ async function main() {
       problems,
       process.argv.includes('--cpu-report-only')
     );
+    for (const w of nearCeilingWarnings(measured, budget))
+      console.log(`::warning title=${APP_NAME} Worker size near its ceiling::${w}`);
     if (reported.length)
       console.log(
         `::warning title=${APP_NAME} startup CPU (report only, not blocking)::${reported.join('; ')}`

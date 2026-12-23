@@ -45,7 +45,7 @@ export function MenuSection({
   products: Product[];
   categories: readonly MenuCategory[];
   pack: TemplateId;
-  onAddToCart: (productId: string) => Promise<void>;
+  onAddToCart: (productId: string) => Promise<boolean | void>;
   editorMode?: boolean;
 }) {
   const { store } = useStore();

@@ -47,9 +47,10 @@ describe('wishlistCardProduct', () => {
   it('keeps EVERY variant (disabled included) so the card offers "choose options"', () => {
     const p = wishlistCardProduct(row());
     expect(p.variants.map(v => v.id)).toEqual(['v1', 'v2']);
-    // variant prices in the same unit as the parent price on this surface
-    expect(p.price).toBe(5200);
-    expect(p.variants[0].price).toBe(5200);
+    // piastres, as stored: the shop's price formatter divides, so a price in pounds reads 100 times too small
+    expect(p.price).toBe(520000);
+    expect(p.variants[0].price).toBe(520000);
+    expect(wishlistCardProduct(row({ compareAtPrice: 600000 })).compareAtPrice).toBe(600000);
     expect(p.variants[1].price).toBeNull();
     // isActive is read for stock, never shipped
     expect(p.variants[0]).not.toHaveProperty('isActive');

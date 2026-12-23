@@ -7,6 +7,7 @@ import multer from 'multer';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { ShippingService } from '../services/shipping.service';
+import { purgeShopShipping } from '../lib/shop-purge';
 import { getDeliverySummary } from '../services/delivery-summary.service';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import {
@@ -848,6 +849,7 @@ router.post(
           })
         );
         for (let i = 0; i < ops.length; i += 200) await w.$transaction(ops.slice(i, i + 200));
+        await purgeShopShipping(storeId);
       }
 
       res.json({
@@ -913,6 +915,7 @@ router.delete(
         });
         return;
       }
+      await purgeShopShipping(storeId);
 
       res.json({
         success: true,

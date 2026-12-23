@@ -129,7 +129,8 @@ describe('B1.4: one vocabulary (G8, the glossary Never column)', () => {
     expect(ar.onboarding.signup).toMatchObject({
       title: 'افتح متجرك',
       subtitle: 'هتختار طريقة دفع اشتراكك قبل ما تنشر، ومش هتدفع حاجة النهارده.',
-      phoneHelp: 'رقم موبايل مصري عشان نقدر نوصلك بخصوص حسابك.',
+      phoneHelp:
+        'رقم موبايل مصري عشان نقدر نوصلك بخصوص حسابك. وإنت بتجهّز المتجر هتختار الرقم اللي يظهر للعملاء.',
       submit: 'افتح المتجر',
       submitting: 'بنفتح متجرك…',
       noAccount: 'جديد على ابدأ ستور؟',

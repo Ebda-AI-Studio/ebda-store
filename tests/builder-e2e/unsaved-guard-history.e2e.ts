@@ -62,9 +62,16 @@ for (const how of ['replace', 'push'] as const)
     // right before the router writes the new address.
     await page.addInitScript(() => {
       if (window.top !== window) return;
-      const w = window as unknown as { __held: boolean; __raced: boolean };
+      const w = window as unknown as {
+        __held: boolean;
+        __raced: boolean;
+        __adminSilentBack?: { expiry: number };
+      };
       const back = History.prototype.back;
       History.prototype.back = function () {
+        // The guard gives a step 1 s to arrive (a real browser needs milliseconds). The test now decides when this one
+        // arrives, so it stops that clock: a slow server answer must not make the guard give the step up.
+        clearTimeout(w.__adminSilentBack?.expiry);
         w.__held = true;
       };
       for (const k of ['pushState', 'replaceState'] as const) {
@@ -86,6 +93,8 @@ for (const how of ['replace', 'push'] as const)
       async route => {
         const response = await route.fetch();
         await page.waitForFunction(() => (window as unknown as { __held: boolean }).__held);
+        // Slower than the step's 1 s on purpose, as on a busy CI machine: every run proves the clock above is stopped.
+        await page.waitForTimeout(1_500);
         await route.fulfill({ response });
       }
     );

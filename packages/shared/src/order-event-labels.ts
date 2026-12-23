@@ -40,6 +40,10 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
   'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
   'order.payment_refreshed': { en: 'Payment status checked', ar: 'تم فحص حالة الدفع' },
+  'order.backorder_paid_back': {
+    en: 'Cancelled item paid back by hand',
+    ar: 'فلوس صنف ملغي اترجعت للعميل',
+  },
   'order.partial_refund': { en: 'Partial refund recorded', ar: 'تم تسجيل استرداد جزئي' },
   'order.refund_via_provider': {
     en: 'Refund sent through the payment provider',
@@ -117,6 +121,9 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
     en: 'Shipping rules overridden',
     ar: 'تم تجاوز قواعد الشحن',
   },
+  // filed on the return, shown on the order's timeline too: the same words as RETURN_EVENT_LABELS
+  'return.completed': { en: 'Return completed', ar: 'الإرجاع اكتمل' },
+  'return.exchange_completed': { en: 'Exchange completed', ar: 'الاستبدال اكتمل' },
 };
 
 /** The words for an order event kind; a kind with no entry reads as a neutral update, never as its raw name. */
@@ -179,10 +186,8 @@ export const RETURN_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   'return.rejected': { en: 'Return rejected', ar: 'تم رفض الإرجاع' },
   'return.cancelled': { en: 'Return cancelled', ar: 'تم إلغاء الإرجاع' },
   'return.received': { en: 'Items received', ar: 'تم استلام البضاعة' },
-  'return.completed': {
-    en: 'Return completed / refund issued',
-    ar: 'اكتمل الإرجاع وصدر الاسترداد',
-  },
+  // no money word: an exchange, or a refund not paid out yet, completes under the same action
+  'return.completed': { en: 'Return completed', ar: 'الإرجاع اكتمل' },
   'return.tracking_updated': { en: 'Tracking number updated', ar: 'تم تحديث رقم التتبع' },
   // the merchant opened it from the admin (New return / partial refund); rows stored before this table read properly too
   'return.created_by_merchant': { en: 'Return opened by the store', ar: 'المتجر فتح طلب الإرجاع' },

@@ -1075,6 +1075,9 @@ model Product {
   // AI_AUTOFILL_FIELDS / fieldsNeedingRefresh.
   aiFieldSources       Json          @default("{}") @map("ai_field_sources")
   aiBalanceBackup      Json?         @default("{}") @map("ai_balance_backup")
+  // Set by the AI writer of the store's own database, equal to updatedAt, while nobody but the AI has written the row since it
+  // was made. Any other write moves updatedAt away from it, so "equal" means "no edit by the merchant". NULL = not known.
+  aiOnlyUpdatedAt      DateTime?     @map("ai_only_updated_at")
   createdAt            DateTime      @default(now()) @map("created_at")
   updatedAt            DateTime      @updatedAt @map("updated_at")
   deletedAt            DateTime?     @map("deleted_at") // Soft delete support
@@ -1226,6 +1229,8 @@ model ProductCategory {
   productId  String @map("product_id")
   categoryId String @map("category_id")
   position   Int    @default(0) @map("position")
+  // 'ai' when the AI picked this category for a product that had none; NULL for every other link.
+  source     String?
 
   product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -4083,6 +4088,23 @@ model AiCallMeterDaily {
   @@index([day])
   @@index([storeId, day])
   @@map("ai_call_meter_daily")
+}
+
+/// BILLING-SWEEPS-1221 (register row 3504): one row per Cairo day and mode of the daily billing sweeps. Platform-wide, no store id,
+/// no person: the pass counts and error counts of one run (store ids only, counts only, no money amounts). `INSERT OR IGNORE` on
+/// the key means a second tick the same day in the same mode cannot start a second run.
+model BillingCycleRun {
+  /// The Cairo day, YYYY-MM-DD.
+  day         String
+  /// off | shadow | live
+  mode        String
+  startedAt   DateTime  @default(now()) @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  /// JSON: per pass, what it did (live) or would do (shadow), and its error count.
+  summaryJson String?   @map("summary_json")
+
+  @@id([day, mode])
+  @@map("billing_cycle_runs")
 }
 
 // ==========================================

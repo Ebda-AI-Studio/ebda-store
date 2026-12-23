@@ -43,7 +43,7 @@ describe('Sentry query-string scrubbing is wired everywhere', () => {
       expect.arrayContaining([
         'apps/api/src/services/sentry.service.ts',
         'apps/api/src/worker.ts',
-        'apps/web/instrumentation-client.ts',
+        'apps/web/src/lib/sentry-client.ts',
         'apps/web/sentry.server.config.ts',
         'apps/web/sentry.edge.config.ts',
         'apps/admin/instrumentation-client.ts',

@@ -21,6 +21,7 @@ import {
   ensureMoneyOpsSchema,
   ensureStockOpsSchema,
   ensurePaymentSchema,
+  patchStoreSettings,
   readStoreRecord,
   runReads,
   runWrites,
@@ -95,6 +96,11 @@ export class DoStores {
           id,
           decodeRpc<Record<string, unknown>>(fieldsJson)
         ),
+      }),
+      // the settings patch (suspension notes and the like), by the same code the DO runs
+      patchSettings: async (id: string, inputJson: string) => ({
+        ok: true as const,
+        data: patchStoreSettings(sql, META as never, id, decodeRpc(inputJson)),
       }),
     };
     const storeDelegate = doStoreDelegate(storeId, stub as never, decodeRpc as never);

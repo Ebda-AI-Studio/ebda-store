@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { toCsv } from '@/lib/csv';
 import { useT } from '@/i18n/useT';
+import { useStoredCustomerName } from '@/lib/people';
 import { DataTable } from '@/components/mobile/DataTable';
 import { apiGet, apiFetch } from '@/lib/api';
 import { formatPrice, minorToMajor } from '@/lib/format';
@@ -295,7 +296,9 @@ function TrialBalanceTab({ storeId, timeZone }: { storeId: string; timeZone: str
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted/20 px-3 py-2 text-sm font-semibold">
             <span>{tb('totals')}</span>
             <span className="font-mono">
-              {major(totals.debit)} / {major(totals.credit)}
+              <bdi dir="ltr">
+                {major(totals.debit)} / {major(totals.credit)}
+              </bdi>
             </span>
             {balanced && <span className="text-xs text-success-ink">{tb('balanced')}</span>}
           </div>
@@ -659,6 +662,7 @@ function TaxReportTab({ storeId, timeZone }: { storeId: string; timeZone: string
   const t = useT('finance.reports');
   const tt = useT('finance.reports.taxReport');
   const tc = useT('common');
+  const storedName = useStoredCustomerName();
   const [from, setFrom] = useState(() => firstOfMonth(timeZone));
   const [to, setTo] = useState(() => todayIso(timeZone));
   const [data, setData] = useState<TaxReportData | null>(null);
@@ -714,7 +718,7 @@ function TaxReportTab({ storeId, timeZone }: { storeId: string; timeZone: string
       r.kind === 'sale' ? tt('kindSale') : tt('kindReversal'),
       r.date,
       r.orderNumber,
-      r.customerName ?? '',
+      storedName(r.customerName ?? ''),
       major(r.subtotal),
       `${r.taxRate}%`,
       major(r.taxCollected),
@@ -916,7 +920,11 @@ function TaxReportTab({ storeId, timeZone }: { storeId: string; timeZone: string
                           <td className="px-3 py-2 font-mono text-sm">{row.date}</td>
                           <td className="px-3 py-2 font-mono text-sm">{row.orderNumber}</td>
                           <td className="px-3 py-2 text-muted-foreground">
-                            {row.customerName ?? <span className="italic">{tt('guest')}</span>}
+                            {row.customerName != null ? (
+                              storedName(row.customerName)
+                            ) : (
+                              <span className="italic">{tt('guest')}</span>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-end font-mono">{major(row.subtotal)}</td>
                           <td className="px-3 py-2 text-end font-mono">{row.taxRate}%</td>

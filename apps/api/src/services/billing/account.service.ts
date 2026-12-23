@@ -28,15 +28,14 @@ import {
   FREE_PLAN_CODE,
   INSTAPAY_GRACE_DAYS,
   addDays,
-  addInterval,
   isGrantedPlan,
   isInterval,
   intervalOfPeriod,
   priceFor,
   type BillingInterval,
-  addIntervalAnchored,
   intervalsCovered,
 } from './period';
+import { MAX_PAID_WAITING_DAYS, manualPeriodFor, paymentDueAt } from './manual-period';
 import { normalizeInstapayReference, type InstapayReceiptFields } from '@ebda/shared';
 import {
   InstapayReceiptService,
@@ -48,7 +47,13 @@ import { StorageService } from '../storage.service';
 import { runBillingEffects } from './billing-notify';
 import { getEntityStoreId, lookupStore } from '../../lib/definer';
 import { withSavepoint } from '../../lib/savepoint';
-import { cancellationAfterRejection, loadPayablePlan } from './subscription-billing.service';
+import {
+  cancellationAfterRejection,
+  loadPayablePlan,
+  paidForCurrentPeriod,
+  planCatalogue,
+} from './subscription-billing.service';
+import { periodStartFor, quoteManualPlanChange, type ManualPlanChangeQuote } from './proration';
 import { instapayHandle, instapayMobile, instapayPayees, instapayQrUrl } from './manual-config';
 import { sendAlert } from '../alerts.service';
 import {
@@ -79,6 +84,7 @@ import {
 import { storeUpdate } from '../../lib/repo-factory';
 import { endBillingPause, pauseForBilling, type BillingSuspendReason } from '../store-holds';
 import { notifyStandingChanged } from '../../lib/wa/standing-state';
+import { enqueuePlatformPaymentAlert } from '../../lib/platform-payment-alert';
 import { releaseInstapayReference, withClaimReleases } from '../../lib/instapay-ref-claim';
 
 type Tx = Prisma.TransactionClient;
@@ -500,21 +506,29 @@ export function newPaymentReference(): string {
   return `EBD-${out}`;
 }
 
-/** The InstaPay instructions for a subscription (handle, reference, amount). */
-export async function instapayDetails(storeId: string) {
+/**
+ * The InstaPay instructions for a subscription (handle, reference, amount). THE amount every screen states: `pick` asks it for
+ * a plan the merchant has not chosen yet.
+ */
+export async function instapayDetails(
+  storeId: string,
+  pick?: { planCode: string; interval: BillingInterval }
+) {
   const handle = instapayHandle();
   const sub = await withStore(storeId, tx =>
     tx.storeSubscription.findUnique({ where: { storeId } })
   );
   if (!sub) return null;
-  const planCode = sub.pendingPlanCode ?? sub.planCode;
+  const planCode = pick?.planCode ?? sub.pendingPlanCode ?? sub.planCode;
   // BILLING-INTERVAL-PENDING-1: the payment buys the interval the merchant picked at checkout (pending on an active
   // store), which is what the claim records; the stored `billingInterval` stays the current one until it is paid.
-  const interval: BillingInterval = isInterval(sub.pendingBillingInterval)
-    ? sub.pendingBillingInterval
-    : isInterval(sub.billingInterval)
-      ? sub.billingInterval
-      : 'monthly';
+  const interval: BillingInterval =
+    pick?.interval ??
+    (isInterval(sub.pendingBillingInterval)
+      ? sub.pendingBillingInterval
+      : isInterval(sub.billingInterval)
+        ? sub.billingInterval
+        : 'monthly');
   const plan = await prisma.plan.findUnique({ where: { code: planCode } });
   const listPrice = plan
     ? interval === 'yearly'
@@ -522,13 +536,34 @@ export async function instapayDetails(storeId: string) {
       : plan.priceMonthlyMinor
     : null;
   // Through the ONE charge-amount seam (Ebda platform VAT applied there).
-  const charge = listPrice === null ? null : await chargeFor(listPrice);
+  const now = new Date();
+  // PLAN-AI-1: a higher plan inside a paid, running period is the prorated difference (same seam as the card path).
+  const manual =
+    listPrice === null || listPrice <= 0
+      ? null
+      : await manualPlanQuote({
+          storeId,
+          sub,
+          planCode,
+          interval,
+          newPriceMinor: listPrice,
+          now,
+        });
+  const charge =
+    listPrice === null
+      ? null
+      : manual?.basis === 'prorated' && manual.quote
+        ? manual.quote.charge
+        : await chargeFor(listPrice);
   const vat: LedgerVat | null = charge ? ledgerVat(charge).vat : null;
-  const notDue = await paymentNotDueYet(
-    sub,
-    { planCode, amountMinor: charge ? charge.totalMinor : null },
-    new Date()
-  );
+  const notDue =
+    manual?.basis === 'prorated'
+      ? false
+      : await paymentNotDueYet(
+          sub,
+          { planCode, amountMinor: charge ? charge.totalMinor : null },
+          now
+        );
   return {
     /** A pending downgrade that is not due yet: callers that SHOW payment details to the merchant hide them (QA-123). */
     notDue,
@@ -539,6 +574,8 @@ export async function instapayDetails(storeId: string) {
     planCode,
     interval,
     amountMinor: charge ? charge.totalMinor : null,
+    /** PLAN-AI-1: the amount is the prorated difference of a mid-period upgrade (the period is kept). */
+    prorated: manual?.basis === 'prorated',
     /** Ebda VAT inside the amount + TRN/legal name; null = no VAT line. */
     vat,
   };
@@ -763,85 +800,51 @@ export async function paymentNotDueYet(
   );
 }
 
-/** When the payment of a live subscription is (or was) due; null = canceled or granted, nothing is due. */
-function paymentDueAt(sub: {
-  status: string;
-  trialEndsAt: Date | null;
-  currentPeriodEnd: Date | null;
-}): Date | null {
-  if (sub.status === 'trialing') return sub.trialEndsAt ?? sub.currentPeriodEnd;
-  return sub.status === 'active' || sub.status === 'past_due' ? sub.currentPeriodEnd : null;
-}
-
-/**
- * Ruling RECEIPT-PERIOD-START-1: the most waiting days a merchant pays for. A longer wait is our own slowness and costs the
- * merchant nothing; it also keeps every new period (a month or more) from being over at the approval.
- */
-const MAX_PAID_WAITING_DAYS = 7;
-
-/**
- * Where a manually paid period starts (audit M2): never before the time the store
- * already has. Paying early (reminders start 7 days ahead) starts at the current period
- * end; paying during the trial starts at the trial end; paying late, or from canceled,
- * starts now. Ruling RECEIPT-PERIOD-START-1: `stayedOpen` (`receiptWaitedOpen`) = the store was open while the receipt
- * waited, so a late period starts at the old due date and the waiting days are paid days, at most MAX_PAID_WAITING_DAYS of them.
- * Pure: unit-tested and mutation-checked.
- */
-export function manualPeriodFor(
-  sub: {
-    status: string;
-    trialEndsAt: Date | null;
-    currentPeriodEnd: Date | null;
-    billingAnchorDay?: number | null;
-  } | null,
-  interval: BillingInterval,
-  now: Date,
-  stayedOpen = false
-): { periodStart: Date; periodEnd: Date } {
-  let start = now;
-  const dueAt = sub && paymentDueAt(sub);
-  if (stayedOpen && dueAt && dueAt <= now) {
-    const earliest = addDays(now, -MAX_PAID_WAITING_DAYS);
-    start = dueAt > earliest ? dueAt : earliest;
-  } else if (sub?.status === 'trialing' && sub.trialEndsAt && sub.trialEndsAt > now) {
-    start = sub.trialEndsAt;
-  } else if (
-    (sub?.status === 'active' || sub?.status === 'past_due') &&
-    sub.currentPeriodEnd &&
-    sub.currentPeriodEnd > now
-  ) {
-    start = sub.currentPeriodEnd;
-  }
-  // clamp from the cycle's anchor day (M-125); a store with none yet anchors on this period's start
-  // The anchor only continues a LIVE cycle (the period starts where the previous one ended). A period that starts
-  // now (lapsed / canceled / first payment) begins a new cycle on its own day, whatever an old anchor says.
-  const continuesCycle =
-    !!sub?.currentPeriodEnd &&
-    start.getTime() === sub.currentPeriodEnd.getTime() &&
-    sub.status !== 'trialing';
-  return {
-    periodStart: start,
-    periodEnd: addIntervalAnchored(
-      start,
-      interval,
-      continuesCycle ? (sub?.billingAnchorDay ?? start.getUTCDate()) : start.getUTCDate()
-    ),
-  };
-}
+export { manualPeriodFor }; // moved to ./manual-period (pure); re-exported for the tests and callers that import it from here
 
 export async function suggestManualPeriod(
   storeId: string,
   interval: BillingInterval,
   now: Date = new Date()
 ) {
-  return withStore(storeId, async tx =>
-    manualPeriodFor(
-      await tx.storeSubscription.findUnique({ where: { storeId } }),
-      interval,
-      now,
-      await receiptWaitedOpen(tx, storeId)
-    )
-  );
+  return withStore(storeId, async tx => {
+    const sub = await tx.storeSubscription.findUnique({ where: { storeId } });
+    const stayedOpen = await receiptWaitedOpen(tx, storeId);
+    // The same terms an approval uses: a waiting claim's first, else the chosen plan paid now.
+    const claim = await tx.manualPaymentClaim.findFirst({
+      where: {
+        storeId,
+        status: 'pending',
+        billingInterval: interval,
+        NOT: { planCode: { startsWith: 'addon:' } },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { planCode: true, amountMinor: true, createdAt: true },
+    });
+    const planCode = claim?.planCode ?? sub?.pendingPlanCode;
+    const plan = planCode ? (await planCatalogue()).find(p => p.code === planCode) : null;
+    const price = plan ? priceFor(plan, interval) : null;
+    if (sub && planCode && price) {
+      const ask = {
+        storeId,
+        sub,
+        planCode,
+        interval,
+        newPriceMinor: price,
+        now,
+        stayedOpen,
+        inTx: tx,
+      };
+      if (claim) {
+        const { periodStart, periodEnd } = await claimTerms({ ...ask, claim });
+        return { periodStart, periodEnd };
+      }
+      const quote = await manualPlanQuote(ask);
+      if (quote.basis === 'prorated')
+        return { periodStart: quote.periodStart, periodEnd: quote.periodEnd };
+    }
+    return manualPeriodFor(sub, interval, now, stayedOpen);
+  });
 }
 
 const isOpen = (s: { status: string; billingSuspendedReason: string | null } | null) =>
@@ -928,7 +931,9 @@ async function submitSubscriptionReceiptInner(args: {
     const sub = await tx.storeSubscription.findUnique({ where: { storeId: args.storeId } });
     // QA-123 (b): InstaPay is transfer first, receipt second, so the money may already be sent. NEVER refuse the
     // receipt: it becomes a claim flagged PAYMENT_NOT_DUE and waits for the operator (never-reject-an-external-money-fact).
-    const notDue = await paymentNotDueYet(sub, details, now);
+    // (a prorated upgrade pays LESS than the current plan's price, but it is an upgrade: never "not due", PLAN-AI-1)
+    const notDue =
+      'prorated' in details && details.prorated ? false : await paymentNotDueYet(sub, details, now);
     if (args.addon) {
       // One open confirmation per add-on: a second submit while one waits is a duplicate, not another purchase.
       // FAST PATH ONLY: count-then-insert is not atomic, so this check alone cannot stop two concurrent submits. The
@@ -1186,21 +1191,45 @@ export async function listClaimsForAdmin(status: 'pending' | 'confirmed' | 'reje
       if (receiptHolds(sub, review)) holds.set(sub.storeId, 'keeps_open');
       else if (review.rejected?.last) holds.set(sub.storeId, 'no_more_time');
     }
-    return claims.map(c => {
-      const r = receipts.find(x => x.claimId === c.id);
-      const sub = subs.find(x => x.storeId === c.storeId) ?? null;
-      const interval: BillingInterval = isInterval(c.billingInterval)
-        ? c.billingInterval
-        : 'monthly';
-      const period = manualPeriodFor(sub, interval, now, stayedOpen(c));
-      return {
-        claim: c,
-        receipt: r ? toReceiptView(r) : null,
-        period,
-        receiptHold: stayedOpen(c) ? (holds.get(c.storeId) ?? null) : null,
-        subStatus: sub?.status ?? null,
-      };
-    });
+    const catalogue = await planCatalogue();
+    return Promise.all(
+      claims.map(async c => {
+        const r = receipts.find(x => x.claimId === c.id);
+        const sub = subs.find(x => x.storeId === c.storeId) ?? null;
+        const interval: BillingInterval = isInterval(c.billingInterval)
+          ? c.billingInterval
+          : 'monthly';
+        // The period an approval would set, from the same terms the approval uses. Add-on claims buy no plan period.
+        const plan = catalogue.find(p => p.code === c.planCode);
+        const price = plan ? priceFor(plan, interval) : null;
+        // A row whose terms cannot be read suggests the ordinary period and never fails the whole queue: the approval
+        // reads them again and refuses what does not fit.
+        const terms =
+          c.status === 'pending' && sub && price
+            ? await claimTerms({
+                storeId: c.storeId,
+                sub,
+                planCode: c.planCode,
+                interval,
+                newPriceMinor: price,
+                now,
+                stayedOpen: stayedOpen(c),
+                claim: c,
+              }).catch(err => {
+                logger.error({ err, claimId: c.id }, '[billing] claim terms could not be read');
+                return null;
+              })
+            : null;
+        const period = terms ?? manualPeriodFor(sub, interval, now, stayedOpen(c));
+        return {
+          claim: c,
+          receipt: r ? toReceiptView(r) : null,
+          period,
+          receiptHold: stayedOpen(c) ? (holds.get(c.storeId) ?? null) : null,
+          subStatus: sub?.status ?? null,
+        };
+      })
+    );
   };
   const include = {
     store: { select: { name: true, slug: true, status: true, billingSuspendedReason: true } },
@@ -1657,12 +1686,47 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       },
       select: { amountMinor: true, billingInterval: true, createdAt: true },
     });
+    // (createdAt also decides what the claim was quoted as, below)
     // Ruling BILLING-AMOUNT-GUARD-1 + PERIOD-INTERVALS-1. Row lock first: a free-month grant (grants.service) moves
     // currentPeriodEnd under the same lock, so the period computed below is never from a read a grant is about to change.
     await lockSubscription(tx, input.storeId);
     const sub = await tx.storeSubscription.findUnique({ where: { storeId: input.storeId } });
     const stayedOpen = await receiptWaitedOpen(tx, input.storeId);
-    const rule = manualPeriodFor(sub, input.interval, now, stayedOpen);
+    // PLAN-AI-1 (Ruling G35-PRORATE-1): a higher plan paid inside a paid, running period is the prorated difference with the
+    // period kept, like the card path. An operator's explicit period keeps today's full-price rule.
+    const manualQuote = await manualPlanQuote({
+      storeId: input.storeId,
+      sub,
+      planCode: plan.code,
+      interval: input.interval,
+      newPriceMinor: price,
+      now,
+      stayedOpen,
+      inTx: tx,
+    });
+    const claimRead = claim
+      ? await claimTerms({
+          storeId: input.storeId,
+          sub,
+          planCode: plan.code,
+          interval: input.interval,
+          newPriceMinor: price,
+          now,
+          stayedOpen,
+          inTx: tx,
+          claim,
+        })
+      : null;
+    // an operator's explicit period sets the period, never what the claim's money is worth
+    const terms = explicit ? null : claimRead;
+    const fullMinor = (await chargeFor(price)).totalMinor;
+    const paidInFull = !!terms?.paidInFull;
+    const prorated = terms ? terms.prorated : !explicit && manualQuote.basis === 'prorated';
+    const rule =
+      terms ??
+      (prorated
+        ? { periodStart: manualQuote.periodStart, periodEnd: manualQuote.periodEnd }
+        : manualPeriodFor(sub, input.interval, now, stayedOpen));
     const { periodStart, periodEnd } = explicit
       ? { periodStart: input.periodStart!, periodEnd: input.periodEnd! }
       : rule;
@@ -1685,7 +1749,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           { claimIntervals: 1 }
         );
       }
-      expectedAmountMinor = claim.amountMinor;
+      expectedAmountMinor = claimRead?.expectedAmountMinor ?? claim.amountMinor;
     } else {
       // No claim: the list price for EVERY interval of the explicit period, so a 12-month period cannot ride on a 1-month payment.
       if (explicit) {
@@ -1699,7 +1763,9 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
           throw new AppError(400, 'INVALID_PERIOD', 'The period is too long for a manual payment');
         }
       }
-      expectedAmountMinor = (await chargeFor(price)).totalMinor * periodIntervals;
+      expectedAmountMinor = prorated
+        ? manualQuote.expectedAmountMinor
+        : fullMinor * periodIntervals;
     }
     if (input.amountMinor !== expectedAmountMinor && !overrideReason) {
       throw new AppError(
@@ -1716,6 +1782,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     // QA-123 (b): a downgrade is not paid for a year ahead; an operator who really means it gives the period explicitly.
     if (
       !explicit &&
+      !prorated && // a prorated upgrade pays LESS than the current plan's price, but it is an upgrade, never "not due"
       (await paymentNotDueYet(sub, { planCode: plan.code, amountMinor: input.amountMinor }, now))
     ) {
       throw new AppError(
@@ -1735,11 +1802,16 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       paidAt: input.paidAt.toISOString(),
       periodStart: periodStart.toISOString(),
       periodEnd: periodEnd.toISOString(),
+      ...(prorated ? { prorated: true } : {}),
       periodRule: explicit
         ? 'operator_override'
-        : stayedOpen
-          ? `max(current_end, now - ${MAX_PAID_WAITING_DAYS} days) (receipt waited, store open)`
-          : 'max(now, current_end)',
+        : prorated
+          ? 'prorated_upgrade_keeps_period (G35-PRORATE-1)'
+          : paidInFull
+            ? 'full_price_upgrade_starts_now'
+            : stayedOpen
+              ? `max(current_end, now - ${MAX_PAID_WAITING_DAYS} days) (receipt waited, store open)`
+              : 'max(now, current_end)',
       previousPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       previousStatus: sub?.status ?? null,
       // what this payment is about to overwrite: a full void puts the subscription back to exactly this (recordManualRefund, payment-snapshot.ts)
@@ -1762,7 +1834,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
       billingAnchorDay:
         !explicit &&
         sub?.billingAnchorDay &&
-        sub.currentPeriodEnd?.getTime() === periodStart.getTime()
+        (prorated || sub.currentPeriodEnd?.getTime() === periodStart.getTime())
           ? sub.billingAnchorDay
           : periodStart.getUTCDate(),
       trialEndsAt: null,
@@ -1909,8 +1981,6 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
   // Also for a replay: it may just have written the plan that the first try could not (the heal above).
   await afterPlanChange(input.storeId);
   if (!result.duplicate) {
-    // the approved receipts' screenshots are deleted now that the approval has committed (M-003; a miss is retried weekly)
-    await InstapayReceiptService.deleteImages(input.storeId, result.approvedReceiptIds ?? []);
     await reconcileStoreAccess(input.storeId);
     await runBillingEffects([
       {
@@ -2236,6 +2306,176 @@ export const submitSubscriptionReceipt = async (
   const out = await withClaimReleases(() => submitSubscriptionReceiptInner(args));
   // INSTAPAY-AUTO-1: ask the auto-confirm job to decide, AFTER the claim committed. Never throws (fail-fast inside) and never blocks the merchant.
   const { enqueueAutoConfirm } = await import('./instapay-auto-confirm.service.js');
-  await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
+  const auto = await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => 'failed' as const);
+  // Nobody but a person will decide this one (auto-confirm is off, or could not be asked): alert the operator now. When the decision job
+  // was asked, that job alerts if it leaves the payment to a person, so an automatically confirmed payment never asks for a review.
+  if (auto !== 'queued') await enqueuePlatformPaymentAlert(args.storeId, out.claim.id);
   return out;
 };
+
+/**
+ * PLAN-AI-1 / Ruling G35-PRORATE-1, manual + InstaPay path: price paying for `planCode` at `interval` NOW. A higher plan inside a
+ * paid, running period of the same interval is the prorated difference with the period kept (same function, rounding and VAT as the
+ * card path); everything else is the usual full price from `manualPeriodFor`. Read by the InstaPay details (what the merchant is
+ * told) and by `recordManualPayment` (what the receipt is checked against), so the two cannot disagree.
+ */
+/**
+ * Was this claim quoted as the difference for the days left? The claim keeps only its amount, so the same seam is asked
+ * again as of the day it was sent, on the period running then. null = it was a full price.
+ */
+async function claimQuotedAsDifference(
+  args: Parameters<typeof manualPlanQuote>[0] & { sentAt?: Date }
+): Promise<{ stillRuns: boolean; periodStart: Date; periodEnd: Date; quotedMinor: number } | null> {
+  const { sub, interval, sentAt, now } = args;
+  const end = sub?.currentPeriodEnd;
+  if (!sub || !end || !sentAt) return null;
+  const start = sub.currentPeriodStart ?? periodStartFor(end, interval);
+  const renewedSince = sentAt < start;
+  const then = renewedSince
+    ? { currentPeriodStart: periodStartFor(start, interval), currentPeriodEnd: start }
+    : { currentPeriodStart: start, currentPeriodEnd: end };
+  // `active`: the daily job has marked a period that ran out `past_due` since
+  const quote = await manualPlanQuote({
+    ...args,
+    sub: { ...sub, ...then, status: 'active' },
+    now: sentAt,
+  });
+  if (quote.basis !== 'prorated') return null;
+  return {
+    stillRuns: !renewedSince && end > now,
+    periodStart: start,
+    periodEnd: end,
+    quotedMinor: quote.expectedAmountMinor,
+  };
+}
+
+/**
+ * THE terms of a waiting plan claim if it is approved now: the period it buys, the amount the approval accepts
+ * (`expectedAmountMinor`) and the amount we would have quoted it (`quotedMinor`, what the automatic confirmation requires).
+ * Read by `recordManualPayment`, the automatic confirmation and the review queue, so the three cannot disagree.
+ */
+export async function claimTerms(
+  args: Parameters<typeof manualPlanQuote>[0] & {
+    claim: { amountMinor: number; createdAt: Date };
+  }
+) {
+  const { claim, ...ask } = args;
+  const quote = await manualPlanQuote(ask);
+  // A claim buys what it was quoted for, however late we approve it.
+  const fullMinor = (await chargeFor(ask.newPriceMinor)).totalMinor;
+  const difference =
+    claim.amountMinor < fullMinor
+      ? await claimQuotedAsDifference({ ...ask, sentAt: claim.createdAt })
+      : null;
+  // The full price for a higher plan inside a paid period (quoted before there were differences, or while past due) buys a
+  // whole period from today, never the few days left.
+  const paidInFull = !difference && claim.amountMinor >= fullMinor && quote.basis === 'prorated';
+  const prorated = !paidInFull && (difference ? difference.stillRuns : quote.basis === 'prorated');
+  const { periodStart, periodEnd } = prorated
+    ? (difference ?? quote)
+    : manualPeriodFor(
+        paidInFull ? null : ask.sub,
+        ask.interval,
+        ask.now,
+        paidInFull ? undefined : ask.stayedOpen
+      );
+  // A difference whose period is over bought nothing that is left: the next period costs the full price.
+  const over = !!difference && !difference.stillRuns;
+  // A claim below the full price buys only what it was quoted for. Once money has moved since it was sent (another receipt
+  // approved, a card upgrade, a refund of the base payment) or its period is gone, it needs the difference as it stands now,
+  // else the full price: the approval then says so and a person decides.
+  const holds =
+    claim.amountMinor >= fullMinor ||
+    ((!difference || (!over && claim.amountMinor >= difference.quotedMinor)) &&
+      !(await billingMovedSince(ask.storeId, ask.sub, claim.createdAt, ask.inTx)));
+  const owedMinor = difference && !over ? difference.quotedMinor : fullMinor;
+  return {
+    periodStart,
+    periodEnd,
+    prorated,
+    paidInFull,
+    expectedAmountMinor: holds ? claim.amountMinor : owedMinor,
+    quotedMinor: owedMinor,
+  };
+}
+
+/**
+ * Did the plan or its money change after `since`? The subscription row (a plan assigned without money), or plan money that
+ * SETTLED since (a card event is created when the attempt starts and flipped later). Add-on money never counts.
+ */
+async function billingMovedSince(
+  storeId: string,
+  sub: object | null,
+  since: Date | undefined,
+  inTx?: Tx
+) {
+  if (!since) return false;
+  const touched = (sub as { updatedAt?: Date } | null)?.updatedAt;
+  if (touched && touched > since) return true;
+  const find = (tx: Tx) =>
+    tx.billingEvent.findMany({
+      where: { storeId, status: 'succeeded', updatedAt: { gt: since } },
+      select: { planCode: true },
+    });
+  const events = await (inTx ? find(inTx) : withStore(storeId, find));
+  return events.some(e => !e.planCode?.startsWith('addon:'));
+}
+
+async function manualPlanQuote(args: {
+  storeId: string;
+  sub: {
+    planCode: string;
+    status: string;
+    billingInterval: string;
+    currentPeriodStart: Date | null;
+    currentPeriodEnd: Date | null;
+    trialEndsAt: Date | null;
+    billingAnchorDay?: number | null;
+  } | null;
+  planCode: string;
+  interval: BillingInterval;
+  newPriceMinor: number;
+  now: Date;
+  stayedOpen?: boolean;
+  inTx?: Tx;
+}): Promise<ManualPlanChangeQuote> {
+  const { sub, interval, now } = args;
+  const vat = await resolvePlatformVat();
+  let currentPriceMinor = Number.MAX_SAFE_INTEGER; // nothing to compare = never an upgrade = the full price
+  let paidTotalMinor: number | null | undefined;
+  const ends = sub?.currentPeriodEnd ?? null;
+  if (
+    sub &&
+    sub.status === 'active' &&
+    ends &&
+    ends.getTime() > now.getTime() &&
+    sub.planCode !== args.planCode &&
+    sub.billingInterval === interval
+  ) {
+    const catalogue = await planCatalogue();
+    const current = catalogue.find(p => p.code === sub.planCode);
+    const currentPrice = current ? priceFor(current, interval) : null;
+    if (currentPrice && currentPrice > 0) {
+      currentPriceMinor = currentPrice;
+      const periodStart = sub.currentPeriodStart ?? periodStartFor(ends, interval);
+      const paid = await paidForCurrentPeriod(
+        args.storeId,
+        periodStart,
+        catalogue.map(p => p.code),
+        { planCode: sub.planCode, periodEnd: ends },
+        args.inTx
+      );
+      paidTotalMinor = paid.currentPlanPaidInFull ? null : paid.paidMinor;
+    }
+  }
+  return quoteManualPlanChange({
+    sub,
+    interval,
+    currentPriceMinor,
+    newPriceMinor: args.newPriceMinor,
+    now,
+    vat,
+    paidTotalMinor,
+    stayedOpen: args.stayedOpen,
+  });
+}

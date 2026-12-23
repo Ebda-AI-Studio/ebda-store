@@ -42,7 +42,9 @@ vi.mock('../../apps/api/src/lib/definer', () => ({
   getEntityStoreId: async () => '11111111-1111-4111-8111-111111111111',
   getBillingRefundStoreId: async () => null,
 }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn(async () => undefined),
 }));
 // The store row's own suspension (Postgres/DO side, bust caches, owner cascade) is account.service's job and is covered

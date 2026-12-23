@@ -128,11 +128,7 @@ describe('a missed deadline is an error page, not an empty answer', () => {
     ['the layout read', (u: URL) => path(u, '/layout')],
     [
       'the latest-products fallback read',
-      (u: URL) =>
-        path(u, '/public/products') &&
-        !u.searchParams.has('featured') &&
-        u.searchParams.get('limit') === '8' &&
-        [...u.searchParams.keys()].length === 1,
+      (u: URL) => path(u, '/public/products') && u.search === '?limit=8&facets=0',
     ],
   ])('home main content: %s', async (_name, hangs) => {
     apiWhere(hangs);
