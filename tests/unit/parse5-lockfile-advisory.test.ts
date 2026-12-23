@@ -28,9 +28,7 @@ describe('the lockfile carries no vulnerable parse5 (GHSA-wp8c-jm64-5g84)', () =
   });
   it('no parse5 in the affected range 7.0.0 to 8.1.1', () => {
     const bad = parse5Copies
-      .filter(
-        ([, p]) => p.version && atLeast(p.version, '7.0.0') && lessThan(p.version, '8.1.1')
-      )
+      .filter(([, p]) => p.version && atLeast(p.version, '7.0.0') && lessThan(p.version, '8.1.1'))
       .map(([path, p]) => `${path}@${p.version}`);
     expect(bad).toEqual([]);
   });
