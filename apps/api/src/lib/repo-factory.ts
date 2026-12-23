@@ -1057,7 +1057,28 @@ export interface MoneyClient {
     failed: Array<{ orderId: string; orderNumber: string; error: string }>;
     /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
     applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
+    /** switch on only: the plan was last seen without books, so the alarm posts nothing */
+    booksPlanOff?: boolean;
+    /** switch on only: orders whose entry the store's alarm failed to post 3 times or more, not told in the last 24 hours */
+    booksStuck?: Array<{ orderId: string; attempts: number; code: string }>;
+    /** entries the alarm trimmed to what the sale still held; reported until `booksAlertsSent` names them */
+    booksTrimmed?: Array<{
+      id: string;
+      kind: string;
+      orderId: string;
+      body: string;
+      context?: Record<string, unknown>;
+    }>;
   }>;
+  /** Switch the self-correcting books of this store on or off (BOOKS-REPAIR-STEP1-1222). Every store starts off. */
+  booksSelfCorrect(a: { on: boolean }): Promise<{ on: boolean }>;
+  /** Tell the store whether its plan has books (`accounting.basic`); without them the alarm posts nothing (the hourly sale repair goes on). */
+  booksPlan(a: { allowed: boolean }): Promise<{ allowed: boolean }>;
+  /** These books alerts were delivered: stuck orders are quiet for 24 hours, trimmed entries are done. */
+  booksAlertsSent(a: {
+    stuckOrderIds: string[];
+    trimmedIds: string[];
+  }): Promise<{ confirmed: number }>;
   /**
    * Restore a sale a part refund reversed whole (`<orderId>:correction` re-posts it) and book each recorded refund through its
    * ordinary path, one transaction per order. Dry run by default; a real run needs the digests its dry run returned.
@@ -1102,7 +1123,7 @@ export interface MoneyClient {
     refundExcess?: { orders: number; sample: string[] };
     /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
     refundMissing?: { returns: number; sample: string[] };
-    /** store credit given on standing orders with no refund journal entry; alert only, the repair tool does not book these */
+    /** store credit given on standing orders with no refund journal entry; the repair books the returns, not credit given without one */
     storeCreditMissing?: { refunds: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
@@ -2221,6 +2242,9 @@ export function makeMoneyClient(
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
     journalRepairSales: a => call('journalRepairSales', a),
+    booksSelfCorrect: a => call('booksSelfCorrect', a),
+    booksPlan: a => call('booksPlan', a),
+    booksAlertsSent: a => call('booksAlertsSent', a),
     journalCorrectExcess: a => call('journalCorrectExcess', a),
     journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),

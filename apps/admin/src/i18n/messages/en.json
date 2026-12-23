@@ -6856,6 +6856,7 @@
     "storeUnavailable": "Store unavailable",
     "noStore": "No store",
     "actionLabels": {
+      "accounting_books_self_correct": "Books self-correct switched",
       "finance_gateway_payout_imported": "Card payout imported",
       "finance_gateway_payout_undone": "Card payout undone",
       "finance_gateway_payout_line_settled": "Payout line settled",
@@ -7243,6 +7244,7 @@
       }
     },
     "detailLabels": {
+      "on": "On",
       "confirmSeparate": "Confirmed separately",
       "payouts": "Payouts",
       "reversedEntry": "Reversed entry",

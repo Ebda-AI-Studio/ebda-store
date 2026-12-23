@@ -1574,8 +1574,8 @@ export function countRefundJournalMissing(
 /**
  * Detection only (daily reconcile, register row 3322): store credit given on an order that still stands and never booked. A
  * completed store-credit return, or store credit given outside a return, with no `<orderId>:partial:<key>` entry. Counted apart
- * from `countRefundJournalMissing` on purpose: that one is exactly the set the repair tool books, and the tool does not book
- * these. A return of an order whose every unit is back is in that set already, so it is left out here.
+ * from `countRefundJournalMissing`: the repair tool books the returns counted here too (#1606), but not the store credit given
+ * outside a return, which a person has to check. A return of an order whose every unit is back is in that set already, so it is left out here.
  */
 export function countStoreCreditJournalMissing(
   db: SyncSql,

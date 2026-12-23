@@ -6856,6 +6856,7 @@
     "storeUnavailable": "المتجر غير متاح",
     "noStore": "بدون متجر",
     "actionLabels": {
+      "accounting_books_self_correct": "غيّرنا التصحيح الذاتي للدفاتر",
       "finance_gateway_payout_imported": "سجّل تحصيل البطاقات",
       "finance_gateway_payout_undone": "رجّع تحصيل البطاقات",
       "finance_gateway_payout_line_settled": "سوّى بند التحصيل",
@@ -7243,6 +7244,7 @@
       }
     },
     "detailLabels": {
+      "on": "مشغّل",
       "confirmSeparate": "اتأكد لوحده",
       "payouts": "التحصيلات",
       "reversedEntry": "قيد معكوس",

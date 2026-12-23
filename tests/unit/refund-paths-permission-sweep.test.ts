@@ -112,6 +112,8 @@ const SUPER_ADMIN_FILES = new Set(['admin.routes.ts', 'admin-ci.routes.ts']);
 const ADMIN_MONEY_ROUTE_ALLOWLIST: Record<string, string> = {
   'admin-ci.routes.ts /accounting/sale-journal-backfill':
     'posts the missing SALE entry only (no refund money); super_admin + MFA via ...superAdmin, asserted below',
+  'admin-ci.routes.ts /accounting/books-self-correct':
+    'switches who posts the books entries of one store, moves no money; super_admin + MFA via ...superAdmin, asserted below',
   'admin.routes.ts /stores/:id/repair-product-names': 'repairs product names, moves no money',
   'finance.routes.ts /:storeId/finance/journal':
     'a manual journal entry by the store admin (MFA + store_admin/super_admin + store access + accounting.basic, asserted below); no refund money',
@@ -119,7 +121,7 @@ const ADMIN_MONEY_ROUTE_ALLOWLIST: Record<string, string> = {
     'reverses a manual entry: same chain as above, asserted below; no refund money',
 };
 
-const MONEY_ROUTE_PATH = /refund|repair|journal/i;
+const MONEY_ROUTE_PATH = /refund|repair|journal|books/i;
 // Any router file, single- or double-quoted or template path: the capture group 2 is the path.
 const routeDeclAny = /router\.(?:post|put|patch|delete)\(\s*(['"`])([^'"`]*)\1/g;
 

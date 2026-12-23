@@ -62,48 +62,72 @@ describe('generated schema is current', () => {
       'cf-0014_auto_book_existing_off',
       'cf-0015_newsletter_welcome_email_status',
       'cf-0016_gold_rates_append_only',
+      'cf-0017_books_outbox',
+      'cf-0018_books_outbox_triggers',
       'cf-0019_ai_write_marks',
       'cf-0020_order_events_refund_index',
       'cf-0021_hot_path_indexes',
       'cf-0022_backorder_fills',
       'cf-0023_gateway_payouts',
     ]);
-    expect(STORE_MIGRATIONS[16].sql).toBe(
+    const sqlOf = (id: string) => STORE_MIGRATIONS.find(m => m.id === id)?.sql;
+    expect(sqlOf('cf-0017_books_outbox')).toBe(read('migrations/store/0017_books_outbox.sql'));
+    expect(sqlOf('cf-0018_books_outbox_triggers')).toBe(
+      read('migrations/store/0018_books_outbox_triggers.sql')
+    );
+    expect(sqlOf('cf-0020_order_events_refund_index')).toBe(
       read('migrations/store/0020_order_events_refund_index.sql')
     );
-    expect(STORE_MIGRATIONS[17].sql).toBe(read('migrations/store/0021_hot_path_indexes.sql'));
+    expect(sqlOf('cf-0021_hot_path_indexes')).toBe(
+      read('migrations/store/0021_hot_path_indexes.sql')
+    );
     // row 629: only the two new tables, every statement safe to repeat (expand-only)
     const payouts = read('migrations/store/0023_gateway_payouts.sql');
-    expect(STORE_MIGRATIONS[19].sql).toBe(payouts);
+    expect(sqlOf('cf-0023_gateway_payouts')).toBe(payouts);
     expect(
       [...payouts.matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)"/g)].map(m => m[1]).sort()
     ).toEqual(['gateway_payout_lines', 'gateway_payouts']);
     expect(payouts).not.toMatch(/\b(DROP|ALTER|DELETE|UPDATE\s+")/);
     expect(typeof emitStoreMigrationsTs).toBe('function');
-    expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
-    expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
-    expect(STORE_MIGRATIONS[3].sql).toBe(read('migrations/store/0004_template_current.sql'));
-    expect(STORE_MIGRATIONS[4].sql).toBe(
+    expect(sqlOf('cf-0001_init')).toBe(read('migrations/store/0001_init.sql'));
+    expect(sqlOf('cf-0002_invariants')).toBe(read('migrations/store/0002_invariants.sql'));
+    expect(sqlOf('cf-0004_template_current')).toBe(
+      read('migrations/store/0004_template_current.sql')
+    );
+    expect(sqlOf('cf-0005_reorder_rules_one_per_item')).toBe(
       read('migrations/store/0005_reorder_rules_one_per_item.sql')
     );
-    expect(STORE_MIGRATIONS[6].sql).toBe(read('migrations/store/0007_journal_sources.sql'));
-    expect(STORE_MIGRATIONS[9].sql).toBe(read('migrations/store/0011_shopify_import_limits.sql'));
-    expect(STORE_MIGRATIONS[10].sql).toBe(
+    expect(sqlOf('cf-0007_journal_sources')).toBe(
+      read('migrations/store/0007_journal_sources.sql')
+    );
+    expect(sqlOf('cf-0011_shopify_import_limits')).toBe(
+      read('migrations/store/0011_shopify_import_limits.sql')
+    );
+    expect(sqlOf('cf-0012_shopify_import_currency_gate')).toBe(
       read('migrations/store/0012_shopify_import_currency_gate.sql')
     );
-    expect(STORE_MIGRATIONS[11].sql).toBe(read('migrations/store/0013_order_delivery_unset.sql'));
+    expect(sqlOf('cf-0013_order_delivery_unset')).toBe(
+      read('migrations/store/0013_order_delivery_unset.sql')
+    );
     expect(read('migrations/store/0013_order_delivery_unset.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 13, 'StoreDO: columns added after 0001 (migration 13)')
     );
-    expect(STORE_MIGRATIONS[12].sql).toBe(read('migrations/store/0014_auto_book_existing_off.sql'));
-    expect(STORE_MIGRATIONS[13].sql).toBe(
+    expect(sqlOf('cf-0014_auto_book_existing_off')).toBe(
+      read('migrations/store/0014_auto_book_existing_off.sql')
+    );
+    expect(sqlOf('cf-0015_newsletter_welcome_email_status')).toBe(
       read('migrations/store/0015_newsletter_welcome_email_status.sql')
     );
-    expect(STORE_MIGRATIONS[14].sql).toBe(read('migrations/store/0016_gold_rates_append_only.sql'));
+    expect(sqlOf('cf-0016_gold_rates_append_only')).toBe(
+      read('migrations/store/0016_gold_rates_append_only.sql')
+    );
     expect(read('migrations/store/0015_newsletter_welcome_email_status.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 15, 'StoreDO: columns added after 0001 (migration 15)')
     );
-    expect(STORE_MIGRATIONS[15].sql).toBe(read('migrations/store/0019_ai_write_marks.sql'));
+    // by id, not by position: a number landing in between (0017/0018 are the books outbox) moves every index after it
+    expect(STORE_MIGRATIONS.find(m => m.id === 'cf-0019_ai_write_marks')?.sql).toBe(
+      read('migrations/store/0019_ai_write_marks.sql')
+    );
     expect(read('migrations/store/0019_ai_write_marks.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 19, 'StoreDO: columns added after 0001 (migration 19)')
     );

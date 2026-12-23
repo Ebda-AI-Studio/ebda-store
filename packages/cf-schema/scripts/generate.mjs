@@ -791,6 +791,8 @@ export function emitStoreMigrationsTs(
   autoBookExistingOffSql,
   newsletterWelcomeEmailStatusSql,
   goldRatesAppendOnlySql,
+  booksOutboxSql,
+  booksOutboxTriggersSql,
   aiWriteMarksSql,
   orderEventsRefundIndexSql,
   hotPathIndexesSql,
@@ -815,6 +817,8 @@ export const STORE_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
   { id: 'cf-0014_auto_book_existing_off', sql: ${JSON.stringify(autoBookExistingOffSql)} },
   { id: 'cf-0015_newsletter_welcome_email_status', sql: ${JSON.stringify(newsletterWelcomeEmailStatusSql)} },
   { id: 'cf-0016_gold_rates_append_only', sql: ${JSON.stringify(goldRatesAppendOnlySql)} },
+  { id: 'cf-0017_books_outbox', sql: ${JSON.stringify(booksOutboxSql)} },
+  { id: 'cf-0018_books_outbox_triggers', sql: ${JSON.stringify(booksOutboxTriggersSql)} },
   { id: 'cf-0019_ai_write_marks', sql: ${JSON.stringify(aiWriteMarksSql)} },
   { id: 'cf-0020_order_events_refund_index', sql: ${JSON.stringify(orderEventsRefundIndexSql)} },
   { id: 'cf-0021_hot_path_indexes', sql: ${JSON.stringify(hotPathIndexesSql)} },
@@ -839,6 +843,8 @@ const AI_REPLACE_STORE_TABLES = ['ai_replace_backups'];
 const SHOPIFY_IMPORT_STORE_TABLES = ['shopify_import_jobs', 'shopify_import_items'];
 // Register 3903: the fills of backorders, added after 0001 went live.
 const BACKORDER_FILLS_STORE_TABLES = ['backorder_fills'];
+// BOOKS-SELF-CORRECT-1 step 1: money facts whose books entry is still to be posted, added after 0001 went live.
+const BOOKS_OUTBOX_STORE_TABLES = ['books_outbox'];
 // Row 629: card-company payouts, added after 0001 went live (expand-only: new tables).
 const GATEWAY_PAYOUT_STORE_TABLES = ['gateway_payouts', 'gateway_payout_lines'];
 const ANALYTICS_PLATFORM_TABLES = ['ai_usage'];
@@ -875,6 +881,10 @@ function main() {
   const backorderFillsStoreSql = emitSql(
     onlyTables(out['store-do'], BACKORDER_FILLS_STORE_TABLES),
     'StoreDO backorder_fills (register 3903), for StoreDOs that already ran 0001'
+  );
+  const booksOutboxStoreSql = emitSql(
+    onlyTables(out['store-do'], BOOKS_OUTBOX_STORE_TABLES),
+    'StoreDO books_outbox (BOOKS-SELF-CORRECT-1 step 1), for StoreDOs that already ran 0001'
   );
   const gatewayPayoutStoreSql = withoutPayoutDeleteRule(
     emitSql(
@@ -933,7 +943,10 @@ function main() {
       storeLateSql['migrations/store/0015_newsletter_welcome_email_status.sql'],
       // APPEND-ONLY-1222: hand-written, gold_rates refuses edits and deletes.
       fs.readFileSync(path.join(pkg, 'migrations/store/0016_gold_rates_append_only.sql'), 'utf8'),
-      // Row 1058: generated, what only the AI wrote on a product (0017 and 0018 belong to other open changes).
+      booksOutboxStoreSql,
+      // BOOKS-SELF-CORRECT-1 step 1: hand-written, the triggers that fill books_outbox while the store's switch is on.
+      fs.readFileSync(path.join(pkg, 'migrations/store/0018_books_outbox_triggers.sql'), 'utf8'),
+      // Row 1058: generated, what only the AI wrote on a product.
       storeLateSql['migrations/store/0019_ai_write_marks.sql'],
       // Hand-written: the partial index behind the revenue query's refund events.
       fs.readFileSync(
@@ -950,6 +963,7 @@ function main() {
     'migrations/store/0003_analytics.sql': analyticsStoreSql,
     'migrations/store/0009_ai_replace_backups.sql': aiReplaceStoreSql,
     'migrations/store/0010_shopify_import.sql': shopifyImportStoreSql,
+    'migrations/store/0017_books_outbox.sql': booksOutboxStoreSql,
     'migrations/platform/0005_ai_usage.sql': emitSql(
       onlyTables(out.d1, ANALYTICS_PLATFORM_TABLES),
       'D1 ai_usage (Ruling NZ-AN-1), for a D1 that already ran 0001'
