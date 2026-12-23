@@ -856,13 +856,24 @@ function main() {
     onlyTables(out['store-do'], SHOPIFY_IMPORT_STORE_TABLES),
     'StoreDO Shopify import tables (plan 2026-11-30-shopify-clone), for StoreDOs that already ran 0001'
   );
-  // Expand-only (row 629): a store that already ran 0001 gets the two tables, and nothing in this file may read as a
-  // destructive statement. The foreign keys stay; their ON DELETE rule does not - 0001 carries the cascade for a fresh
-  // store, and a late migration that names it fails the expand-only guard.
-  const gatewayPayoutStoreSql = emitSql(
-    onlyTables(out['store-do'], GATEWAY_PAYOUT_STORE_TABLES),
-    'StoreDO card-company payout tables (plan 2026-11-14-gateway-payout-postings), for StoreDOs that already ran 0001'
-  ).replace(/ ON DELETE (CASCADE|RESTRICT|SET NULL|NO ACTION)/g, '');
+  /**
+   * One delete rule for the payout lines, in both files (row 629). A payout line is a financial record and is never taken
+   * with its payout: the foreign key stays, the ON DELETE rule does not, so a fresh store (0001) and a store that ran the
+   * late migration (0023) end up with the same semantics. Keeping the cascade in 0001 only would leave two stores on the
+   * same schema with different delete behaviour.
+   */
+  const withoutPayoutDeleteRule = (sql) =>
+    sql.replace(
+      /(CONSTRAINT "gateway_payout_lines_payout_id_fkey" FOREIGN KEY \("payout_id"\) REFERENCES "gateway_payouts" \("id"\)) ON DELETE (?:CASCADE|RESTRICT|NO ACTION|SET NULL)/g,
+      '$1'
+    );
+
+  const gatewayPayoutStoreSql = withoutPayoutDeleteRule(
+    emitSql(
+      onlyTables(out['store-do'], GATEWAY_PAYOUT_STORE_TABLES),
+      'StoreDO card-company payout tables (plan 2026-11-14-gateway-payout-postings), for StoreDOs that already ran 0001'
+    )
+  );
   const storeLateSql = Object.fromEntries(
     Object.entries(STORE_LATE_COLUMN_MIGRATIONS).map(([n, name]) => [
       `migrations/store/${String(n).padStart(4, '0')}_${name}.sql`,
@@ -875,9 +886,8 @@ function main() {
   );
   const files = {
     ...storeLateSql,
-    'migrations/store/0001_init.sql': emitSql(
-      out['store-do'],
-      'StoreDO schema (one SQLite Durable Object per store)'
+    'migrations/store/0001_init.sql': withoutPayoutDeleteRule(
+      emitSql(out['store-do'], 'StoreDO schema (one SQLite Durable Object per store)')
     ),
     'migrations/platform/0001_init.sql': emitSql(
       out.d1,
