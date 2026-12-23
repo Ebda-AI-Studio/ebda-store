@@ -9620,7 +9620,7 @@
       },
       "closeAccount": {
         "title": "Close my account",
-        "description": "Permanently erases your personal data and closes your account. Stores you own must be transferred or closed first, and an account with a live paid store cannot be closed. Legally required order and tax records are kept without your identity. This cannot be undone.",
+        "description": "Permanently erases your personal data and closes your account. First delete every store you own from its Settings (each one is deleted 14 days after you ask), then close your account here. Legally required order and tax records are kept without your identity. This cannot be undone.",
         "confirmLabel": "Type {word} to confirm",
         "confirmWord": "CLOSE",
         "button": "Close my account permanently",
@@ -14332,7 +14332,8 @@
     "refusedTitle": "The store cannot be deleted yet",
     "reasonMoney": "There is money in flight: paid orders not delivered, transfers waiting for confirmation, open returns, cash on delivery not settled, or a payment in dispute. Settle them first.",
     "reasonBilling": "The store subscription is still active and billed. Cancel it from the billing page first.",
-    "reasonParent": "This is your main (billing) store and you have other stores. Move billing to another store first.",
+    "reasonSuspended": "Ebda Store suspended this store, so our team has to approve the deletion first. Nothing is deleted until then. You can reach us at ahlan@ebda.app.",
+    "reasonParent": "This is your main (billing) store and you have other stores. Delete the other stores first and this one last.",
     "reasonErasureNotEnabled": "Store deletion is not switched on yet, so nothing was deleted. Ebda Store support will finish your request once it is.",
     "reasonFiscalArchive": "We could not save the store's tax records before deleting, so the deletion was put off. We will try again automatically.",
     "reasonExecutionFailed": "The deletion did not finish. We will try again automatically tomorrow. You can still cancel.",

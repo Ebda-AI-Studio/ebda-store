@@ -40,6 +40,7 @@ function makeDeps(over: Partial<DeletionDeps> = {}, store?: Partial<DeletionStor
       name: 'Shop A',
       slug: 'shop-a',
       ownerId: OWNER,
+      heldByPlatform: false,
       deletionRequest: null,
       ...store,
     },
@@ -406,6 +407,48 @@ describe('execute (after the cooling-off)', () => {
     expect(
       (await executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, h.deps)).outcome
     ).toBe('executed');
+  });
+  it('ACCOUNT-CLOSE-2: a store we suspended is refused at the preview and at the request, and told to contact us', async () => {
+    const h = makeDeps();
+    const confirmToken = await mintToken(h.deps);
+    h.state.store.heldByPlatform = true;
+    const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, h.deps);
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.reasons[0].code).toBe('STORE_SUSPENDED_BY_PLATFORM');
+    await expect(
+      scheduleStoreDeletion(
+        { storeId: 'store-a', userId: OWNER, confirmToken, typedSlug: 'shop-a' },
+        h.deps
+      )
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'STORE_SUSPENDED_BY_PLATFORM',
+      message: expect.stringContaining('كلّم الدعم'),
+    });
+    expect(h.deps.saveRequest).not.toHaveBeenCalled();
+  });
+  it('ACCOUNT-CLOSE-2: a store we suspend DURING the 14 days is not deleted when they end', async () => {
+    const h = makeDeps();
+    const r = await scheduleStoreDeletion(
+      {
+        storeId: 'store-a',
+        userId: OWNER,
+        confirmToken: await mintToken(h.deps),
+        typedSlug: 'shop-a',
+      },
+      h.deps
+    );
+    h.advance(COOLING_OFF_MS + 1);
+    h.state.store.heldByPlatform = true;
+    const run = () => executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, h.deps);
+    expect((await run()).outcome).toBe('blocked');
+    expect(h.deps.deleteStore).not.toHaveBeenCalled();
+    expect(h.state.store.deletionRequest).toMatchObject({
+      state: 'pending',
+      lastBlock: { code: 'STORE_SUSPENDED_BY_PLATFORM' },
+    });
+    h.state.store.heldByPlatform = false; // we opened it again
+    expect((await run()).outcome).toBe('executed');
   });
   it('a delete that throws leaves the request executing (the retry resumes and converges)', async () => {
     const del = vi.fn(async () => {

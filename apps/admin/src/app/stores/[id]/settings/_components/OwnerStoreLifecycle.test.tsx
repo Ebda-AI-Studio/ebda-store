@@ -126,6 +126,7 @@ describe('OwnerStoreLifecycle', () => {
     ['EXECUTION_EXHAUSTED', /support has been told/],
     ['ERASURE_NOT_ENABLED', /not switched on yet/],
     ['FISCAL_ARCHIVE_FAILED', /tax records/],
+    ['STORE_SUSPENDED_BY_PLATFORM', /our team has to approve the deletion first/],
     ['SOMETHING_NEW', /on hold\. Contact Ebda Store support/],
   ])(
     'a pending request held by %s shows its own reason, never the money-in-flight text',

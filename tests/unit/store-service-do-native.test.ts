@@ -95,6 +95,7 @@ vi.mock('../../apps/api/src/services/billing/payments-erasure', () => ({
       h.paymentsScrubbed.push(...ids);
       return { erased: 0 };
     },
+    remaining: async () => 0,
   },
 }));
 // Ruling FISCAL-ARCHIVE-1: the fail-closed fiscal archive step of a DO store delete (its own behaviour is pinned in

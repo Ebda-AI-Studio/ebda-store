@@ -46,6 +46,7 @@
   "edgeCases": [
     "Owner only: staff and store admins who are not the owner get 403; another store answers 404",
     "Refused with a named reason while money is in flight, the store subscription is billed, or it is the billing (main) store and the owner has other stores",
+    "A store paused over billing or the plan's store limit can still be deleted by its owner; a store Ebda Store suspended for another reason needs our team's approval first (Ruling ACCOUNT-CLOSE-2)",
     "The same checks run again when the 14 days end; a store that became blocked stays scheduled and keeps its reason",
     "The confirmation token is single use and bound to this store and this owner; a wrong typed address does not spend it",
     "On a Durable-Object store the money check happens when the deletion runs, not when it is scheduled",
