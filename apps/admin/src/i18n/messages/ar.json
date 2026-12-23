@@ -6856,7 +6856,7 @@
     "storeUnavailable": "المتجر غير متاح",
     "noStore": "بدون متجر",
     "actionLabels": {
-      "accounting_books_self_correct": "تم تغيير التصحيح الذاتي للدفاتر",
+      "accounting_books_self_correct": "غيّرنا التصحيح الذاتي للدفاتر",
       "platform_closed_stores_viewed": "فتح قائمة المتاجر المقفولة",
       "platform_viewed": "فتح سجل التدقيق",
       "audit_platform_viewed": "فتح سجل التدقيق",
@@ -7240,6 +7240,7 @@
       }
     },
     "detailLabels": {
+      "on": "مشغّل",
       "shown": "المتاجر المعروضة",
       "mode": "الوضع",
       "topic": "الموضوع",

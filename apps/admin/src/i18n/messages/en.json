@@ -7240,6 +7240,7 @@
       }
     },
     "detailLabels": {
+      "on": "On",
       "shown": "Stores shown",
       "mode": "Mode",
       "topic": "Topic",
