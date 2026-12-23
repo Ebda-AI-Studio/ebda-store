@@ -1,5 +1,14 @@
-import { createHash } from 'node:crypto';
-import { orderPhoneSearchVariants } from '@ebda/shared';
+import { createHash, createHmac } from 'node:crypto';
+import {
+  PAYMENT_CHANGED_MESSAGE,
+  checkoutConflictDetails,
+  checkoutIntentText,
+  checkoutReplayVerdict,
+  codVoidedMessage,
+  orderPhoneSearchVariants,
+  voidedCodPayment,
+} from '@ebda/shared';
+import { derivedSecret } from '../lib/derived-secret';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
 import { orderSearchIds, ORDER_SEARCH_CUSTOMER_ID_CAP } from '../lib/order-search-ids';
 import { matchingCustomers, type CustomerMatches } from './admin-search.service';
@@ -22,7 +31,6 @@ import {
   allocateBundlePrice,
   codFeeForOrder,
   computeOrderAmounts,
-  fromMinor,
   minorToDecimalString,
   normalizePhoneForStorage,
   normalizeArabicSearch,
@@ -30,6 +38,7 @@ import {
   stripNote,
   REGION,
   orderNumberFromScanCode,
+  splitShopperNote,
 } from '@ebda/shared';
 import { FiscalDocumentService } from './fiscal-document.service';
 import { recordPaymentEvent, recordPaymentEventForStore } from './payment-event.service';
@@ -62,6 +71,7 @@ import { AppError } from '../middleware/error-handler';
 import { variantRequiredError } from '../lib/variant-required';
 import { resolveOrderDeliveryNote } from '../lib/order-delivery-slot';
 import { CartService } from './cart.service';
+import { resolveLineNote } from '../lib/line-note';
 import { resolveBundle } from './bundle.service';
 import { STOREFRONT_PRODUCT_SELECT } from './product.service';
 import { CouponService, type CouponRuleViolation } from './coupon.service';
@@ -90,6 +100,7 @@ import { affiliateService } from './affiliate.service';
 import { auditLog } from '../middleware/security';
 import { hasCapturedPayment, shouldApplyRefundEffects } from './order-refund-gating';
 import { refundedTotal, WALLET_REFUND_TYPES } from './order-refunded-total';
+import { returnedInFullIds } from '../lib/order-refunds';
 import logger from '../lib/logger';
 import { lineAllowsBackorder } from '../lib/effective-inventory';
 import { frozenTaxInvoiceFields, resolveActiveTaxRate } from '../lib/order-tax';
@@ -190,36 +201,24 @@ function checkoutIdempotencyHash(sessionId: string, key: string | null | undefin
   return createHash('sha256').update(`${sessionId}|${key}`).digest('hex');
 }
 
-/** Key-sorted JSON, so the same request always hashes the same. */
-function canonicalJson(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
-  if (v && typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o)
-      .filter(k => o[k] !== undefined)
-      .sort()
-      .map(k => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(v ?? null);
-}
-
 /**
- * What the shopper ASKED for (address, payment method, coupon, points, wallet, notes, delivery slot). Stored beside the
- * checkout key: a retry that changes any of it under the SAME key is a different request and gets 409 IDEMPOTENCY_CONFLICT,
- * never the first order (which would have been COD for a shopper who has since chosen a card). `expectedTotal` is a guard,
- * not intent, and is left out.
+ * What the shopper ASKED for (address, payment method, coupon, points, wallet, notes, delivery slot; `checkoutIntentText`). Stored
+ * beside the checkout key: a retry that changes any of it under the SAME key is a different request and gets 409
+ * IDEMPOTENCY_CONFLICT, never the first order (which would have been COD for a shopper who has since chosen a card).
+ * A KEYED fingerprint: an address can be guessed, so a plain hash of it would not hide it.
  */
 function checkoutRequestHash(data: CreateOrderData): string {
-  const { expectedTotal: _ignored, ...intent } = data as unknown as Record<string, unknown>;
-  return createHash('sha256').update(canonicalJson(intent)).digest('hex');
+  return createHmac('sha256', derivedSecret('ebda:checkout-request-mac:v1'))
+    .update(checkoutIntentText(data))
+    .digest('hex');
 }
 
-const IDEMPOTENCY_CONFLICT = () =>
+const IDEMPOTENCY_CONFLICT = (details?: Record<string, unknown>) =>
   new AppError(
     409,
     'IDEMPOTENCY_CONFLICT',
-    'This checkout was already submitted with different details. Review it and place the order again.'
+    'This checkout was already submitted with different details.',
+    details
   );
 
 const ORDER_PAYMENT_SELECT = {
@@ -297,6 +296,8 @@ interface CreateOrderData {
   };
   paymentMethod: string;
   notes?: string;
+  /** What the shopper typed, alone (`splitShopperNote`). It is also inside `notes`. */
+  customerNotes?: string;
   /** The delivery date (store-local YYYY-MM-DD) + window picked at a `daysAhead` checkout (Ruling B4-7). A request, validated against live settings. */
   deliveryDate?: string;
   deliveryWindowId?: string;
@@ -720,6 +721,14 @@ export class OrderService {
       : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
+    // Row 4240: a label for orders that came back in full. Display only: the list must still load.
+    const full = await returnedInFullIds(
+      storeId,
+      pageRows as unknown as Parameters<typeof returnedInFullIds>[1]
+    ).catch(err => {
+      logger.warn({ err, storeId }, '[order.list] returned-in-full label unavailable');
+      return new Set<string>();
+    });
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
     // method is the provider of the completed payment, else of the newest one (same rule as the detail card).
     const orders = pageRows.map(o => {
@@ -729,7 +738,12 @@ export class OrderService {
       const items = (
         (o as { items?: Array<{ product?: { nameAr?: string | null } | null }> }).items ?? []
       ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
-      return { ...o, items, paymentMethod: chosen?.provider ?? null };
+      return {
+        ...o,
+        items,
+        paymentMethod: chosen?.provider ?? null,
+        ...(full.has(o.id) ? { returnedInFull: true } : {}),
+      };
     });
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
@@ -1074,8 +1088,8 @@ export class OrderService {
 
     // Checkout idempotency (audit M-012). The stored value is a hash of (session, key), so only the SAME session can replay a key.
     const idemHash = checkoutIdempotencyHash(sessionId, requestContext?.idempotencyKey);
-    const reqHash = checkoutRequestHash(data);
-    if (idemHash) {
+    const reqHash = idemHash ? checkoutRequestHash(data) : null;
+    if (idemHash && reqHash) {
       const prior = await OrderService.findCheckoutReplay(storeId, idemHash, reqHash);
       if (prior) return prior;
     }
@@ -1094,7 +1108,8 @@ export class OrderService {
 
     if (cart.items.length === 0 && cartBundles.length === 0) {
       // A keyed retry of an order the DO already placed: the first request consumed the cart, so the retry finds it empty. The
-      // order is read back by its key (scoped to this cart, like the engine's own replay) instead of failing EMPTY_CART.
+      // order is read back by its key (scoped to this cart, like the engine's own replay) instead of failing EMPTY_CART. It is
+      // returned only to the same customer asking for the same thing (Ruling P07-1 b): a changed address or payment method is 409.
       const idemKey = requestContext?.idempotencyKey;
       if (idemKey && (await storeMoney(storeId))) {
         const prior = await (
@@ -1104,9 +1119,43 @@ export class OrderService {
             storeId,
             idempotencyKey: `${cart.id}:${checkoutIdempotencyHash(cart.id, idemKey)}`,
           },
-          select: { id: true },
+          select: {
+            id: true,
+            orderNumber: true,
+            customerId: true,
+            checkoutRequestHash: true,
+            shippingAddress: true,
+            manualHoldAdmitted: true,
+            paymentStatus: true,
+          },
         });
         if (prior) {
+          const verdict = checkoutReplayVerdict(
+            {
+              customerId: prior.customerId,
+              requestHash: prior.checkoutRequestHash,
+              shippingAddress: prior.shippingAddress,
+              manualHold: prior.manualHoldAdmitted,
+              paid: prior.paymentStatus === 'paid',
+            },
+            {
+              customerId,
+              requestHash: reqHash,
+              shippingAddress: data.shippingAddress,
+              paymentMethod: data.paymentMethod,
+            }
+          );
+          if (verdict !== 'same') {
+            // the order and the reason only: never what was typed
+            logger.info(
+              { storeId, orderId: prior.id, reason: verdict },
+              '[Order] checkout key reused with other details: refused'
+            );
+            throw IDEMPOTENCY_CONFLICT({
+              ...checkoutConflictDetails(verdict, prior.orderNumber),
+              cartClaimed: true,
+            });
+          }
           const replay = await OrderService.loadCreatedOrder(storeId, prior.id);
           if (replay) return replay;
         }
@@ -1537,11 +1586,13 @@ export class OrderService {
           locale: data.locale,
           enforce: (data.source ?? 'web') === 'web',
         });
+    // The shopper's own text goes to `customerNotes`; `data.notes` itself stays whole for the request fingerprint.
+    const note = splitShopperNote(data);
     const orderNotes = deliveryNoteLine
-      ? data.notes
-        ? `${deliveryNoteLine}\n${data.notes}`
+      ? note.notes
+        ? `${deliveryNoteLine}\n${note.notes}`
         : deliveryNoteLine
-      : data.notes;
+      : note.notes;
 
     // Resolve the store's configured tax rate. The tax itself is computed
     // below, once the discount is known — VAT is levied after discount (#193).
@@ -2275,7 +2326,7 @@ export class OrderService {
               customerId,
               orderNumber,
               checkoutIdempotencyKey: idemHash,
-              checkoutRequestHash: idemHash ? reqHash : null,
+              checkoutRequestHash: reqHash,
               // A fully wallet-paid order has no gateway step to wait for — it is
               // created paid, the same end state a completed gateway webhook
               // leaves (payment-confirm.service: confirmed + paid).
@@ -2333,6 +2384,7 @@ export class OrderService {
               shippingAddress: data.shippingAddress,
               billingAddress: data.billingAddress || data.shippingAddress,
               notes: orderNotes,
+              customerNotes: note.customerNotes,
               items: {
                 create: [
                   ...cart.items.map(item => ({
@@ -2577,7 +2629,7 @@ export class OrderService {
       const winnerId =
         err instanceof CheckoutReplay
           ? err.orderId
-          : idemHash && (err as { code?: string })?.code === 'P2002'
+          : idemHash && reqHash && (err as { code?: string })?.code === 'P2002'
             ? ((await OrderService.findCheckoutReplay(storeId, idemHash, reqHash))?.id ?? null)
             : null;
       if (winnerId) {
@@ -2751,7 +2803,9 @@ export class OrderService {
     // Ruling B4-7 (CF-FINAL-1): the delivery date is validated against the live store row and the cart's longest lead time
     // (read from the DO's own products) and written as the first line of the order notes, exactly like the Postgres path.
     // A quote never refuses on it.
-    let orderNotes: string | undefined = data.notes;
+    // The shopper's own text goes to `customerNotes`; `data.notes` itself stays whole for the request fingerprint.
+    const note = splitShopperNote(data);
+    let orderNotes = note.notes;
     // ONE primary-key read of the store row, shared by the delivery note and the per-store hold caps (QA-HOLDS-1).
     // From the store's own backend (a Durable Object store's record is its DO, NEON-ZERO-1 N-4); same row, same select.
     const storeRow = await readStoreSettings(storeId);
@@ -2773,7 +2827,7 @@ export class OrderService {
         enforce: (data.source ?? 'web') === 'web',
       });
       if (deliveryNoteLine)
-        orderNotes = data.notes ? `${deliveryNoteLine}\n${data.notes}` : deliveryNoteLine;
+        orderNotes = note.notes ? `${deliveryNoteLine}\n${note.notes}` : deliveryNoteLine;
     }
     const orderArgs: CreateOrderArgs = {
       // the cart rows live on this DO: the engine claims them in the SAME section as the order (compared by content, deleted
@@ -2796,6 +2850,7 @@ export class OrderService {
       idempotencyKey: c.requestContext?.idempotencyKey
         ? (checkoutIdempotencyHash(c.cart.id, c.requestContext.idempotencyKey) ?? undefined)
         : undefined,
+      requestHash: c.requestContext?.idempotencyKey ? checkoutRequestHash(data) : undefined,
       shippingAddress: data.shippingAddress,
       billingAddress: data.billingAddress,
       checkoutIp: c.requestContext?.checkoutIp ?? undefined,
@@ -2807,6 +2862,7 @@ export class OrderService {
       goldRequireQuote: c.requestContext?.dryRun !== true,
       expectedTotal: data.expectedTotal,
       orderNotes,
+      ...(note.customerNotes ? { customerNotes: note.customerNotes } : {}),
       locale: data.locale,
       smsOptIn: data.smsOptIn === true,
       source: data.source ?? 'web',
@@ -3263,6 +3319,8 @@ export class OrderService {
        * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
        */
       silentFanout?: boolean;
+      /** Internal carrier delivery only. Stored booking amount, never a caller-supplied payment amount. */
+      carrierCodAmount?: number;
       /** `refunded` only: the caller has just recorded the last of the money (InstaPay), so "nothing left" is expected here. */
       moneyJustRecorded?: boolean;
     } = {}
@@ -3310,7 +3368,8 @@ export class OrderService {
           storeId,
           orderId,
           status as Exclude<typeof status, 'cancelled'>,
-          opts.silentFanout === true
+          opts.silentFanout === true,
+          opts.carrierCodAmount
         );
       }
     }
@@ -3591,13 +3650,16 @@ export class OrderService {
       COUPON_EXPIRED: [400, 'INVALID_COUPON'],
       INSUFFICIENT_WALLET: [409, 'INSUFFICIENT_WALLET_BALANCE'],
       TOO_MANY_OPEN_ORDERS: [429, 'TOO_MANY_OPEN_HOLDS'],
+      LOYALTY_POINTS_ALREADY_USED: [409, 'LOYALTY_POINTS_ALREADY_USED'],
     };
     try {
       return await run();
     } catch (err) {
       const hit = err instanceof AppError ? MAP[err.code] : undefined;
-      if (err instanceof AppError && hit) throw new AppError(hit[0], hit[1], err.message);
-      throw err;
+      if (!(err instanceof AppError) || !hit) throw err;
+      // Only the refused product ids travel on (the checkout names them); the other refusals answer as they did.
+      const details = err.code === 'PRODUCT_UNAVAILABLE' ? err.details : undefined;
+      throw new AppError(hit[0], hit[1], err.message, details);
     }
   }
 
@@ -3620,10 +3682,10 @@ export class OrderService {
     });
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     assertValidTransition(before.status, 'refunded');
-    if (
-      (before.status === 'pending' || before.status === 'cancelled') &&
-      !hasCapturedPayment(before)
-    )
+    // A caller that has just recorded the money back (InstaPay) already flipped the payment to `refunded`, so the row read
+    // here no longer says it was captured. It was: without this the customer is never told about the refund.
+    const paid = moneyJustRecorded ? { ...before, paymentStatus: 'paid' } : before;
+    if ((paid.status === 'pending' || paid.status === 'cancelled') && !hasCapturedPayment(paid))
       throw new AppError(
         400,
         'ORDER_NOT_PAID',
@@ -3642,9 +3704,9 @@ export class OrderService {
         });
       });
     if (!r.replayed) {
-      const hadCapturedPayment = hasCapturedPayment(before);
+      const hadCapturedPayment = hasCapturedPayment(paid);
       await OrderService.applyRefundEffects(storeId, orderId, {
-        fireRefundNotification: shouldApplyRefundEffects('refunded', before),
+        fireRefundNotification: shouldApplyRefundEffects('refunded', paid),
       });
       await invalidateCustomersCache(storeId).catch(err =>
         logger.warn({ err, storeId, orderId }, '[order.updateStatus] cache invalidation failed')
@@ -3676,7 +3738,8 @@ export class OrderService {
     storeId: string,
     orderId: string,
     status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
-    silentFanout = false
+    silentFanout = false,
+    carrierCodAmount?: number
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3690,8 +3753,19 @@ export class OrderService {
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
     const r = await OrderService.translateDoStatus(() =>
-      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+      money.orderStatus({
+        orderId,
+        status,
+        ...(silentFanout ? { silentFanout: true } : {}),
+        ...(carrierCodAmount !== undefined ? { carrierCodAmount } : {}),
+      })
     );
+    // Cash-only recording did not change fulfillment, so do not send customer or sale events.
+    if (carrierCodAmount !== undefined && r.status === r.from)
+      return (await db.order.findFirst({
+        where: { id: orderId, storeId },
+        include: { items: true },
+      })) as never;
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -4278,6 +4352,7 @@ export class OrderService {
         productId: i.productId,
         ...(i.variantId ? { variantId: i.variantId } : {}),
         quantity: i.quantity,
+        ...(i.note ? { note: i.note } : {}),
       })),
       customerId: data.customerId,
       buyer: pricingOpts.buyer ?? ANONYMOUS_BUYER,
@@ -4367,7 +4442,12 @@ export class OrderService {
    * POST /:orderId/mark-paid so the route and the merchant assistant share one path.
    * Throws AppError with the codes the route used to answer with.
    */
-  static async markCodPaid(storeId: string, orderId: string, userId: string) {
+  static async markCodPaid(
+    storeId: string,
+    orderId: string,
+    userId: string,
+    paymentMethod?: 'cash' | 'instapay' | 'bank_transfer'
+  ) {
     const db = await storeDb(storeId);
     const order = await db.order.findFirst({
       where: { id: orderId, storeId },
@@ -4375,10 +4455,41 @@ export class OrderService {
     });
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
 
+    if (voidedCodPayment(order.payments)) {
+      const words = codVoidedMessage([order.status]);
+      throw new AppError(409, 'COD_ORDER_VOIDED', words.messageEn, { ...words });
+    }
+    const money = await storeMoney(storeId);
+    // An order the merchant typed in has no payment row at all: the Durable Object op records one for all that is due, the way
+    // the merchant says the money came in. Never guessed.
+    const due = (order.total as number) - ((order.walletAmount as number | null) ?? 0);
+    const noRow =
+      !!money && order.payments.length === 0 && order.paymentStatus === 'unpaid' && due > 0;
+    if (noRow && !paymentMethod)
+      throw new AppError(
+        400,
+        'PAYMENT_METHOD_REQUIRED',
+        'Say how the money came in (cash, InstaPay or bank transfer) to mark this order paid.',
+        {
+          messageEn:
+            'Say how the money came in (cash, InstaPay or bank transfer) to mark this order paid.',
+          messageAr:
+            'حدد الفلوس وصلت إزاي (كاش أو InstaPay أو تحويل بنكي) عشان الأوردر يتعلّم مدفوع.',
+        }
+      );
+    const unrecorded = noRow
+      ? ({
+          id: '',
+          provider: paymentMethod === 'instapay' ? 'instapay' : 'cod',
+          status: 'cod_pending',
+          amount: due,
+        } as (typeof order.payments)[number])
+      : undefined;
     // the row still waiting for its cash first (same pick as the Durable Object op), else any COD row
     const codPayment =
       order.payments.find(p => p.provider === 'cod' && p.status === 'cod_pending') ??
-      order.payments.find(p => p.provider === 'cod');
+      order.payments.find(p => p.provider === 'cod') ??
+      unrecorded;
     if (!codPayment)
       throw new AppError(400, 'NOT_COD', 'This order is not a Cash on Delivery order');
     if (order.paymentStatus === 'paid')
@@ -4405,13 +4516,21 @@ export class OrderService {
         'This order has no cash-on-delivery payment waiting for cash (it was cancelled or expired), so it cannot be marked paid.'
       );
 
+    // The answer was asked on a page that showed no payment row. A row that appeared since would swallow a transfer as cash.
+    if (!noRow && paymentMethod && paymentMethod !== 'cash')
+      throw new AppError(409, 'PAYMENT_CHANGED', PAYMENT_CHANGED_MESSAGE.messageEn, {
+        ...PAYMENT_CHANGED_MESSAGE,
+      });
+
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.
-    const money = await storeMoney(storeId);
     let flipped = { paymentId: codPayment.id, fromStatus: codPayment.status as string };
     if (money) {
       // Durable Object store (Ruling NZ-A-2): the same writes in ONE section there.
-      const done = await money.codMarkPaid({ orderIds: [orderId] });
+      const done = await money.codMarkPaid({
+        orderIds: [orderId],
+        ...(noRow ? { method: paymentMethod } : {}),
+      });
       if (done.updated.length === 0)
         throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
       flipped = { paymentId: done.updated[0].paymentId, fromStatus: done.updated[0].fromStatus };
@@ -4473,9 +4592,13 @@ export class OrderService {
       eventType: 'status_change',
       fromStatus: flipped.fromStatus as typeof codPayment.status,
       toStatus: 'completed',
-      provider: 'cod',
+      provider: codPayment.provider,
       triggeredByUserId: userId,
-      details: { reason: 'cod_marked_paid', orderNumber: order.orderNumber },
+      details: {
+        reason: 'cod_marked_paid',
+        orderNumber: order.orderNumber,
+        ...(noRow ? { method: paymentMethod } : {}),
+      },
     });
 
     // Same post-payment fanout the webhook handler fires: the accounting journal relies on it. AFTER the request
@@ -4566,6 +4689,8 @@ export class OrderService {
         productId: string;
         variantId?: string;
         quantity: number;
+        /** the buyer's own text, for a product that takes one */
+        note?: string;
       }>;
       paymentMethod?: 'online' | 'cod';
       paymentProvider?: 'paymob' | 'kashier' | 'fawry' | 'geidea' | 'instapay' | 'cod';
@@ -4724,7 +4849,13 @@ export class OrderService {
         variantTitleAr = variant.titleAr || null;
       }
       const quantity = Math.max(1, Math.floor(it.quantity));
+      const text = resolveLineNote(product.personalisation, it.note);
+      if ('error' in text)
+        throw new AppError(400, text.error, `Personalisation text is wrong for ${product.name}`, {
+          productIds: [product.id],
+        });
       return {
+        note: text.note,
         productId: product.id,
         productName: product.name,
         productNameAr: product.nameAr ?? null,
@@ -5134,6 +5265,7 @@ export class OrderService {
               costPrice: r.costPrice,
               quantity: r.quantity,
               total: r.lineTotal,
+              ...(r.note ? { personalisation: r.note } : {}),
             })),
           },
         },

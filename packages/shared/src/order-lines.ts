@@ -105,13 +105,20 @@ export function orderLineVariantTitle(
   return localizeVariantTitle(item.variantName, item.variantNameAr, ar);
 }
 
+// Sizes stored in English only: an option value that is exactly one of these reads in Arabic.
+const legacySizeLabels = new Map([
+  ['small', 'صغير'],
+  ['medium', 'متوسط'],
+  ['large', 'كبير'],
+]);
+
 // «Size 7» / «Size XL»: the word «Size» before a number or a garment letter size. Never «One size» (no value after it).
 const SIZE_WORD_BEFORE_VALUE = /\bsize\s+(?=\d|(?:xs|s|m|l|xl|xxl|xxxl|[2-5]xl)\b)/gi;
 
 /**
- * A variant title in the reader's language for a line that only has the English title (3215): the Arabic title
- * when there is one, else the English one with its «Size 7» written «مقاس 7», as the product page shows it.
- * English reads the English title first. Display only: nothing stored changes.
+ * A variant title in the reader's language: the Arabic title when there is one, else the English one with its
+ * «Size 7» written «مقاس 7» and a plain Small / Medium / Large value written in Arabic. Every screen and message
+ * uses it. English reads the English title first. Display only: nothing stored changes.
  */
 export function localizeVariantTitle(
   title: string | null | undefined,
@@ -120,7 +127,12 @@ export function localizeVariantTitle(
 ): string | null {
   if (!ar) return title || titleAr || null;
   if (titleAr) return titleAr;
-  return title ? title.replace(SIZE_WORD_BEFORE_VALUE, 'مقاس ') : null;
+  if (!title) return null;
+  return title
+    .split(' / ')
+    .map(value => legacySizeLabels.get(value.trim().toLowerCase()) ?? value)
+    .join(' / ')
+    .replace(SIZE_WORD_BEFORE_VALUE, 'مقاس ');
 }
 
 /**

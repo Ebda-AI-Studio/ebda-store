@@ -317,6 +317,19 @@ export const auditLogs = sqliteTable('audit_logs', {
 });
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const backorderFills = sqliteTable('backorder_fills', {
+  id: text('id').primaryKey().notNull(),
+  storeId: text('store_id').notNull(),
+  backorderLineId: text('backorder_line_id').notNull(),
+  poId: text('po_id').notNull(),
+  poItemId: text('po_item_id').notNull(),
+  qty: integer('qty').notNull(),
+  unitCost: integer('unit_cost').notNull(),
+  estimateUnitCost: integer('estimate_unit_cost').notNull(),
+  receivedAt: integer('received_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const backorderLines = sqliteTable('backorder_lines', {
   id: text('id')
     .primaryKey()
@@ -1959,6 +1972,7 @@ export const productCategories = sqliteTable(
     productId: text('product_id').notNull(),
     categoryId: text('category_id').notNull(),
     position: integer('position').notNull().default(0),
+    source: text('source'),
   },
   t => [primaryKey({ columns: [t.productId, t.categoryId] })]
 );
@@ -2236,6 +2250,7 @@ export const products = sqliteTable('products', {
   citationCopyAr: text('citation_copy_ar'),
   aiFieldSources: text('ai_field_sources', { mode: 'json' }).$type<unknown>().notNull().default({}),
   aiBalanceBackup: text('ai_balance_backup', { mode: 'json' }).$type<unknown>().default({}),
+  aiOnlyUpdatedAt: integer('ai_only_updated_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),

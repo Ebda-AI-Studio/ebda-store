@@ -57,8 +57,9 @@ const abandonments: ToolSpec = {
   },
   async read(ctx: TurnCtx, a: unknown) {
     if (!(OWNER_OR_STAFF as readonly string[]).includes(ctx.role)) throw new ToolForbidden();
+    // a plain error: `ToolForbidden` is a ROLE refusal, and an owner whose plan lacks this must not be told to ask the store owner
     if (!(await featureService.isFeatureEnabled(ctx.storeId, 'payment_abandonment')))
-      throw new ToolForbidden();
+      throw new Error('FORBIDDEN: feature payment_abandonment is not in this plan');
     const days = (a as { days?: number }).days ?? 30;
     const since = new Date(ctx.now - days * 86_400_000);
     return readInStoreContext(ctx.storeId, async () => {

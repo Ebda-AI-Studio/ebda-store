@@ -50,6 +50,22 @@ describe('DataTable accessibility', () => {
     expect(table.getAttribute('aria-label')).toBe('Products');
   });
 
+  it('pins only the column that asks for it, inside a scroll box', () => {
+    render(
+      <DataTable
+        columns={[columns[0], { ...columns[1], pinEnd: true }]}
+        rows={rows}
+        rowKey={r => r.id}
+        ariaLabel="Products"
+      />
+    );
+    const table = screen.getByRole('table', { name: 'Products' });
+    expect(table.parentElement?.className).toContain('ebda-table-scroll');
+    const [name, id] = within(table).getAllByRole('cell');
+    expect(id.className).toContain('ebda-pin-end');
+    expect(name.className).not.toContain('ebda-pin-end');
+  });
+
   it('gives every column header scope="col"', () => {
     render(<DataTable columns={columns} rows={rows} rowKey={r => r.id} ariaLabel="Products" />);
     const table = screen.getByRole('table', { name: 'Products' });

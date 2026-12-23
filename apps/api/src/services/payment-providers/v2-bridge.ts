@@ -96,8 +96,10 @@ export class V2ProviderBridge implements IPaymentProvider {
     // nothing", so a captured Kashier order was held as underpaid forever; unknown lets the confirm path use the amount
     // the payment was created for (a server-side status query is authoritative for the state, CF-PAY rubric #12).
     // (an answer whose captured figure is only the ORDER's own amount is just as unknown: `capturedStated`)
+    // Each figure is judged by its own flag; an adapter that sets none is covered by `amountsKnown`.
     const known = st.amountsKnown !== false;
-    const paidStated = known && st.capturedStated !== false;
+    const paidStated = st.capturedStated ?? known;
+    const refundedStated = st.refundedStated ?? known;
     return {
       success: true,
       provider: this.name,
@@ -109,7 +111,7 @@ export class V2ProviderBridge implements IPaymentProvider {
       paidCurrency: paidStated ? st.currency : undefined,
       paymentMethod: st.method,
       paidAt: st.paidAt,
-      refundedAmount: known ? st.refundedMinor : undefined,
+      refundedAmount: refundedStated ? st.refundedMinor : undefined,
     };
   }
 

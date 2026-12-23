@@ -123,6 +123,7 @@ const h = vi.hoisted(() => ({
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
   userRow: null as Record<string, unknown> | null,
   sendConfirmation: vi.fn(async () => undefined),
+  sendPaymentSuccess: vi.fn(async () => undefined),
   sendShipped: vi.fn(async () => undefined),
   sendRefunded: vi.fn(async () => undefined),
   createShipment: vi.fn(async () => ({ id: 'sh1', status: 'created' })),
@@ -223,6 +224,7 @@ vi.mock('@api/services/onesignal.service', () => ({
 vi.mock('@api/services/email.service', () => ({
   EmailService: {
     sendOrderConfirmation: h.sendConfirmation,
+    sendPaymentSuccess: h.sendPaymentSuccess,
     sendOrderShipped: h.sendShipped,
     sendOrderRefunded: h.sendRefunded,
     sendOrderCancelledNotCharged: vi.fn(async () => undefined),
@@ -1213,6 +1215,30 @@ describe('a typed-in order (no language of its own) is told in the right languag
     expect(h.sendConfirmation.mock.calls[0]![2]).toBe(expected);
     expect((dispatch.mock.calls[0]![2] as { locale?: string }).locale).toBe(expected);
   });
+
+  // A phone order gets its first confirmation when the merchant marks it paid: a hand-made payment (cash, bank transfer) carries
+  // the cash on delivery provider, but nothing is left to collect and the shopper has nothing to confirm.
+  it.each([
+    ['still to be collected', 'unpaid', true],
+    ['already paid', 'paid', false],
+  ])(
+    'order confirmation, cash on delivery %s: asks to confirm = %s',
+    async (_n, paymentStatus, asks) => {
+      h.userRow = buyer('ar');
+      h.doDb.order.findUnique.mockResolvedValue({ ...base, status: 'confirmed', paymentStatus });
+      h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: true });
+      await (orderCreated as unknown as Handler).handler({
+        event: {
+          name: 'order/created',
+          data: { orderId: 'o1', storeId: DO_STORE, paymentMethod: 'cod' },
+        },
+        step,
+      });
+      expect((h.sendConfirmation.mock.calls[0]![1] as { isCod?: boolean }).isCod).toBe(asks);
+      // The money is in: the shopper also gets the one "payment received" mail (PAID-MAIL-ONCE-1222).
+      expect(h.sendPaymentSuccess).toHaveBeenCalledTimes(paymentStatus === 'paid' ? 1 : 0);
+    }
+  );
 
   it.each(cases)('order shipped, %s', async (_n, account, expected) => {
     const dispatch = vi.mocked(notificationDispatcher.dispatch);

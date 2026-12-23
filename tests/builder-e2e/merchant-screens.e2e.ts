@@ -86,6 +86,9 @@ const fixtures: Record<string, unknown> = {
       'accounting.basic': true,
     },
   },
+  // the notifications screen shows its error box, not the form, when either of these reads is refused
+  '/notifications/configs': { configs: {} },
+  '/notifications/events': { events: {} },
   '/campaigns/c1': {
     campaign,
     statusCounts: { queued: 39, sent: 80, failed: 1, bounced: 0, unsubscribed: 0 },

@@ -1,5 +1,9 @@
 // Client side of the AuthState Durable Object: shard routing + one-call `apply`.
-import { cfBindings, type DurableObjectStubLike } from './bindings';
+import {
+  cfBindings,
+  type DurableObjectNamespaceLike,
+  type DurableObjectStubLike,
+} from './bindings';
 import type { Op } from './auth-state-core';
 import { hop } from '../lib/hop-timing';
 import logger from '../lib/logger';
@@ -146,8 +150,20 @@ export function cachegenPlacement(env: Record<string, string | undefined> = proc
   return { name, hint: LOCATION_HINTS.has(rawHint) ? rawHint : undefined };
 }
 
-function stub(shard: number): AuthStateStub {
-  const ns = cfBindings()?.AUTH_STATE;
+/** Wake every auth shard and cache-generation instance once (after a deploy): an empty batch reads no key and writes nothing. */
+export async function warmAuthState(ns: DurableObjectNamespaceLike): Promise<void> {
+  const shards = [
+    ...Array.from({ length: AUTH_STATE_SHARDS }, (_, i) => i),
+    CACHEGEN_SHARD,
+    ...cachegenStoreShards(),
+  ];
+  await Promise.allSettled(shards.map(s => stub(s, ns).apply([])));
+}
+
+function stub(
+  shard: number,
+  ns: DurableObjectNamespaceLike | undefined = cfBindings()?.AUTH_STATE
+): AuthStateStub {
   if (!ns) throw new Error('AUTH_STATE Durable Object binding is not configured');
   if (shard <= CACHEGEN_SHARD) {
     const { name: base, hint } = cachegenPlacement();

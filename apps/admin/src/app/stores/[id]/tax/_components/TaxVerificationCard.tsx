@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useLocale } from 'next-intl';
 import {
@@ -21,6 +22,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { TaxChangeRequest } from './TaxChangeRequest';
 
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 export interface TaxDocument {
   id: string;
   kind: TaxDocumentKindValue;
@@ -76,6 +78,7 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
   const [profile, setProfile] = useState<TaxProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [reloadError, setReloadError] = useState<string | null>(null);
   const [trn, setTrn] = useState('');
   const [legalName, setLegalName] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -143,7 +146,10 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
   const status = profile.status;
   const dateFmt = (iso: string | null) =>
     iso
-      ? new Date(iso).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', withNumerals())
+      ? new Date(iso).toLocaleDateString(
+          locale === 'ar' ? 'ar-EG' : 'en-GB',
+          withNumerals({ timeZone: storeTimeZone() })
+        )
       : '';
 
   const banner = t(`banner.${status}`, {
@@ -190,7 +196,8 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
   };
 
   const reload = async () => {
-    const { data } = await apiGet<{ profile: TaxProfile }>(base);
+    const { data, error } = await apiGet<{ profile: TaxProfile }>(base);
+    setReloadError(error ? error.message : null);
     if (data?.profile) apply(data.profile);
   };
 
@@ -275,6 +282,9 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
       aria-labelledby="vat-registration-title"
       className="rounded-md border border-border bg-card p-4 mb-4 space-y-4"
     >
+      {reloadError !== null && (
+        <ErrorState compact message={reloadError} onRetry={() => void reload()} />
+      )}
       <div>
         <h2 id="vat-registration-title" className="text-base font-semibold text-foreground">
           {t('title')}

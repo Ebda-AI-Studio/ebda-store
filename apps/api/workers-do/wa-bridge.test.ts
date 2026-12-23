@@ -49,7 +49,11 @@ import { buyerKeyFor, EGYPT_GOVERNORATES } from '@ebda/shared';
 import { PaymentService } from '../src/services/payment-providers/payment.factory';
 import { createBridge } from '../src/lib/wa/bridge/service';
 import { redeemWaCheckout } from '../src/lib/wa/bridge/redeem';
+import { CartService } from '../src/services/cart.service';
+import { restoreCartIntoSession } from '../src/services/cart-email-optin.service';
+import { signCartRestoreToken } from '../src/lib/cart-restore-token';
 import { createDoPort, refusalOf } from '../src/lib/wa/bridge/do-port';
+import { tamper } from '../../../tests/helpers/tamper';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -381,7 +385,7 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       redeemed: false,
       reason: 'invalid',
     });
-    expect(await run(() => redeemWaCheckout(B, token.slice(0, -3) + 'AAA', 'sess-3'))).toEqual({
+    expect(await run(() => redeemWaCheckout(B, tamper(token), 'sess-3'))).toEqual({
       redeemed: false,
       reason: 'invalid',
     });
@@ -414,7 +418,93 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       added: 1,
       unavailable: 1,
       personalise: [{ name: 'Engraved', nameAr: null }],
+      unavailableNames: [{ name: 'Engraved', nameAr: null }],
     });
+  });
+
+  it('checkout link: two openings at the same moment leave the asked quantity', async () => {
+    const link = await bridge().createCheckoutLink(B, {
+      items: [{ variantId: 'shop-b-p1', quantity: 1 }],
+      buyer,
+    });
+    const token = new URL(
+      (link as { value: { checkoutUrl: string } }).value.checkoutUrl
+    ).searchParams.get('t')!;
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(B, 'sess-twice'));
+    await Promise.all([
+      run(() => redeemWaCheckout(B, token, 'sess-twice')),
+      run(() => redeemWaCheckout(B, token, 'sess-twice')),
+    ]);
+    expect(
+      await num(
+        B,
+        "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-twice')"
+      )
+    ).toBe(1);
+  });
+
+  it('email cart link: two openings at the same moment leave the asked quantity', async () => {
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    await run(() =>
+      CartService.addItems(B, 'sess-mail-source', [{ productId: 'shop-b-p1', quantity: 1 }])
+    );
+    const [source] = await sql<{ id: string }>(
+      B,
+      "SELECT id FROM carts WHERE session_id='sess-mail-source'"
+    );
+    const token = signCartRestoreToken(B, source!.id);
+    // the shopper already has a cart, so both openings add to the same one
+    await run(() => CartService.getOrCreate(B, 'sess-mail-twice'));
+    await Promise.all([
+      run(() => restoreCartIntoSession(B, token, 'sess-mail-twice')),
+      run(() => restoreCartIntoSession(B, token, 'sess-mail-twice')),
+    ]);
+    expect(
+      await num(
+        B,
+        "SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE session_id='sess-mail-twice')"
+      )
+    ).toBe(1);
+  });
+
+  it('a cart link leaves a hand-added line as it is, and adds it again once it was removed', async () => {
+    const run = <T>(f: () => Promise<T>) =>
+      runWithRequestDb(() => createPostgresRemovedClient(() => undefined), f);
+    const link = await bridge().createCheckoutLink(B, {
+      items: [{ variantId: 'shop-b-p1', quantity: 1 }],
+      buyer,
+    });
+    const token = new URL(
+      (link as { value: { checkoutUrl: string } }).value.checkoutUrl
+    ).searchParams.get('t')!;
+    const [source] = await sql<{ id: string }>(
+      B,
+      "SELECT id FROM carts WHERE session_id='sess-mail-source'"
+    );
+    const mail = signCartRestoreToken(B, source!.id);
+    const mine = "cart_id IN (SELECT id FROM carts WHERE session_id='sess-hand')";
+    const qty = () => num(B, `SELECT COALESCE(SUM(quantity),0) AS n FROM cart_items WHERE ${mine}`);
+
+    // two by hand stay two
+    await run(() => CartService.addItem(B, 'sess-hand', 'shop-b-p1', 1));
+    await run(() => CartService.addItem(B, 'sess-hand', 'shop-b-p1', 1));
+    expect(await qty()).toBe(2);
+    await run(() => redeemWaCheckout(B, token, 'sess-hand'));
+    await run(() => restoreCartIntoSession(B, mail, 'sess-hand'));
+    expect(await qty()).toBe(2);
+
+    for (const open of [
+      () => redeemWaCheckout(B, token, 'sess-hand'),
+      () => restoreCartIntoSession(B, mail, 'sess-hand'),
+    ]) {
+      await sql(B, `DELETE FROM cart_items WHERE ${mine}`);
+      await run<unknown>(open);
+      expect(await qty()).toBe(1);
+    }
   });
 });
 
@@ -590,6 +680,28 @@ describe('WA-RPC-8: replay completes the order (#616) and refusals are typed (#6
     await b.createOrderFromChat(C, cod('example-idem-r616a'));
     expect(await num(C, 'SELECT count(*) AS n FROM orders')).toBe(1);
     expect(await num(C, 'SELECT count(*) AS n FROM payments')).toBe(1);
+  });
+
+  it('row 3837: a chat order of a product that needs its own text is refused and writes nothing', async () => {
+    await sql(
+      C,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, personalisation) VALUES ('shop-c-text', ?, 'Named', 'named', 5000, 5, 'active', '{"enabled":true,"required":true,"label":"Name","labelAr":"الاسم","maxLength":12}')`,
+      C
+    );
+    const before = await num(C, 'SELECT count(*) AS n FROM orders');
+    const two = cod('example-idem-r3837', 'shop-c-text');
+    two.items.unshift({ variantId: 'shop-c-p1', quantity: 1 });
+    // two lines: only the one that lacks its text is named
+    expect(await bridge().createOrderFromChat(C, two)).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+      code: 'PERSONALISATION_REQUIRED',
+      needsText: ['shop-c-text'],
+    });
+    expect(await num(C, 'SELECT count(*) AS n FROM orders')).toBe(before);
+    expect(await num(C, "SELECT inventory AS n FROM products WHERE id = 'shop-c-text'")).toBe(5);
+    // the shop is shared: later tests list its active products
+    await sql(C, "UPDATE products SET status = 'archived' WHERE id = 'shop-c-text'");
   });
 
   it('#616: a failed order/created send is not swallowed: it throws, and the retry sends it', async () => {

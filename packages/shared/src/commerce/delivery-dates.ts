@@ -210,11 +210,19 @@ export function deliveryNoteLine(a: {
  * merchant's own text), so every shopper-facing surface (receipt, confirmation email) reads only this
  * line, which the server wrote from the structured pick (Ruling B4-7) or the client wrote for
  * today/tomorrow stores. Only the FIRST line counts: a customer who types "Delivery: ..." into their
- * own note cannot forge it.
+ * own note cannot forge it. And only a line in the form the shop writes counts (a day, then the window in brackets): the staff
+ * text of a phone order may well start with "Delivery: ...", and it must stay hidden.
  */
 export function deliveryLineFromNotes(notes: string | null | undefined): string | null {
   if (!notes) return null;
   const first = notes.split('\n', 1)[0] ?? '';
-  const m = /^(?:التوصيل|Delivery):\s*(.+)$/.exec(first.trim());
-  return m?.[1]?.trim() || null;
+  const line = /^(?:التوصيل|Delivery):\s*(\S.*)$/.exec(first.trim())?.[1];
+  return line && WRITTEN_PICK.test(line) ? line : null;
 }
+
+/** `deliveryNoteLine`'s "Fri 23 Oct[, label (from–to)]", or the checkout page's "Today, label (from–to)", in either language. */
+const WRITTEN_PICK = new RegExp(
+  '^(?:(?:Today|Tomorrow|اليوم|غدًا)|' +
+    '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|الاثنين|الإثنين|الثلاثاء|الأربعاء|الخميس|الجمعة|السبت|الأحد) \\d{1,2} [^\\s,،]+(?=$|[,،]))' +
+    '(?:$|[,،] .*\\([^()–-]+[–-][^()–-]+\\)$)'
+);

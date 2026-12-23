@@ -6,6 +6,7 @@ import { useToast } from '@ebda/ui';
 import type { PublicGoldPricing } from '@ebda/shared';
 import { api } from '@/lib/api';
 import { randomUuid } from '@/lib/uuid';
+import { trackConfirmedAdd, trackConfirmedBundleAdd } from '@/lib/track-cart-add';
 import { classifyBundleCartError, bundleCartErrorCopy } from '@/lib/bundle-cart-errors';
 import { useLanguage } from './LanguageContext';
 import { useStore } from './StoreContext';
@@ -34,6 +35,7 @@ import {
   type AddMark,
   type PendingLine,
 } from './cart-pending';
+import { SKIPPED, createLineChanges } from './cart-line-changes';
 import { cartTotals, mapServerItem, sameLine, type ServerCartItem } from './cart-lines';
 
 export interface CartItem {
@@ -61,6 +63,8 @@ export interface CartItem {
    * before checkout (the server refuses the order while it remains).
    */
   unavailable?: boolean;
+  /** Set only when the line asks for more than is left (0 = out of stock): it blocks checkout until lowered or removed. */
+  stockLeft?: number;
   /** Retail list price when the server priced this line differently (tier / group), for a struck-through "was" price. */
   listPrice?: number;
   /** Where the charged price came from: 'base' (retail), 'tier' (quantity break) or 'group' (wholesale group). */
@@ -99,6 +103,8 @@ export interface CartBundle {
   unitPrice: number;
   total: number;
   available: number;
+  /** Checkout refuses this box: listed so it can be removed, not counted, and it blocks the order. */
+  unavailable?: boolean;
 }
 
 // Shape returned by GET /public/cart's `bundles` array (CartBundleView).
@@ -112,6 +118,7 @@ interface ServerCartBundle {
   unitPrice: number;
   total: number;
   available: number;
+  unavailable?: boolean;
 }
 
 /** The cart as the API answers it: the lines are mapped by `mapServerItem` / `mapServerBundle`. */
@@ -131,7 +138,12 @@ interface CartContextType {
   removeItem: (id: string) => Promise<void>;
   updateQuantity: (id: string, quantity: number) => Promise<void>;
   /** Add a bundle to the cart as its own row (never expanded into items). */
-  addBundle: (bundleId: string, quantity?: number) => Promise<boolean>;
+  addBundle: (
+    bundleId: string,
+    quantity?: number,
+    /** for the AddToCart pixel: the bundle's name + unit price (integer minor units) */
+    pixel?: { name: string; price: number }
+  ) => Promise<boolean>;
   /** Remove one bundle line — `id` is the CartBundle row id, not bundleId. */
   removeBundle: (id: string) => Promise<void>;
   clearCart: () => Promise<void>;
@@ -177,6 +189,7 @@ function mapServerBundle(bundle: ServerCartBundle): CartBundle {
     unitPrice: bundle.unitPrice,
     total: bundle.total,
     available: bundle.available,
+    unavailable: bundle.unavailable === true ? true : undefined,
   };
 }
 
@@ -244,6 +257,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const mixedRef = useRef(false);
   const settledRef = useRef(0);
 
+  // Quantity changes and removals without an answer (contexts/cart-line-changes.ts).
+  const changesRef = useRef(createLineChanges());
+
+  // Emptying the cart: an answer to a write that started before it may still arrive, and is not to be shown.
+  const emptiedRef = useRef({ times: 0, sending: null as Promise<unknown> | null });
+  // The start-up sending the browser's old copy to the server, while it is on its way: an emptying must go after it.
+  const migratingRef = useRef<Promise<unknown> | null>(null);
+  const addBornRef = useRef(new Map<string, number>());
+
   /**
    * Show a cart the server just gave us and remember it as the one to go back to. Adds without an answer stay on top of it.
    * `fresh`: a plain read that no answer overtook, so it holds every add answered before it.
@@ -255,22 +277,29 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       pendingLinesRef.current = [];
       mixedRef.current = false;
     }
-    setItems(withPendingAdds(next, pendingLinesRef.current));
+    setItems(changesRef.current.over(withPendingAdds(next, pendingLinesRef.current)));
     setBundles(((cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle));
   }, []);
 
+  // Reads are numbered as they start: one that started before the last one shown is older.
+  const readsRef = useRef({ started: 0, shown: 0 });
   const refetchCart = useCallback(async () => {
     if (!hasStore) return;
-    // a read that an add's answer overtook may be older than that answer: read once more
-    for (const lastTry of [false, true]) {
+    // A read that an add's or a line change's answer overtook may be older than that answer: read once more. Overtaken
+    // again, it is dropped: whatever overtook it showed its own cart, and re-reads if that was not enough.
+    for (let tries = 0; tries < 2; tries += 1) {
+      // never read past an emptying that is still on its way: the read could hold the lines being removed
+      if (emptiedRef.current.sending) await emptiedRef.current.sending;
       const settledBefore = settledRef.current;
+      const read = ++readsRef.current.started;
       const res = await api.getCart();
       if (!res.success || !res.data?.cart) return;
-      const current = settledRef.current === settledBefore;
-      if (current || lastTry) {
-        applyServerCart(res.data.cart, current);
-        return;
+      if (settledRef.current !== settledBefore) continue;
+      if (read > readsRef.current.shown) {
+        readsRef.current.shown = read;
+        applyServerCart(res.data.cart, true);
       }
+      return;
     }
   }, [hasStore, applyServerCart]);
 
@@ -289,8 +318,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         const settledBefore = settledRef.current;
+        const emptiedBefore = emptiedRef.current.times;
+        const read = ++readsRef.current.started; // numbered like every re-read
         const res = await api.getCart();
-        if (cancelled) return;
+        // emptied meanwhile: this answer is old, and the emptying shows its own result (or re-reads if refused)
+        if (cancelled || emptiedRef.current.times !== emptiedBefore) return;
         if (!res.success || !res.data?.cart) {
           return;
         }
@@ -309,14 +341,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           migratedRef.current = true;
           const syncPayload = toSyncPayload(localItems);
           if (syncPayload.length > 0) {
-            await api.syncCart(syncPayload);
+            const sent = api.syncCart(syncPayload);
+            migratingRef.current = sent.catch(() => {});
+            await sent;
           }
           if (cancelled) return;
           await refetchCart();
-        } else if (settledRef.current === settledBefore) {
+        } else if (settledRef.current !== settledBefore) {
+          await refetchCart(); // a write was answered while this read was under way: the read may be older
+        } else if (read > readsRef.current.shown) {
+          readsRef.current.shown = read;
           applyServerCart(res.data.cart, true);
-        } else {
-          await refetchCart(); // an add was answered while this read was under way: the read may be older
         }
       } catch {
         // Network error -- keep whatever was loaded from localStorage.
@@ -373,26 +408,59 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     (mark: AddMark) => {
       if (openAddsRef.current.size > 0) mixedRef.current = true;
       openAddsRef.current.add(mark.id);
+      addBornRef.current.set(mark.id, emptiedRef.current.times);
+      changesRef.current.begin('add');
       saveAddMark(cartStorageKey, mark);
       updateLinks();
     },
     [cartStorageKey, updateLinks]
   );
 
-  /** The add has its answer: `cart` when it landed. The last of several re-reads the cart (their answers may cross). */
+  /** Trust an answer for the lines it changed only (`own`): the rest of its cart may be older than what is shown. */
+  const showOwnLines = useCallback((cart: ServerCart | null, own: (i: CartItem) => boolean) => {
+    if (cart) {
+      const mine = (cart.items as ServerCartItem[]).map(mapServerItem).filter(own);
+      const kept = acceptedRef.current.flatMap(i =>
+        own(i) ? mine.filter(m => m.id === i.id) : [i]
+      );
+      acceptedRef.current = [...kept, ...mine.filter(m => !kept.some(k => k.id === m.id))];
+    }
+    setItems(
+      changesRef.current.over(withPendingAdds(acceptedRef.current, pendingLinesRef.current))
+    );
+  }, []);
+
+  /**
+   * The add has its answer: `cart` when it landed, `line` what it added (none for a bundle). The last of several re-reads
+   * the cart (their answers may cross).
+   */
   const endAdd = useCallback(
-    (id: string, cart: ServerCart | null) => {
+    (id: string, cart: ServerCart | null, line?: CartItem) => {
       openAddsRef.current.delete(id);
       settledRef.current += 1;
       dropAddMark(cartStorageKey, id);
       const last = openAddsRef.current.size === 0;
-      if (cart) applyServerCart(cart);
-      else setItems(withPendingAdds(acceptedRef.current, pendingLinesRef.current));
+      const write = changesRef.current.done('add');
+      const emptied = addBornRef.current.get(id) !== emptiedRef.current.times;
+      addBornRef.current.delete(id);
+      if (emptied) {
+        // answered before the cart was emptied, or after: only a new read can tell what the server holds
+        void refetchCart().catch(() => {});
+        if (last) updateLinks();
+        return;
+      }
+      if (cart && !write.crossed) applyServerCart(cart);
+      else {
+        showOwnLines(cart, i => !!line && sameLine(i, line));
+        if (cart && !line)
+          setBundles(((cart.bundles as ServerCartBundle[] | undefined) ?? []).map(mapServerBundle));
+      }
       if (!last) return;
-      if (mixedRef.current || !cart) void refetchCart().catch(() => {});
+      if (mixedRef.current || !cart || (write.crossed && write.allDone))
+        void refetchCart().catch(() => {});
       updateLinks();
     },
-    [cartStorageKey, applyServerCart, refetchCart, updateLinks]
+    [cartStorageKey, applyServerCart, refetchCart, updateLinks, showOwnLines]
   );
 
   const cartAction = (): LinkAction => ({
@@ -443,15 +511,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       if (item && quantity > 0)
         openAdd(pendingLinesRef.current, acceptedRef.current, item, quantity);
       openAddsRef.current.add(mark.id);
+      addBornRef.current.set(mark.id, emptiedRef.current.times);
+      changesRef.current.begin('add');
       return { mark, quantity };
     });
     mixedRef.current = true;
-    setItems(withPendingAdds(acceptedRef.current, pendingLinesRef.current));
+    setItems(
+      changesRef.current.over(withPendingAdds(acceptedRef.current, pendingLinesRef.current))
+    );
     updateLinks();
     const close = ({ mark, quantity }: (typeof opened)[number], cart: ServerCart | null) => {
       if (mark.item && quantity > 0)
         closeAdd(pendingLinesRef.current, mark.item, quantity, cart !== null);
-      endAdd(mark.id, cart);
+      endAdd(mark.id, cart, mark.item);
     };
     let waiting = opened;
     for (const pause of [0, ...LEFT_ADD_WAITS_MS]) {
@@ -492,6 +564,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       image: item.image,
       category: item.category,
       variantId: item.variantId,
+      // the chosen options: the line is drawn from this copy until the server answers
+      variantTitle: item.variantTitle,
+      variantTitleAr: item.variantTitleAr,
       note: item.note || undefined,
     };
     const name = language === 'ar' && item.nameAr ? item.nameAr : item.name;
@@ -506,7 +581,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       item: line,
     };
     // Optimistic update so the cart badge + drawer update immediately.
-    setItems(withPendingAdds(acceptedRef.current, pendingLinesRef.current));
+    setItems(
+      changesRef.current.over(withPendingAdds(acceptedRef.current, pendingLinesRef.current))
+    );
     beginAdd(mark);
 
     // QA-CART-UX-1: confirm AT ONCE, the same moment the header badge moves (the server answer can take seconds,
@@ -536,8 +613,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     const landed = outcome.is === 'landed';
     if (!landed) linkToastsRef.current = linkToastsRef.current.filter(l => l.id !== messageId);
     closeAdd(pendingLinesRef.current, line, quantity, landed);
-    endAdd(mark.id, landed ? outcome.cart : null);
-    if (landed) return true;
+    endAdd(mark.id, landed ? outcome.cart : null, line);
+    if (landed) {
+      // the ONE AddToCart pixel for every add path: only after a confirmed add
+      trackConfirmedAdd({
+        productId,
+        variantId: item.variantId,
+        name: item.name,
+        priceMinor: item.price,
+        quantity,
+      });
+      return true;
+    }
 
     // Centralized failure feedback: every storefront add-to-cart call site is fire-and-forget, so this returns false
     // instead of throwing; a caller that cares (e.g. the PDP conversion pixel) can branch on the result.
@@ -605,24 +692,59 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  /** A line change has its answer: counted, as an add's is, so a cart read that started before it is read again. */
+  const endChange = useCallback((id: string) => {
+    settledRef.current += 1;
+    return changesRef.current.end(id);
+  }, []);
+
+  /** A line change landed: show its answer, or only its own line when other lines' answers may have crossed it. */
+  const settleChange = useCallback(
+    async (id: string, cart: ServerCart, born: number) => {
+      const change = endChange(id);
+      if (born !== emptiedRef.current.times) {
+        await refetchCart().catch(() => {});
+        return;
+      }
+      if (!change.crossed) {
+        applyServerCart(cart);
+        return;
+      }
+      showOwnLines(cart, i => i.id === id);
+      if (change.allDone) await refetchCart().catch(() => {});
+    },
+    [applyServerCart, refetchCart, endChange, showOwnLines]
+  );
+
   const removeItem = useCallback(
     async (id: string) => {
       releaseLine(id);
+      const tap = changesRef.current.start(id, 0);
       setItems(prev => prev.filter(i => i.id !== id));
+      const born = emptiedRef.current.times;
+      let cart: ServerCart;
       try {
-        const res = await api.removeCartItem(id);
-        if (res.success && res.data?.cart) {
-          applyServerCart(res.data.cart);
-        } else {
-          await refetchCart();
+        const res = await changesRef.current.inTurn(id, tap, () => api.removeCartItem(id));
+        if (res === SKIPPED) {
+          endChange(id);
+          return;
+        }
+        if (!res.success || !res.data?.cart) {
           throw new Error(res.error?.message || 'Failed to remove item');
         }
+        cart = res.data.cart;
       } catch (err) {
+        // the line is still in the cart: show it again, even if the re-read below is refused too
+        if (!endChange(id).lineWaits)
+          setItems(
+            changesRef.current.over(withPendingAdds(acceptedRef.current, pendingLinesRef.current))
+          );
         await refetchCart().catch(() => {});
         throw err;
       }
+      await settleChange(id, cart, born);
     },
-    [refetchCart, applyServerCart, releaseLine]
+    [refetchCart, releaseLine, settleChange, endChange]
   );
 
   const updateQuantity = useCallback(
@@ -636,35 +758,46 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // Read from a ref, synchronously: capturing it inside the setItems updater ran too late (React runs the updater at
       // render, after a fast 429 had already come back), so nothing was ever restored.
       releaseLine(id);
+      const tap = changesRef.current.start(id, quantity);
       setItems(prev => prev.map(i => (i.id === id ? { ...i, quantity } : i)));
-      // Only THIS line goes back, to the number of the last cart the server accepted: quick taps and other lines already
-      // changed on screen must not be put back to a stale number, and a refusal rolls back ONCE (one re-read of the cart).
+      // Only THIS line goes back, to the number of the last cart the server accepted, and only when no later tap of it is
+      // still on its way: quick taps and other lines already changed on screen must not be put back to a stale number,
+      // and a refusal rolls back ONCE (one re-read of the cart).
       const rollback = async () => {
+        const change = endChange(id);
         const accepted = acceptedRef.current.find(i => i.id === id);
-        if (accepted) {
+        if (accepted && !change.lineWaits) {
           setItems(prev =>
             prev.map(i => (i.id === id ? { ...i, quantity: accepted.quantity } : i))
           );
         }
         await refetchCart().catch(() => {});
       };
+      const born = emptiedRef.current.times;
+      let cart: ServerCart;
       try {
-        const res = await api.updateCartItem(id, quantity);
-        if (res.success && res.data?.cart) {
-          applyServerCart(res.data.cart);
+        const res = await changesRef.current.inTurn(id, tap, () =>
+          api.updateCartItem(id, quantity)
+        );
+        if (res === SKIPPED) {
+          endChange(id); // a later tap of this line is sent instead, and reports for both
           return;
         }
-        const e = new Error(res.error?.message || 'Failed to update item') as Error & {
-          code?: string;
-        };
-        e.code = res.error?.code;
-        throw e;
+        if (!res.success || !res.data?.cart) {
+          const e = new Error(res.error?.message || 'Failed to update item') as Error & {
+            code?: string;
+          };
+          e.code = res.error?.code;
+          throw e;
+        }
+        cart = res.data.cart;
       } catch (err) {
         await rollback();
         throw err;
       }
+      await settleChange(id, cart, born);
     },
-    [refetchCart, applyServerCart, removeItem, releaseLine]
+    [refetchCart, removeItem, releaseLine, settleChange, endChange]
   );
 
   // A bundle is never expanded into `cart_items` — it lives in its own
@@ -675,7 +808,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // every non-platform origin (i.e. every real merchant storefront) in
   // production. See public.routes.ts's comment on those two routes for the
   // full story.
-  const addBundleNow = async (bundleId: string, quantity: number = 1): Promise<boolean> => {
+  const addBundleNow = async (
+    bundleId: string,
+    quantity: number = 1,
+    pixel?: { name: string; price: number }
+  ): Promise<boolean> => {
     if (!hasStore) return false;
     const had = bundles.reduce((sum, b) => (b.bundleId === bundleId ? sum + b.quantity : sum), 0);
     const label = { en: 'The bundle', ar: 'الباقة' };
@@ -696,6 +833,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
     endAdd(mark.id, outcome.is === 'landed' ? outcome.cart : null);
     if (outcome.is === 'landed') {
+      trackConfirmedBundleAdd({
+        bundleId,
+        name: pixel?.name ?? bundleId,
+        priceMinor: pixel?.price,
+        quantity,
+      });
       toast.success(
         t('Added to cart', 'اتضاف للسلة'),
         t('Bundle added to your cart', 'الباقة اتضافت لسلتك')
@@ -718,26 +861,43 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const addBundleRef = useRef(addBundleNow);
   addBundleRef.current = addBundleNow;
   const addBundle = useCallback(
-    (bundleId: string, quantity?: number) => addBundleRef.current(bundleId, quantity),
+    (bundleId: string, quantity?: number, pixel?: { name: string; price: number }) =>
+      addBundleRef.current(bundleId, quantity, pixel),
     []
   );
 
   const removeBundle = useCallback(
     async (id: string): Promise<void> => {
-      setBundles(prev => prev.filter(b => b.id !== id));
+      let gone: CartBundle | undefined;
+      setBundles(prev => {
+        gone = prev.find(b => b.id === id);
+        return prev.filter(b => b.id !== id);
+      });
       if (!hasStore || !store?.id) return;
+      changesRef.current.begin('bundle');
+      const born = emptiedRef.current.times;
+      let cart: ServerCart;
       try {
         const res = await api.removeCartBundle(id);
-        if (res.success && res.data?.cart) {
-          applyServerCart(res.data.cart);
-        } else {
-          await refetchCart();
+        if (!res.success || !res.data?.cart) {
           throw new Error(res.error?.message || 'Failed to remove bundle');
         }
+        cart = res.data.cart;
       } catch (err) {
+        settledRef.current += 1;
+        changesRef.current.done('bundle');
+        // Not removed as far as we know: show it again before the re-read, which may fail too. A line the server still has
+        // must never be off the screen (row 4032): the order is placed from the server's cart.
+        if (born === emptiedRef.current.times)
+          setBundles(prev => (!gone || prev.some(b => b.id === id) ? prev : [...prev, gone]));
         await refetchCart().catch(() => {});
         throw err;
       }
+      settledRef.current += 1;
+      const write = changesRef.current.done('bundle');
+      if (born !== emptiedRef.current.times) await refetchCart().catch(() => {});
+      else if (!write.crossed) applyServerCart(cart);
+      else if (write.allDone) await refetchCart().catch(() => {});
     },
     [hasStore, store, refetchCart, applyServerCart]
   );
@@ -745,17 +905,41 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const clearCart = useCallback(async () => {
     acceptedRef.current = [];
     pendingLinesRef.current = [];
+    changesRef.current.clear();
     setItems([]);
     setBundles([]);
+    emptiedRef.current.times += 1;
+    settledRef.current += 1; // a read under way is older than this
+    readsRef.current.shown = readsRef.current.started;
+    // The browser's copy goes at once, and the start-up must not send it back: after a payment the success page empties the
+    // cart while that copy still holds the bought lines.
+    migratedRef.current = true;
     try {
-      const res = await api.clearCart();
+      localStorage.removeItem(cartStorageKey);
+      localStorage.removeItem(bundlesStorageKeyFor(cartStorageKey));
+    } catch {
+      // Storage disabled: nothing was kept.
+    }
+    try {
+      const migrating = migratingRef.current;
+      migratingRef.current = null;
+      const sent = migrating ? migrating.then(() => api.clearCart()) : api.clearCart();
+      const sending = sent.then(
+        () => {},
+        () => {}
+      );
+      emptiedRef.current.sending = sending;
+      void sending.then(() => {
+        if (emptiedRef.current.sending === sending) emptiedRef.current.sending = null;
+      });
+      const res = await sent;
       if (!res.success) {
         await refetchCart();
       }
     } catch {
       await refetchCart().catch(() => {});
     }
-  }, [refetchCart]);
+  }, [refetchCart, cartStorageKey]);
 
   // Every mutation already writes through to the server, so this is just a
   // refetch to pick up any server-side reconciliation on login (e.g. a

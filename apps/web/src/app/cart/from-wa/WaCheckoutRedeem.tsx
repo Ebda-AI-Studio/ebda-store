@@ -21,7 +21,16 @@ import { useStore, useStoreUrl } from '../../../contexts/StoreContext';
 type Outcome = 'added' | 'some' | 'personalise' | 'refused' | 'failed';
 
 type Named = { name: string; nameAr: string | null };
-type Redeemed = { added: number; unavailable: number; personalise?: Named[] };
+type Redeemed = {
+  added: number;
+  unavailable: number;
+  personalise?: Named[];
+  unavailableNames?: Named[];
+};
+
+/** Two sizes of one product are two entries (the counts need both): each name once. */
+const namesOf = (list: Named[], ar: boolean) =>
+  [...new Set(list.map(p => (ar && p.nameAr) || p.name))].join(ar ? '، ' : ', ');
 
 /** [title en, title ar, text en, text ar] */
 const MESSAGES: Record<
@@ -58,6 +67,7 @@ export default function WaCheckoutRedeem() {
   const { addToast } = useToast();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [waiting, setWaiting] = useState<Named[]>([]);
+  const [gone, setGone] = useState<Named[]>([]);
   const sentRef = useRef(false);
   const leftRef = useRef(false);
   const storeId = store?.id && store.id !== 'demo' ? store.id : null;
@@ -76,6 +86,9 @@ export default function WaCheckoutRedeem() {
             const missed = res.data?.unavailable ?? 0;
             const text = res.data?.personalise ?? [];
             setWaiting(text);
+            // named only when every missing line has a name: a partial list would read as the whole of it
+            const names = res.data?.unavailableNames ?? [];
+            setGone(names.length === missed ? names : []);
             // only when personal text is ALL that is missing; anything else keeps the general notice
             setOutcome(!missed ? 'added' : text.length === missed ? 'personalise' : 'some');
           } else setOutcome(res.error?.code === 'CART_LINK_INVALID' ? 'refused' : 'failed');
@@ -93,11 +106,7 @@ export default function WaCheckoutRedeem() {
         type: 'warning',
         duration: 15000,
         title: t('Personalise it first', 'اكتب التخصيص الأول'),
-        message: t(
-          // two sizes of one product are two entries (the count above needs both): one name
-          [...new Set(waiting.map(p => p.name))].join(', '),
-          [...new Set(waiting.map(p => p.nameAr || p.name))].join('، ')
-        ),
+        message: t(namesOf(waiting, false), namesOf(waiting, true)),
       });
     } else if (outcome !== 'added') {
       const [title, titleAr, text, textAr] = MESSAGES[outcome];
@@ -105,13 +114,19 @@ export default function WaCheckoutRedeem() {
         type: outcome === 'some' ? 'warning' : 'error',
         duration: 15000,
         title: t(title, titleAr),
-        message: t(text, textAr),
+        message:
+          outcome === 'some' && gone.length > 0
+            ? t(
+                `Not added to your cart: ${namesOf(gone, false)}. ${text}`,
+                `اللي متضافش للسلة: ${namesOf(gone, true)}. ${textAr}`
+              )
+            : t(text, textAr),
       });
     }
     void refetchCart()
       .catch(() => {})
       .finally(() => router.replace(storeUrl('/cart')));
-  }, [addToast, isReady, outcome, refetchCart, router, storeUrl, t, waiting]);
+  }, [addToast, gone, isReady, outcome, refetchCart, router, storeUrl, t, waiting]);
 
   return (
     <main

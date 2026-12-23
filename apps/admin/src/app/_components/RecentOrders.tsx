@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Badge } from '@ebda/ui';
 import { formatPrice } from '../../lib/format';
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
 import type { RecentOrder } from './types';
 
 const ORDER_STATUSES = new Set([
@@ -28,6 +29,7 @@ interface RecentOrdersProps {
 export function RecentOrders({ orders, isLoading, storeName }: RecentOrdersProps) {
   const t = useT('dashboard.super');
   const tStatus = useT('orders.status');
+  const customerName = useCustomerName();
 
   return (
     // Slimmer rows: half the vertical padding, smaller icon, status as
@@ -89,10 +91,7 @@ export function RecentOrders({ orders, isLoading, storeName }: RecentOrdersProps
                     </bdi>
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    <bdi>
-                      {order.customer?.firstName} {order.customer?.lastName}
-                    </bdi>{' '}
-                    • <bdi>{order.store?.name}</bdi>
+                    <bdi>{customerName(order.customer)}</bdi> • <bdi>{order.store?.name}</bdi>
                   </p>
                 </div>
               </div>

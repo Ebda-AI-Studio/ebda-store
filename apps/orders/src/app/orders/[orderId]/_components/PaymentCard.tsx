@@ -1,6 +1,6 @@
 'use client';
 
-import { orderPaymentSummary } from '@ebda/shared';
+import { gatewayTransactionId, orderPaymentSummary } from '@ebda/shared';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatMoney, fmt } from '@/lib/format';
 import type { OrderDetail } from '@/lib/orders';
@@ -31,15 +31,21 @@ export function PaymentCard({ order }: PaymentCardProps) {
     )[0] ??
     null;
 
+  const transactionId = gatewayTransactionId(detailPayment?.transactionId);
+
   const providerLabel = (() => {
     if (!detailPayment) return null;
     const provider = detailPayment.provider?.trim();
     const method = detailPayment.method?.trim();
     if (!provider) return null;
+    // what the merchant answered when marking a phone order paid: its own word, not a raw code
+    if (provider === 'cod' && method === 'cash') return t.detail.actions.paidCash;
+    if (provider === 'cod' && method === 'bank_transfer') return t.detail.actions.paidBankTransfer;
+    const known = provider.toLowerCase() === 'instapay' ? t.detail.actions.paidInstapay : provider;
     if (method && method.toLowerCase() !== provider.toLowerCase()) {
-      return `${provider} · ${method}`;
+      return `${known} · ${method}`;
     }
-    return provider;
+    return known;
   })();
 
   return (
@@ -103,11 +109,11 @@ export function PaymentCard({ order }: PaymentCardProps) {
                 <dt className="text-muted-foreground">{t.detail.paymentMethod}</dt>
                 <dd className="font-medium text-foreground">{providerLabel}</dd>
               </div>
-              {detailPayment?.transactionId && (
+              {transactionId && (
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <dt className="text-muted-foreground">{t.detail.paymentTransactionId}</dt>
                   <dd className="break-all text-end font-mono text-xs text-foreground">
-                    {detailPayment.transactionId}
+                    {transactionId}
                   </dd>
                 </div>
               )}

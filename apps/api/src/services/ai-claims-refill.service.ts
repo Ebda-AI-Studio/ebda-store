@@ -28,6 +28,7 @@ import {
 import { loadShopFacts, paymentWaysLine } from '../lib/ai/shop-facts';
 import type { AiFieldSources } from '@ebda/shared';
 import logger from '../lib/logger';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 
 type ClaimsRefillMode = 'off' | 'dry' | 'on';
 
@@ -257,6 +258,7 @@ export async function claimsRefillStore(
         data: { isActive: false },
       });
       out.faqsHidden = count;
+      if (count > 0) await purgeShopAfterWrite(storeId);
     }
   }
 

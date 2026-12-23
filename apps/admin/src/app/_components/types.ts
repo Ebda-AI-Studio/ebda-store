@@ -3,6 +3,8 @@ export interface PlatformStats {
   users: number;
   orders: number;
   revenue: number;
+  /** True when orders and revenue cover only the newest 500 stores. */
+  storesTruncated?: boolean;
   /** Super-admin only: merchant signups attributed to the store badge / referral email (UTM first touch). */
   referrals?: { badge: number; email: number } | null;
 }

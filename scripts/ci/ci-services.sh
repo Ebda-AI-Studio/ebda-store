@@ -26,6 +26,18 @@ if [ "$(uname -s)" != Darwin ]; then
     echo "CI_PG_APP_URL=${PG}/${APP}@localhost:${CI_PG_PORT}/force_test"
     [ -n "${CI_REDIS_PORT:-}" ] && echo "CI_REDIS_URL=redis://localhost:${CI_REDIS_PORT}"
   } >> "$out"
+  # QUEUE-RED-ROOTS: the integration job's order-create transaction sometimes sits 30 s on a lock (Prisma P2028) in the merge queue only.
+  # Log every wait longer than 1 s (and deadlocks) so the next red names the holder: the job prints the container log when it fails.
+  # Opt in with CI_PG_LOCK_LOG=1; a failure here never fails the job (it is a diagnostic).
+  if [ "${CI_PG_LOCK_LOG:-}" = 1 ]; then
+    lock_url="${PG}/${SU}@localhost:${CI_PG_PORT}/force_test"
+    psql "$lock_url" -v ON_ERROR_STOP=1 -qAt \
+      -c "ALTER SYSTEM SET log_lock_waits = on" \
+      -c "ALTER SYSTEM SET deadlock_timeout = '1s'" \
+      -c "SELECT pg_reload_conf()" >/dev/null \
+      && echo "postgres lock-wait logging on (log_lock_waits, deadlock_timeout=1s)" \
+      || echo "::warning::could not enable Postgres lock-wait logging (diagnostic only)"
+  fi
   exit 0
 fi
 

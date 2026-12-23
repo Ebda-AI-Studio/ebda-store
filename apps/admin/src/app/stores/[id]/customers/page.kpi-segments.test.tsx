@@ -151,6 +151,12 @@ describe('Customers page KPI strip', () => {
     renderPage();
     const strip = await screen.findByTestId('customers-kpi-strip');
     expect(strip.textContent?.match(/unknown/g)).toHaveLength(4);
+    // …and no "0 customers" line above the error.
+    await waitFor(() => expect(screen.queryByText('loading')).toBeNull());
+    expect(screen.queryByText('countPlural')).toBeNull();
+    // …and never "no customers yet" next to the error (register row 4204, seen live on a 429).
+    expect(screen.getByText('down')).toBeTruthy();
+    expect(screen.queryByText('empty')).toBeNull();
   });
 });
 

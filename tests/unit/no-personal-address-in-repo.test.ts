@@ -7,8 +7,8 @@
  * meant to be there), binary files, an address assembled from pieces, or git history. The file holds no personal address: made-up names
  * only, matched by pattern. Same design as ebda-foundation's test/no-personal-mailbox.test.ts and no-personal-home-path.test.ts.
  *
- * graphify-out/ is skipped for addresses and home paths: it is generated (tracked on purpose, read by scripts/blast-radius.sh), and its
- * labels get clean on the next graph refresh now that their sources are clean. apps/web/eslint.config.mjs is skipped for home paths
+ * graphify-out/ is scanned for addresses too (PRIVACY-3528: its labels are now clean, so the exemption is gone) and stays skipped for home
+ * paths only: it is generated (tracked on purpose, read by scripts/blast-radius.sh). apps/web/eslint.config.mjs is skipped for home paths
  * (one comment; the protect-config hook refused the edit here, fix it in a PR that changes only that file).
  */
 import { execFileSync } from 'node:child_process';
@@ -192,7 +192,7 @@ describe('no personal address or home path in a tracked text file', () => {
     return hits;
   };
   it('no tracked file holds a personal free-mail address (names only)', () => {
-    expect(scan(personalMailboxes, GENERATED)).toEqual([]);
+    expect(scan(personalMailboxes, () => false)).toEqual([]);
   });
   it('no tracked file holds a personal home path (names only)', () => {
     expect(scan(personalHomePaths, NO_PATH_SCAN)).toEqual([]);

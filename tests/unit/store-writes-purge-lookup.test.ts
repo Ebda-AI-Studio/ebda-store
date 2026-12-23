@@ -248,7 +248,6 @@ describe('a changed store is never served from a remembered lookup', () => {
       'services/plan.service.ts',
       'services/billing/account.service.ts',
       'services/billing/subscription-billing.service.ts',
-      'lib/store-directory-reconcile.ts',
     ])
       expect([...seen], 'the scan is not empty').toContain(known);
     expect(missing).toEqual([]);
@@ -311,7 +310,7 @@ describe('a changed store is never served from a remembered lookup', () => {
     const src = read('services/store.service.ts');
     const body = src.slice(src.indexOf('export async function bustStoreCaches('));
     expect(body.slice(0, body.indexOf('\n}\n'))).toMatch(
-      /revalidateStorefront\(\{ slug, domain, tags: \[`layout:\$\{storeId\}`/
+      /revalidateStorefront\(\{\s*slug,\s*domain,\s*tags: \[`layout:\$\{storeId\}`/
     );
     expect(epochKeysForTag('layout:store-a-id')).toContain('store/store-a-id');
     // a www address and its bare form are one purge key

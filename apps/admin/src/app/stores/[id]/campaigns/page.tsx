@@ -20,12 +20,14 @@ import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { formatDateTime } from '@/lib/format';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { LoadedList } from '@/components/LoadedList';
 import { DataTable } from '../../../../components/mobile/DataTable';
 import { OrderStatusBadge } from '../../../../components/OrderStatusBadge';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { Button } from '@/components/ui/Button';
 import { CAMPAIGN_LAST_ERROR_KEYS } from './_components/campaignErrorKeys';
+import { ErrorState } from '@/components/ErrorState';
 
 type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -66,23 +68,29 @@ export default function CampaignsListPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed load is not "no campaigns yet"; `error` above is for actions.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [audience, setAudience] = useState<AudienceInfo | null>(null);
   const [creating, setCreating] = useState(false);
 
+  const [audienceError, setAudienceError] = useState<string | null>(null);
   const fetchAudience = useCallback(async () => {
-    const { data } = await apiGet<AudienceInfo>(`/api/v1/stores/${storeId}/campaigns/audience`);
+    const { data, error: failed } = await apiGet<AudienceInfo>(
+      `/api/v1/stores/${storeId}/campaigns/audience`
+    );
+    setAudienceError(failed ? failed.message : null);
     if (data) setAudience(data);
   }, [storeId]);
 
   const fetchCampaigns = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     const { data, error: err } = await apiGet<{
       campaigns: CampaignListItem[];
       nextCursor: string | null;
     }>(`/api/v1/stores/${storeId}/campaigns`);
     if (err) {
-      setError(err.message || t('loadFailed'));
+      setLoadError(err.message || t('loadFailed'));
     } else if (data) {
       setCampaigns(data.campaigns);
       setNextCursor(data.nextCursor);
@@ -162,6 +170,9 @@ export default function CampaignsListPage() {
       }
     >
       <div className="mx-auto page-full px-4 py-6">
+        {audienceError !== null && (
+          <ErrorState compact message={audienceError} onRetry={() => void fetchAudience()} />
+        )}
         {audience && (
           <div className="mb-4 rounded-md border border-border bg-muted/30 p-3 text-sm">
             <p className="font-medium text-foreground">
@@ -189,10 +200,14 @@ export default function CampaignsListPage() {
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
         ) : campaigns.length === 0 ? (
-          <div className="rounded-md border border-dashed py-12 text-center">
-            <p className="text-sm font-medium">{t('emptyTitle')}</p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{t('emptyBody')}</p>
-          </div>
+          <LoadedList error={loadError} onRetry={() => void fetchCampaigns()} hasRows={false}>
+            <div className="rounded-md border border-dashed py-12 text-center">
+              <p className="text-sm font-medium">{t('emptyTitle')}</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                {t('emptyBody')}
+              </p>
+            </div>
+          </LoadedList>
         ) : (
           // Card mode below md (shared DataTable), the real table from md up (UX:M-2).
           <DataTable<CampaignListItem>

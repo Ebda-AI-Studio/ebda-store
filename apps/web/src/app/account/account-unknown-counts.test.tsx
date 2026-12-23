@@ -6,7 +6,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
 const { getOrders, get } = vi.hoisted(() => ({ getOrders: vi.fn(), get: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { getOrders, get } }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/account' }));
+vi.mock('next/navigation', async () => (await import('./test-navigation')).navigationMock());
 vi.mock('../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'en', t: (en: string) => en }),
   translations: {},

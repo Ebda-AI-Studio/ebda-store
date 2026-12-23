@@ -1,3 +1,4 @@
+import { builtLooks, builtLookTemplates } from '@ebda/shared';
 import { isLive, type CapabilityId } from './capability-registry';
 import type { CompareSlug, Locale } from './site';
 
@@ -103,8 +104,8 @@ const ROWS: readonly RowDef[] = [
     group: 'strength',
     label: { ar: 'القوالب والتصميم', en: 'Templates and design' },
     ebda: {
-      ar: '5 قوالب، وكل قالب بـ3 أشكال، ومحرر صفحات.',
-      en: 'Five templates and 16 looks, and a page builder.',
+      ar: `${builtLookTemplates().length} قوالب و${builtLooks().length} شكل، ومحرر صفحات.`,
+      en: `${builtLookTemplates().length} templates, ${builtLooks().length} looks, and a page builder.`,
     },
   },
   {
@@ -403,7 +404,7 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
       chooseThemH: 'اختار شوبيفاي لو',
       chooseThem: [
         'بتبيع لعملاء في أكتر من دولة وبأكتر من عملة.',
-        'محتاج متجر تطبيقات ضخم، أو نقطة بيع، أو أسعار جملة.',
+        'محتاج متجر تطبيقات ضخم، أو نقطة بيع.',
         'عندك مطوّر وعايز تخصيص عميق بالكود.',
       ],
       chooseEbdaH: 'اختار ابدأ ستور لو',
@@ -420,7 +421,7 @@ export const COMPARE: Record<CompareSlug, CompareDef> = (() => {
       chooseThemH: 'Choose Shopify if',
       chooseThem: [
         'You sell to customers in more than one country and in more than one currency.',
-        'You need a very large app store, a point of sale or wholesale pricing.',
+        'You need a very large app store or a point of sale.',
         'You have a developer and want deep customisation in code.',
       ],
       chooseEbdaH: 'Choose Ebda Store if',

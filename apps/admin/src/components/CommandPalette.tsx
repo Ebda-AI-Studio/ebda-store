@@ -10,6 +10,7 @@ import {
   type AdminSearchResponse,
 } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { useStoredCustomerName } from '@/lib/people';
 import { apiGet } from '../lib/api';
 import { formatPrice } from '../lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -63,6 +64,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
   // The palette mounts inside store routes; with no store in the URL there is nothing to look up.
   const storeId = typeof params?.id === 'string' ? params.id : null;
   const t = useT('components.commandPalette');
+  const storedName = useStoredCustomerName();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -215,7 +217,10 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
         key: `o:${o.id}`,
         href: `/stores/${storeId}/orders/${o.id}`,
         title: `#${o.orderNumber}`,
-        sub: [o.customerName, formatPrice(o.total, { locale: locale === 'en' ? 'en' : 'ar' })]
+        sub: [
+          storedName(o.customerName ?? ''),
+          formatPrice(o.total, { locale: locale === 'en' ? 'en' : 'ar' }),
+        ]
           .filter(Boolean)
           .join(' · '),
       }))
@@ -225,7 +230,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
       records.customers.map(c => ({
         key: `c:${c.key}`,
         href: `/stores/${storeId}/customers/${encodeURIComponent(c.key)}`,
-        title: c.name || c.phone || c.key,
+        title: storedName(c.name ?? '') || c.phone || c.key,
         sub:
           [c.phone && c.name ? c.phone : '', c.isGuest ? t('guest') : '']
             .filter(Boolean)
@@ -352,7 +357,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate font-medium">{item.title}</span>
                     {item.sub && (
-                      <span className="truncate text-xs text-muted-foreground">{item.sub}</span>
+                      <span className="break-words text-xs text-muted-foreground">{item.sub}</span>
                     )}
                   </span>
                 </button>

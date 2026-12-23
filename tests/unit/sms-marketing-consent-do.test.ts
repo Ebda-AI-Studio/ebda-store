@@ -50,6 +50,7 @@ import {
   verifySmsOptOutToken,
   SMS_OPT_OUT_TOKEN_V3_LENGTH,
 } from '../../apps/api/src/lib/sms-consent';
+import { tamper } from '../helpers/tamper';
 
 let n = 0;
 /** A distinct Egyptian mobile (local form) per call. */
@@ -179,7 +180,7 @@ describe('SMS marketing consent service on the StoreDO schema (issue 206)', () =
     const token = signSmsOptOutToken('33333333-3333-4333-8333-333333333333', A);
     expect(token).toHaveLength(SMS_OPT_OUT_TOKEN_V3_LENGTH);
     expect(verifySmsOptOutToken(token)).toBe('33333333-3333-4333-8333-333333333333');
-    expect(verifySmsOptOutToken(`${token.slice(0, -2)}AA`)).toBeNull();
+    expect(verifySmsOptOutToken(tamper(token))).toBeNull();
     expect(verifySmsOptOutToken(42)).toBeNull();
   });
 });

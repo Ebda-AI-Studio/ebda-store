@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { SearchPicker } from '@/components/SearchPicker';
 import { useLocale } from 'next-intl';
 import {
@@ -13,6 +14,9 @@ import {
   roundToMinor,
   REGION,
   searchQueryHeaders,
+  localizeVariantTitle,
+  activePersonalisation,
+  personalisationLabel,
 } from '@ebda/shared';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { apiGet, apiPost } from '../../../../../lib/api';
@@ -20,6 +24,7 @@ import { isVariantProduct } from '../../../../../lib/variant-product';
 import { useAuth } from '../../../../../lib/auth';
 import { formatPrice } from '@/lib/format';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { effectiveVariantPrice } from '@/lib/variant-price';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -44,6 +49,8 @@ interface ProductSearchResult {
   hasVariants?: boolean;
   variantCount?: number;
   variants?: ProductVariant[];
+  /** The buyer's own text this product asks for (stored config). */
+  personalisation?: unknown;
 }
 
 interface LineItem {
@@ -52,6 +59,19 @@ interface LineItem {
   productName: string;
   unitPrice: number;
   quantity: number;
+  /** Set when the product takes the buyer's own text. */
+  textField?: { label: string; max: number; required: boolean };
+  text?: string;
+}
+
+function textFieldOf(p: ProductSearchResult, lang: 'ar' | 'en'): LineItem['textField'] {
+  const cfg = activePersonalisation(p.personalisation);
+  if (!cfg) return undefined;
+  return {
+    label: personalisationLabel(cfg, lang),
+    max: cfg.maxLength,
+    required: cfg.required,
+  };
 }
 
 interface CustomerSearchResult {
@@ -90,11 +110,14 @@ export default function NewOrderPage() {
   const { user } = useAuth();
   const canOverrideCoupon = user?.role === 'store_admin' || user?.role === 'super_admin';
   const tCommon = useT('common');
+  const customerName = useCustomerName();
 
   // Customer state — either an existing User.id (selected from search)
   // or guest info typed into the form.
   const [customerMode, setCustomerMode] = useState<'existing' | 'guest'>('guest');
   const [customerSearch, setCustomerSearch] = useState('');
+  // a picked past guest has no id, so "was anybody picked" is kept apart from the id
+  const [hasPickedCustomer, setHasPickedCustomer] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -140,6 +163,11 @@ export default function NewOrderPage() {
     null
   );
   const [loadingVariants, setLoadingVariants] = useState(false);
+  // A product whose variants could not be read: an error with a retry, never a chooser with nothing in it.
+  const [variantsFailed, setVariantsFailed] = useState<{
+    product: ProductSearchResult;
+    message: string;
+  } | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -219,6 +247,7 @@ export default function NewOrderPage() {
     isRtl ? nameAr || name : name || nameAr || name;
 
   const addProduct = async (p: ProductSearchResult) => {
+    setVariantsFailed(null);
     // If the product has variants, fetch them and show the variant picker.
     // The API's rule (any variant row), not the column (W1a re-review minor 4).
     const hasVariants = isVariantProduct(p) || (p.variants?.length ?? 0) > 0;
@@ -229,19 +258,20 @@ export default function NewOrderPage() {
       } else {
         // Need to fetch variants from the dedicated variant endpoint.
         setLoadingVariants(true);
+        setPendingVariantProduct(null);
         try {
           // The endpoint returns `{ product, options, variants }` with the
           // variants at the TOP level (same shape the variants page reads).
           // Reading `product.variants` always gave [] and an empty picker.
-          const { data } = await apiGet<{
+          const { data, error } = await apiGet<{
             variants: ProductVariant[];
           }>(`/api/v1/stores/${storeId}/products/${p.id}/variants`);
-          const variants = data?.variants ?? [];
-          setPendingVariantProduct({ ...p, variants });
-        } catch {
           // No bare-parent fallback: a product with variants is ordered as one
           // of them (C-01) and the API refuses it without one (VARIANT_REQUIRED).
-          toastError(t('errors.variantsLoadFailed'));
+          if (error) setVariantsFailed({ product: p, message: error.message });
+          else setPendingVariantProduct({ ...p, variants: data?.variants ?? [] });
+        } catch {
+          setVariantsFailed({ product: p, message: t('errors.variantsLoadFailed') });
         } finally {
           setLoadingVariants(false);
         }
@@ -258,15 +288,22 @@ export default function NewOrderPage() {
           it.productId === p.id && !it.variantId ? { ...it, quantity: it.quantity + 1 } : it
         );
       }
-      return [...prev, { productId: p.id, productName: locName, unitPrice: p.price, quantity: 1 }];
+      return [
+        ...prev,
+        {
+          productId: p.id,
+          productName: locName,
+          unitPrice: p.price,
+          quantity: 1,
+          textField: textFieldOf(p, isRtl ? 'ar' : 'en'),
+        },
+      ];
     });
   };
 
   const addVariant = (product: ProductSearchResult, variant: ProductVariant) => {
     const productLocName = displayName(product.name, product.nameAr);
-    const variantLocName = isRtl
-      ? variant.titleAr || variant.title
-      : variant.title || variant.titleAr || variant.title;
+    const variantLocName = localizeVariantTitle(variant.title, variant.titleAr, isRtl);
     const lineItemName = `${productLocName} — ${variantLocName}`;
     setItems(prev => {
       const existing = prev.find(it => it.productId === product.id && it.variantId === variant.id);
@@ -285,6 +322,7 @@ export default function NewOrderPage() {
           productName: lineItemName,
           unitPrice: effectiveVariantPrice(variant.price, product.price),
           quantity: 1,
+          textField: textFieldOf(product, isRtl ? 'ar' : 'en'),
         },
       ];
     });
@@ -294,6 +332,14 @@ export default function NewOrderPage() {
   const removeItem = (productId: string, variantId?: string) => {
     setItems(prev =>
       prev.filter(it => !(it.productId === productId && it.variantId === variantId))
+    );
+  };
+
+  const updateText = (productId: string, text: string, variantId?: string) => {
+    setItems(prev =>
+      prev.map(it =>
+        it.productId === productId && it.variantId === variantId ? { ...it, text } : it
+      )
     );
   };
 
@@ -311,14 +357,15 @@ export default function NewOrderPage() {
     // and leave customerId null so the new order persists as guest.
     // Registered matches attach via the UUID.
     setSelectedCustomerId(c.isGuest ? null : c.id);
+    setHasPickedCustomer(true);
     setFirstName(c.firstName);
     setLastName(c.lastName);
-    setEmail(c.email);
+    setEmail(shownEmail(c.email));
     setPhone(c.phone ?? '');
     setCustomerSearch(
       c.isGuest
-        ? `${c.firstName} ${c.lastName} <${c.email || c.phone}> (guest)`
-        : `${c.firstName} ${c.lastName} <${c.email}>`
+        ? `${customerName(c)} <${shownEmail(c.email) || c.phone}> (${t('customerSection.guestBadge')})`
+        : `${customerName(c)} <${shownEmail(c.email)}>`
     );
   };
 
@@ -343,6 +390,11 @@ export default function NewOrderPage() {
       toastError(t('errors.noItems'));
       return;
     }
+    // without a pick this tab would place a retail guest order the merchant did not ask for
+    if (customerMode === 'existing' && !hasPickedCustomer) {
+      toastError(t('errors.pickCustomer'));
+      return;
+    }
     if (!firstName.trim() || !phone.trim()) {
       toastError(t('errors.missingRequired'));
       return;
@@ -360,7 +412,8 @@ export default function NewOrderPage() {
     setIsSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
-        customerId: customerMode === 'existing' ? selectedCustomerId : undefined,
+        // a past guest has no account: the API takes an account id or no field at all, never null
+        customerId: customerMode === 'existing' ? (selectedCustomerId ?? undefined) : undefined,
         shippingAddress: {
           firstName,
           lastName,
@@ -377,6 +430,7 @@ export default function NewOrderPage() {
           productId: it.productId,
           quantity: it.quantity,
           ...(it.variantId ? { variantId: it.variantId } : {}),
+          ...(it.text?.trim() ? { note: it.text.trim() } : {}),
         })),
         notes: notes || undefined,
         couponCode: couponCode || undefined,
@@ -398,15 +452,21 @@ export default function NewOrderPage() {
       }>(`/api/v1/stores/${storeId}/orders/admin`, payload);
       if (apiError?.code === 'INSUFFICIENT_STOCK') setStockShort(true);
       if (apiError || !data) {
+        // The personal-text refusals carry their own sentence in both languages.
+        const own = apiError?.code.startsWith('PERSONALISATION_')
+          ? (apiError.details?.[isRtl ? 'messageAr' : 'messageEn'] as string | undefined)
+          : undefined;
         toastError(
           t('errors.createFailed'),
-          apiError?.code === 'VARIANT_REQUIRED'
-            ? t('errors.variantRequired')
-            : apiError?.code === 'VARIANT_INACTIVE'
-              ? t('errors.variantInactive')
-              : apiError?.code === 'INSUFFICIENT_STOCK'
-                ? t('errors.insufficientStock')
-                : (apiError?.message ?? '')
+          own
+            ? own
+            : apiError?.code === 'VARIANT_REQUIRED'
+              ? t('errors.variantRequired')
+              : apiError?.code === 'VARIANT_INACTIVE'
+                ? t('errors.variantInactive')
+                : apiError?.code === 'INSUFFICIENT_STOCK'
+                  ? t('errors.insufficientStock')
+                  : (apiError?.message ?? '')
         );
         return;
       }
@@ -424,6 +484,7 @@ export default function NewOrderPage() {
     storeId,
     customerMode,
     selectedCustomerId,
+    hasPickedCustomer,
     firstName,
     lastName,
     email,
@@ -475,6 +536,7 @@ export default function NewOrderPage() {
               onClick={() => {
                 setCustomerMode('existing');
                 setSelectedCustomerId(null);
+                setHasPickedCustomer(false);
               }}
               variant={customerMode === 'existing' ? 'soft' : 'ghost'}
               className="flex-1"
@@ -505,10 +567,10 @@ export default function NewOrderPage() {
                 placeholder={t('customerSection.searchPlaceholder')}
                 renderOption={(c, hl) => (
                   <>
-                    <span className="font-medium">
-                      {hl(`${c.firstName} ${c.lastName || ''}`.trim())}
-                    </span>
-                    {c.email && <span className="ms-2 text-muted-foreground">{hl(c.email)}</span>}
+                    <span className="font-medium">{hl(customerName(c))}</span>
+                    {shownEmail(c.email) && (
+                      <span className="ms-2 text-muted-foreground">{hl(c.email)}</span>
+                    )}
                     {c.phone && (
                       <span className="ms-2 text-muted-foreground" dir="ltr">
                         {hl(c.phone)}
@@ -661,29 +723,31 @@ export default function NewOrderPage() {
             </div>
           )}
 
-          {/* Manual shipping override */}
-          <div className="mt-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">{t('shippingSection.overrideLabel')}</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder={t('shippingSection.overridePlaceholder')}
-                value={shippingOverrideMajor}
-                onChange={e => setShippingOverrideMajor(e.target.value)}
-                dir="ltr"
-                className={`${FIELD_CLASSES} w-48`}
-              />
-              {typeof shippingOverrideFils === 'number' && (
-                <p className="text-xs text-primary">
-                  {t('shippingSection.overrideActive', {
-                    price: formatPrice(shippingOverrideFils),
-                  })}
-                </p>
-              )}
-            </label>
-          </div>
+          {/* Manual shipping override: the server takes it from a store admin only, and refuses the whole order otherwise */}
+          {canOverrideCoupon && (
+            <div className="mt-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">{t('shippingSection.overrideLabel')}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder={t('shippingSection.overridePlaceholder')}
+                  value={shippingOverrideMajor}
+                  onChange={e => setShippingOverrideMajor(e.target.value)}
+                  dir="ltr"
+                  className={`${FIELD_CLASSES} w-48`}
+                />
+                {typeof shippingOverrideFils === 'number' && (
+                  <p className="text-xs text-primary">
+                    {t('shippingSection.overrideActive', {
+                      price: formatPrice(shippingOverrideFils),
+                    })}
+                  </p>
+                )}
+              </label>
+            </div>
+          )}
         </section>
 
         {/* Products */}
@@ -710,6 +774,13 @@ export default function NewOrderPage() {
                 {t('productsSection.loadingVariants')}
               </p>
             )}
+            {variantsFailed && (
+              <ErrorState
+                compact
+                message={variantsFailed.message}
+                onRetry={() => void addProduct(variantsFailed.product)}
+              />
+            )}
             {/* Variant picker — shown inline after merchant picks a variant product */}
             {pendingVariantProduct && (
               <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
@@ -729,7 +800,7 @@ export default function NewOrderPage() {
                         variant="outline"
                         size="sm"
                       >
-                        {isRtl ? v.titleAr || v.title : v.title || v.titleAr || v.title}
+                        {localizeVariantTitle(v.title, v.titleAr, isRtl)}
                         <span className="ms-1.5 text-muted-foreground">
                           {formatPrice(effectiveVariantPrice(v.price, pendingVariantProduct.price))}
                         </span>
@@ -760,34 +831,50 @@ export default function NewOrderPage() {
           ) : (
             <ul className="divide-y divide-border rounded-lg border border-border">
               {items.map(it => (
-                <li
-                  key={`${it.productId}-${it.variantId ?? 'base'}`}
-                  className="flex items-center gap-3 p-3 text-sm"
-                >
-                  <span className="flex-1 font-medium text-foreground">{it.productName}</span>
-                  <span className="text-xs text-muted-foreground">{formatPrice(it.unitPrice)}</span>
-                  <input
-                    type="number"
-                    min="1"
-                    value={it.quantity}
-                    onChange={e =>
-                      updateQuantity(it.productId, Number(e.target.value), it.variantId)
-                    }
-                    className={`${FIELD_CLASSES} w-16 text-center`}
-                  />
-                  <span className="w-24 text-end font-semibold text-foreground">
-                    {formatPrice(it.unitPrice * it.quantity)}
-                  </span>
-                  <Button
-                    type="button"
-                    onClick={() => removeItem(it.productId, it.variantId)}
-                    aria-label={t('productsSection.removeItemAria')}
-                    className="text-destructive-ink"
-                    variant="ghost"
-                    size="icon-sm"
-                  >
-                    ✕
-                  </Button>
+                <li key={`${it.productId}-${it.variantId ?? 'base'}`} className="p-3 text-sm">
+                  <div className="flex items-center gap-3">
+                    <span className="flex-1 font-medium text-foreground">{it.productName}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {formatPrice(it.unitPrice)}
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={it.quantity}
+                      onChange={e =>
+                        updateQuantity(it.productId, Number(e.target.value), it.variantId)
+                      }
+                      className={`${FIELD_CLASSES} w-16 text-center`}
+                    />
+                    <span className="w-24 text-end font-semibold text-foreground">
+                      {formatPrice(it.unitPrice * it.quantity)}
+                    </span>
+                    <Button
+                      type="button"
+                      onClick={() => removeItem(it.productId, it.variantId)}
+                      aria-label={t('productsSection.removeItemAria')}
+                      className="text-destructive-ink"
+                      variant="ghost"
+                      size="icon-sm"
+                    >
+                      ✕
+                    </Button>
+                  </div>
+                  {it.textField && (
+                    <label className="mt-3 block text-sm text-muted-foreground">
+                      {it.textField.label}
+                      {it.textField.required ? ' *' : ''}
+                      <input
+                        type="text"
+                        dir="auto"
+                        maxLength={it.textField.max}
+                        required={it.textField.required}
+                        value={it.text ?? ''}
+                        onChange={e => updateText(it.productId, e.target.value, it.variantId)}
+                        className={`${FIELD_CLASSES} mt-1 w-full`}
+                      />
+                    </label>
+                  )}
                 </li>
               ))}
             </ul>

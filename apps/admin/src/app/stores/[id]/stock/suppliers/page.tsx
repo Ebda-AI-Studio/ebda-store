@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { SearchInput } from '@/components/SearchInput';
 import { DataTable } from '@/components/mobile/DataTable';
+import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPatch } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
@@ -35,6 +36,7 @@ export default function SuppliersPage() {
   const t = useT('stock.suppliers');
   const tc = useT('common');
   const askConfirm = useConfirm();
+  const toast = useToast();
 
   const [suppliers, setSuppliers] = useState<Supplier[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -87,8 +89,12 @@ export default function SuppliersPage() {
     if (!ok) return;
     const id = s.id;
     setDeleting(id);
-    await apiPatch(`/api/v1/stores/${storeId}/suppliers/${id}`, { isActive: false });
+    const { error: refused } = await apiPatch(`/api/v1/stores/${storeId}/suppliers/${id}`, {
+      isActive: false,
+    });
     setDeleting(null);
+    // Not switched off: say so, the row stays as it was.
+    if (refused) toast.error(refused.message);
     load();
   }
 

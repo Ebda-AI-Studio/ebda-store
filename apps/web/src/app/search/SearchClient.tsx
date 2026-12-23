@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from '../../components/StoreLink';
 import { api, type Category, type Product } from '@/lib/api';
 import { Select } from '@ebda/ui';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { ShopChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
@@ -49,8 +50,8 @@ function SearchContent() {
 
   const handleAddToCart = async (productId: string) => {
     const product = allProducts.find(p => p.id === productId);
-    if (!product) return;
-    await addItem(
+    if (!product) return false;
+    return addItem(
       {
         id: product.id,
         name: product.name,
@@ -130,7 +131,8 @@ function SearchContent() {
     trackSearch({ searchString: term });
 
     try {
-      const params: Record<string, string> = { search: term };
+      // No filter sidebar here, so the api need not read the shop's product options.
+      const params: Record<string, string> = { search: term, facets: '0' };
       if (category) params.category = category;
       let response = await api.getProducts(params);
       // The meaning half of the search did not answer (a cold start) and the keyword half found nothing: that is not "no
@@ -256,7 +258,7 @@ function SearchContent() {
           </h1>
 
           {/* Search form */}
-          <form onSubmit={handleSearch} role="search" className="mb-6">
+          <ReadyForm onSubmit={handleSearch} role="search" className="mb-6">
             <div className="relative max-w-2xl mx-auto">
               <div className="flex gap-3">
                 <input
@@ -269,12 +271,9 @@ function SearchContent() {
                   )}
                   className="min-w-0 flex-1 px-4 py-3 border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-primary bg-background text-base text-foreground"
                 />
-                <button
-                  type="submit"
-                  className="px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors font-medium"
-                >
+                <ReadySubmit className="px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors font-medium">
                   {t('Search', translations['Search'])}
-                </button>
+                </ReadySubmit>
               </div>
               {/* Live autocomplete suggestions — same component as theme headers.
                 Absolutely positioned relative to this wrapper so it overlays
@@ -287,7 +286,7 @@ function SearchContent() {
                 onSelect={() => {}}
               />
             </div>
-          </form>
+          </ReadyForm>
 
           {/* Filter & Sort bar — uses the same stacked-with-inline-labels
             pattern as the /products toolbar (commit 33abdf6) so Arabic

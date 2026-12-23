@@ -119,3 +119,71 @@ describe('the worker bodies behave (PWA-OFF-KILLSWITCH-1)', () => {
     expect(en.listeners.has('notificationclick')).toBe(true);
   });
 });
+
+/** Question 125 (GROUP-A-1222): a shopper with no internet reads a short notice. Nothing is cached. */
+describe('/sw.js no-internet notice', () => {
+  const answer = async (url: string, mode = 'navigate', method = 'GET', online = false) => {
+    let fetched: ((e: unknown) => void) | undefined;
+    const self = {
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        if (type === 'fetch') fetched = fn;
+      },
+      skipWaiting: () => undefined,
+      clients: {},
+    };
+    const net = async () => {
+      if (!online) throw new TypeError('Failed to fetch');
+      return new Response('page');
+    };
+    new Function('self', 'fetch', 'caches', await body())(self, net, {});
+    let responded: Promise<Response> | undefined;
+    fetched?.({
+      request: { url, mode, method },
+      respondWith: (p: Promise<Response>) => (responded = p),
+    });
+    return { listens: !!fetched, response: responded && (await responded) };
+  };
+  const on = { id: 's1', pwaEnabled: true, enabledFeatures: ['pwa'] };
+
+  it('a page opened with no internet shows the notice in the page language', async () => {
+    store.current = on;
+    const ar = (await answer('https://shop.example/ar/products')).response!;
+    expect(await ar.text()).toContain('مفيش اتصال بالإنترنت');
+    expect(ar.headers.get('cache-control')).toBe('no-store');
+    const en = (await answer('https://shop.example/en/products')).response!;
+    expect(await en.text()).toContain('You have no internet connection');
+  });
+
+  it('with internet the page is the network answer; a form post or a file is left alone', async () => {
+    store.current = on;
+    const live = await answer('https://shop.example/ar', 'navigate', 'GET', true);
+    expect(await live.response!.text()).toBe('page');
+    expect((await answer('https://shop.example/ar', 'navigate', 'POST')).response).toBeUndefined();
+    expect((await answer('https://shop.example/a.js', 'no-cors')).response).toBeUndefined();
+  });
+
+  it('a page with no language in its address answers in the shop default', async () => {
+    store.current = { ...on, settings: { defaultLanguage: 'en' } };
+    const home = await (await answer('https://shop.example/')).response!.text();
+    expect(home).toContain('You have no internet connection');
+    const ar = await (await answer('https://shop.example/ar')).response!.text();
+    expect(ar).toContain('مفيش اتصال بالإنترنت');
+    store.current = on;
+    const unset = await (await answer('https://shop.example/')).response!.text();
+    expect(unset).toContain('مفيش اتصال بالإنترنت');
+  });
+
+  it('the notice carries the shop name in the page language, never as markup', async () => {
+    store.current = { ...on, name: 'Nour <b>"A"</b>', nameAr: 'أتيليه نور' };
+    const ar = await (await answer('https://shop.example/ar')).response!.text();
+    expect(ar).toContain('<h1 style="margin:0 0 12px;font-size:24px">أتيليه نور</h1>');
+    const en = await (await answer('https://shop.example/en')).response!.text();
+    expect(en).toContain('Nour &#60;b&#62;&#34;A&#34;&#60;/b&#62;');
+    expect(en).not.toContain('<b>');
+  });
+
+  it('a shop that switched it off gets no fetch listener', async () => {
+    store.current = { ...on, pwaSettings: { offlineEnabled: false } };
+    expect((await answer('https://shop.example/ar')).listens).toBe(false);
+  });
+});

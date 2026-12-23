@@ -8,7 +8,7 @@
  * and reddens this.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock('@/lib/api', () => ({ apiGet }));
@@ -59,5 +59,24 @@ describe('CustomerWalletCard — erasure write-off line (issue 2126)', () => {
     render(<CustomerWalletCard storeId="s1" customerId="c1" canAdjust={false} />);
     expect(await screen.findByText('goodwill')).toBeTruthy();
     expect(screen.queryByText('erasureWriteOff')).toBeNull();
+  });
+});
+
+describe('CustomerWalletCard — a further page that fails', () => {
+  it('keeps the rows, says so, and the retry reads that page again', async () => {
+    const page = { balance: 500, transactions: [entry({ note: 'first' })], nextCursor: 'c2' };
+    apiGet
+      .mockResolvedValueOnce({ data: page })
+      .mockResolvedValueOnce({ data: null, error: { code: 'X', message: 'boom', status: 500 } })
+      .mockResolvedValueOnce({
+        data: { ...page, transactions: [entry({ id: 'e2', note: 'second' })], nextCursor: null },
+      });
+    render(<CustomerWalletCard storeId="s1" customerId="c1" canAdjust={false} />);
+    fireEvent.click(await screen.findByText('loadMore'));
+    expect(await screen.findByText('boom')).toBeTruthy();
+    expect(screen.getByText('first')).toBeTruthy();
+    fireEvent.click(screen.getByText('defaultRetry'));
+    expect(await screen.findByText('second')).toBeTruthy();
+    expect(screen.queryByText('boom')).toBeNull();
   });
 });

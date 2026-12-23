@@ -105,7 +105,8 @@ describe('company site pages', () => {
       const scripts = [...html.matchAll(/<script(?![^>]*application\/ld\+json)[^>]*>/g)].map(
         x => x[0]
       );
-      for (const s of scripts) expect(s, f).toMatch(/src="\/(?:contact|hero-tone|hero-film)\.js"/);
+      for (const s of scripts)
+        expect(s, f).toMatch(/src="\/(?:contact|menu|hero-tone|hero-film)\.js"/);
       // visible copy only: the Organization `sameAs` list legitimately holds the studio's social profile URLs
       expect(
         stripScripts(html).replace(/<a class="ebda-social-link".*?<\/a>/gs, ''),
@@ -236,9 +237,11 @@ describe('company site pages', () => {
       pageIssues('/', html.replace('<article class="product">', '<img src="/storefront/x.webp">'))
     ).toEqual(["/: /storefront/x.webp is not one of the demo store's product photos"]);
     expect(pageIssues('/', html.replace('id="products"', 'id="renamed"'))).toHaveLength(1);
-    // Ebda Chat: the button talks to us, never signs up (new merchants cannot connect a number by themselves yet)
+    // Ebda Chat is not open to merchants yet: it says "opens soon" and the button asks to be told, never signs up
     const chat = /<article class="product" id="chat">.*?<\/article>/s.exec(html)![0];
-    expect(chat).toContain('كلّمنا عن ابدأ شات');
+    expect(chat).toContain('هيفتح قريب');
+    expect(chat).toContain('قولولي لما ابدأ شات يفتح');
+    expect(chat).toContain('topic=want-chat');
     expect(chat).toContain('مثال للتوضيح');
     expect(chat).not.toMatch(/ابدأ دلوقتي|سجّل|اشترك|chat\.ebda\.app|wa\.ebda\.app/);
   });

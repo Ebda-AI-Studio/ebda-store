@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { requestsOfThisPage } from '@ebda/ui/session-watch';
 import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -20,6 +21,7 @@ import {
 } from '@ebda/shared';
 
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -64,7 +66,7 @@ function flattenTree(nodes: AccountNode[]): AccountNode[] {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return storeIsoDay(new Date());
 }
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
@@ -112,12 +114,17 @@ export default function NewExpensePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // A list or switch that could not be read is said, with a retry: never an empty picker or a silent EGP-only form.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
+
   useEffect(() => {
     if (!storeId) return;
+    setLoadError(null);
 
     // Load accounts
-    apiGet<AccountsTree>(`/api/v1/stores/${storeId}/finance/accounts`).then(({ data }) => {
-      if (!data) return;
+    apiGet<AccountsTree>(`/api/v1/stores/${storeId}/finance/accounts`).then(({ data, error }) => {
+      if (!data) return setLoadError(error?.message ?? '');
       const allExpense = flattenTree(data.expenses ?? []).sort((a, b) =>
         a.code.localeCompare(b.code)
       );
@@ -133,23 +140,26 @@ export default function NewExpensePage() {
     });
 
     // Load suppliers
-    apiGet<SupplierRow[]>(`/api/v1/stores/${storeId}/suppliers`).then(({ data }) => {
+    apiGet<SupplierRow[]>(`/api/v1/stores/${storeId}/suppliers`).then(({ data, error }) => {
+      if (error) return setLoadError(error.message);
       setSuppliers(data ?? []);
     });
 
     // Check multi-currency feature flag via the store-admin endpoint
-    apiGet<{ features: Record<string, boolean> }>(`/api/v1/stores/${storeId}/my-features`)
-      .then(({ data }) => {
+    apiGet<{ features: Record<string, boolean> }>(`/api/v1/stores/${storeId}/my-features`).then(
+      ({ data, error }) => {
+        if (error) return setLoadError(error.message);
         setMultiCurrencyEnabled(data?.features?.['accounting.multi_currency'] === true);
-      })
-      .catch(() => {
-        // Feature check failure is non-fatal — default to EGP-only
-      });
+      }
+    );
+  }, [storeId, loadKey]);
 
-    return () => {
+  useEffect(
+    () => () => {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-    };
-  }, [storeId]);
+    },
+    [storeId]
+  );
 
   // ── OCR upload handler ───────────────────────────────────────────────────
 
@@ -352,6 +362,9 @@ export default function NewExpensePage() {
       parent={{ label: tList('title'), href: `/stores/${storeId}/finance/expenses` }}
     >
       <div className="page-reading space-y-5">
+        {loadError !== null && (
+          <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />
+        )}
         {/* ── OCR Upload Section ──────────────────────────────────────────── */}
         <div className="rounded-md border border-border bg-muted/20 p-4 space-y-3">
           <p className="text-sm font-semibold">{t('ocr.title')}</p>

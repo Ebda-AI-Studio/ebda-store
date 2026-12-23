@@ -27,6 +27,7 @@ import {
 } from '../lib/shopify/client';
 import { MAX_TAGS, MAX_VARIANTS, mapProduct, type MappedProduct } from '../lib/shopify/mappers';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
+import { noMerchantRows } from '../lib/shopify/product-relations';
 import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
 import { StorageService } from './storage.service';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
@@ -262,6 +263,8 @@ export async function startImport(
         options: {
           collections: input.include?.collections !== false,
           pages: input.include?.pages !== false,
+          // this code moves a product's time for every merchant edit: only such an import's drafts can be undone (row 1058)
+          editsTracked: true,
         },
         cursor: { ...START_CURSOR, phase: 'products' },
         counts: {
@@ -893,58 +896,6 @@ function parseStamp(reasonCode: string | null): Stamp | null {
 /** How long after createdAt an UNSTAMPED draft may have been updated by its own create (DB clock). */
 const UNSTAMPED_WINDOW_MS = 2000;
 
-/**
- * Product relations the importer writes itself, or the system fills by itself (computed rows that go with the draft). Everything
- * else on the Product model is the merchant's work or an order's, and ANY row there keeps the draft. The two lists together must
- * name every relation of the Product model in schema.prisma (tests/unit/shopify-import-relations.test.ts fails when one is added
- * and not considered), so a new table related to products is never silently left out.
- */
-// pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
-export const IMPORTER_OR_SYSTEM_RELATIONS = [
-  'store',
-  'sizeChart',
-  'images',
-  'tags',
-  'variants',
-  'inventoryHistory',
-  'embedding',
-  'embedFailure',
-  'dailyViews',
-  'aiRecsAsSource',
-  'aiRecsAsTarget',
-] as const;
-// pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
-export const MERCHANT_RELATIONS = [
-  'categories',
-  'cartItems',
-  'orderItems',
-  'wishlists',
-  'reviews',
-  'returnItems',
-  'options',
-  'relationsAsSource',
-  'relationsAsTarget',
-  'faqs',
-  'purchaseOrderItems',
-  'stockAdjustmentItems',
-  'reorderRules',
-  'backorderLines',
-  'warehouseStock',
-  'countLines',
-  'bundleItems',
-  'model3d',
-  'priceTiers',
-  'catalogImportItems',
-  // written by merchant-facing services too (suggestion actions, manual pairings): any row keeps the draft
-  'reorderSuggestions',
-  'deadstockFlags',
-  'fbtAsProduct1',
-  'fbtAsProduct2',
-] as const;
-/** The merchant relations that are one row, not a list (filtered with `is: null`, not `none`). */
-// pq-allow(unused-export): imported by tests/unit/shopify-import-relations.test.ts
-export const TO_ONE_RELATIONS: readonly string[] = ['model3d'];
-
 /** The claim mark once the variants write succeeded: from then on the draft is complete and is never deleted by a clean-up. */
 const VARIANTS_WRITTEN = 'VARIANTS_WRITTEN';
 
@@ -986,9 +937,7 @@ function untouchedWhere(
     inventoryHistory: { none: { createdAt: { gt: since } } },
     // the importer writes tags only in the variants write (after which a draft is never deleted): any tag row is the merchant's
     tags: { none: {} },
-    ...Object.fromEntries(
-      MERCHANT_RELATIONS.map(k => [k, TO_ONE_RELATIONS.includes(k) ? { is: null } : { none: {} }])
-    ),
+    ...noMerchantRows(),
   };
 }
 

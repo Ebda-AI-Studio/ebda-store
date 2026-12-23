@@ -10,6 +10,7 @@ import {
   type ParsedStoreHost,
   type PlatformApp,
 } from '@ebda/shared';
+import { isRecentDefinitiveMiss } from './resolve-miss-memo';
 import { buildStorefrontCsp } from './src/lib/csp';
 import {
   DRAFT_COOKIE,
@@ -712,7 +713,9 @@ function routeStorefront(request: NextRequest) {
     method: request.method,
     enabled: legacyStatus !== null,
   });
-  if (legacyTarget) return NextResponse.redirect(legacyTarget, legacyStatus ?? 301);
+  // The worker entry already skipped it for a host the resolver just answered 404 for: redirecting here would undo that.
+  if (legacyTarget && !isRecentDefinitiveMiss(hostname))
+    return NextResponse.redirect(legacyTarget, legacyStatus ?? 301);
 
   // www → apex canonical 301: for CUSTOM store domains, and for the platform's
   // own `www.ebda.app`. The www custom hostname is enrolled in

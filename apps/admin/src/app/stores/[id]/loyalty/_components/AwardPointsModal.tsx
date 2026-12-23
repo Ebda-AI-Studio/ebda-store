@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/i18n/useT';
+import { useCustomerName } from '@/lib/people';
 import { BottomSheet } from '@/components/mobile/BottomSheet';
 import type { LoyaltyMember } from './types';
 import { Button } from '@/components/ui/Button';
@@ -33,6 +34,7 @@ export function AwardPointsModal({
   onSubmit,
 }: AwardPointsModalProps) {
   const t = useT('loyalty.award');
+  const customerName = useCustomerName();
   const FORM_ID = 'loyalty-award-form';
 
   return (
@@ -63,10 +65,7 @@ export function AwardPointsModal({
       <form id={FORM_ID} onSubmit={onSubmit} className="space-y-4">
         <div>
           <p className="text-sm text-muted-foreground mb-4">
-            {t('description')}{' '}
-            <strong>
-              {member.customer.firstName} {member.customer.lastName}
-            </strong>
+            {t('description')} <strong>{customerName(member.customer)}</strong>
           </p>
         </div>
 

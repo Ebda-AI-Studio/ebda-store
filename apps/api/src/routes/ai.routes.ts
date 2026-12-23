@@ -8,11 +8,12 @@
  */
 import { aiUsageCost, aiUsageLast30Days } from '../services/usage-aggregates.service';
 import { storeDb, storeWriter } from '../lib/repo-factory';
+import { purgeShopProducts } from '../lib/shop-purge';
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
-import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
+import { adminPollLimiter, adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { isStoreAiEnabled, requireAiEnabled, setStoreAiEnabled } from '../lib/store-ai-switch';
 import { requireFeature } from '../middleware/feature-gate';
 import { AIService } from '../services/ai.service';
@@ -73,15 +74,19 @@ router.use((req: Request, res: Response, next: NextFunction) => {
  * including cached answers, is refused with 403 AI_DISABLED_BY_MERCHANT when it is off
  * (`tests/unit/ai-entry-points-respect-switch.test.ts` pins the order).
  */
-router.get('/settings', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const enabled = await isStoreAiEnabled(req.params.storeId);
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ success: true, data: { enabled } });
-  } catch (error) {
-    next(error);
+router.get(
+  '/settings',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const enabled = await isStoreAiEnabled(req.params.storeId);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.json({ success: true, data: { enabled } });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 router.put('/settings', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -746,7 +751,7 @@ router.post(
 // GET /bulk-estimate: a pure DB read (counts only), kept in its own module so it never imports a model caller
 router.use('/bulk-estimate', aiBulkEstimateRoutes);
 
-router.get('/bulk', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/bulk', adminPollLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { storeId } = req.params;
     const jobs = await (
@@ -777,42 +782,46 @@ router.get('/bulk', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-router.get('/bulk/:jobId', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId, jobId } = req.params;
-    const job = await (
-      await storeDb(currentStoreId())
-    ).bulkAiJob.findFirst({
-      where: { id: jobId, storeId },
-      select: {
-        id: true,
-        kind: true,
-        status: true,
-        direction: true,
-        total: true,
-        processed: true,
-        filled: true,
-        skipped: true,
-        failed: true,
-        errors: true,
-        filledProducts: true,
-        errorMessage: true,
-        startedAt: true,
-        completedAt: true,
-        createdAt: true,
-      },
-    });
-    if (!job) {
-      res
-        .status(404)
-        .json({ success: false, error: { code: 'NOT_FOUND', message: 'Job not found' } });
-      return;
+router.get(
+  '/bulk/:jobId',
+  adminPollLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, jobId } = req.params;
+      const job = await (
+        await storeDb(currentStoreId())
+      ).bulkAiJob.findFirst({
+        where: { id: jobId, storeId },
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          direction: true,
+          total: true,
+          processed: true,
+          filled: true,
+          skipped: true,
+          failed: true,
+          errors: true,
+          filledProducts: true,
+          errorMessage: true,
+          startedAt: true,
+          completedAt: true,
+          createdAt: true,
+        },
+      });
+      if (!job) {
+        res
+          .status(404)
+          .json({ success: false, error: { code: 'NOT_FOUND', message: 'Job not found' } });
+        return;
+      }
+      res.json({ success: true, data: { job } });
+    } catch (error) {
+      next(error);
     }
-    res.json({ success: true, data: { job } });
-  } catch (error) {
-    next(error);
   }
-});
+);
 
 // ==============================================================// Per-product FAQ draft — generates up to 5 FAQ pairs for a single
 // product via Gemini, returned inline (no Inngest job). Merchant
@@ -1141,105 +1150,113 @@ router.post(
 
 // ==============================================================// AI Usage — summary + paginated log for merchant quota visibility.
 // ==============================================================
-router.get('/usage/summary', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const now = new Date();
+router.get(
+  '/usage/summary',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const now = new Date();
 
-    const startOfDay = new Date(now);
-    startOfDay.setUTCHours(0, 0, 0, 0);
+      const startOfDay = new Date(now);
+      startOfDay.setUTCHours(0, 0, 0, 0);
 
-    const startOfMonth = new Date(now);
-    startOfMonth.setUTCDate(1);
-    startOfMonth.setUTCHours(0, 0, 0, 0);
+      const startOfMonth = new Date(now);
+      startOfMonth.setUTCDate(1);
+      startOfMonth.setUTCHours(0, 0, 0, 0);
 
-    const [dailyCap, todayCount, monthCount, todayCost, monthCost, last30] = await Promise.all([
-      // The store's OWN daily limit (what assertAiQuota enforces), not the platform-wide cap.
-      storeAiDailyLimit(storeId),
-      prisma.aiUsage.count({
-        where: { storeId, createdAt: { gte: startOfDay }, cachedHit: false },
-      }),
-      prisma.aiUsage.count({
-        where: { storeId, createdAt: { gte: startOfMonth }, cachedHit: false },
-      }),
-      // costMicros is NULL for a model with no configured rate, which SUM
-      // and COUNT(cost_micros) both correctly ignore — null (unpriced) must
-      // never be folded into 0 (genuinely free) when reporting spend. See
-      // lib/ai-pricing.ts's doc comment. (Ruling NZ-AN-1: no raw SQL; the router serves D1 or Postgres.)
-      aiUsageCost(storeId, startOfDay),
-      aiUsageCost(storeId, startOfMonth),
-      aiUsageLast30Days(storeId, now),
-    ]);
+      const [dailyCap, todayCount, monthCount, todayCost, monthCost, last30] = await Promise.all([
+        // The store's OWN daily limit (what assertAiQuota enforces), not the platform-wide cap.
+        storeAiDailyLimit(storeId),
+        prisma.aiUsage.count({
+          where: { storeId, createdAt: { gte: startOfDay }, cachedHit: false },
+        }),
+        prisma.aiUsage.count({
+          where: { storeId, createdAt: { gte: startOfMonth }, cachedHit: false },
+        }),
+        // costMicros is NULL for a model with no configured rate, which SUM
+        // and COUNT(cost_micros) both correctly ignore — null (unpriced) must
+        // never be folded into 0 (genuinely free) when reporting spend. See
+        // lib/ai-pricing.ts's doc comment. (Ruling NZ-AN-1: no raw SQL; the router serves D1 or Postgres.)
+        aiUsageCost(storeId, startOfDay),
+        aiUsageCost(storeId, startOfMonth),
+        aiUsageLast30Days(storeId, now),
+      ]);
 
-    res.json({
-      success: true,
-      data: {
-        today: todayCount,
-        thisMonth: monthCount,
-        dailyCap,
-        // A store has NO monthly limit of its own (only the platform pool is capped per month), so 0 = none and the
-        // admin hides the bar instead of showing the pool as if it were this store's.
-        monthlyCap: 0,
-        // Micros of the store's billing currency; null when nothing in the
-        // window has a configured rate. unpriced*Count is how many rows
-        // that total excludes, so the admin surface can label it a partial
-        // figure rather than implying it covers every call.
-        todayCostMicros: todayCost.total,
-        todayUnpricedCount: todayCost.unpriced,
-        monthCostMicros: monthCost.total,
-        monthUnpricedCount: monthCost.unpriced,
-        // Convert bigint → number so JSON.stringify works.
-        last30Days: last30,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.get('/usage/log', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10));
-    const pageSize = Math.min(50, Math.max(1, parseInt(String(req.query.pageSize ?? '20'), 10)));
-    const skip = (page - 1) * pageSize;
-
-    const [rows, total] = await Promise.all([
-      prisma.aiUsage.findMany({
-        where: { storeId },
-        orderBy: { createdAt: 'desc' },
-        skip,
-        take: pageSize,
-        select: {
-          id: true,
-          feature: true,
-          inputTokens: true,
-          outputTokens: true,
-          cachedHit: true,
-          createdAt: true,
-          model: true,
-          costMicros: true,
-          subjectType: true,
-          subjectId: true,
+      res.json({
+        success: true,
+        data: {
+          today: todayCount,
+          thisMonth: monthCount,
+          dailyCap,
+          // A store has NO monthly limit of its own (only the platform pool is capped per month), so 0 = none and the
+          // admin hides the bar instead of showing the pool as if it were this store's.
+          monthlyCap: 0,
+          // Micros of the store's billing currency; null when nothing in the
+          // window has a configured rate. unpriced*Count is how many rows
+          // that total excludes, so the admin surface can label it a partial
+          // figure rather than implying it covers every call.
+          todayCostMicros: todayCost.total,
+          todayUnpricedCount: todayCost.unpriced,
+          monthCostMicros: monthCost.total,
+          monthUnpricedCount: monthCost.unpriced,
+          // Convert bigint → number so JSON.stringify works.
+          last30Days: last30,
         },
-      }),
-      prisma.aiUsage.count({ where: { storeId } }),
-    ]);
-
-    res.json({
-      success: true,
-      data: {
-        rows,
-        total,
-        page,
-        pageSize,
-        pages: Math.ceil(total / pageSize),
-      },
-    });
-  } catch (error) {
-    next(error);
+      });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
+
+router.get(
+  '/usage/log',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10));
+      const pageSize = Math.min(50, Math.max(1, parseInt(String(req.query.pageSize ?? '20'), 10)));
+      const skip = (page - 1) * pageSize;
+
+      const [rows, total] = await Promise.all([
+        prisma.aiUsage.findMany({
+          where: { storeId },
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: pageSize,
+          select: {
+            id: true,
+            feature: true,
+            inputTokens: true,
+            outputTokens: true,
+            cachedHit: true,
+            createdAt: true,
+            model: true,
+            costMicros: true,
+            subjectType: true,
+            subjectId: true,
+          },
+        }),
+        prisma.aiUsage.count({ where: { storeId } }),
+      ]);
+
+      res.json({
+        success: true,
+        data: {
+          rows,
+          total,
+          page,
+          pageSize,
+          pages: Math.ceil(total / pageSize),
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 // ==============================================================// AEO bulk sweeps — FAQ items, HowTo guides, conversational meta.
 // Each returns 202 + jobId; poll /bulk/:jobId for progress.
@@ -1790,42 +1807,46 @@ router.post(
  * Returns the current populated GEO outputs: llmsTxt content + brand
  * facts JSON + a citation-copy fill-rate summary across products.
  */
-router.get('/results/geo', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/geo',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [store, totalProducts, productsWithCitation] = await Promise.all([
-      (await storeDb(storeId)).store.findUnique({
-        where: { id: storeId },
-        select: { llmsTxt: true, aboutJson: true },
-      }),
-      (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
-      (await storeDb(storeId)).product.count({
-        where: { storeId, deletedAt: null, citationCopy: { not: null } },
-      }),
-    ]);
+      const [store, totalProducts, productsWithCitation] = await Promise.all([
+        (await storeDb(storeId)).store.findUnique({
+          where: { id: storeId },
+          select: { llmsTxt: true, aboutJson: true },
+        }),
+        (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
+        (await storeDb(storeId)).product.count({
+          where: { storeId, deletedAt: null, citationCopy: { not: null } },
+        }),
+      ]);
 
-    if (!store) {
-      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
-    }
+      if (!store) {
+        throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      }
 
-    res.json({
-      success: true,
-      data: {
-        llmsTxt: store.llmsTxt ?? null,
-        brandFacts: store.aboutJson ?? null,
-        citationCopy: {
-          totalProducts,
-          filledProducts: productsWithCitation,
-          // Surface 0 instead of NaN when the store has no products yet.
-          fillRate: totalProducts === 0 ? 0 : productsWithCitation / totalProducts,
+      res.json({
+        success: true,
+        data: {
+          llmsTxt: store.llmsTxt ?? null,
+          brandFacts: store.aboutJson ?? null,
+          citationCopy: {
+            totalProducts,
+            filledProducts: productsWithCitation,
+            // Surface 0 instead of NaN when the store has no products yet.
+            fillRate: totalProducts === 0 ? 0 : productsWithCitation / totalProducts,
+          },
         },
-      },
-    });
-  } catch (e) {
-    next(e);
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/recommendations?productId=...
@@ -1837,65 +1858,69 @@ router.get('/results/geo', async (req: Request, res: Response, next: NextFunctio
  * read `product_relations` (manual cross-sells) and ignored the
  * `ai_recommendation` table that the sweep populates.
  */
-router.get('/results/recommendations', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
-    const productId = (req.query.productId as string | undefined)?.trim();
-    if (!productId) {
-      throw new AppError(400, 'PRODUCT_ID_REQUIRED', 'productId query param is required');
-    }
+router.get(
+  '/results/recommendations',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
+      const productId = (req.query.productId as string | undefined)?.trim();
+      if (!productId) {
+        throw new AppError(400, 'PRODUCT_ID_REQUIRED', 'productId query param is required');
+      }
 
-    const rows = await (
-      await storeDb(currentStoreId())
-    ).aiRecommendation.findMany({
-      where: { storeId, sourceProductId: productId },
-      orderBy: { score: 'desc' },
-      take: 25,
-      select: {
-        id: true,
-        targetProductId: true,
-        score: true,
-        reason: true,
-        // AiRecommendation model uses `generatedAt` (NOT createdAt).
-        // PR #16 merged this with `createdAt` which fails tsc on Railway
-        // (Prisma client typed select doesn't expose that field). Hotfix
-        // restores the build. The response shape stays `createdAt` for
-        // backward compat with the AiSuggestionsPanel frontend.
-        generatedAt: true,
-        targetProduct: {
-          select: {
-            id: true,
-            name: true,
-            nameAr: true,
-            slug: true,
-            price: true,
-            images: {
-              take: 1,
-              orderBy: { position: 'asc' },
-              select: { url: true, alt: true },
+      const rows = await (
+        await storeDb(currentStoreId())
+      ).aiRecommendation.findMany({
+        where: { storeId, sourceProductId: productId },
+        orderBy: { score: 'desc' },
+        take: 25,
+        select: {
+          id: true,
+          targetProductId: true,
+          score: true,
+          reason: true,
+          // AiRecommendation model uses `generatedAt` (NOT createdAt).
+          // PR #16 merged this with `createdAt` which fails tsc on Railway
+          // (Prisma client typed select doesn't expose that field). Hotfix
+          // restores the build. The response shape stays `createdAt` for
+          // backward compat with the AiSuggestionsPanel frontend.
+          generatedAt: true,
+          targetProduct: {
+            select: {
+              id: true,
+              name: true,
+              nameAr: true,
+              slug: true,
+              price: true,
+              images: {
+                take: 1,
+                orderBy: { position: 'asc' },
+                select: { url: true, alt: true },
+              },
             },
           },
         },
-      },
-    });
+      });
 
-    res.json({
-      success: true,
-      data: {
-        recommendations: rows.map(r => ({
-          id: r.id,
-          targetProductId: r.targetProductId,
-          score: r.score,
-          reason: r.reason,
-          createdAt: r.generatedAt,
-          targetProduct: r.targetProduct,
-        })),
-      },
-    });
-  } catch (e) {
-    next(e);
+      res.json({
+        success: true,
+        data: {
+          recommendations: rows.map(r => ({
+            id: r.id,
+            targetProductId: r.targetProductId,
+            score: r.score,
+            reason: r.reason,
+            createdAt: r.generatedAt,
+            targetProduct: r.targetProduct,
+          })),
+        },
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/recommendations/overview
@@ -1903,6 +1928,7 @@ router.get('/results/recommendations', async (req: Request, res: Response, next:
  */
 router.get(
   '/results/recommendations/overview',
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = (req.params as { storeId: string }).storeId;
@@ -1941,258 +1967,274 @@ router.get(
  * AR fill-rate for products and categories + 5 recently-translated
  * products (nameAr filled in the last 30 days).
  */
-router.get('/results/translate', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
-    const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+router.get(
+  '/results/translate',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
+      const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    const [totalProducts, productsWithAr, totalCategories, categoriesWithAr, recentlyTranslated] =
-      await Promise.all([
-        (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
-        (await storeDb(storeId)).product.count({
-          where: { storeId, deletedAt: null, nameAr: { not: null } },
-        }),
-        (await storeDb(storeId)).category.count({ where: { storeId } }),
-        (await storeDb(storeId)).category.count({
-          where: { storeId, nameAr: { not: null } },
-        }),
-        // Products that got an Arabic name in the last 30 days
-        (await storeDb(storeId)).product.findMany({
-          where: {
-            storeId,
-            deletedAt: null,
-            nameAr: { not: null },
-            updatedAt: { gte: since30d },
-          },
-          orderBy: { updatedAt: 'desc' },
-          take: 5,
-          select: {
-            id: true,
-            name: true,
-            nameAr: true,
-            updatedAt: true,
-          },
-        }),
-      ]);
+      const [totalProducts, productsWithAr, totalCategories, categoriesWithAr, recentlyTranslated] =
+        await Promise.all([
+          (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
+          (await storeDb(storeId)).product.count({
+            where: { storeId, deletedAt: null, nameAr: { not: null } },
+          }),
+          (await storeDb(storeId)).category.count({ where: { storeId } }),
+          (await storeDb(storeId)).category.count({
+            where: { storeId, nameAr: { not: null } },
+          }),
+          // Products that got an Arabic name in the last 30 days
+          (await storeDb(storeId)).product.findMany({
+            where: {
+              storeId,
+              deletedAt: null,
+              nameAr: { not: null },
+              updatedAt: { gte: since30d },
+            },
+            orderBy: { updatedAt: 'desc' },
+            take: 5,
+            select: {
+              id: true,
+              name: true,
+              nameAr: true,
+              updatedAt: true,
+            },
+          }),
+        ]);
 
-    if (!totalProducts && !totalCategories) {
-      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      if (!totalProducts && !totalCategories) {
+        throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      }
+
+      res.json({
+        success: true,
+        data: {
+          products: {
+            total: totalProducts,
+            filled: productsWithAr,
+            fillRate: totalProducts === 0 ? 0 : productsWithAr / totalProducts,
+          },
+          categories: {
+            total: totalCategories,
+            filled: categoriesWithAr,
+            fillRate: totalCategories === 0 ? 0 : categoriesWithAr / totalCategories,
+          },
+          recentlyTranslated,
+        },
+      });
+    } catch (e) {
+      next(e);
     }
-
-    res.json({
-      success: true,
-      data: {
-        products: {
-          total: totalProducts,
-          filled: productsWithAr,
-          fillRate: totalProducts === 0 ? 0 : productsWithAr / totalProducts,
-        },
-        categories: {
-          total: totalCategories,
-          filled: categoriesWithAr,
-          fillRate: totalCategories === 0 ? 0 : categoriesWithAr / totalCategories,
-        },
-        recentlyTranslated,
-      },
-    });
-  } catch (e) {
-    next(e);
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/seo
  * SEO meta fill-rate for products, categories, and the store row.
  * Returns sample of 5 most-recently-updated products with their meta.
  */
-router.get('/results/seo', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/seo',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [
-      store,
-      totalProducts,
-      productsWithMeta,
-      totalCategories,
-      categoriesWithMeta,
-      recentProducts,
-    ] = await Promise.all([
-      (await storeDb(storeId)).store.findUnique({
-        where: { id: storeId },
-        select: { metaTitle: true, metaDescription: true },
-      }),
-      (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
-      (await storeDb(storeId)).product.count({
-        where: {
-          storeId,
-          deletedAt: null,
-          metaTitle: { not: null },
-          metaDescription: { not: null },
-        },
-      }),
-      (await storeDb(storeId)).category.count({ where: { storeId } }),
-      (await storeDb(storeId)).category.count({
-        where: {
-          storeId,
-          metaTitle: { not: null },
-          metaDescription: { not: null },
-        },
-      }),
-      (await storeDb(storeId)).product.findMany({
-        where: {
-          storeId,
-          deletedAt: null,
-          metaTitle: { not: null },
-        },
-        orderBy: { updatedAt: 'desc' },
-        take: 5,
-        select: {
-          id: true,
-          name: true,
-          metaTitle: true,
-          metaDescription: true,
-          updatedAt: true,
-        },
-      }),
-    ]);
+      const [
+        store,
+        totalProducts,
+        productsWithMeta,
+        totalCategories,
+        categoriesWithMeta,
+        recentProducts,
+      ] = await Promise.all([
+        (await storeDb(storeId)).store.findUnique({
+          where: { id: storeId },
+          select: { metaTitle: true, metaDescription: true },
+        }),
+        (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
+        (await storeDb(storeId)).product.count({
+          where: {
+            storeId,
+            deletedAt: null,
+            metaTitle: { not: null },
+            metaDescription: { not: null },
+          },
+        }),
+        (await storeDb(storeId)).category.count({ where: { storeId } }),
+        (await storeDb(storeId)).category.count({
+          where: {
+            storeId,
+            metaTitle: { not: null },
+            metaDescription: { not: null },
+          },
+        }),
+        (await storeDb(storeId)).product.findMany({
+          where: {
+            storeId,
+            deletedAt: null,
+            metaTitle: { not: null },
+          },
+          orderBy: { updatedAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            name: true,
+            metaTitle: true,
+            metaDescription: true,
+            updatedAt: true,
+          },
+        }),
+      ]);
 
-    if (!store) {
-      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      if (!store) {
+        throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      }
+
+      res.json({
+        success: true,
+        data: {
+          storeMetaFilled: !!(store.metaTitle?.trim() && store.metaDescription?.trim()),
+          products: {
+            total: totalProducts,
+            filled: productsWithMeta,
+            fillRate: totalProducts === 0 ? 0 : productsWithMeta / totalProducts,
+          },
+          categories: {
+            total: totalCategories,
+            filled: categoriesWithMeta,
+            fillRate: totalCategories === 0 ? 0 : categoriesWithMeta / totalCategories,
+          },
+          // Truncated to 80 chars each for display
+          recentProducts: recentProducts.map(p => ({
+            id: p.id,
+            name: p.name,
+            metaTitle: p.metaTitle ? p.metaTitle.slice(0, 80) : null,
+            metaDescription: p.metaDescription ? p.metaDescription.slice(0, 80) : null,
+            updatedAt: p.updatedAt,
+          })),
+        },
+      });
+    } catch (e) {
+      next(e);
     }
-
-    res.json({
-      success: true,
-      data: {
-        storeMetaFilled: !!(store.metaTitle?.trim() && store.metaDescription?.trim()),
-        products: {
-          total: totalProducts,
-          filled: productsWithMeta,
-          fillRate: totalProducts === 0 ? 0 : productsWithMeta / totalProducts,
-        },
-        categories: {
-          total: totalCategories,
-          filled: categoriesWithMeta,
-          fillRate: totalCategories === 0 ? 0 : categoriesWithMeta / totalCategories,
-        },
-        // Truncated to 80 chars each for display
-        recentProducts: recentProducts.map(p => ({
-          id: p.id,
-          name: p.name,
-          metaTitle: p.metaTitle ? p.metaTitle.slice(0, 80) : null,
-          metaDescription: p.metaDescription ? p.metaDescription.slice(0, 80) : null,
-          updatedAt: p.updatedAt,
-        })),
-      },
-    });
-  } catch (e) {
-    next(e);
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/faqs
  * Full list of store-level FAQ rows + count + last-updated timestamp.
  */
-router.get('/results/faqs', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/faqs',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const faqs = await (
-      await storeDb(currentStoreId())
-    ).storeFaq.findMany({
-      where: { storeId, isActive: true },
-      orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
-      select: {
-        id: true,
-        question: true,
-        questionAr: true,
-        answer: true,
-        answerAr: true,
-        aiDrafted: true,
-        manuallyEdited: true,
-        updatedAt: true,
-      },
-    });
+      const faqs = await (
+        await storeDb(currentStoreId())
+      ).storeFaq.findMany({
+        where: { storeId, isActive: true },
+        orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          question: true,
+          questionAr: true,
+          answer: true,
+          answerAr: true,
+          aiDrafted: true,
+          manuallyEdited: true,
+          updatedAt: true,
+        },
+      });
 
-    const lastUpdated =
-      faqs.length > 0
-        ? faqs.reduce((latest, f) => (f.updatedAt > latest.updatedAt ? f : latest)).updatedAt
-        : null;
+      const lastUpdated =
+        faqs.length > 0
+          ? faqs.reduce((latest, f) => (f.updatedAt > latest.updatedAt ? f : latest)).updatedAt
+          : null;
 
-    res.json({
-      success: true,
-      data: {
-        count: faqs.length,
-        lastUpdated,
-        faqs: faqs.map(f => ({
-          ...f,
-          // Truncate answer to 150 chars for the panel preview
-          answerPreview: f.answer.slice(0, 150),
-          answerArPreview: f.answerAr ? f.answerAr.slice(0, 150) : null,
-        })),
-      },
-    });
-  } catch (e) {
-    next(e);
+      res.json({
+        success: true,
+        data: {
+          count: faqs.length,
+          lastUpdated,
+          faqs: faqs.map(f => ({
+            ...f,
+            // Truncate answer to 150 chars for the panel preview
+            answerPreview: f.answer.slice(0, 150),
+            answerArPreview: f.answerAr ? f.answerAr.slice(0, 150) : null,
+          })),
+        },
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/howtos
  * Full list of store-level HowTo guides + step count per guide.
  */
-router.get('/results/howtos', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/howtos',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const howtos = await (
-      await storeDb(currentStoreId())
-    ).storeHowto.findMany({
-      where: { storeId, isActive: true },
-      orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
-      select: {
-        id: true,
-        title: true,
-        titleAr: true,
-        description: true,
-        steps: true,
-        stepsAr: true,
-        aiDrafted: true,
-        manuallyEdited: true,
-        updatedAt: true,
-      },
-    });
+      const howtos = await (
+        await storeDb(currentStoreId())
+      ).storeHowto.findMany({
+        where: { storeId, isActive: true },
+        orderBy: [{ orderIndex: 'asc' }, { createdAt: 'asc' }],
+        select: {
+          id: true,
+          title: true,
+          titleAr: true,
+          description: true,
+          steps: true,
+          stepsAr: true,
+          aiDrafted: true,
+          manuallyEdited: true,
+          updatedAt: true,
+        },
+      });
 
-    const lastUpdated =
-      howtos.length > 0
-        ? howtos.reduce((latest, h) => (h.updatedAt > latest.updatedAt ? h : latest)).updatedAt
-        : null;
+      const lastUpdated =
+        howtos.length > 0
+          ? howtos.reduce((latest, h) => (h.updatedAt > latest.updatedAt ? h : latest)).updatedAt
+          : null;
 
-    res.json({
-      success: true,
-      data: {
-        count: howtos.length,
-        lastUpdated,
-        howtos: howtos.map(h => {
-          // steps is stored as JSON array; derive step count safely
-          const stepCount = Array.isArray(h.steps) ? (h.steps as unknown[]).length : 0;
-          return {
-            id: h.id,
-            title: h.title,
-            titleAr: h.titleAr,
-            descriptionPreview: h.description.slice(0, 150),
-            stepCount,
-            aiDrafted: h.aiDrafted,
-            manuallyEdited: h.manuallyEdited,
-            updatedAt: h.updatedAt,
-          };
-        }),
-      },
-    });
-  } catch (e) {
-    next(e);
+      res.json({
+        success: true,
+        data: {
+          count: howtos.length,
+          lastUpdated,
+          howtos: howtos.map(h => {
+            // steps is stored as JSON array; derive step count safely
+            const stepCount = Array.isArray(h.steps) ? (h.steps as unknown[]).length : 0;
+            return {
+              id: h.id,
+              title: h.title,
+              titleAr: h.titleAr,
+              descriptionPreview: h.description.slice(0, 150),
+              stepCount,
+              aiDrafted: h.aiDrafted,
+              manuallyEdited: h.manuallyEdited,
+              updatedAt: h.updatedAt,
+            };
+          }),
+        },
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/meta-aeo
@@ -2200,74 +2242,78 @@ router.get('/results/howtos', async (req: Request, res: Response, next: NextFunc
  * across store, products, and categories, plus 5 most-recently-rewritten
  * products with the conversational description shown.
  */
-router.get('/results/meta-aeo', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/meta-aeo',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [
-      store,
-      totalProducts,
-      productsWithAeo,
-      totalCategories,
-      categoriesWithAeo,
-      recentProducts,
-    ] = await Promise.all([
-      (await storeDb(storeId)).store.findUnique({
-        where: { id: storeId },
-        select: { metaDescriptionAeo: true },
-      }),
-      (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
-      (await storeDb(storeId)).product.count({
-        where: { storeId, deletedAt: null, metaDescriptionAeo: { not: null } },
-      }),
-      (await storeDb(storeId)).category.count({ where: { storeId } }),
-      (await storeDb(storeId)).category.count({
-        where: { storeId, metaDescriptionAeo: { not: null } },
-      }),
-      (await storeDb(storeId)).product.findMany({
-        where: { storeId, deletedAt: null, metaDescriptionAeo: { not: null } },
-        orderBy: { updatedAt: 'desc' },
-        take: 5,
-        select: {
-          id: true,
-          name: true,
-          metaDescriptionAeo: true,
-          updatedAt: true,
+      const [
+        store,
+        totalProducts,
+        productsWithAeo,
+        totalCategories,
+        categoriesWithAeo,
+        recentProducts,
+      ] = await Promise.all([
+        (await storeDb(storeId)).store.findUnique({
+          where: { id: storeId },
+          select: { metaDescriptionAeo: true },
+        }),
+        (await storeDb(storeId)).product.count({ where: { storeId, deletedAt: null } }),
+        (await storeDb(storeId)).product.count({
+          where: { storeId, deletedAt: null, metaDescriptionAeo: { not: null } },
+        }),
+        (await storeDb(storeId)).category.count({ where: { storeId } }),
+        (await storeDb(storeId)).category.count({
+          where: { storeId, metaDescriptionAeo: { not: null } },
+        }),
+        (await storeDb(storeId)).product.findMany({
+          where: { storeId, deletedAt: null, metaDescriptionAeo: { not: null } },
+          orderBy: { updatedAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            name: true,
+            metaDescriptionAeo: true,
+            updatedAt: true,
+          },
+        }),
+      ]);
+
+      if (!store) {
+        throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      }
+
+      res.json({
+        success: true,
+        data: {
+          storeAeoFilled: !!store.metaDescriptionAeo?.trim(),
+          storeMetaDescriptionAeo: store.metaDescriptionAeo ?? null,
+          products: {
+            total: totalProducts,
+            filled: productsWithAeo,
+            fillRate: totalProducts === 0 ? 0 : productsWithAeo / totalProducts,
+          },
+          categories: {
+            total: totalCategories,
+            filled: categoriesWithAeo,
+            fillRate: totalCategories === 0 ? 0 : categoriesWithAeo / totalCategories,
+          },
+          recentProducts: recentProducts.map(p => ({
+            id: p.id,
+            name: p.name,
+            metaDescriptionAeo: p.metaDescriptionAeo,
+            updatedAt: p.updatedAt,
+          })),
         },
-      }),
-    ]);
-
-    if (!store) {
-      throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+      });
+    } catch (e) {
+      next(e);
     }
-
-    res.json({
-      success: true,
-      data: {
-        storeAeoFilled: !!store.metaDescriptionAeo?.trim(),
-        storeMetaDescriptionAeo: store.metaDescriptionAeo ?? null,
-        products: {
-          total: totalProducts,
-          filled: productsWithAeo,
-          fillRate: totalProducts === 0 ? 0 : productsWithAeo / totalProducts,
-        },
-        categories: {
-          total: totalCategories,
-          filled: categoriesWithAeo,
-          fillRate: totalCategories === 0 ? 0 : categoriesWithAeo / totalCategories,
-        },
-        recentProducts: recentProducts.map(p => ({
-          id: p.id,
-          name: p.name,
-          metaDescriptionAeo: p.metaDescriptionAeo,
-          updatedAt: p.updatedAt,
-        })),
-      },
-    });
-  } catch (e) {
-    next(e);
   }
-});
+);
 
 // ==============================================================// AI-first autofill — hand a single field BACK to the AI.
 // POST /stores/:storeId/ai/products/:productId/ai/reset-field
@@ -2305,6 +2351,7 @@ router.post(
         where: { id: productId, storeId },
         data: { [field]: null, aiFieldSources: sources },
       });
+      await purgeShopProducts(storeId); // the cleared text leaves the stored product page even if the refill below fails
       // The cleared text changes the search embedding even if the regeneration below fails.
       if (touchesEmbedDoc([field])) await requestStoreReindex(storeId, 'ai-handback');
 
@@ -2490,157 +2537,173 @@ router.post(
  * Category-assignment fill-rate: how many active products have >=1
  * category, plus the 5 most recently-categorized products.
  */
-router.get('/results/categorize', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/categorize',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [totalProducts, categorizedProducts, recentProducts] = await Promise.all([
-      (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active', deletedAt: null },
-      }),
-      (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active', deletedAt: null, categories: { some: {} } },
-      }),
-      (await storeDb(storeId)).product.findMany({
-        where: { storeId, status: 'active', deletedAt: null, categories: { some: {} } },
-        orderBy: { updatedAt: 'desc' },
-        take: 5,
-        select: {
-          id: true,
-          name: true,
-          updatedAt: true,
-          categories: { take: 1, select: { category: { select: { name: true } } } },
-        },
-      }),
-    ]);
+      const [totalProducts, categorizedProducts, recentProducts] = await Promise.all([
+        (await storeDb(storeId)).product.count({
+          where: { storeId, status: 'active', deletedAt: null },
+        }),
+        (await storeDb(storeId)).product.count({
+          where: { storeId, status: 'active', deletedAt: null, categories: { some: {} } },
+        }),
+        (await storeDb(storeId)).product.findMany({
+          where: { storeId, status: 'active', deletedAt: null, categories: { some: {} } },
+          orderBy: { updatedAt: 'desc' },
+          take: 5,
+          select: {
+            id: true,
+            name: true,
+            updatedAt: true,
+            categories: { take: 1, select: { category: { select: { name: true } } } },
+          },
+        }),
+      ]);
 
-    res.json({
-      success: true,
-      data: {
-        products: {
-          total: totalProducts,
-          filled: categorizedProducts,
-          fillRate: totalProducts === 0 ? 0 : categorizedProducts / totalProducts,
+      res.json({
+        success: true,
+        data: {
+          products: {
+            total: totalProducts,
+            filled: categorizedProducts,
+            fillRate: totalProducts === 0 ? 0 : categorizedProducts / totalProducts,
+          },
+          recentProducts: recentProducts.map(p => ({
+            id: p.id,
+            name: p.name,
+            categoryName: p.categories[0]?.category.name ?? null,
+            updatedAt: p.updatedAt,
+          })),
         },
-        recentProducts: recentProducts.map(p => ({
-          id: p.id,
-          name: p.name,
-          categoryName: p.categories[0]?.category.name ?? null,
-          updatedAt: p.updatedAt,
-        })),
-      },
-    });
-  } catch (e) {
-    next(e);
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/image-alt
  * Image alt-text fill-rate across every active product's images.
  */
-router.get('/results/image-alt', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/image-alt',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [totalImages, imagesWithAlt] = await Promise.all([
-      (await storeDb(storeId)).productImage.count({
-        where: { product: { storeId, status: 'active', deletedAt: null } },
-      }),
-      (await storeDb(storeId)).productImage.count({
-        where: {
-          product: { storeId, status: 'active', deletedAt: null },
-          alt: { not: null },
-        },
-      }),
-    ]);
+      const [totalImages, imagesWithAlt] = await Promise.all([
+        (await storeDb(storeId)).productImage.count({
+          where: { product: { storeId, status: 'active', deletedAt: null } },
+        }),
+        (await storeDb(storeId)).productImage.count({
+          where: {
+            product: { storeId, status: 'active', deletedAt: null },
+            alt: { not: null },
+          },
+        }),
+      ]);
 
-    res.json({
-      success: true,
-      data: {
-        images: {
-          total: totalImages,
-          filled: imagesWithAlt,
-          fillRate: totalImages === 0 ? 0 : imagesWithAlt / totalImages,
+      res.json({
+        success: true,
+        data: {
+          images: {
+            total: totalImages,
+            filled: imagesWithAlt,
+            fillRate: totalImages === 0 ? 0 : imagesWithAlt / totalImages,
+          },
         },
-      },
-    });
-  } catch (e) {
-    next(e);
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/excerpt
  * Excerpt fill-rate + 5 most-recently-filled products.
  */
-router.get('/results/excerpt', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/excerpt',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [totalProducts, productsWithExcerpt, recentProducts] = await Promise.all([
-      (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active', deletedAt: null },
-      }),
-      (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active', deletedAt: null, excerpt: { not: null } },
-      }),
-      (await storeDb(storeId)).product.findMany({
-        where: { storeId, status: 'active', deletedAt: null, excerpt: { not: null } },
-        orderBy: { updatedAt: 'desc' },
-        take: 5,
-        select: { id: true, name: true, excerpt: true, excerptAr: true, updatedAt: true },
-      }),
-    ]);
+      const [totalProducts, productsWithExcerpt, recentProducts] = await Promise.all([
+        (await storeDb(storeId)).product.count({
+          where: { storeId, status: 'active', deletedAt: null },
+        }),
+        (await storeDb(storeId)).product.count({
+          where: { storeId, status: 'active', deletedAt: null, excerpt: { not: null } },
+        }),
+        (await storeDb(storeId)).product.findMany({
+          where: { storeId, status: 'active', deletedAt: null, excerpt: { not: null } },
+          orderBy: { updatedAt: 'desc' },
+          take: 5,
+          select: { id: true, name: true, excerpt: true, excerptAr: true, updatedAt: true },
+        }),
+      ]);
 
-    res.json({
-      success: true,
-      data: {
-        products: {
-          total: totalProducts,
-          filled: productsWithExcerpt,
-          fillRate: totalProducts === 0 ? 0 : productsWithExcerpt / totalProducts,
+      res.json({
+        success: true,
+        data: {
+          products: {
+            total: totalProducts,
+            filled: productsWithExcerpt,
+            fillRate: totalProducts === 0 ? 0 : productsWithExcerpt / totalProducts,
+          },
+          recentProducts,
         },
-        recentProducts,
-      },
-    });
-  } catch (e) {
-    next(e);
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 /**
  * GET /stores/:storeId/ai/results/tags
  * Tag fill-rate + total distinct tags in the store.
  */
-router.get('/results/tags', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const storeId = (req.params as { storeId: string }).storeId;
+router.get(
+  '/results/tags',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const storeId = (req.params as { storeId: string }).storeId;
 
-    const [totalProducts, taggedProducts, totalTags] = await Promise.all([
-      (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active', deletedAt: null },
-      }),
-      (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active', deletedAt: null, tags: { some: {} } },
-      }),
-      (await storeDb(storeId)).tag.count({ where: { storeId } }),
-    ]);
+      const [totalProducts, taggedProducts, totalTags] = await Promise.all([
+        (await storeDb(storeId)).product.count({
+          where: { storeId, status: 'active', deletedAt: null },
+        }),
+        (await storeDb(storeId)).product.count({
+          where: { storeId, status: 'active', deletedAt: null, tags: { some: {} } },
+        }),
+        (await storeDb(storeId)).tag.count({ where: { storeId } }),
+      ]);
 
-    res.json({
-      success: true,
-      data: {
-        products: {
-          total: totalProducts,
-          filled: taggedProducts,
-          fillRate: totalProducts === 0 ? 0 : taggedProducts / totalProducts,
+      res.json({
+        success: true,
+        data: {
+          products: {
+            total: totalProducts,
+            filled: taggedProducts,
+            fillRate: totalProducts === 0 ? 0 : taggedProducts / totalProducts,
+          },
+          totalTags,
         },
-        totalTags,
-      },
-    });
-  } catch (e) {
-    next(e);
+      });
+    } catch (e) {
+      next(e);
+    }
   }
-});
+);
 
 export default router;

@@ -16,6 +16,7 @@ import { ReadyForm } from '@ebda/ui/ready-form';
 import { MinimalChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useCart } from '../../contexts/CartContext';
+import { hasShortStock } from '../../contexts/cart-lines';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { api } from '../../lib/api';
@@ -32,12 +33,16 @@ import {
 import { TapCheckbox } from '../../components/TapCheckbox';
 import { CheckoutErrorAlert } from './CheckoutErrorAlert';
 import {
+  checkoutConflict,
+  type CheckoutConflict,
+  orderOutcomeUnknown,
   orderLocale,
   personalisationRequiredCopy,
   variantRequiredCopy,
   subscriptionRequiredCopy,
   tooManyOpenOrdersCopy,
 } from './_lib/checkoutErrors';
+import { FirstOrderDetails } from './_components/FirstOrderDetails';
 import { OpenOrdersNextSteps, OpenOrdersNotice } from './_components/OpenOrdersHelp';
 import { checkoutBundleErrorCopy } from '../../lib/checkout-bundle-errors';
 import { consentedAffiliateRef } from '../../lib/affiliate-referral';
@@ -71,6 +76,11 @@ import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
 import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
+import { rememberPendingOrder } from './_lib/pendingOrder';
+import { PAY_REFUSAL_WORDS } from '@/lib/pay-refusal';
+import { isLostAnswer } from '../../lib/lost-answer';
+import { OrderToPay } from './_components/OrderToPay';
+import { RetryPaymentButton } from './_components/RetryPaymentButton';
 import { isOtherPersonsCopy, mayShowStoredForm, useAccountPrefill } from './_lib/useAccountPrefill';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
 import {
@@ -148,6 +158,16 @@ interface AreaRate {
   areaAr: string;
   deliveryFee: number;
   freeShippingThreshold: number | null;
+}
+
+/** One press of the order button: what is sent, and the payment choice (`provider` or `provider:method`) it was sent with. */
+interface CheckoutAttempt {
+  order: Parameters<typeof api.createOrder>[0];
+  provider: string;
+  /** the signed-in shopper who pressed it, null for a guest: nobody else is shown these details or can send them again */
+  by: string | null;
+  /** today / tomorrow windows: the slot, and the line written for it into the notes in the page language of that moment */
+  delivery?: { slot: string; line: string };
 }
 
 /** P2-6 (W4): checkout fields stay 44px on desktop too (the shared Input drops to 40 at sm). */
@@ -348,6 +368,18 @@ export default function CheckoutClient() {
   const pixelFiredRef = useRef(false);
   // One Idempotency-Key per checkout attempt, kept across retries.
   const checkoutKeyRef = useRef<string | undefined>(undefined);
+  // What was sent under that key and never answered: one of these made the order, if there is one. In memory only.
+  const unansweredRef = useRef<CheckoutAttempt[]>([]);
+  const dropCheckoutKey = () => {
+    checkoutKeyRef.current = undefined;
+    unansweredRef.current = [];
+  };
+  // An order whose payment answer was lost: it is shown as it was placed and only paid, the form is gone.
+  const [keptOrder, setKeptOrder] = useState<{
+    orderId: string;
+    provider: string;
+    refused?: string;
+  } | null>(null);
   useEffect(() => {
     if (pixelFiredRef.current) return;
     if (!cartIsReady || (cartContextItems.length === 0 && cartContextBundles.length === 0)) return;
@@ -410,18 +442,20 @@ export default function CheckoutClient() {
             images: item.image ? [{ id: '1', url: item.image, alt: item.name }] : [],
           },
         })),
-      bundles: cartContextBundles.map(b => ({
-        id: b.id,
-        bundleId: b.bundleId,
-        name: b.name,
-        nameAr: b.nameAr,
-        image: b.image,
-        quantity: b.quantity,
-        total: b.total,
-        // #1555: was dropped here — CartContext already carries it off
-        // GET /public/cart's CartBundleView.available.
-        available: b.available,
-      })),
+      bundles: cartContextBundles
+        .filter(b => !b.unavailable)
+        .map(b => ({
+          id: b.id,
+          bundleId: b.bundleId,
+          name: b.name,
+          nameAr: b.nameAr,
+          image: b.image,
+          quantity: b.quantity,
+          total: b.total,
+          // #1555: was dropped here — CartContext already carries it off
+          // GET /public/cart's CartBundleView.available.
+          available: b.available,
+        })),
       subtotal: cartContextTotal,
       total: cartContextTotal,
     };
@@ -434,14 +468,24 @@ export default function CheckoutClient() {
   // listing a shorter summary (and, for an all-unavailable cart, instead of
   // claiming the cart is empty — it is not; /cart still shows the lines).
   const unavailableCartItems = cartContextItems.filter(item => item.unavailable);
+  // A box checkout refuses (BUNDLE_NOT_PURCHASABLE) is named in the same notice.
+  const unavailableLines = [
+    ...unavailableCartItems,
+    ...cartContextBundles.filter(b => b.unavailable),
+  ];
   const unavailableLinesNotice =
-    unavailableCartItems.length > 0
+    unavailableLines.length > 0
       ? productUnavailableCopy(
           t,
-          unavailableCartItems.length,
-          unavailableCartItems.map(item => pickProductName(item, language))
+          unavailableLines.length,
+          unavailableLines.map(line => pickProductName(line, language))
         )
-      : null;
+      : hasShortStock(cartContextItems, cartContextBundles)
+        ? t(
+            'Some items do not have enough stock. Fix them in your cart to check out.',
+            'فيه منتجات الكمية المتاحة منها مش كفاية. عدّلها من السلة عشان تكمّل الطلب.'
+          )
+        : null;
   // The basis a COUPON is quoted against: loose items only, never the
   // bundle-inclusive `cart.subtotal`. `OrderService.create` evaluates a
   // coupon against `cart.items` alone (Ruling B1 — a coupon never
@@ -508,6 +552,7 @@ export default function CheckoutClient() {
   } | null>(null);
   const [redeemEnabled, setRedeemEnabled] = useState(false);
   const [pointsToRedeem, setPointsToRedeem] = useState(0);
+  const [loyaltyNonce, setLoyaltyNonce] = useState(0); // bumped to read the balance again
 
   // Customer wallet (store credit, D1). `wallet` is non-null only when the API
   // confirms the wallet for this signed-in customer; the "Use wallet balance"
@@ -744,6 +789,14 @@ export default function CheckoutClient() {
   const [checkoutErrorCartLink, setCheckoutErrorCartLink] = useState(false);
   // True when the shop refused because of open unpaid orders: the alert then shows how to reach it.
   const [checkoutErrorOpenOrders, setCheckoutErrorOpenOrders] = useState(false);
+  // Set when this checkout already made an order and was then sent again with other details.
+  const [conflict, setConflict] = useState<(CheckoutConflict & { first?: CheckoutAttempt }) | null>(
+    null
+  );
+  const shopperId = user?.id ?? null;
+  // Checked again on every render: signing in or out while the message is open takes the first details off the page.
+  const firstOrder =
+    conflict?.canFinish && conflict.first?.by === shopperId ? conflict.first : undefined;
 
   // Fetch initial data (shipping zones and payment config)
   useEffect(() => {
@@ -1261,7 +1314,7 @@ export default function CheckoutClient() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, store?.id]);
+  }, [isAuthenticated, store?.id, loyaltyNonce]);
 
   // Automatic promotion preview (no code required): server-resolved, shared with the cart and PDP.
   const promotion = useAutoPromotionPreview(
@@ -1304,7 +1357,9 @@ export default function CheckoutClient() {
       : { loyaltyDiscount: 0, pointsToSend: 0 };
 
   const discount = primaryDiscount + loyaltyDiscount;
-  const shipping = freeShipping ? 0 : shippingCost;
+  // A free-delivery coupon holds whatever an area quote says (the server waives the fee for it).
+  const deliveryFree = freeShipping || appliedCoupon?.type === 'free_shipping';
+  const shipping = deliveryFree ? 0 : shippingCost;
   // VAT — the SAME formula the API charges at order creation
   // (computeOrderAmounts, rulings M3-9 + MONEYB-2): the taxable base is
   // subtotal net of discount, plus shipping and the COD fee. `taxRatePercent` is already zeroed by the API
@@ -1604,119 +1659,147 @@ export default function CheckoutClient() {
       }
     }
 
+    // Create order. Include the form's email on the shipping address so
+    // the invoice / order confirmation can show the *buyer's* contact email
+    // — not the authenticated user's profile email (which can differ when
+    // a logged-in admin checks out for someone else).
+    // Resolve both English and Arabic names.
+    // For Egypt areas, prefer the static canonical data; for custom areas
+    // (not in the static list), fall back to the rate-row AR names.
+    const selectedGov = EGYPT_GOVERNORATES.find(g => g.en === formData.governorate);
+    const selectedEgyptArea =
+      selectedGov?.areas.find(a => a.en === formData.area) ??
+      findGovernorateByArea(formData.area)?.areas.find(a => a.en === formData.area);
+    const rateRow = rateByArea.get(formData.area);
+
+    // Compose address1 from structured fields for back-compat with
+    // existing order display / admin views.
+    // Labels in the shopper's language so an Arabic address never reads
+    // "شارع النصر, Building 5" on the invoice and the courier label.
+    const address1Parts = [
+      formData.street,
+      formData.building ? `${t('Building', 'مبنى')} ${formData.building}` : '',
+      formData.floor ? `${t('Floor', 'الدور')} ${formData.floor}` : '',
+      formData.apartment ? `${t('Apt', 'شقة')} ${formData.apartment}` : '',
+    ].filter(Boolean);
+    const composedAddress1 =
+      address1Parts.join(language === 'ar' ? '، ' : ', ') || formData.address;
+
+    // Persist the chosen delivery window (+ day) on the order via `notes`
+    // — there's no dedicated column for it. Prepended so it's the first
+    // thing the merchant sees; localized to the label/day the customer
+    // actually picked from (not necessarily their current UI language at
+    // read time). The day matters once rollover is in play: a window
+    // picked after today's cutoff is for TOMORROW, not today.
+    //
+    // Uses `freshSelectedWindow`/`freshDeliverySelection` (computed above
+    // against submit-time "now"), not the mount-time memoized
+    // `deliverySelection` — see the #776 comment above.
+    const selectedDeliveryWindow = freshSelectedWindow;
+    const deliveryDayLabel =
+      freshDeliverySelection.day === 'tomorrow' ? t('Tomorrow', 'غدًا') : t('Today', 'اليوم');
+    const slot = `${freshDeliverySelection.day}|${selectedDeliveryWindow?.id ?? ''}`;
+    // The same slot sent before without an answer keeps the line it was sent with: a language switch is not another request.
+    const delivery = selectedDeliveryWindow && {
+      slot,
+      line:
+        unansweredRef.current.find(a => a.delivery?.slot === slot)?.delivery?.line ??
+        `${t('Delivery', 'التوصيل')}: ${deliveryDayLabel}, ${
+          language === 'ar' ? selectedDeliveryWindow.labelAr : selectedDeliveryWindow.label
+        } (${formatWindowTime(selectedDeliveryWindow.start, language)}–${formatWindowTime(
+          selectedDeliveryWindow.end,
+          language
+        )})`,
+    };
+    const notesWithDelivery = delivery ? `${delivery.line}\n${formData.notes}` : formData.notes;
+
+    await sendOrder({
+      by: shopperId,
+      ...(delivery ? { delivery } : {}),
+      provider: selectedProvider,
+      order: {
+        shippingAddress: {
+          firstName: formData.firstName,
+          lastName: formData.lastName,
+          address1: composedAddress1,
+          address2: formData.landmark,
+          // Structured address fields — custom area AR names fall back to the rate row.
+          area: selectedEgyptArea?.en ?? formData.area,
+          areaAr: selectedEgyptArea?.ar ?? rateRow?.areaAr ?? '',
+          governorate: selectedGov?.en ?? formData.governorate,
+          governorateAr: selectedGov?.ar ?? rateRow?.governorateAr ?? '',
+          // Additional structured fields for delivery logistics
+          street: formData.street,
+          building: formData.building,
+          floor: formData.floor,
+          apartment: formData.apartment,
+          city: '',
+          // Use the country from the rate row when available (multi-country stores),
+          // falling back to "Egypt" — matches the Address.country default + the
+          // "Egypt" value every Egypt rate row carries (don't mix legacy codes / "Egypt").
+          country: rateRow?.country ?? REGION.countryName.en,
+          phone: formData.phone,
+          email: formData.email,
+        },
+        // The provider only: the method (card / Meeza / ...) belongs to /payments/create.
+        paymentMethod: selectedProvider.split(':')[0],
+        // A date store: the SERVER writes the delivery line from the structured pick (Ruling B4-7).
+        notes: dateMode ? formData.notes : notesWithDelivery,
+        // The typed text alone as well: the server keeps it apart from the store's internal notes.
+        ...(formData.notes.trim() ? { customerNotes: formData.notes } : {}),
+        ...(dateMode && selectedDeliveryDate
+          ? {
+              deliveryDate: selectedDeliveryDate,
+              ...(selectedDeliveryWindowId ? { deliveryWindowId: selectedDeliveryWindowId } : {}),
+            }
+          : {}),
+        couponCode: appliedCoupon?.code,
+        // Only send a redemption request when the customer opted in AND the
+        // amount clears the store minimum. The server re-validates against the
+        // real balance + caps regardless.
+        pointsToRedeem: pointsToSend > 0 ? pointsToSend : undefined,
+        // The total the buyer is looking at, as computed by the SERVER's quote for exactly these inputs and this cart. If the
+        // server prices the order differently (approval revoked, tier edited, plan changed) it answers 409 PRICE_CHANGED and
+        // nothing is charged. With no fresh quote (the request failed or is in flight) the total on screen is sent instead,
+        // so the order is never charged more than the buyer saw (Ruling QA-COUPON-1).
+        expectedTotal: expectedTotalToSend(heldQuote, currentQuoteKey, total),
+        // Only sent when the customer ticked "Use wallet balance" on a store
+        // where the API reports wallet checkout as available.
+        useWallet: walletApplied > 0 ? true : undefined,
+        // Only an explicit tick on a rendered box is sent; omitted otherwise.
+        smsOptIn: showSmsOptIn && smsOptIn ? true : undefined,
+        affiliateRef: consentedAffiliateRef(),
+        // Arabic variant titles + email language follow the shopper's language.
+        locale: orderLocale(language),
+      },
+    });
+  };
+
+  /** Finish the order this checkout already made, with the details it was made with: the server answers that same order. */
+  const finishFirstOrder = async () => {
+    const first = firstOrder; // exactly what is shown above the button
+    if (!first) return;
+    unansweredRef.current = unansweredRef.current.filter(a => a !== first);
+    setIsProcessing(true);
+    setCheckoutError(null);
+    // `conflict` stays until the answer is in: without it an empty cart would replace this page while the order is being finished
+    await sendOrder(first);
+  };
+
+  const sendOrder = async (attempt: CheckoutAttempt) => {
     // The order this attempt created, once it exists — so a payment-leg
     // refusal can point at it instead of at a fresh checkout (#1826).
     let createdOrderId: string | null = null;
 
     try {
-      // Create order. Include the form's email on the shipping address so
-      // the invoice / order confirmation can show the *buyer's* contact email
-      // — not the authenticated user's profile email (which can differ when
-      // a logged-in admin checks out for someone else).
-      // Resolve both English and Arabic names.
-      // For Egypt areas, prefer the static canonical data; for custom areas
-      // (not in the static list), fall back to the rate-row AR names.
-      const selectedGov = EGYPT_GOVERNORATES.find(g => g.en === formData.governorate);
-      const selectedEgyptArea =
-        selectedGov?.areas.find(a => a.en === formData.area) ??
-        findGovernorateByArea(formData.area)?.areas.find(a => a.en === formData.area);
-      const rateRow = rateByArea.get(formData.area);
-
-      // Compose address1 from structured fields for back-compat with
-      // existing order display / admin views.
-      // Labels in the shopper's language so an Arabic address never reads
-      // "شارع النصر, Building 5" on the invoice and the courier label.
-      const address1Parts = [
-        formData.street,
-        formData.building ? `${t('Building', 'مبنى')} ${formData.building}` : '',
-        formData.floor ? `${t('Floor', 'الدور')} ${formData.floor}` : '',
-        formData.apartment ? `${t('Apt', 'شقة')} ${formData.apartment}` : '',
-      ].filter(Boolean);
-      const composedAddress1 =
-        address1Parts.join(language === 'ar' ? '، ' : ', ') || formData.address;
-
-      // Persist the chosen delivery window (+ day) on the order via `notes`
-      // — there's no dedicated column for it. Prepended so it's the first
-      // thing the merchant sees; localized to the label/day the customer
-      // actually picked from (not necessarily their current UI language at
-      // read time). The day matters once rollover is in play: a window
-      // picked after today's cutoff is for TOMORROW, not today.
-      //
-      // Uses `freshSelectedWindow`/`freshDeliverySelection` (computed above
-      // against submit-time "now"), not the mount-time memoized
-      // `deliverySelection` — see the #776 comment above.
-      const selectedDeliveryWindow = freshSelectedWindow;
-      const deliveryDayLabel =
-        freshDeliverySelection.day === 'tomorrow' ? t('Tomorrow', 'غدًا') : t('Today', 'اليوم');
-      const notesWithDelivery = selectedDeliveryWindow
-        ? `${t('Delivery', 'التوصيل')}: ${deliveryDayLabel}, ${
-            language === 'ar' ? selectedDeliveryWindow.labelAr : selectedDeliveryWindow.label
-          } (${formatWindowTime(selectedDeliveryWindow.start, language)}–${formatWindowTime(
-            selectedDeliveryWindow.end,
-            language
-          )})\n${formData.notes}`
-        : formData.notes;
-
       // ONE key per checkout attempt, kept across retries of the same submit (double tap, timeout) and dropped once an order exists
       checkoutKeyRef.current ??= randomUuid();
-      const orderResult = await api.createOrder(
-        {
-          shippingAddress: {
-            firstName: formData.firstName,
-            lastName: formData.lastName,
-            address1: composedAddress1,
-            address2: formData.landmark,
-            // Structured address fields — custom area AR names fall back to the rate row.
-            area: selectedEgyptArea?.en ?? formData.area,
-            areaAr: selectedEgyptArea?.ar ?? rateRow?.areaAr ?? '',
-            governorate: selectedGov?.en ?? formData.governorate,
-            governorateAr: selectedGov?.ar ?? rateRow?.governorateAr ?? '',
-            // Additional structured fields for delivery logistics
-            street: formData.street,
-            building: formData.building,
-            floor: formData.floor,
-            apartment: formData.apartment,
-            city: '',
-            // Use the country from the rate row when available (multi-country stores),
-            // falling back to "Egypt" — matches the Address.country default + the
-            // "Egypt" value every Egypt rate row carries (don't mix legacy codes / "Egypt").
-            country: rateRow?.country ?? REGION.countryName.en,
-            phone: formData.phone,
-            email: formData.email,
-          },
-          // The provider only: the method (card / Meeza / ...) belongs to /payments/create.
-          paymentMethod: selectedProvider.split(':')[0],
-          // A date store: the SERVER writes the delivery line from the structured pick (Ruling B4-7).
-          notes: dateMode ? formData.notes : notesWithDelivery,
-          ...(dateMode && selectedDeliveryDate
-            ? {
-                deliveryDate: selectedDeliveryDate,
-                ...(selectedDeliveryWindowId ? { deliveryWindowId: selectedDeliveryWindowId } : {}),
-              }
-            : {}),
-          couponCode: appliedCoupon?.code,
-          // Only send a redemption request when the customer opted in AND the
-          // amount clears the store minimum. The server re-validates against the
-          // real balance + caps regardless.
-          pointsToRedeem: pointsToSend > 0 ? pointsToSend : undefined,
-          // The total the buyer is looking at, as computed by the SERVER's quote for exactly these inputs and this cart. If the
-          // server prices the order differently (approval revoked, tier edited, plan changed) it answers 409 PRICE_CHANGED and
-          // nothing is charged. With no fresh quote (the request failed or is in flight) the total on screen is sent instead,
-          // so the order is never charged more than the buyer saw (Ruling QA-COUPON-1).
-          expectedTotal: expectedTotalToSend(heldQuote, currentQuoteKey, total),
-          // Only sent when the customer ticked "Use wallet balance" on a store
-          // where the API reports wallet checkout as available.
-          useWallet: walletApplied > 0 ? true : undefined,
-          // Only an explicit tick on a rendered box is sent; omitted otherwise.
-          smsOptIn: showSmsOptIn && smsOptIn ? true : undefined,
-          affiliateRef: consentedAffiliateRef(),
-          // Arabic variant titles + email language follow the shopper's language.
-          locale: orderLocale(language),
-        },
-        { idempotencyKey: checkoutKeyRef.current }
-      );
+      const orderResult = await api.createOrder(attempt.order, {
+        idempotencyKey: checkoutKeyRef.current,
+      });
 
       if (!orderResult.success || !orderResult.data?.order) {
+        if (orderOutcomeUnknown(orderResult.error?.code)) unansweredRef.current.push(attempt);
         // Throw the API error CODE (not message) so the catch maps it to
         // customer-friendly copy. Raw message goes to console only. We also
         // attach the API's field-level `details` (Zod -> {field: [msg]}) so
@@ -1730,8 +1813,10 @@ export default function CheckoutClient() {
       }
 
       const order = orderResult.data.order;
-      checkoutKeyRef.current = undefined;
+      dropCheckoutKey();
       createdOrderId = order.id;
+      // the order is there: nothing left to finish, but the page stays while its payment step runs
+      setConflict(c => c && { ...c, canFinish: false });
 
       // Paid in full from the customer wallet: the order was created paid and
       // there is nothing left for a gateway — /payments/create would refuse it.
@@ -1758,10 +1843,11 @@ export default function CheckoutClient() {
       // resolved storefront base url (custom domain or slug). Sending absolute
       // urls with the store's custom domain trips the schema's platform-origin
       // refinement, which is intended to block open-redirect attacks.
-      const [selectedProviderId, selectedMethod] = selectedProvider.split(':');
+      const [selectedProviderId, selectedMethod] = attempt.provider.split(':');
       const paymentResult = await api.post<{
         paymentUrl?: string;
         cod?: boolean;
+        transactionId?: string;
         instruction?: { kind: string; code?: string; expiresAt?: string };
       }>('/payments/create', {
         orderId: order.id,
@@ -1794,6 +1880,9 @@ export default function CheckoutClient() {
             storeUrl(`/checkout/success?orderId=${order.id}&ref=${encodeURIComponent(code)}`)
           ),
         goToGateway: paymentUrl => {
+          // Only an order that really leaves for a gateway: cash and InstaPay return with their own order id.
+          const transaction = paymentResult.data?.transactionId;
+          if (store?.id && transaction) rememberPendingOrder(store.id, order.id, transaction);
           window.location.href = paymentUrl;
         },
       });
@@ -1814,6 +1903,9 @@ export default function CheckoutClient() {
         error instanceof Error
           ? (error as Error & { details?: Record<string, string[]> }).details
           : undefined;
+      // A clear answer other than the conflict itself ends it. No answer, or a failed payment step, keeps the page as it is.
+      if (!createdOrderId && code !== 'IDEMPOTENCY_CONFLICT' && !orderOutcomeUnknown(code))
+        setConflict(null);
 
       // Map server-side field paths (e.g. "shippingAddress.email") to our
       // checkout form fields and route the user back to step 1 with the
@@ -1988,15 +2080,22 @@ export default function CheckoutClient() {
             'Your cart changed or was already checked out. Please review it and try again.',
             'السلة اتغيّرت أو الطلب اتأكد قبل كده. راجع السلة وحاول تاني.'
           );
-          checkoutKeyRef.current = undefined;
+          dropCheckoutKey();
           break;
-        case 'IDEMPOTENCY_CONFLICT':
-          friendly = t(
-            'This order was already submitted with different details. Please review it and place the order again.',
-            'الطلب ده اتبعت قبل كده بتفاصيل تانية. راجع بياناتك وأكّد الطلب تاني.'
-          );
-          checkoutKeyRef.current = undefined;
+        case 'IDEMPOTENCY_CONFLICT': {
+          const first = unansweredRef.current.find(a => a.by === attempt.by);
+          const found = checkoutConflict(details, !!first, t);
+          friendly =
+            found?.message ??
+            t(
+              'This order was already submitted with different details. Please review it and place the order again.',
+              'الطلب ده اتبعت قبل كده بتفاصيل تانية. راجع بياناتك وأكّد الطلب تاني.'
+            );
+          setConflict(found && { ...found, first });
+          // The first order took the cart: a new key could only answer "your cart is empty", so the key stays with that order.
+          if (!found?.cartClaimed) dropCheckoutKey();
           break;
+        }
         case 'EMPTY_CART':
           friendly = t(
             'Your cart is empty. Please add items before checking out.',
@@ -2143,6 +2242,22 @@ export default function CheckoutClient() {
             'طلبات الدهب بتتدفع كاملة أونلاين. الدفع عند الاستلام والتقسيط مش متاحين للدهب.'
           );
           break;
+        // DOUBLE-REDEEM-REFUSE-1222: the points behind the discount were spent by another order, so the server refused this one
+        // instead of placing it at full price. Nothing was charged or created. The points are switched off and the balance is read
+        // again, so the next press does not ask for spent points; with no fresh quote the total falls back to one without them.
+        case 'LOYALTY_POINTS_ALREADY_USED':
+          setRedeemEnabled(false);
+          setPointsToRedeem(0);
+          setLoyalty(null); // never show the old balance while the new one loads
+          setLoyaltyNonce(n => n + 1);
+          setHeldQuote(null);
+          setQuoteNonce(n => n + 1);
+          void refetchCart().catch(() => undefined);
+          friendly = t(
+            'Your points balance has changed, so we removed the points discount. Review the new total and place your order again.',
+            'رصيد نقاطك اتغيّر، فشيلنا خصم النقاط. راجع الإجمالي الجديد وأكّد طلبك تاني.'
+          );
+          break;
         case 'GOLD_PRICE_DRIFT':
           friendly = t(
             'One of the pieces cannot be ordered right now. Please try again in a moment.',
@@ -2231,6 +2346,11 @@ export default function CheckoutClient() {
             router.push(storeUrl(`/checkout/success?orderId=${createdOrderId}`));
           }
           break;
+        case 'PAYMENT_NOT_CONFIRMED':
+        case 'PAYMENT_IN_PROGRESS':
+          // PAY-CHECK-BEFORE-RETRY-1222: the earlier payment may still go through, so nothing new was opened.
+          friendly = t(...PAY_REFUSAL_WORDS[code]!);
+          break;
         case 'ORDER_NOT_PAYABLE':
           friendly = t(
             'This order was cancelled or refunded, so it cannot be paid. Please place a new order.',
@@ -2259,10 +2379,54 @@ export default function CheckoutClient() {
             'حصل خطأ واحنا بنجهّز طلبك. جرّب تاني أو كلّم الدعم لو المشكلة فضلت.'
           );
       }
+      // No answer about the payment of an order that exists: show that order and only pay it, never place a second one.
+      // PAY-CHECK-BEFORE-RETRY-1222: "not confirmed" also leaves an order behind, with the cart gone.
+      const refused = code && code in PAY_REFUSAL_WORDS ? code : undefined;
+      if (createdOrderId && (isLostAnswer(code) || refused)) {
+        setKeptOrder({ orderId: createdOrderId, provider: attempt.provider, refused });
+      }
       setCheckoutError(friendly);
       setIsProcessing(false);
     }
   };
+
+  // Before every cart state: the order took the cart, and the form could show another address or amount than the order's.
+  if (keptOrder) {
+    return (
+      <MinimalChrome label={checkoutLabelEn} labelAr={checkoutLabelAr}>
+        <div className="mx-auto max-w-md space-y-4 px-4 py-10">
+          <h1 className="text-2xl font-bold text-foreground">
+            {t('Your order is saved', 'طلبك محفوظ')}
+          </h1>
+          <p role="alert" className="text-muted-foreground">
+            {keptOrder.refused
+              ? t(...PAY_REFUSAL_WORDS[keptOrder.refused]!)
+              : keptOrder.provider.startsWith('cod')
+                ? t(
+                    'The connection dropped before your order was confirmed. Finish it below.',
+                    'الاتصال قطع قبل ما طلبك يتأكد. كمّله من هنا.'
+                  )
+                : t(
+                    'The connection dropped before payment opened. Pay for this order below.',
+                    'الاتصال قطع قبل ما الدفع يفتح. ادفع الطلب ده من هنا.'
+                  )}
+          </p>
+          <OrderToPay orderId={keptOrder.orderId}>
+            <RetryPaymentButton
+              orderId={keptOrder.orderId}
+              fallbackProvider={keptOrder.provider}
+              shownAbove={keptOrder.refused}
+              label={
+                keptOrder.provider.startsWith('cod')
+                  ? t('Confirm order', 'تأكيد الطلب')
+                  : t('Pay for this order', 'ادفع الطلب ده')
+              }
+            />
+          </OrderToPay>
+        </div>
+      </MinimalChrome>
+    );
+  }
 
   if (isLoading || !cartIsReady) {
     return (
@@ -2300,7 +2464,9 @@ export default function CheckoutClient() {
     );
   }
 
-  if (!cart || (cart.items.length === 0 && cart.bundles.length === 0)) {
+  // (a conflict explains WHY the cart is empty and offers the first order: "your cart is empty" must not replace it)
+  // (`cart` is null when empty, so the conflict has to be asked first)
+  if (!conflict && (!cart || (cart.items.length === 0 && cart.bundles.length === 0))) {
     return (
       <MinimalChrome label={checkoutLabelEn} labelAr={checkoutLabelAr}>
         <div className="mx-auto max-w-7xl px-4 py-16 text-center">
@@ -2448,7 +2614,12 @@ export default function CheckoutClient() {
                 )}
                 {!checkoutError && <OpenOrdersNotice signedIn={isAuthenticated} />}
                 <CheckoutErrorAlert
-                  message={checkoutError}
+                  message={
+                    // signed in or out since: the button is gone, so the sentence must not speak of finishing either
+                    conflict?.canFinish && !firstOrder && checkoutError === conflict.message
+                      ? (conflict.messageWithoutFinish ?? checkoutError)
+                      : checkoutError
+                  }
                   onClear={() => {
                     setCheckoutError(null);
                     setCheckoutErrorCartLink(false);
@@ -2460,7 +2631,26 @@ export default function CheckoutClient() {
                       : undefined
                   }
                 >
-                  {checkoutErrorOpenOrders && <OpenOrdersNextSteps signedIn={isAuthenticated} />}
+                  {firstOrder && (
+                    <>
+                      <FirstOrderDetails
+                        order={firstOrder.order}
+                        provider={firstOrder.provider}
+                        paymentProviders={paymentProviders}
+                      />
+                      <Button
+                        type="button"
+                        className="mt-3"
+                        disabled={isProcessing}
+                        onClick={() => void finishFirstOrder()}
+                      >
+                        {t('Finish the first order', 'كمّل الطلب الأول')}
+                      </Button>
+                    </>
+                  )}
+                  {(checkoutErrorOpenOrders || conflict) && (
+                    <OpenOrdersNextSteps signedIn={isAuthenticated} />
+                  )}
                 </CheckoutErrorAlert>
                 {step === 1 && (
                   <div className="rounded-[var(--radius)] border bg-card p-6 shadow-sm">
@@ -2691,7 +2881,7 @@ export default function CheckoutClient() {
                                       'Delivery fee is set by the store',
                                       'التوصيل بيتحدد مع المتجر'
                                     )
-                                  : freeShipping
+                                  : deliveryFree
                                     ? t('Free', '\u0645\u062c\u0627\u0646\u064a')
                                     : shippingCost > 0
                                       ? formatPrice(shippingCost)
@@ -2896,7 +3086,8 @@ export default function CheckoutClient() {
                     isProcessing={
                       isProcessing || repricingShipping || shippingQuotePending || quotePending
                     }
-                    total={total}
+                    // what the shopper still pays: the server takes the wallet part off the charge
+                    total={total - walletApplied}
                     formatPrice={formatPrice}
                     belowMinimumOrder={belowMinimumOrder || goldPriceChanged}
                     isDemo={store.isDemo === true}
@@ -2936,8 +3127,8 @@ export default function CheckoutClient() {
 
             {/* Order Summary */}
             <OrderSummary
-              items={cart.items}
-              bundles={cart.bundles}
+              items={cart?.items ?? []}
+              bundles={cart?.bundles ?? []}
               subtotal={shownSubtotal}
               discount={shownDiscount}
               promotionDiscount={promotionAppliedDiscount}
@@ -2947,7 +3138,7 @@ export default function CheckoutClient() {
               taxRatePercent={taxRatePercent}
               taxIncludedInPrice={taxIncludedInPrice}
               total={total}
-              freeShipping={freeShipping}
+              freeShipping={deliveryFree}
               shippingToConfirm={shippingToConfirm}
               shippingAreaChosen={Boolean(formData.area)}
               couponCode={couponCode}

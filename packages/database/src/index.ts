@@ -64,6 +64,7 @@ export {
   setModelWriteObserver,
   notifyModelWrite,
   setRoutedModelGuard,
+  assertStoreReadNotForeign,
   type ModelWriteEvent,
 } from './tenant-guard';
 export { ambientScope, type AmbientScope, type TenantGuardHatch } from './tenant-scope';

@@ -22,9 +22,11 @@ import { ATTENTION_REFRESH_EVENT, apiGetQuiet } from '../lib/api';
 interface Feed {
   items: AttentionItem[];
   loaded: boolean;
+  /** The feed never arrived and the last try failed: unknown, which is not the same as empty. */
+  failed: boolean;
 }
 
-const EMPTY: Feed = { items: [], loaded: false };
+const EMPTY: Feed = { items: [], loaded: false, failed: false };
 const feeds = new Map<string, Feed>();
 const inflight = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
@@ -43,7 +45,11 @@ function refreshAttention(storeId: string): Promise<void> {
     );
     // A failed read keeps the last good feed: an unknown state is never rendered as "all clear".
     if (!error && data && Array.isArray(data.items)) {
-      publish(storeId, { items: data.items, loaded: true });
+      publish(storeId, { items: data.items, loaded: true, failed: false });
+    } else if (error?.status === 402 || error?.status === 403) {
+      publish(storeId, { items: [], loaded: true, failed: false });
+    } else if (!feeds.get(storeId)?.loaded) {
+      publish(storeId, { items: [], loaded: false, failed: true });
     }
   })().finally(() => inflight.delete(storeId));
   inflight.set(storeId, p);
@@ -90,6 +96,8 @@ export function useAttention(storeId: string | null | undefined) {
   return {
     items: feed.items,
     loaded: feed.loaded,
+    failed: feed.failed,
+    refresh,
     actionCount: actionItems.length,
     bySection: actionCountsBySection(feed.items),
     /** Navigation badges: Orders / Sales from order-money items, Settings from the rest. */

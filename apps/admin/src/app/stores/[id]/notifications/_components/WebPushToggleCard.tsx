@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPut } from '../../../../../lib/api';
+import { ErrorState } from '../../../../../components/ErrorState';
 import { Toggle } from '../../../../../components/Toggle';
 
 /**
@@ -17,19 +18,33 @@ export function WebPushToggleCard({ storeId, bare = false }: { storeId: string; 
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // A setting that could not be read must not read as "off".
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data } = await apiGet<{ store?: { theme?: { storefrontWebPushEnabled?: boolean } } }>(
-        `/api/v1/stores/${storeId}`
-      );
-      if (!cancelled) setEnabled(data?.store?.theme?.storefrontWebPushEnabled === true);
+      const { data, error: readError } = await apiGet<{
+        store?: { theme?: { storefrontWebPushEnabled?: boolean } };
+      }>(`/api/v1/stores/${storeId}`);
+      if (cancelled) return;
+      setLoadError(readError ? readError.message : null);
+      if (!readError) setEnabled(data?.store?.theme?.storefrontWebPushEnabled === true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
+  if (loadError !== null) {
+    return (
+      <div className={bare ? '' : 'rounded-md border border-border bg-card px-4 pt-4'}>
+        <p className="text-sm font-semibold text-foreground">{t('title')}</p>
+        <ErrorState compact message={loadError} onRetry={() => setAttempt(n => n + 1)} />
+      </div>
+    );
+  }
   if (enabled === null) return null;
 
   async function onChange(next: boolean) {

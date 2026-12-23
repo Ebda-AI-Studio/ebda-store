@@ -10,6 +10,7 @@ import { mcpRequestGuard } from '../mcp/request-guard';
 import { plannedRateLimit } from '../middleware/security';
 import { ADMIN_WRITE_TOOL_NAMES } from '../mcp/tools/admin-write.tools';
 import logger from '../lib/logger';
+import { loadMcpSdk } from '../lib/lazy-modules';
 
 /**
  * Store-scoped MERCHANT-ADMIN MCP endpoint — stateless Streamable HTTP.
@@ -231,12 +232,12 @@ async function handleMerchantMcpPost(req: Request, res: Response): Promise<void>
   req.auth = await verifyMerchantKey(req, store);
 
   // Loaded on first call, see mcp.routes.ts.
-  const [{ StreamableHTTPServerTransport }, { buildMerchantMcpServer }] = await Promise.all([
-    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+  const [sdk, { buildMerchantMcpServer }] = await Promise.all([
+    loadMcpSdk(),
     import('../mcp/merchant-mcp-server.js'),
   ]);
-  const server = buildMerchantMcpServer(store);
-  const transport = new StreamableHTTPServerTransport({
+  const server = buildMerchantMcpServer(sdk, store);
+  const transport = new sdk.StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });

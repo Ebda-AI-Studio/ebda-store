@@ -1,3 +1,4 @@
+import { voidedCodForOrder } from './cod-voided';
 import { MoneyError, type SyncSql } from './sync-sql';
 import {
   applyUnappliedCodReceipts,
@@ -15,7 +16,11 @@ import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 import { issueCodReceiptTolerant } from './fiscal';
 import { refundableBalance } from './refundable';
-import { courierCashGivenBack, type CodCashPaymentRow } from './cod-cash-given-back';
+import {
+  capturedOtherThanCash,
+  courierCashGivenBack,
+  type CodCashPaymentRow,
+} from './cod-cash-given-back';
 
 /**
  * The accounting and scan stock flows on the StoreDO (INFRA-CF-1 R7, Ruling CF-R7-1). They were `postgresOnly` in the flip
@@ -439,6 +444,11 @@ export function createPurchaseOrder(db: SyncSql, storeId: string, a: Args) {
     variantIds: items.flatMap(i => (i.variantId ? [i.variantId] : [])),
     supplierIds: [supplierId],
   });
+  // Row 437: the one place every draft passes (by hand, from a suggestion, by the assistant). A removed supplier gets none.
+  if (
+    db.all('SELECT 1 FROM suppliers WHERE id = ? AND deleted_at IS NOT NULL', [supplierId]).length
+  )
+    fail('SUPPLIER_NOT_FOUND', 'Supplier not found', 404);
   // Issue 2145: a disabled variant is not stock
   const variantIds = [...new Set(items.flatMap(i => (i.variantId ? [i.variantId] : [])))];
   if (
@@ -543,6 +553,7 @@ export function cancelPurchaseOrder(db: SyncSql, storeId: string, a: Args) {
 }
 
 interface Cleared {
+  fillId: string;
   backorderLineId: string;
   orderItemId: string;
   qty: number;
@@ -671,8 +682,17 @@ export function receivePurchaseOrder(db: SyncSql, storeId: string, a: Args) {
         reason: `PO receive ${po.po_number} — backorder fulfilled, stock debt healed to 0`,
         userId: receivedBy,
       });
-      const estimate = (bo.estimate as number | null) ?? 0;
+      // the same test as the sale's cost entry (ledger.ts): no cost, or one that is not positive, booked nothing
+      const estimate = Math.max((bo.estimate as number | null) ?? 0, 0);
+      // row 3903: kept in the same transaction as the fill, so the books can still be posted when the event is lost
+      const fillId = crypto.randomUUID();
+      db.run(
+        `INSERT INTO backorder_fills (id, store_id, backorder_line_id, po_id, po_item_id, qty, unit_cost, estimate_unit_cost, received_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [fillId, storeId, bo.id, poId, item.id, fulfilQty, unitCost, estimate, now]
+      );
       cleared.push({
+        fillId,
         backorderLineId: bo.id as string,
         orderItemId: bo.order_item_id as string,
         qty: fulfilQty,
@@ -1336,7 +1356,17 @@ interface CodStatementSettled {
 }
 interface CodStatementFlagged {
   orderId: string;
-  reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
+  orderNumber?: string;
+  orderStatus?: string;
+  paymentStatus?: string;
+  hasRefund?: boolean;
+  paidOtherwise?: boolean;
+  reason:
+    | 'amount_mismatch'
+    | 'suspected_duplicate'
+    | 'order_closed'
+    | 'order_refunded'
+    | 'order_voided';
 }
 /** `cod_remittances.source` suffix of a line that repeats an already-booked one (S3-O7); excluded from the collected sum. */
 const SUSPECTED_DUPLICATE = ':suspected_duplicate';
@@ -1372,12 +1402,14 @@ function settleCodFromStatement(
     'SELECT order_id, status, cod_amount FROM shipments WHERE id = ? AND store_id = ?',
     [shipmentId, storeId]
   )[0];
-  if (!sh || sh.status !== 'delivered') return;
+  if (!sh) return;
   const o = db.all(
     'SELECT id, status, payment_status, order_number FROM orders WHERE id = ? AND store_id = ? AND deleted_at IS NULL',
     [sh.order_id, storeId]
   )[0];
   if (!o) return;
+  const voided = voidedCodForOrder(db, o.id as string);
+  if (!voided && sh.status !== 'delivered') return;
   const ref = {
     statementRef: line.lineRef,
     batchId: line.batchId,
@@ -1393,7 +1425,7 @@ function settleCodFromStatement(
   if (
     !suspectedDuplicate &&
     line.gross > 0 &&
-    (o.status === 'cancelled' || o.status === 'refunded')
+    (voided || o.status === 'cancelled' || o.status === 'refunded')
   ) {
     // An order whose customer was ALREADY paid back must not be told to "refund the customer" again (a second payout). The ONE
     // source of truth is the refundable balance across every channel (card / InstaPay, cash / bank / manual return, store credit,
@@ -1408,12 +1440,13 @@ function settleCodFromStatement(
         [storeId, o.id, SUSPECTED_DUPLICATE, UNDONE]
       )[0]?.s ?? 0
     );
+    const payments = db.all(
+      'SELECT provider, method, status, amount, refunded_amount FROM payments WHERE order_id = ?',
+      [o.id]
+    ) as unknown as CodCashPaymentRow[];
     const paidBack = courierCashGivenBack({
       paymentStatus: String(o.payment_status),
-      payments: db.all(
-        'SELECT provider, status, amount, refunded_amount FROM payments WHERE order_id = ?',
-        [o.id]
-      ) as unknown as CodCashPaymentRow[],
+      payments,
       refunded: bal.refunded,
       refundable: bal.refundable,
       collectedTotal: Math.max(collectedTotal, line.gross),
@@ -1427,12 +1460,21 @@ function settleCodFromStatement(
       { ...ref, statementGross: line.gross, orderStatus: o.status, alreadyRefunded: paidBack },
       now
     );
-    flagged.push({ orderId: o.id as string, reason: paidBack ? 'order_refunded' : 'order_closed' });
+    flagged.push({
+      orderId: o.id as string,
+      orderNumber: o.order_number as string,
+      orderStatus: o.status as string,
+      paymentStatus: o.payment_status as string,
+      hasRefund: bal.refunded > 0,
+      paidOtherwise: capturedOtherThanCash(payments),
+      reason: paidBack ? 'order_refunded' : voided ? 'order_voided' : 'order_closed',
+    });
     return;
   }
   // only an order still waiting for its cash is touched: a paid one gets no event
   // ('failed' too: a gateway attempt on a payment link failed while the COD row stayed cod_pending, the cash is still due)
   if (
+    voided ||
     o.status === 'cancelled' ||
     o.status === 'refunded' ||
     (o.payment_status !== 'unpaid' && o.payment_status !== 'failed')

@@ -27,7 +27,15 @@ export type BridgeFailure =
   | 'unavailable';
 export type BridgeResult<T> =
   | { ok: true; value: T }
-  | { ok: false; reason: BridgeFailure; message?: string; outOfStock?: string[]; code?: string };
+  | {
+      ok: false;
+      reason: BridgeFailure;
+      message?: string;
+      outOfStock?: string[];
+      code?: string;
+      /** PERSONALISATION_REQUIRED only: the ordered ids (as sent in `items`) that lack the shopper's own text */
+      needsText?: string[];
+    };
 
 export interface StoreProfile {
   name: string;
@@ -136,7 +144,8 @@ export class PortError extends Error {
     readonly reason: BridgeFailure,
     message?: string,
     readonly outOfStock?: string[],
-    readonly code?: string
+    readonly code?: string,
+    readonly needsText?: string[]
   ) {
     super(message ?? reason);
   }
@@ -301,6 +310,7 @@ export function createBridge(deps: BridgeDeps) {
           message: err.message,
           ...(err.outOfStock ? { outOfStock: err.outOfStock } : {}),
           ...(err.code ? { code: err.code } : {}),
+          ...(err.needsText ? { needsText: err.needsText } : {}),
         };
       deps.log?.(`wa-bridge ${method} failed`, {
         storeId: String(storeId).slice(0, 36),

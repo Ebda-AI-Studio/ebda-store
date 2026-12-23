@@ -12,6 +12,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { formatDate as formatStoreDate } from '@/lib/format-date';
 import { groupOrderLinesForDisplay, storeNumerals } from '@ebda/shared';
 import { orderStatusLabel } from '@/lib/order-labels';
+import { orderLineName } from '@/lib/order-line-name';
 
 export default function OrdersClient() {
   const storeUrl = useStoreUrl();
@@ -22,6 +23,9 @@ export default function OrdersClient() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<LoadFailure | null>(null);
+  const [pages, setPages] = useState({ shown: 1, total: 1 });
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState<LoadFailure | null>(null);
 
   useEffect(() => {
     // STORE-QA-43: no authed call for a guest (the account layout sends them to sign-in).
@@ -36,6 +40,7 @@ export default function OrdersClient() {
       const result = await api.getOrders();
       if (result.success && result.data) {
         setOrders(result.data.orders);
+        setPages({ shown: 1, total: result.data.meta?.totalPages ?? 1 });
       } else if (result.error) {
         setError(loadFailure(result.error.code));
       }
@@ -44,6 +49,26 @@ export default function OrdersClient() {
       setError('offline');
     } finally {
       setIsLoading(false);
+    }
+  }
+
+  async function showOlder() {
+    setIsLoadingOlder(true);
+    setOlderFailed(null);
+    try {
+      // The first read takes the server's page size (20), so the next pages ask for the same.
+      const result = await api.getOrders({ page: pages.shown + 1, limit: 20 });
+      if (result.success && result.data) {
+        const next = result.data.orders;
+        setOrders(prev => [...prev, ...next.filter(o => !prev.some(p => p.id === o.id))]);
+        setPages({ shown: pages.shown + 1, total: result.data.meta?.totalPages ?? 1 });
+      } else {
+        setOlderFailed(loadFailure(result.error?.code));
+      }
+    } catch {
+      setOlderFailed('offline');
+    } finally {
+      setIsLoadingOlder(false);
     }
   }
 
@@ -140,7 +165,7 @@ export default function OrdersClient() {
                           ? language === 'ar' && row.nameAr
                             ? row.nameAr
                             : row.name
-                          : row.item.product?.name || 'Product';
+                          : orderLineName(row.item, language) || t('Product', 'منتج');
                       const image =
                         row.kind === 'item' ? row.item.product?.images?.[0]?.url : undefined;
                       const quantity = row.kind === 'bundle' ? row.quantity : row.item.quantity;
@@ -220,6 +245,19 @@ export default function OrdersClient() {
               </div>
             </div>
           ))}
+          {olderFailed && (
+            <AccountLoadError failure={olderFailed} onRetry={() => showOlder()} part />
+          )}
+          {pages.shown < pages.total && !olderFailed && (
+            <button
+              type="button"
+              onClick={() => showOlder()}
+              disabled={isLoadingOlder}
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-60"
+            >
+              {t('Show older orders', 'اعرض الطلبات الأقدم')}
+            </button>
+          )}
         </div>
       ) : !error ? (
         <div className="rounded-xl border bg-card p-12 text-center shadow-sm">

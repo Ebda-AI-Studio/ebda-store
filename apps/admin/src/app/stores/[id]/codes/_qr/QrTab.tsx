@@ -72,7 +72,7 @@ export function QrTab({ storeId }: { storeId: string }) {
                 </p>
               </div>
             </div>
-            <ScanStats rows={q.stats} />
+            <ScanStats rows={q.stats} error={q.statsError} onRetry={q.reloadStats} />
           </div>
 
           <aside className="lg:sticky lg:top-4 lg:self-start">

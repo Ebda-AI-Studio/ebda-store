@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../lib/api';
+import { ErrorState } from '@/components/ErrorState';
 import { GoldExpiryWarning, type ExpiryView } from './GoldExpiryWarning';
 
 interface State {
@@ -25,17 +26,24 @@ interface State {
 export function GoldRateBanner({ storeId }: { storeId: string }) {
   const t = useT('goldRates.banner');
   const [state, setState] = useState<State | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
 
   useEffect(() => {
     let live = true;
-    void apiGet<State>(`/api/v1/stores/${storeId}/gold-rates`).then(({ data }) => {
-      if (live && data) setState(data);
+    void apiGet<State>(`/api/v1/stores/${storeId}/gold-rates`).then(({ data, error }) => {
+      if (!live) return;
+      // 403: the gold rates are not open to this shop or this person, which is not a failed read
+      setLoadError(error && error.status !== 403 ? error.message : null);
+      if (data) setState(data);
     });
     return () => {
       live = false;
     };
-  }, [storeId]);
+  }, [storeId, loadKey]);
 
+  if (loadError !== null)
+    return <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />;
   if (!state) return null;
   const pending = (state.pending ?? []).length > 0;
   const stale = (state.rates ?? []).some(r => r.ratePerGram === null || r.stale);

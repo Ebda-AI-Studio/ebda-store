@@ -42,6 +42,11 @@ describe('bundleCartErrorCopy', () => {
     expect(stock.message.toLowerCase()).toContain('stock');
   });
 
+  it('says why a box that needs a personal text cannot be added, and what to do', () => {
+    expect(classifyBundleCartError('bundle_needs_text')).toBe('bundle_needs_text');
+    expect(bundleCartErrorCopy('bundle_needs_text', t).message).toContain('on its own');
+  });
+
   it('every branch carries both an English and an Arabic half via t()', () => {
     for (const code of ['bundle_not_purchasable', 'insufficient_stock', 'unknown'] as const) {
       const { title, message } = bundleCartErrorCopy(code, t);

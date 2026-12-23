@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Invoices & credit notes list: rows render, type filter + cursor pagination hit the API. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 const api = vi.hoisted(() => ({ apiGet: vi.fn() }));
@@ -111,6 +111,27 @@ describe('InvoicesPage', () => {
     await waitFor(() =>
       expect(api.apiGet).toHaveBeenLastCalledWith(expect.stringContaining('docType=credit_note'))
     );
+  });
+
+  it('drops a load-more answer that arrives after the filter changed', async () => {
+    let answerOld: (v: unknown) => void = () => {};
+    api.apiGet
+      .mockResolvedValueOnce({ data: { documents: [doc({})], nextCursor: 'cur-1' } })
+      .mockImplementationOnce(() => new Promise(resolve => (answerOld = resolve)))
+      .mockResolvedValue({
+        data: { documents: [doc({ id: 'd2', number: 'CN-000002' })], nextCursor: null },
+      });
+    render(<InvoicesPage />);
+    fireEvent.click(await screen.findByText('loadMore'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'credit_note' } });
+    await screen.findAllByText('CN-000002');
+
+    await act(async () => {
+      answerOld({
+        data: { documents: [doc({ id: 'd9', number: 'INV-000009' })], nextCursor: null },
+      });
+    });
+    expect(screen.queryByText('INV-000009')).toBeNull();
   });
 
   it('shows an error, not the empty state, when the list cannot be loaded', async () => {

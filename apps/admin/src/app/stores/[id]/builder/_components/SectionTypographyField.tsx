@@ -8,6 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { SectionTypographyOverride, StoreTheme, ZoneOverride } from '@ebda/shared';
+import { nextTypography } from './section-typography';
 import {
   ROLE_TO_GLOBAL_ZONE,
   SectionTypographyBlock,
@@ -53,22 +54,6 @@ const ROLES_BY_TYPE: Record<string, readonly SectionTypographyRole[]> = {
 
 export const typographyRolesFor = (sectionType: string): readonly SectionTypographyRole[] =>
   ROLES_BY_TYPE[sectionType] ?? ['heading'];
-
-/** The next `typography` value after editing one role; undefined when no role is left. */
-export function nextTypography(
-  current: SectionTypographyOverride | undefined,
-  role: SectionTypographyRole,
-  patch: Partial<ZoneOverride> | null
-): SectionTypographyOverride | undefined {
-  const rest = { ...(current ?? {}) } as SectionTypographyOverride;
-  if (patch === null) delete rest[role as keyof SectionTypographyOverride];
-  else
-    (rest as Record<string, ZoneOverride>)[role] = {
-      ...((current as Record<string, ZoneOverride> | undefined)?.[role] ?? {}),
-      ...patch,
-    };
-  return Object.keys(rest).length ? rest : undefined;
-}
 
 export function SectionTypographyField({
   storeId,

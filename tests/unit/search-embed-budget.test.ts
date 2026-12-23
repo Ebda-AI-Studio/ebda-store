@@ -40,6 +40,16 @@ const {
 } = await import('../../apps/api/src/lib/search/embed-budget');
 const { regionDayStartOffset } = await import('@ebda/shared');
 
+// Every budget here is keyed by the Cairo day (and the per-searcher one by the minute), so the clock stands still: a run
+// that crossed midnight in Cairo would start a fresh day in the middle of a test.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.UTC(2026, 11, 17, 10, 0, 30));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('takeEmbedCalls', () => {
   beforeEach(() => {
     store.clear();
@@ -226,6 +236,16 @@ describe('takeQueryEmbed', () => {
     client.incr.mockClear();
     expect(await takeQueryEmbed(A, 'ip:4')).toBe(false);
     expect(client.incr).not.toHaveBeenCalled(); // no round trips while spent
+  });
+
+  it('the next Cairo day opens a spent store budget again', async () => {
+    process.env.SEARCH_QUERY_EMBED_STORE_DAILY_CAP = '1';
+    expect(await takeQueryEmbed(A, 'ip:1')).toBe(true);
+    expect(await takeQueryEmbed(A, 'ip:2')).toBe(false);
+    expect(queryBudgetSpent(A)).toBe(true);
+    vi.setSystemTime(regionDayStartOffset(new Date(), 1).getTime() + 1);
+    expect(queryBudgetSpent(A)).toBe(false);
+    expect(await takeQueryEmbed(A, 'ip:3')).toBe(true);
   });
 
   it('a spent platform budget (query-wide or account-wide) marks every store spent', async () => {

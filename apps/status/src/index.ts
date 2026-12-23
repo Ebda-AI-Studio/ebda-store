@@ -1,5 +1,6 @@
 import { composeAlert, mirrorToBrain, sendTelegram, type SendFetch } from './alert';
-import { runBackupWatch } from './backup-watch';
+import { runBackupWatch, runGapWatch } from './backup-watch';
+import { runDeployWatch } from './deploy-watch';
 import { BRAND, BRAND_MARKETING_URL, SITE_NAV_JS } from '../../../packages/shared/src/brand/index';
 import {
   pickStudioLang,
@@ -291,6 +292,18 @@ export default {
       runBackupWatch(env, store(env), {
         onUndelivered: what => logFailure('backup alarm NOT delivered, retried next round', what),
       }).catch(err => logFailure('backup watch failed', err))
+    );
+    ctx.waitUntil(
+      runGapWatch(env, store(env), {
+        onUndelivered: what =>
+          logFailure('gap check alarm NOT delivered, retried next round', what),
+      }).catch(err => logFailure('gap check watch failed', err))
+    );
+    ctx.waitUntil(
+      runDeployWatch(env, store(env), {
+        onUndelivered: what => logFailure('deploy alarm NOT delivered, retried next round', what),
+        onUnknown: what => logFailure('deploy watch: not known', what),
+      }).catch(err => logFailure('deploy watch failed', err))
     );
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

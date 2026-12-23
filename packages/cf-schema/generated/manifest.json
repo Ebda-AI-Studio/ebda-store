@@ -2,7 +2,7 @@
   "generatedBy": "packages/cf-schema/scripts/generate.mjs",
   "databases": {
     "store-do": {
-      "tables": 135,
+      "tables": 136,
       "maxColumns": 62,
       "columnCounts": {
         "store_credentials": 4,
@@ -13,10 +13,10 @@
         "customer_groups": 12,
         "customer_addresses": 12,
         "categories": 22,
-        "products": 60,
+        "products": 61,
         "inventory_history": 11,
         "product_images": 6,
-        "product_categories": 3,
+        "product_categories": 4,
         "tags": 4,
         "product_tags": 2,
         "product_options": 6,
@@ -139,11 +139,12 @@
         "commerce_outcomes": 14,
         "do_flags": 2,
         "d1_outbox": 7,
-        "books_outbox": 8
+        "books_outbox": 8,
+        "backorder_fills": 9
       }
     },
     "d1": {
-      "tables": 35,
+      "tables": 36,
       "maxColumns": 38,
       "columnCounts": {
         "store_staff": 4,
@@ -159,6 +160,7 @@
         "ai_usage": 11,
         "ai_call_meter": 13,
         "ai_call_meter_daily": 14,
+        "billing_cycle_runs": 5,
         "store_usage_snapshots": 21,
         "ci_insights": 12,
         "answer_engine_provider_configs": 5,

@@ -58,12 +58,17 @@ function session(status: 'open' | 'closed') {
 
 async function openSession(status: 'open' | 'closed') {
   apiGet.mockImplementation(async (url: string) =>
-    url.includes('count-sessions?status=open')
-      ? {
-          data: [{ id: 's1', status, note: 'n', lineCount: 3, createdAt: '2026-11-04T10:00:00Z' }],
-          error: null,
-        }
-      : { data: session(status), error: null }
+    // the screen asks for the open and the closed counts separately; this one is in the first answer
+    url.includes('count-sessions?status=closed')
+      ? { data: [], error: null }
+      : url.includes('count-sessions?status=open')
+        ? {
+            data: [
+              { id: 's1', status, note: 'n', lineCount: 3, createdAt: '2026-11-04T10:00:00Z' },
+            ],
+            error: null,
+          }
+        : { data: session(status), error: null }
   );
   render(<BarcodeScanPage />);
   fireEvent.click(screen.getByText('modeCount'));
@@ -73,6 +78,36 @@ async function openSession(status: 'open' | 'closed') {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe('stock count: a count that failed to open, then opened', () => {
+  it('keeps no message from the failed try', async () => {
+    let opens = 0;
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('status=closed')) return { data: [], error: null };
+      if (url.includes('status=open'))
+        return {
+          data: [{ ...session('open'), note: 'n', lineCount: 3 }],
+          error: null,
+        };
+      // Only the single-count read is meant to fail. The page also asks for the store on mount, so counting
+      // "the first request that is not a status list" made this test depend on request order.
+      if (/\/count-sessions\/[^/?]+/.test(url)) {
+        opens += 1;
+        return opens === 1
+          ? { data: null, error: { code: 'SERVER_ERROR', message: 'boom', status: 500 } }
+          : { data: session('open'), error: null };
+      }
+      return { data: null, error: null };
+    });
+    render(<BarcodeScanPage />);
+    fireEvent.click(screen.getByText('modeCount'));
+    fireEvent.click(await screen.findByText('n'));
+    expect(await screen.findByText('counting.loadFailed')).toBeTruthy();
+    fireEvent.click(screen.getByText('n'));
+    expect(await screen.findByText('counting.closeSession')).toBeTruthy();
+    expect(screen.queryByText('counting.loadFailed')).toBeNull();
+  });
 });
 
 describe('stock count: close and reconcile confirmations', () => {

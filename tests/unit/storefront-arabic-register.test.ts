@@ -277,6 +277,7 @@ const MESSAGE_SOURCE_FILES = [
   'apps/api/src/middleware/store-access.ts',
   'apps/api/src/routes/pwa.routes.ts',
   'apps/api/src/routes/product-model.routes.ts',
+  'apps/api/src/services/ai-plan-allowance.ts',
   'apps/api/src/services/billing/go-live-gate.ts',
   'apps/api/src/services/cart.service.ts',
   'packages/shared/src/model3d.ts',

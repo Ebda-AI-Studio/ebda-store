@@ -56,6 +56,24 @@ function fakeEnv() {
 }
 
 describe('io tally', () => {
+  it('times the AI model and the vector index, which the meaning search waits on', async () => {
+    const b = instrumentBindings({
+      AI: { run: async () => ({ data: [] }) },
+      PRODUCT_VECTORS: { query: async () => ({ matches: [] }) },
+    }) as any;
+    const t = newIoTally();
+    await runWithIoTally(t, async () => {
+      await b.AI.run('model', { text: ['q'] });
+      await b.PRODUCT_VECTORS.query([0], { topK: 1 });
+    });
+    expect({ ai: t.n.ai, vectorize: t.n.vectorize, waves: t.waves }).toEqual({
+      ai: 1,
+      vectorize: 1,
+      waves: 2,
+    });
+    expect(formatIoTiming(t).map(e => e.split(';')[0])).toEqual(['ai', 'vectorize', 'io-waves']);
+  });
+
   it('counts every binding kind and the serial waves; parallel calls are one wave', async () => {
     const { env } = fakeEnv();
     const b = instrumentBindings(env) as any;
@@ -77,6 +95,8 @@ describe('io tally', () => {
       'do-other': 0,
       accounts: 1,
       kv: 1,
+      ai: 0,
+      vectorize: 0,
     });
     expect(t.waves).toBe(4);
     const st = formatIoTiming(t).join(', ');

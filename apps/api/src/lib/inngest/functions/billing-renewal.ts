@@ -4,7 +4,9 @@ import {
   expireStaleCheckouts,
   findDueSubscriptionIds,
   renewSubscription,
+  runBillingSweeps,
 } from '../../../services/billing/subscription-billing.service';
+import { resolveSweepsMode } from '../../../services/billing/billing-cycle-runs';
 import { remindTeamOfWaitingReceipts } from '../../../services/billing/receipt-hold';
 import {
   findGraceEndingCandidates,
@@ -77,6 +79,23 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
     const receiptsWaiting = await step.run('remind-team-receipts', () =>
       remindTeamOfWaitingReceipts(new Date(nowIso))
     );
+    // BILLING-SWEEPS-1221 (register row 3504): the six daily sweeps (stuck charges, free-month grants, plan tiers, gateway reversals,
+    // grace-notice resend, add-on renewal) run ONCE here, before the due list is read (a settled stuck charge, a granted month or a
+    // booked reversal moves who is due today). `BILLING_SWEEPS_MODE` = off | shadow | live, default shadow (plan
+    // docs/plans/2026-12-21-billing-cycle-caller.md): shadow only counts and writes its own run row; live needs a separate yes from Ahmad.
+    // A failing step never blocks the renewals below (M13): the error is logged and the day goes on.
+    const sweeps = await step.run('billing-sweeps', async () => {
+      try {
+        return await runBillingSweeps(
+          new Date(nowIso),
+          undefined,
+          resolveSweepsMode(process.env.BILLING_SWEEPS_MODE)
+        );
+      } catch (err) {
+        logger.error({ err }, '[billing] daily sweeps step failed');
+        return null;
+      }
+    });
     const ids = await step.run('find-due', () => findDueSubscriptionIds(new Date(nowIso)));
     const results: Array<{ id: string; action: string }> = [];
     for (const id of ids) {
@@ -112,6 +131,7 @@ export const billingRenewalDaily: JobDef = inngest.createFunction(
       examined: ids.length,
       expiredCheckouts: expired,
       reminders,
+      sweeps,
       receiptsWaiting,
       results,
       trialMails,

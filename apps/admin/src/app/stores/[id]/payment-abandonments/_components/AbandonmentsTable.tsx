@@ -1,6 +1,7 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import type { AbandonmentRecord, ListMeta } from '../_hooks/usePaymentAbandonments';
@@ -10,6 +11,7 @@ import { formatPrice } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/EmptyState';
+import { useCustomerName } from '@/lib/people';
 
 /** Converts piastres (integer) to an EGP display string (2 decimals). */
 const formatMajor = formatPrice;
@@ -20,6 +22,7 @@ function formatDate(iso: string): string {
     withNumerals({
       dateStyle: 'short',
       timeStyle: 'short',
+      timeZone: storeTimeZone(),
     })
   );
 }
@@ -53,11 +56,12 @@ export function AbandonmentsTable({
   onPageChange,
 }: AbandonmentsTableProps) {
   const t = useT('paymentAbandonments.page');
+  const personName = useCustomerName();
 
   function customerName(record: AbandonmentRecord): string {
     const src = record.customer ?? record.guestContact;
     if (!src) return t('guest');
-    const name = `${src.firstName ?? ''} ${src.lastName ?? ''}`.trim();
+    const name = personName(src);
     return name || t('guest');
   }
 
@@ -165,7 +169,10 @@ export function AbandonmentsTable({
       {records.length > 0 && meta.totalPages > 1 && (
         <div className="flex items-center justify-between px-6 py-4 rounded-md border border-border bg-card">
           <p className="text-sm text-muted-foreground">
-            {meta.page} / {meta.totalPages} ({meta.total})
+            <bdi dir="ltr">
+              {meta.page} / {meta.totalPages}
+            </bdi>{' '}
+            ({meta.total})
           </p>
           <div className="flex items-center gap-2">
             <Button

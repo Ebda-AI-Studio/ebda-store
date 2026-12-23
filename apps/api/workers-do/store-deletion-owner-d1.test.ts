@@ -1,4 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('../src/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import { DEFAULT_PLAN_SEEDS } from '@ebda/shared';
@@ -19,6 +21,9 @@ import { config } from '../src/config';
 import { redis } from '../src/services/redis.service';
 import { configureIdentityClient } from '../src/lib/identity-client';
 import { productionDeletionDeps } from '../src/services/store-deletion.wiring';
+import { closeNonCustomerAccount } from '../src/services/account-closure.service';
+import { closureDeps } from '../src/services/account-closure.wiring';
+import { noteAdminSuspension } from '../src/services/store-suspender';
 import {
   cancelStoreDeletion,
   executeStoreDeletion,
@@ -345,6 +350,141 @@ describe('owner store deletion: the guards (real wiring)', () => {
   });
 });
 
+describe('closing the account while a store is owned (ACCOUNT-CLOSE-2, real reads of D1 and the StoreDO)', () => {
+  const login = vi.fn(async () => ({ status: 'done' }) as never);
+  const close = (userId: string) =>
+    closeNonCustomerAccount(
+      { userId, requestId: `close:${userId}` },
+      {
+        ...closureDeps({ ip: '', headers: {} } as never),
+        loginSurfaces: () => [],
+        run: login,
+        now: () => clock,
+      }
+    );
+  const buyers = (stub: ReturnType<typeof stubFor>) =>
+    runInDurableObject(stub, (_i, s) =>
+      s.storage.sql
+        .exec("SELECT count(*) AS n FROM orders WHERE shipping_address LIKE '%Mona Adel%'")
+        .one()
+    ).then(r => r.n);
+  beforeEach(() => login.mockClear());
+
+  it('two shops without a paid plan: refused, both still open with their customer data, the login untouched', async () => {
+    const a = await liveStore('owner-close-2');
+    const b = await liveStore('owner-close-2');
+    await expect(close('owner-close-2')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'OWNER_STILL_OWNS_STORES',
+      details: {
+        stores: expect.arrayContaining([
+          { id: a.id, name: 'Shop', standing: 'open' },
+          { id: b.id, name: 'Shop', standing: 'open' },
+        ]),
+      },
+    });
+    for (const s of [a, b]) {
+      expect((await directory(s.id))!.deleted_at).toBeNull();
+      expect(await buyers(s.stub)).toBe(3);
+    }
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it('a shop in its 14 days still blocks, with its date; once it is deleted the account closes', async () => {
+    const { id } = await liveStore('owner-close-wait');
+    const r = await scheduled('owner-close-wait', id);
+    await expect(close('owner-close-wait')).rejects.toMatchObject({
+      code: 'OWNER_STILL_OWNS_STORES',
+      details: { stores: [{ id, standing: 'scheduled', deletedOn: r.executeAfter.slice(0, 10) }] },
+    });
+    expect(login).not.toHaveBeenCalled();
+    clock = Date.parse(r.executeAfter) + 1_000;
+    expect((await executeStoreDeletion({ storeId: id, requestId: r.id }, deps())).outcome).toBe(
+      'executed'
+    );
+    expect((await close('owner-close-wait')).status).toBe('erased');
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+
+  /** The status on both records, as the real writers leave it; `reason` only for a billing pause. */
+  const suspend = async (s: Awaited<ReturnType<typeof liveStore>>, reason: string | null) => {
+    await run(
+      "UPDATE stores SET status = 'suspended', billing_suspended_reason = ?2, billing_suspended_at = ?3 WHERE id = ?1",
+      s.id,
+      reason,
+      reason ? Date.now() - DAY : null
+    );
+    await runInDurableObject(s.stub, (_i, st) => {
+      st.storage.sql.exec("UPDATE store_profile SET status = 'suspended'");
+    });
+  };
+  const preview = (userId: string, storeId: string) =>
+    previewStoreDeletion({ storeId, userId }, deps());
+
+  it.each([['unpaid'], ['over_store_limit']])(
+    'a store paused over billing (%s): its owner may ask for the deletion and take it back',
+    async reason => {
+      const owner = `owner-paused-${reason}`;
+      const s = await liveStore(owner);
+      await suspend(s, reason);
+      await scheduled(owner, s.id);
+      expect((await request(s.id))?.state).toBe('pending');
+      await cancelStoreDeletion({ storeId: s.id, userId: owner }, deps());
+      expect((await request(s.id))?.state).toBe('cancelled');
+    }
+  );
+
+  it('a store we suspended is refused, also on top of a billing pause; the normal store beside it is not', async () => {
+    const owner = 'owner-suspended';
+    const normal = await liveStore(owner, { orders: 1 });
+    const ours = await liveStore(owner);
+    const codes = async (id: string) => {
+      const p = await preview(owner, id);
+      return p.ok ? [] : p.reasons.map(r => r.code);
+    };
+    await suspend(ours, null);
+    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await codes(normal.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    await expect(close(owner)).rejects.toMatchObject({
+      details: {
+        stores: expect.arrayContaining([
+          { id: normal.id, name: 'Shop', standing: 'open' },
+          { id: ours.id, name: 'Shop', standing: 'suspended' },
+        ]),
+      },
+    });
+    // billing paused it yesterday: allowed; then an admin suspends it too (the billing reason stays on the row): refused
+    await suspend(ours, 'unpaid');
+    expect(await codes(ours.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    await noteAdminSuspension({
+      id: ours.id,
+      status: 'suspended',
+      billingSuspendedReason: 'unpaid',
+      billingSuspendedAt: Date.now() - DAY,
+    });
+    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await buyers(ours.stub)).toBe(3);
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it('a store we suspend during its 14 days is not deleted when they end', async () => {
+    const s = await liveStore('owner-late-hold');
+    const r = await scheduled('owner-late-hold', s.id);
+    await suspend(s, null);
+    clock = Date.parse(r.executeAfter) + 1_000;
+    expect((await executeStoreDeletion({ storeId: s.id, requestId: r.id }, deps())).outcome).toBe(
+      'blocked'
+    );
+    expect((await directory(s.id))!.deleted_at).toBeNull();
+    expect(await buyers(s.stub)).toBe(3);
+  });
+
+  it('a staff member who owns no store closes at once', async () => {
+    expect((await close('staff-close')).status).toBe('erased');
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('owner store deletion: execution and the erasure scope (real StoreService.delete)', () => {
   it('EXECUTE: the store is retired, the media prefix is EMPTY, people are anonymised and deleted, the fiscal / ETA / payment rows are KEPT', async () => {
     const { id, stub, orders } = await liveStore('owner-j', { subscription: 'canceled' });
@@ -510,6 +650,58 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     expect(notices.filter(n => n === 'executed')).toHaveLength(1);
     expect(await marker(id)).toMatchObject({ state: 'complete' });
     expect(await mediaLeft(id)).toBe(0);
+  });
+
+  it('a deletion sealed before the steps after the seal were noted: one repeat writes the real audit row and tells the owner, a second does nothing', async () => {
+    const id = crypto.randomUUID();
+    const requestId = crypto.randomUUID();
+    const sealedAt = new Date(Date.now() - 86_400_000).toISOString();
+    await run(
+      "INSERT OR REPLACE INTO system_settings (id, key, value) VALUES ('m-audit', 'platform_cutover.audit', '{\"at\":1}')"
+    ); // store-less audit rows live in D1, as in production
+    await run(
+      "INSERT INTO system_settings (id, key, value, category) VALUES (?1, ?2, ?3, 'store-deletion')",
+      crypto.randomUUID(),
+      `store.deletion.erasure.${id}`,
+      JSON.stringify({
+        storeId: id,
+        requestId,
+        requestedBy: 'owner-tail',
+        storeName: 'Shop',
+        slug: id,
+        wasOnDo: true,
+        state: 'complete',
+        at: sealedAt,
+      })
+    );
+    notices.length = 0;
+    // the REAL audit writer: the row it leaves is the row the next run has to find
+    const real = () => ({
+      ...deps(),
+      now: () => Date.now(),
+      audit: productionDeletionDeps().audit,
+    });
+    const rows = () =>
+      e.PLATFORM_DB.prepare(
+        "SELECT actor_id, created_at FROM platform_audit_log WHERE action = 'STORE_DELETED_BY_OWNER' AND target_id = ?1"
+      )
+        .bind(id)
+        .all();
+    for (let i = 0; i < 2; i++) {
+      expect((await executeStoreDeletion({ storeId: id, requestId }, real())).outcome).toBe('done');
+      expect((await rows()).results).toEqual([
+        { actor_id: 'owner-tail', created_at: Date.parse(sealedAt) },
+      ]);
+      expect(notices).toEqual(['executed']);
+    }
+    // the same marker without its notes, now that the record is there: found by the real query, so nothing is sent again
+    await run(
+      "UPDATE system_settings SET value = json_remove(value, '$.tail') WHERE key = ?1",
+      `store.deletion.erasure.${id}`
+    );
+    await executeStoreDeletion({ storeId: id, requestId }, real());
+    expect((await rows()).results).toHaveLength(1);
+    expect(notices).toEqual(['executed']);
   });
 
   it('a store that did NOT live on its Durable Object gets the platform erasure too (staff, API keys, card reference, payer fields): a resumed run clears them', async () => {

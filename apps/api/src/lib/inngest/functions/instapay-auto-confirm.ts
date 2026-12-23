@@ -2,6 +2,7 @@ import type { JobDef } from '../../jobs/types';
 import { runInStoreScope } from '@ebda/database';
 import logger from '../../logger';
 import { inngest } from '../client';
+import { platformPaymentWaiting } from '../../platform-payment-alert';
 import { decideAndActivate } from '../../../services/billing/instapay-auto-confirm.service';
 
 /**
@@ -28,6 +29,9 @@ export const instapayAutoConfirm: JobDef = inngest.createFunction(
     const out = await step.run('decide', () =>
       runInStoreScope(storeId, () => decideAndActivate({ storeId, claimId }))
     );
+    // left to a person, whatever the reason (a store switched off, shadow mode, a mismatch, a failed activation): the operator is told
+    if (out.state === 'needs_human' || out.state === 'failed')
+      await step.sendEvent('alert-operator', platformPaymentWaiting(storeId, claimId));
     return { storeId, claimId, state: out.state, reasons: out.reasons };
   }
 );

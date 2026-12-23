@@ -808,12 +808,16 @@ function ProductListPicker({
   const [found, setFound] = useState<NamedRow[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       const q = new URLSearchParams({ limit: '10' });
       if (query) q.set('search', query);
       void apiGet<{ products: NamedRow[] }>(
-        `/api/v1/stores/${storeId}/products?${q.toString()}`
+        `/api/v1/stores/${storeId}/products?${q.toString()}`,
+        undefined,
+        controller.signal
       ).then(r => {
+        if (controller.signal.aborted) return; // a newer search replaced this one
         const rows = r.data?.products ?? [];
         setFound(rows);
         setNames(prev => ({
@@ -824,7 +828,10 @@ function ProductListPicker({
         }));
       });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [storeId, query, locale]);
   return (
     <div className="space-y-2">

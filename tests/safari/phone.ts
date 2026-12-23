@@ -13,6 +13,15 @@ export const PRODUCTS = [
   { name: 'محفظة جلد', price: 120 },
   { name: 'ميدالية نحاس', price: 80 },
 ] as const;
+export const VARIANT_PRODUCT = {
+  name: 'تيشيرت قطن',
+  price: 180,
+  sizes: [
+    { name: 'Small', nameAr: 'صغير', price: 180 },
+    { name: 'Large', nameAr: 'كبير', price: 240 },
+  ],
+} as const;
+export const COUPON = { code: 'SAFARI10', percent: 10 } as const;
 export const DELIVERY = 45;
 export const PASSWORD = 'Str0ng!Passw0rd-safari';
 export const address = (who: string) => `${who}-${run}@first-shop.example`;

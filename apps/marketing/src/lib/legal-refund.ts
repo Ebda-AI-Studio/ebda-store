@@ -1,4 +1,7 @@
+import { BRAND } from '@ebda/shared/brand';
 import type { LegalDoc } from './legal-types';
+
+const { company } = BRAND;
 
 /**
  * The refund and cancellation policy (/refund/, BIZ-25 / M-034): it RESTATES what the Terms of Service (sections 4, 13)
@@ -6,12 +9,13 @@ import type { LegalDoc } from './legal-types';
  * terms for the wallet. It adds no new promise. It stands as our policy from launch (Ahmad 2026-11-10, Ruling LEGAL-FINAL-1:
  * no "provisional" note); change it together with the Terms, never alone.
  */
-const META = { version: '1.1', publishedAt: '2026-11-10' } as const;
+/** publishedAt is the merge day: set it right before the merge, never backdated. */
+const META = { version: '1.2', publishedAt: '2026-12-23' } as const;
 
 export const REFUND_EN: LegalDoc = {
   title: 'Refund and cancellation policy',
   meta: META,
-  note: 'This policy restates the refund terms of the Terms of Service and the Merchant Agreement. If it differs from those documents, they prevail.',
+  note: `This policy restates the refund terms of the Terms of Service and the Merchant Agreement. If it differs from those documents, they prevail. Ebda Store is owned and operated by ${company.legalFullNameEn}, trading as ${company.shortNameEn}, based in ${company.seatCityEn}, Egypt.`,
   sections: [
     {
       h: '1. Cancelling',
@@ -61,7 +65,7 @@ export const REFUND_EN: LegalDoc = {
 export const REFUND_AR: LegalDoc = {
   title: 'سياسة الاسترداد والإلغاء',
   meta: META,
-  note: 'تعيد هذه السياسة صياغة أحكام الاسترداد الواردة في شروط الخدمة واتفاقية التاجر. وإذا اختلفت عن تلك الوثائق فالعبرة بها.',
+  note: `تعيد هذه السياسة صياغة أحكام الاسترداد الواردة في شروط الخدمة واتفاقية التاجر. وإذا اختلفت عن تلك الوثائق فالعبرة بها. ابدأ ستور مملوكة ل${company.legalFullNameAr}، المعروفة باسم ${company.shortNameAr}، ومقرها ${company.seatCityAr}، مصر، وهي التي تديرها.`,
   sections: [
     {
       h: '1. الإلغاء',

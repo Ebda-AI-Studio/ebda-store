@@ -66,6 +66,14 @@ export const LOGIN: Budget = {
   perAccount: ACCOUNT_CAP,
 };
 export const SECOND_FACTOR: Budget = { name: 'mfa', perKey: 5, perIp: 60 };
+/** MFA lost-device recovery (MFA-RECOVERY-24H-1222): guesses at the mailbox code, keyed by the user id a recovery token proved. */
+export const MFA_RECOVERY_CODE: Budget = {
+  name: 'mfa-recovery-code',
+  perKey: 5,
+  perIp: 60,
+  brake: true,
+  perAccount: ACCOUNT_CAP,
+};
 export const CODE_GUESS: Budget = {
   name: 'code',
   perKey: 5,
@@ -108,11 +116,14 @@ export async function hit(
 ): Promise<Attempt> {
   const at = Date.now();
   const since = at - Math.min(budget.windowMs ?? WINDOW_MS, MAX_WINDOW_MS);
-  // A brake budget keys its address counters on the /24 (IPv4) or /64 (IPv6): one host owns a whole /64, so a per-address
-  // key is no limit at all (Issue 618).
-  const addr = budget.brake ? ipPrefix(ip) : ip;
+  // One host owns a whole IPv6 /64, so a per-address key is no limit at all: every budget counts IPv6 by /64 (Issue 618).
+  // IPv4 is grouped by /24 only for the brake budgets; the others keep the exact address.
+  const addr = budget.brake || ip.includes(':') ? ipPrefix(ip) : ip;
   // A brake budget locks per (key, address) pair AND caps the account as a whole; every other budget keeps its per-key counter.
-  const sKey = budget.brake ? `s:${budget.name}:${key}|${addr}` : `s:${budget.name}:${key}`;
+  // A caller that keys on the address itself (passkey sign-in) gets the grouped form too.
+  const sKey = budget.brake
+    ? `s:${budget.name}:${key}|${addr}`
+    : `s:${budget.name}:${key === ip ? addr : key}`;
   const aKey = `a:${budget.name}:${key}`;
   const iKey = `i:${budget.name}:${addr}`;
   const guarded = `INSERT INTO login_attempts (key, at, nonce) SELECT ?1, ?2, ?5 WHERE (SELECT count(*) FROM login_attempts WHERE key = ?1 AND at > ?3) < ?4 RETURNING rowid AS id`;

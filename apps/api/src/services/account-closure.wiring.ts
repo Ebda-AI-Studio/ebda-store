@@ -1,27 +1,14 @@
 import type { Request } from 'express';
 import { cfBindings } from '../cf/bindings';
-import {
-  ciSurface,
-  identitySurface,
-  mediaSurface,
-  paymentsSurface,
-  storeDoSurface,
-  vectorizeSurface,
-  type ErasureEnv,
-  type ErasureSurface,
-  type IdentityPort,
-  type R2BucketLike,
-  type StoreDoStub,
-  type Subject,
-} from '../cf/erasure';
+import { identitySurface, type ErasureEnv, type IdentityPort } from '../cf/erasure';
 import { ownedStoreIds } from '../lib/definer';
-import { purgeStoreVectors } from '../lib/search/purge-store-vectors';
-import { paymentsErasurePort } from './billing/payments-erasure';
 import { auditLog } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { sendAlert } from './alerts.service';
 import { erasureEnabled } from '../cf/erasure';
 import type { ClosureDeps } from './account-closure.service';
+import type { OwnedStore } from './account-closure-stores';
+import { productionDeletionDeps } from './store-deletion.wiring';
 
 /** S3: the live state of the PDPL erasure flag, for the deep health check (it was invisible: unset everywhere). */
 export function erasureFlagState(): 'enabled' | 'disabled' {
@@ -34,10 +21,9 @@ export function erasureFlagState(): 'enabled' | 'disabled' {
 }
 
 /**
- * The production wiring of the closure trigger: the surfaces the erasure job runs, from the Worker bindings. A surface
- * whose binding is missing makes the request fail loud (503) rather than silently skip data: an erasure that leaves a
- * surface out is not an erasure. The email-suppression surface has no production port yet (G6), so it is not wired;
- * see docs/rulings/M024-1.md.
+ * The production wiring of the closure trigger. Only the login is erased here: no store surface is wired on purpose, because a
+ * store goes only through its own deletion (Ruling ACCOUNT-CLOSE-2; `storeErasureDeps` runs every store surface there). A
+ * missing identity binding makes the request fail loud (503) rather than report an erasure that did not happen.
  */
 export function closureDeps(req: Request): ClosureDeps {
   const b = cfBindings() as (ErasureEnv & Record<string, unknown>) | undefined;
@@ -47,27 +33,26 @@ export function closureDeps(req: Request): ClosureDeps {
       throw new AppError(503, 'ERASURE_BINDING_MISSING', `${name} is not bound`);
     return v;
   };
-  const storesOf = async (s: Subject) => (s.kind === 'merchant' && s.storeId ? [s.storeId] : []);
-  const storeDoSurf = (): ErasureSurface => {
-    const ns = need(env.STORE_DO, 'STORE_DO');
-    return storeDoSurface(id => ns.get(ns.idFromName(id)) as unknown as StoreDoStub, storesOf);
-  };
-  const identity = (): ErasureSurface => {
-    const port = need(b?.ACCOUNTS as unknown as IdentityPort | undefined, 'ACCOUNTS');
-    return identitySurface(port);
-  };
   return {
     env,
     ownedStoreIds,
-    ownerSurfaces: () => [
-      storeDoSurf(),
-      paymentsSurface(paymentsErasurePort, storesOf),
-      mediaSurface(need(env.MEDIA_BUCKET as R2BucketLike | undefined, 'MEDIA_BUCKET')),
-      ciSurface(need(env.CI_BUCKET as R2BucketLike | undefined, 'CI_BUCKET')),
-      vectorizeSurface(purgeStoreVectors),
-      identity(),
+    async describeStores(storeIds) {
+      const deletion = productionDeletionDeps();
+      const stores: OwnedStore[] = [];
+      for (const id of storeIds) {
+        const s = await deletion.loadStore(id);
+        stores.push({
+          id,
+          name: s?.name ?? null,
+          heldByPlatform: s?.heldByPlatform ?? false,
+          deletionRequest: s?.deletionRequest ?? null,
+        });
+      }
+      return stores;
+    },
+    loginSurfaces: () => [
+      identitySurface(need(b?.ACCOUNTS as unknown as IdentityPort | undefined, 'ACCOUNTS')),
     ],
-    staffSurfaces: () => [identity()],
     alert: (title, body) =>
       sendAlert({ level: 'p1', scope: 'platform', source: 'account.closure', title, body }),
     recordRequest: async (userId, requestId, stores) => {

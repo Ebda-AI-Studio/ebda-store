@@ -6,6 +6,7 @@ import { countAiUsage } from './definer';
 import { AppError } from '../middleware/error-handler';
 import { AI_DISABLED_BY_MERCHANT_CODE, assertStoreAiEnabled } from './store-ai-switch';
 import { assertStoreAiPlan } from './ai-plan-gate';
+import { assertPlanAiAllowance } from '../services/ai-plan-allowance';
 import {
   previewTrialPoolSlot,
   takeTrialPoolSlot,
@@ -224,6 +225,8 @@ export async function assertAiQuota(
     // `?.` is deliberate: a caller that stubs the gate with no return value must not read as a trial, and the paid
     // (platform-day) path is the safe default either way.
     trial = (await assertStoreAiPlan(opts.storeId))?.trial === true;
+    // PLAN-AI-1: the plan's monthly allowance, before any slot is held or model called (a no-op while no plan has a number).
+    await assertPlanAiAllowance(opts.storeId);
   }
 
   // Reserve the store's slice BEFORE counting (issue #845, ai-store-reservation.ts): the rows are written after the

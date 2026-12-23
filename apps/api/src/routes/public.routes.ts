@@ -281,6 +281,8 @@ export const createOrderSchema = z.object({
   billingAddress: shippingAddressSchema.optional(),
   paymentMethod: z.string().min(1),
   notes: z.string().max(2000).optional(),
+  /** What the shopper typed, alone: kept apart from the store's internal notes. Also inside `notes`. */
+  customerNotes: z.string().max(2000).optional(),
   /**
    * The delivery date (store-local `YYYY-MM-DD`) and window the shopper picked, for a store with
    * `checkoutDelivery.daysAhead` (Ruling B4-7). A REQUEST: the server recomputes the offered set
@@ -425,6 +427,8 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
       optionFilters: hasOptionFilters ? optionFilters : undefined,
       // Opt-in (Ruling SEARCH-T12-2: the default listing payload is unchanged): the PLP asks for `meta.priceMax`.
       withPriceMax: req.query.withPriceMax === '1' ? true : undefined,
+      // Opt-out: a caller with no filter sidebar. In the cache key, so its answer never serves one that has filters.
+      withoutFacets: req.query.facets === '0' ? true : undefined,
     };
     // `on_sale` is a short merchandising row: it ignores page and cursor and caps the limit, so
     // none of them is in its key (a crafted ?page=N, or a negative limit, cannot mint a fresh SQL
@@ -1321,6 +1325,8 @@ router.delete(
 router.post(
   '/cart/bundles',
   cartLimiter,
+  // The answer is the whole cart, priced for this buyer: without it a member's wholesale lines read as refused.
+  optionalAuthenticate,
   requireFeature('bundles'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1334,7 +1340,6 @@ router.post(
       }
 
       const storeId = await getStoreIdFromRequest(req);
-      const customerId = customerUserId(req);
       const data = addBundleToCartSchema.parse(req.body);
 
       const result = await CartService.addBundle(
@@ -1342,7 +1347,7 @@ router.post(
         sessionId,
         data.bundleId,
         data.quantity,
-        customerId,
+        undefined, // as the item routes: signing in prices the cart, it does not claim it
         buyerFromRequest(req)
       );
 
@@ -1379,6 +1384,7 @@ router.post(
 router.delete(
   '/cart/bundles/:cartBundleId',
   cartLimiter,
+  optionalAuthenticate,
   requireFeature('bundles'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1393,12 +1399,11 @@ router.delete(
 
       const { cartBundleId } = req.params;
       const storeId = await getStoreIdFromRequest(req);
-      const customerId = customerUserId(req);
       const cart = await CartService.removeBundle(
         storeId,
         sessionId,
         cartBundleId,
-        customerId,
+        undefined, // as the item routes: signing in prices the cart, it does not claim it
         buyerFromRequest(req)
       );
 
@@ -1734,7 +1739,8 @@ const guestReturnSchema = z.object({
   phone: z.string().trim().max(32).optional(),
   email: z.string().trim().max(254).optional(),
   type: z.enum(['return', 'exchange', 'refund']).default('return'),
-  reason: z.string().trim().min(1).max(500),
+  // RETURN-REASON-88-1222: a shopper needs no reason; '' is what the row holds then.
+  reason: z.string().trim().max(500).default(''),
   reasonDetail: z.string().max(2000).optional(),
   customerNotes: z.string().max(2000).optional(),
   items: z

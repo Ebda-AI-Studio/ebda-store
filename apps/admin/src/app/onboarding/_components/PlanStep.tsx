@@ -51,14 +51,12 @@ function planLines(t: Translate, locale: 'ar' | 'en', l: PlanLimits): string[] {
         : l.maxProducts === null
           ? t('feat.productsUnlimited')
           : t('feat.products', { n: n(l.maxProducts) });
-  const fourth =
-    l.supportTier === 'priority'
-      ? t('feat.supportPriority')
-      : l.brandingRemoval
-        ? t('feat.branding', {
-            product: locale === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn,
-          })
-        : t('feat.domain');
+  // No card names a support level: every plan has the same support (GROWTH-SUPPORT-SAME-1222).
+  const fourth = l.brandingRemoval
+    ? t('feat.branding', {
+        product: locale === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn,
+      })
+    : t('feat.domain');
   return [orders, staff, third, fourth];
 }
 
@@ -146,7 +144,12 @@ export function PlanStep({
           </Button>
         ))}
       </div>
-      <div role="radiogroup" aria-label={t('cardsLabel')} className="grid gap-4 md:grid-cols-3">
+      {/* From lg the wizard sits beside the intro and is too narrow for three priced columns. */}
+      <div
+        role="radiogroup"
+        aria-label={t('cardsLabel')}
+        className="grid gap-4 md:grid-cols-3 lg:grid-cols-1"
+      >
         {plans.map(p => {
           const price = selection.interval === 'yearly' ? p.priceYearlyMinor : p.priceMonthlyMinor;
           const chosen = selection.planCode === p.code;
@@ -174,10 +177,10 @@ export function PlanStep({
               />
               <span
                 data-testid="plan-face"
-                className={`flex h-full flex-col rounded-lg border p-5 text-start md:p-4 transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
+                className={`flex h-full flex-col rounded-md border p-5 text-start md:p-4 transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
                   chosen
-                    ? 'border-primary bg-primary/5 ring-1 ring-primary'
-                    : 'border-border bg-card hover:bg-accent/50'
+                    ? 'border-primary ring-1 ring-primary'
+                    : 'border-border bg-card hover:border-foreground/40'
                 }`}
               >
                 <span className="flex items-start justify-between gap-3">

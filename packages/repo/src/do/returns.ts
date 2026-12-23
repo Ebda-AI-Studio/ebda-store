@@ -8,7 +8,13 @@ import {
   type TierLadderSnapshot,
 } from './return-adjustment';
 import { settleFiscalOnReversal } from './fiscal';
-import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } from './refund';
+import {
+  applyWalletEntry,
+  refundOrder,
+  reverseOrderEffects,
+  shippingRefunded,
+  walletSpendLeft,
+} from './refund';
 import {
   assertRefundable,
   assertWithinPaid,
@@ -24,9 +30,11 @@ import {
   addPaymentEvent,
   REFUND_CLAIM_EVENT,
   REFUND_EXECUTED_EVENT,
+  REFUND_INDETERMINATE_EVENT,
   REFUND_RECONCILED_EVENT,
   REFUND_RELEASED_EVENT,
 } from './payments';
+import { IN_FLIGHT_CLAIM_WINDOW_MS } from '../../../shared/src/refunds/refund-settlement';
 import {
   clampLinesToRoom,
   everyUnitReturned,
@@ -954,6 +962,72 @@ function sentToGateway(
   );
   return sent > 0 ? sent : null;
 }
+/** With no answer from the payment company, Kashier may be recorded at once, any other this long after the send. */
+const UNANSWERED_RECORD_WAIT_MS = 3 * 24 * 60 * 60 * 1000;
+/** When these open claims may first be recorded by hand, if that is still ahead; null = now. */
+function recordableFrom(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  claimIds: string[],
+  now: number
+): number | null {
+  const waits = claimIds.map(claimId => {
+    const rows = db.all(
+      `SELECT event_type, provider, created_at FROM payment_events
+        WHERE store_id = ?1 AND order_id = ?2 AND json_extract(details, '$.claimId') = ?3 AND event_type IN (?4, ?5)`,
+      [storeId, orderId, claimId, REFUND_CLAIM_EVENT, REFUND_EXECUTED_EVENT]
+    );
+    if (rows.some(r => r.event_type === REFUND_EXECUTED_EVENT) || rows[0]?.provider === 'kashier')
+      return 0;
+    return num(rows[0]?.created_at) + UNANSWERED_RECORD_WAIT_MS;
+  });
+  const from = Math.max(0, ...waits);
+  return from > now ? from : null;
+}
+/**
+ * "Record only" of a return the company was already sent the money for. Its claim was never given back, so the payment already
+ * counts that money: recording it by hand as a payout of its own would count it twice, and every refund gate then refused it.
+ * It is recorded as the card refund it is. `running`: a call with no outcome yet that may still be answering.
+ */
+function sentByCard(
+  db: SyncSql,
+  a: { storeId: string; refundMethod: string; returnId: string; now: number },
+  orderId: unknown
+): { amount: number | null; running: boolean; from: number | null } | null {
+  if (a.refundMethod !== 'manual' || typeof orderId !== 'string') return null;
+  const open = outstandingClaims(db, a.storeId, orderId, `return:${a.returnId}`);
+  if (open.length === 0) return null;
+  const running = open.some(
+    claimId =>
+      db.all(
+        `SELECT 1 AS x FROM payment_events
+          WHERE store_id = ?1 AND order_id = ?2 AND json_extract(details, '$.claimId') = ?3
+            AND (event_type IN (?4, ?5) OR created_at < ?6) LIMIT 1`,
+        [
+          a.storeId,
+          orderId,
+          claimId,
+          REFUND_EXECUTED_EVENT,
+          REFUND_INDETERMINATE_EVENT,
+          a.now - IN_FLIGHT_CLAIM_WINDOW_MS,
+        ]
+      ).length === 0
+  );
+  return {
+    amount: sentToGateway(db, a.storeId, orderId, a.returnId),
+    running,
+    from: recordableFrom(db, a.storeId, orderId, open, a.now),
+  };
+}
+
+/** The plan of recording a card refund already sent: the provider is not called again, the wallet share goes back with it. */
+const asRecorded = (plan: ReturnPlan): ReturnPlan => ({
+  ...plan,
+  skipProvider: true,
+  recordsSentCard: true,
+});
+
 /** reconcileOutstandingRefundClaims: a non-gateway completion is the merchant settling an indeterminate gateway refund. */
 function reconcileClaims(
   db: SyncSql,
@@ -964,6 +1038,8 @@ function reconcileClaims(
     refundMethod: string;
     userId: string;
     now: number;
+    /** the merchant says they saw this card refund at the payment company: a later "failed" is raised to a person */
+    seenAtProvider?: boolean;
   }
 ): string[] {
   const claims = new Map<string, { paymentId: string; provider: string | null; amount: unknown }>();
@@ -995,6 +1071,7 @@ function reconcileClaims(
         refundKey: a.refundKey,
         refundMethod: a.refundMethod,
         reconciledBy: a.userId ?? null,
+        ...(a.seenAtProvider ? { seenAtProvider: true } : {}),
       },
       now: a.now,
     });
@@ -1034,6 +1111,8 @@ export interface ReturnPlan {
   noRestockItemIds: string[];
   /** open (unreleased) refund claims for `return:<id>`: a gateway refund of this return may already have gone out */
   outstandingClaims: string[];
+  /** "record only" after the card was sent the money: this completion records that card refund, and nothing else moves */
+  recordsSentCard?: boolean;
 }
 
 function allocateThisReturn(
@@ -1529,12 +1608,29 @@ export function returnFigures(
     walletFeature?: boolean;
     deliveryFee?: unknown;
   }
-): RefundFigures {
-  return refundFigures(db, a.storeId, loadReturn(db, a.storeId, sid(a.returnId, 'returnId')), {
+): RefundFigures & { sentToCard?: number; recordWallet?: number; recordFrom?: number } {
+  const ret = loadReturn(db, a.storeId, sid(a.returnId, 'returnId'));
+  const figures = refundFigures(db, a.storeId, ret, {
     overrides: overridesOf(a.refundOverrides),
     walletFeature: a.walletFeature === true,
     deliveryFee: deliveryFeeOf(a.deliveryFee),
   });
+  // what "record only" would record: what the card was sent, when this return still holds such a claim
+  const orderId = ret.order_id as string | null;
+  const sent = sentToGateway(db, a.storeId, orderId, a.returnId);
+  if (sent === null || !orderId || ret.status === 'completed') return figures;
+  const open = outstandingClaims(db, a.storeId, orderId, `return:${a.returnId}`);
+  const from = recordableFrom(db, a.storeId, orderId, open, Date.now());
+  if (from !== null) return { ...figures, recordFrom: from };
+  const recordWallet = Math.max(
+    0,
+    Math.min(
+      figures.original?.wallet ?? 0,
+      walletSpendLeft(db, a.storeId, orderId),
+      availableToRefund(db, a.storeId, orderId)
+    )
+  );
+  return { ...figures, sentToCard: sent, recordWallet };
 }
 
 function overridesOf(v: unknown): Overrides {
@@ -1560,6 +1656,8 @@ export interface ReturnClaimArgs {
   walletFeature?: boolean;
   /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's own default */
   deliveryFee?: DeliveryFeeChoice;
+  /** "record only" of a card refund already sent: the merchant says they saw it at the payment company */
+  seenAtProvider?: boolean;
   now?: number;
 }
 
@@ -1572,24 +1670,67 @@ export function claimReturn(db: SyncSql, a: ReturnClaimArgs): ReturnPlan {
     if (ret.status !== 'received' && ret.status !== 'inspecting')
       throw new MoneyError('INVALID_STATUS', 'Return must be received before completing', 400);
     if (ret.order_id) assertOrderNotBusy(db, a.storeId, ret.order_id as string, a.returnId);
-    if (ret.order_id) assertOrderNotRefunded(db, a.storeId, ret.order_id as string);
+    const sent = sentByCard(
+      db,
+      { storeId: a.storeId, refundMethod: method, returnId: a.returnId, now },
+      ret.order_id
+    );
+    // while a card refund of this return is unanswered or unrecorded, no other way of paying it is accepted
+    if (method !== 'manual') {
+      const card = sentByCard(
+        db,
+        { storeId: a.storeId, refundMethod: 'manual', returnId: a.returnId, now },
+        ret.order_id
+      );
+      // a call still running keeps its own answer below (the return is being completed)
+      if (card && (!card.running || ret.refunded_at === null))
+        throw new MoneyError(
+          'REFUND_AWAITING_RECORD',
+          'A refund for this return was already sent to the payment company, so it cannot be paid another way. Complete it with "Already refunded — record only" when that option appears.',
+          409
+        );
+    }
+    // the dialog offered to record a card refund that was given back since: an ordinary completion would record a payout nobody
+    // made. Asked first: it says why, where the two refusals below would only say the return or the order is closed
+    if (!sent && a.seenAtProvider)
+      throw new MoneyError(
+        'RECORD_ONLY_STALE',
+        'The card refund is no longer waiting to be recorded. Refresh, then choose how to refund.',
+        409
+      );
+    // a card refund already sent keeps the claim, and may have closed the order: recording it is the one way left
+    if (!sent && ret.order_id) assertOrderNotRefunded(db, a.storeId, ret.order_id as string);
     // ATOMIC CLAIM: `refunded_at` null -> now, exactly one caller wins (a double click is a 409, never a second refund)
-    if (ret.refunded_at !== null && ret.refunded_at !== undefined)
+    if (sent ? sent.running : ret.refunded_at !== null && ret.refunded_at !== undefined)
       throw new MoneyError(
         'RETURN_ALREADY_COMPLETING',
         'This return is already being completed. Refresh before retrying.',
         409
       );
-    const plan = planReturn(
+    if (sent?.from)
+      throw new MoneyError(
+        'REFUND_RECORD_TOO_EARLY',
+        'The payment company has not answered about this refund yet. Do not pay the customer another way. It can be recorded 3 days after it was sent.',
+        409
+      );
+    // a new money rule: the card may or may not have been paid, so a person says they saw it before it is recorded
+    if (sent && a.seenAtProvider !== true)
+      throw new MoneyError(
+        'REFUND_NOT_CONFIRMED',
+        'Check at the payment company that this refund went through, then confirm it to record it.',
+        409
+      );
+    const planned = planReturn(
       db,
       a.storeId,
       ret,
-      method,
+      sent ? 'original' : method,
       overridesOf(a.refundOverrides),
       a.walletFeature === true,
       undefined,
-      deliveryFeeOf(a.deliveryFee)
+      sent ? undefined : deliveryFeeOf(a.deliveryFee)
     );
+    const plan = sent ? asRecorded(planned) : planned;
     // #624: what THIS return pays out outside the provider must fit the order's one refundable balance (the provider leg is
     // capped by beginRefund). Early refusal for the merchant; finishReturn re-checks in its own section.
     if (plan.orderId)
@@ -1618,7 +1759,7 @@ function assertOrderNotRefunded(db: SyncSql, storeId: string, orderId: string): 
 
 /** The money a return completion pays out through the DO itself (store credit, a cash/bank/manual payout, a wallet share). */
 function nonProviderPayout(plan: ReturnPlan, method: string, ret: Row): number {
-  if (plan.isGatewayRefund) return plan.walletShare;
+  if (plan.isGatewayRefund) return plan.recordsSentCard ? 0 : plan.walletShare;
   const walletBack = plan.walletBack ?? 0;
   if (method === 'store_credit')
     return plan.isInventoryRestoring
@@ -1649,6 +1790,8 @@ export interface ReturnFinishArgs extends ReturnClaimArgs {
   gatewayAmount?: number;
   /** PaymentService.refund already ran the whole-order effects itself (its own answer, never re-derived) */
   gatewayRanFullEffects?: boolean;
+  /** the claim step answered "record the card refund already sent" */
+  recordingSent?: boolean;
 }
 
 /** End of `ReturnService.complete`: the completion row, tier items, wallet credits and the stock effects, in one section. */
@@ -1662,6 +1805,8 @@ export function finishReturn(
   tierCarryWaived: number;
   walletCredited: number;
   walletShareCredited: number;
+  /** recording a sent card refund: the order was already reversed, so the Worker runs no whole-order effects */
+  alreadyReversed?: boolean;
 } {
   const now = a.now ?? Date.now();
   const method = sid(a.refundMethod, 'refundMethod');
@@ -1678,20 +1823,46 @@ export function finishReturn(
       };
     if (ret.status !== 'received' && ret.status !== 'inspecting')
       throw new MoneyError('INVALID_STATUS', 'Return must be received before completing', 400);
-    const plan = planReturn(
+    const sent = sentByCard(
+      db,
+      { storeId: a.storeId, refundMethod: method, returnId: a.returnId, now },
+      ret.order_id
+    );
+    // the claim was given back between the two steps: nothing was paid, so nothing is recorded as paid
+    if (a.recordingSent && !sent)
+      throw new MoneyError(
+        'CARD_REFUND_RELEASED',
+        'CARD_REFUND_RELEASED: the card refund of this return did not go out. Refresh and try again.',
+        409
+      );
+    // what the return is recorded as paid by: "record only" of money the card was sent is a card refund
+    const paidBy = sent ? 'original' : method;
+    const planned = planReturn(
       db,
       a.storeId,
       ret,
-      method,
+      paidBy,
       overridesOf(a.refundOverrides),
       a.walletFeature === true,
       undefined,
-      deliveryFeeOf(a.deliveryFee)
+      sent ? undefined : deliveryFeeOf(a.deliveryFee)
     );
+    const plan = sent ? asRecorded(planned) : planned;
+    // the refund that closed the order already ran its whole-order effects
+    const reversed =
+      a.gatewayRanFullEffects ||
+      (!!sent &&
+        !!plan.orderId &&
+        db.all(
+          `SELECT 1 AS x FROM orders WHERE id = ?1 AND store_id = ?2 AND status = 'refunded'`,
+          [plan.orderId, a.storeId]
+        ).length > 0);
     const before = plan.orderId ? refundableBalance(db, a.storeId, plan.orderId) : null;
     // what the customer is owed: the partial allocation, else (full gateway) what the gateway was sent, else the estimate stays
-    // (an implicit "whole payment" refund is capped by the order's balance, so what was sent is read from its claim)
+    // (an implicit "whole payment" refund is capped by the order's balance, so what was sent is read from its claim).
+    // A card refund recorded by hand: what was sent, never the calculation.
     const refundAmount =
+      sent?.amount ??
       plan.allocatedAmount ??
       (plan.isGatewayRefund
         ? (a.gatewayAmount ?? sentToGateway(db, a.storeId, plan.orderId, a.returnId))
@@ -1700,10 +1871,10 @@ export function finishReturn(
     db.run(
       `UPDATE returns SET status = 'completed', refund_method = ?1, refunded_at = ?2, refund_amount = ?3, updated_at = ?2
         WHERE id = ?4 AND store_id = ?5`,
-      [method, now, finalAmount, a.returnId, a.storeId]
+      [paidBy, now, finalAmount, a.returnId, a.storeId]
     );
-    // a NON-gateway completion settles any open claim of an earlier gateway attempt (PROVIDER_REFUND_INDETERMINATE recovery)
-    if (!plan.isGatewayRefund && plan.orderId)
+    // a completion by hand settles any open claim of an earlier gateway attempt (PROVIDER_REFUND_INDETERMINATE recovery)
+    if ((sent || !plan.isGatewayRefund) && plan.orderId)
       reconcileClaims(db, {
         storeId: a.storeId,
         orderId: plan.orderId,
@@ -1711,6 +1882,7 @@ export function finishReturn(
         refundMethod: method,
         userId: a.userId,
         now,
+        seenAtProvider: !!sent,
       });
     // B2B Task 8b: what each item's refund was reduced by (and any override, with who and why)
     for (const l of plan.tierLines)
@@ -1728,7 +1900,7 @@ export function finishReturn(
       );
 
     // the stock effects first (the refund ceiling reads the wallet ledger), then the money legs
-    if (plan.isInventoryRestoring && plan.orderId && !a.gatewayRanFullEffects) {
+    if (plan.isInventoryRestoring && plan.orderId && !reversed) {
       if (plan.isFullReturn)
         reverseOrderEffects(db, {
           storeId: a.storeId,
@@ -1745,6 +1917,11 @@ export function finishReturn(
           refundKey: a.returnId,
           external: true,
           skipRestock: new Set(plan.noRestockItemIds),
+          // REFUND-LIKE-SHOPIFY-1221: the loyalty clawback follows the money this return pays back, not the lines' gross value
+          loyaltyAmount:
+            (plan.walletCreditAmount ?? plan.allocatedAmount ?? 0) > 0
+              ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? undefined)
+              : undefined,
           now,
         });
         // arm THIS return for the stuck-reversal sweep (OrderService.applyRefundEffects' partial arm)
@@ -1770,15 +1947,20 @@ export function finishReturn(
       walletCredited = plan.walletCreditAmount;
     }
     // the gateway already paid its leg (an external fact, never refused): the wallet share is capped at what is left
+    // recording a sent card refund gives its wallet share back in this same step, never more than the wallet still holds of it
+    const walletPlanned =
+      sent && plan.orderId
+        ? Math.max(0, Math.min(plan.walletShare, walletSpendLeft(db, a.storeId, plan.orderId)))
+        : plan.walletShare;
     const walletShare =
-      plan.walletShare > 0 && plan.orderId
-        ? Math.max(0, Math.min(plan.walletShare, availableToRefund(db, a.storeId, plan.orderId)))
+      walletPlanned > 0 && plan.orderId
+        ? Math.max(0, Math.min(walletPlanned, availableToRefund(db, a.storeId, plan.orderId)))
         : 0;
-    if (plan.orderId && walletShare < plan.walletShare)
+    if (plan.orderId && walletShare < walletPlanned)
       recordTrimmedCredit(db, {
         storeId: a.storeId,
         orderId: plan.orderId,
-        planned: plan.walletShare,
+        planned: walletPlanned,
         credited: walletShare,
         source: 'return_wallet_share',
         now,
@@ -1796,12 +1978,20 @@ export function finishReturn(
       });
       walletShareCredited = walletShare;
     }
+    // a recorded card refund with a wallet share is worth both, as the completion that sends the card records it
+    const recorded = finalAmount + (sent ? walletShareCredited : 0);
+    if (recorded !== finalAmount)
+      db.run('UPDATE returns SET refund_amount = ?1 WHERE id = ?2 AND store_id = ?3', [
+        recorded,
+        a.returnId,
+        a.storeId,
+      ]);
     // #624: a store-credit / cash / manual completion must leave refunds <= paid, or the whole section rolls back
     if (!plan.isGatewayRefund && plan.orderId && before)
       assertWithinPaid(db, a.storeId, plan.orderId, before);
     // the refund document of a full return commits with the refund: after the money legs (it states them), never only in the
     // queued `order/refunded` job, whose enqueue can fail for good
-    if (plan.isInventoryRestoring && plan.orderId && plan.isFullReturn && !a.gatewayRanFullEffects)
+    if (plan.isInventoryRestoring && plan.orderId && plan.isFullReturn && !reversed)
       settleFiscalOnReversal(db, {
         storeId: a.storeId,
         orderId: plan.orderId,
@@ -1819,10 +2009,11 @@ export function finishReturn(
     return {
       returnId: a.returnId,
       replayed: false,
-      refundAmount: finalAmount,
+      refundAmount: recorded,
       tierCarryWaived: plan.tierLines.reduce((n, l) => n + l.carryWaived, 0),
       walletCredited,
       walletShareCredited,
+      ...(sent ? { alreadyReversed: reversed } : {}),
     };
   });
 }
@@ -1879,9 +2070,9 @@ export function backorderCancelAllocation(
   orderId: string,
   refundKey: string,
   requested: Array<{ orderItemId: string; quantity: number }>
-): { refundAmount: number; notify: boolean } {
+): { refundAmount: number; notify: boolean; booksWait: boolean } {
   const order = orderMoney(db, storeId, orderId);
-  if (!order) return { refundAmount: 0, notify: false };
+  if (!order) return { refundAmount: 0, notify: false, booksWait: false };
   const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId, refundKey);
   const alloc = allocatePartialReturn({
     subtotal: order.subtotal,
@@ -1893,12 +2084,39 @@ export function backorderCancelAllocation(
     requested,
     prevAdjustment,
   });
-  const paid =
-    db.all('SELECT payment_status FROM orders WHERE id = ?1 AND store_id = ?2', [
-      orderId,
-      storeId,
-    ])[0]?.payment_status === 'paid';
-  return { refundAmount: alloc.cashCredit, notify: paid && alloc.cashCredit > 0 };
+  const status = db.all('SELECT payment_status FROM orders WHERE id = ?1 AND store_id = ?2', [
+    orderId,
+    storeId,
+  ])[0]?.payment_status;
+  return {
+    refundAmount: alloc.cashCredit,
+    notify: status === 'paid' && alloc.cashCredit > 0,
+    // money was taken and the cancel sends none back: the books and the refund document wait for the real refund
+    booksWait: (status === 'paid' || status === 'partially_refunded') && alloc.cashCredit > 0,
+  };
+}
+
+/** A cancelled backorder line of a paid order (its marker says so): no refund is booked or documented under its key. */
+export function backorderBooksWait(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  refundKey: string
+): boolean {
+  if (!refundKey.startsWith('backorder:')) return false;
+  return db
+    .all(
+      `SELECT metadata FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status = 'backorder_line_cancelled'`,
+      [storeId, orderId]
+    )
+    .some(row => {
+      const m = JSON.parse(String(row.metadata ?? 'null')) as {
+        refundKey?: string;
+        booksWait?: boolean;
+      } | null;
+      return m?.refundKey === refundKey && m.booksWait === true;
+    });
 }
 
 export function postPartialReturnJournal(
@@ -1972,7 +2190,8 @@ export function postPartialReturnJournal(
     if (returnedLines.length === 0) return { posted: 0, skipped: 'nothing-to-adjust' };
 
     let posted = 0;
-    if (cashCredit > 0) {
+    // a cancelled line of a paid order: only the stock value moves now; the sale is taken back by the refund that sends the money
+    if (cashCredit > 0 && !backorderBooksWait(db, storeId, orderId, refundKey)) {
       // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
       // the account of THIS return's refund method: a cash refund of a card sale leaves cash, not the card clearing account
       const refundMethod = isBackorderCancel
@@ -2156,19 +2375,32 @@ export function postAmountOnlyRefundJournal(
     // never the wallet account of a wallet-paid sale (see refundCashAccountId)
     // an item-less manual return is booked here under its own id: its refund method decides the account; a provider refund has
     // a key that matches no return, so it keeps the sale's tender (the card clearing account)
+    // REFUND-LIKE-SHOPIFY-1221: a refund booked from the admin dialog has no return row; its own order event holds the method
+    const eventMethod = db.all(
+      `SELECT json_extract(metadata, '$.method') AS m FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status = 'partial_refund_recorded'
+          AND json_extract(metadata, '$.refundKey') = ?3 LIMIT 1`,
+      [storeId, orderId, refundKey]
+    )[0]?.m as string | null | undefined;
     const refundMethod =
       (db.all(
         'SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2 AND order_id = ?3',
         [refundKey, storeId, orderId]
-      )[0]?.refund_method as string | null | undefined) ?? null;
-    const cashAccountId = refundCashAccountId(
-      db,
-      storeId,
-      orderId,
-      sale.id as string,
-      refundMethod,
-      a.now ?? Date.now()
-    );
+      )[0]?.refund_method as string | null | undefined) ??
+      eventMethod ??
+      null;
+    // store credit: the cash never left, the customer is now owed it (2150, the wallet liability the wallet row mirrors)
+    const cashAccountId =
+      eventMethod === 'store_credit' && refundMethod === 'store_credit'
+        ? healableAccountId(db, storeId, '2150', a.now ?? Date.now())
+        : refundCashAccountId(
+            db,
+            storeId,
+            orderId,
+            sale.id as string,
+            refundMethod,
+            a.now ?? Date.now()
+          );
     //the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
     // clamp, record and alert, never abort the refund
     const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
@@ -2268,6 +2500,7 @@ export function replayRefundJournals(
     const m = JSON.parse(String(e.metadata ?? '{}')) as {
       refundKey?: unknown;
       amount?: unknown;
+      walletCredit?: unknown;
       external?: unknown;
       items?: Array<{ orderItemId: string; quantity: number }>;
     } | null;
@@ -2281,13 +2514,17 @@ export function replayRefundJournals(
           items: m.items,
           now,
         });
-    } else if (num(m.amount) > 0 && !onlyReportedByProvider(db, storeId, orderId, m))
-      // the event holds the provider's refund id; the live job books it as `refund:<id>`
+    } else if (
+      num(m.amount) + num(m.walletCredit) > 0 &&
+      !onlyReportedByProvider(db, storeId, orderId, m)
+    )
+      // the event holds the provider's refund id; the live job books it as `refund:<id>` (a store credit given from the admin
+      // dialog holds only `walletCredit`, REFUND-LIKE-SHOPIFY-1221)
       postAmountOnlyRefundJournal(db, {
         storeId,
         orderId,
         refundKey: m.refundKey.startsWith('refund:') ? m.refundKey : `refund:${m.refundKey}`,
-        amount: num(m.amount),
+        amount: num(m.amount) || num(m.walletCredit),
         now,
       });
   }
@@ -2336,6 +2573,8 @@ export interface OrderRefundQuote {
     orderItemId: string;
     productId: string;
     name: string;
+    /** the product's Arabic name today (null: none, or the product is gone); the order line snapshots `name` only */
+    nameAr: string | null;
     unitPrice: number;
     quantity: number;
     /** units still open to a return: ordered - claimed by a live return - backorder cancels */
@@ -2345,12 +2584,16 @@ export interface OrderRefundQuote {
   }>;
   /** the delivery fee the customer paid (piastres, 0 = none): never part of `estimate`; the dialog says so instead of leaving it unsaid */
   shipping: number;
+  /** REFUND-LIKE-SHOPIFY-1221: the part of `shipping` not yet paid back by an earlier refund (piastres, never below 0) */
+  shippingRefundable: number;
   /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
   /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
   figures: RefundFigures | null;
   /** only when `items` was asked: they cover every line, so the whole-order path (and its restock-everything rule) applies */
   coversWholeOrder: boolean;
+  /** only when `coversWholeOrder`: the figures with the delivery fee kept by the shop, and with it given back */
+  feeFigures: { kept: RefundFigures; returned: RefundFigures } | null;
 }
 
 /**
@@ -2365,6 +2608,8 @@ export function quoteOrderRefund(
     orderId: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
+    /** the refund about to be booked: a card hold an earlier try of it left does not count against it */
+    refundKey?: string;
   }
 ): OrderRefundQuote {
   const storeId = sid(a.storeId, 'storeId');
@@ -2380,7 +2625,7 @@ export function quoteOrderRefund(
   const held = Math.min(heldBack(db, storeId, orderId), Math.max(0, bal.refundable));
   const lines = orderLines(db, storeId, orderId);
   const claimed = backorderCancelled(db, storeId, orderId).qty;
-  for (const [itemId, q] of lineRefundedByItem(db, storeId, orderId))
+  for (const [itemId, q] of lineRefundedByItem(db, storeId, orderId, a.refundKey))
     claimed.set(itemId, (claimed.get(itemId) ?? 0) + q);
   for (const r of db.all(
     `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
@@ -2396,6 +2641,15 @@ export function quoteOrderRefund(
       .all('SELECT id FROM products WHERE store_id = ?1 AND track_inventory = 1', [storeId])
       .map(r => r.id as string)
   );
+  const namesAr = new Map(
+    db
+      .all(
+        `SELECT DISTINCT p.id, p.name_ar FROM order_items i JOIN products p ON p.id = i.product_id
+          WHERE i.order_id = ?1 AND p.store_id = ?2`,
+        [orderId, storeId]
+      )
+      .map(r => [r.id as string, (r.name_ar as string | null) ?? null])
+  );
   const provider =
     (db.all(
       `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
@@ -2407,6 +2661,7 @@ export function quoteOrderRefund(
   let estimate: number | null = null;
   let figures: RefundFigures | null = null;
   let coversWholeOrder = false;
+  let feeFigures: OrderRefundQuote['feeFigures'] = null;
   if (a.items !== undefined) {
     const want = new Map<string, number>();
     for (const i of a.items) {
@@ -2425,27 +2680,32 @@ export function quoteOrderRefund(
         );
     }
     coversWholeOrder = lines.length > 0 && lines.every(l => (want.get(l.id) ?? 0) >= l.quantity);
-    figures = refundFigures(
-      db,
-      storeId,
-      {
-        id: 'quote',
-        order_id: orderId,
-        type: 'refund',
-        customer_id: order.customerId ?? guestReturnCustomerId(orderId),
-        refund_amount: 0,
-      },
-      {
-        overrides: {},
-        walletFeature: a.walletFeature === true,
-        asked: [...want].map(([orderItemId, quantity]) => ({
-          id: orderItemId,
-          order_item_id: orderItemId,
-          quantity,
-          product_name: lines.find(l => l.id === orderItemId)?.productName ?? '',
-        })),
-      }
-    );
+    const figuresFor = (deliveryFee?: DeliveryFeeChoice) =>
+      refundFigures(
+        db,
+        storeId,
+        {
+          id: 'quote',
+          order_id: orderId,
+          type: 'refund',
+          customer_id: order.customerId ?? guestReturnCustomerId(orderId),
+          refund_amount: 0,
+        },
+        {
+          overrides: {},
+          walletFeature: a.walletFeature === true,
+          asked: [...want].map(([orderItemId, quantity]) => ({
+            id: orderItemId,
+            order_item_id: orderItemId,
+            quantity,
+            product_name: lines.find(l => l.id === orderItemId)?.productName ?? '',
+          })),
+          ...(deliveryFee ? { deliveryFee } : {}),
+        }
+      );
+    figures = figuresFor();
+    if (coversWholeOrder)
+      feeFigures = { kept: figuresFor('kept'), returned: figuresFor('returned') };
     const goods = figures.outside;
     estimate = goods
       ? Math.min(goods.outside + goods.wallet, Math.max(0, bal.refundable - held))
@@ -2470,6 +2730,7 @@ export function quoteOrderRefund(
       orderItemId: l.id,
       productId: l.productId,
       name: l.productName,
+      nameAr: namesAr.get(l.productId) ?? null,
       unitPrice: l.price,
       quantity: l.quantity,
       remaining: Math.max(0, l.quantity - (claimed.get(l.id) ?? 0)),
@@ -2477,8 +2738,17 @@ export function quoteOrderRefund(
       bundleGroupId: l.bundleGroupId,
     })),
     shipping: Math.max(0, order.shipping),
+    // never above the order's ONE refundable balance: a refund that paid the order back without naming the fee leaves none to offer
+    shippingRefundable: Math.max(
+      0,
+      Math.min(
+        order.shipping - shippingRefunded(db, storeId, orderId, a.refundKey),
+        bal.refundable - held
+      )
+    ),
     estimate,
     figures,
     coversWholeOrder,
+    feeFigures,
   };
 }

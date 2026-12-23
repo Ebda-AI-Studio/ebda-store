@@ -286,13 +286,17 @@ export function postOrderSaleJournal(
       return { posted: false, skipped: 'accounting_disabled', entries: 0 };
 
     // a sale booked late may already be partly refunded: its payment still says which cash account the money went to
-    const provider =
-      (db.all(
-        // (a link closed by the switch to cash, COD-SWITCH-1216, never names the cash account of this sale)
-        "SELECT provider FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash' ORDER BY created_at LIMIT 1",
-        [a.orderId]
-      )[0]?.provider as string | undefined) ?? 'cod';
-    const cash = systemAccountId(db, a.storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
+    const paidBy = db.all(
+      // (a link closed by the switch to cash, COD-SWITCH-1216, never names the cash account of this sale)
+      "SELECT provider, method FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash' ORDER BY created_at LIMIT 1",
+      [a.orderId]
+    )[0];
+    const provider = (paidBy?.provider as string | undefined) ?? 'cod';
+    // a bank transfer the merchant recorded by hand went to the bank, not to the cash drawer
+    const cash =
+      paidBy?.provider === 'cod' && paidBy.method === 'bank_transfer'
+        ? healableAccountId(db, a.storeId, '1030', now)
+        : systemAccountId(db, a.storeId, PROVIDER_TO_CASH_CODE[provider] ?? '1000');
     const revenue = systemAccountId(db, a.storeId, '4000');
     const taxPayable = systemAccountId(db, a.storeId, '2100');
     const shippingIncome = systemAccountId(db, a.storeId, '4010');

@@ -18,10 +18,18 @@ vi.mock('@ebda/database', async importOriginal => {
       fn({ store: { findUnique: db.store }, storeStaff: { findUnique: db.staff } }),
   };
 });
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/platform/access-d1', () => ({
   onAccessD1: async () => d1.on,
   gateRead: (...a: unknown[]) => d1.gate(...a),
+}));
+
+const plan = vi.hoisted(() => ({ allowance: 1 }));
+vi.mock('@api/services/billing/account.service', () => ({
+  ownerStoreAllowance: async () => plan.allowance,
 }));
 
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -141,6 +149,19 @@ describe('TEN-6 over-limit exemption is anchored to the real billing routes', ()
   });
 });
 
+describe('over the store limit: "upgrade" is said only when a plan on sale holds more', () => {
+  it.each([
+    [1, true],
+    [3, false],
+  ])('allowance %i', async (allowance, upgradable) => {
+    plan.allowance = allowance;
+    const err = await call(OVER, 'POST', `${W}/products|/`);
+    expect(/upgrade/i.test(err.details.messageEn)).toBe(upgradable);
+    expect(!!err.details.upgradeTo).toBe(upgradable);
+    plan.allowance = 1;
+  });
+});
+
 describe('checkStoreAccess (mixed-audience writes)', () => {
   it('refuses a write on a suspended store only when {write:true}', async () => {
     const { checkStoreAccess } = await import('@api/middleware/store-access');
@@ -171,6 +192,12 @@ describe("SUSPEND-REFUND-1: a suspension never strands a customer's money", () =
     expect(
       await call(UNPAID, 'PUT', `${O}|/o1/status`, 'store_admin', 'u1', { status: 'refunded' })
     ).toBeUndefined();
+  });
+  it('a lowered amount and "I paid this back" stay open too (REFUND-FIXES-1222)', async () => {
+    for (const sub of ['/o1/partial-refund', '/o1/backorder-paybacks/l1']) {
+      expect(await call(UNPAID, 'POST', `${O}|${sub}`), sub).toBeUndefined();
+      expect(await call(OVER, 'POST', `${O}|${sub}`), sub).toBeUndefined();
+    }
   });
   it('billing suspension: any other order write (ship, edit) is still blocked', async () => {
     expect(

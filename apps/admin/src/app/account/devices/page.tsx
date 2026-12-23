@@ -1,11 +1,13 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../components/AdminLayout';
 import { apiGet, apiDelete } from '../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '../../../components/ErrorState';
 import { useLocale } from 'next-intl';
 import { ConfirmActionModal } from '../../../components/ConfirmActionModal';
 import { EnableOrderAlertsButton } from '../../../components/EnableOrderAlertsButton';
@@ -28,21 +30,20 @@ export default function DevicesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchDevices = useCallback(async () => {
     setIsLoading(true);
     try {
       const { data, error } = await apiGet<{ devices: OneSignalDevice[] }>(
         '/api/v1/admin/notifications/onesignal/devices'
       );
-      if (error) {
-        toastError(t('error'));
-      } else {
-        setDevices(data?.devices ?? []);
-      }
+      setLoadError(error ? error.message : null);
+      if (!error) setDevices(data?.devices ?? []);
     } finally {
       setIsLoading(false);
     }
-  }, [t, toastError]);
+  }, []);
 
   useEffect(() => {
     fetchDevices();
@@ -76,7 +77,11 @@ export default function DevicesPage() {
           </div>
         )}
 
-        {!isLoading && devices.length === 0 && (
+        {!isLoading && loadError !== null && (
+          <ErrorState message={loadError} onRetry={() => void fetchDevices()} />
+        )}
+
+        {!isLoading && loadError === null && devices.length === 0 && (
           <div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             {t('empty')}
           </div>
@@ -116,6 +121,7 @@ export default function DevicesPage() {
                           year: 'numeric',
                           month: 'short',
                           day: 'numeric',
+                          timeZone: storeTimeZone(),
                           numberingSystem: 'latn', // Latin digits in both locales (issue 1971)
                         }),
                       })}

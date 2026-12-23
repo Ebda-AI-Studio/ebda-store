@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { storeStartOfDay, storeWallDate } from '../../../../lib/store-time';
 
 const location = vi.hoisted(() => ({ search: '' }));
 const api = vi.hoisted(() => ({
@@ -69,6 +70,18 @@ const listCall = () => {
 };
 
 describe('orders list deep link', () => {
+  it('a failed load shows the error alone, with no "0 of 0 orders" line under it', async () => {
+    location.search = '';
+    api.apiGet.mockResolvedValue({ data: null, error: { message: 'server is down' } });
+    render(
+      <ToastProvider>
+        <OrdersPage />
+      </ToastProvider>
+    );
+    await screen.findByText('errors.retry');
+    await waitFor(() => expect(screen.queryByText('showing')).toBeNull());
+  });
+
   it('the paid orders without a receipt are asked for only after the order list has answered', async () => {
     location.search = '';
     let answer: (v: unknown) => void = () => undefined;
@@ -127,8 +140,8 @@ describe('orders list deep link', () => {
     const qs = new URLSearchParams(String(listCall()?.[0]).split('?')[1]);
     expect(qs.get('paymentStatus')).toBe('waiting');
     expect(qs.get('status')).toBeNull();
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
+    // Today on the store's calendar (register 3812), not the machine's.
+    const start = storeStartOfDay(storeWallDate());
     expect(new Date(qs.get('startDate')!).getTime()).toBe(start.getTime());
   });
   it('an unknown ?status= value is ignored (all orders)', async () => {

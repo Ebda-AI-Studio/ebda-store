@@ -4,6 +4,7 @@ import { z } from 'zod/v3';
 import { prisma } from '@ebda/database';
 import { FeatureKey } from '@ebda/shared';
 import { requireRecentLogin } from '../middleware/require-mfa';
+import { adminReadLimiter } from '../middleware/security';
 import {
   authenticate,
   authorize,
@@ -14,6 +15,7 @@ import {
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { refuseDemoStore } from '../middleware/demo-store';
+import { pushSubscribeLimiter, pushUnsubscribeLimiter } from '../middleware/public-form-limiter';
 import { featureService } from '../services/feature.service';
 import { notificationConfigService } from '../services/notification-config.service';
 import { pushService } from '../services/push.service';
@@ -124,6 +126,7 @@ const adminMiddleware = [authenticate, authorize('store_admin', 'super_admin'), 
 router.get(
   '/:storeId/notifications/configs',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -154,6 +157,7 @@ router.get(
 router.get(
   '/:storeId/notifications/configs/:channel',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, channel } = req.params;
@@ -268,6 +272,7 @@ router.post(
 router.get(
   '/:storeId/notifications/events',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -337,6 +342,7 @@ router.put(
 router.get(
   '/:storeId/notifications/logs',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -403,6 +409,7 @@ router.get(
 router.get(
   '/:storeId/notifications/stats',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -452,6 +459,7 @@ router.get(
 // the storefront sends.
 publicRouter.post(
   '/:storeId/push/subscribe',
+  pushSubscribeLimiter,
   refuseDemoStore,
   requireFeature('push_notifications'),
   // Ruling PUSH-AUDIENCE-1: bind the device to the logged-in CUSTOMER (a guest stays unbound and so is never addressable
@@ -489,6 +497,7 @@ publicRouter.post(
 // Remove a push subscription
 publicRouter.post(
   '/:storeId/push/unsubscribe',
+  pushUnsubscribeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { endpoint } = pushUnsubscribeSchema.parse(req.body);

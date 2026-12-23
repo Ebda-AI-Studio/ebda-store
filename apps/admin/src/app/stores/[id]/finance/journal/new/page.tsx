@@ -11,6 +11,7 @@ import { minorToMajor } from '@/lib/format';
 
 import { roundToMinor } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -53,6 +54,8 @@ export default function NewJournalEntryPage() {
   const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'store_admin';
 
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
   const [memo, setMemo] = useState('');
   const [memoAr, setMemoAr] = useState('');
   const [lines, setLines] = useState<LineDraft[]>([{ ...EMPTY_LINE }, { ...EMPTY_LINE }]);
@@ -61,8 +64,9 @@ export default function NewJournalEntryPage() {
 
   useEffect(() => {
     if (!storeId) return;
-    apiGet<AccountsTree>(`/api/v1/stores/${storeId}/finance/accounts`).then(({ data }) => {
-      if (!data) return;
+    setLoadError(null);
+    apiGet<AccountsTree>(`/api/v1/stores/${storeId}/finance/accounts`).then(({ data, error }) => {
+      if (!data) return setLoadError(error?.message ?? '');
       const flat = [
         ...(data.assets ?? []),
         ...(data.liabilities ?? []),
@@ -72,7 +76,7 @@ export default function NewJournalEntryPage() {
       ].sort((a, b) => a.code.localeCompare(b.code));
       setAccounts(flat);
     });
-  }, [storeId]);
+  }, [storeId, loadKey]);
 
   function updateLine(i: number, patch: Partial<LineDraft>) {
     setLines(cur => cur.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -150,6 +154,9 @@ export default function NewJournalEntryPage() {
   return (
     <AdminLayout title={tNew('title')} subtitle={tNew('description')}>
       <div className="page-reading space-y-4">
+        {loadError !== null && (
+          <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="space-y-1">
             <span className="text-sm font-medium">{tNew('memo')}</span>

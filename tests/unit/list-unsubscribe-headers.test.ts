@@ -21,7 +21,10 @@ vi.mock('@api/services/store-mailer.service', () => ({
   StoreMailer: { isConfigured: () => true },
 }));
 vi.mock('@api/services/email-queue.service', () => ({ emailQueue: { enqueue: m.enqueue } }));
-vi.mock('@api/middleware/security', () => ({ publicLimiter: (_q: any, _r: any, n: any) => n() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  publicLimiter: (_q: any, _r: any, n: any) => n(),
+}));
 vi.mock('@api/services/lifecycle-emails.service', () => ({
   optOut: m.optOut,
   listLifecycleLog: vi.fn(),

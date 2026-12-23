@@ -84,7 +84,9 @@ describe('header: ONE primary action, Open your store (Ruling MKT-1130-NAV-1)', 
         for (const cls of ['menu-start', 'header-start']) {
           const a = link(html, cls);
           expect(a, `${page} ${cls}`).not.toBeNull();
-          expect(a![1], `${page} ${cls}`).toBe('https://store.ebda.app/signup');
+          expect(a![1], `${page} ${cls}`).toBe(
+            `https://store.ebda.app/signup${l === 'en' ? '?lang=en' : ''}`
+          );
           expect(a![2], `${page} ${cls}`).toBe(OPEN[l]);
         }
         expect(html).not.toContain(CHOOSE[l]);

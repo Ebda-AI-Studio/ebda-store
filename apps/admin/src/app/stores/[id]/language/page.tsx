@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPut } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
 
@@ -29,21 +30,30 @@ export default function LanguagePage() {
   const [savedLanguage, setSavedLanguage] = useState<Language>('en');
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // A failed read: the form would show the default, and saving it would overwrite the real language.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchSettings = useCallback(async () => {
     if (!storeId) return;
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const { data } = await apiGet<{
+      const { data, error } = await apiGet<{
         settings?: { defaultLanguage?: Language };
         store?: { settings?: { defaultLanguage?: Language } };
       }>(`/api/v1/stores/${storeId}`);
+      if (error) {
+        setLoadError(error.message);
+        return;
+      }
       const storeSettings = data?.settings || data?.store?.settings;
       const loaded = storeSettings?.defaultLanguage ?? 'en';
       setDefaultLanguage(loaded);
       setSavedLanguage(loaded);
     } catch (err) {
       console.error('Failed to fetch store settings:', err);
+      // Empty = the connection text, resolved at render so this fetch does not depend on `t`.
+      setLoadError('');
     } finally {
       setIsLoading(false);
     }
@@ -79,6 +89,14 @@ export default function LanguagePage() {
         <div className="animate-pulse space-y-4">
           <div className="h-40 rounded-md bg-muted" />
         </div>
+      </AdminLayout>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+        <ErrorState message={loadError || t('connectionError')} onRetry={fetchSettings} />
       </AdminLayout>
     );
   }

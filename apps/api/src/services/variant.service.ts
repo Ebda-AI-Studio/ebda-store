@@ -4,6 +4,7 @@ import { GoldRateService } from './gold-rate/gold-rate.service';
 import { assertBarcodeAvailable, ensureBarcode, parseBarcodeOrThrow } from './barcode.service';
 import { AppError } from '../middleware/error-handler';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
+import { markProductEdited } from '../lib/mark-product-edited';
 import logger from '../lib/logger';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
 import { throwIfBundleFkViolation } from '../lib/bundle-fk-errors';
@@ -167,6 +168,8 @@ export class VariantService {
       throw new AppError(400, 'DUPLICATE_OPTION', `Option "${input.name}" already exists`);
     }
 
+    await markProductEdited(storeId, productId);
+
     // Create option with values
     const option = await w.productOption.create({
       data: {
@@ -224,6 +227,7 @@ export class VariantService {
       throw new AppError(404, 'NOT_FOUND', 'Option not found');
     }
 
+    await markProductEdited(storeId, productId);
     return w.productOption.update({
       where: { id: optionId },
       data: {
@@ -253,6 +257,8 @@ export class VariantService {
     if (!option) {
       throw new AppError(404, 'NOT_FOUND', 'Option not found');
     }
+
+    await markProductEdited(storeId, productId);
 
     // Capture imageUrls BEFORE the transaction deletes the rows so we
     // can clean up R2 after the commit. Variants are hard-deleted (no
@@ -346,6 +352,8 @@ export class VariantService {
       throw new AppError(400, 'DUPLICATE_VALUE', `Value "${input.value}" already exists`);
     }
 
+    await markProductEdited(storeId, productId);
+
     // A known size goes to its natural place; in a hand order the neighbours only shift to make room, they are never re-sorted.
     const plan = positionsForNewValue(option.values, input.value);
     const w = await storeWriter(storeId);
@@ -401,19 +409,76 @@ export class VariantService {
       throw new AppError(404, 'NOT_FOUND', 'Option value not found');
     }
 
-    const updated = await (
-      await storeWriter(storeId)
-    ).productOptionValue.update({
-      where: { id: valueId },
-      data: {
-        value: input.value,
-        valueAr: input.valueAr,
-        swatchHex: input.swatchHex,
-        swatchImageUrl: input.swatchImageUrl,
-      },
-    });
+    await markProductEdited(storeId, productId);
+
+    // One transaction: a value renamed while its variants keep the old title would never be retitled (the next save sees
+    // no change).
+    const db = await storeWriter(storeId);
+    const next = {
+      id: valueId,
+      value: input.value ?? optionValue.value,
+      valueAr: input.valueAr === undefined ? optionValue.valueAr : input.valueAr,
+    };
+    const retitles =
+      next.value !== optionValue.value || next.valueAr !== optionValue.valueAr
+        ? await VariantService.retitleWrites(storeId, productId, optionValue, next)
+        : [];
+    const [updated] = (await db.$transaction([
+      db.productOptionValue.update({
+        where: { id: valueId },
+        data: {
+          value: input.value,
+          valueAr: input.valueAr,
+          swatchHex: input.swatchHex,
+          swatchImageUrl: input.swatchImageUrl,
+        },
+      }),
+      ...retitles.map(data => db.productVariant.update(data)),
+    ] as never)) as [{ id: string; value: string; valueAr: string | null }];
     await invalidateStoreProductCaches(storeId);
     return updated;
+  }
+
+  /**
+   * A renamed option value renames the variants built from it. Only a title that is still the generated one (the values joined
+   * in option order) follows; a title someone typed stays.
+   */
+  private static async retitleWrites(
+    storeId: string,
+    productId: string,
+    before: { id: string; value: string; valueAr: string | null },
+    after: { id: string; value: string; valueAr: string | null }
+  ) {
+    const db = await storeWriter(storeId);
+    const options = await db.productOption.findMany({
+      where: { productId },
+      include: { values: true },
+      orderBy: { position: 'asc' },
+    });
+    const variants = await db.productVariant.findMany({
+      where: { productId, options: { some: { valueId: before.id } } },
+      include: { options: true },
+    });
+    const writes: Array<{
+      where: { id: string };
+      data: { title?: string; titleAr?: string | null };
+    }> = [];
+    for (const variant of variants) {
+      const chosen = new Set(variant.options.map(o => o.valueId));
+      const stored = options.flatMap(o => o.values.filter(v => chosen.has(v.id)));
+      const old = stored.map(v => (v.id === before.id ? before : v));
+      const now = stored.map(v => (v.id === before.id ? after : v));
+      const titleAr = (list: typeof old) =>
+        list.every(v => v.valueAr) ? list.map(v => v.valueAr).join(' / ') : null;
+      const data = {
+        ...(variant.title === old.map(v => v.value).join(' / ')
+          ? { title: now.map(v => v.value).join(' / ') }
+          : {}),
+        ...((variant.titleAr ?? null) === titleAr(old) ? { titleAr: titleAr(now) } : {}),
+      };
+      if (Object.keys(data).length > 0) writes.push({ where: { id: variant.id }, data });
+    }
+    return writes;
   }
 
   /**
@@ -444,6 +509,8 @@ export class VariantService {
         'Cannot delete the last value. Delete the option instead.'
       );
     }
+
+    await markProductEdited(storeId, productId);
 
     // Delete any variants using this value.  Select imageUrl so we can
     // clean up R2 objects after the deletes commit.
@@ -754,6 +821,8 @@ export class VariantService {
       }
     }
 
+    await markProductEdited(storeId, productId);
+
     // A Durable Object store refuses stock columns on a row write (Ruling CF-R7-4): a changed stock goes through the stock op.
     const { inventory: newInventory, expectedInventory, ...rowInput } = input;
     // A checked change: `inventory` is written ONLY if the live stock is still the number the merchant saw (`expectedInventory`).
@@ -929,6 +998,7 @@ export class VariantService {
       throw new AppError(404, 'NOT_FOUND', 'Variant not found');
     }
 
+    await markProductEdited(storeId, productId);
     try {
       await (await storeWriter(storeId)).productVariant.delete({ where: { id: variantId } });
     } catch (err) {
@@ -1164,6 +1234,8 @@ export class VariantService {
         'The order must name every value of this option exactly once'
       );
     }
+    await markProductEdited(storeId, productId);
+
     // One batch: a failure in the middle never leaves a mix of hand and natural positions.
     await w.$transaction(
       positionsForOrder(valueIds).map(p =>
@@ -1200,6 +1272,7 @@ export class VariantService {
       }
     }
 
+    await markProductEdited(storeId, productId);
     const w = await storeWriter(storeId);
     await w.$transaction(
       optionIds.map((optionId, index) =>

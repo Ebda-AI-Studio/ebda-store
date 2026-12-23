@@ -5,7 +5,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { ProductService } from '../services/product.service';
 import { requirePermission } from '../middleware/rbac';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminSearchLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { prisma } from '@ebda/database';
@@ -352,6 +352,7 @@ router.get(
 router.get(
   '/search',
   authenticate,
+  adminSearchLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -410,6 +411,7 @@ router.get(
 router.get(
   '/suggestions',
   authenticate,
+  adminSearchLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -437,6 +439,7 @@ router.get(
 router.get(
   '/filters',
   authenticate,
+  adminSearchLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {

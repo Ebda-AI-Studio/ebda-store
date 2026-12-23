@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  checkoutConflict,
   orderLocale,
+  orderOutcomeUnknown,
   personalisationRequiredCopy,
   subscriptionRequiredCopy,
   variantRequiredCopy,
@@ -63,6 +65,13 @@ describe('personalisationRequiredCopy', () => {
       'في منتج في سلتك محتاج تخصيص. اكتبه من صفحة المنتج.'
     );
   });
+
+  it('a piece of a box says to remove the box: a box has no field for the text', () => {
+    const boxed = { products: [{ ...details.products[0], inBox: true }] };
+    expect(personalisationRequiredCopy('PERSONALISATION_REQUIRED', boxed, tEn, 'en')).toBe(
+      'The personalisation for Linen Abaya cannot be added inside a bundle. Remove the bundle and order the item on its own.'
+    );
+  });
 });
 
 describe('variantRequiredCopy (FU46 M-6)', () => {
@@ -92,8 +101,45 @@ describe('checkout order payload locale', () => {
 
   it('CheckoutClient sends it on api.createOrder (Arabic variant snapshot + email language)', () => {
     const src = readFileSync(join(__dirname, '..', 'CheckoutClient.tsx'), 'utf8');
-    const call = src.slice(src.indexOf('api.createOrder('));
-    const body = call.slice(0, call.indexOf('idempotencyKey'));
+    const call = src.slice(src.indexOf('await sendOrder({'));
+    const body = call.slice(0, call.indexOf('const finishFirstOrder'));
     expect(body).toContain('locale: orderLocale(language)');
+    expect(src).toContain('api.createOrder(attempt.order');
+  });
+});
+
+describe('a checkout that already made an order (IDEMPOTENCY_CONFLICT)', () => {
+  const claimed = { reason: 'changed', orderNumber: '1001', cartClaimed: true };
+
+  it('names the first order, says the changes were not applied, and offers to finish it while its details are known', () => {
+    const known = checkoutConflict(claimed, true, en)!;
+    expect(known).toMatchObject({ canFinish: true, cartClaimed: true });
+    expect(known.message).toContain('1001');
+    expect(known.message).toContain('not applied');
+    const lost = checkoutConflict(claimed, false, en)!;
+    expect(lost.canFinish).toBe(false);
+    expect(lost.message).not.toContain('Finish');
+    expect(known.messageWithoutFinish).toBe(lost.message);
+    expect(checkoutConflict(claimed, true, ar)!.message).toContain('1001');
+  });
+
+  it('a cart that was filled again may be ordered, as a second order', () => {
+    const again = checkoutConflict({ ...claimed, cartClaimed: false }, true, en)!;
+    expect(again).toMatchObject({ canFinish: false, cartClaimed: false });
+    expect(again.message).toContain('second, separate order');
+  });
+
+  it('another customer is told nothing about the order; an answer without a reason is left to the caller', () => {
+    const other = checkoutConflict({ reason: 'other-customer', orderNumber: '1001' }, true, en)!;
+    expect(other.message).not.toContain('1001');
+    expect(other.canFinish).toBe(false);
+    expect(checkoutConflict(undefined, true, en)).toBeNull();
+  });
+
+  it('only a missing answer leaves the outcome open', () => {
+    expect(orderOutcomeUnknown('TIMEOUT')).toBe(true);
+    expect(orderOutcomeUnknown('NETWORK_ERROR')).toBe(true);
+    expect(orderOutcomeUnknown('INVALID_COUPON')).toBe(false);
+    expect(orderOutcomeUnknown(undefined)).toBe(false);
   });
 });

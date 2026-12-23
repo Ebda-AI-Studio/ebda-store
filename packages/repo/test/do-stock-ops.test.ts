@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
-import { ensureStockOpsSchema, runStockOp } from '../src/do/stock-ops';
+import { ensureStockOpsSchema, runStockOp, upsertWarehouseStock } from '../src/do/stock-ops';
 import { MoneyError } from '../src/do/sync-sql';
 
 const S = 's1';
@@ -464,5 +464,143 @@ describe('reconcileWarehouseSku / reconcileWarehouseAll (Ruling CF-JOBS-4)', () 
     const r = rig();
     expect(r.op('reconcileWarehouseSku', { productId: 'p1' })).toMatchObject({ reconciled: false });
     expect(r.op('reconcileWarehouseAll', {})).toMatchObject({ skusReconciled: 0, more: false });
+  });
+});
+
+describe('reconcileWarehouseAll: stocked items that have no warehouse row yet (row 437)', () => {
+  /** One active warehouse. v1 has a row (3 units), v2 (4) and p1 (10) have none; v3 is switched off and holds 5. */
+  function oneWarehouse() {
+    const r = rig();
+    r.raw.exec(
+      `INSERT INTO warehouses (id, store_id, name, code, is_default) VALUES ('w1', 's1', 'Main', 'MAIN', 1);
+       INSERT INTO product_variants (id, product_id, title, price, inventory, is_active) VALUES ('v3', 'pv', 'XL', 100, 5, 0)`
+    );
+    upsertWarehouseStock(r.db, {
+      storeId: S,
+      warehouseId: 'w1',
+      productId: 'pv',
+      variantId: 'v1',
+      mode: 'set',
+      value: 3,
+    });
+    return r;
+  }
+  const rows = (r: ReturnType<typeof rig>) =>
+    r.q(
+      `SELECT product_id AS p, variant_id AS v, warehouse_id AS w, quantity AS q FROM warehouse_stock
+        ORDER BY product_id, COALESCE(variant_id, ''), warehouse_id`
+    );
+  const sellable = (r: ReturnType<typeof rig>) => [
+    r.q('SELECT id, inventory FROM products ORDER BY id'),
+    r.q('SELECT id, inventory FROM product_variants ORDER BY id'),
+  ];
+
+  it('adds the missing sizes and products, not switched-off or deleted ones, and twice changes nothing', () => {
+    const r = oneWarehouse();
+    const before = sellable(r);
+    expect(r.op('reconcileWarehouseAll', {})).toMatchObject({
+      skusReconciled: 2,
+      skusFailed: 0,
+      more: false,
+    });
+    expect(rows(r)).toEqual([
+      { p: 'p1', v: null, w: 'w1', q: 10 },
+      { p: 'pv', v: 'v1', w: 'w1', q: 3 },
+      { p: 'pv', v: 'v2', w: 'w1', q: 4 },
+    ]);
+    expect(r.op('reconcileWarehouseAll', {})).toMatchObject({ skusReconciled: 0 });
+    expect(sellable(r)).toEqual(before);
+  });
+
+  it('pages over rows and missing items together', () => {
+    const r = oneWarehouse();
+    let afterKey: string | null = null;
+    let added = 0;
+    for (let page = 0; page < 10; page++) {
+      const out: { skusReconciled: number; more: boolean; nextKey: string | null } = r.op(
+        'reconcileWarehouseAll',
+        { limit: 1, afterKey }
+      );
+      added += out.skusReconciled;
+      if (!out.more) break;
+      afterKey = out.nextKey;
+    }
+    expect(added).toBe(2);
+    expect(rows(r)).toHaveLength(3);
+  });
+
+  it('an old row of an item that now has stock 0 goes to 0', () => {
+    const r = oneWarehouse();
+    upsertWarehouseStock(r.db, {
+      storeId: S,
+      warehouseId: 'w1',
+      productId: 'p1',
+      variantId: null,
+      mode: 'set',
+      value: 21,
+    });
+    r.raw.exec(`UPDATE products SET inventory = 0 WHERE id = 'p1'`);
+    r.op('reconcileWarehouseAll', {});
+    expect(rows(r)[0]).toEqual({ p: 'p1', v: null, w: 'w1', q: 0 });
+    expect(inv(r, 'p1')).toBe(0);
+  });
+
+  it('a row left on the product itself, from before it had sizes, goes to 0', () => {
+    const r = oneWarehouse();
+    r.raw.exec(`UPDATE products SET inventory = 21 WHERE id = 'pv'`);
+    upsertWarehouseStock(r.db, {
+      storeId: S,
+      warehouseId: 'w1',
+      productId: 'pv',
+      variantId: null,
+      mode: 'set',
+      value: 21,
+    });
+    r.op('reconcileWarehouseAll', {});
+    r.op('reconcileWarehouseAll', {});
+    expect(rows(r).find(x => x.p === 'pv' && x.v === null)?.q).toBe(0);
+    expect(inv(r, 'pv')).toBe(21);
+    // the old number stays readable, once, and moves no stock
+    expect(
+      r.q(
+        `SELECT quantity, previous_stock, new_stock FROM inventory_history WHERE reference = 'warehouse-leftover'`
+      )
+    ).toEqual([{ quantity: 0, previous_stock: 21, new_stock: 21 }]);
+  });
+
+  it('with two active warehouses nothing is added: nobody knows where the units are', () => {
+    const r = oneWarehouse();
+    r.raw.exec(
+      `INSERT INTO warehouses (id, store_id, name, code, is_default) VALUES ('w2', 's1', 'Second', 'SEC', 0)`
+    );
+    expect(r.op('reconcileWarehouseAll', {})).toMatchObject({ skusReconciled: 0 });
+    expect(rows(r)).toHaveLength(1);
+  });
+
+  it('with two active warehouses a row on a product with sizes is left as it was', () => {
+    const r = oneWarehouse();
+    r.raw.exec(
+      `INSERT INTO warehouses (id, store_id, name, code, is_default) VALUES ('w2', 's1', 'Second', 'SEC', 0);
+       UPDATE products SET inventory = 21 WHERE id = 'pv'`
+    );
+    upsertWarehouseStock(r.db, {
+      storeId: S,
+      warehouseId: 'w2',
+      productId: 'pv',
+      variantId: null,
+      mode: 'set',
+      value: 21,
+    });
+    r.op('reconcileWarehouseAll', {});
+    expect(rows(r).find(x => x.p === 'pv' && x.v === null)?.q).toBe(21);
+  });
+
+  it('a switched-off warehouse does not count: the one active warehouse takes the rows', () => {
+    const r = oneWarehouse();
+    r.raw.exec(
+      `INSERT INTO warehouses (id, store_id, name, code, is_default, is_active) VALUES ('w0', 's1', 'Old', 'OLD', 0, 0)`
+    );
+    r.op('reconcileWarehouseAll', {});
+    expect(rows(r).map(x => x.w)).toEqual(['w1', 'w1', 'w1']);
   });
 });

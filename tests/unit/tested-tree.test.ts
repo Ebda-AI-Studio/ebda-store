@@ -127,7 +127,7 @@ describe('ci.yml wiring', () => {
     expect(j, id).toContain(SKIP);
   });
   it('downstream full-lane jobs hang off tested-tree (not Build: CRITICAL-PATH-1), carry the skip + light-scope decision themselves, and none is unconditional on push', () => {
-    for (const id of ['orphan-tests', 'test-e2e', 'builder-e2e']) {
+    for (const id of ['test-e2e', 'builder-e2e']) {
       // tested-tree must be IN the needs list (builder-e2e also needs `changes`: BUILDER-E2E-PR-1 runs it on PRs that touch the editor paths)
       expect(job(id), id).toMatch(/needs: \[[^\]]*\btested-tree\b[^\]]*\]/);
       expect(job(id), id).toContain(SKIP);

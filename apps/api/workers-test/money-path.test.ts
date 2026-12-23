@@ -129,7 +129,7 @@ const api = (path: string, init: RequestInit & { headers?: Record<string, string
   });
 
 // --- the gateways' signatures, computed exactly as each provider documents them ---------------------------------------------
-function paymobBody(ref: string, txnId: number, amountCents: number) {
+function paymobBody(ref: string, txnId: number, amountCents: number, key = PAYMOB_HMAC) {
   const obj = {
     amount_cents: amountCents,
     created_at: new Date().toISOString(),
@@ -184,7 +184,7 @@ function paymobBody(ref: string, txnId: number, amountCents: number) {
           ? 'true'
           : 'false'
         : String(v);
-  const hmac = createHmac('sha512', PAYMOB_HMAC)
+  const hmac = createHmac('sha512', key)
     .update(fields.map(f => text(pick(obj, f))).join(''))
     .digest('hex');
   return { body: JSON.stringify({ type: 'TRANSACTION', obj }), hmac };
@@ -902,6 +902,23 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(paid?.id).toBe(rows[0]!.id);
     }, 120_000);
 
+    // PAY-CHECK-BEFORE-RETRY-1222: the gateway stub answers a Kashier status question "paid"
+    it('a second payment for an order the gateway already took: the order is paid and nothing new opens', async () => {
+      const o = await placeOrder('kashier');
+      const ref = `PC-${o.id.slice(0, 8)}`;
+      await gatewayPayment(o.id, 'kashier', ref, o.total);
+      const res = await api('/payments/create', {
+        method: 'POST',
+        headers: shopperHeaders(),
+        body: JSON.stringify({ orderId: o.id, provider: 'kashier' }),
+      });
+      const j = (await res.json()) as { error?: { code?: string } };
+      expect(res.status, JSON.stringify(j)).toBe(409);
+      expect(j.error?.code).toBe('ORDER_ALREADY_PAID');
+      expect((await payments(storeId, o.id)).map(p => p.status)).toEqual(['completed']);
+      expect((await orderRow(storeId, o.id)).paymentStatus).toBe('paid');
+    }, 60_000);
+
     it('refund and retry entry points resolve and read the payment on the DO (no Postgres reach)', async () => {
       const o = await placeOrder('paymob');
       const ref = `RF-${o.id.slice(0, 8)}`;
@@ -909,7 +926,7 @@ describe.skipIf(e.E2E_DB === '1')(
       await pgReaches(true);
       const refund = await api('/payments/refund', {
         method: 'POST',
-        headers: suHeaders(),
+        headers: { ...suHeaders(), 'idempotency-key': `rf-${o.id}` },
         body: JSON.stringify({ transactionId: ref, provider: 'paymob', amount: 100 }),
       });
       const rj = (await refund.json()) as { error?: { code?: string } };
@@ -917,7 +934,7 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(rj.error?.code).not.toBe('NOT_FOUND');
       const unknown = await api('/payments/refund', {
         method: 'POST',
-        headers: suHeaders(),
+        headers: { ...suHeaders(), 'idempotency-key': `rf-none-${o.id}` },
         body: JSON.stringify({ transactionId: 'no-such-ref', provider: 'paymob' }),
       });
       expect(unknown.status).toBe(404);
@@ -929,5 +946,248 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(retry.status).toBe(404);
       expect(await pgReaches(true)).toEqual([]);
     }, 60_000);
+
+    const create = (orderId: string, provider: string) =>
+      api('/payments/create', {
+        method: 'POST',
+        headers: shopperHeaders(),
+        body: JSON.stringify({ orderId, provider }),
+      });
+    const errorCode = async (r: Response) =>
+      ((await r.json()) as { error?: { code?: string } }).error?.code;
+    const eventCount = async (paymentId: string) =>
+      (await doRead<unknown[]>(storeId, 'PaymentEvent', { where: { paymentId } })).length;
+    const untouched = async (orderId: string, paymentId: string, events: number) => {
+      expect((await payments(storeId, orderId)).map(p => p.status)).toEqual(['pending']);
+      expect((await orderRow(storeId, orderId)).paymentStatus).toBe('unpaid');
+      expect(await eventCount(paymentId)).toBe(events);
+    };
+    const completed = async (orderId: string) => {
+      const p = await until(async () => {
+        const row = (await payments(storeId, orderId))[0]!;
+        return row.status === 'completed' ? row : null;
+      });
+      expect(p?.status).toBe('completed');
+      expect((await orderRow(storeId, orderId)).paymentStatus).toBe('paid');
+    };
+
+    /** A second store on its own DO, holding a DIFFERENT Paymob secret. */
+    const OTHER_PAYMOB_HMAC = 'paymob-other-store-secret';
+    let other = '';
+    async function otherStore(): Promise<string> {
+      if (other) return other;
+      const created = await e.API.fetch('https://api.ebda.app/__dev/create-store', {
+        method: 'POST',
+        body: JSON.stringify({
+          ownerId: 'owner-money-b',
+          name: 'Other Shop',
+          slug: 'money-shop-b',
+          operator: true,
+        }),
+      });
+      expect(created.status).toBe(200);
+      const id = ((await created.json()) as { id: string }).id;
+      const wrote = await stub(id).mutate(id, {
+        ops: [
+          {
+            model: 'PaymentConfig',
+            op: 'create',
+            args: {
+              data: {
+                id: crypto.randomUUID(),
+                storeId: id,
+                provider: 'paymob',
+                isEnabled: true,
+                isDefault: true,
+                testMode: true,
+                displayName: 'paymob',
+                apiKey: encrypt('sk_test_other'),
+                secretKey: encrypt('paymob-api-key-other'),
+                webhookSecret: encrypt(OTHER_PAYMOB_HMAC),
+                settings: { publicKey: 'pk_test_other', integrationIds: { card: 1001 } },
+              },
+            },
+          },
+        ],
+      });
+      expect(wrote.ok, JSON.stringify(wrote)).toBe(true);
+      await authState('user:tv:owner-money-b', [['set', 'user:tv:owner-money-b', '0', {}]]);
+      other = id;
+      return other;
+    }
+    const paymobTo = (urlStoreId: string, delivery: { body: string; hmac: string }) =>
+      api(`/webhooks/payment/paymob/s/${urlStoreId}?hmac=${delivery.hmac}`, {
+        method: 'POST',
+        body: delivery.body,
+      });
+
+    it('a replayed online create returns the stored payment link and mints no second gateway invoice', async () => {
+      const o = await placeOrder('paymob');
+      const ref = `LINK-${o.id.slice(0, 8)}`;
+      const paymentUrl = `https://pay.example.test/${ref}`;
+      unwrap(
+        await stub(storeId).moneyOp(
+          storeId,
+          'paymentCreate',
+          JSON.stringify({
+            orderId: o.id,
+            provider: 'paymob',
+            amount: o.total,
+            transactionId: ref,
+            paymentUrl,
+          })
+        )
+      );
+      const [first] = await payments(storeId, o.id);
+      for (const attempt of ['replay', 'second replay']) {
+        const res = await create(o.id, 'paymob');
+        const text = await res.text();
+        expect(res.status, `${attempt}: ${text}`).toBe(200);
+        expect(JSON.parse(text).data).toMatchObject({ paymentUrl, transactionId: ref });
+      }
+      expect(await payments(storeId, o.id)).toEqual([first]);
+      expect((await orderRow(storeId, o.id)).status).toBe('pending');
+    }, 60_000);
+
+    it("Paymob: a delivery signed with another store's secret is refused and moves nothing; the store's own secret pays", async () => {
+      await otherStore();
+      const o = await placeOrder('paymob');
+      const ref = `XS-${o.id.slice(0, 8)}`;
+      const paymentId = await gatewayPayment(o.id, 'paymob', ref, o.total);
+      const events = await eventCount(paymentId);
+
+      const forged = await paymobTo(storeId, paymobBody(ref, 810_001, o.total, OTHER_PAYMOB_HMAC));
+      expect(forged.status).toBe(401);
+      expect(await errorCode(forged)).toBe('INVALID_SIGNATURE');
+      await new Promise(r => setTimeout(r, 1500));
+      await untouched(o.id, paymentId, events);
+
+      const own = await paymobTo(storeId, paymobBody(ref, 810_001, o.total));
+      expect(own.status, await own.clone().text()).toBe(200);
+      await completed(o.id);
+    }, 90_000);
+
+    it("a validly signed delivery on ANOTHER store's webhook URL never pays this store's order", async () => {
+      const b = await otherStore();
+      const o = await placeOrder('paymob');
+      const ref = `URL-${o.id.slice(0, 8)}`;
+      const paymentId = await gatewayPayment(o.id, 'paymob', ref, o.total);
+      const events = await eventCount(paymentId);
+
+      // signed with store B's own secret, for store A's reference, delivered to store B's URL
+      const res = await paymobTo(b, paymobBody(ref, 810_002, o.total, OTHER_PAYMOB_HMAC));
+      expect(res.status).toBe(503);
+      expect(await errorCode(res)).toBe('PAYMENT_NOT_YET_VISIBLE');
+      await new Promise(r => setTimeout(r, 1500));
+      await untouched(o.id, paymentId, events);
+      expect(await doRead<unknown[]>(b, 'Payment', {})).toEqual([]);
+
+      const own = await paymobTo(storeId, paymobBody(ref, 810_002, o.total));
+      expect(own.status, await own.clone().text()).toBe(200);
+      await completed(o.id);
+    }, 90_000);
+
+    for (const provider of ['paymob', 'fawry', 'kashier'] as const)
+      it(`${provider}: an amount lowered under the unchanged signature is refused and moves nothing`, async () => {
+        const o = await placeOrder(provider);
+        const ref = `AMT-${provider}-${o.id.slice(0, 8)}`;
+        const paymentId = await gatewayPayment(o.id, provider, ref, o.total);
+        const events = await eventCount(paymentId);
+        const low = o.total - 500;
+
+        const send = async (lowered: boolean) => {
+          if (provider === 'paymob') {
+            const d = paymobBody(ref, 810_003, o.total);
+            const body = JSON.parse(d.body) as { obj: { amount_cents: number } };
+            if (lowered) body.obj.amount_cents = low;
+            return paymobTo(storeId, { body: JSON.stringify(body), hmac: d.hmac });
+          }
+          if (provider === 'fawry') {
+            const body = JSON.parse(fawryBody(ref, `FR-${ref}`, o.total)) as {
+              paymentAmount: number;
+              orderAmount: number;
+            };
+            if (lowered) body.paymentAmount = body.orderAmount = Number(egp(low));
+            return api('/webhooks/payment/fawry', { method: 'POST', body: JSON.stringify(body) });
+          }
+          const d = kashierBody(ref, `KTX-${ref}`, o.total);
+          const body = JSON.parse(d.body) as { data: { amount: number } };
+          if (lowered) body.data.amount = Number(egp(low));
+          return api('/webhooks/payment/kashier', {
+            method: 'POST',
+            headers: { 'x-kashier-signature': d.sig },
+            body: JSON.stringify(body),
+          });
+        };
+
+        const tampered = await send(true);
+        expect(tampered.status).toBe(401);
+        expect(await errorCode(tampered)).toBe('INVALID_SIGNATURE');
+        await new Promise(r => setTimeout(r, 1500));
+        await untouched(o.id, paymentId, events);
+
+        // the untouched delivery is accepted, so the refusal was the changed amount
+        const real = await send(false);
+        expect(real.status, await real.clone().text()).toBe(200);
+        await completed(o.id);
+      }, 90_000);
+
+    it('an online order cannot switch to COD or InstaPay after checkout: MANUAL_HOLD_NOT_ADMITTED, nothing written', async () => {
+      const o = await placeOrder('paymob');
+      for (const provider of ['cod', 'instapay']) {
+        const res = await create(o.id, provider);
+        expect(res.status, provider).toBe(409);
+        expect(await errorCode(res), provider).toBe('MANUAL_HOLD_NOT_ADMITTED');
+      }
+      expect(await payments(storeId, o.id)).toEqual([]);
+      expect(await orderRow(storeId, o.id)).toMatchObject({
+        status: 'pending',
+        paymentStatus: 'unpaid',
+        total: o.total,
+      });
+      // control: an order placed as a manual hold is admitted by the same route
+      const held = await placeOrder('instapay');
+      const made = await create(held.id, 'instapay');
+      expect(made.status, await made.clone().text()).toBe(200);
+    }, 60_000);
+
+    it("another store's owner cannot confirm this store's InstaPay order, through either store's URL", async () => {
+      const b = await otherStore();
+      const o = await placeOrder('instapay');
+      const made = await create(o.id, 'instapay');
+      expect(made.status, await made.clone().text()).toBe(200);
+      const confirm = async (urlStoreId: string, userId: string, tokenStoreId: string) => {
+        const token = await accessToken({
+          userId,
+          jti: `j-confirm-${crypto.randomUUID()}`,
+          role: 'store_admin',
+          storeId: tokenStoreId,
+        });
+        return api(`/stores/${urlStoreId}/orders/${o.id}/confirm-instapay`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'x-store-id': urlStoreId },
+          body: '{}',
+        });
+      };
+      const held = async () => {
+        expect(await orderRow(storeId, o.id)).toMatchObject({
+          status: 'awaiting_payment_confirmation',
+          paymentStatus: 'unpaid',
+        });
+        expect((await payments(storeId, o.id)).map(p => p.status)).toEqual(['pending']);
+      };
+
+      const onTheirs = await confirm(b, 'owner-money-b', b);
+      expect(onTheirs.status).toBe(404);
+      expect(await errorCode(onTheirs)).toBe('ORDER_NOT_FOUND');
+      await held();
+      const onOurs = await confirm(storeId, 'owner-money-b', b);
+      expect(onOurs.status).toBe(403);
+      await held();
+
+      const mine = await confirm(storeId, owner, storeId);
+      expect(mine.status, await mine.clone().text()).toBe(200);
+      expect((await orderRow(storeId, o.id)).paymentStatus).toBe('paid');
+    }, 90_000);
   }
 );

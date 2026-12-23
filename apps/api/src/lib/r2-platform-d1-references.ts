@@ -6,8 +6,15 @@
  */
 import { columnsByTable, PLATFORM_R2_TABLES, urlsInColumnValue } from './r2-references';
 import { platformFamilyOnD1, type PlatformFamily } from '../services/platform/cutover';
+import { platformDb } from './platform-directory';
 
-/** Registry platform table -> the family that moves it. `stores` / `users` are not in a family yet (identity / directory). */
+/**
+ * The `stores` columns the D1 directory row has. The directory is not a cutover family: wherever D1 is bound its row is the
+ * authoritative one (row 4087). The rest of the shop's images are read from each store's database.
+ */
+const DIRECTORY_COLUMNS = new Set(['logo', 'logo_ar', 'favicon']);
+
+/** Registry platform table -> the family that moves it. `users` has no image column outside Postgres. */
 const TABLE_FAMILY: Readonly<Record<string, PlatformFamily>> = {
   system_settings: 'platform',
   manual_payment_claims: 'payments',
@@ -19,10 +26,16 @@ export async function platformD1ReferencedKeys(
   stopAtKey?: string
 ): Promise<Set<string>> {
   const keys = new Set<string>();
-  for (const [table, cols] of columnsByTable()) {
-    const family = TABLE_FAMILY[table];
-    if (!family || !PLATFORM_R2_TABLES.includes(table) || !(await platformFamilyOnD1(family)))
-      continue;
+  for (const [table, registered] of columnsByTable()) {
+    let cols = registered;
+    if (table === 'stores') {
+      if (!platformDb()) continue;
+      cols = registered.filter(c => DIRECTORY_COLUMNS.has(c.column));
+    } else {
+      const family = TABLE_FAMILY[table];
+      if (!family || !PLATFORM_R2_TABLES.includes(table) || !(await platformFamilyOnD1(family)))
+        continue;
+    }
     const { d1All } = await import('../services/platform/billing-d1.js');
     let after = '';
     for (;;) {

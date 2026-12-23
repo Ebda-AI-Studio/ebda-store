@@ -11,6 +11,7 @@ import { buildSidebarVars, countActiveFilters } from './filter-sidebar-state';
 import { countText, ITEMS } from '../../lib/plural';
 import { localizeOptionName, localizeOptionValue } from '@/lib/option-localization';
 import { Sheet } from '@/components/ui/Sheet';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { PriceRangeSlider } from './PriceRangeSlider';
 
 import { roundToMinor } from '@ebda/shared';
@@ -374,7 +375,7 @@ export function ProductsFilterSidebar(props: ProductsFilterSidebarProps) {
         />
       ))}
 
-      <form onSubmit={mobile ? closeAfter(onSearchSubmit) : onSearchSubmit}>
+      <ReadyForm searchOnly onSubmit={mobile ? closeAfter(onSearchSubmit) : onSearchSubmit}>
         <label
           htmlFor={`products-search-${mobile ? 'm' : 'd'}`}
           className="mb-2 block text-base lg:text-lg font-medium text-[hsl(var(--filter-fg))]"
@@ -405,7 +406,8 @@ export function ProductsFilterSidebar(props: ProductsFilterSidebarProps) {
             className="search-input"
           />
         </div>
-      </form>
+        <ReadySubmit hidden />
+      </ReadyForm>
 
       <div>
         <h3 className="mb-3 text-base font-semibold text-[hsl(var(--filter-fg))]">
@@ -515,7 +517,7 @@ export function ProductsFilterSidebar(props: ProductsFilterSidebarProps) {
               id="products-sort-bar"
               value={sortBy ?? ''}
               onChange={e => onSortChange(e.target.value)}
-              className="h-11 max-w-[45%] rounded-[var(--radius)] border border-input bg-[hsl(var(--filter-bg))] px-3 text-base sm:text-sm text-[hsl(var(--filter-fg))] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              className="h-11 max-w-[50%] rounded-[var(--radius)] border border-input bg-[hsl(var(--filter-bg))] px-2 text-base sm:text-sm text-[hsl(var(--filter-fg))] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             >
               {sortOptions.map(opt => (
                 <option key={opt.value} value={opt.value}>

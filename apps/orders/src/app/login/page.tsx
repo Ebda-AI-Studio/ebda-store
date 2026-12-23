@@ -9,6 +9,7 @@ import { LangToggle } from '@/components/LangToggle';
 import { BRAND } from '@ebda/shared';
 import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { signInErrorText } from '@/lib/sign-in-error';
+import { isLogoutPending, settlePendingLogout } from '@/lib/api';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -16,6 +17,14 @@ const loginSchema = z.object({
 });
 
 const REMEMBER_EMAIL_KEY = 'force-orders-remember-email';
+
+/**
+ * A passkey works only on the host it was made on, and that is the store's. So the store sign-in page asks for it and sends the
+ * person back here with the session both apps share (`safeSignInReturn` there allows this host), as it does for Chat.
+ */
+const PASSKEY_SIGN_IN_URL = `https://${BRAND.domains.storeApp}/login?return=${encodeURIComponent(
+  `https://${BRAND.domains.orders}/orders`
+)}`;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -26,6 +35,7 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [settling, setSettling] = useState(false);
   const [signInAgain, setSignInAgain] = useState(false);
   // When the account has 2FA, login() returns a challenge token and we switch
   // to a code-entry step instead of failing.
@@ -84,6 +94,20 @@ export default function LoginPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  /** The store page would find an earlier session that is still alive: a sign-out that is waiting goes out before the link opens. */
+  async function openPasskeySignIn(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (!isLogoutPending()) return;
+    e.preventDefault();
+    if (settling) return;
+    const link = e.currentTarget;
+    setError(null);
+    setSettling(true);
+    const settled = await settlePendingLogout();
+    setSettling(false);
+    if (settled) link.click();
+    else setError(t.login.signOutPending);
   }
 
   async function handleMfaSubmit(e: React.FormEvent) {
@@ -264,6 +288,20 @@ export default function LoginPage() {
               >
                 {submitting ? t.login.submitting : t.login.submit}
               </ReadySubmit>
+
+              <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                <span aria-hidden="true" className="h-px flex-1 bg-border" />
+                {t.login.passkeyOr}
+                <span aria-hidden="true" className="h-px flex-1 bg-border" />
+              </div>
+              <a
+                href={PASSKEY_SIGN_IN_URL}
+                onClick={openPasskeySignIn}
+                aria-busy={settling}
+                className="flex h-12 w-full items-center justify-center rounded-xl border border-input bg-card text-base font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-90 aria-busy:opacity-60"
+              >
+                {t.login.passkeySignIn}
+              </a>
             </ReadyForm>
           )}
         </div>

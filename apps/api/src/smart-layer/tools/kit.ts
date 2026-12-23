@@ -557,6 +557,28 @@ export function forUndoing(t: ToolSpec): ToolSpec {
   return copy;
 }
 
+/**
+ * The preview gate, telling a ROLE refusal apart: it throws `ToolForbidden` (the assistant then says to ask the store owner) and keeps the gate's
+ * message. `MerchantForbidden` covers plan refusals too, so a refused gate is asked again without the plan feature: still refused means the role.
+ */
+async function assertMayPreview(g: MerchantGate): Promise<void> {
+  try {
+    await assertMerchantMay(g);
+  } catch (err) {
+    if (!(err instanceof MerchantForbidden)) throw err;
+    const { feature, ...roleOnly } = g;
+    const refused = feature
+      ? await assertMerchantMay(roleOnly).then(
+          () => null,
+          (again: unknown) => again
+        )
+      : err;
+    if (!refused) throw err; // the role is fine: the plan refused
+    if (!(refused instanceof MerchantForbidden)) throw refused;
+    throw Object.assign(new ToolForbidden(), { message: refused.message, cause: refused });
+  }
+}
+
 export function change<A>(d: ChangeDef<A>): ToolSpec {
   const gate = (ctx: TurnCtx) => ({
     ...d.gate,
@@ -580,7 +602,7 @@ export function change<A>(d: ChangeDef<A>): ToolSpec {
     resultTrust: d.resultTrust ?? 'store-data',
     ...(d.refs ? { refs: d.refs } : {}),
     async preview(ctx, a) {
-      await assertMerchantMay(gate(ctx)); // a merchant who may not do this never gets a card for it
+      await assertMayPreview(gate(ctx)); // a merchant who may not do this never gets a card for it
       if (d.stepUp) assertRecentLogin(ctx);
       const st = await readState(ctx, a);
       const x = await d.describe(ctx, a, st);

@@ -87,7 +87,7 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
       life: YEAR.en,
     },
     ar: {
-      what: 'تحليلات المنتج لدى ابدأ ستوديو (PostHog، مستضافة في الاتحاد الأوروبي). لا تُحمَّل إلا بعد أن تضغط «قبول». تحفظ معرّف زائر مجهولًا في هذا الملف وفي تخزين المتصفح تحت مفاتيح تبدأ بـ ph_. ولا يُجمع عنوان IP الخاص بك.',
+      what: 'تحليلات المنتج لدى ابدأ ستوديو للذكاء الاصطناعي (PostHog، مستضافة في الاتحاد الأوروبي). لا تُحمَّل إلا بعد أن تضغط «قبول». تحفظ معرّف زائر مجهولًا في هذا الملف وفي تخزين المتصفح تحت مفاتيح تبدأ بـ ph_. ولا يُجمع عنوان IP الخاص بك.',
       life: YEAR.ar,
     },
   },
@@ -103,6 +103,20 @@ export const COOKIE_INVENTORY: readonly CookieEntry[] = [
     ar: {
       what: 'فقط إذا فعّلت «احفظ بياناتي» عند الدفع (وهو غير مفعّل افتراضيًا): نسخة من البيانات التي كتبتها (الاسم والهاتف والبريد والعنوان والملاحظات)، ورقم حسابك إذا كنت مسجّل الدخول، ليكون طلبك القادم أسرع. وتُكتب عند إتمام الطلب والخانة مفعّلة، وتُزال النسخة عند إتمام طلب والخانة غير مفعّلة، أو عند تسجيل الخروج، أو عند حذف حسابك. تبقى على هذا الجهاز ولا تُرسل إلى أي جهة من تلقاء نفسها.',
       life: CLEARED.ar,
+    },
+  },
+  {
+    id: 'pending-order',
+    name: 'force:pending-order:<store id>',
+    kind: 'local',
+    consent: 'none',
+    en: {
+      what: 'When you leave to pay: the numbers of the order and of its payment (up to five), so that the page you return to can say which order is waiting. No name, contact or card details.',
+      life: "used for two hours only; removed when the store's page shows the payment company's answer or when you sign out, otherwise at your next online payment in this store or when you clear your browser data",
+    },
+    ar: {
+      what: 'عند انتقالك للدفع: رقم الطلب ورقم عملية الدفع (حتى خمسة)، لتعرف الصفحة التي تعود إليها أي طلب ما زال في الانتظار. دون اسم أو بيانات تواصل أو بطاقة.',
+      life: 'تُستخدم لساعتين فقط، وتُزال عندما تعرض صفحة المتجر رد شركة الدفع أو عند تسجيل الخروج، وإلا فعند دفعتك الإلكترونية التالية في هذا المتجر أو عند مسح بيانات المتصفح',
     },
   },
   {

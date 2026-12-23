@@ -110,7 +110,10 @@ export function adminPages(root = REPO_ROOT): string[] {
 /** The names the merchant MCP server registers (real registration, stub store). */
 async function merchantMcpTools(): Promise<string[]> {
   const { buildMerchantMcpServer } = await import('@api/mcp/merchant-mcp-server');
-  const server = buildMerchantMcpServer({ slug: 'capability-facts' } as never) as unknown as {
+  const { mcpSdk } = await import('./mcp-sdk');
+  const server = buildMerchantMcpServer(mcpSdk, {
+    slug: 'capability-facts',
+  } as never) as unknown as {
     _registeredTools: Record<string, unknown>;
   };
   return Object.keys(server._registeredTools).sort();

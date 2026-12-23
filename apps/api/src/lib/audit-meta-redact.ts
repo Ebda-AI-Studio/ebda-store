@@ -40,6 +40,19 @@ const DIRECT_IDENTIFIERS = AUDIT_META_PII_KEYS.filter(k => !EVIDENCE_KEYS.includ
 export const redactedMetaSql = (column = 'meta'): string =>
   `json_remove("${column}", ${AUDIT_META_PII_KEYS.map(k => `'$."${k}"'`).join(', ')})`;
 
+/** The user-erasure rule for a row that is not written yet (services/audit-reapply.ts): same keys, on the plain details. */
+export function redactErasedUserDetails(details: unknown): unknown {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return {};
+  const strip = (o: object) =>
+    Object.fromEntries(Object.entries(o).filter(([k]) => !DIRECT_IDENTIFIERS.some(d => d === k)));
+  const kept: Record<string, unknown> = strip(details);
+  for (const k of ['before', 'after']) {
+    const v = kept[k];
+    if (v && typeof v === 'object' && !Array.isArray(v)) kept[k] = strip(v);
+  }
+  return kept;
+}
+
 /** D1 allows at most 32 arguments per SQL function call, so the paths are removed in nested calls of at most this many. */
 const JSON_REMOVE_CHUNK = 30;
 

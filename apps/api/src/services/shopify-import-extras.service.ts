@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import logger from '../lib/logger';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 import {
   fetchCollectionProductsPage,
   fetchCollectionsPage,
@@ -18,6 +19,8 @@ import {
 } from '../lib/shopify/client';
 import { copyImageToStore, ImageCopyError } from '../lib/shopify/image-copy';
 import { htmlToText } from '../lib/shopify/html-text';
+import { noMerchantRows } from '../lib/shopify/product-relations';
+import { AI_CATEGORY_LINK, PRODUCT_MAKING_MS, onlyMadeOrAiWritten } from '../lib/product-ai-marks';
 import {
   categorySlugForHandle,
   decodedHandle,
@@ -27,6 +30,8 @@ import {
 import { AppError } from '../middleware/error-handler';
 import { StorageService } from './storage.service';
 import { BulkService } from './bulk.service';
+import { ProductService } from './product.service';
+import { requestStoreReindex } from '../lib/search/reindex';
 import { IMAGE_UPLOAD_MAX_BYTES } from '@ebda/shared';
 import { createSlugRedirectIfAbsent } from './slug-redirect.service';
 import { deleteR2ObjectIfOrphan } from './r2-cleanup.service';
@@ -786,7 +791,14 @@ async function requireReadyJob(storeId: string, jobId: string, allowed: string[]
     await storeDb(storeId)
   ).shopifyImportJob.findFirst({
     where: { id: jobId, storeId },
-    select: { id: true, status: true, sourceCurrency: true, currencyAcknowledged: true },
+    select: {
+      id: true,
+      status: true,
+      sourceShopId: true,
+      sourceCurrency: true,
+      currencyAcknowledged: true,
+      options: true,
+    },
   });
   if (!job) throw new AppError(404, 'NOT_FOUND', 'Import not found.');
   if (!allowed.includes(job.status))
@@ -803,7 +815,7 @@ async function createdEntities(
     await storeDb(storeId)
   ).shopifyImportItem.findMany({
     where: { storeId, jobId, kind, status: 'created' },
-    select: { id: true, entityId: true, r2Keys: true, flags: true },
+    select: { id: true, entityId: true, r2Keys: true, flags: true, reasonCode: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: 5000,
   });
@@ -812,6 +824,7 @@ async function createdEntities(
     entityId: string;
     r2Keys: unknown;
     flags: unknown;
+    reasonCode: string | null;
   }>;
 }
 
@@ -1007,6 +1020,8 @@ export async function publishImport(
       data: { status: 'done' },
     });
   await invalidateStoreProductCaches(storeId);
+  // Published pages join the footer (the store record's answer) and their own tagged page read.
+  await purgeShopAfterWrite(storeId, [`pages:${storeId}`]);
   return {
     published,
     remaining,
@@ -1016,4 +1031,480 @@ export async function publishImport(
     incompleteCollections: allCollections.filter(c => isIncomplete(c.flags)).length,
     incompletePages: allPages.filter(c => isIncomplete(c.flags)).length,
   };
+}
+
+/** Put on an item the undo took away: the claim row stays (history), it just no longer names a live thing. */
+const UNDONE = 'undone';
+/**
+ * A claim's mark that an undo is about to delete its product: `REMOVED:<ms>`, the very `deletedAt` that delete writes. A
+ * deletion is the undo's own only while the product carries that time, so a stale mark or somebody else's delete never counts.
+ */
+const REMOVED = 'REMOVED:';
+const ms = (d: Date | string) => new Date(d).getTime();
+const removedAt = (mark: string | null) =>
+  mark?.startsWith(REMOVED) ? Number(mark.slice(REMOVED.length)) : null;
+
+/** The ids whose product is deleted AT the time the claim's mark names. */
+async function deletedByUndo(
+  storeId: string,
+  claims: Array<{ entityId: string; reasonCode: string | null }>
+): Promise<Set<string>> {
+  const at = new Map(claims.map(c => [c.entityId, removedAt(c.reasonCode)]));
+  const marked = [...at].flatMap(([id, time]) => (time === null ? [] : [id]));
+  if (marked.length === 0) return new Set();
+  const rows = (await (
+    await storeDb(storeId)
+  ).product.findMany({
+    where: { id: { in: marked }, storeId, deletedAt: { not: null } },
+    select: { id: true, deletedAt: true },
+  })) as Array<{ id: string; deletedAt: Date | string }>;
+  return new Set(rows.filter(r => ms(r.deletedAt) === at.get(r.id)).map(r => r.id));
+}
+/** How long a removed draft is offered back. Nothing is purged: its row stays after this too. */
+const RESTORE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const RESTORE_LIST_LIMIT = 100;
+
+interface UndoResult {
+  /** Products soft-deleted: the rows stay (nothing purges them); `listRemoved` offers them back for RESTORE_WINDOW_MS. */
+  products: number;
+  /**
+   * Kept with the reason: LIVE (published or visible), SOLD (an order line names it), NAMED (a coupon or promotion names it),
+   * EDITED (changed, or something added to it, since the import; text and a category that only the AI filled in do not count),
+   * HIDDEN (a collection or page shoppers cannot see: an undo never deletes those), UNSURE (imported before edits moved a
+   * product's time, so we cannot tell whether the merchant changed it).
+   */
+  kept: Array<{
+    itemId: string;
+    kind: string;
+    title: string | null;
+    reason: 'LIVE' | 'SOLD' | 'NAMED' | 'EDITED' | 'HIDDEN' | 'UNSURE';
+  }>;
+}
+
+/**
+ * How often one group of products is looked at. The AI fills in drafts by itself, so its write can land between our read and our
+ * write; the write then takes nothing of that draft, and the next look sees that only the AI touched it.
+ */
+const UNDO_LOOKS = 3;
+
+/** The products a coupon or a promotion names (their scopes are id lists, not relations). Two reads for a whole batch. */
+async function namedByOffers(storeId: string): Promise<Set<string>> {
+  const db = await storeDb(storeId);
+  const q = { where: { storeId }, select: { scopeProductIds: true } };
+  const rows = [...(await db.coupon.findMany(q)), ...(await db.promotion.findMany(q))];
+  return new Set(rows.flatMap((r: { scopeProductIds: unknown }) => r.scopeProductIds as string[]));
+}
+
+/**
+ * The collections any import of this shop made. A second import links its products to the collections of the first one, so those
+ * links are the importer's work too, not the merchant's.
+ */
+async function collectionsOfShop(storeId: string, sourceShopId: string): Promise<string[]> {
+  const rows = (await (
+    await storeDb(storeId)
+  ).shopifyImportItem.findMany({
+    where: { storeId, sourceShopId, kind: 'collection', status: 'created' },
+    select: { entityId: true },
+    take: 5000,
+  })) as Array<{ entityId: string | null }>;
+  return [...new Set(rows.flatMap(r => (r.entityId ? [r.entityId] : [])))];
+}
+
+/**
+ * Undo one import by batch: soft-delete the products THIS job created and nobody has changed since. Kept (and reported, never
+ * removed): any product that is published, in an order line, named by a coupon or promotion, or edited since. Collections and pages
+ * are NEVER deleted: the dashboard has no trash the merchant could bring them back from, so they stay as they are and are reported.
+ * Only items this job `created` are looked at, so an entity an earlier import or the merchant made is never touched.
+ *
+ * The first read only decides what to TRY and the reason to report. The write carries the "unchanged" condition itself, with the
+ * timestamps the read saw of THAT row, so an edit or a publish between the two keeps the item. One thing is only in the read: a coupon
+ * or a promotion that names the item (a list of ids, not a relation). What is really gone is then read back: only that is marked
+ * `undone`; the rest is reported as kept. Safe to call again.
+ *
+ * A claim is marked with the delete's own time BEFORE its product is deleted: a request that stops in between leaves nothing the
+ * merchant cannot see in the restore list, and the next run finishes what was left (a product an offer now names comes back).
+ */
+export async function undoImport(storeId: string, jobId: string): Promise<UndoResult> {
+  const job = await requireReadyJob(storeId, jobId, ['review', 'done', 'failed', 'cancelled']);
+  const db = await storeDb(storeId);
+  const w = await storeWriter(storeId);
+  const out: UndoResult = { products: 0, kept: [] };
+  const keep = (
+    it: { id: string },
+    kind: string,
+    title: string | null,
+    reason: UndoResult['kept'][number]['reason']
+  ) => out.kept.push({ itemId: it.id, kind, title, reason });
+  const titles = new Map(
+    (
+      await db.shopifyImportItem.findMany({
+        where: { storeId, jobId, status: 'created' },
+        select: { id: true, title: true },
+        take: 5000,
+      })
+    ).map((r: { id: string; title: string | null }) => [r.id, r.title])
+  );
+  // `open`: only a claim nobody has finalized. Two runs can overlap, and a finished one's mark must not be written over.
+  const setClaims = async (
+    ids: string[],
+    data: { status?: string; reasonCode?: string | null },
+    open = false
+  ) => {
+    for (const g of chunks(ids))
+      await w.shopifyImportItem.updateMany({
+        where: { id: { in: g }, storeId, jobId, ...(open ? { status: 'created' } : {}) },
+        data,
+      });
+  };
+  /**
+   * Bring back what an offer names: only the delete that wrote `at`. One at a time: a product whose SKU or barcode has been
+   * taken meanwhile stays deleted (and in the restore list, whose route says why) instead of failing the undo for good.
+   */
+  const bringBack = async (ids: string[], at: Date) => {
+    const back = new Set<string>();
+    for (const id of ids) {
+      try {
+        const { count } = await w.product.updateMany({
+          where: { id, storeId, deletedAt: at },
+          data: { deletedAt: null },
+        });
+        if (count > 0) back.add(id);
+      } catch (err) {
+        if (!isUnique(err)) throw err;
+      }
+    }
+    if (back.size > 0) await requestStoreReindex(storeId, 'bulk-delete');
+    return back;
+  };
+
+  const title = (it: { id: string }) => titles.get(it.id) ?? null;
+
+  // An import from before edit tracking: an option or a tag changed then left no trace, so no draft of it is deleted.
+  const tracked = (job.options as { editsTracked?: boolean } | null)?.editsTracked === true;
+
+  // products
+  const madeCats = await collectionsOfShop(storeId, job.sourceShopId);
+  const readProducts = async (ids: string[]) =>
+    new Map(
+      (
+        (await db.product.findMany({
+          where: { id: { in: ids }, storeId, deletedAt: null },
+          select: {
+            id: true,
+            status: true,
+            inventory: true,
+            createdAt: true,
+            updatedAt: true,
+            aiOnlyUpdatedAt: true,
+            // a disabled size counts too: any stock on it is the merchant's work
+            variants: { select: { updatedAt: true, inventory: true, isActive: true } },
+            images: { select: { createdAt: true } },
+            options: { select: { createdAt: true, values: { select: { createdAt: true } } } },
+          },
+        })) as Array<{
+          id: string;
+          status: string;
+          inventory: number;
+          createdAt: Date;
+          updatedAt: Date;
+          aiOnlyUpdatedAt: Date | null;
+          variants: Array<{ updatedAt: Date; inventory: number }>;
+          images: Array<{ createdAt: Date }>;
+          options: Array<{ createdAt: Date; values: Array<{ createdAt: Date }> }>;
+        }>
+      ).map(p => {
+        // sizes, options and pictures have their own time: the AI writes none of them, so its mark on the product never covers them
+        const parts = Math.max(
+          ms(p.createdAt),
+          ...p.variants.map(v => ms(v.updatedAt)),
+          ...p.images.map(i => ms(i.createdAt)),
+          ...p.options.flatMap(o => [ms(o.createdAt), ...o.values.map(v => ms(v.createdAt))])
+        );
+        return [
+          p.id,
+          {
+            status: p.status,
+            writtenAt: ms(p.updatedAt),
+            parts,
+            edited:
+              !onlyMadeOrAiWritten(p) ||
+              parts > ms(p.createdAt) + PRODUCT_MAKING_MS ||
+              p.inventory !== 0 ||
+              p.variants.some(v => v.inventory !== 0),
+          },
+        ];
+      })
+    );
+  const soldAmong = async (ids: string[]) =>
+    new Set(
+      (
+        await db.orderItem.findMany({
+          where: { productId: { in: ids } },
+          select: { productId: true },
+        })
+      ).map((o: { productId: string }) => o.productId)
+    );
+  for (const group of chunks(await createdEntities(storeId, jobId, 'product'))) {
+    const gone: string[] = []; // what the merchant had already deleted: nothing to undo, the claim is marked
+    const removed: string[] = []; // what a stopped run deleted and never closed
+    let todo = group;
+    for (let look = 1; todo.length > 0; look++) {
+      const ids = todo.map(p => p.entityId);
+      const rows = await readProducts(ids);
+      const sold = await soldAmong(ids);
+      const offered = await namedByOffers(storeId);
+      const take: typeof group = [];
+      const ours = await deletedByUndo(
+        storeId,
+        todo.filter(it => !rows.has(it.entityId))
+      );
+      // what was read of each row; its delete is held to that, never to a neighbour's newer time
+      const seen = new Map<string, { writtenAt: number; parts: number }>();
+      for (const it of todo) {
+        const p = rows.get(it.entityId);
+        // gone by an undo's own delete: a run that stopped after it, finished here. Otherwise somebody else deleted it.
+        if (!p) {
+          if (!ours.has(it.entityId)) gone.push(it.id);
+          else if (
+            offered.has(it.entityId) &&
+            (await bringBack([it.entityId], new Date(removedAt(it.reasonCode)!))).size > 0
+          )
+            keep(it, 'product', title(it), 'NAMED');
+          else removed.push(it.id);
+        } else if (p.status !== 'draft' || isPublishedBefore(it.flags))
+          keep(it, 'product', title(it), 'LIVE');
+        else if (sold.has(it.entityId)) keep(it, 'product', title(it), 'SOLD');
+        else if (offered.has(it.entityId)) keep(it, 'product', title(it), 'NAMED');
+        else if (p.edited) keep(it, 'product', title(it), 'EDITED');
+        else if (!tracked) keep(it, 'product', title(it), 'UNSURE');
+        else {
+          take.push(it);
+          seen.set(it.entityId, p);
+        }
+      }
+      todo = [];
+      if (take.length === 0) break;
+      const takeIds = take.map(t => t.entityId);
+      // the intention, saved first: the delete writes exactly this time
+      const at = new Date();
+      const mark = `${REMOVED}${at.getTime()}`;
+      await setClaims(
+        take.map(t => t.id),
+        { reasonCode: mark },
+        true
+      );
+      const own = new Map(
+        [...seen].map(([id, p]) => {
+          const since = new Date(p.parts);
+          return [
+            id,
+            {
+              updatedAt: { lte: new Date(p.writtenAt) },
+              variants: { none: { OR: [{ updatedAt: { gt: since } }, { inventory: { not: 0 } }] } },
+              images: { none: { createdAt: { gt: since } } },
+              // the importer writes the options of a product with sizes or colours: only one made since the read keeps it
+              options: {
+                none: {
+                  OR: [
+                    { createdAt: { gt: since } },
+                    { values: { some: { createdAt: { gt: since } } } },
+                  ],
+                },
+              },
+            },
+          ];
+        })
+      );
+      const r = await BulkService.bulkDelete(
+        storeId,
+        takeIds,
+        false,
+        {
+          ...noMerchantRows(),
+          // the links the imports of this shop made, and a category only the AI picked, are not the merchant's work; any other one is
+          categories: {
+            none: {
+              categoryId: { notIn: madeCats },
+              OR: [{ source: null }, { source: { not: AI_CATEGORY_LINK } }],
+            },
+          },
+          status: 'draft',
+          deletedAt: null,
+          inventory: 0,
+        },
+        { where: own, deletedAt: at }
+      );
+      const left = await readProducts(takeIds);
+      // what OUR delete removed: a product gone with another time was deleted by somebody else
+      const mine = await deletedByUndo(
+        storeId,
+        take.filter(it => !left.has(it.entityId)).map(it => ({ ...it, reasonCode: mark }))
+      );
+      // A coupon or a promotion saved while we were deleting is not part of the write's condition: look again, bring those back.
+      const offeredNow = await namedByOffers(storeId);
+      const named = await bringBack(
+        [...mine].filter(id => offeredNow.has(id)),
+        at
+      );
+      out.products += r.deleted - named.size;
+      const soldNow = left.size ? await soldAmong([...left.keys()]) : new Set<string>();
+      const stayed = take.filter(it => left.has(it.entityId) || named.has(it.entityId));
+      await setClaims(
+        stayed.map(it => it.id),
+        { reasonCode: null },
+        true
+      );
+      // closed at once, with the time that IS on the product, whatever an overlapping run wrote on the claim meanwhile
+      await setClaims(
+        take.filter(it => mine.has(it.entityId) && !named.has(it.entityId)).map(it => it.id),
+        { status: UNDONE, reasonCode: mark }
+      );
+      for (const it of take) {
+        const p = left.get(it.entityId);
+        if (named.has(it.entityId)) keep(it, 'product', title(it), 'NAMED');
+        else if (!p) {
+          if (!mine.has(it.entityId)) gone.push(it.id); // closed already when it was ours
+        } else if (p.status !== 'draft') keep(it, 'product', title(it), 'LIVE');
+        else if (soldNow.has(it.entityId)) keep(it, 'product', title(it), 'SOLD');
+        // written after our read, and still only by the AI: look once more
+        else if (!p.edited && p.writtenAt > seen.get(it.entityId)!.writtenAt && look < UNDO_LOOKS)
+          todo.push(it);
+        else keep(it, 'product', title(it), 'EDITED');
+      }
+    }
+    // the marks stay as they are: one that is not the product's own delete time offers nothing
+    await setClaims([...gone, ...removed], { status: UNDONE });
+  }
+
+  // Collections and pages: only read, to say which ones stay hidden. Their claims stay `created`, so a later import of the same
+  // shop finds them and makes no second copy. One the merchant deleted already is not listed.
+  for (const group of chunks(await createdEntities(storeId, jobId, 'collection'))) {
+    const rows = await db.category.findMany({
+      where: { id: { in: group.map(c => c.entityId) }, storeId, deletedAt: null },
+      select: { id: true, isActive: true },
+    });
+    const visible = new Map(rows.map((r: { id: string; isActive: boolean }) => [r.id, r.isActive]));
+    for (const it of group)
+      if (visible.has(it.entityId))
+        keep(it, 'collection', title(it), visible.get(it.entityId) ? 'LIVE' : 'HIDDEN');
+  }
+  for (const group of chunks(await createdEntities(storeId, jobId, 'page'))) {
+    const rows = await db.storePage.findMany({
+      where: { id: { in: group.map(c => c.entityId) }, storeId },
+      select: { id: true, isPublished: true },
+    });
+    const visible = new Map(
+      rows.map((r: { id: string; isPublished: boolean }) => [r.id, r.isPublished])
+    );
+    for (const it of group)
+      if (visible.has(it.entityId))
+        keep(it, 'page', title(it), visible.get(it.entityId) ? 'LIVE' : 'HIDDEN');
+  }
+
+  await invalidateStoreProductCaches(storeId);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bring back what an undo removed
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The drafts this job's undo removed that can still come back: deleted less than 30 days ago, and not made again by another
+ * import of the same shop (restoring then would leave two copies).
+ */
+async function restorable(storeId: string, jobId: string, sourceShopId: string, itemId?: string) {
+  const db = await storeDb(storeId);
+  const claims = (await db.shopifyImportItem.findMany({
+    where: {
+      storeId,
+      jobId,
+      kind: 'product',
+      // still `created` when an undo or a restore stopped half way; only a deleted product is offered below
+      status: { in: [UNDONE, 'created'] },
+      reasonCode: { startsWith: REMOVED },
+      ...(itemId ? { id: itemId } : {}),
+    },
+    select: { id: true, entityId: true, sourceId: true, title: true, reasonCode: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 5000,
+  })) as Array<{
+    id: string;
+    entityId: string;
+    sourceId: string;
+    title: string | null;
+    reasonCode: string;
+  }>;
+  const since = Date.now() - RESTORE_WINDOW_MS;
+  const out: Array<{ itemId: string; productId: string; title: string | null; mark: string }> = [];
+  for (const group of chunks(claims)) {
+    const deleted = await deletedByUndo(
+      storeId,
+      group.filter(c => removedAt(c.reasonCode)! >= since)
+    );
+    const others = (await db.shopifyImportItem.findMany({
+      where: {
+        storeId,
+        sourceShopId,
+        kind: 'product',
+        sourceId: { in: group.map(c => c.sourceId) },
+        jobId: { not: jobId },
+        status: { in: ['created', 'pending'] },
+      },
+      select: { sourceId: true, status: true, entityId: true },
+    })) as Array<{ sourceId: string; status: string; entityId: string | null }>;
+    const live = await db.product.findMany({
+      where: { id: { in: others.flatMap(o => o.entityId ?? []) }, storeId, deletedAt: null },
+      select: { id: true },
+    });
+    const alive = new Set(live.map((p: { id: string }) => p.id));
+    const taken = new Set(
+      others
+        .filter(o => o.status === 'pending' || (o.entityId && alive.has(o.entityId)))
+        .map(o => o.sourceId)
+    );
+    for (const c of group)
+      if (deleted.has(c.entityId) && !taken.has(c.sourceId))
+        out.push({ itemId: c.id, productId: c.entityId, title: c.title, mark: c.reasonCode });
+  }
+  return out;
+}
+
+export async function listRemoved(storeId: string, jobId: string) {
+  const job = await requireReadyJob(storeId, jobId, ['review', 'done', 'failed', 'cancelled']);
+  const all = await restorable(storeId, jobId, job.sourceShopId);
+  return {
+    items: all.slice(0, RESTORE_LIST_LIMIT).map(i => ({ itemId: i.itemId, title: i.title })),
+    total: all.length,
+  };
+}
+
+/** Bring one removed draft back. Its claim names a live product again, so a later import of the shop makes no second copy. */
+export async function restoreRemoved(storeId: string, jobId: string, itemId: string) {
+  const job = await requireReadyJob(storeId, jobId, ['review', 'done', 'failed', 'cancelled']);
+  const [found] = await restorable(storeId, jobId, job.sourceShopId, itemId);
+  const w = await storeWriter(storeId);
+  const setClaim = async (data: { status: string; reasonCode: string | null }) =>
+    (
+      await w.shopifyImportItem.updateMany({
+        where: { id: itemId, storeId, jobId, reasonCode: found?.mark },
+        data,
+      })
+    ).count;
+  // the claim first, its mark kept until the product is back: a stop in between leaves it offered again
+  if (!found || (await setClaim({ status: 'created', reasonCode: found.mark })) === 0)
+    throw new AppError(404, 'NOT_FOUND', 'This product cannot be restored from this import.');
+  try {
+    // checks the plan limit, the SKU and the barcode, and moves `updatedAt`: a later undo keeps the product
+    const restored = await ProductService.restore(storeId, found.productId);
+    await setClaim({ status: 'created', reasonCode: null });
+    return restored;
+  } catch (err) {
+    // still deleted: the claim goes back. Another request may have restored it meanwhile: then it stays.
+    const db = await storeDb(storeId);
+    const where = { id: found.productId, storeId, deletedAt: { not: null } };
+    if (await db.product.findFirst({ where, select: { id: true } }))
+      await setClaim({ status: UNDONE, reasonCode: found.mark });
+    throw err;
+  }
 }

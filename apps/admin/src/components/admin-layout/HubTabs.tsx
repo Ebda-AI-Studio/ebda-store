@@ -75,14 +75,16 @@ export function HubTabs({ items }: Props) {
 
   // A long strip must never open with the current tab clipped at an edge (audit M-2): bring it into view.
   const activeRef = useRef<HTMLAnchorElement | null>(null);
+  // `nearest`: a tab already in view must not move the strip (row 3791); `scroll-padding` keeps it clear of the fade.
   useEffect(() => {
-    activeRef.current?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
-  }, [active]);
+    activeRef.current?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
+    // Also after the strip grows (late tabs, lock badges, the pending count): they can push the current tab out of view.
+  }, [active, items.length, featuresLoading, pendingCount]);
 
   return (
     <div className="border-b border-border bg-background sticky top-0 z-10">
       <nav
-        className="flex items-center gap-1 overflow-x-auto px-4 py-1 text-sm [mask-image:linear-gradient(to_right,transparent,#000_12px,#000_calc(100%-12px),transparent)] [scroll-padding-inline:2rem]"
+        className="flex items-center gap-1 overflow-x-auto px-4 py-1 text-sm [mask-image:linear-gradient(to_right,transparent,#000_12px,#000_calc(100%-12px),transparent)] [scroll-padding-inline:2rem] lg:flex-wrap lg:overflow-visible lg:[mask-image:none]"
         aria-label={tr('hubSectionsAriaLabel')}
       >
         {items.map(t => (

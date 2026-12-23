@@ -119,6 +119,7 @@ export function ProductModel3dPanel({
       ar={{
         enabled: model.arEnabled,
         usdzUrl: model.usdzUrl,
+        glbUrl: model.arModelUrl,
         title: productName,
         fallbackUrl: currentUrl,
       }}

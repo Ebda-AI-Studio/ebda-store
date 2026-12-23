@@ -267,16 +267,23 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
     return;
   }
 
+  // The admin reads a server sentence in both languages from `details`; `messageAr` beside it is kept for other readers.
+  const bilingual = (messageEn: string, messageAr: string) => ({
+    message: messageEn,
+    messageAr,
+    details: { messageEn, messageAr },
+  });
+
   // Shopify import: a draft of an import whose prices were not read in EGP cannot go live before the merchant confirms them.
   if (isImportCurrencyGate(err)) {
     res.status(409).json({
       success: false,
       error: {
         code: 'IMPORT_CURRENCY_NOT_ACKNOWLEDGED',
-        message:
+        ...bilingual(
           'This product came from an import whose prices were not in EGP. Confirm the prices on the import page before publishing.',
-        messageAr:
-          'المنتج ده جه من استيراد أسعاره مش بالجنيه المصري. أكّد الأسعار من صفحة الاستيراد الأول وبعدين انشره.',
+          'المنتج ده جه من استيراد أسعاره مش بالجنيه المصري. أكّد الأسعار من صفحة الاستيراد الأول وبعدين انشره.'
+        ),
         requestId,
       },
     });
@@ -291,9 +298,10 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
       success: false,
       error: {
         code: 'GOLD_PRICE_MANAGED',
-        message:
+        ...bilingual(
           "The price of a gold-rate product is calculated from the day's gold rate and cannot be edited by hand.",
-        messageAr: 'سعر القطعة بسعر الدهب بيتحسب لوحده من سعر الجرام ومينفعش يتعدّل يدوي.',
+          'سعر القطعة بسعر الدهب بيتحسب لوحده من سعر الجرام ومينفعش يتعدّل يدوي.'
+        ),
         requestId,
       },
     });
@@ -307,8 +315,10 @@ export function errorHandler(err: Error, req: Request, res: Response, next: Next
       success: false,
       error: {
         code: err.code,
-        message: 'This gold price cannot be calculated. Check the rate and the piece details.',
-        messageAr: 'مش قادرين نحسب سعر الدهب ده. راجع السعر وتفاصيل القطعة.',
+        ...bilingual(
+          'This gold price cannot be calculated. Check the rate and the piece details.',
+          'مش قادرين نحسب سعر الدهب ده. راجع السعر وتفاصيل القطعة.'
+        ),
         requestId,
       },
     });

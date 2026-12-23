@@ -1,7 +1,12 @@
+import { codVoidedMessage } from '../../../shared/src/cod-voided';
+import { voidedCodForOrder } from './cod-voided';
 // Store-side statements for the non-money background jobs (INFRA-CF-1, Ruling CF-JOBS-4). Same rules as job-ops.ts: each is
 // scoped by the `store_id` the DO holds, never by the caller.
+import { ANONYMIZED_ADDRESS, scrubOrderCopies } from './erase-shopper';
 import { issueCodReceiptTolerant, type CodReceiptResult } from './fiscal';
+import { createPayment } from './payments';
 import { MoneyError, type SyncSql } from './sync-sql';
+import { refreshCustomerIndex } from './search-customers';
 import { orderNetRevenueSql, refundJoinsSql, revenueOrderPredicateSql } from '../revenue';
 import {
   DEFAULT_DAILY_CAP,
@@ -49,8 +54,9 @@ const intArg = (v: unknown, what: string, min: number, max: number): number => {
 
 /**
  * Retention at 5 years (`order-anonymize-5y-monthly`): strip the personal snapshots of up to `limit` orders created before
- * `cutoffMs` whose address is not already `{"anonymized":true}`, oldest first. One statement, so a double run finds nothing
- * left to do (the marker makes a scrubbed order stop matching). The order row itself stays: it is the financial record.
+ * `cutoffMs` whose address is not already `{"anonymized":true}`, oldest first, together with the copies on their shipments and
+ * returns. One transaction, so a double run finds nothing left to do (the marker makes a scrubbed order stop matching). The
+ * order row itself stays: it is the financial record.
  */
 export function orderAnonymizeOp(
   db: SyncSql,
@@ -59,17 +65,27 @@ export function orderAnonymizeOp(
 ): { anonymized: number } {
   const cutoffMs = intArg(a.cutoffMs, 'cutoffMs', 0, Number.MAX_SAFE_INTEGER);
   const limit = intArg(a.limit, 'limit', 1, 5000);
-  const r = db.run(
-    `UPDATE orders SET customer_id = NULL, shipping_address = '{"anonymized":true}', billing_address = '{"anonymized":true}',
-       customer_notes = NULL, buyer_key = NULL, area_key = NULL
-     WHERE id IN (
-       SELECT id FROM orders WHERE store_id = ?1 AND created_at < ?2
-         AND COALESCE(json_extract(shipping_address, '$.anonymized'), 0) != 1
-       ORDER BY created_at ASC LIMIT ?3)
-     AND store_id = ?1`,
-    [storeId, cutoffMs, limit]
-  );
-  return { anonymized: r.changes };
+  return db.transactionSync(() => {
+    const ids = db
+      .all(
+        `SELECT id FROM orders WHERE store_id = ? AND created_at < ?
+           AND COALESCE(json_extract(shipping_address, '$.anonymized'), 0) != 1
+         ORDER BY created_at ASC LIMIT ?`,
+        [storeId, cutoffMs, limit]
+      )
+      .map(r => r.id as string);
+    if (ids.length === 0) return { anonymized: 0 };
+    scrubOrderCopies(db, storeId, ids);
+    db.run(
+      `UPDATE orders SET customer_id = NULL, shipping_address = ?, billing_address = ?,
+         customer_notes = NULL, buyer_key = NULL, area_key = NULL, checkout_ip = NULL,
+         checkout_request_hash = NULL
+       WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))`,
+      [ANONYMIZED_ADDRESS, ANONYMIZED_ADDRESS, storeId, JSON.stringify(ids)]
+    );
+    refreshCustomerIndex(db, { orderIds: ids });
+    return { anonymized: ids.length };
+  });
 }
 
 /**
@@ -346,12 +362,14 @@ export function r2ReferencesOp(
   const have = new Set(
     db.all(`SELECT name FROM pragma_table_info('${table}')`, []).map(r => String(r.name))
   );
-  if (!have.has('id') || (columns as string[]).some(c => !have.has(c)))
-    return { missing: true, rows: [], last: null };
   const scoped = have.has('store_id');
+  // `store_profile` and `store_config` hold one row a store and are keyed by `store_id`.
+  const pageKey = have.has('id') ? 'id' : scoped ? 'store_id' : null;
+  if (!pageKey || (columns as string[]).some(c => !have.has(c)))
+    return { missing: true, rows: [], last: null };
   const select = (columns as string[]).map(c => `CAST("${c}" AS TEXT) AS "${c}"`).join(', ');
   const rows = db.all(
-    `SELECT "id" AS id, ${select} FROM "${table}" WHERE "id" > ?1 ${scoped ? 'AND "store_id" = ?3' : ''} ORDER BY "id" ASC LIMIT ?2`,
+    `SELECT "${pageKey}" AS id, ${select} FROM "${table}" WHERE "${pageKey}" > ?1 ${scoped ? 'AND "store_id" = ?3' : ''} ORDER BY "${pageKey}" ASC LIMIT ?2`,
     scoped ? [after, limit, storeId] : [after, limit]
   ) as Array<Record<string, string | null>>;
   return {
@@ -529,6 +547,7 @@ export function codMarkPaidOp(
     orderNumber: string;
   }>;
   receipts: CodReceiptResult[];
+  voided: string[];
 } {
   const ids = a.orderIds;
   if (
@@ -538,6 +557,9 @@ export function codMarkPaidOp(
     ids.some(x => typeof x !== 'string' || x.length === 0 || x.length > 128)
   )
     throw new MoneyError('BAD_ARGS', 'orderIds', 400);
+  const method = a.method as string | undefined;
+  if (method !== undefined && !['cash', 'instapay', 'bank_transfer'].includes(method))
+    throw new MoneyError('BAD_ARGS', 'method', 400);
   const now = Date.now();
   return db.transactionSync(() => {
     const updated: Array<{
@@ -547,18 +569,58 @@ export function codMarkPaidOp(
       orderNumber: string;
     }> = [];
     const receipts: CodReceiptResult[] = [];
+    const voided: string[] = [];
+    const voidedStatuses: string[] = [];
     for (const orderId of ids as string[]) {
       const o = db.all(
-        'SELECT id, status, payment_status, order_number FROM orders WHERE id = ? AND store_id = ?',
+        'SELECT id, status, payment_status, order_number, total, wallet_amount, deleted_at FROM orders WHERE id = ? AND store_id = ?',
         [orderId, storeId]
       )[0];
-      if (!o || o.status === 'cancelled' || o.status === 'refunded') continue;
-      const p = db.all(
-        // the row still waiting for its cash first (a cancelled / expired earlier COD row must not take the flip, leaving the
-        // live one pending), else the newest
-        "SELECT id, status FROM payments WHERE order_id = ? AND provider = 'cod' ORDER BY (status = 'cod_pending') DESC, created_at DESC, id LIMIT 1",
-        [orderId]
-      )[0];
+      if (!o) continue;
+      if (voidedCodForOrder(db, orderId)) {
+        voided.push(orderId);
+        voidedStatuses.push(o.status as string);
+        continue;
+      }
+      if (o.status === 'cancelled' || o.status === 'refunded') continue;
+      // the answer is asked only while there is no row. One that appeared since would swallow a transfer as cash: write nothing
+      if (
+        method &&
+        method !== 'cash' &&
+        db.all('SELECT 1 FROM payments WHERE order_id = ? LIMIT 1', [orderId])[0]
+      )
+        continue;
+      // An order the merchant typed in (phone, chat) has no payment row at all. The merchant says how the money came in: without
+      // that answer nothing is written, because a guess would put it in the wrong account.
+      const due = (o.total as number) - ((o.wallet_amount as number | null) ?? 0);
+      let recorded: { id: string; status: string } | undefined;
+      if (
+        method &&
+        o.payment_status === 'unpaid' &&
+        o.deleted_at == null &&
+        due > 0 &&
+        !db.all('SELECT 1 FROM payments WHERE order_id = ? LIMIT 1', [orderId])[0]
+      ) {
+        // a bank transfer is collected by hand like cash: only its `method`, which picks the bank account, sets it apart
+        const provider = method === 'instapay' ? 'instapay' : 'cod';
+        const { paymentId } = createPayment(db, {
+          storeId,
+          orderId,
+          provider,
+          method,
+          amount: due,
+          now,
+        });
+        recorded = { id: paymentId, status: provider === 'cod' ? 'cod_pending' : 'pending' };
+      }
+      const p =
+        recorded ??
+        db.all(
+          // the row still waiting for its cash first (a cancelled / expired earlier COD row must not take the flip, leaving the
+          // live one pending), else the newest
+          "SELECT id, status FROM payments WHERE order_id = ? AND provider = 'cod' ORDER BY (status = 'cod_pending') DESC, created_at DESC, id LIMIT 1",
+          [orderId]
+        )[0];
       if (o.payment_status === 'paid') {
         // already collected: only a missing receipt is completed (a re-run after a pending one); never a second flip
         if (p && !hasSaleDoc(db, storeId, orderId))
@@ -573,10 +635,11 @@ export function codMarkPaidOp(
       // same rule delivery (order-status.ts) and the courier statement (stock-books.ts) already apply. An order whose COD rows
       // are all cancelled / expired / failed is left alone: completing a dead row would book cash nobody is owed.
       if (
-        !p ||
-        p.status !== 'cod_pending' ||
-        (o.payment_status !== 'unpaid' &&
-          !(o.payment_status === 'failed' && p.status === 'cod_pending'))
+        !recorded &&
+        (!p ||
+          p.status !== 'cod_pending' ||
+          (o.payment_status !== 'unpaid' &&
+            !(o.payment_status === 'failed' && p.status === 'cod_pending')))
       )
         continue;
       db.run(
@@ -595,7 +658,11 @@ export function codMarkPaidOp(
       });
       receipts.push(issueCodReceiptTolerant(db, storeId, orderId, o.order_number as string, now));
     }
-    return { updated, receipts };
+    if (voided.length && !updated.length && !receipts.length) {
+      const words = codVoidedMessage(voidedStatuses);
+      throw new MoneyError('COD_ORDER_VOIDED', words.messageEn, 409, words);
+    }
+    return { updated, receipts, voided };
   });
 }
 

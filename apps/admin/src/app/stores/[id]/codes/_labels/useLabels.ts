@@ -73,6 +73,8 @@ export function useLabels(storeId: string) {
   const [items, setItems] = useState<PickerItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [itemsLoading, setItemsLoading] = useState(false);
+  // A failed search is not "no products".
+  const [itemsError, setItemsError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Record<string, { item: PickerItem; qty: number }>>({});
   const [generating, setGenerating] = useState(false);
   const [generateError, setGenerateError] = useState(false);
@@ -110,11 +112,17 @@ export function useLabels(storeId: string) {
       const qs = new URLSearchParams({ limit: '30' });
       if (search.trim()) qs.set('search', search.trim());
       if (!opts.reset && opts.cursor) qs.set('cursor', opts.cursor);
-      const { data } = await apiGet<{ items: PickerItem[]; nextCursor: string | null }>(
+      const { data, error } = await apiGet<{ items: PickerItem[]; nextCursor: string | null }>(
         `/api/v1/stores/${storeId}/barcodes/items?${qs}`
       );
       if (ticket !== latest.current) return; // a newer search is already in flight
       setItemsLoading(false);
+      setItemsError(error ? error.message : null);
+      // The rows on screen belong to the previous search.
+      if (error && opts.reset) {
+        setItems([]);
+        setNextCursor(null);
+      }
       if (!data) return;
       setItems(prev => (opts.reset ? data.items : [...prev, ...data.items]));
       setNextCursor(data.nextCursor);
@@ -215,6 +223,8 @@ export function useLabels(storeId: string) {
     setSearch,
     items,
     itemsLoading,
+    itemsError,
+    reloadItems: () => loadItems({ reset: true }),
     nextCursor,
     loadMore: () => loadItems({ reset: false, cursor: nextCursor }),
     selected,

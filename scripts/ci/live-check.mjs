@@ -4,16 +4,40 @@
  *   web       a shop on the store zone, a shop on its own domain, and the old shop address
  *   admin     store.ebda.app
  *   accounts  accounts.ebda.app
+ *   api       api.ebda.app (commit from /health, the first-party API header class)
+ *   company   ebdaaistudio.com (a static Worker: no /health commit, so only the page and its headers)
  * Each address must serve THIS commit (/health) and the security headers of its kind (scripts/foundation/headers-live.mjs).
  * Only public GETs: no key, no sign-in, nothing written. A failure makes the deploy run red and sends the alarm; it does NOT roll back
  * (the rollback belongs to deploy-guard.mjs, which ran before). Cloudflare's live cron list needs a key, so it is not read here.
  *
- *   node scripts/ci/live-check.mjs --app web|admin|accounts --sha <commit>     (env EBDA_STORE_ZONE_ENABLED, as for the Worker)
+ *   node scripts/ci/live-check.mjs --app web|admin|accounts|api|company --sha <commit>     (env EBDA_STORE_ZONE_ENABLED, as for the Worker)
  */
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { checkHeaders } from '../foundation/headers-live.mjs';
 import { storeAddress } from './store-zone.mjs';
+
+/**
+ * Host classes this repo needs before the vendored foundation policy has them. The api class is identical to `accounts` (fdn#389 adds it
+ * to the policy; the day the vendored policy has `api` that one is used and the alias below is ignored). The company site serves one
+ * third party, Cloudflare Web Analytics, so it declares exactly that. Move `company` to the foundation policy with the next bump.
+ */
+export function withLocalClasses(policy) {
+  const c = policy.classes;
+  return {
+    ...policy,
+    classes: {
+      ...c,
+      api: c.api ?? c.accounts,
+      company: c.company ?? {
+        csp: 'enforced',
+        hsts: { minAge: 31536000, includeSubDomains: true },
+        frameAncestorsAllow: ["'none'"],
+        uses: ['cloudflare-insights'],
+      },
+    },
+  };
+}
 
 const SHOP = 'ameliaaurum'; // our own test shop: it has all three kinds of address
 const SHOP_DOMAIN = 'https://ameliaaurum.com';
@@ -23,6 +47,9 @@ export function addresses(app, zoneFlag) {
   if (app === 'admin') return [{ cls: 'admin', origin: 'https://store.ebda.app', path: '/login' }];
   if (app === 'accounts')
     return [{ cls: 'accounts', origin: 'https://accounts.ebda.app', path: '/' }];
+  if (app === 'api') return [{ cls: 'api', origin: 'https://api.ebda.app', path: '/health' }];
+  if (app === 'company')
+    return [{ cls: 'company', origin: 'https://ebdaaistudio.com', path: '/', noCommit: true }];
   if (app !== 'web') throw new Error(`unknown app "${app}"`);
   // a shop on the store zone is a storefront that the editor may frame: class slug-host, not the stricter class `myebda`
   const shops = new Set([storeAddress(SHOP, zoneFlag), storeAddress(SHOP, 'false')]);
@@ -35,14 +62,17 @@ export function addresses(app, zoneFlag) {
 /** Problems as readable lines; empty = fine. */
 export async function liveProblems({ app, sha, zoneFlag, policy, fetchImpl = fetch }) {
   const out = [];
+  policy = withLocalClasses(policy);
   const timed = (url, init) =>
     fetchImpl(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(20_000) });
-  for (const { cls, origin, path } of addresses(app, zoneFlag)) {
+  for (const { cls, origin, path, noCommit } of addresses(app, zoneFlag)) {
     try {
-      const res = await timed(`${origin}/health`);
-      const body = await res.json();
-      if (!res.ok || body.commit !== sha)
-        out.push(`${origin}/health: ${res.status}, commit ${body.commit ?? 'missing'}`);
+      if (!noCommit) {
+        const res = await timed(`${origin}/health`);
+        const body = await res.json();
+        if (!res.ok || body.commit !== sha)
+          out.push(`${origin}/health: ${res.status}, commit ${body.commit ?? 'missing'}`);
+      }
       const page = await timed(`${origin}${path}`);
       if (page.status !== 200) out.push(`${origin}${path}: ${page.status}`);
     } catch (e) {

@@ -214,15 +214,17 @@ describe('StoreDO.moneyOp payments', () => {
     );
   });
 
-  it('a second store id is STORE_MISMATCH for every new operation', async () => {
-    const { stub } = await seed('pay-mismatch');
-    const r = (await stub.moneyOp(
-      'other',
-      'paymentWebhook',
-      encodeRpc(hook('e')),
-      undefined
-    )) as Answer;
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe('STORE_MISMATCH');
+  it('a second store id cannot settle or refund the first store’s payment', async () => {
+    const store = 'pay-mismatch';
+    const { stub, p } = await seed(store);
+    const mismatch = { ok: false, code: 'STORE_MISMATCH', status: 403 };
+    const event = hook('e');
+    expect(await op(stub, 'other', 'paymentWebhook', event)).toMatchObject(mismatch);
+    expect(await op(stub, store, 'paymentWebhook', event)).toMatchObject({ ok: true });
+    const refund = { paymentId: p.paymentId, amount: 1000 };
+    expect(await op(stub, 'other', 'refundBegin', refund)).toMatchObject(mismatch);
+    expect(await num(stub, 'SELECT refunded_amount AS n FROM payments')).toBe(0);
+    expect(val(await op(stub, store, 'refundBegin', refund)).amount).toBe(1000);
+    expect(await num(stub, 'SELECT refunded_amount AS n FROM payments')).toBe(1000);
   });
 });

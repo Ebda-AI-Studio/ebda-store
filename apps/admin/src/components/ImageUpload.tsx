@@ -62,6 +62,8 @@ interface ImageUploadProps {
   value?: string;
   onUpload: (url: string) => void;
   onRemove?: () => void;
+  /** Asked before anything is deleted: removing also deletes the stored file, so a later "no" is too late. */
+  confirmRemove?: () => Promise<boolean>;
   /**
    * Asset folder hint. Must be one of the API's whitelisted folders:
    * `logos`, `products`, `categories`, `pages`, `branding`, `hero`, `misc`.
@@ -166,6 +168,7 @@ export function ImageUpload({
   value,
   onUpload,
   onRemove,
+  confirmRemove,
   folder = 'products',
   storeId,
   label,
@@ -241,10 +244,11 @@ export function ImageUpload({
   // from admin it's deleted from storage'). The delete fires before the
   // local state clears so it happens against the still-current URL.
   // fire-and-forget — caller's onRemove runs regardless of network state.
-  const handleRemoveWithR2 = useCallback(() => {
+  const handleRemoveWithR2 = useCallback(async () => {
+    if (confirmRemove && !(await confirmRemove())) return;
     void deleteR2Object(value);
     onRemove?.();
-  }, [value, onRemove]);
+  }, [value, onRemove, confirmRemove]);
 
   if (value) {
     // Preview path: skip the aspect wrapper — the inner thumbnail is a

@@ -9,6 +9,7 @@ import { DateRangePicker } from '../../../../../components/DateRangePicker';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiGetPage, apiPut, type PageMeta } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/Button';
 import { PageControls } from '../../../../../components/PageControls';
 import { minorToMajor, formatDate, intlLocaleForUi } from '@/lib/format';
@@ -54,16 +55,23 @@ function PeriodLockCard({ storeId }: { storeId: string }) {
   const [draft, setDraft] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    apiGet<{ through: string | null }>(`/api/v1/stores/${storeId}/finance/period-lock`)
-      .then(({ data }) => {
-        if (data) {
-          setThrough(data.through);
-          setDraft(data.through ?? '');
-        }
-      })
-      .catch(() => undefined);
+  // A lock that could not be read must not read as "no month is closed".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data, error } = await apiGet<{ through: string | null }>(
+      `/api/v1/stores/${storeId}/finance/period-lock`
+    );
+    setLoadError(error ? error.message : null);
+    if (data) {
+      setThrough(data.through);
+      setDraft(data.through ?? '');
+    }
   }, [storeId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function save(next: string | null) {
     setMsg(null);
@@ -77,6 +85,15 @@ function PeriodLockCard({ storeId }: { storeId: string }) {
     setThrough(next);
     setDraft(next ?? '');
     setMsg(t('lockSaved'));
+  }
+
+  if (loadError !== null) {
+    return (
+      <section className="mb-4 page-full rounded-lg border border-border bg-card p-4">
+        <h2 className="text-sm font-semibold">{t('lockTitle')}</h2>
+        <ErrorState compact message={loadError} onRetry={() => void load()} />
+      </section>
+    );
   }
 
   return (
@@ -173,6 +190,9 @@ export default function JournalListPage() {
       .then(({ data, meta: pageMeta, error: apiError }) => {
         if (!isLatest()) return;
         if (apiError) {
+          // The entries on screen belong to the previous dates or page; none of them is not "no entries".
+          setEntries(null);
+          setMeta(null);
           setError(apiError.message);
         } else {
           setError(null);
@@ -181,7 +201,10 @@ export default function JournalListPage() {
         }
       })
       .catch(() => {
-        if (isLatest()) setError(t('loadFailed'));
+        if (!isLatest()) return;
+        setEntries(null);
+        setMeta(null);
+        setError(t('loadFailed'));
       });
   }, [storeId, refreshKey, period, customRange, page, beginRequest]);
 
@@ -285,11 +308,7 @@ export default function JournalListPage() {
         }}
       />
 
-      {error && (
-        <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
-          {error}
-        </div>
-      )}
+      {error && <ErrorState message={error} onRetry={() => setRefreshKey(k => k + 1)} />}
 
       {!entries && !error && (
         <div className="p-6 text-muted-foreground text-sm">{tc('loading')}</div>

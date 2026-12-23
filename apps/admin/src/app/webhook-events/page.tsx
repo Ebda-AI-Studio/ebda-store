@@ -1,6 +1,7 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Badge } from '@ebda/ui';
@@ -123,7 +124,10 @@ export default function WebhookEventsPage() {
       header: t('columns.received'),
       cell: ev => (
         <span className="text-muted-foreground">
-          {new Date(ev.receivedAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(ev.receivedAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },

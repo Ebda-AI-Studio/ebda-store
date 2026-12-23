@@ -11,7 +11,7 @@ vi.mock('@/lib/api', () => ({
     get: h.get,
   },
 }));
-vi.mock('next/navigation', () => ({ usePathname: () => '/account', useRouter: () => ({}) }));
+vi.mock('next/navigation', async () => (await import('./test-navigation')).navigationMock());
 vi.mock('../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'en', t: (en: string) => en }),
   translations: {},

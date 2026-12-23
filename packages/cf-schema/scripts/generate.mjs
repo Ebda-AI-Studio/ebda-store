@@ -778,6 +778,11 @@ export function emitStoreMigrationsTs(
   orderDeliveryUnsetSql,
   autoBookExistingOffSql,
   newsletterWelcomeEmailStatusSql,
+  goldRatesAppendOnlySql,
+  aiWriteMarksSql,
+  orderEventsRefundIndexSql,
+  hotPathIndexesSql,
+  backorderFillsSql,
   booksOutboxSql,
   booksOutboxTriggersSql
 ) {
@@ -798,8 +803,13 @@ export const STORE_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
   { id: 'cf-0013_order_delivery_unset', sql: ${JSON.stringify(orderDeliveryUnsetSql)} },
   { id: 'cf-0014_auto_book_existing_off', sql: ${JSON.stringify(autoBookExistingOffSql)} },
   { id: 'cf-0015_newsletter_welcome_email_status', sql: ${JSON.stringify(newsletterWelcomeEmailStatusSql)} },
+  { id: 'cf-0016_gold_rates_append_only', sql: ${JSON.stringify(goldRatesAppendOnlySql)} },
   { id: 'cf-0017_books_outbox', sql: ${JSON.stringify(booksOutboxSql)} },
   { id: 'cf-0018_books_outbox_triggers', sql: ${JSON.stringify(booksOutboxTriggersSql)} },
+  { id: 'cf-0019_ai_write_marks', sql: ${JSON.stringify(aiWriteMarksSql)} },
+  { id: 'cf-0020_order_events_refund_index', sql: ${JSON.stringify(orderEventsRefundIndexSql)} },
+  { id: 'cf-0021_hot_path_indexes', sql: ${JSON.stringify(hotPathIndexesSql)} },
+  { id: 'cf-0022_backorder_fills', sql: ${JSON.stringify(backorderFillsSql)} },
 ];
 `;
 }
@@ -817,6 +827,8 @@ const ANALYTICS_STORE_TABLES = [
 const AI_REPLACE_STORE_TABLES = ['ai_replace_backups'];
 // Shopify cloner job + item tables, added after 0001 went live (expand-only: new tables, no change to an existing one).
 const SHOPIFY_IMPORT_STORE_TABLES = ['shopify_import_jobs', 'shopify_import_items'];
+// Register 3903: the fills of backorders, added after 0001 went live.
+const BACKORDER_FILLS_STORE_TABLES = ['backorder_fills'];
 // BOOKS-SELF-CORRECT-1 step 1: money facts whose books entry is still to be posted, added after 0001 went live.
 const BOOKS_OUTBOX_STORE_TABLES = ['books_outbox'];
 const ANALYTICS_PLATFORM_TABLES = ['ai_usage'];
@@ -828,6 +840,8 @@ const TRUST_PLATFORM_TABLES = ['trust_requests'];
 const INSTAPAY_AUTO_PLATFORM_TABLES = ['instapay_auto_confirmations'];
 // COST-MEASURE-1217: one row per Workers AI call (neuron measuring), added after 0001 went live.
 const AI_CALL_METER_PLATFORM_TABLES = ['ai_call_meter', 'ai_call_meter_daily'];
+// BILLING-SWEEPS-1221: one row per day and mode of the daily billing sweeps, added after 0001 went live.
+const BILLING_CYCLE_RUN_PLATFORM_TABLES = ['billing_cycle_runs'];
 const onlyTables = (db, names) => ({
   ...db,
   tables: db.tables.filter(t => names.includes(t.name)),
@@ -847,6 +861,10 @@ function main() {
   const shopifyImportStoreSql = emitSql(
     onlyTables(out['store-do'], SHOPIFY_IMPORT_STORE_TABLES),
     'StoreDO Shopify import tables (plan 2026-11-30-shopify-clone), for StoreDOs that already ran 0001'
+  );
+  const backorderFillsStoreSql = emitSql(
+    onlyTables(out['store-do'], BACKORDER_FILLS_STORE_TABLES),
+    'StoreDO backorder_fills (register 3903), for StoreDOs that already ran 0001'
   );
   const booksOutboxStoreSql = emitSql(
     onlyTables(out['store-do'], BOOKS_OUTBOX_STORE_TABLES),
@@ -902,10 +920,23 @@ function main() {
       fs.readFileSync(path.join(pkg, 'migrations/store/0014_auto_book_existing_off.sql'), 'utf8'),
       // Row 3638: generated, the signup welcome-mail outcome columns.
       storeLateSql['migrations/store/0015_newsletter_welcome_email_status.sql'],
+      // APPEND-ONLY-1222: hand-written, gold_rates refuses edits and deletes.
+      fs.readFileSync(path.join(pkg, 'migrations/store/0016_gold_rates_append_only.sql'), 'utf8'),
       booksOutboxStoreSql,
       // BOOKS-SELF-CORRECT-1 step 1: hand-written, the triggers that fill books_outbox while the store's switch is on.
-      fs.readFileSync(path.join(pkg, 'migrations/store/0018_books_outbox_triggers.sql'), 'utf8')
+      fs.readFileSync(path.join(pkg, 'migrations/store/0018_books_outbox_triggers.sql'), 'utf8'),
+      // Row 1058: generated, what only the AI wrote on a product.
+      storeLateSql['migrations/store/0019_ai_write_marks.sql'],
+      // Hand-written: the partial index behind the revenue query's refund events.
+      fs.readFileSync(
+        path.join(pkg, 'migrations/store/0020_order_events_refund_index.sql'),
+        'utf8'
+      ),
+      // Hand-written: indexes behind the hourly sweeps and the shop list's price ceiling.
+      fs.readFileSync(path.join(pkg, 'migrations/store/0021_hot_path_indexes.sql'), 'utf8'),
+      backorderFillsStoreSql
     ),
+    'migrations/store/0022_backorder_fills.sql': backorderFillsStoreSql,
     'migrations/store/0003_analytics.sql': analyticsStoreSql,
     'migrations/store/0009_ai_replace_backups.sql': aiReplaceStoreSql,
     'migrations/store/0010_shopify_import.sql': shopifyImportStoreSql,
@@ -929,6 +960,10 @@ function main() {
     'migrations/platform/0028_ai_call_meter.sql': emitSql(
       onlyTables(out.d1, AI_CALL_METER_PLATFORM_TABLES),
       'D1 ai_call_meter + ai_call_meter_daily (COST-MEASURE-1217), for a D1 that already ran 0001'
+    ),
+    'migrations/platform/0029_billing_cycle_runs.sql': emitSql(
+      onlyTables(out.d1, BILLING_CYCLE_RUN_PLATFORM_TABLES),
+      'D1 billing_cycle_runs (BILLING-SWEEPS-1221), for a D1 that already ran 0001'
     ),
     ...Object.fromEntries(
       Object.entries(LATE_COLUMN_MIGRATIONS).map(([n, name]) => [

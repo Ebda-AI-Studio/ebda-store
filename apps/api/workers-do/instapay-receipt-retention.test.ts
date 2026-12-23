@@ -74,7 +74,7 @@ const row = (stub: Stub, id: string) =>
   );
 
 describe('M-025 InstaPay receipt retention on the store DO', () => {
-  it('approved: the screenshot is due at once; rejected only after 30 days; abandoned drafts after 30 days', async () => {
+  it('no screenshot is ever due for deletion, a rejected one included', async () => {
     const store = 'mv-ret-images';
     const stub = await bound(store);
     const approved = await receipt(stub, store, { status: 'approved', reviewedAt: Date.now() });
@@ -96,12 +96,12 @@ describe('M-025 InstaPay receipt retention on the store DO', () => {
       createdAt: Date.now() - 31 * DAY,
     });
     const r = await sweep(stub, store);
-    expect(r.due).toEqual([approved, rejOld, voidOld, draftOld].sort());
-    expect(r.due).not.toContain(rejNew);
-    expect(r.due).not.toContain(draftNew);
+    expect(r.due).toEqual([]);
+    for (const id of [approved, rejNew, rejOld, voidOld, draftNew, draftOld])
+      expect((await row(stub, id)).image_deleted_at).toBeNull();
   });
 
-  it('undecided proof loses its image after 90 days and its personal fields after 180; a live claim is untouched', async () => {
+  it('undecided proof keeps its image and loses its personal fields after 180; a live claim is untouched', async () => {
     const store = 'mv-ret-undecided';
     const stub = await bound(store);
     const live = await receipt(stub, store, {
@@ -117,9 +117,9 @@ describe('M-025 InstaPay receipt retention on the store DO', () => {
       submittedAt: Date.now() - 181 * DAY,
     });
     const r = await sweep(stub, store);
-    expect(r.due).toEqual([stale, older].sort());
+    expect(r.due).toEqual([]);
     expect(r.scrubbed).toBe(1);
-    expect((await row(stub, stale)).payer_name).toBe('Mona Adel'); // 91 days: image goes, fields stay
+    expect((await row(stub, stale)).payer_name).toBe('Mona Adel'); // 91 days: nothing goes
     expect((await row(stub, older)).payer_name).toBeNull(); // 181 days: scrubbed
     expect((await row(stub, live)).payer_name).toBe('Mona Adel');
   });
@@ -157,23 +157,28 @@ describe('M-025 InstaPay receipt retention on the store DO', () => {
     expect(y.personal_scrubbed_at).toBeNull();
   });
 
-  it('an erased receipt whose immediate delete missed, and an approved row whose delete was missed, are listed again (retry); a deleted image is not', async () => {
+  it('an erased rejected receipt whose immediate delete missed is not listed for deletion, nor an approved one with the 180-day mark', async () => {
     const store = 'mv-ret-retry';
     const stub = await bound(store);
     const erased = await receipt(stub, store, {
-      status: 'submitted',
-      submittedAt: Date.now(),
+      status: 'rejected',
+      reviewedAt: Date.now(),
       personalScrubbedAt: Date.now(),
     });
-    const missed = await receipt(stub, store, { status: 'approved', reviewedAt: Date.now() });
-    const done = await receipt(stub, store, {
+    const kept = await receipt(stub, store, {
+      status: 'approved',
+      reviewedAt: Date.now() - 181 * DAY,
+      personalScrubbedAt: Date.now(),
+    });
+    await receipt(stub, store, {
       status: 'approved',
       reviewedAt: Date.now(),
       imageDeletedAt: Date.now(),
     });
     const r = await sweep(stub, store);
-    expect(r.due).toEqual([erased, missed].sort());
-    expect(r.due).not.toContain(done);
+    expect(r.due).toEqual([]);
+    expect((await row(stub, erased)).image_deleted_at).toBeNull();
+    expect((await row(stub, kept)).image_deleted_at).toBeNull();
   });
 
   it('the sweep is idempotent: a second run scrubs nothing more', async () => {

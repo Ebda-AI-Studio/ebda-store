@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +13,8 @@ import {
   partitionCpuProblems,
   median,
   minSample,
+  nearCeilingWarnings,
+  printGzipContributors,
   relativeProblems,
   standInImporterProblems,
   verdict,
@@ -26,8 +29,11 @@ describe('API Worker startup budget verdict', () => {
   it('the recorded post-fix baseline passes', () => {
     expect(budgetProblems(ok, budget)).toEqual([]);
   });
-  it('the pre-fix startup CPU (164 ms) fails', () => {
-    expect(budgetProblems({ ...ok, startupCpuMs: 164 }, budget)).toHaveLength(1);
+  it("STARTUP-REAL-NUMBER-1221: the API has no absolute CPU ceiling (a local number is not Cloudflare's); the web budget still has one", () => {
+    expect(budgetProblems({ ...ok, startupCpuMs: 164 }, budget)).toEqual([]);
+    expect(
+      budgetProblems({ ...ok, startupCpuMs: webBudget.startupCpuMs + 1 }, webBudget)
+    ).toHaveLength(1);
   });
   it('each metric fails on its own', () => {
     expect(budgetProblems({ ...ok, bundleBytes: budget.bundleBytes + 1 }, budget)).toHaveLength(1);
@@ -35,8 +41,8 @@ describe('API Worker startup budget verdict', () => {
       budgetProblems({ ...ok, bundleGzipBytes: budget.bundleGzipBytes + 1 }, budget)
     ).toHaveLength(1);
   });
-  it('a missing measurement (NaN) never passes', () => {
-    expect(budgetProblems({ ...ok, startupCpuMs: NaN }, budget)).toHaveLength(1);
+  it('a missing measurement (NaN) never passes where a ceiling exists', () => {
+    expect(budgetProblems({ ...ok, startupCpuMs: NaN }, webBudget)).toHaveLength(1);
   });
   it('skipCpu leaves bundle gates in force but not the absolute CPU ceiling', () => {
     expect(budgetProblems({ ...ok, startupCpuMs: 189 }, budget, { skipCpu: true })).toEqual([]);
@@ -150,6 +156,32 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     const problems = bannedInputProblems(meta(['src/cf/modules/barcode-shape-masks.mjs']));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/barcode shape masks/);
+  });
+  it('the barcode shape outlines module may not enter worker.js (row 3841)', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/barcode-shapes.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/barcode shape outlines/);
+  });
+  it('the MCP server SDK may not re-enter worker.js, as the package or as the generated module', () => {
+    for (const f of [
+      '../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js',
+      'src/cf/modules/mcp-sdk.mjs',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/MCP server SDK/);
+    }
+  });
+  it('the S3 SDK may not re-enter worker.js, as the packages or as the generated module', () => {
+    for (const f of [
+      '../../node_modules/@aws-sdk/client-s3/dist-es/S3Client.js',
+      '../../node_modules/@smithy/core/dist-es/index.js',
+      'src/cf/modules/aws-s3.mjs',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/S3 SDK/);
+    }
   });
   it('the invoice font may not enter worker.js', () => {
     const problems = bannedInputProblems(meta(['src/cf/modules/invoice-font.mjs']));
@@ -268,6 +300,23 @@ describe('the startup CPU gate can never be silently off (Ruling WORKER-CPU-GATE
       verdict({ measured: m(200), budget: webBudget, gate, baselineMs: 100, prMs: 200 })
     ).toHaveLength(1);
   });
+  it('a baseline that could not be built is red for an app with no absolute ceiling (the API), never a warning only', () => {
+    const problems = verdict({
+      measured: { startupCpuMs: 60, bundleBytes: 1, bundleGzipBytes: 1 },
+      budget,
+      gate: noBaseline,
+    });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/startup CPU was NOT checked/);
+    // main and the nightly ask for no baseline: Cloudflare's own number is read after the deploy
+    expect(
+      verdict({
+        measured: { startupCpuMs: 60, bundleBytes: 1, bundleGzipBytes: 1 },
+        budget,
+        gate: cpuGate({}),
+      })
+    ).toEqual([]);
+  });
   it('no baseline requested (main, nightly) is the absolute ceiling', () => {
     const gate = cpuGate({});
     expect(gate.skipAbsoluteCpu).toBe(false);
@@ -350,7 +399,7 @@ describe('MQ-WEB-DRYRUN-1: admin startup CPU on a push to main is report-only (M
     expect(ci.match(/--cpu-report-only/g)).toHaveLength(1);
     expect(ci).toMatch(/--app admin --runs 5 --cpu-report-only --record/);
     expect(ci).not.toMatch(/--app (web|api) [^\n]*--cpu-report-only/);
-    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref origin\/main --record/);
+    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref "\$base" --record/);
   });
 });
 
@@ -387,5 +436,42 @@ describe('what a change adds to the bundle is printed', () => {
       'api gzipped bundle vs origin/main: +10000 B (origin/main 2360000 B)'
     );
     expect(bundleGrowthLine('api', 2_359_000, 2_360_000, 'origin/main')).toContain(': -1000 B');
+  });
+});
+
+describe('QUEUE-RED-ROOTS: size reports (OPTIMIZE-1221)', () => {
+  const b = { bundleBytes: 1000, bundleGzipBytes: 400 };
+  it('warns from 95% of a ceiling, never below, and says nothing over it (that is the blocking problem)', () => {
+    expect(nearCeilingWarnings({ bundleBytes: 940, bundleGzipBytes: 379 }, b)).toEqual([]);
+    const w = nearCeilingWarnings({ bundleBytes: 500, bundleGzipBytes: 381 }, b);
+    expect(w).toHaveLength(1);
+    expect(w[0]).toContain('gzipped bundle size is at 95.3%');
+    expect(nearCeilingWarnings({ bundleBytes: 1001, bundleGzipBytes: 401 }, b)).toEqual([]);
+  });
+  it('the admin ceiling stays the one Ahmad set (never raised to make a red go away)', () => {
+    expect(adminBudget.bundleGzipBytes).toBe(3_900_000);
+  });
+  it('ranks packages and files by their real gzip size and skips the static assets', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'gz-contrib-'));
+    try {
+      const put = (rel: string, body: string) => {
+        mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        writeFileSync(path.join(dir, rel), body);
+      };
+      const noise = Array.from({ length: 4000 }, (_, i) => `v${i}=${(i * 7919) % 10007};`).join('');
+      put('server-functions/default/node_modules/big-lib/index.js', noise);
+      put('server-functions/default/node_modules/small-lib/index.js', 'x=1;');
+      put('server-functions/default/handler.mjs', 'export {}');
+      put('assets/huge.js', noise.repeat(4));
+      const lines: string[] = [];
+      const r = printGzipContributors(dir, 30, (l: string) => lines.push(l));
+      expect(r.found).toBe(true);
+      expect(r.pkgs[0][0]).toBe('big-lib');
+      expect(JSON.stringify(r.files)).not.toContain('assets');
+      expect(lines.join('\n')).toContain('gzip contributors by package');
+      expect(printGzipContributors(path.join(dir, 'nope'), 30, () => {}).found).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

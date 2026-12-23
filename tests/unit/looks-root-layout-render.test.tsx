@@ -32,6 +32,9 @@ vi.mock('../../apps/web/src/components/ServiceWorkerRegistration', () => ({
 }));
 vi.mock('../../apps/web/src/components/ScrollToTop', () => ({ ScrollToTop: Null }));
 vi.mock('../../apps/web/src/components/SkipLink', () => ({ SkipLink: Null }));
+vi.mock('../../apps/web/src/components/InstallAppMessage', () => ({
+  InstallAppMessage: Null,
+}));
 vi.mock('../../apps/web/src/components/PushNotificationPrompt', () => ({
   PushNotificationPrompt: Null,
 }));

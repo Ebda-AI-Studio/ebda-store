@@ -1,5 +1,5 @@
 {
   "_": "NEON-ZERO residue ratchet: `node scripts/cf/decommission-neon.mjs residue` must report <= max. Lower it in the same PR that removes files; never raise it.",
-  "raised": "369 -> 370 by Ahmad's decision PG-RESIDUE-RATCHET-370 (2026-12-15, DECISIONS.md): the #815 tax-archive tests mock the existing fiscal-document serial allocator's $queryRaw. Lower it again when that allocator moves off $queryRaw.",
-  "max": 370
+  "raised": "369 -> 370 by Ahmad's decision PG-RESIDUE-RATCHET-370 (2026-12-15, DECISIONS.md): the #815 tax-archive tests mock the existing fiscal-document serial allocator's $queryRaw. Lower it again when that allocator moves off $queryRaw. 370 -> 371 by GROUP-A-1222 question 11 (2026-12-22): .github/workflows/defence-mutation-record.yml gives the all-tier defence record a temporary CI Postgres. Lower it when the integration-tier defences no longer need one.",
+  "max": 371
 }

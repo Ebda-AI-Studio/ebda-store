@@ -15,7 +15,7 @@ import { importCsvToPlatformCsv } from '../services/csv-import';
 import { buildImportPreview, mergeImportCheckErrors } from '../services/import-preview';
 import { currentStoreId, prisma, ProductStatus } from '@ebda/database';
 import { storeDb, storeWriter } from '../lib/repo-factory';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminPollLimiter, auditLog, exportLimiter, writeLimiter } from '../middleware/security';
 import { inngest } from '../lib/inngest/client';
 import { streamXlsxResponse } from '../lib/exports/xlsx';
 import { tenantContext } from '../middleware/tenant-context';
@@ -72,6 +72,7 @@ const MAX_XLSX_BYTES = 10 * 1024 * 1024;
 router.get(
   '/:storeId/bulk/export',
   authenticate,
+  exportLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -121,6 +122,7 @@ router.get(
 router.get(
   '/:storeId/bulk/export.xlsx',
   authenticate,
+  exportLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -258,6 +260,7 @@ router.get(
 router.get(
   '/:storeId/bulk/template',
   authenticate,
+  exportLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (_req: Request, res: Response, next: NextFunction) => {
@@ -538,6 +541,7 @@ router.post(
 router.get(
   '/:storeId/bulk/import-jobs/:jobId',
   authenticate,
+  adminPollLimiter, // the import screen asks every 1.5 s until the job ends
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {

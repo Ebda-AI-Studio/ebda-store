@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut, apiPatch, apiDelete } from '../../../../lib/api';
 import { textFieldValue } from '../../../../lib/form-text';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
@@ -70,8 +71,12 @@ export default function TaxSettingsPage() {
   // Latest-request-wins: a slower response for the previous filter must not repaint its rows.
   const beginRequest = useLatestRequest();
 
+  // A failed load is its own state: it must never read as "tax is off" or "no rates".
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadedRef = useRef(false);
+
   const fetchSettings = useCallback(async () => {
-    const { data } = await apiGet<{ settings: TaxSettings }>(
+    const { data, error } = await apiGet<{ settings: TaxSettings }>(
       `/api/v1/stores/${storeId}/tax/settings`
     );
     if (data) {
@@ -84,6 +89,7 @@ export default function TaxSettingsPage() {
           : { taxEnabled: false, taxIncludedInPrice: false }
       );
     }
+    return error?.message;
   }, [storeId]);
 
   const fetchRates = useCallback(async () => {
@@ -93,7 +99,7 @@ export default function TaxSettingsPage() {
       qs.set('includeInactive', 'true');
     }
 
-    const { data } = await apiGet<{ rates: TaxRate[] }>(
+    const { data, error } = await apiGet<{ rates: TaxRate[] }>(
       `/api/v1/stores/${storeId}/tax/rates?${qs}`
     );
     if (!isLatest()) return;
@@ -109,11 +115,18 @@ export default function TaxSettingsPage() {
       setRates(allRates);
       setActiveRates((data.rates || []).filter((r: TaxRate) => r.isActive));
     }
+    return error?.message;
   }, [storeId, filter, beginRequest]);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
-    await Promise.all([fetchSettings(), fetchRates()]);
+    const failed = await Promise.all([fetchSettings(), fetchRates()]);
+    // Only a page that never loaded is replaced: a filter change that fails leaves the settings on screen.
+    if (!loadedRef.current) {
+      const message = failed.find(Boolean) ?? null;
+      loadedRef.current = !message;
+      setLoadError(message);
+    }
     setLoading(false);
   }, [fetchSettings, fetchRates]);
 
@@ -280,6 +293,8 @@ export default function TaxSettingsPage() {
           <div className="flex items-center justify-center h-64">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
           </div>
+        ) : loadError ? (
+          <ErrorState message={loadError} onRetry={() => void fetchAll()} />
         ) : (
           <>
             <TaxSteps steps={taxSteps} />

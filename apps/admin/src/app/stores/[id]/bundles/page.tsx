@@ -50,11 +50,12 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { formatPrice, minorToMajor } from '@/lib/format';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ImageUpload } from '../../../../components/ImageUpload';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { BundleItemPicker, type BundleItemRow } from './_components/BundleItemPicker';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
-import { dateTimeLocalValue } from '@/lib/form-text';
+import { dateFieldValue, dateTimeLocalValue } from '@/lib/form-text';
 import {
   computeAvailability,
   computeComponentSum,
@@ -164,13 +165,23 @@ export default function BundlesPage() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [allocationSuggestion, setAllocationSuggestion] = useState<number | null>(null);
 
+  // A failed load is its own state: it must never read as "you have no bundles".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchBundles = useCallback(async () => {
     try {
-      const { data } = await apiGet<{ bundles: Bundle[] }>(`/api/v1/stores/${storeId}/bundles`);
+      const { data, error: apiError } = await apiGet<{ bundles: Bundle[] }>(
+        `/api/v1/stores/${storeId}/bundles`
+      );
+      if (apiError) {
+        setLoadError(apiError.message || t('loadFailed'));
+        return;
+      }
       setBundles(data?.bundles ?? []);
+      setLoadError(null);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('loadFailed'));
+      setLoadError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -201,11 +212,13 @@ export default function BundlesPage() {
 
       const productById = new Map<string, { trackInventory: boolean; totalInventory: number }>();
       if (productIds.length > 0) {
-        const { data } = await apiGet<{
+        const { data, error: stockError } = await apiGet<{
           products: Array<{ id: string; trackInventory: boolean; totalInventory: number }>;
         }>(
           `/api/v1/stores/${storeId}/products?ids=${productIds.join(',')}&limit=${productIds.length}`
         );
+        // A failed read is not "no stock": the preview would show the bundle as sold out.
+        if (stockError) throw new Error(stockError.message || t('loadFailed'));
         for (const p of data?.products ?? []) productById.set(p.id, p);
       }
 
@@ -215,9 +228,10 @@ export default function BundlesPage() {
       const variantInventoryById = new Map<string, number>();
       await Promise.all(
         variantProductIds.map(async pid => {
-          const { data } = await apiGet<{ variants: Array<{ id: string; inventory: number }> }>(
-            `/api/v1/stores/${storeId}/products/${pid}/variants`
-          );
+          const { data, error: stockError } = await apiGet<{
+            variants: Array<{ id: string; inventory: number }>;
+          }>(`/api/v1/stores/${storeId}/products/${pid}/variants`);
+          if (stockError) throw new Error(stockError.message || t('loadFailed'));
           for (const v of extractVariantOptions(data)) variantInventoryById.set(v.id, v.inventory);
         })
       );
@@ -279,6 +293,8 @@ export default function BundlesPage() {
       });
       setSlugTouched(true); // editing an existing slug should never auto-rewrite
       setShowModal(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoadingDetail(false);
     }
@@ -362,8 +378,8 @@ export default function BundlesPage() {
         pricingType: form.pricingType,
         pricingValue: pricingValueFils,
         isActive: form.isActive,
-        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
-        expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        startsAt: dateFieldValue(form.startsAt, 'update'),
+        expiresAt: dateFieldValue(form.expiresAt, 'update'),
         items: form.items.map(it => ({
           productId: it.productId,
           variantId: it.variantId ?? null,
@@ -544,6 +560,14 @@ export default function BundlesPage() {
 
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
+        ) : loadError ? (
+          <ErrorState
+            message={loadError}
+            onRetry={() => {
+              setLoading(true);
+              void fetchBundles();
+            }}
+          />
         ) : bundles.length === 0 ? (
           <div className="rounded-md border border-dashed py-12 text-center">
             <p className="text-sm font-medium">{t('emptyTitle')}</p>

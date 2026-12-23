@@ -1,7 +1,9 @@
+import { reportersWithFileStart } from '../../scripts/ci/vitest-file-start-reporter.mjs';
 import { defineConfig } from 'vitest/config';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { doOutbound, doOutboundWorker } from './workers-test/fixtures/do-outbound';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const booksRunbook = (name: string) =>
@@ -25,6 +27,10 @@ export default defineConfig(async () => {
         miniflare: {
           compatibilityDate: '2026-08-01',
           compatibilityFlags: ['nodejs_compat'],
+          // No way out to the internet: what a test did not stub is recorded and fails it (workers-do/outbound-setup.ts).
+          outboundService: 'outbound-stub',
+          serviceBindings: { OUTBOUND_GUARD: doOutbound },
+          workers: [doOutboundWorker],
           // N-9: envelope key for the encrypted customer-credential backup (test value only)
           bindings: {
             CARD_REPORT: process.env.CARD_REPORT ?? '',
@@ -92,10 +98,15 @@ export default defineConfig(async () => {
       },
     },
     test: {
-      globalSetup: ['../../tests/global-setup-assistant-assets.ts'],
+      globalSetup: [
+        '../../tests/global-setup-assistant-assets.ts',
+        './workers-test/fixtures/outbound-end-check.ts',
+      ],
       include: ['workers-do/**/*.test.ts'],
+      setupFiles: ['./workers-do/outbound-setup.ts'],
       testTimeout: 30_000,
       hookTimeout: 30_000,
+      reporters: reportersWithFileStart(),
     },
   };
 });

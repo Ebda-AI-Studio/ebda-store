@@ -151,7 +151,7 @@ describe('New return: refund total on the line-selection step', () => {
     await waitFor(() =>
       expect(screen.getByTestId('new-return-estimate').textContent).toContain('"amount":"200.00"')
     );
-    expect(screen.getByTestId('new-return-estimate').textContent).toContain('"currency":"EGP"');
+    expect(screen.getByTestId('new-return-estimate').textContent).toContain('"currency":"ج.م"');
     // tick the second line too: re-quoted for 3 units
     fireEvent.click(screen.getByLabelText(/Hat/));
     await waitFor(() =>

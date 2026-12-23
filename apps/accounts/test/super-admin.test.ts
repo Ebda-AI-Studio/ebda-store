@@ -336,7 +336,9 @@ describe('first-factor bootstrap for a platform admin (Ruling ID-15)', () => {
       (await verify(secret, bearer, { enrolmentToken: 'not-the-token', emailCode: c })).status
     ).toBe(403);
     const t = await token(u.id);
-    expect((await verify(secret, bearer, { enrolmentToken: t, emailCode: '000000' })).status).toBe(
+    // never the mailed code: a fixed '000000' is sometimes the real one
+    const wrongCode = c === '000000' ? '111111' : '000000';
+    expect((await verify(secret, bearer, { enrolmentToken: t, emailCode: wrongCode })).status).toBe(
       403
     );
     expect(await factorCount(u.id)).toBe(0);
@@ -433,8 +435,10 @@ describe('first-factor bootstrap for a platform admin (Ruling ID-15)', () => {
     expect(((await none.json()) as { error: { code: string } }).error.code).toBe(
       'EMAIL_CODE_REQUIRED'
     );
-    await code(m, bearer);
-    const wrong = await verify(secret, bearer, { emailCode: '000000' });
+    const mailed = await code(m, bearer);
+    const wrong = await verify(secret, bearer, {
+      emailCode: mailed === '000000' ? '111111' : '000000',
+    });
     expect(wrong.status).toBe(403);
     expect(((await wrong.json()) as { error: { code: string } }).error.code).toBe(
       'EMAIL_CODE_INVALID'

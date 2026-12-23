@@ -69,7 +69,10 @@ vi.mock('@api/middleware/feature-gate', () => ({
       next(),
 }));
 
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   couponValidateLimiter: (_req: any, _res: any, next: any) => next(),
   couponValidateDistinctLimiter: (_req: any, _res: any, next: any) => next(),
   publicTenantLimiter: (_req: any, _res: any, next: any) => next(),
@@ -339,7 +342,7 @@ describe('POST /public/:storeId/coupons/validate — storefront cart lines (#136
     mockPrisma.coupon.findFirst.mockResolvedValue(couponRow({ customerGroupId: 'vip-group' }));
     mockPrisma.product.findMany.mockResolvedValue([{ id: 'p1', categories: [] }]);
     mockPrisma.order.count.mockResolvedValue(2);
-    mockLoadBuyerGroup.mockResolvedValue({ id: 'vip-group' });
+    mockLoadBuyerGroup.mockResolvedValue({ id: 'vip-group', isActive: true });
 
     const res = await request(app)
       .post(`/api/v1/stores/public/${STORE_ID}/coupons/validate`)

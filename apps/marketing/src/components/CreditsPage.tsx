@@ -1,4 +1,5 @@
 import '@/app/credits.css';
+import { BRAND } from '@ebda/shared/brand';
 import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { COPY } from '../lib/content';
@@ -13,6 +14,13 @@ import { JsonLd } from './JsonLd';
 export function CreditsPage({ locale }: { locale: Locale }) {
   const c = COPY[locale];
   const p = c.creditsPage;
+  // Our own models carry our name: in Arabic on the Arabic page (NAMES-AR-WHOLE-1223).
+  const shown = (s: string) =>
+    locale === 'ar'
+      ? s
+          .replace(BRAND.company.shortNameEn, BRAND.company.shortNameAr)
+          .replace('modelled in code with three.js', 'معمول بالكود بـ three.js')
+      : s;
   return (
     <>
       <JsonLd data={pageJsonLd(locale, 'credits', p.title, p.desc)} />
@@ -37,11 +45,11 @@ export function CreditsPage({ locale }: { locale: Locale }) {
                   <dl>
                     <div>
                       <dt>{p.author}</dt>
-                      <dd>{m.author}</dd>
+                      <dd>{shown(m.author)}</dd>
                     </div>
                     <div>
                       <dt>{p.source}</dt>
-                      <dd>{m.sourceName}</dd>
+                      <dd>{shown(m.sourceName)}</dd>
                     </div>
                     <div>
                       <dt>{p.license}</dt>

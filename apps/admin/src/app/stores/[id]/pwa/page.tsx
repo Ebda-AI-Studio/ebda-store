@@ -6,6 +6,7 @@ import type { StoreTheme } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
+import { ErrorState } from '../../../../components/ErrorState';
 import { AutoPopulateBanner } from './_components/AutoPopulateBanner';
 import { PwaBenefits } from './_components/PwaBenefits';
 import { PwaBranding } from './_components/PwaBranding';
@@ -29,6 +30,8 @@ export default function PWASettingsPage() {
   const {
     storeInfo,
     loading,
+    loadError,
+    reload,
     saving,
     pwaEnabled,
     settings,
@@ -47,8 +50,8 @@ export default function PWASettingsPage() {
   const [baseline, setBaseline] = useState<string | null>(null);
   const snapshot = JSON.stringify(settings);
   useEffect(() => {
-    if (!loading && baseline === null) setBaseline(snapshot);
-  }, [loading, baseline, snapshot]);
+    if (!loading && !loadError && baseline === null) setBaseline(snapshot);
+  }, [loading, loadError, baseline, snapshot]);
   const dirty = pwaEnabled && baseline !== null && snapshot !== baseline;
 
   const handleSaveSettings = async () => {
@@ -67,6 +70,8 @@ export default function PWASettingsPage() {
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
         </div>
+      ) : loadError !== null ? (
+        <ErrorState message={loadError} onRetry={reload} />
       ) : (
         <div className="space-y-6 pb-24">
           <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-md border border-border bg-card p-4">

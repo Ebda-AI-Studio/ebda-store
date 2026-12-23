@@ -361,7 +361,12 @@ describe('partial returns, and a full refund after them', () => {
       await f.returnEvent(a);
       expect((await f.docs()).map(d => d.total)).toEqual([5000, 7000]);
       const liability = code ? 12000 : 0;
-      if (code) expect(await f.net(code)).toBe(liability);
+      const expectLiability = async () =>
+        expect([await f.net('2150'), await f.net('2160')]).toEqual([
+          code === '2150' ? liability : 0,
+          code === '2160' ? liability : 0,
+        ]);
+      await expectLiability();
       expect(await f.cash()).toBe(SALE - (code ? 0 : 12000));
       // the kept shipping goes back last, in cash, as a refund of the whole order
       await f.op('refundBook', { orderId: f.oid });
@@ -369,7 +374,7 @@ describe('partial returns, and a full refund after them', () => {
       await f.wholeEvent();
       expect(await f.credited()).toBe(SALE);
       expect((await f.docs()).reduce((n, d) => n + d.vat, 0)).toBe(VAT);
-      if (code) expect(await f.net(code)).toBe(liability);
+      await expectLiability();
       expect(await f.cash()).toBe(liability); // the cash that became store credit was never paid out
       for (const c of ['4000', '4010', '2100', '4090', '5000']) expect(await f.net(c)).toBe(0);
       await f.balanced();

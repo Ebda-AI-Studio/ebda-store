@@ -25,6 +25,8 @@ export interface RefundQuote {
     orderItemId: string;
     productId: string;
     name: string;
+    /** Absent: an older API. */
+    nameAr?: string | null;
     unitPrice: number;
     quantity: number;
     remaining: number;
@@ -33,6 +35,11 @@ export interface RefundQuote {
   }>;
   /** the delivery fee the customer paid (piastres): not in `estimate`. Absent: an older API. */
   shipping?: number;
+  /** REFUND-LIKE-SHOPIFY-1221: the delivery fee not yet refunded (piastres). Absent: an older API. */
+  shippingRefundable?: number;
+  /** REFUND-LIKE-SHOPIFY-1221: store credit needs a registered customer and the wallet feature. Absent: an older API (no store credit). */
+  storeCreditAvailable?: boolean;
+  storeCreditUnavailableReason?: 'guest' | 'wallet_off' | null;
   estimate: number | null;
   /** per way of paying back: what goes outside the customer wallet and what goes to it. Absent: an older API. */
   figures?: Record<
@@ -40,6 +47,8 @@ export interface RefundQuote {
     { outside: number; wallet: number } | null
   > | null;
   coversWholeOrder: boolean;
+  /** when the lines cover the whole order: `figures` with the delivery fee kept, and given back. Absent: an older API. */
+  feeFigures?: Record<'kept' | 'returned', NonNullable<RefundQuote['figures']>> | null;
   canRefundToOriginal: boolean;
   /** REFUND-GATE-1: false = the plan lacks `returns`: money still refunds, but nothing is restocked (no restock choice). Absent (older API) = on. */
   returnsEnabled?: boolean;

@@ -1546,6 +1546,7 @@ const statementsListSchema = z.object({
 router.get(
   '/:storeId/finance/bank-statements',
   ...bankRecMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = statementsListSchema.parse(req.query);
@@ -1591,6 +1592,7 @@ router.get(
 router.get(
   '/:storeId/finance/bank-statements/:sid',
   ...bankRecMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const db = await storeDb(req.params.storeId);
@@ -1637,6 +1639,7 @@ router.get(
 router.get(
   '/:storeId/finance/bank-statements/:sid/reconciliation-difference',
   ...bankRecMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // Verify statement ownership before running the difference query
@@ -1675,6 +1678,7 @@ const txListSchema = z.object({
 router.get(
   '/:storeId/finance/bank-statements/:sid/transactions',
   ...bankRecMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // Verify statement belongs to this store

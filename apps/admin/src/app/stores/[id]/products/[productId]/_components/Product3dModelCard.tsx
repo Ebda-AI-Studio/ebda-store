@@ -10,6 +10,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import type { ProductModelViewerHandle } from '@ebda/ui/model3d';
@@ -60,7 +61,7 @@ interface AdminModel {
   arEnabled: boolean;
   materials: Array<{ index: number; name: string }>;
   gltfVariants: string[];
-  stats: { vertices?: number; meshes?: number; textures?: number };
+  stats: { vertices?: number; meshes?: number; textures?: number; originalBytes?: number };
   bindings: Binding[];
 }
 
@@ -110,12 +111,14 @@ function xhrUpload(
   url: string,
   file: Blob,
   fileName: string,
-  onProgress: ProgressFn
+  onProgress: ProgressFn,
+  original?: File
 ): Promise<UploadResult> {
   return new Promise(resolve => {
     const xhr = new XMLHttpRequest();
     const form = new FormData();
     form.append('file', file, fileName);
+    if (original) form.append('original', original, original.name);
     xhr.upload.addEventListener('progress', e => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
     });
@@ -197,6 +200,9 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   const askConfirm = useConfirm();
 
   const [loading, setLoading] = useState(true);
+  // A model that could not be read is not "no model yet": an upload here would replace it with its colours unlinked.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [model, setModel] = useState<AdminModel | null>(null);
   const [options, setOptions] = useState<OptionRow[]>([]);
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -233,8 +239,11 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data } = await apiGet<{ model: AdminModel | null; options: OptionRow[] }>(base);
+      const { data, error } = await apiGet<{ model: AdminModel | null; options: OptionRow[] }>(
+        base
+      );
       if (cancelled) return;
+      setLoadError(error ? error.message : null);
       if (data) {
         setOptions(data.options);
         adopt(data.model, data.options);
@@ -244,7 +253,7 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
     return () => {
       cancelled = true;
     };
-  }, [base, adopt]);
+  }, [base, adopt, attempt]);
 
   useEffect(
     () => () => {
@@ -256,14 +265,24 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   async function onGlbPicked(file: File | undefined) {
     if (!file) return;
     setNotice(null);
-    const check = validateGlb(new Uint8Array(await file.arrayBuffer()));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const check = validateGlb(bytes);
     if (!check.ok) {
       toastError(t('uploadFailed'), model3dErrorMessage(check.code, adminUiLocale()));
       return;
     }
     setBusy(true);
     setProgress(0);
-    const res = await xhrUpload(`${getApiUrl()}${base}/glb`, file, file.name, setProgress);
+    // a smaller copy made here, on the merchant's device; their own file goes up beside it and is kept
+    const small = await import('@/lib/shrink-glb').then(m => m.shrinkGlb(bytes)).catch(() => null);
+    const served = small ? new Blob([small as BlobPart], { type: 'model/gltf-binary' }) : file;
+    const res = await xhrUpload(
+      `${getApiUrl()}${base}/glb`,
+      served,
+      file.name,
+      setProgress,
+      small ? file : undefined
+    );
     setBusy(false);
     setProgress(null);
     if (!res.ok) {
@@ -272,7 +291,7 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
       return;
     }
     if (localUrl) URL.revokeObjectURL(localUrl);
-    setLocalUrl(URL.createObjectURL(file));
+    setLocalUrl(URL.createObjectURL(served));
     const m = res.body?.data?.model ?? null;
     adopt(m, options);
     const warnings: string[] = res.body?.data?.warnings ?? [];
@@ -407,6 +426,15 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
     );
   }
 
+  if (loadError !== null) {
+    return (
+      <section className="rounded-md border bg-card p-6">
+        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+        <ErrorState compact message={loadError} onRetry={() => setAttempt(n => n + 1)} />
+      </section>
+    );
+  }
+
   const hasTargets = !!model && (model.materials.length > 0 || model.gltfVariants.length > 0);
 
   return (
@@ -489,6 +517,11 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
                 vertices: (model.stats.vertices ?? 0).toLocaleString(intlLocaleForUi()),
                 materials: model.materials.length,
               })}
+              {model.stats.originalBytes ? (
+                <span className="block">
+                  {t('originalKept', { mb: mb(model.stats.originalBytes) })}
+                </span>
+              ) : null}
             </p>
             {notice && (
               <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">{notice}</p>

@@ -369,6 +369,9 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
     await purge([`layout:${ID}`]);
     clock += 3_000;
     expect(await open()).toBe('MISS active');
+    clock += 305_000; // a copy built within 5 min of a purge ends with that window
+    newIsolate();
+    expect(await open()).toBe('MISS active');
     clock += 5 * HOUR;
     newIsolate();
     expect(await open()).toBe('STALE active');
@@ -407,6 +410,9 @@ describe('a purge that is lost: a stored page ends 6 h after its store lookup wa
     clock += 3_000;
     expect(await open('/ar/about', 'id')).toBe(`MISS ${OTHER}`);
     pages = pagesOfOldShop; // another data centre, which still holds the old shop's page
+    newIsolate();
+    expect(await open('/ar/about', 'id')).toBe(`MISS ${OTHER}`);
+    clock += 305_000; // a copy built within 5 min of a purge ends with that window
     newIsolate();
     expect(await open('/ar/about', 'id')).toBe(`MISS ${OTHER}`);
     clock += 2 * HOUR;

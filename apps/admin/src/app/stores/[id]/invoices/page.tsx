@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -50,8 +50,13 @@ export default function InvoicesPage() {
     [storeId, docType, search]
   );
 
+  // A search or filter change starts a new list: a load-more answer still in flight for the old one is dropped.
+  const listGen = useRef(0);
+
   useEffect(() => {
     let cancelled = false;
+    listGen.current += 1;
+    setLoadingMore(false);
     setLoading(true);
     setError(false);
     void fetchPage(null).then(({ data, error: err }) => {
@@ -69,7 +74,9 @@ export default function InvoicesPage() {
   const loadMore = async () => {
     if (!nextCursor) return;
     setLoadingMore(true);
+    const gen = listGen.current;
     const { data, error: err } = await fetchPage(nextCursor);
+    if (gen !== listGen.current) return;
     if (err) setError(true);
     else {
       setDocuments(prev => [...prev, ...(data?.documents ?? [])]);

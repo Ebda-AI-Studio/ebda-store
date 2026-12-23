@@ -6,6 +6,7 @@ import { useT } from '@/i18n/useT';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../../lib/api';
 import { textFieldValue } from '../../../../../lib/form-text';
 import type { StoreBranding } from './types';
+import { ErrorState } from '@/components/ErrorState';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -91,6 +92,9 @@ export function LocationsTab({ storeId, branding, onChange }: LocationsTabProps)
   const [locations, setLocations] = useState<Location[]>([]);
   const [store, setStore] = useState<StoreInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // A failed read is not "no branches yet" (register row 4204); a retry reads both again.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   // Form state — null = closed, 'new' = create, string id = edit
   const [formMode, setFormMode] = useState<null | 'new' | string>(null);
@@ -114,6 +118,7 @@ export function LocationsTab({ storeId, branding, onChange }: LocationsTabProps)
         apiGet<{ store: StoreInfo }>(`/api/v1/stores/${storeId}`),
       ]);
       if (cancelled) return;
+      setLoadError(locationsRes.error ? locationsRes.error.message : null);
       if (locationsRes.data?.locations) setLocations(locationsRes.data.locations);
       if (storeRes.data?.store) setStore(storeRes.data.store);
       setIsLoading(false);
@@ -121,7 +126,7 @@ export function LocationsTab({ storeId, branding, onChange }: LocationsTabProps)
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
   function openNew() {
     setFormData(EMPTY_FORM);
@@ -658,6 +663,8 @@ export function LocationsTab({ storeId, branding, onChange }: LocationsTabProps)
             ))}
           </ul>
         </div>
+      ) : loadError !== null && locations.length === 0 ? (
+        <ErrorState message={loadError} onRetry={() => setAttempt(n => n + 1)} />
       ) : locations.length === 0 ? (
         <div className="rounded-md border bg-card">
           <div className="p-10 text-center">

@@ -1,4 +1,16 @@
-import { formatMoney, minorToDecimalString, withNumerals } from '@ebda/shared';
+import {
+  formatMoney,
+  minorToDecimalString,
+  resolveStoreTimeZone,
+  withNumerals,
+} from '@ebda/shared';
+import {
+  storeDayRange,
+  storeEndOfDay,
+  storeStartOfDay,
+  storeTimeZone,
+  storeWallDate,
+} from './store-time';
 
 /** Document kinds the fiscal-document API issues (rulings MONEYB-1, MONEYB-4). */
 export const FISCAL_DOC_TYPES = [
@@ -53,24 +65,23 @@ export interface ArchiveStoreSummary {
 
 export type ArchivePeriod = 'thisMonth' | 'lastMonth' | 'thisYear';
 
-/** ISO bounds of a preset period in the viewer's local calendar. */
+/** ISO bounds of a preset period in the store's calendar (Cairo on platform pages). */
 export function periodRange(period: ArchivePeriod, now = new Date()): { from: string; to: string } {
-  const y = now.getFullYear();
-  const m = now.getMonth();
+  const today = storeWallDate(now);
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  const start = (year: number, month: number) =>
+    storeStartOfDay(new Date(year, month, 1)).toISOString();
   if (period === 'lastMonth')
-    return {
-      from: new Date(y, m - 1, 1).toISOString(),
-      to: new Date(y, m, 1, 0, 0, 0, -1).toISOString(),
-    };
-  if (period === 'thisYear')
-    return { from: new Date(y, 0, 1).toISOString(), to: now.toISOString() };
-  return { from: new Date(y, m, 1).toISOString(), to: now.toISOString() };
+    return { from: start(y, m - 1), to: storeEndOfDay(new Date(y, m, 0)).toISOString() };
+  if (period === 'thisYear') return { from: start(y, 0), to: now.toISOString() };
+  return { from: start(y, m), to: now.toISOString() };
 }
 
-/** `YYYY-MM-DD` from a date input → ISO instant at the start / end of that local day. */
+/** `YYYY-MM-DD` from a date input → ISO instant at the start / end of that day. */
 export function dayBound(day: string, end: boolean): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-  return new Date(`${day}T${end ? '23:59:59.999' : '00:00:00'}`).toISOString();
+  const range = storeDayRange(day, day);
+  return range ? (end ? range.endDate : range.startDate).toISOString() : null;
 }
 
 export function formatFiscalMoney(minor: number, currency: string, locale: string): string {
@@ -80,18 +91,12 @@ export function formatFiscalMoney(minor: number, currency: string, locale: strin
 
 /** Issue date in the store's timezone (an Egyptian merchant's day, not the browser's). */
 export function formatFiscalDate(iso: string, locale: string, timeZone?: string | null): string {
-  const opts = withNumerals({
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: timeZone || undefined,
-  });
-  try {
-    return new Date(iso).toLocaleString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', opts);
-  } catch {
-    // An unknown timezone string must not blank the row.
-    return new Date(iso).toLocaleString(
-      locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB',
-      withNumerals({ dateStyle: 'medium', timeStyle: 'short' })
-    );
-  }
+  return new Date(iso).toLocaleString(
+    locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB',
+    withNumerals({
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: timeZone ? resolveStoreTimeZone(timeZone) : storeTimeZone(),
+    })
+  );
 }

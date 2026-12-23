@@ -6,6 +6,7 @@ import { Input } from '@ebda/ui';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../../../../lib/api';
+import { ErrorState } from '@/components/ErrorState';
 
 export interface ProductSummary {
   id: string;
@@ -31,40 +32,51 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
   const [results, setResults] = useState<ProductSummary[]>([]);
   const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Retry runs the search again through the effect below, so it can be cancelled like any other.
+  const [attempt, setAttempt] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const search = useCallback(
-    async (q: string) => {
+    async (q: string, signal: AbortSignal) => {
       if (!q.trim()) {
         setResults([]);
         setOpen(false);
+        setSearching(false);
         return;
       }
       setSearching(true);
       try {
-        const { data } = await apiGet<{ products: ProductSummary[] }>(
-          `/api/v1/stores/${storeId}/products?search=${encodeURIComponent(q)}&limit=25`
+        const { data, error } = await apiGet<{ products: ProductSummary[] }>(
+          `/api/v1/stores/${storeId}/products?search=${encodeURIComponent(q)}&limit=25`,
+          undefined,
+          signal
         );
+        if (signal.aborted) return; // a newer search replaced this one
+        // A failed search is not "no results".
+        setLoadError(error ? error.message : null);
         const filtered = (data?.products ?? []).filter(p => !excludeIds.includes(p.id));
         setResults(filtered);
         setOpen(true);
       } catch {
-        setResults([]);
+        if (!signal.aborted) setResults([]);
       } finally {
-        setSearching(false);
+        if (!signal.aborted) setSearching(false);
       }
     },
     [storeId, excludeIds]
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => search(query), 300);
+    debounceRef.current = setTimeout(() => search(query, controller.signal), 300);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      controller.abort();
     };
-  }, [query, search]);
+  }, [query, search, attempt]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -100,6 +112,12 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
           </div>
         )}
       </div>
+
+      {open && !searching && loadError !== null && (
+        <div className="absolute z-10 mt-1 w-full rounded-lg border bg-card shadow-md px-3">
+          <ErrorState compact message={loadError} onRetry={() => setAttempt(n => n + 1)} />
+        </div>
+      )}
 
       {open && results.length > 0 && (
         <div className="absolute z-10 mt-1 w-full rounded-lg border bg-card shadow-md max-h-60 overflow-y-auto overscroll-contain">
@@ -143,7 +161,7 @@ export function ProductSearch({ storeId, onSelect, excludeIds, disabled }: Produ
         </div>
       )}
 
-      {open && !searching && query.trim() && results.length === 0 && (
+      {open && !searching && loadError === null && query.trim() && results.length === 0 && (
         <div className="absolute z-10 mt-1 w-full rounded-lg border bg-card shadow-md px-3 py-4 text-center text-sm text-muted-foreground">
           {t('noResults')}
         </div>

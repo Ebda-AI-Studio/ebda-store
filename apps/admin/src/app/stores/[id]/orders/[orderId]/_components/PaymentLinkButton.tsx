@@ -31,6 +31,8 @@ interface PaymentLinkResult {
   instruction?: { kind: string; code?: string };
   invoiceId?: string;
   notifyVia: 'link';
+  /** The earlier link was handed back: nothing new was made. */
+  reused?: boolean;
 }
 
 /**
@@ -75,7 +77,14 @@ export function PaymentLinkButton({
         { notifyVia: 'link' }
       );
       if (apiError || !data) {
-        toastError(t('issueFailed'), apiError?.message ?? '');
+        toastError(
+          t('issueFailed'),
+          apiError?.code === 'PAYMENT_NOT_CONFIRMED'
+            ? t('notConfirmed')
+            : apiError?.code === 'PAYMENT_IN_PROGRESS'
+              ? t('inProgress')
+              : (apiError?.message ?? '')
+        );
         return;
       }
       setResult(data);
@@ -240,14 +249,15 @@ export function PaymentLinkButton({
             {!result ? (
               <>
                 <div className="space-y-3">
-                  <Button
+                  {/* a card-sized choice, not a button: its description is a sentence that wraps */}
+                  <button
                     type="button"
+                    data-ui="tile"
                     onClick={() => issue()}
                     disabled={isIssuing}
-                    variant="outline"
-                    className="w-full text-start"
+                    className="w-full rounded-md border border-input bg-card px-4 py-3 text-start text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50"
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex w-full items-start gap-3">
                       <svg
                         className="h-5 w-5 flex-shrink-0 text-primary mt-0.5"
                         fill="none"
@@ -271,7 +281,7 @@ export function PaymentLinkButton({
                         </p>
                       </div>
                     </div>
-                  </Button>
+                  </button>
                 </div>
 
                 {isIssuing && (
@@ -281,7 +291,9 @@ export function PaymentLinkButton({
             ) : (
               <div className="space-y-4">
                 <div className="rounded-md bg-success/10 border border-success/20 p-4">
-                  <p className="text-sm font-semibold text-success-ink">{t('successGenerated')}</p>
+                  <p className="text-sm font-semibold text-success-ink">
+                    {result.reused ? t('sameLink') : t('successGenerated')}
+                  </p>
                 </div>
 
                 <div>

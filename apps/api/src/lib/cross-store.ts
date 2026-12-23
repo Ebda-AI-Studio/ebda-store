@@ -1,6 +1,7 @@
 import { acrossStores, acrossStoresFlat, withUser } from '@ebda/database';
 import { ownedStoreIds as definerOwnedStoreIds } from './definer';
 import { hubFanoutStoreIds, hubOnD1 } from './platform-hub';
+import { ALL_STORES, ownerFilter, type StoreOwner } from './store-owner';
 
 /**
  * Merge helpers for reads that span stores (super-admin dashboards, platform
@@ -47,11 +48,12 @@ export async function pageAcrossStores<T>(args: {
   desc?: boolean;
   /** One store's window of rows and its total row count, inside that store's scope. */
   fetch: (window: number) => Promise<{ rows: T[]; total: number }>;
-}): Promise<{ rows: T[]; total: number }> {
+  /** `storesTruncated`: more stores exist than one request reads, so `rows` and `total` leave the older ones out. */
+}): Promise<{ rows: T[]; total: number; storesTruncated: boolean }> {
   const window = args.skip + args.take;
   // NEON-ZERO (Ruling NZ-C-4): no Postgres directory once the platform families are on D1 - the store list is D1's (capped).
-  const storeIds =
-    args.storeIds ?? ((await hubOnD1()) ? (await hubFanoutStoreIds()).ids : undefined);
+  const hub = !args.storeIds && (await hubOnD1()) ? await hubFanoutStoreIds(ALL_STORES) : undefined;
+  const storeIds = args.storeIds ?? hub?.ids;
   const parts = await acrossStores(() => args.fetch(window), { storeIds, abortOnError: true });
   const rows = dedupeById(parts.flatMap(p => p.value.rows));
   const key = (r: T): number => {
@@ -64,12 +66,14 @@ export async function pageAcrossStores<T>(args: {
     rows: rows.slice(args.skip, args.skip + args.take),
     // `total` is the sum of the per-store counts (each store counted inside its own scope)
     total: parts.reduce((n, p) => n + p.value.total, 0),
+    storesTruncated: hub?.truncated ?? false,
   };
 }
 
-/** The ids of the stores a store admin owns (all stores for `undefined`). */
-export async function ownedStoreIds(ownerId: string | undefined): Promise<string[] | undefined> {
-  if (!ownerId) return undefined;
+/** The ids of a store admin's stores; `undefined` (no limit) for `ALL_STORES`. */
+export async function ownedStoreIds(owner: StoreOwner): Promise<string[] | undefined> {
+  const ownerId = ownerFilter(owner);
+  if (ownerId === undefined) return undefined;
   // `stores` is under RLS (R-EBDA-005): read the owner's store ids AS that owner, through the
   // guarded definer (the acting user must be `ownerId` or a super_admin).
   return withUser(ownerId, () => definerOwnedStoreIds(ownerId));
@@ -90,9 +94,15 @@ export async function sweepAcrossStores<T>(args: {
   /** Newest first. Default: oldest first. */
   desc?: boolean;
   storeIds?: string[];
+  /** Given: a store that cannot be read is reported here and the others are still swept. Default: the sweep fails. */
+  onStoreError?: (storeId: string, err: unknown) => void;
 }): Promise<T[]> {
   const rows = dedupeById(
-    await acrossStoresFlat(args.fetch, { storeIds: args.storeIds, abortOnError: true })
+    await acrossStoresFlat(args.fetch, {
+      storeIds: args.storeIds,
+      abortOnError: args.onStoreError ? undefined : true,
+      onStoreError: args.onStoreError,
+    })
   );
   const key = (r: T): number => {
     const k = args.orderKey(r);

@@ -53,7 +53,8 @@ describe('order confirmation email — tax placement', () => {
     const { readFileSync } = await import('node:fs');
     for (const f of [
       'apps/api/src/lib/inngest/functions/order-created.ts',
-      'apps/api/src/lib/inngest/functions/order-status-changed.ts',
+      // the payment-received mail, shared by order-created and order-status-changed
+      'apps/api/src/lib/paid-mail.ts',
     ]) {
       expect(readFileSync(f, 'utf8')).toContain('taxIncludedInPrice: order.taxIncludedInPrice');
     }

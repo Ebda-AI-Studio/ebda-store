@@ -18,11 +18,16 @@ vi.mock('../../apps/api/src/lib/repo-factory', async importOriginal => ({
   storeDb: vi.fn(),
 }));
 
+import { ALL_STORES } from '../../apps/api/src/lib/store-owner';
 import { ProvisioningService } from '../../apps/api/src/services/provisioning.service';
 
 describe('ProvisioningService.listStores pagination contract', () => {
   it('returns the real total under `pagination` (not page length, not `meta`)', async () => {
-    const r = (await ProvisioningService.listStores({ page: 1, limit: 1 })) as unknown as {
+    const r = (await ProvisioningService.listStores({
+      page: 1,
+      limit: 1,
+      ownerId: ALL_STORES,
+    })) as unknown as {
       stores: unknown[];
       pagination?: { total: number; totalPages: number };
       meta?: unknown;

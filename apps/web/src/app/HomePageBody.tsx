@@ -77,7 +77,7 @@ function fetchFeaturedProducts(
   storeId: string,
   builderToken?: string
 ): Promise<ProductsApiResult | null> {
-  return fetchWithDeadline(`${API_URL}/public/products?featured=true&limit=8`, {
+  return fetchWithDeadline(`${API_URL}/public/products?featured=true&limit=8&facets=0`, {
     ...catalogueCache(60, [`products:${storeId}`], builderToken),
     headers: storeHeaders,
   })
@@ -217,8 +217,23 @@ async function fetchHomepageData(
   const wantsOnSale =
     docRefs.onSale || extras.some(e => e.enabled !== false && e.productSource === 'on_sale');
 
+  // Fallback: latest 8 active products if there are no featured ones. It needs only the featured answer, so it hangs
+  // off that one request and runs beside the other rows instead of after all of them (row 3661).
+  const featuredRow = (
+    prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id, builderToken)
+  ).then(async (result): Promise<Product[]> => {
+    if (result?.data?.products?.length) return result.data.products;
+    const fallback = await fetchWithDeadline(`${API_URL}/public/products?limit=8&facets=0`, {
+      ...catalogueCache(60, [`products:${store.id}`], builderToken),
+      headers: storeHeaders,
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .catch(nullUnlessDeadline);
+    return fallback?.data?.products ?? [];
+  });
+
   const [
-    featuredResult,
+    featuredProducts,
     categoriesResult,
     newArrivalsResult,
     bestSellersResult,
@@ -228,25 +243,31 @@ async function fetchHomepageData(
     onSaleResult,
     tagsResult,
   ] = await Promise.all([
-    prefetched?.featured ?? fetchFeaturedProducts(storeHeaders, store.id, builderToken),
+    featuredRow,
     prefetched?.categories ?? fetchHomeCategories(storeHeaders, store.id, builderToken),
     newArrivalsLimit > 0
       ? // A row that shapes the page: it waits the full read deadline, then the row is hidden and the render is marked
         // incomplete (never stored for other visitors, Ruling RENDER-COMPLETE-1). Only the main content fails the page.
-        fetchWithDeadline(`${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}`, {
-          ...catalogueCache(60, [`products:${store.id}`], builderToken),
-          headers: storeHeaders,
-          deadlineMs: READ_DEADLINE_MS,
-        })
+        fetchWithDeadline(
+          `${API_URL}/public/products?sort=newest&limit=${newArrivalsLimit}&facets=0`,
+          {
+            ...catalogueCache(60, [`products:${store.id}`], builderToken),
+            headers: storeHeaders,
+            deadlineMs: READ_DEADLINE_MS,
+          }
+        )
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
       : Promise.resolve(null),
     bestSellersLimit > 0
-      ? fetchWithDeadline(`${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}`, {
-          ...catalogueCache(60, [`products:${store.id}`], builderToken),
-          headers: storeHeaders,
-          deadlineMs: READ_DEADLINE_MS,
-        })
+      ? fetchWithDeadline(
+          `${API_URL}/public/products?sort=best_seller&limit=${bestSellersLimit}&facets=0`,
+          {
+            ...catalogueCache(60, [`products:${store.id}`], builderToken),
+            headers: storeHeaders,
+            deadlineMs: READ_DEADLINE_MS,
+          }
+        )
           .then(r => (r.ok ? r.json() : null))
           .catch(() => null)
       : Promise.resolve(null),
@@ -262,7 +283,7 @@ async function fetchHomepageData(
     Promise.all(
       categoryFetches.map(([slug, fetchLimit]) =>
         fetchWithDeadline(
-          `${API_URL}/public/products?category=${encodeURIComponent(slug)}&limit=${fetchLimit}`,
+          `${API_URL}/public/products?category=${encodeURIComponent(slug)}&limit=${fetchLimit}&facets=0`,
           {
             ...catalogueCache(60, [`products:${store.id}`], builderToken),
             headers: storeHeaders,
@@ -278,7 +299,7 @@ async function fetchHomepageData(
     Promise.all(
       idChunks(manualIds).map(chunk =>
         fetchWithDeadline(
-          `${API_URL}/public/products?ids=${encodeURIComponent(chunk.join(','))}&limit=${MANUAL_IDS_PER_FETCH}`,
+          `${API_URL}/public/products?ids=${encodeURIComponent(chunk.join(','))}&limit=${MANUAL_IDS_PER_FETCH}&facets=0`,
           {
             ...catalogueCache(60, [`products:${store.id}`], builderToken),
             headers: storeHeaders,
@@ -309,20 +330,6 @@ async function fetchHomepageData(
           .catch(() => null)
       : Promise.resolve(null),
   ]);
-
-  let featuredProducts: Product[] = featuredResult?.data?.products ?? [];
-
-  // Fallback: latest 8 active products if there are no featured ones. This
-  // genuinely depends on the featured-fetch outcome, so it stays sequential.
-  if (featuredProducts.length === 0) {
-    const fallbackResult = await fetchWithDeadline(`${API_URL}/public/products?limit=8`, {
-      ...catalogueCache(60, [`products:${store.id}`], builderToken),
-      headers: storeHeaders,
-    })
-      .then(r => (r.ok ? r.json() : null))
-      .catch(nullUnlessDeadline);
-    featuredProducts = fallbackResult?.data?.products ?? [];
-  }
 
   const categories: Category[] = categoriesResult?.data?.categories ?? [];
   const newArrivals: Product[] = newArrivalsResult?.data?.products ?? [];

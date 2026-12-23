@@ -5,7 +5,12 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { AppError } from '../middleware/error-handler';
 import { requireFeature } from '../middleware/feature-gate';
-import { uploadLimiter, dailyUploadLimiter, receiptReadLimiter } from '../middleware/security';
+import {
+  adminReadLimiter,
+  uploadLimiter,
+  dailyUploadLimiter,
+  receiptReadLimiter,
+} from '../middleware/security';
 import { StorageService } from '../services/storage.service';
 import { enforceMaxDimensions } from '../services/image-resize.service';
 import { sniffImage, IMAGE_EXT, renameByKind, uploadContentError } from '../lib/upload-sniff';
@@ -109,6 +114,7 @@ const rejectSchema = z.object({
 router.get(
   '/:storeId/expenses',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('accounting.expenses'),
@@ -153,6 +159,7 @@ router.get(
 router.get(
   '/:storeId/expenses/:id',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('accounting.expenses'),
