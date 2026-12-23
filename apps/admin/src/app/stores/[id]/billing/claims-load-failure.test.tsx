@@ -50,8 +50,14 @@ const summary = {
     trialEndsAt: null,
     cancelAtPeriodEnd: false,
   },
-  limits: {},
-  usage: {},
+  // the page formats these; an empty object made it throw on usage.maxStorageMb.toLocaleString
+  limits: {
+    maxOrdersPerMonth: 100,
+    platformFeeBps: 200,
+    codPlatformFeeBps: 100,
+    maxStorageMb: 512,
+  },
+  usage: { maxStorageMb: 0 },
   ordersOverLimitMonth: null,
   availablePlans: [],
   billing: {

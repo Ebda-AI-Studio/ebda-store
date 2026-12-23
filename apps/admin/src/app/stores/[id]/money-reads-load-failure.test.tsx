@@ -41,6 +41,7 @@ vi.mock('@/lib/api', () => ({
 import NewExpensePage from './finance/expenses/new/page';
 import NewJournalEntryPage from './finance/journal/new/page';
 import NewPayoutPage from './finance/payouts/new/page';
+import { ToastProvider } from '@ebda/ui';
 import { OrderEtaCard } from './orders/[orderId]/_components/OrderEtaCard';
 
 const account = (code: string, nameEn: string) => ({
@@ -93,7 +94,7 @@ describe('money screens: a failed read', () => {
     ['order e-receipt', '/eta', () => <OrderEtaCard storeId="s1" orderId="o1" />],
   ])('%s: says so with a retry, and the retry clears it', async (_name, url, view) => {
     const heal = refuse(url);
-    render(view());
+    render(<ToastProvider>{view()}</ToastProvider>);
     expect(await screen.findByText('boom')).toBeTruthy();
 
     heal();

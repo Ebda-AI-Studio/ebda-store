@@ -138,12 +138,15 @@ describe('loyalty members — post-award refetch reads the CURRENT tier (issues 
 
 describe('loyalty: the stats read fails', () => {
   it('says so with a retry', async () => {
-    const usual = apiGet.getMockImplementation()!;
-    apiGet.mockImplementation((url: string) =>
-      url.endsWith('/loyalty/stats')
-        ? Promise.resolve({ data: null, error: { code: 'X', message: 'boom', status: 500 } })
-        : usual(url)
-    );
+    // The page takes the screen while its first load is in flight, so the stats failure is only visible
+    // once the other two reads settle. Inheriting beforeEach's members mock left that promise pending.
+    apiGet.mockImplementation((url: string) => {
+      if (url.endsWith('/loyalty/stats'))
+        return Promise.resolve({ data: null, error: { code: 'X', message: 'boom', status: 500 } });
+      if (url.endsWith('/loyalty/settings'))
+        return Promise.resolve({ data: { loyaltyEnabled: true, settings: {} } });
+      return Promise.resolve({ data: { members: [] } });
+    });
     render(<LoyaltySettingsPage />);
     expect(await screen.findByText('boom')).toBeTruthy();
   });

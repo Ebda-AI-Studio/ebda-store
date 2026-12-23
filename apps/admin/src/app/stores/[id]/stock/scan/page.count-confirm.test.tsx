@@ -90,10 +90,15 @@ describe('stock count: a count that failed to open, then opened', () => {
           data: [{ ...session('open'), note: 'n', lineCount: 3 }],
           error: null,
         };
-      opens += 1;
-      return opens === 1
-        ? { data: null, error: { code: 'SERVER_ERROR', message: 'boom', status: 500 } }
-        : { data: session('open'), error: null };
+      // Only the single-count read is meant to fail. The page also asks for the store on mount, so counting
+      // "the first request that is not a status list" made this test depend on request order.
+      if (/\/count-sessions\/[^/?]+/.test(url)) {
+        opens += 1;
+        return opens === 1
+          ? { data: null, error: { code: 'SERVER_ERROR', message: 'boom', status: 500 } }
+          : { data: session('open'), error: null };
+      }
+      return { data: null, error: null };
     });
     render(<BarcodeScanPage />);
     fireEvent.click(screen.getByText('modeCount'));

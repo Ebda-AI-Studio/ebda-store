@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }));
-vi.mock('@/lib/api', () => ({ apiGet, apiPost: vi.fn() }));
+vi.mock('@/lib/api', () => ({ apiGet, apiPost: vi.fn(), getApiUrl: () => '' }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ id: 's1' }) }));
 vi.mock('@/i18n/useT', () => {
   const t = (key: string) => key;
