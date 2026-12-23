@@ -21,6 +21,8 @@
  * session, so a retried attempt never inherits the failed attempt's balance.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import { prisma, withMoneyTx } from '@ebda/database';
 import { WalletService } from '@api/services/wallet.service';
 import { OrderService } from '@api/services/order.service';

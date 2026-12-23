@@ -1,5 +1,5 @@
 /**
- * M-003 / M-025 against REAL Postgres: the receipt screenshot is deleted when the payment is approved, the retention sweep
+ * M-003 / M-025 against REAL Postgres: the screenshot of an APPROVED receipt is kept (LEGAL-STOP-1223), the retention sweep
  * deletes stale images and scrubs personal fields (keeping the money evidence), and the shopper's erasure scrubs the receipts
  * of their orders. The private bucket is in-memory.
  */
@@ -98,7 +98,7 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     await prisma.order.deleteMany({ where: { storeId } });
   });
 
-  it('approving a receipt deletes its screenshot; a viewer then gets 410, the money fields stay', async () => {
+  it('approving a receipt keeps its screenshot; asking to delete it does nothing', async () => {
     const r = await mkReceipt();
     // the approval transaction, then (after its commit) the image delete - the two steps both approval paths take
     const ids = await runInTenantContext(storeId, () =>
@@ -125,15 +125,10 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     expect(ids).toEqual([r.id]);
     expect(objects.has(r.key)).toBe(true); // not before the commit
     await InstapayReceiptService.deleteImages(storeId, ids);
-    expect(objects.has(r.key)).toBe(false);
+    expect(objects.has(r.key)).toBe(true);
     const row = await fresh(r.id);
-    expect(row.imageDeletedAt).not.toBeNull();
+    expect(row.imageDeletedAt).toBeNull();
     expect(row).toMatchObject({ status: 'approved', amountMinor: 5000, reference: '123456789012' });
-    await expect(
-      runInTenantContext(storeId, () =>
-        InstapayReceiptService.readImage(storeId, r.id, { kind: 'order', orderId: r.orderId })
-      )
-    ).rejects.toMatchObject({ statusCode: 410, code: 'RECEIPT_IMAGE_DELETED' });
   });
 
   it('a rejected picture is kept, however old the decision', async () => {
@@ -155,7 +150,7 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     }
   });
 
-  it('abandoned drafts lose their image after 30 days; an APPROVED row whose delete was missed is retried', async () => {
+  it('abandoned drafts keep their image, as does an APPROVED row with the 180-day mark', async () => {
     const draft = await mkReceipt({
       status: 'draft',
       createdAt: new Date(Date.now() - 31 * DAY),
@@ -163,13 +158,14 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     });
     const missed = await mkReceipt({
       status: 'approved',
-      reviewedAt: new Date(),
+      reviewedAt: new Date(Date.now() - 181 * DAY),
+      personalScrubbedAt: new Date(),
       imageDeletedAt: null,
     });
     await InstapayReceiptService.sweepRetention();
-    expect(objects.has(draft.key)).toBe(false);
-    expect(objects.has(missed.key)).toBe(false);
-    expect((await fresh(missed.id)).imageDeletedAt).not.toBeNull();
+    expect(objects.has(draft.key)).toBe(true); // it can still be submitted and approved
+    expect(objects.has(missed.key)).toBe(true);
+    expect((await fresh(missed.id)).imageDeletedAt).toBeNull();
   });
 
   it('personal fields are scrubbed 180 days after a final decision; amount, reference, time and status stay', async () => {
@@ -201,7 +197,7 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     expect(y.personalScrubbedAt).toBeNull();
   });
 
-  it("the shopper's erasure scrubs the receipts of their orders and deletes the screenshots", async () => {
+  it("the shopper's erasure scrubs the receipts of their orders and keeps an approved screenshot", async () => {
     const r = await mkReceipt({ status: 'approved', reviewedAt: new Date() });
     const other = await mkReceipt({ status: 'submitted' });
     await runInTenantContext(storeId, () =>
@@ -218,29 +214,44 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     const row = await fresh(r.id);
     expect(row).toMatchObject({ payerName: null, payerMobile: null, extracted: null });
     expect(row.personalScrubbedAt).not.toBeNull();
-    // not deleted inside the erasure transaction (it could still roll back); the next sweep deletes it
-    expect(objects.has(r.key)).toBe(true);
+    // neither the immediate delete of the erasure nor the sweep takes proof of an approved payment
+    await InstapayReceiptService.deleteImages(storeId, [r.id]);
     await InstapayReceiptService.sweepRetention();
-    expect(objects.has(r.key)).toBe(false);
+    expect(objects.has(r.key)).toBe(true);
     // another shopper's receipt is untouched
     expect((await fresh(other.id)).payerName).toBe('Mona Adel');
     expect(objects.has(other.key)).toBe(true);
   });
 
-  it('an erased receipt whose immediate image delete missed is still deleted by the next sweep', async () => {
+  it('an erased rejected receipt whose immediate delete missed keeps its picture through the sweep', async () => {
     const r = await mkReceipt({
-      status: 'submitted',
+      status: 'rejected',
+      reviewedAt: new Date(),
+      referenceKey: null,
       personalScrubbedAt: new Date(),
       payerName: null,
       imageDeletedAt: null,
     });
-    expect(objects.has(r.key)).toBe(true);
     await InstapayReceiptService.sweepRetention();
-    expect(objects.has(r.key)).toBe(false);
-    expect((await fresh(r.id)).imageDeletedAt).not.toBeNull();
+    expect(objects.has(r.key)).toBe(true);
+    expect((await fresh(r.id)).imageDeletedAt).toBeNull();
   });
 
-  it('proof nobody ever decided on is retired: images after 90 days, personal fields after 180', async () => {
+  it('an erased approved receipt keeps its picture and nobody can open it', async () => {
+    const r = await mkReceipt({
+      status: 'approved',
+      reviewedAt: new Date(),
+      personalScrubbedAt: new Date(),
+    });
+    await expect(
+      runInTenantContext(storeId, () =>
+        InstapayReceiptService.readImage(storeId, r.id, { kind: 'order', orderId: r.orderId })
+      )
+    ).rejects.toMatchObject({ statusCode: 403, code: 'RECEIPT_IMAGE_LOCKED' });
+    expect(objects.has(r.key)).toBe(true);
+  });
+
+  it('proof nobody ever decided on is retired: images are kept, personal fields go after 180', async () => {
     const stale = await mkReceipt({
       status: 'submitted',
       submittedAt: new Date(Date.now() - 91 * DAY),
@@ -254,8 +265,8 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
       submittedAt: new Date(Date.now() - 5 * DAY),
     });
     await InstapayReceiptService.sweepRetention();
-    expect(objects.has(stale.key)).toBe(false);
-    expect((await fresh(stale.id)).payerName).toBe('Mona Adel'); // 91 days: image gone, fields kept
+    expect(objects.has(stale.key)).toBe(true);
+    expect((await fresh(stale.id)).payerName).toBe('Mona Adel'); // 91 days: nothing goes
     expect((await fresh(older.id)).payerName).toBeNull(); // 181 days: scrubbed
     expect(objects.has(live.key)).toBe(true);
   });

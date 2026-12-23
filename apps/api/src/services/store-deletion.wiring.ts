@@ -1,5 +1,6 @@
 import { BRAND } from '@ebda/shared';
 import { withStore, withUser } from '@ebda/database';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
 import { AppError } from '../middleware/error-handler';
 import { auditLog, auditLogStrict } from '../middleware/security';
 import { fixedAuditId } from '../lib/fixed-audit-id';
@@ -202,11 +203,18 @@ export function productionDeletionDeps(): DeletionDeps {
       if (!info.to) return;
       const when = info.executeAfter ? info.executeAfter.slice(0, 10) : '';
       const copy = {
-        scheduled: {
-          subject: `Ebda Store: ${info.storeName} will be deleted on ${when}`,
-          en: `You asked to delete ${info.storeName} (${info.slug}). It will be deleted on ${when}. Until then you can cancel from Settings, under “Your data and your store”. If we have suspended the store, write to ${BRAND.supportEmail} to cancel.`,
-          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). هيتحذف يوم ${when}. لحد وقتها تقدر تلغي الطلب من الإعدادات، في «بياناتك ومتجرك». ولو احنا وقّفنا المتجر، ابعت على ${BRAND.supportEmail} عشان نلغي الطلب.`,
-        },
+        // LEGAL-STOP-1223: while deletions are on hold the request is only recorded, so no date is given.
+        scheduled: storeDeletionHeld()
+          ? {
+              subject: `Ebda Store: your request to delete ${info.storeName} is recorded`,
+              en: `Your request to delete ${info.storeName} (${info.slug}) is recorded. Shop deletion is on hold for now and nothing has been deleted. You can cancel any time from Settings, under “Your data and your store”. If we have suspended the store, write to ${BRAND.supportEmail} to cancel.`,
+              ar: `طلبك بحذف متجر ${info.storeName} (${info.slug}) اتسجّل. حذف المتاجر متوقف دلوقتي ومفيش حاجة اتمسحت. تقدر تلغي الطلب في أي وقت من الإعدادات، في «بياناتك ومتجرك». ولو احنا وقّفنا المتجر، ابعت على ${BRAND.supportEmail} عشان نلغي الطلب.`,
+            }
+          : {
+              subject: `Ebda Store: ${info.storeName} will be deleted on ${when}`,
+              en: `You asked to delete ${info.storeName} (${info.slug}). It will be deleted on ${when}. Until then you can cancel from Settings, under “Your data and your store”. If we have suspended the store, write to ${BRAND.supportEmail} to cancel.`,
+              ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). هيتحذف يوم ${when}. لحد وقتها تقدر تلغي الطلب من الإعدادات، في «بياناتك ومتجرك». ولو احنا وقّفنا المتجر، ابعت على ${BRAND.supportEmail} عشان نلغي الطلب.`,
+            },
         cancelled: {
           subject: `Ebda Store: deletion of ${info.storeName} cancelled`,
           en: `The scheduled deletion of ${info.storeName} (${info.slug}) was cancelled. Nothing was deleted.`,

@@ -205,7 +205,7 @@ describe('InstaPay order receipts in a customer erasure (Ruling INSTAPAY-DO-1)',
       expect(mine.payer_mobile).toBeNull();
       expect(mine.note).toBeNull();
       expect(mine.extracted).toBeNull();
-      expect(mine.personal_scrubbed_at).not.toBeNull(); // the sweep now lists its screenshot for deletion
+      expect(mine.personal_scrubbed_at).not.toBeNull();
       expect(mine.status).toBe('submitted'); // the money evidence stays
       const other = row('r-o-other');
       expect(other.payer_name).toBe('Payer Name');
@@ -215,9 +215,8 @@ describe('InstaPay order receipts in a customer erasure (Ruling INSTAPAY-DO-1)',
       ok: true;
       json: string;
     };
-    expect(decodeRpc<any>(swept.json).dueImages.map((d: any) => d.storageKey)).toEqual([
-      'key-o-mine',
-    ]);
+    // a waiting receipt can still be approved: its picture is not listed for deletion
+    expect(decodeRpc<any>(swept.json).dueImages).toEqual([]);
   });
 });
 
