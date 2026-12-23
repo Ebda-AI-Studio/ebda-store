@@ -126,6 +126,18 @@ describe('super-admin billing ledger page', () => {
     expect((await screen.findAllByText('stuck')).length).toBeGreaterThan(0);
   });
 
+  it('?tab=claims (the link in the operator alert) opens the receipts that wait', async () => {
+    window.history.replaceState(null, '', '/billing-events?tab=claims');
+    apiGet.mockResolvedValue({ data: { claims: [], events: [] }, error: null });
+    render(<BillingEventsPage />);
+    await waitFor(() =>
+      expect(screen.getByRole('tab', { name: 'tabs.claims' }).getAttribute('aria-selected')).toBe(
+        'true'
+      )
+    );
+    window.history.replaceState(null, '', '/billing-events');
+  });
+
   it('shows the load-failure state, not "empty", when the API errors', async () => {
     apiGet.mockResolvedValue({
       data: null,
