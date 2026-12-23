@@ -2070,7 +2070,7 @@ async function healSubscriptionFromRecord(storeId: string, billingEventId: strin
     if (!sub) return;
     if (['active', 'trialing', 'comped'].includes(sub.status)) return;
     if (sub.status === 'canceled') return;
-    await withStore(storeId, tx =>
+    const { count } = await withStore(storeId, tx =>
       tx.storeSubscription.updateMany({
         where: { storeId, status: sub.status },
         data: {
@@ -2081,6 +2081,15 @@ async function healSubscriptionFromRecord(storeId: string, billingEventId: strin
         },
       })
     );
+    if (count === 0) {
+      // the row changed between the read and the update: the heal finished nothing, so the pause stays. Opening a store on a
+      // subscription this function never completed is the one thing it must not do.
+      logger.warn(
+        { storeId, billingEventId },
+        '[billing] replay: the subscription changed under the heal, the pause stays'
+      );
+      return;
+    }
     logger.info(
       { storeId, billingEventId },
       '[billing] replay finished the subscription the first attempt left suspended'
