@@ -48,6 +48,8 @@ export interface ProductModelViewerProps {
   ar?: {
     enabled: boolean;
     usdzUrl?: string | null;
+    /** File Scene Viewer fetches when `src` is compressed in a way it cannot read. */
+    glbUrl?: string | null;
     /** Title Scene Viewer shows. */
     title: string;
     /** Page Android returns to when Scene Viewer is unavailable. */
@@ -400,7 +402,7 @@ export const ProductModelViewer = forwardRef<ProductModelViewerHandle, ProductMo
       if (!ar?.enabled) return;
       if (platform === 'android') {
         onArClick?.('scene-viewer');
-        window.location.href = sceneViewerIntent(src, ar.title, ar.fallbackUrl);
+        window.location.href = sceneViewerIntent(ar.glbUrl ?? src, ar.title, ar.fallbackUrl);
         return;
       }
       if (platform !== 'ios') return;

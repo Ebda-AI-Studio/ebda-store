@@ -1418,6 +1418,7 @@
       "chooseGlb": "Upload .glb model",
       "formatHint": "A .glb file with its textures inside. Special compression (Draco or KTX2) is not supported yet: export without it, or with meshopt, and use WebP images.",
       "replace": "Replace model",
+      "originalKept": "Made smaller for shoppers. Your {mb} MB original is kept.",
       "remove": "Remove 3D model",
       "removeConfirm": "Remove this product's 3D model? Shoppers will see photos only.",
       "removed": "3D model removed",

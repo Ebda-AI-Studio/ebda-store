@@ -49,6 +49,7 @@ import {
   assertProductInStore,
   getAdminModel,
   getModelRow,
+  originalModelUrl,
   replaceBindings,
   setUsdz,
   upsertModel,
@@ -61,16 +62,22 @@ const router = Router({ mergeParams: true });
 // `model/gltf-binary` or nothing at all for these types.
 const modelUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MODEL3D_MAX_BYTES, files: 1 },
+  limits: { fileSize: MODEL3D_MAX_BYTES, files: 2 },
 });
 
 /** Turn multer's size error into the same bilingual 400 the validator gives. */
 function receiveFile(req: Request, res: Response, next: NextFunction): void {
-  modelUpload.single('file')(req, res, err => {
+  // `original` (GLB route only) is the merchant's file when `file` is the smaller copy made in their browser
+  modelUpload.fields([
+    { name: 'file', maxCount: 1 },
+    { name: 'original', maxCount: 1 },
+  ])(req, res, err => {
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
       sendInvalid(res, 'TOO_LARGE');
       return;
     }
+    if (!err)
+      req.file = (req.files as Record<string, Express.Multer.File[]> | undefined)?.file?.[0];
     next(err);
   });
 }
@@ -143,18 +150,42 @@ router.post(
         req.file.buffer.byteOffset,
         req.file.size
       );
-      const result = validateGlb(bytes);
+      let result = validateGlb(bytes);
       if (!result.ok) {
         sendInvalid(res, result.code, result.detail);
         return;
       }
+      let file = req.file;
+      let original: Express.Multer.File | undefined = (
+        req.files as Record<string, Express.Multer.File[]>
+      ).original?.[0];
+      let checked: ReturnType<typeof validateGlb> | undefined;
+      if (original) {
+        checked = validateGlb(new Uint8Array(original.buffer));
+        if (!checked.ok) {
+          sendInvalid(res, checked.code, checked.detail);
+          return;
+        }
+      }
       // Fail before the R2 write when the product is not this store's.
       await runInStoreTenantContext(storeId, () => assertProductInStore(storeId, productId));
-      releaseOnFailure(res, await assertStorageRoom(storeId, req.file.size)); // S3-X8 / #615: a model counts against the plan ceiling
+      // S3-X8 / #615: a model counts against the plan ceiling
+      const room = (size: number) => assertStorageRoom(storeId, size);
+      try {
+        releaseOnFailure(res, await room(file.size + (original?.size ?? 0)));
+      } catch (err) {
+        // No room for both: keep only the merchant's own file, which was accepted before the shrink step.
+        if (!original || !checked?.ok || (err as { statusCode?: number }).statusCode !== 402)
+          throw err;
+        file = original;
+        result = checked;
+        original = undefined;
+        releaseOnFailure(res, await room(file.size));
+      }
 
       const uploaded = await StorageService.upload(
-        req.file.buffer,
-        fileNameWith(req.file.originalname, '.glb'),
+        file.buffer,
+        fileNameWith(file.originalname, '.glb'),
         {
           folder: 'models',
           storeId,
@@ -163,6 +194,24 @@ router.post(
           maxSize: MODEL3D_MAX_BYTES,
         }
       );
+      const kept = original
+        ? await StorageService.upload(
+            original.buffer,
+            fileNameWith(`original-${original.originalname}`, '.glb'),
+            {
+              folder: 'models',
+              storeId,
+              contentType: 'model/gltf-binary',
+              allowedTypes: ['model/gltf-binary'],
+              maxSize: MODEL3D_MAX_BYTES,
+            }
+          ).catch(async e => {
+            await StorageService.delete(uploaded.key).catch(err =>
+              logger.warn({ err, key: uploaded.key }, '[model3d] compensating R2 delete failed')
+            );
+            throw e;
+          })
+        : null;
 
       let saved: {
         written: Awaited<ReturnType<typeof upsertModel>>;
@@ -175,7 +224,9 @@ router.post(
             modelBytes: uploaded.size,
             materials: result.materials,
             gltfVariants: result.gltfVariants,
-            stats: result.stats,
+            stats: kept
+              ? { ...result.stats, originalUrl: kept.url, originalBytes: kept.size }
+              : result.stats,
           });
           await auditLog({
             action: 'product.model3d.uploaded',
@@ -195,14 +246,20 @@ router.post(
           return { written: w, model: m };
         });
       } catch (err) {
-        // Compensation: the row never committed, so the object is unreferenced.
-        await StorageService.delete(uploaded.key).catch(e =>
-          logger.warn({ err: e, key: uploaded.key }, '[model3d] compensating R2 delete failed')
-        );
+        // Compensation: the row never committed, so the objects are unreferenced.
+        for (const key of [uploaded.key, kept?.key]) {
+          if (!key) continue;
+          await StorageService.delete(key).catch(e =>
+            logger.warn({ err: e, key }, '[model3d] compensating R2 delete failed')
+          );
+        }
         throw err;
       }
 
       const { written, model } = saved;
+      if (written.previousOriginalUrl && written.previousOriginalUrl !== kept?.url) {
+        void deleteR2ObjectIfOrphan(written.previousOriginalUrl);
+      }
       if (written.previousModelUrl && written.previousModelUrl !== uploaded.url) {
         void deleteR2ObjectIfOrphan(written.previousModelUrl);
       }
@@ -391,7 +448,12 @@ router.delete(
         userAgent: req.headers['user-agent'],
       });
       // Deferred until after COMMIT (deleteR2ObjectIfOrphan defers itself).
-      for (const url of [current.modelUrl, current.usdzUrl, current.posterUrl]) {
+      for (const url of [
+        current.modelUrl,
+        originalModelUrl(current.stats),
+        current.usdzUrl,
+        current.posterUrl,
+      ]) {
         if (url) void deleteR2ObjectIfOrphan(url);
       }
       await invalidateStoreProductCaches(storeId);
