@@ -312,8 +312,15 @@ export default function OrderDetailPage() {
           <>
             {/* Status pill row */}
             <div className="mb-5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={order.status} />
+                {order.nothingLeftToRefund && !['refunded', 'cancelled'].includes(order.status) && (
+                  <OrderStatusBadge
+                    status="returned_in_full"
+                    family="orderReturn"
+                    label={t('returnedInFull')}
+                  />
+                )}
                 {order.source === 'agent' && (
                   // Reuses OrderStatusBadge's colorMap override (same
                   // pattern the returns/shipments/notifications surfaces

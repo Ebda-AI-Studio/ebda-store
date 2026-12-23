@@ -119,6 +119,13 @@ export const STATUS_FAMILIES = {
       agent: e('neutral', Bot),
     },
   },
+  /** A label beside the order status, never a status itself (row 4240). */
+  orderReturn: {
+    labelNamespace: null,
+    statuses: {
+      returned_in_full: e('neutral', Undo2),
+    },
+  },
   shipment: {
     labelNamespace: 'shipping.carriers.shipments.statuses',
     statuses: {
