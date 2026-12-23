@@ -89,6 +89,29 @@ describe('orders PWA ActionFooter — status action (#1936)', () => {
   });
 });
 
+describe('orders PWA ActionFooter - mark paid (row 3882)', () => {
+  const footer = (hideMarkPaid: boolean) => (
+    <ActionFooter
+      order={order('confirmed', 'unpaid')}
+      storeId="s1"
+      isUpdating={false}
+      canRefund
+      hideMarkPaid={hideMarkPaid}
+      onStatusChange={() => {}}
+      onMarkPaid={() => {}}
+      onRefetch={() => {}}
+    />
+  );
+
+  it('is offered to the store team and hidden from a platform super-admin', () => {
+    render(footer(false));
+    expect(screen.getByText('markPaid')).toBeTruthy();
+    cleanup();
+    render(footer(true));
+    expect(screen.queryByText('markPaid')).toBeNull();
+  });
+});
+
 // Recording or issuing a refund needs the API's orders:refund permission; staff lack it.
 describe('orders PWA ActionFooter - staff (canRefund=false)', () => {
   const online = (o: OrderDetail) =>

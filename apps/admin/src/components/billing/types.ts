@@ -62,6 +62,8 @@ export interface BillingInfo {
     notDue?: boolean;
     reference: string | null;
     amountMinor: number | null;
+    /** The amount is the prorated difference of a mid-period upgrade, not the plan's price. */
+    prorated?: boolean;
     /** VAT inside `amountMinor`; null/absent = no VAT line. */
     vat?: PlatformVatLine | null;
     /** Ebda's InstaPay QR image; null/absent = no QR. */

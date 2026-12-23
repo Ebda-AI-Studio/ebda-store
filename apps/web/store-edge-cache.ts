@@ -1,6 +1,6 @@
 import { parseStoreHost, resolveDefaultLanguage, storeHost, storeSuffixes } from '@ebda/shared';
 import { canonicalEdgeCookie, edgeCookieClass } from './src/lib/cookie-names';
-import { noteDefinitiveMiss } from './resolve-miss-memo';
+import { MISS_MEMO_TTL_MS, noteDefinitiveMiss } from './resolve-miss-memo';
 import { renewNonce } from './csp-nonce-renew';
 import { carryCompleteness, renderWasComplete } from './render-completeness';
 import { EdgeDeadlineError, withEdgeDeadline } from './edge-deadline';
@@ -121,6 +121,12 @@ export interface StoreVerdict {
   id?: string;
   /** `settings.defaultLanguage` resolved (unset = the region default), for the edge locale redirect. */
   defaultLanguage?: 'ar' | 'en';
+  /**
+   * The resolver answered a DEFINITIVE 404 ("no store owns this host"). Carried on the verdict itself, so a request that reads the
+   * remembered verdict sees the miss without reading the shared memo
+   * (row 3735: the legacy-host redirect read the memo only and bounced every later request to a 404).
+   */
+  miss?: boolean;
 }
 export interface StoreEdgeDeps {
   allow: Set<string>;
@@ -262,7 +268,10 @@ export function epochKeysForTag(tag: string): string[] {
   if (!m) return ['all'];
   const [, kind, value] = m;
   if (
-    ['products', 'categories', 'bundles', 'layout', 'pwa', 'blog'].includes(kind) &&
+    // `pages` and `shipping` name one store's id too: unlisted, they invalidated EVERY store's pages.
+    ['products', 'categories', 'bundles', 'layout', 'pwa', 'blog', 'pages', 'shipping'].includes(
+      kind
+    ) &&
     /^[\w-]{8,64}$/.test(value)
   )
     // Ruling RESOLVE-SWR-2: `store/<id>` = the store record itself changed (the remembered store lookup checks this one);
@@ -446,13 +455,24 @@ async function readEpoch(r2: R2Like, key: string, now: number): Promise<number> 
   return v;
 }
 
-/** True when no purge newer than `meta.at` exists for this entry. Any read error or junk value = false. */
+/**
+ * True when no purge newer than `meta.at` exists for this entry. Any read error or junk value = false.
+ *
+ * A page rendered within {@link PURGE_SETTLE_MS} AFTER a purge may have been built from an API answer that still lagged
+ * behind the write (KV is eventually consistent), so its life ends when that window does: it is served meanwhile (no extra
+ * cold renders during a burst of saves) and rendered again after it, never kept for the 6 h stale window.
+ */
 export async function isEntryCurrent(r2: R2Like, meta: Meta, now = Date.now()): Promise<boolean> {
+  const keys = ['all', `host/${meta.host}`, `id/${meta.id}`];
   const [state, boundary] = await Promise.all([
-    purgeState(r2, ['all', `host/${meta.host}`, `id/${meta.id}`], meta.at, now),
+    purgeState(r2, keys, meta.at, now),
     readEpoch(r2, boundaryKey(meta.id), now).catch(() => NaN),
   ]);
   if (state !== 'current' || !Number.isFinite(boundary)) return false;
+  // The same epochs `purgeState` just read (memoised: no second R2 read).
+  const purges = await Promise.all(keys.map(k => readEpoch(r2, k, now).catch(() => NaN)));
+  if (purges.some(p => p > 0 && meta.at < p + PURGE_SETTLE_MS && p + PURGE_SETTLE_MS <= now))
+    return false;
   // Bundle boundary cap: a boundary crossed since this copy's render began ends its life.
   return !(boundary > 0 && meta.at < boundary && boundary <= now);
 }
@@ -790,6 +810,7 @@ export async function storeVerdict(
   const known = verdicts.get(host);
   if (known && known.until > now) return known.v;
   let v: StoreVerdict = { ok: false };
+  let ttl = 60_000;
   try {
     // A lookup that never answers is "could not ask" (the catch below), never an unbounded wait for the page or the redirect.
     const res = await withEdgeDeadline(
@@ -801,14 +822,21 @@ export async function storeVerdict(
     );
     // Ruling RESOLVE-BULLETPROOF-1: a 429/5xx is "could not ask", not "not a store": keep the last verdict.
     if (known && !res.ok && res.status !== 404 && now - known.at < VERDICT_STALE_MAX_MS) {
-      verdicts.set(host, { v: known.v, until: now + 60_000, at: known.at });
-      return known.v;
+      // an outage never extends a remembered MISS (row 3735 review): only a real 404 is a miss; the lookup erred, so it stays "unknown"
+      const kept: StoreVerdict = known.v.miss ? { ok: false } : known.v;
+      verdicts.set(host, { v: kept, until: now + 60_000, at: known.at });
+      return kept;
     }
     if (!res.ok && res.status !== 404) {
       verdicts.set(host, { v, until: now + 60_000, at: known?.at ?? 0 });
       return v;
     }
-    if (res.status === 404) noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
+    if (res.status === 404) {
+      noteDefinitiveMiss(host, now); // QA-90: the render path reuses this (never for 429/5xx)
+      v = { ok: false, miss: true };
+      // Never keep a verdict longer than its definitive-miss proof.
+      ttl = MISS_MEMO_TTL_MS;
+    }
     if (res.ok) {
       const store = (
         (await withEdgeDeadline(res.json())) as {
@@ -833,13 +861,14 @@ export async function storeVerdict(
     // A missed deadline (a cold API can take 3-8 s) is remembered briefly, so the next page asks again; a real "not ok" keeps 60 s.
     const memory = err instanceof EdgeDeadlineError ? MISSED_DEADLINE_MEMORY_MS : 60_000;
     if (known && now - known.at < VERDICT_STALE_MAX_MS) {
-      verdicts.set(host, { v: known.v, until: now + memory, at: known.at });
-      return known.v;
+      const kept: StoreVerdict = known.v.miss ? { ok: false } : known.v;
+      verdicts.set(host, { v: kept, until: now + memory, at: known.at });
+      return kept;
     }
     verdicts.set(host, { v: { ok: false }, until: now + memory, at: known?.at ?? 0 });
     return { ok: false };
   }
-  verdicts.set(host, { v, until: now + 60_000, at: now });
+  verdicts.set(host, { v, until: now + ttl, at: now });
   return v;
 }
 

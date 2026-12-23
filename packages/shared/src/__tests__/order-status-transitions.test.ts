@@ -59,3 +59,20 @@ describe('InstaPay awaiting-confirmation status (SP6a)', () => {
     ).toEqual(['cancelled']);
   });
 });
+
+describe('orderStatusOptions, refunded only where the server takes it', () => {
+  it.each(['confirmed', 'processing', 'shipped', 'delivered'])(
+    'an unpaid %s order is not offered "refunded" (ORDER_NOT_PAID)',
+    status => {
+      expect(orderStatusOptions({ status, paymentStatus: 'unpaid' })).not.toContain('refunded');
+    }
+  );
+
+  it('a completed payment row counts as money taken, as on the server', () => {
+    const order = { status: 'delivered', paymentStatus: 'unpaid' };
+    expect(orderStatusOptions({ ...order, payments: [{ status: 'completed' }] })).toEqual([
+      'refunded',
+    ]);
+    expect(orderStatusOptions({ ...order, payments: [{ status: 'pending' }] })).toEqual([]);
+  });
+});

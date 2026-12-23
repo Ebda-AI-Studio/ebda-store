@@ -16,6 +16,7 @@ vi.mock('@/contexts/LanguageContext', () => ({
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ notify }) }));
 
 import { StatusBadge } from '@/components/StatusBadge';
+import { PaymentCard } from './PaymentCard';
 import { RefreshPaymentButton } from './RefreshPaymentButton';
 import { RefreshRefundStatusButton } from './RefreshRefundStatusButton';
 
@@ -53,4 +54,20 @@ it.each([
   await waitFor(() => expect(notify).toHaveBeenCalled());
   const text = String(notify.mock.calls[0][0]);
   expect(text).not.toMatch(/SUCCESSFUL|AWAITING_3DS|\bpaid\b|\bpending\b|\{status\}/);
+});
+
+it.each([
+  ['cod', 'cash', MESSAGES.ar.detail.actions.paidCash],
+  ['cod', 'bank_transfer', MESSAGES.ar.detail.actions.paidBankTransfer],
+  ['instapay', 'instapay', MESSAGES.ar.detail.actions.paidInstapay],
+])('the payment card names how the money came in: %s, %s', (provider, method, words) => {
+  const order = {
+    status: 'delivered',
+    paymentStatus: 'paid',
+    total: 16_000,
+    currency: 'EGP',
+    payments: [{ id: 'p1', provider, method, status: 'completed' }],
+  };
+  render(<PaymentCard order={order as never} />);
+  expect(screen.getByText(words)).toBeTruthy();
 });

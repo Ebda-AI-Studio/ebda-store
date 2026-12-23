@@ -338,7 +338,8 @@ const MERCHANT_MARK = 'merchant-flow';
 
 /** Interactive CSS selector: button/a/input/select/summary as a whole word, role=button-ish, or a class/id containing btn/button. */
 function interactiveSelector(sel: string): boolean {
-  const s = sel.toLowerCase();
+  // the block's "selector" starts after the previous brace, so it carries the comment above the rule: "a wide table" is not an <a>
+  const s = sel.replace(/\/\*[\s\S]*?\*\//g, ' ').toLowerCase();
   if (/\[role\s*=\s*["']?(?:button|link|tab|menuitem|switch|checkbox|radio)/.test(s)) return true;
   for (const part of s.split(/[\s,>+~]+/)) {
     const bare = part.split(/[.#:[]/, 1)[0]!;
@@ -784,6 +785,26 @@ export function orangeIssues(src: string): Issue[] {
       }
     }
     for (const hit of hits) if (!allowed(lines, i, 'orange')) out.push({ rule: 'orange', line: i + 1, text: hit });
+  });
+  return out;
+}
+
+/**
+ * A spinner is only for an action already in flight on a button; a region that is loading shows a skeleton (`./loading`). A spinner with no open
+ * button in the five lines up to it is reported. Source text only, so a product ratchets the count instead of starting at zero.
+ */
+export function spinnerIssues(src: string): Issue[] {
+  const lines = src.split('\n');
+  const out: Issue[] = [];
+  lines.forEach((text, i) => {
+    if (/^\s*(?:import\b|\/\/|\*|\/\*)/.test(text)) return;
+    const hit = /\banimate-spin\b|<(?:Spinner|Loader2|Loader2Icon|LoaderCircle)\b/.exec(text);
+    if (!hit) return;
+    const before = lines.slice(Math.max(0, i - 5), i).join('\n') + '\n' + text.slice(0, hit.index);
+    const opened = Math.max(before.lastIndexOf('<button'), before.lastIndexOf('<Button'));
+    const closed = Math.max(before.lastIndexOf('</button>'), before.lastIndexOf('</Button>'));
+    if (opened > closed) return;
+    if (!allowed(lines, i, 'region-spinner')) out.push({ rule: 'region-spinner', line: i + 1, text: text.trim().slice(0, 120) });
   });
   return out;
 }

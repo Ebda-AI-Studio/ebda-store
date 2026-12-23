@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
+import { deliveryLineFromNotes, withEarnBase } from '@ebda/shared';
 // @ts-expect-error plain ESM script (no types), imported for its pure generator
 import { generate } from '../../scripts/cf/gen-erasure-registry.mjs';
 import { STORE_DO_REGISTRY, unclassifiedTables } from '../../apps/api/src/cf/erasure/registry';
@@ -14,11 +15,14 @@ import {
   countCustomerRows,
   eraseCustomerRows,
   exportCustomerRows,
+  matchedIds,
+  STAFF_ONLY_COLUMNS,
   type SqlExec,
 } from '../../apps/api/src/cf/erasure/store-do-sql';
 
 import { INSTAPAY_RECEIPT_DDL } from '../../packages/repo/src/do/instapay-receipts';
 import { ERASURE_LEDGER_DDL } from '../../packages/repo/src/do/erase-shopper';
+import { ensureCustomerAuthSchema } from '../../packages/repo/src/do/customer-auth';
 import { SMART_LAYER_DDL } from '../../packages/repo/src/do/smart-layer';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -33,6 +37,12 @@ function openDo(): DatabaseSync {
   // tables the StoreDO creates at start that hold personal data (they are classified in the generator, not in the migrations)
   for (const s of INSTAPAY_RECEIPT_DDL) db.exec(s);
   db.exec(ERASURE_LEDGER_DDL);
+  // only the retry table of the sign-in schema: the _cauth_ tables are not part of the registry
+  ensureCustomerAuthSchema({
+    run: (q: string) => {
+      if (/\berasure_retry\b/.test(q)) db.exec(q);
+    },
+  } as unknown as Parameters<typeof ensureCustomerAuthSchema>[0]);
   for (const s of SMART_LAYER_DDL) db.exec(s);
   return db;
 }
@@ -67,8 +77,10 @@ describe('generated registry', () => {
     // + the tables the DO creates itself at start that are not in the migrations: payment_event_log and vector_usage
     // (reviewed no-pii in the generator); instapay_order_receipts (personal data) is already in the db above via its DDL;
     // the assistant's sl_* journal (masked, store-owned: goes with the store) is in the db above via its DDL
+    // and the import / copy bookkeeping (no-pii in the generator), made only by the import and analytics-copy routes
+    const lazy = ['_analytics_import', 'cf_import_ledger', 'cf_import_state'];
     expect(Object.keys(STORE_DO_REGISTRY).sort()).toEqual(
-      [...tablesOf(db), 'payment_event_log', 'vector_usage'].sort()
+      [...tablesOf(db), 'payment_event_log', 'vector_usage', ...lazy].sort()
     );
   });
 
@@ -77,6 +89,35 @@ describe('generated registry', () => {
       if (c.kind !== 'customer-pii' || c.action !== 'scrub') continue;
       for (const col of Object.values(c.match)) expect(Object.keys(c.scrub ?? {})).toContain(col);
     }
+  });
+});
+
+// Row 4190. Mutation: add a note, reason or actor column to a customer table without placing it -> this reddens.
+describe('the data export places every column that could be the staff’s', () => {
+  /** Theirs, or shown to them. `orders.notes` is cut down to its delivery line. */
+  const KEPT: Record<string, readonly string[]> = {
+    commerce_outcomes: ['reason_code'],
+    customer_addresses: ['notes'],
+    instapay_order_receipts: ['note', 'review_note'],
+    orders: ['notes', 'customer_notes', 'extra_amount_note'],
+    returns: ['reason', 'reason_detail', 'rejection_reason', 'customer_notes'],
+    shipments: ['return_reason_code'],
+    wholesale_applications: ['notes', 'decision_note'],
+  };
+  it('each such column of a customer table is left out or listed as kept', () => {
+    const db = openDo();
+    const unplaced: string[] = [];
+    for (const [t, c] of Object.entries(STORE_DO_REGISTRY)) {
+      if (c.kind !== 'customer-pii') continue;
+      for (const { name } of db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[])
+        if (
+          /note|reason|spam|flags|actor|_by$|_hash$|(buyer|area|customer|phone)_key$/.test(name) &&
+          !STAFF_ONLY_COLUMNS[t]?.includes(name) &&
+          !KEPT[t]?.includes(name)
+        )
+          unplaced.push(`${t}.${name}`);
+    }
+    expect(unplaced).toEqual([]);
   });
 });
 
@@ -229,12 +270,20 @@ describe('against the real DO schema', () => {
 
   it('exports exactly the subject (every key finds its row), never a bystander', () => {
     const out = exportCustomerRows(exec(db), SUBJECT);
+    // a stored row as the export hands it over: the columns that are the staff's are gone (row 4190)
+    const handedOver = (t: string, row: unknown) => {
+      const r = { ...(row as Record<string, unknown>) };
+      for (const col of STAFF_ONLY_COLUMNS[t] ?? []) delete r[col];
+      if (t === 'orders' && typeof r.notes === 'string')
+        Object.assign(r, { notes: null, delivery_line: deliveryLineFromNotes(r.notes) });
+      return JSON.stringify(r);
+    };
     for (const [t] of piiTables) {
       const got = new Set((out[t] ?? []).map(r => JSON.stringify(r)));
       for (const r of before[t].subject)
-        expect(got.has(JSON.stringify(r)), `${t} subject row`).toBe(true);
+        expect(got.has(handedOver(t, r)), `${t} subject row`).toBe(true);
       for (const r of before[t].other)
-        expect(got.has(JSON.stringify(r)), `${t} bystander row`).toBe(false);
+        expect(got.has(handedOver(t, r)), `${t} bystander row`).toBe(false);
     }
   });
 
@@ -264,5 +313,97 @@ describe('against the real DO schema', () => {
     const empty = { kind: 'customer' as const, requestId: 'r', buyerKey: '' };
     expect(countCustomerRows(exec(db), empty)).toBe(0);
     expect(eraseCustomerRows(exec(db), empty)).toEqual({});
+  });
+});
+
+// An order carries the shopper's USER id while their CRM row has its own id. Mutation: drop the flag from the `via` recursion in
+// where() -> the shipment and the receipt go missing; take a column out of STAFF_ONLY_COLUMNS -> its text is in the file.
+describe('the export of a signed-in shopper whose customer record has its own id', () => {
+  const db = openDo();
+  db.exec('PRAGMA foreign_keys = OFF');
+  const who = {
+    kind: 'customer' as const,
+    requestId: 'r2',
+    buyerKey: '',
+    email: 'mona@x.test',
+    userId: 'u-mona',
+  };
+  insert(db, 'customers', { id: 'crm-mona', user_id: 'u-mona', email: 'mona@x.test' });
+  insert(db, 'customers', { id: 'crm-other', user_id: 'u-other', email: 'o@x.test' });
+  for (const [order, user] of [
+    ['o-mona', 'u-mona'],
+    ['o-staff', 'u-mona'],
+    ['o-other', 'u-other'],
+  ]) {
+    const line = order === 'o-staff' ? 'STAFF' : 'Today, Lunch (12:00 PM–2:00 PM)';
+    insert(db, 'orders', {
+      id: order,
+      customer_id: user,
+      notes: `Delivery: ${line}\nSTAFF: refused the last parcel`,
+      customer_notes: 'ring twice',
+    });
+    insert(db, 'shipments', {
+      id: `s-${order}`,
+      order_id: order,
+      delivery_address: '{"street":"Nile St"}',
+      pickup_address: '{"contact":"STAFF"}',
+      error: 'STAFF: booking refused',
+      label_url: 'https://labels.test/STAFF',
+      return_reason_raw: 'STAFF: rude at the door',
+      status_history: JSON.stringify([
+        { status: 'creating', timestamp: '2026-12-01T00:00:00Z' },
+        { status: 'created', timestamp: '2026-12-02T00:00:00Z', description: 'STAFF: hub 7' },
+      ]),
+    });
+    insert(db, 'instapay_order_receipts', {
+      id: `i-${order}`,
+      order_id: order,
+      payer_name: 'Mona',
+      note: 'for my order',
+      reviewed_by: 'STAFF-1',
+      flags: '["STAFF"]',
+      storage_key: 'STAFF/private.jpg',
+      extraction_error: 'STAFF',
+    });
+  }
+  insert(db, 'loyalty_transactions', {
+    id: 'l1',
+    customer_id: 'u-mona',
+    description: withEarnBase('Points earned', 12300),
+  });
+  const out = exportCustomerRows(exec(db), who);
+  const ids = (t: string) => out[t].map(r => r.id).sort();
+
+  it('carries their orders, and the shipment and receipt found through each order, nobody else’s', () => {
+    expect(ids('orders')).toEqual(['o-mona', 'o-staff']);
+    expect(ids('shipments')).toEqual(['s-o-mona', 's-o-staff']);
+    expect(ids('instapay_order_receipts')).toEqual(['i-o-mona', 'i-o-staff']);
+  });
+
+  it('carries nothing the staff, the courier or the system wrote', () => {
+    expect(JSON.stringify(out)).not.toContain('STAFF');
+    expect(out.loyalty_transactions[0].description).toBe('Points earned');
+  });
+
+  it('keeps what is theirs', () => {
+    const one = (t: string, id: string) => out[t].find(r => r.id === id);
+    expect(one('orders', 'o-mona')).toMatchObject({
+      customer_notes: 'ring twice',
+      delivery_line: 'Today, Lunch (12:00 PM–2:00 PM)',
+      notes: null,
+    });
+    expect(one('shipments', 's-o-mona')).toMatchObject({
+      delivery_address: '{"street":"Nile St"}',
+      status_history: '[{"status":"created","timestamp":"2026-12-02T00:00:00Z"}]',
+    });
+    expect(one('instapay_order_receipts', 'i-o-mona')).toMatchObject({
+      payer_name: 'Mona',
+      note: 'for my order',
+    });
+  });
+
+  it('leaves the match of a count and an erase as it was: the customer record only', () => {
+    expect(countCustomerRows(exec(db), who)).toBe(1);
+    expect(matchedIds(exec(db), 'orders', who)).toEqual([]);
   });
 });

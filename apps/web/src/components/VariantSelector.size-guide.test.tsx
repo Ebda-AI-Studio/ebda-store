@@ -50,6 +50,23 @@ describe('VariantSelector size guide', () => {
     expect(screen.getByText('Size:').parentElement?.contains(buttons[0])).toBe(true);
   });
 
+  // A pin only (jsdom has no layout): the 44 px guide must not reach down into the size buttons,
+  // which paint over it and left 40 px to tap.
+  it('overhangs its row upward, no further down than the gap to the size buttons', () => {
+    render(
+      <VariantSelector
+        variants={[variant({ Size: 'S' })]}
+        options={[opt('Size', 'المقاس', ['S'])]}
+        onVariantSelect={() => {}}
+        sizeGuide={guide}
+      />
+    );
+    const box = screen.getByRole('button', { name: 'Size guide' }).parentElement!;
+    expect(box.className.split(' ')).toEqual(
+      expect.arrayContaining(['relative', 'z-10', '-mt-4', '-mb-2', '[&>button]:pt-2'])
+    );
+  });
+
   it('goes under the selector when no option is a size', () => {
     const options = [opt('Color', 'اللون', ['Teal', 'Rose'])];
     const { container } = render(

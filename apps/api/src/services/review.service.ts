@@ -2,6 +2,7 @@ import { visibleProductWhere } from '../lib/visible-product';
 import { Prisma } from '@ebda/database';
 import { customersById, storeRwClient } from '../lib/jobs/store-db';
 import { AppError } from '../middleware/error-handler';
+import { purgeShopProducts } from '../lib/shop-purge';
 import { socketService } from './socket.service';
 import logger from '../lib/logger';
 
@@ -315,7 +316,7 @@ export class ReviewService {
       throw new AppError(404, 'NOT_FOUND', 'Review not found');
     }
 
-    return db.review.update({
+    const updated = await db.review.update({
       where: { id: reviewId, storeId },
       data: {
         rating: data.rating,
@@ -325,6 +326,8 @@ export class ReviewService {
         rejectionReason: data.rejectionReason,
       },
     });
+    await purgeShopProducts(storeId);
+    return updated;
   }
 
   /**
@@ -340,10 +343,12 @@ export class ReviewService {
       throw new AppError(404, 'NOT_FOUND', 'Review not found');
     }
 
-    return db.review.update({
+    const published = await db.review.update({
       where: { id: reviewId, storeId },
       data: { status: 'published' },
     });
+    await purgeShopProducts(storeId);
+    return published;
   }
 
   /**
@@ -359,10 +364,12 @@ export class ReviewService {
       throw new AppError(404, 'NOT_FOUND', 'Review not found');
     }
 
-    return db.review.update({
+    const rejected = await db.review.update({
       where: { id: reviewId, storeId },
       data: { status: 'rejected', rejectionReason: reason },
     });
+    await purgeShopProducts(storeId);
+    return rejected;
   }
 
   /**
@@ -381,6 +388,7 @@ export class ReviewService {
     await db.review.delete({
       where: { id: reviewId, storeId },
     });
+    await purgeShopProducts(storeId);
 
     return { success: true };
   }

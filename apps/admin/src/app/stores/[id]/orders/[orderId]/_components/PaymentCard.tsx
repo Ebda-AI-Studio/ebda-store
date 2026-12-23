@@ -1,8 +1,10 @@
 'use client';
 
 import { useLocale } from 'next-intl';
+import { storeTimeZone } from '@/lib/store-time';
 import { orderPaymentSummary } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { gatewayTransactionId } from '@/lib/people';
 import { PaymentEventsTimeline } from '../../../../../../components/payment-events/PaymentEventsTimeline';
 import { formatMoney } from './format';
 import type { OrderDetail } from './types';
@@ -18,6 +20,7 @@ interface PaymentCardProps {
 export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
   const t = useT('orders.detail');
   const tInstapay = useT('orders.detail.instapay');
+  const tPaid = useT('orders.list.confirm');
   const locale = useLocale();
   // paid / refunded / unpaid. A refunded order is NOT unpaid: nothing is owed on it.
   // `remain` is the order value less any part paid from the customer wallet at checkout (D1), only when unpaid.
@@ -39,13 +42,19 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     )[0] ??
     null;
+  const transactionId = gatewayTransactionId(detailPayment?.transactionId);
   const providerLabel = (() => {
     if (!detailPayment) return null;
     const provider = detailPayment.provider?.trim();
     const method = detailPayment.method?.trim();
     if (!provider) return null;
     // QA-D1: a raw provider code («cod») is never shown; known codes get a localised name.
-    const known = provider.toLowerCase() === 'cod' ? t('methodCod') : provider;
+    const code = provider.toLowerCase();
+    const known =
+      code === 'cod' ? t('methodCod') : code === 'instapay' ? tPaid('paidInstapay') : provider;
+    // what the merchant answered when marking a phone order paid: its own word, not «cash on delivery · bank_transfer»
+    if (provider === 'cod' && method === 'cash') return tPaid('paidCash');
+    if (provider === 'cod' && method === 'bank_transfer') return tPaid('paidBankTransfer');
     if (method && method.toLowerCase() !== provider.toLowerCase()) {
       return `${known} · ${method}`;
     }
@@ -146,6 +155,7 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
                           dateStyle: 'medium',
                           timeStyle: 'short',
                           numberingSystem: 'latn',
+                          timeZone: storeTimeZone(),
                         }),
                       })}
                 </p>
@@ -183,11 +193,11 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
                 <dt className="text-muted-foreground">{t('paymentMethod')}</dt>
                 <dd className="font-medium text-foreground">{providerLabel}</dd>
               </div>
-              {detailPayment?.transactionId && (
+              {transactionId && (
                 <div className="flex items-baseline justify-between gap-3 flex-wrap">
                   <dt className="text-muted-foreground">{t('paymentTransactionId')}</dt>
                   <dd className="font-mono text-sm text-foreground break-all text-end">
-                    {detailPayment.transactionId}
+                    {transactionId}
                   </dd>
                 </div>
               )}

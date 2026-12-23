@@ -1,4 +1,5 @@
 import type { BillingCard, BillingInfo } from './types';
+import { storeTimeZone } from '../../lib/store-time';
 import { withNumerals, type TrialEndMethod } from '@ebda/shared';
 
 /** Which end-of-trial rule applies to the store NOW: the billing job reads the chosen method first, then a saved card. */
@@ -28,6 +29,7 @@ export function fmtDate(iso: string | null | undefined, locale: UiLocale): strin
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      timeZone: storeTimeZone(),
     })
   );
 }

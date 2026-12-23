@@ -49,8 +49,8 @@ function SearchContent() {
 
   const handleAddToCart = async (productId: string) => {
     const product = allProducts.find(p => p.id === productId);
-    if (!product) return;
-    await addItem(
+    if (!product) return false;
+    return addItem(
       {
         id: product.id,
         name: product.name,
@@ -130,7 +130,8 @@ function SearchContent() {
     trackSearch({ searchString: term });
 
     try {
-      const params: Record<string, string> = { search: term };
+      // No filter sidebar here, so the api need not read the shop's product options.
+      const params: Record<string, string> = { search: term, facets: '0' };
       if (category) params.category = category;
       let response = await api.getProducts(params);
       // The meaning half of the search did not answer (a cold start) and the keyword half found nothing: that is not "no

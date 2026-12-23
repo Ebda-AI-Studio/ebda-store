@@ -31,7 +31,7 @@ describe('reset-link and code lifetime policy (Decisions 35 + 36)', () => {
     expect(body).not.toMatch(/ttlMinutes/);
   });
 
-  it('only the staff-invite and chat-invite functions set a longer lifetime, and each is the 24 h invitation', () => {
+  it('only the invitations and the two lost-device mails set their own lifetime', () => {
     // every `ttlMinutes: <value>` except the lines that merely report the lifetime actually used: the OTP message, and the
     // sign-in code message (LOGIN_CODE_TTL_MINUTES: its own table, pinned <= 10 by apps/accounts/test/login-code.test.ts)
     const overrides = [...src.matchAll(/ttlMinutes:\s*([^,\n]+)/g)]
@@ -39,7 +39,12 @@ describe('reset-link and code lifetime policy (Decisions 35 + 36)', () => {
       .filter(
         v => v !== 'opts.ttlMinutes ?? OTP_TTL_MINUTES[type]' && v !== 'LOGIN_CODE_TTL_MINUTES'
       );
-    expect(overrides).toEqual(['24 * 60', '24 * 60']);
+    // MFA-RECOVERY-24H-1222, the last two. The mailbox code has 30 minutes to confirm; the same code later finishes the reset (up
+    // to 48 h), only together with the token a password sign-in returns. The cancel mail's secret can only cancel, and lives as
+    // long as the request it cancels (MFA-CANCEL-LINK-1222).
+    expect(overrides).toEqual(['24 * 60', '24 * 60', '30', '48 * 60']);
+    expect(src).toMatch(/kind: 'mfa_recovery',[\s\S]{0,200}?ttlMinutes: 30,/);
+    expect(src).toMatch(/kind: 'mfa_recovery_cancel',[\s\S]{0,300}?ttlMinutes: 48 \* 60,/);
     expect(fnBody('inviteFor')).toMatch(/ttlMinutes:\s*24 \* 60/);
     expect(fnBody('inviteChatMemberFor')).toMatch(/ttlMinutes:\s*24 \* 60/);
   });

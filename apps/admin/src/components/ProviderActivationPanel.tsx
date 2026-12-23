@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useState } from 'react';
 import { useLocale } from 'next-intl';
 import { ACTIVATION_HOURS, withNumerals } from '@ebda/shared';
@@ -63,7 +64,10 @@ export function ProviderActivationPanel({ provider, storeId, activation, onChang
               <p>{t('requestedLine', { hours: ACTIVATION_HOURS })}</p>
               <p className="mt-1 text-xs opacity-80">
                 {t('requestedAt', {
-                  time: new Date(activation.requestedAt).toLocaleString(locale, withNumerals()),
+                  time: new Date(activation.requestedAt).toLocaleString(
+                    locale,
+                    withNumerals({ timeZone: storeTimeZone() })
+                  ),
                 })}
               </p>
             </div>

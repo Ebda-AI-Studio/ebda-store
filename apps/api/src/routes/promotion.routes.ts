@@ -10,6 +10,7 @@ import { prisma } from '@ebda/database';
 import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import {
+  adminReadLimiter,
   promotionBrowsePreviewLimiter,
   promotionPreviewLimiter,
   publicTenantLimiter,
@@ -80,6 +81,7 @@ const browsePreviewSchema = z.object({ items: z.array(previewItemSchema).max(500
 router.get(
   '/:storeId/promotions',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -108,6 +110,7 @@ router.get(
 router.get(
   '/:storeId/promotions/:id',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {

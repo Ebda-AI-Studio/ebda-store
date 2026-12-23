@@ -11,6 +11,7 @@ import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
+import { ErrorState } from '../../../../components/ErrorState';
 import { ColorField } from '../../../../components/ColorField';
 import { apiGet, apiPut } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
@@ -56,12 +57,15 @@ export default function AnnouncementPage() {
   const [storeTheme, setStoreTheme] = useState<StoreTheme | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // A failed read: the form would show defaults, and saving them would overwrite the real announcement.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { success: toastSuccess, error: toastError } = useToast();
   const [baseline, setBaseline] = useState<string | null>(null);
 
   const fetchAnnouncement = useCallback(async () => {
     if (!storeId) return;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [announcementRes, storeRes] = await Promise.all([
         apiGet<{ announcement?: AnnouncementSettings } | AnnouncementSettings>(
@@ -69,6 +73,11 @@ export default function AnnouncementPage() {
         ),
         apiGet<{ store?: { theme?: StoreTheme } }>(`/api/v1/stores/${storeId}`),
       ]);
+      // A shop that never saved one answers 200 with {}, so any error here is a failed read.
+      if (announcementRes.error) {
+        setLoadError(announcementRes.error.message);
+        return;
+      }
       const announcement =
         (announcementRes.data && 'announcement' in announcementRes.data
           ? announcementRes.data.announcement
@@ -82,6 +91,8 @@ export default function AnnouncementPage() {
       // If 404 or no data, keep defaults
     } catch (err) {
       console.error('Failed to fetch announcement settings:', err);
+      // Empty = the connection text, resolved at render so this fetch does not depend on `t`.
+      setLoadError('');
     } finally {
       setIsLoading(false);
     }
@@ -123,6 +134,14 @@ export default function AnnouncementPage() {
           <div className="h-20 rounded-md bg-muted" />
           <div className="h-64 rounded-md bg-muted" />
         </div>
+      </AdminLayout>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+        <ErrorState message={loadError || t('connectionError')} onRetry={fetchAnnouncement} />
       </AdminLayout>
     );
   }

@@ -35,7 +35,10 @@ vi.mock('@api/services/platform/access-d1', () => ({
   onAccessD1: async () => false,
   gateRead: vi.fn(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: async () => undefined }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: async () => undefined,
+}));
 vi.mock('@api/lib/ci/emit', () => ({ sendOnboardingHelpToCi: vi.fn() }));
 vi.mock('@api/cf/bindings', () => ({ cfBindings: () => ({ ACCOUNTS: {} }) }));
 vi.mock('@api/lib/identity-client', () => ({

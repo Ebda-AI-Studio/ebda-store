@@ -131,6 +131,15 @@ describe('orderLineVariantTitle (Ruling B0-41)', () => {
 });
 
 describe('localizeVariantTitle (3215: «Size 7» in the Arabic cart)', () => {
+  // Found live: checkout, thank-you and the admin order showed «Small» where the mail and account page showed «صغير».
+  it('a plain Small / Medium / Large with no Arabic title reads Arabic on every screen', () => {
+    expect(localizeVariantTitle('Small', null, true)).toBe('صغير');
+    expect(localizeVariantTitle(' medium ', '', true)).toBe('متوسط');
+    expect(localizeVariantTitle('Gold / Large', null, true)).toBe('Gold / كبير');
+    expect(orderLineVariantTitle({ variantName: 'Small' }, true)).toBe('صغير');
+    expect(localizeVariantTitle('Small', null, false)).toBe('Small');
+    expect(localizeVariantTitle('Large Gift Box', null, true)).toBe('Large Gift Box');
+  });
   it('Arabic with no Arabic title: «Size 7» reads «مقاس 7», as the product page does', () => {
     expect(localizeVariantTitle('Size 7', null, true)).toBe('مقاس 7');
     expect(localizeVariantTitle('Gold / Size 7', undefined, true)).toBe('Gold / مقاس 7');

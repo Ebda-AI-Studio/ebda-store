@@ -5,7 +5,7 @@ import { z } from 'zod/v3';
 import { authenticate, customerUserId, rejectImpersonated } from '../middleware/auth';
 import { requirePermission, hasPermission, type Role } from '../middleware/rbac';
 import { ReturnService, REFUND_METHODS, GATEWAY_REFUND_METHODS } from '../services/return.service';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
@@ -21,7 +21,11 @@ const approveBodySchema = z.object({ notes: z.string().trim().max(1000).optional
 const rejectBodySchema = z.object({ reason: z.string().trim().min(1).max(1000) });
 const cancelBodySchema = z.object({ reason: z.string().trim().min(1).max(300) });
 const trackingBodySchema = z.object({ trackingNumber: z.string().trim().min(1).max(100) });
-const completeBodySchema = z.object({ refundMethod: z.string().trim().min(1).max(50) });
+const completeBodySchema = z.object({
+  refundMethod: z.string().trim().min(1).max(50),
+  /** "record only" of a card refund already sent: the merchant saw it at the payment company. */
+  seenAtProvider: z.boolean().optional(),
+});
 /** D8: the merchant's choice for the delivery fee of a refund of every line; absent = each method's default. */
 const deliveryFeeSchema = z.enum(['returned', 'kept']).optional();
 /** A bad word is a 400 VALIDATION_ERROR, whatever the error handler does with a ZodError. */
@@ -60,7 +64,8 @@ const createReturnSchema = z
   .object({
     orderId: z.string().uuid(),
     type: z.enum(['return', 'exchange', 'refund']),
-    reason: z.string().min(1).max(500),
+    // RETURN-REASON-88-1222: a shopper needs no reason; '' is what the row holds then.
+    reason: z.string().trim().max(500).default(''),
     reasonDetail: z.string().max(2000).optional(),
     customerNotes: z.string().max(2000).optional(),
     // Individual (non-bundle) order lines. Now optional — a request may
@@ -244,6 +249,7 @@ router.get(
 router.get(
   '/admin/list',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),
@@ -273,6 +279,7 @@ router.get(
 router.get(
   '/admin/stats',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),
@@ -514,6 +521,7 @@ router.post(
 router.get(
   '/admin/:id/refund-preview',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),
@@ -575,7 +583,10 @@ router.post(
         return;
       }
 
-      const { refundMethod } = completeBodySchema.parse({ refundMethod: rawMethod });
+      const { refundMethod, seenAtProvider } = completeBodySchema.parse({
+        refundMethod: rawMethod,
+        seenAtProvider: req.body?.seenAtProvider,
+      });
 
       // Reject an unrecognised method instead of passing it through. The
       // service branches on a known set, and anything outside it silently took
@@ -649,13 +660,29 @@ router.post(
         return;
       }
 
+      // Confirming a card refund as sent is a money statement: a later second payout rests on it, so it needs the refund permission.
+      if (seenAtProvider && !hasPermission(req.user!.role as Role, 'orders:refund')) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'REFUND_PERMISSION_REQUIRED',
+            message: 'Confirming a card refund requires the orders:refund permission.',
+          },
+        });
+        return;
+      }
+
       const returnRequest = await ReturnService.complete(
         storeId,
         id,
         req.user!.userId,
         refundMethod,
         refundOverrides,
-        ...(deliveryFee ? [deliveryFee] : [])
+        ...((seenAtProvider
+          ? [deliveryFee || undefined, true]
+          : deliveryFee
+            ? [deliveryFee]
+            : []) as [deliveryFee?: 'returned' | 'kept', seenAtProvider?: boolean])
       );
 
       // Audit log
@@ -669,6 +696,7 @@ router.post(
           refundMethod,
           // the delivery fee choice is a money decision: who chose it is in the audit log (D8)
           ...(deliveryFee ? { deliveryFee } : {}),
+          ...(seenAtProvider ? { seenAtProvider } : {}),
           // Who overrode which item's refund, and why (Task 8b): the override is a money decision, so it is audit-logged.
           ...(Object.keys(refundOverrides).length > 0
             ? { refundOverrides, overriddenBy: req.user!.userId }
@@ -737,6 +765,7 @@ router.put(
 router.get(
   '/admin/:id/timeline',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),

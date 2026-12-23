@@ -185,8 +185,8 @@ export const DAHAB_REVIEWS = [
   [
     'pearl-studs',
     5,
-    'Small, even pearls and a clean post. Arrived in a gift box with my card.',
-    'en',
+    'حبات اللؤلؤ صغيرة ومتناسقة، ودبوس الحلق متشطّب حلو. وصل في علبة هدية ومعاه الكارت بتاعي.',
+    'ar',
   ],
   [
     'heart-pendant',
@@ -194,7 +194,7 @@ export const DAHAB_REVIEWS = [
     'هدية لأمي في عيد الأم، فرحت بيها جدًا والرسالة على الكارت كانت لطيفة.',
     'ar',
   ],
-  ['silver-band-ring', 4, 'Comfortable band, the size chart was right for me.', 'en'],
+  ['silver-band-ring', 4, 'الخاتم مريح، وجدول المقاسات ساعدني أختار المقاس المظبوط.', 'ar'],
 ];
 
 /**

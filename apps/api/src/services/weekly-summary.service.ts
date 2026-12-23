@@ -40,12 +40,17 @@ const WEEK_MS = 7 * 86_400_000;
 /** Claim rows older than this are deleted (they only exist to stop a second mail in the same week). */
 const CLAIM_KEEP_DAYS = 60;
 
-const CAIRO_DAY = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Cairo',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
+// LAZY-LOAD-COST-STANDARD-1221: built on first use, never at import (a time-zone Intl.DateTimeFormat costs ~20 ms of Worker startup).
+let cairoDayFormat: Intl.DateTimeFormat | undefined;
+const CAIRO_DAY = {
+  format: (d: Date) =>
+    (cairoDayFormat ??= new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })).format(d),
+};
 
 /** The ISO week (`2026-W51`) of the Cairo calendar day `now` falls on: Monday-based, the same for every run of that week. */
 // pq-allow(unused-export): test seam, imported by apps/api/workers-do/weekly-summary-claim-d1.test.ts

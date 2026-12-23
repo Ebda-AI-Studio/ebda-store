@@ -14,6 +14,8 @@
  */
 
 import { formatDate, intlLocaleForUi } from '@/lib/format';
+import { storeIsoDay } from '@/lib/store-time';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -27,6 +29,7 @@ import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { ErrorState } from '@/components/ErrorState';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface FxRateEntry {
@@ -40,7 +43,7 @@ interface FxRateEntry {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return storeIsoDay(new Date());
 }
 
 const NON_BASE_CURRENCIES = ALLOWED_CURRENCIES.filter(c => c !== 'EGP');
@@ -61,6 +64,7 @@ export default function FxRatesPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   // Latest-request-wins: a slower response for the previous filter must not repaint its rows.
   const beginRequest = useLatestRequest();
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Form state
   const [formCurrency, setFormCurrency] = useState('USD');
@@ -96,8 +100,9 @@ export default function FxRatesPage() {
     // apiGet already unwraps the API's `{ success, data }` envelope, so
     // `data` IS the rate array — reading `data?.data` double-unwrapped to
     // undefined and the table always rendered empty (#831 sweep).
-    const { data } = await apiGet<FxRateEntry[]>(url);
+    const { data, error } = await apiGet<FxRateEntry[]>(url);
     if (!isLatest()) return;
+    setLoadError(error ? error.message : null);
     setRates(data ?? []);
     setLoading(false);
   }
@@ -158,7 +163,10 @@ export default function FxRatesPage() {
       header: t('colRecorded'),
       cell: r => (
         <span className="text-muted-foreground text-xs">
-          {new Date(r.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(r.createdAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },
@@ -265,6 +273,8 @@ export default function FxRatesPage() {
 
           {loading ? (
             <p className="text-sm text-muted-foreground">{t('loading')}</p>
+          ) : loadError !== null ? (
+            <ErrorState message={loadError} onRetry={() => setRefreshKey(k => k + 1)} />
           ) : rates.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('noRates')}</p>
           ) : (

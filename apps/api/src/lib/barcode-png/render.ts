@@ -21,6 +21,7 @@ import {
   resolveBarcodeShape,
   scanCodeFor,
 } from '@ebda/shared';
+import { ensureBarcodeShapes } from '../barcode-shapes';
 
 type ShapeMasks = Record<string, { w: number; h: number; z: string }>;
 let masksPromise: Promise<ShapeMasks> | undefined;
@@ -172,6 +173,7 @@ export async function renderBarcodePng(opts: {
   shape?: string;
 }): Promise<BarcodePng> {
   const mods = code128Modules(scanCodeFor(opts.value));
+  await ensureBarcodeShapes(opts.shape);
   const shape = resolveBarcodeShape(opts.shape ?? 'plain', opts.value, BARCODE_DISPLAY_PX.email);
   const data = shape === 'plain' ? undefined : barcodeShapeData(shape);
   const mask = data ? (await loadShapeMasks())[shape] : undefined;

@@ -40,7 +40,7 @@ function show(products: Product[]) {
   );
 }
 
-describe('ProductsTable columns', () => {
+describe('STORE-QA-12 ProductsTable columns (empty SKU and profit columns are hidden)', () => {
   it('hides SKU and profit while no product on the page has one', () => {
     show([product({}), product({ id: 'p2', sku: '' })]);
     expect(screen.queryByText('table.sku')).toBeNull();

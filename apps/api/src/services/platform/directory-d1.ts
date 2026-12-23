@@ -5,6 +5,7 @@
  */
 import { d1All, fromMs } from './billing-d1';
 import { AppError } from '../../middleware/error-handler';
+import { ownerFilter, type StoreOwner } from '../../lib/store-owner';
 
 export interface DirectoryStore {
   id: string;
@@ -82,15 +83,16 @@ export async function listDirectoryStores(
  * excluded. Returns the ids (the caller reads each store's full record from its backend) and the total. A D1 outage is a 503.
  */
 export async function pageDirectoryStoreIds(opts: {
-  ownerId?: string;
+  ownerId: StoreOwner;
   skip: number;
   take: number;
 }): Promise<{ ids: string[]; total: number }> {
+  const ownerId = ownerFilter(opts.ownerId);
   try {
-    const where = opts.ownerId
+    const where = ownerId
       ? 'WHERE deleted_at IS NULL AND owner_id = ?1'
       : 'WHERE deleted_at IS NULL';
-    const args = opts.ownerId ? [opts.ownerId] : [];
+    const args = ownerId ? [ownerId] : [];
     const rows = await d1All<{ id: string }>(
       `SELECT id FROM stores ${where} ORDER BY created_at DESC, id LIMIT ${Math.trunc(opts.take)} OFFSET ${Math.trunc(opts.skip)}`,
       ...args

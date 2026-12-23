@@ -32,7 +32,10 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/feature-gate', () => ({
   requireFeature: () => (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   uploadLimiter: (_req: any, _res: any, next: any) => next(),
   dailyUploadLimiter: (_req: any, _res: any, next: any) => next(),
   receiptReadLimiter: (_req: any, _res: any, next: any) => next(),

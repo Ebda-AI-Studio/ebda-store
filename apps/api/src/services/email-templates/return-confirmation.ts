@@ -40,7 +40,7 @@ export const returnConfirmationTemplate = {
     <p>Hi ${escapeHtml(d.customerName)},</p>
     <p>We have received your ${label.toLowerCase()} request for order #${escapeHtml(d.orderNumber)}.</p>
     <p><strong>${label} Number:</strong> ${escapeHtml(d.returnNumber)}</p>
-    <p>Our team will review your request and get back to you within 1-2 business days.</p>
+    <p>The store will review your request and email you its decision.</p>
     <p style="font-size: 14px; color: #666; margin-top: 24px;">
       If you have any questions, please don't hesitate to contact our support team.
     </p>
@@ -57,7 +57,7 @@ export const returnConfirmationTemplate = {
     <p>أهلاً ${escapeHtml(d.customerName)}،</p>
     <p>استلمنا طلب ${label} للطلب رقم ${escapeHtml(d.orderNumber)}.</p>
     <p><strong>رقم ${label}:</strong> ${escapeHtml(d.returnNumber)}</p>
-    <p>فريقنا هيراجع طلبك ويرد عليك خلال يوم لحد يومين عمل.</p>
+    <p>المتجر هيراجع طلبك ويبعتلك القرار على الإيميل.</p>
     <p style="font-size: 14px; color: #666; margin-top: 24px;">
       لو عندك أي سؤال، كلّم فريق الدعم في أي وقت.
     </p>

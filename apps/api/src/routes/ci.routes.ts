@@ -4,7 +4,7 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { featureService } from '../services/feature.service';
 import { parseInput } from '../lib/parse-input';
 import {
@@ -55,6 +55,7 @@ const orderParams = z.object({ orderId: z.string().uuid() });
 router.get(
   '/:storeId/ci/overview',
   ...base,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ success: true, data: await ciOverview(req.params.storeId) });
@@ -120,6 +121,7 @@ router.put(
 router.get(
   '/:storeId/ci/orders/:orderId/hint',
   ...hints,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orderId } = parseInput(orderParams, req.params);
@@ -133,6 +135,7 @@ router.get(
 router.get(
   '/:storeId/ci/courier',
   ...hints,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = parseInput(courierQuery, req.query);

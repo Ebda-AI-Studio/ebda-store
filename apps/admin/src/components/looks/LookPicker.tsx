@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { getLook, type LookId } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { LookResults } from './LookCard';
+import { LookDetails } from './LookDetails';
 import { LookTabs, pickerTabs, type PickerTab } from './LookTabs';
 
 interface LookPickerProps {
@@ -29,6 +30,7 @@ export function LookPicker({ value, onChange, locale }: LookPickerProps) {
     () => getLook(value)?.template ?? tabs[0] ?? 'all'
   );
   const panelId = `${uid}-panel`;
+  const picked = getLook(value);
 
   return (
     <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className="space-y-4">
@@ -52,6 +54,7 @@ export function LookPicker({ value, onChange, locale }: LookPickerProps) {
           onPick={onChange}
         />
       </div>
+      {picked && <LookDetails look={picked} locale={locale} />}
     </div>
   );
 }

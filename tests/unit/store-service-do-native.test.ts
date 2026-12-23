@@ -5,6 +5,8 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import {
   bootstrapStoreRows,
   encodeRpc,
@@ -95,6 +97,7 @@ vi.mock('../../apps/api/src/services/billing/payments-erasure', () => ({
       h.paymentsScrubbed.push(...ids);
       return { erased: 0 };
     },
+    remaining: async () => 0,
   },
 }));
 // Ruling FISCAL-ARCHIVE-1: the fail-closed fiscal archive step of a DO store delete (its own behaviour is pinned in

@@ -1,4 +1,4 @@
-import { isPaidForReceipt, storeOperational } from '../../store-operational';
+import { storeOperational } from '../../store-operational';
 import type { JobDef } from '../../jobs/types';
 import { customerRow, isLiveCustomer } from '../../customer-directory';
 
@@ -11,7 +11,6 @@ async function customerOf(storeId: string, id: string) {
 import { prisma, runInTenantContext, withStore, type OrderStatus } from '@ebda/database';
 import { runInStoreCtx, withStoreDb } from '../../jobs/store-db';
 import { storeDb, storeMoney } from '../../repo-factory';
-import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { EmailService } from '../../../services/email.service';
 import { notificationDispatcher } from '../../../services/notification-dispatcher.service';
 import { LoyaltyService } from '../../../services/loyalty.service';
@@ -20,6 +19,7 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
 import { orderContact, orderMailLanguage } from '../../order-contact';
+import { failedStepText, orderMoneyTaken, paidMailData, sendPaidMailOnce } from '../../paid-mail';
 
 /**
  * Fans out the post-purchase side effects of an order STATUS transition
@@ -160,8 +160,8 @@ export async function handleOrderStatusChanged(
   // Ruling PAID-MAIL-1: the payment-success mail says "payment received", so it goes out only when the money was taken,
   // for a guest and a registered customer alike (an unpaid cash-on-delivery order at Confirmed gets no such mail), and
   // for a suspended store too (SUSPEND-OUT-1b: a receipt). `Order.paymentStatus` is unpaid|paid|...; `isPaidForReceipt`
-  // speaks the Payment enum, so 'paid' is checked here too.
-  const receiptMailOk = order.paymentStatus === 'paid' || isPaidForReceipt(order.paymentStatus);
+  // speaks the Payment enum, so 'paid' is checked too (orderMoneyTaken).
+  const receiptMailOk = orderMoneyTaken(order.paymentStatus);
   // A customer mail with nobody to send to is a skip, never a silent drop: named in the result and logged (ids only).
   const noRecipientSteps: string[] = [];
   const noRecipient = (id: string) => {
@@ -214,50 +214,17 @@ export async function handleOrderStatusChanged(
     else if (shippingAddrFull) {
       // Ruling SUSPEND-OUT-1b: the payment-success mail is a RECEIPT: it still sends for a suspended store, but only when
       // the money was taken (an unpaid COD order must not read "payment successful").
-      add('email-payment-success', () =>
-        !receiptMailOk
-          ? Promise.resolve(undefined)
-          : EmailService.sendPaymentSuccess(
-              storeId,
-              {
-                orderNumber: order.orderNumber,
-                customerName,
-                customerEmail,
-                // Bundle boxes collapse to ONE row each (see
-                // groupOrderLinesForDisplay) — the payment-success email must
-                // show "Ramadan Box · 12.000 EGP", never the per-component
-                // allocated shares that fund that one price.
-                items: groupOrderLinesForDisplay(order.items).map(row =>
-                  row.kind === 'bundle'
-                    ? {
-                        name: row.name,
-                        nameAr: row.nameAr,
-                        quantity: row.quantity,
-                        price: row.total,
-                      }
-                    : {
-                        name: row.item.productName,
-                        quantity: row.item.quantity,
-                        price: row.item.price,
-                      }
-                ),
-                subtotal: order.subtotal,
-                tax: order.tax,
-                taxIncludedInPrice: order.taxIncludedInPrice,
-                // Tax-invoice identity frozen at sale (ruling TAX-2); null = no VAT wording.
-                sellerTaxRegistrationNumber: order.sellerTaxRegistrationNumber,
-                sellerTaxLegalName: order.sellerTaxLegalName,
-                taxRateBps: order.taxRateBps,
-                shipping: order.shipping,
-                codFee: order.codFee,
-                taxableAmount: order.taxableAmount,
-                total: order.total,
-                currency: order.currency,
-                shippingAddress: shippingAddrFull,
-              },
-              orderLocale
-            )
-      );
+      // PAID-MAIL-ONCE-1222: one marker with the order/created step, so the shopper gets one of the two.
+      const send = () =>
+        EmailService.sendPaymentSuccess(
+          storeId,
+          paidMailData(order, { name: customerName, email: customerEmail }, shippingAddrFull),
+          orderLocale
+        );
+      if (receiptMailOk && money) {
+        ran.push('email-payment-success');
+        jobs.push(sendPaidMailOnce(step, 'email-payment-success', money, orderId, send));
+      } else add('email-payment-success', async () => (receiptMailOk ? send() : undefined));
     }
   } else if (status === 'shipped') {
     if (storeMailOk && !customerEmail) noRecipient('email-shipped');
@@ -335,6 +302,7 @@ export async function handleOrderStatusChanged(
       add('email-admin-refund', () =>
         EmailService.sendAdminRefund({
           to: refundTo,
+          storeId,
           orderNumber: order.orderNumber,
           amount: order.total,
           reason: 'Order refunded',
@@ -357,7 +325,7 @@ export async function handleOrderStatusChanged(
     });
     throw new AggregateError(
       rejected.map(r => r.reason),
-      `order-status-changed-fanout (${status}): ${rejected.length}/${results.length} step(s) failed`
+      `order-status-changed-fanout (${status}): ${rejected.length}/${results.length} step(s) failed, order ${orderId}: ${failedStepText(rejected, orderId)}`
     );
   }
 

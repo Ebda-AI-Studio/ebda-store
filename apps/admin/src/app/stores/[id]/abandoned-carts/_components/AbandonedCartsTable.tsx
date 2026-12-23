@@ -11,11 +11,14 @@ import type { AbandonedCartRecord, ListMeta } from './types';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { EmptyState } from '@/components/EmptyState';
+import { useCustomerName } from '@/lib/people';
+import { isErasedPerson } from '@ebda/shared';
 
 /** Best-effort display string for the customer column. */
-function customerDisplay(record: AbandonedCartRecord): string {
+function customerDisplay(record: AbandonedCartRecord, name: string): string {
   if (record.customer) {
-    const name = `${record.customer.firstName} ${record.customer.lastName}`.trim();
+    // an erased account keeps only placeholder contact details: show what it is
+    if (isErasedPerson(record.customer)) return name;
     return record.customer.email || record.customer.phone || name;
   }
   return record.customerEmail || record.customerPhone || '—';
@@ -47,12 +50,17 @@ export function AbandonedCartsTable({
   const t = useT('abandonedCarts.list');
   const tStatus = useT('abandonedCarts.status');
   const tEmail = useT('abandonedCarts.emailStatus');
+  const customerName = useCustomerName();
 
   const columns: DataTableColumn<AbandonedCartRecord>[] = [
     {
       header: t('columns.customer'),
       primaryOnMobile: true,
-      cell: record => <span className="text-sm text-foreground">{customerDisplay(record)}</span>,
+      cell: record => (
+        <span className="text-sm text-foreground">
+          {customerDisplay(record, record.customer ? customerName(record.customer) : '')}
+        </span>
+      ),
     },
     {
       header: t('columns.total'),

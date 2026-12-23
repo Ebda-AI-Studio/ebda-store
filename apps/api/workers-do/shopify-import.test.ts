@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { createPostgresRemovedClient, runInStoreScope, runWithRequestDb } from '@ebda/database';
 import '../src/lib/store-scope-resolver';
@@ -9,7 +9,9 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setHostResolver } from '../src/lib/safe-fetch';
 import { InventoryService } from '../src/services/inventory.service';
 import { VariantService } from '../src/services/variant.service';
+import { applyProductTags } from '../src/services/product-tags.service';
 import { recommendationService } from '../src/services/recommendation.service';
+import { StoreService } from '../src/services/store.service';
 import { createReorderRule } from '../src/services/accounting/reorder-rule.service';
 import { upsertModel } from '../src/services/product-model.service';
 import { shopifyImportRun } from '../src/lib/inngest/functions/shopify-import-run';
@@ -28,9 +30,13 @@ import {
 import {
   WORST_EXTRA_STEP_REQS,
   publishImport,
+  listRemoved,
+  restoreRemoved,
+  undoImport,
 } from '../src/services/shopify-import-extras.service';
 import { ProductService } from '../src/services/product.service';
 import { BulkService } from '../src/services/bulk.service';
+import { applyFill, writeBulkProductFields } from '../src/services/ai-autofill.service';
 import { PagesService } from '../src/services/pages.service';
 import { resolveSlugRedirect } from '../src/services/slug-redirect.service';
 
@@ -3606,5 +3612,827 @@ describe('review of PR 3, round 2', () => {
         "SELECT COUNT(*) n FROM shopify_import_items i JOIN categories c ON c.id = i.entity_id WHERE c.slug LIKE 'tops%' AND i.flags LIKE '%INCOMPLETE_IMPORT%'"
       )
     ).toBe(1);
+  }, 120_000);
+});
+
+// Lives here for the real StoreDO setup above: the mocked unit test cannot show that the store database applies the filter.
+describe('recommended products on a real store database', () => {
+  it('a picked product that is archived, draft or deleted is not recommended', async () => {
+    const S = V(90);
+    await liveStore(S);
+    for (const [id, status, deletedAt] of [
+      ['seen', 'active', null],
+      ['open', 'active', null],
+      ['arch', 'archived', null],
+      ['drft', 'draft', null],
+      ['gone', 'active', Date.UTC(2026, 11, 1)],
+    ])
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, price, status, deleted_at) VALUES (?1, ?2, ?1, ?1, 100, ?3, ?4)`,
+        id,
+        S,
+        status,
+        deletedAt
+      );
+    for (const type of ['cross_sell', 'upsell'])
+      for (const target of ['open', 'arch', 'drft', 'gone'])
+        await sql(
+          S,
+          `INSERT INTO product_relations (id, store_id, source_product_id, target_product_id, type) VALUES (?1, ?2, 'seen', ?3, ?4)`,
+          `${type}-${target}`,
+          S,
+          target,
+          type
+        );
+    // Only the store's own settings are stood in for: its full payload asks the sign-in service, which this pool has none
+    // of. The products are read from the real store database.
+    const settings = vi
+      .spyOn(StoreService, 'getById')
+      .mockResolvedValue({ settings: {} } as Awaited<ReturnType<typeof StoreService.getById>>);
+    const got = await inStore(S, () => recommendationService.getProductRecommendations(S, 'seen'));
+    settings.mockRestore();
+    const ids = (list: unknown[]) => (list as { id: string }[]).map(p => p.id);
+    expect([ids(got.crossSell), ids(got.upsell)]).toEqual([['open'], ['open']]);
+  });
+});
+
+describe('undo by batch: take away what an import made, keep what became real', () => {
+  const U = (n: number) => `5e000000-0000-4000-8000-0000000005${String(n).padStart(2, '0')}`;
+  const undo = (S: string, jobId: string) => inStore(S, () => undoImport(S, jobId));
+  const imported = async (S: string) => {
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S);
+    await runAll(S, jobId);
+    return jobId;
+  };
+  const live = (S: string, table: string, where = '1=1') =>
+    one(S, `SELECT COUNT(*) n FROM ${table} WHERE ${where}`);
+
+  /** What was kept of the products only: every collection and page is always kept, so most tests look at the products alone. */
+  const keptProducts = (r: Awaited<ReturnType<typeof undo>>) =>
+    r.kept.filter(k => k.kind === 'product');
+
+  it('removes every untouched draft and marks its claim; no collection or page row is gone or changed, each is reported as hidden', async () => {
+    const S = U(1);
+    const jobId = await imported(S);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+    const rows = async () => ({
+      cats: await sql(S, 'SELECT * FROM categories ORDER BY id'),
+      pages: await sql(S, 'SELECT * FROM store_pages ORDER BY id'),
+    });
+    const before = await rows();
+    // fullShop: two real collections and two pages (system, empty and blank ones are skipped on import)
+    expect([before.cats.length, before.pages.length]).toEqual([2, 2]);
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(4);
+    expect(r.kept.map(k => [k.kind, k.reason, !!k.title])).toEqual([
+      ['collection', 'HIDDEN', true],
+      ['collection', 'HIDDEN', true],
+      ['page', 'HIDDEN', true],
+      ['page', 'HIDDEN', true],
+    ]);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(0);
+    expect(await rows()).toEqual(before);
+    expect(await live(S, 'shopify_import_items', "status = 'undone' AND kind = 'product'")).toBe(4);
+    expect(await live(S, 'shopify_import_items', "status = 'undone' AND kind <> 'product'")).toBe(
+      0
+    );
+  }, 120_000);
+
+  it('is safe to repeat: the second call deletes nothing and names the same hidden collections and pages', async () => {
+    const S = U(2);
+    const jobId = await imported(S);
+    const first = await undo(S, jobId);
+    expect(await undo(S, jobId)).toEqual({ products: 0, kept: first.kept });
+  }, 120_000);
+
+  it('keeps a product that is live, one an order names, and one a coupon names; reports each reason', async () => {
+    const S = U(3);
+    const jobId = await imported(S);
+    const ids = await sql<{ id: string; name: string }>(
+      S,
+      'SELECT id, name FROM products ORDER BY name'
+    );
+    const [liveP, soldP, namedP] = ids;
+    await sql(S, "UPDATE products SET status = 'active' WHERE id = ?", liveP.id);
+    await sql(
+      S,
+      `INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, discount, tax, shipping, total, wallet_amount, shipping_address, billing_address)
+       VALUES ('o1', ?, 'ORD-1', 'confirmed', 'paid', 1000, 0, 0, 0, 1000, 0, '{}', '{}')`,
+      S
+    );
+    await sql(
+      S,
+      `INSERT INTO order_items (id, order_id, product_id, product_name, quantity, price, total) VALUES ('i1', 'o1', ?, 'x', 1, 1000, 1000)`,
+      soldP.id
+    );
+    await sql(
+      S,
+      `INSERT INTO coupons (id, store_id, code, name, value, scope_product_ids, scope_category_ids) VALUES ('c1', ?, 'X', 'X', 10, ?, '[]')`,
+      S,
+      JSON.stringify([namedP.id])
+    );
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(1);
+    expect(
+      keptProducts(r)
+        .map(k => k.reason)
+        .sort()
+    ).toEqual(['LIVE', 'NAMED', 'SOLD']);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(3);
+    expect(await live(S, 'products', 'deleted_at IS NOT NULL')).toBe(1); // trashed, restorable (not erased)
+  }, 120_000);
+
+  it('says which collection and page are visible and which stayed hidden; one the merchant deleted is not named', async () => {
+    const S = U(4);
+    const jobId = await imported(S);
+    await sql(S, "UPDATE categories SET is_active = 1 WHERE slug = 'tops'");
+    await sql(S, "UPDATE store_pages SET is_published = 1 WHERE slug LIKE 'about%'");
+    const reasons = (r: Awaited<ReturnType<typeof undo>>) =>
+      r.kept.map(k => `${k.kind} ${k.reason}`).sort();
+    expect(reasons(await undo(S, jobId))).toEqual([
+      'collection HIDDEN',
+      'collection LIVE',
+      'page HIDDEN',
+      'page LIVE',
+    ]);
+    expect(await live(S, 'categories', "slug = 'tops' AND is_active = 1")).toBe(1);
+    await sql(S, "UPDATE categories SET deleted_at = created_at WHERE slug = 'tops'");
+    expect(reasons(await undo(S, jobId))).toEqual([
+      'collection HIDDEN',
+      'page HIDDEN',
+      'page LIVE',
+    ]);
+  }, 120_000);
+
+  // What the app writes on any edit: `updated_at` moves. An hour later, so it is outside the importer's own writes.
+  const EDIT = 'updated_at = created_at + 3600000';
+
+  it('undo, import again, undo again: the products go both times, although the second import used the collections of the first', async () => {
+    const S = U(9);
+    await undo(S, await imported(S));
+    const again = await imported(S);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+    // the links to the first import's collections are the importer's work, not an edit by the merchant
+    expect(await undo(S, again)).toEqual({ products: 4, kept: [] });
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(0);
+    expect(await live(S, 'categories')).toBe(2);
+    expect(await live(S, 'store_pages')).toBe(2);
+  }, 120_000);
+
+  it('a draft the merchant put in a collection of their own is still kept', async () => {
+    const S = U(10);
+    const jobId = await imported(S);
+    const [p] = await sql<{ id: string }>(S, 'SELECT id FROM products ORDER BY name LIMIT 1');
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ('own', ?, 'Own', 'own')`,
+      S
+    );
+    await sql(
+      S,
+      "INSERT INTO product_categories (product_id, category_id) VALUES (?, 'own')",
+      p.id
+    );
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(3);
+    expect(keptProducts(r).map(k => k.reason)).toEqual(['EDITED']);
+  }, 120_000);
+
+  it('keeps a draft product whose text, stock, size or picture the merchant changed', async () => {
+    const S = U(11);
+    const jobId = await imported(S);
+    const all = await sql<{ id: string }>(S, 'SELECT id FROM products ORDER BY name');
+    const [withSizes] = await sql<{ id: string }>(
+      S,
+      'SELECT product_id AS id FROM product_variants ORDER BY id LIMIT 1'
+    );
+    const [text, stock, picture] = all.map(p => p.id).filter(id => id !== withSizes.id);
+    await sql(S, `UPDATE products SET name = 'Renamed', ${EDIT} WHERE id = ?`, text);
+    await sql(S, 'UPDATE products SET inventory = 7 WHERE id = ?', stock);
+    await sql(S, `UPDATE product_variants SET ${EDIT} WHERE product_id = ?`, withSizes.id);
+    await sql(
+      S,
+      `INSERT INTO product_images (id, product_id, url, created_at) VALUES ('img-mine', ?, 'https://media.invalid/mine.jpg', (SELECT created_at + 3600000 FROM products WHERE id = ?))`,
+      picture,
+      picture
+    );
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(0);
+    expect(r.kept.filter(k => k.kind === 'product').map(k => k.reason)).toEqual([
+      'EDITED',
+      'EDITED',
+      'EDITED',
+      'EDITED',
+    ]);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+  }, 120_000);
+
+  it('a product published between the check and the write is not trashed: the write carries the condition', async () => {
+    const S = U(12);
+    const jobId = await imported(S);
+    const [p] = await sql<{ id: string }>(S, 'SELECT id FROM products ORDER BY name LIMIT 1');
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...a) => {
+      // the merchant presses Publish after the undo has read the drafts
+      await sql(S, `UPDATE products SET status = 'active', ${EDIT} WHERE id = ?`, p.id);
+      return real(...a);
+    });
+    try {
+      const r = await undo(S, jobId);
+      expect(spy).toHaveBeenCalled();
+      expect(r.products).toBe(3);
+      expect(keptProducts(r)).toMatchObject([{ kind: 'product', reason: 'LIVE' }]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await live(S, 'products', "status = 'active' AND deleted_at IS NULL")).toBe(1);
+    // and it is not marked as undone
+    expect(await live(S, 'shopify_import_items', "kind = 'product' AND status = 'created'")).toBe(
+      1
+    );
+  }, 120_000);
+
+  // The AI fills in new drafts by itself, minutes later. As on a real store: the products are an hour old when it writes.
+  const importedAnHourAgo = async (S: string, collections = false) => {
+    await liveStore(S);
+    shop = fullShop();
+    const jobId = await start(S, undefined, { collections, pages: false });
+    await runAll(S, jobId);
+    const back = (c: string) => `${c} = ${c} - 3600000`;
+    await sql(S, `UPDATE products SET ${back('created_at')}, ${back('updated_at')}`);
+    await sql(S, `UPDATE product_variants SET ${back('created_at')}, ${back('updated_at')}`);
+    await sql(S, `UPDATE product_images SET ${back('created_at')}`);
+    await sql(S, `UPDATE product_options SET ${back('created_at')}`);
+    await sql(S, `UPDATE product_option_values SET ${back('created_at')}`);
+    await sql(
+      S,
+      `INSERT INTO categories (id, store_id, name, slug) VALUES ('own', ?, 'Own', 'own')`,
+      S
+    );
+    const rows = await sql<{ id: string }>(S, 'SELECT id FROM products ORDER BY name');
+    return { jobId, ids: rows.map(r => r.id) };
+  };
+  /** The write half of the real autofill: one empty field, and a category for a product that has none. */
+  const aiFill = async (S: string, productId: string, field = 'citationCopy') => {
+    const plan = {
+      storeId: S,
+      productId,
+      fillSet: [field],
+      values: { [field]: null },
+      sources: {},
+      categoryNames: [],
+      hasCategories: false,
+      storeCategories: [],
+      storeName: 'Shop',
+      storeNameAr: null,
+    };
+    const gen = {
+      writes: { [field]: 'Written by the AI' },
+      pickedCategoryIds: ['own'],
+      calls: 1,
+      rateLimited: false,
+      capped: false,
+    };
+    expect(await inStore(S, () => applyFill(plan, gen, true))).toEqual({ filled: 1 });
+  };
+
+  /** Item 3 and Item 4 have sizes; Item 1 and Item 2 have none. */
+  const idOf = async (S: string, name: string) =>
+    (await sql<{ id: string }>(S, 'SELECT id FROM products WHERE name = ?', name))[0].id;
+  const optionOf = async (S: string, productId: string) =>
+    (
+      await sql<{ id: string }>(S, 'SELECT id FROM product_options WHERE product_id = ?', productId)
+    )[0].id;
+  const valuesOf = async (S: string, optionId: string) =>
+    (
+      await sql<{ id: string }>(
+        S,
+        'SELECT id FROM product_option_values WHERE option_id = ? ORDER BY position',
+        optionId
+      )
+    ).map(v => v.id);
+  const variantOf = async (S: string, productId: string) =>
+    (
+      await sql<{ id: string }>(
+        S,
+        'SELECT id FROM product_variants WHERE product_id = ? ORDER BY position LIMIT 1',
+        productId
+      )
+    )[0].id;
+  const keptNames = async (S: string) =>
+    (await sql<{ name: string }>(S, 'SELECT name FROM products WHERE deleted_at IS NULL'))
+      .map(p => p.name)
+      .sort();
+
+  // None of these edits writes a column of the product row.
+  const EDITS: Array<[string, (S: string, productId: string) => Promise<unknown>]> = [
+    [
+      'an option name typed in Arabic',
+      async (S, p) => VariantService.updateOption(S, p, await optionOf(S, p), { nameAr: 'المقاس' }),
+    ],
+    [
+      'an option value renamed',
+      async (S, p) => {
+        const [v] = await valuesOf(S, await optionOf(S, p));
+        return VariantService.updateOptionValue(S, p, v, { value: 'Small' });
+      },
+    ],
+    [
+      'the values put in another order',
+      async (S, p) => {
+        const o = await optionOf(S, p);
+        return VariantService.reorderOptionValues(S, p, o, (await valuesOf(S, o)).reverse());
+      },
+    ],
+    [
+      'an option value deleted',
+      async (S, p) => {
+        const [v] = await valuesOf(S, await optionOf(S, p));
+        return VariantService.deleteOptionValue(S, p, v);
+      },
+    ],
+    ['a size deleted', async (S, p) => VariantService.deleteVariant(S, p, await variantOf(S, p))],
+    [
+      'a size switched off',
+      async (S, p) =>
+        VariantService.updateVariant(S, p, await variantOf(S, p), { isActive: false }),
+    ],
+    [
+      'the whole option deleted',
+      async (S, p) => VariantService.deleteOption(S, p, await optionOf(S, p)),
+    ],
+  ];
+
+  it.each(EDITS.map(([what, edit], i) => [what, edit, 20 + i] as const))(
+    'keeps the draft after %s; the untouched one with sizes goes',
+    async (_what, edit, n) => {
+      const S = U(n);
+      const { jobId } = await importedAnHourAgo(S);
+      const p = await idOf(S, 'Item 3');
+      await inStore(S, () => edit(S, p));
+      const r = await undo(S, jobId);
+      expect(r.products).toBe(3);
+      expect(r.kept).toMatchObject([{ kind: 'product', reason: 'EDITED', title: 'Item 3' }]);
+      expect(await keptNames(S)).toEqual(['Item 3']);
+    },
+    120_000
+  );
+
+  it('keeps a draft whose tags were changed (a single product: no size carries a time either)', async () => {
+    const S = U(30);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    await inStore(S, () => applyProductTags(S, [{ productId: p, tags: ['mine'] }], 'set'));
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(3);
+    expect(await keptNames(S)).toEqual(['Item 1']);
+  }, 120_000);
+
+  it("another store's job in the SAME database is not found: nothing of either store is touched", async () => {
+    const S = U(31);
+    const OTHER = U(32);
+    await liveStore(S);
+    await sql(
+      S,
+      `INSERT INTO store_profile (store_id, name, slug, owner_id) VALUES (?, 'Other', ?, 'owner-b')`,
+      OTHER,
+      OTHER
+    );
+    await sql(
+      S,
+      `INSERT INTO shopify_import_jobs (id, store_id, status, source_url, source_host, source_shop_id, source_currency, ownership_confirmed_at) VALUES ('b-job', ?, 'review', 'https://x.test', 'x.test', '9', 'EGP', 1)`,
+      OTHER
+    );
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('b-prod', ?, 'B', 'b', 1000, 0, 'draft')`,
+      OTHER
+    );
+    await sql(
+      S,
+      `INSERT INTO shopify_import_items (id, job_id, store_id, source_shop_id, kind, source_id, status, entity_id, r2_keys, flags) VALUES ('b-item', 'b-job', ?, '9', 'product', '1', 'created', 'b-prod', '[]', '[]')`,
+      OTHER
+    );
+    await expect(undo(S, 'b-job')).rejects.toMatchObject({ statusCode: 404 });
+    expect(await live(S, 'products', "id = 'b-prod' AND deleted_at IS NULL")).toBe(1);
+    expect(await live(S, 'shopify_import_items', "id = 'b-item' AND status = 'created'")).toBe(1);
+  }, 120_000);
+
+  const removed = (S: string, jobId: string) => inStore(S, () => listRemoved(S, jobId));
+  const restore = (S: string, jobId: string, itemId: string) =>
+    inStore(S, () => restoreRemoved(S, jobId, itemId));
+  /** Undo, then the list's entry for "Item 1". */
+  const undoneWithItem1 = async (S: string) => {
+    const { jobId } = await importedAnHourAgo(S);
+    await undo(S, jobId);
+    const list = await removed(S, jobId);
+    return { jobId, list, item: list.items.find(i => i.title === 'Item 1')! };
+  };
+  const reimport = async (S: string) => {
+    shop = fullShop();
+    const jobId = await start(S, undefined, { collections: false, pages: false });
+    await runAll(S, jobId);
+    return jobId;
+  };
+
+  it('restores a draft the undo removed; a later undo keeps it', async () => {
+    const S = U(37);
+    const { jobId, list, item } = await undoneWithItem1(S);
+    expect(list.total).toBe(4);
+    await restore(S, jobId, item.itemId);
+    expect(await keptNames(S)).toEqual(['Item 1']);
+    expect((await removed(S, jobId)).total).toBe(3);
+    await expect(restore(S, jobId, item.itemId)).rejects.toMatchObject({ statusCode: 404 });
+    const again = await undo(S, jobId);
+    expect(again.products).toBe(0);
+    expect(keptProducts(again)).toMatchObject([{ reason: 'EDITED', title: 'Item 1' }]);
+  }, 120_000);
+
+  it('a second import after a restore makes no second copy', async () => {
+    const S = U(38);
+    const { jobId, item } = await undoneWithItem1(S);
+    await restore(S, jobId, item.itemId);
+    await reimport(S);
+    expect(await keptNames(S)).toEqual(['Item 1', 'Item 2', 'Item 3', 'Item 4']);
+  }, 120_000);
+
+  it('after a second import made it again, the old draft is not offered or restored', async () => {
+    const S = U(39);
+    const { jobId, item } = await undoneWithItem1(S);
+    await reimport(S);
+    expect((await removed(S, jobId)).total).toBe(0);
+    await expect(restore(S, jobId, item.itemId)).rejects.toMatchObject({ statusCode: 404 });
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+  }, 120_000);
+
+  it('after 30 days a draft is no longer offered, and its row is still there', async () => {
+    const S = U(40);
+    const { jobId, item } = await undoneWithItem1(S);
+    const month = 31 * 86_400_000;
+    await sql(S, `UPDATE products SET deleted_at = deleted_at - ${month}`);
+    // the claim's mark names that same time
+    await sql(
+      S,
+      `UPDATE shopify_import_items SET reason_code = 'REMOVED:' || (CAST(substr(reason_code, 9) AS INTEGER) - ${month}) WHERE reason_code LIKE 'REMOVED:%'`
+    );
+    expect((await removed(S, jobId)).total).toBe(0);
+    await expect(restore(S, jobId, item.itemId)).rejects.toMatchObject({ statusCode: 404 });
+    expect(await live(S, 'products')).toBe(4);
+  }, 120_000);
+
+  it('a draft the merchant deleted before the undo is not offered as removed by it', async () => {
+    const S = U(41);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    await inStore(S, () => ProductService.delete(S, p));
+    await undo(S, jobId);
+    const list = await removed(S, jobId);
+    expect(list.total).toBe(3);
+    expect(list.items.map(i => i.title)).not.toContain('Item 1');
+  }, 120_000);
+
+  it('an undo that stops right after the delete still lists the drafts, also after a second run', async () => {
+    const S = U(44);
+    const { jobId } = await importedAnHourAgo(S);
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...args) => {
+      await real(...args);
+      throw new Error('the request stopped here');
+    });
+    await expect(undo(S, jobId)).rejects.toThrow('the request stopped here');
+    spy.mockRestore();
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(0);
+    expect((await removed(S, jobId)).total).toBe(4);
+    await undo(S, jobId);
+    expect((await removed(S, jobId)).total).toBe(4);
+  }, 120_000);
+
+  it('a restore that stopped before bringing the product back can be asked again', async () => {
+    const S = U(45);
+    const { jobId, item } = await undoneWithItem1(S);
+    await sql(S, "UPDATE shopify_import_items SET status = 'created' WHERE id = ?", item.itemId);
+    expect((await removed(S, jobId)).total).toBe(4);
+    await restore(S, jobId, item.itemId);
+    expect(await keptNames(S)).toEqual(['Item 1']);
+    expect(await live(S, 'shopify_import_items', "reason_code LIKE 'REMOVED:%'")).toBe(3);
+  }, 120_000);
+
+  it('an offer made while a stopped undo was deleting: the repeat brings the product back', async () => {
+    const S = U(48);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...args) => {
+      await real(...args);
+      await sql(
+        S,
+        `INSERT INTO coupons (id, store_id, code, name, value, scope_product_ids, scope_category_ids) VALUES ('late', ?, 'L', 'L', 10, ?, '[]')`,
+        S,
+        JSON.stringify([p])
+      );
+      throw new Error('the request stopped here');
+    });
+    await expect(undo(S, jobId)).rejects.toThrow('the request stopped here');
+    spy.mockRestore();
+    const r = await undo(S, jobId);
+    expect(r.kept).toMatchObject([{ kind: 'product', reason: 'NAMED', title: 'Item 1' }]);
+    expect(await keptNames(S)).toEqual(['Item 1']);
+    expect((await removed(S, jobId)).total).toBe(3);
+  }, 120_000);
+
+  it('a second run that marks over the claims while the first deletes loses nothing from the list', async () => {
+    const S = U(50);
+    const { jobId } = await importedAnHourAgo(S);
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...args) => {
+      const r = await real(...args);
+      await sql(
+        S,
+        "UPDATE shopify_import_items SET reason_code = 'REMOVED:1' WHERE kind = 'product'"
+      );
+      return r;
+    });
+    await undo(S, jobId);
+    spy.mockRestore();
+    expect((await removed(S, jobId)).total).toBe(4);
+  }, 120_000);
+
+  it('a named draft whose SKU was taken meanwhile stays in the restore list and the undo still finishes', async () => {
+    const S = U(51);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...args) => {
+      const r = await real(...args);
+      await sql(S, "UPDATE products SET sku = 'TAKEN' WHERE id = ?", p);
+      await sql(
+        S,
+        `INSERT INTO products (id, store_id, name, slug, sku, price, inventory, status) VALUES ('new', ?, 'New', 'new', 'TAKEN', 1000, 1, 'draft')`,
+        S
+      );
+      await sql(
+        S,
+        `INSERT INTO coupons (id, store_id, code, name, value, scope_product_ids, scope_category_ids) VALUES ('late', ?, 'L', 'L', 10, ?, '[]')`,
+        S,
+        JSON.stringify([p])
+      );
+      return r;
+    });
+    const r = await undo(S, jobId);
+    spy.mockRestore();
+    expect(r.products).toBe(4);
+    expect((await removed(S, jobId)).total).toBe(4);
+  }, 120_000);
+
+  it('a draft somebody else deletes after the mark is not counted as removed by the undo', async () => {
+    const S = U(49);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...args) => {
+      // recent, but not the time the undo writes
+      await sql(S, 'UPDATE products SET deleted_at = ? WHERE id = ?', Date.now() - 5000, p);
+      return real(...args);
+    });
+    const r = await undo(S, jobId);
+    spy.mockRestore();
+    expect(r.products).toBe(3);
+    const list = await removed(S, jobId);
+    expect(list.items.map(i => i.title)).not.toContain('Item 1');
+    expect(list.total).toBe(3);
+  }, 120_000);
+
+  it('another store can neither list nor restore them', async () => {
+    const A = U(42);
+    const B = U(43);
+    const { jobId, item } = await undoneWithItem1(A);
+    const other = await undoneWithItem1(B);
+    await expect(removed(B, jobId)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(restore(B, jobId, item.itemId)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(restore(B, other.jobId, item.itemId)).rejects.toMatchObject({ statusCode: 404 });
+    expect(await live(A, 'products', 'deleted_at IS NULL')).toBe(0);
+    expect(await live(B, 'products', 'deleted_at IS NULL')).toBe(0);
+  }, 120_000);
+
+  it('an import from before edit tracking keeps every draft and lists it', async () => {
+    const S = U(33);
+    const { jobId } = await importedAnHourAgo(S);
+    await sql(S, "UPDATE shopify_import_jobs SET options = json_remove(options, '$.editsTracked')");
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(0);
+    expect(r.kept.filter(k => k.kind === 'product').map(k => k.reason)).toEqual(
+      Array(4).fill('UNSURE')
+    );
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+  }, 120_000);
+
+  it('a coupon saved while the undo runs keeps its product', async () => {
+    const S = U(34);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...args) => {
+      const r = await real(...args);
+      await sql(
+        S,
+        `INSERT INTO coupons (id, store_id, code, name, value, scope_product_ids, scope_category_ids) VALUES ('late', ?, 'L', 'L', 10, ?, '[]')`,
+        S,
+        JSON.stringify([p])
+      );
+      return r;
+    });
+    const r = await undo(S, jobId);
+    spy.mockRestore();
+    expect(r.products).toBe(3);
+    expect(r.kept).toMatchObject([{ kind: 'product', reason: 'NAMED', title: 'Item 1' }]);
+    expect(await keptNames(S)).toEqual(['Item 1']);
+  }, 120_000);
+
+  it('keeps a draft the merchant added to a collection the import made', async () => {
+    const S = U(35);
+    const { jobId } = await importedAnHourAgo(S, true);
+    const p = await idOf(S, 'Item 1');
+    const [made] = await sql<{ id: string }>(
+      S,
+      "SELECT entity_id AS id FROM shopify_import_items WHERE kind = 'collection' AND status = 'created' LIMIT 1"
+    );
+    await sql(S, 'DELETE FROM product_categories WHERE product_id = ?', p);
+    await inStore(S, () => ProductService.bulkUpdate(S, [p], { addCategoryId: made.id }));
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(3);
+    expect(keptProducts(r)).toMatchObject([{ reason: 'EDITED', title: 'Item 1' }]);
+  }, 120_000);
+
+  it('keeps a draft with text from an AI run the merchant started', async () => {
+    const S = U(36);
+    const { jobId } = await importedAnHourAgo(S);
+    const p = await idOf(S, 'Item 1');
+    await inStore(S, () =>
+      writeBulkProductFields(S, p, { citationCopy: null }, { citationCopy: 'Asked for' })
+    );
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(3);
+    expect(await keptNames(S)).toEqual(['Item 1']);
+  }, 120_000);
+
+  it('text and a category that only the AI filled in do not keep a draft', async () => {
+    const S = U(13);
+    const { jobId, ids } = await importedAnHourAgo(S);
+    for (const id of ids) await aiFill(S, id);
+    await aiFill(S, ids[0], 'citationCopyAr'); // a second AI write on top of the first
+    expect(await live(S, 'product_categories', "source = 'ai'")).toBe(4);
+    expect(await live(S, 'products', 'updated_at > created_at + 60000')).toBe(4); // it does look written to
+    expect(await undo(S, jobId)).toMatchObject({ products: 4, kept: [] });
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(0);
+    expect(await live(S, 'categories', "id = 'own'")).toBe(1);
+  }, 120_000);
+
+  it('shoppers never see who picked the category or when the AI wrote: not in the list, not on the product page', async () => {
+    const S = U(16);
+    const { ids } = await importedAnHourAgo(S);
+    await aiFill(S, ids[0]);
+    await sql(S, "UPDATE products SET status = 'active' WHERE id = ?", ids[0]);
+    const [{ slug }] = await sql<{ slug: string }>(
+      S,
+      'SELECT slug FROM products WHERE id = ?',
+      ids[0]
+    );
+    const list = await inStore(S, () => ProductService.listPublic(S, {}));
+    const page = await inStore(S, () => ProductService.getPublicBySlug(S, slug));
+    for (const json of [JSON.stringify(list), JSON.stringify(page)]) {
+      expect(json).toContain('"categoryId":"own"'); // the link itself is there
+      expect(json).not.toMatch(/"source":|aiOnlyUpdatedAt/);
+    }
+  }, 120_000);
+
+  it('an AI write never hides an edit by the merchant, whichever came first', async () => {
+    const S = U(14);
+    const { jobId, ids } = await importedAnHourAgo(S);
+    const [sized] = await sql<{ id: string }>(
+      S,
+      'SELECT product_id AS id FROM product_variants ORDER BY id LIMIT 1'
+    );
+    const [before, after, linked] = ids.filter(id => id !== sized.id);
+    const minutesAgo = (n: number) => `updated_at = updated_at + ${(60 - n) * 60_000}`;
+    await sql(S, `UPDATE products SET price = 5, ${minutesAgo(30)} WHERE id = ?`, before);
+    await sql(
+      S,
+      `UPDATE product_variants SET price = 5, ${minutesAgo(30)} WHERE product_id = ?`,
+      sized.id
+    );
+    for (const id of ids) await aiFill(S, id);
+    await sql(
+      S,
+      `UPDATE products SET price = 5, updated_at = updated_at + 1000 WHERE id = ?`,
+      after
+    );
+    // the merchant confirms the category by hand: the link is made again, without the AI's mark
+    await sql(S, 'UPDATE product_categories SET source = NULL WHERE product_id = ?', linked);
+    const r = await undo(S, jobId);
+    expect(r.products).toBe(0);
+    expect(r.kept.map(k => k.reason)).toEqual(['EDITED', 'EDITED', 'EDITED', 'EDITED']);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+  }, 120_000);
+
+  it('an AI write between the check and the write is looked at again; an edit by the merchant there is kept', async () => {
+    const S = U(15);
+    const { jobId, ids } = await importedAnHourAgo(S);
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...a) => {
+      await aiFill(S, ids[0]);
+      await sql(
+        S,
+        'UPDATE products SET price = 5, updated_at = updated_at + 1800000 WHERE id = ?',
+        ids[1]
+      );
+      return real(...a);
+    });
+    try {
+      const r = await undo(S, jobId);
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(r.products).toBe(3);
+      expect(r.kept).toMatchObject([{ kind: 'product', reason: 'EDITED' }]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await live(S, 'products', 'price = 5 AND deleted_at IS NULL')).toBe(1);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(1);
+  }, 120_000);
+
+  it('each draft is held to its OWN read time: a newer neighbour does not cover a write to an older one', async () => {
+    const S = U(46);
+    const { jobId, ids } = await importedAnHourAgo(S);
+    await aiFill(S, ids[0]); // the newest write of the group is now
+    const real = BulkService.bulkDelete.bind(BulkService);
+    const spy = vi.spyOn(BulkService, 'bulkDelete').mockImplementationOnce(async (...a) => {
+      // saved while we delete, with a stamp older than the neighbour's (taken before it was committed)
+      await sql(
+        S,
+        'UPDATE products SET price = 5, updated_at = updated_at + 1800000 WHERE id = ?',
+        ids[1]
+      );
+      return real(...a);
+    });
+    const r = await undo(S, jobId);
+    spy.mockRestore();
+    expect(r.products).toBe(3);
+    expect(r.kept).toMatchObject([{ kind: 'product', reason: 'EDITED' }]);
+    expect(await live(S, 'products', 'price = 5 AND deleted_at IS NULL')).toBe(1);
+  }, 120_000);
+
+  it('never touches a product the merchant made, or another import of the same shop', async () => {
+    const S = U(5);
+    const jobId = await imported(S);
+    await sql(
+      S,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status) VALUES ('mine', ?, 'Mine', 'mine', 1000, 1, 'draft')`,
+      S
+    );
+    await undo(S, jobId);
+    expect(await live(S, 'products', "id = 'mine' AND deleted_at IS NULL")).toBe(1);
+  }, 120_000);
+
+  it('another store cannot undo this import (404), and an import still running is refused (409)', async () => {
+    const S = U(6);
+    const jobId = await imported(S);
+    const OTHER = U(7);
+    await liveStore(OTHER);
+    await expect(undo(OTHER, jobId)).rejects.toMatchObject({ statusCode: 404 });
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+    await sql(S, "UPDATE shopify_import_jobs SET status = 'importing'");
+    await expect(undo(S, jobId)).rejects.toMatchObject({ code: 'IMPORT_NOT_READY' });
+  }, 120_000);
+
+  it('after an undo the same shop can be imported again: new products, no second copy of the hidden collections and pages', async () => {
+    const S = U(8);
+    await undo(S, await imported(S));
+    const ids = async () => ({
+      cats: await sql(S, 'SELECT id, slug, is_active FROM categories ORDER BY id'),
+      pages: await sql(S, 'SELECT id, slug, is_published FROM store_pages ORDER BY id'),
+    });
+    const before = await ids();
+    const again = await imported(S);
+    expect(await live(S, 'products', 'deleted_at IS NULL')).toBe(4);
+    expect(await ids()).toEqual(before); // the very same rows, still hidden
+    // the new products are in the old collections (tops has three, the Arabic one two)
+    expect(
+      await one(
+        S,
+        'SELECT COUNT(*) n FROM product_categories pc JOIN products p ON p.id = pc.product_id WHERE p.deleted_at IS NULL'
+      )
+    ).toBe(5);
+    expect(
+      await live(
+        S,
+        'shopify_import_items',
+        "reason_code = 'ALREADY_IMPORTED' AND kind IN ('collection','page')"
+      )
+    ).toBe(4);
+    // publishing the second import shows its products; collections and pages of an earlier import stay as they are
+    await publishAll(S, again);
+    expect(await ids()).toEqual(before);
   }, 120_000);
 });

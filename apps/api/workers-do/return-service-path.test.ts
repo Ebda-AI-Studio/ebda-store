@@ -10,6 +10,7 @@ import { handleAsNodeRequest } from 'cloudflare:node';
 import { decodeRpc, doSyncSql, encodeRpc } from '@ebda-src/repo';
 import { createPostgresRemovedClient, runWithRequestDb } from '@ebda/database';
 import { issueSaleDocument } from '../../../packages/repo/src/do/fiscal';
+import unlikeSentSql from '../../../docs/runbooks/returns-recorded-unlike-sent.sql?raw';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 
@@ -22,6 +23,8 @@ const out = vi.hoisted(() => ({
   /** what the provider was asked for; an absent amount = all that is left on the payment */
   asked: [] as Array<{ transactionId: string; amount?: number }>,
   answer: 'ok' as 'ok' | 'refuse' | 'timeout',
+  /** runs while the provider call is still open, with the id it is about to answer */
+  during: null as ((refundId: string) => Promise<unknown>) | null,
 }));
 const { pass } = vi.hoisted(() => ({
   pass: (_q: unknown, _s: unknown, next: () => void) => next(),
@@ -101,7 +104,9 @@ vi.mock('../src/services/payment-providers/v2-bridge', async orig => {
         out.asked.push({ transactionId: r.transactionId, amount: r.amount });
         if (out.answer === 'refuse') throw new ProviderRejectedError('refused', 400);
         if (out.answer === 'timeout') throw new Error('timeout');
-        return { refundId: `re-${crypto.randomUUID()}`, status: 'completed' };
+        const refundId = `re-${crypto.randomUUID()}`;
+        await out.during?.(refundId);
+        return { refundId, status: 'completed' };
       }
     },
   };
@@ -162,6 +167,7 @@ beforeAll(async () => {
 beforeEach(() => {
   for (const list of [out.events, out.mails, out.messages, out.pushes, out.asked]) list.length = 0;
   out.answer = 'ok';
+  out.during = null;
 });
 
 /** goods 5000 + 7000; the coupon (2000) is on the first product only */
@@ -395,8 +401,10 @@ async function shop(o: {
       found: 0,
       errors: [],
     });
-  const complete = (id: string, refundMethod: string) =>
-    call('POST', `/admin/${id}/complete`, { refundMethod });
+  const complete = (id: string, refundMethod: string, extra: object = {}) =>
+    call('POST', `/admin/${id}/complete`, { refundMethod, ...extra });
+  /** "record only", after the merchant confirmed they saw the refund at the payment company */
+  const record = (id: string) => complete(id, 'manual', { seenAtProvider: true });
   const listed = async (id: string) =>
     (await call('GET', '/admin/list')).body.data.returns.find((r: Row) => r.id === id).refund;
 
@@ -460,6 +468,7 @@ async function shop(o: {
     preview,
     card,
     complete,
+    record,
     finish,
     giveBack,
     facts,
@@ -467,6 +476,13 @@ async function shop(o: {
     noAlarm,
   };
 }
+
+/** three days pass since the card refunds were sent: the wait before an unanswered one may be recorded */
+const threeDaysOn = (s: Awaited<ReturnType<typeof shop>>) =>
+  s.q(
+    "UPDATE payment_events SET created_at = created_at - ? WHERE event_type = 'refund_initiated'",
+    3 * 24 * 60 * 60 * 1000
+  );
 
 describe('a return through the admin routes: one amount everywhere', () => {
   it('a coupon order returned for cash: the goods after the coupon', async () => {
@@ -525,7 +541,8 @@ describe('a return through the admin routes: one amount everywhere', () => {
     await refund(1000);
     await refund(); // "all that is left": 18000 - 5000 credit - 7000 - 1000, not the 10000 still on the card
     expect(out.asked.map(a => a.amount)).toEqual([7000, 1000, 5000]);
-    await expect(refund()).rejects.toThrow();
+    // refused by the order's money ceiling, not by any error: 5000 of the card payment is still unused, the order has nothing left
+    await expect(refund()).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_REMAINING' });
     expect(out.asked).toHaveLength(3);
     await s.noAlarm();
   });
@@ -601,6 +618,9 @@ describe('a return through the admin routes: one amount everywhere', () => {
     out.answer = 'timeout';
     const r = await s.complete(id, 'original');
     expect([r.status, r.body.error.code]).toEqual([502, 'PROVIDER_REFUND_INDETERMINATE']);
+    // unanswered: not yet "already paid" (nobody knows), and no card. After 3 days recording it is offered
+    expect(await s.card(id)).toEqual([false, null, 'REFUND_ALREADY_ISSUED', false]);
+    await threeDaysOn(s);
     expect(await s.card(id)).toEqual([false, null, 'REFUND_ALREADY_ISSUED', true]);
     out.answer = 'ok';
     expect((await s.complete(id, 'original')).status).toBe(409);
@@ -712,6 +732,336 @@ describe('a return through the admin routes: one amount everywhere', () => {
     expect(out.mails[0].html).toContain(
       `${emailMoney(toWallet, 'EGP', 'en')} of it went to your wallet`
     );
+  });
+
+  /** the card is sent the money and the return's completion then fails: it stays open until it is recorded */
+  const sentButNotCompleted = async (lines = [0, 1], amount = 18000) => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const id = await s.open(lines);
+    const real = await repo.storeMoney(s.store);
+    const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+      ...real!,
+      returnFinish: async () => {
+        throw new Error('connection lost');
+      },
+    } as never);
+    expect((await s.complete(id, 'original')).status).toBeGreaterThanOrEqual(500);
+    spy.mockRestore();
+    expect(out.asked.map(a => a.amount)).toEqual([amount]); // all of it: goods 12000 and the delivery 6000
+    await s.deliver();
+    return { s, id };
+  };
+  const recorded = (s: Awaited<ReturnType<typeof shop>>) =>
+    s.q('SELECT refund_amount AS n FROM returns');
+  // the query of docs/runbooks/returns-recorded-unlike-sent.sql
+  const unlikeSent = (s: Awaited<ReturnType<typeof shop>>) =>
+    s.q(unlikeSentSql.replace(/^--.*$/gm, ''));
+
+  it('recorded by hand after the card was sent: the return says what was sent, not what is calculated', async () => {
+    const { s, id } = await sentButNotCompleted();
+    expect((await s.record(id)).status).toBe(200);
+    expect(await recorded(s)).toEqual([{ n: 18000 }]);
+    expect(await unlikeSent(s)).toEqual([]);
+  });
+
+  it('a return recorded before this keeps its figure, and the read-only query lists it', async () => {
+    const { s, id } = await sentButNotCompleted();
+    expect((await s.record(id)).status).toBe(200);
+    // as it was written before
+    await s.q("UPDATE returns SET refund_amount = 12000, refund_method = 'manual'");
+    expect((await s.record(id)).status).toBeGreaterThanOrEqual(400);
+    expect(await recorded(s)).toEqual([{ n: 12000 }]);
+    expect(await unlikeSent(s)).toMatchObject([{ recorded: 12000, sent: 18000 }]);
+  });
+
+  /** the one record of a card refund: on the return, the payment, the receipt and the books, and no second send */
+  const countedOnce = async (s: Awaited<ReturnType<typeof shop>>, amount: number) => {
+    await s.deliver();
+    expect(await s.q('SELECT status, refund_method AS m, refund_amount AS n FROM returns')).toEqual(
+      [{ status: 'completed', m: 'original', n: amount }]
+    );
+    expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: amount }]);
+    expect(await s.facts()).toMatchObject({ receipts: amount, booksOutside: amount });
+    expect(out.asked.map(a => a.amount)).toEqual([amount]);
+    // the shopper is told once, whatever was already sent before the return was recorded
+    expect(out.messages.map(m => m.amount.minor)).toEqual([amount]);
+    expect(out.pushes).toEqual([amount]);
+    expect(out.mails).toHaveLength(1);
+    await s.noAlarm();
+  };
+  const reviews = (s: Awaited<ReturnType<typeof shop>>) =>
+    s.q(
+      "SELECT json_extract(details, '$.reason') AS reason, json_extract(details, '$.short') AS short FROM payment_events WHERE event_type = 'refund_reconcile_review'"
+    );
+  /** the company's later word about a refund, as its webhook carries it */
+  const companySays = (
+    s: Awaited<ReturnType<typeof shop>>,
+    status: 'completed' | 'failed',
+    amount: number
+  ) =>
+    s.op('paymentWebhook', {
+      input: {
+        provider: 'paymob',
+        eventId: `later-${status}`,
+        providerRef: `tx-${s.store}`,
+        kind: 'refund',
+        refund: { refundId: 're-later', status, amount },
+      },
+    });
+
+  it('"record only" without the confirmation is refused and changes nothing', async () => {
+    const { s, id } = await sentButNotCompleted([0], 5000);
+    const r = await s.complete(id, 'manual');
+    expect([r.status, r.body.error.code]).toEqual([409, 'REFUND_NOT_CONFIRMED']);
+    expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'received' }]);
+  });
+
+  it('a confirmation for a card refund that is no longer waiting records no payout', async () => {
+    const { s, id } = await sentButNotCompleted([0], 5000);
+    // given back between opening the dialog and the click
+    await s.q(
+      `INSERT INTO payment_events (id, payment_id, store_id, order_id, event_type, provider, details, occurred_at, created_at)
+       SELECT 'gone', payment_id, store_id, order_id, ?, provider, json_object('claimId', json_extract(details, '$.claimId')), 1, 1
+         FROM payment_events WHERE event_type = ?`,
+      REFUND_RELEASED_EVENT,
+      REFUND_CLAIM_EVENT
+    );
+    const r = await s.record(id);
+    expect([r.status, r.body.error.code]).toEqual([409, 'RECORD_ONLY_STALE']);
+    expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'received' }]);
+  });
+
+  it('it saves who confirmed the refund', async () => {
+    const { s, id } = await sentButNotCompleted([0], 5000);
+    expect((await s.record(id)).status).toBe(200);
+    expect(
+      await s.q(
+        "SELECT json_extract(details, '$.reconciledBy') AS who, json_extract(details, '$.seenAtProvider') AS seen, created_at > 0 AS dated FROM payment_events WHERE event_type = 'refund_reconciled'"
+      )
+    ).toEqual([{ who: 'merchant', seen: 1, dated: 1 }]);
+  });
+
+  it('the company says "paid" after it was recorded: nothing is booked twice', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const id = await s.open([0, 1]);
+    out.answer = 'timeout';
+    expect((await s.complete(id, 'original')).status).toBe(502);
+    await threeDaysOn(s);
+    const r = await s.record(id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await countedOnce(s, 18000);
+    await companySays(s, 'completed', 18000);
+    await s.deliver();
+    expect(await s.facts()).toMatchObject({ receipts: 18000, booksOutside: 18000 });
+    expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 18000 }]);
+    expect(out.messages).toHaveLength(1);
+  });
+
+  it('the company says "failed" after it was recorded: a person is told, nothing is undone', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const id = await s.open([0]);
+    out.answer = 'timeout';
+    expect((await s.complete(id, 'original')).status).toBe(502);
+    await threeDaysOn(s);
+    expect((await s.record(id)).status).toBe(200);
+    expect(await reviews(s)).toEqual([]);
+    await companySays(s, 'failed', 5000);
+    expect(await reviews(s)).toEqual([{ reason: 'failed_after_recorded_by_hand', short: null }]);
+    expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'completed' }]);
+    expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 5000 }]);
+  });
+
+  it('paid in part from the wallet: recording gives the wallet part back in the same step, once', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000 });
+    const id = await s.open([0]);
+    out.answer = 'timeout';
+    expect((await s.complete(id, 'original')).status).toBe(502);
+    await threeDaysOn(s);
+    expect(await dialog(s, id)).toEqual([true, 'undefined', 3750, 1250]);
+    const before = await s.facts();
+    out.messages.length = 0;
+    expect((await s.record(id)).status).toBe(200);
+    expect((await s.record(id)).status).toBeGreaterThanOrEqual(400);
+    await s.deliver();
+    expect(await recorded(s)).toEqual([{ n: 5000 }]);
+    const after = await s.facts();
+    expect({
+      receipts: after.receipts - before.receipts,
+      booksOutside: after.booksOutside - before.booksOutside,
+      booksWallet: after.booksWallet - before.booksWallet,
+      wallet: after.wallet - before.wallet,
+    }).toEqual({ receipts: 5000, booksOutside: 3750, booksWallet: 1250, wallet: 1250 });
+    expect(out.messages.map(m => m.amount.minor)).toEqual([5000]);
+    expect(await reviews(s)).toEqual([]);
+  });
+
+  it('a claim given back between the two steps of "record only" records nothing', async () => {
+    const { s, id } = await sentButNotCompleted([0], 5000);
+    await s.q(
+      `INSERT INTO payment_events (id, payment_id, store_id, order_id, event_type, provider, details, occurred_at, created_at)
+       SELECT 'gone', payment_id, store_id, order_id, ?, provider, json_object('claimId', json_extract(details, '$.claimId')), 1, 1
+         FROM payment_events WHERE event_type = ?`,
+      REFUND_RELEASED_EVENT,
+      REFUND_CLAIM_EVENT
+    );
+    await expect(
+      s.op('returnFinish', {
+        returnId: id,
+        refundMethod: 'manual',
+        recordingSent: true,
+        seenAtProvider: true,
+        userId: 'merchant',
+      })
+    ).rejects.toThrow('CARD_REFUND_RELEASED');
+    expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'received' }]);
+  });
+
+  it('a return left open while the rest of the order was refunded: recording it books what was paid, once', async () => {
+    const s = await shop({ provider: 'paymob', wallet: 3000 });
+    const stuck = await s.open([0]);
+    const real = await repo.storeMoney(s.store);
+    const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+      ...real!,
+      returnFinish: async () => {
+        throw new Error('connection lost');
+      },
+    } as never);
+    // the books hold the wallet balance's own gift entry from the start, so what counts is the change
+    const before = await s.facts();
+    expect(before.booksWallet).toBe(3000);
+    expect((await s.complete(stuck, 'original')).status).toBeGreaterThanOrEqual(500);
+    spy.mockRestore();
+    await s.deliver();
+    await inRequest(() =>
+      PaymentService.refund({ transactionId: `tx-${s.store}` }, undefined, s.store)
+    );
+    await s.deliver();
+    const r = await s.record(stuck);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await s.deliver();
+    const after = await s.facts();
+    expect({
+      receipts: after.receipts - before.receipts,
+      booksOutside: after.booksOutside - before.booksOutside,
+      booksWallet: after.booksWallet - before.booksWallet,
+      wallet: after.wallet - before.wallet,
+    }).toEqual({ receipts: 12000, booksOutside: 9000, booksWallet: 3000, wallet: 3000 });
+    expect(await reviews(s)).toEqual([]);
+  });
+
+  it('"record only" after the card was sent the whole order records it once', async () => {
+    const { s, id } = await sentButNotCompleted();
+    const r = await s.record(id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await countedOnce(s, 18000);
+  });
+
+  it('"record only" after the card was sent one line records it once', async () => {
+    const { s, id } = await sentButNotCompleted([0], 5000);
+    const r = await s.record(id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await countedOnce(s, 5000);
+  });
+
+  it('"record only" after the card company did not answer records it once', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const id = await s.open([0]);
+    out.answer = 'timeout';
+    expect((await s.complete(id, 'original')).status).toBe(502);
+    await threeDaysOn(s);
+    const r = await s.record(id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await countedOnce(s, 5000);
+  });
+
+  /** what the refund dialog is told about recording: [offered, from when, card, wallet] */
+  const dialog = async (s: Awaited<ReturnType<typeof shop>>, id: string) => {
+    const p = (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview;
+    return [p.gateway.alreadyPaidToCustomer, typeof p.recordFrom, p.sentToCard, p.recordWallet];
+  };
+
+  for (const provider of ['paymob', 'fawry', 'kashier'])
+    it(`no answer, ${provider}: ${provider === 'kashier' ? 'recorded at once' : 'recorded only after 3 days'}`, async () => {
+      const s = await shop({ provider: 'paymob', shipping: 6000 });
+      const id = await s.open([0]);
+      out.answer = 'timeout';
+      expect((await s.complete(id, 'original')).status).toBe(502);
+      await s.q(
+        "UPDATE payment_events SET provider = ? WHERE event_type = 'refund_initiated'",
+        provider
+      );
+      if (provider !== 'kashier') {
+        expect(await dialog(s, id)).toEqual([false, 'string', undefined, undefined]);
+        const early = await s.record(id);
+        expect([early.status, early.body.error.code]).toEqual([409, 'REFUND_RECORD_TOO_EARLY']);
+        expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'received' }]);
+        await threeDaysOn(s);
+      }
+      expect(await dialog(s, id)).toEqual([true, 'undefined', 5000, 0]);
+      const r = await s.record(id);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    });
+
+  it('while the card refund is unanswered, no other way to pay is accepted until the claim is released', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const id = await s.open([0]);
+    out.answer = 'timeout';
+    expect((await s.complete(id, 'original')).status).toBe(502);
+    const refused = async () => {
+      for (const method of ['cash', 'bank_transfer', 'store_credit']) {
+        const r = await s.complete(id, method);
+        expect([method, r.status, r.body.error.code]).toEqual([
+          method,
+          409,
+          'REFUND_AWAITING_RECORD',
+        ]);
+      }
+    };
+    await refused();
+    await s.q('UPDATE returns SET refunded_at = NULL');
+    await refused();
+    expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'received' }]);
+    await s.q(
+      `INSERT INTO payment_events (id, payment_id, store_id, order_id, event_type, provider, details, occurred_at, created_at)
+       SELECT 'gone', payment_id, store_id, order_id, ?, provider, json_object('claimId', json_extract(details, '$.claimId')), 1, 1
+         FROM payment_events WHERE event_type = ?`,
+      REFUND_RELEASED_EVENT,
+      REFUND_CLAIM_EVENT
+    );
+    const r = await s.complete(id, 'cash');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  });
+
+  it('two clicks on "record only" record once', async () => {
+    const { s, id } = await sentButNotCompleted([0], 5000);
+    const both = await Promise.all([s.record(id), s.record(id)]);
+    expect(both.map(r => r.status)).toContain(200);
+    await countedOnce(s, 5000);
+  });
+
+  for (const method of ['cash', 'bank_transfer', 'store_credit', 'original'])
+    it(`after the card was sent, completing the return with "${method}" stays refused`, async () => {
+      const { s, id } = await sentButNotCompleted([0], 5000);
+      expect((await s.complete(id, method)).status).toBeGreaterThanOrEqual(400);
+      expect(await s.q('SELECT status FROM returns')).toEqual([{ status: 'received' }]);
+      expect(out.asked.map(a => a.amount)).toEqual([5000]);
+    });
+
+  it('a card call that is still running is not recorded over', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const id = await s.open([0]);
+    await s.q('UPDATE returns SET refunded_at = ?', Date.now());
+    await s.q(
+      `INSERT INTO payment_events (id, payment_id, store_id, order_id, event_type, provider, details, occurred_at, created_at) VALUES ('live', 'pay', ?, ?, ?, 'paymob', ?, ?, ?)`,
+      s.store,
+      s.orderId,
+      REFUND_CLAIM_EVENT,
+      JSON.stringify({ claimId: 'live', refundKey: `return:${id}`, amount: 5000 }),
+      Date.now(),
+      Date.now()
+    );
+    const r = await s.record(id);
+    expect([r.status, r.body.error.code]).toEqual([409, 'RETURN_ALREADY_COMPLETING']);
   });
 
   it('the loyalty programme is off now: a return still takes back the points the order earned while it was on', async () => {
@@ -881,12 +1231,15 @@ describe('a return through the admin routes: one amount everywhere', () => {
       const held = () => s.q('SELECT refunded_amount AS n FROM payments');
       expect(await held()).toEqual([{ n: amount }]);
       // the open claim is read from the store's own database: the dialog no longer offers the card
-      const gateway = (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview
-        .gateway;
-      expect(gateway).toMatchObject({
+      const dialog = async () =>
+        (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview;
+      // unanswered: the dialog says from when it can be recorded, and does not claim the customer was paid
+      const waiting = await dialog();
+      expect(typeof waiting.recordFrom).toBe('string');
+      expect(waiting.gateway).toMatchObject({
         available: false,
         unavailableReason: 'REFUND_ALREADY_ISSUED',
-        alreadyPaidToCustomer: true,
+        alreadyPaidToCustomer: false,
       });
       out.answer = 'ok';
       for (let i = 0; i < 2; i++)
@@ -901,9 +1254,23 @@ describe('a return through the admin routes: one amount everywhere', () => {
       expect((await s.complete(id, 'original')).status).toBe(409);
       expect(out.asked.map(a => a.amount ?? 16000)).toEqual([amount]);
       expect(await held()).toEqual([{ n: amount }]);
-      // The whole payment: the order is refunded, with its receipt, books and message. NOT covered for one line: its receipt,
-      // books and message wait for the merchant to record the return, which is refused today (open, as before this change).
-      if (lines.length < 2) return;
+      // confirmed: recording is offered at once, without the 3 days
+      const confirmed = await dialog();
+      expect([confirmed.recordFrom, confirmed.sentToCard]).toEqual([undefined, amount]);
+      // The whole payment: the order is refunded by the confirmation itself. One line: the confirmation books nothing for a
+      // return's own refund, so nothing is recorded until the merchant completes it as "Already refunded - record only".
+      if (lines.length < 2) {
+        await s.deliver();
+        expect(await s.facts()).toEqual({
+          receipts: 0,
+          booksOutside: 0,
+          booksWallet: 0,
+          wallet: 0,
+        });
+        const recorded = await s.record(id);
+        expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+        expect(out.asked).toHaveLength(1); // recorded, never paid again
+      }
       await s.deliver();
       expect(await s.facts()).toEqual({
         receipts: amount,
@@ -915,4 +1282,216 @@ describe('a return through the admin routes: one amount everywhere', () => {
         { event: 'refund_processed', amount: { minor: amount, currency: 'EGP' } },
       ]);
     });
+});
+
+// A return of SOME lines that uses up what is left on the card is not "the whole order": the provider's confirmation settles the
+// refund we booked, whether it arrives before our answer or instead of it.
+describe('the confirmation of a line return that empties the card', () => {
+  for (const when of ['before our answer', 'instead of our answer'] as const)
+    it(`arrives ${when}: the order and the line that stays with the customer are left alone`, async () => {
+      const s = await shop({ provider: 'paymob', coupon: true });
+      // goods on the card: 3000 + 7000. 7000 was already given back from the order page.
+      await inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount: 7000 }, undefined, s.store)
+      );
+      await s.deliver();
+      const kept = () => s.q('SELECT inventory AS n FROM products WHERE price = 7000');
+      const before = await kept();
+      const id = await s.open([0]);
+      const confirm = (refundId: string) =>
+        inRequest(() =>
+          PaymentService.applyPolledRefundOnDo(
+            s.store,
+            { provider: 'paymob', transactionId: `tx-${s.store}` },
+            { refundId, status: 'completed', amount: 3000 }
+          )
+        );
+      if (when === 'before our answer') out.during = confirm;
+      else out.answer = 'timeout';
+      const done = await s.complete(id, 'original');
+      if (when === 'instead of our answer') {
+        expect(done.body.error.code).toBe('PROVIDER_REFUND_INDETERMINATE');
+        await confirm(`late-${s.store}`);
+      } else expect(done.status, JSON.stringify(done.body)).toBe(200);
+      await s.deliver();
+      expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+      expect(await kept()).toEqual(before);
+      expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 10000 }]);
+    });
+
+  it('a confirmation we cannot match is recorded and alerted, and nothing is done on the order', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    const kept = () => s.q('SELECT inventory AS n FROM products WHERE price = 7000');
+    const before = await kept();
+    // two refunds of ours with no answer: the figure below is neither of them, so it cannot be told which one it is
+    out.answer = 'timeout';
+    await expect(
+      inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount: 7000 }, undefined, s.store)
+      )
+    ).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    const done = await s.complete(await s.open([0]), 'original');
+    expect(done.body.error.code).toBe('PROVIDER_REFUND_INDETERMINATE');
+    await inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `other-${s.store}`, status: 'completed', amount: 10000 }
+      )
+    );
+    await s.deliver();
+    expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+    expect(await kept()).toEqual(before);
+    await vi.waitFor(() =>
+      expect(vi.mocked(sendAlert)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringContaining('refund_on_unreversible_order'),
+          body: expect.stringContaining(`other-${s.store}`),
+        })
+      )
+    );
+  });
+});
+
+// The provider confirms a return's refund but our call never got its answer: the money is back with the shopper, the return is
+// still open, and no receipt or books entry exists until a person records it. Somebody has to be told.
+describe('a return whose confirmation arrives instead of our answer', () => {
+  type Shop = Awaited<ReturnType<typeof shop>>;
+  const alerts = (s: Shop) =>
+    vi
+      .mocked(sendAlert)
+      .mock.calls.map(c => c[0])
+      .filter(
+        a => a.title.includes('return_refund_not_recorded') && a.body.includes(`late-${s.store}`)
+      );
+  const confirm = (s: Shop) =>
+    inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `late-${s.store}`, status: 'completed', amount: 3000 }
+      )
+    );
+
+  /** the late event marks the return open (the sweep reminds on it), and "record only" writes the event that ends that */
+  const lateOpen = (s: Shop) =>
+    s.q(
+      `SELECT id FROM payment_events WHERE event_type = 'refund_completed' AND json_extract(details, '$.returnOpen') = 1`
+    );
+  const reconciled = (s: Shop) =>
+    s.q(`SELECT id FROM payment_events WHERE event_type = 'refund_reconciled'`);
+  /** the claim that was left open and the claim the record closed: the sweep matches them by claim */
+  const sameClaim = async (s: Shop) => {
+    const claims = (type: string, extra: string) =>
+      s.q(
+        `SELECT json_extract(details, '$.claimId') AS c FROM payment_events WHERE event_type = '${type}' ${extra}`
+      );
+    expect(await claims('refund_reconciled', '')).toEqual(
+      await claims('refund_completed', "AND json_extract(details, '$.returnOpen') = 1")
+    );
+  };
+  /** what the admin dialog needs to offer "record only" and its confirmation: [already paid, what the card was sent] */
+  const offered = async (s: Shop, id: string) => {
+    const p = (await s.call('GET', `/admin/${id}/refund-preview`)).body.data.preview;
+    return [p.gateway.alreadyPaidToCustomer, p.sentToCard];
+  };
+
+  for (const when of ['while our call is open', 'after our call failed'] as const)
+    it(`arrives ${when}: a person is told, and "record only" books it once`, async () => {
+      const s = await shop({ provider: 'paymob', coupon: true });
+      const id = await s.open([0]);
+      const before = await s.facts();
+      if (when === 'while our call is open')
+        out.during = async () => {
+          await confirm(s);
+          throw new Error('timeout');
+        };
+      else out.answer = 'timeout';
+      const done = await s.complete(id, 'original');
+      expect(done.body.error.code).toBe('PROVIDER_REFUND_INDETERMINATE');
+      if (when === 'after our call failed') await confirm(s);
+      await s.deliver();
+
+      await vi.waitFor(() => expect(alerts(s)).toHaveLength(1));
+      expect(alerts(s)[0]!.body).toContain('record only');
+      expect((await s.facts()).receipts).toBe(before.receipts);
+
+      expect(await lateOpen(s)).toHaveLength(1);
+      expect(await offered(s, id)).toEqual([true, 3000]);
+      const recorded = await s.record(id);
+      expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+      expect(await reconciled(s)).toHaveLength(1);
+      await sameClaim(s);
+      await s.deliver();
+      const after = await s.facts();
+      expect(after.receipts - before.receipts).toBe(3000);
+      expect(after.booksOutside - before.booksOutside).toBe(3000);
+      expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 3000 }]);
+    });
+
+  it('for the whole order: the order reads refunded, the return is still open, a person is told', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    const id = await s.open([0, 1]);
+    const before = await s.facts();
+    out.answer = 'timeout';
+    await s.complete(id, 'original');
+    await inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `late-${s.store}`, status: 'completed', amount: 10000 }
+      )
+    );
+    await s.deliver();
+    expect((await s.q('SELECT status FROM orders'))[0].status).toBe('refunded');
+    await vi.waitFor(() => expect(alerts(s)).toHaveLength(1));
+    expect(alerts(s)[0]!.body).toContain('record only');
+
+    expect(await lateOpen(s)).toHaveLength(1);
+    expect(await offered(s, id)).toEqual([true, 10000]);
+    const recorded = await s.record(id);
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+    expect(await reconciled(s)).toHaveLength(1);
+    await sameClaim(s);
+    await s.deliver();
+    const after = await s.facts();
+    // once: by the confirmation or by the record, never both
+    expect(after.receipts - before.receipts).toBe(10000);
+    expect(after.booksOutside - before.booksOutside).toBe(10000);
+  });
+
+  it('for a refund no return owns, on an order already reversed: nothing is booked again', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    out.answer = 'timeout';
+    await expect(
+      inRequest(() =>
+        PaymentService.refund({ transactionId: `tx-${s.store}`, amount: 7000 }, undefined, s.store)
+      )
+    ).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    await s.q(`UPDATE orders SET status = 'refunded'`);
+    const before = await s.facts();
+    await inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `late-${s.store}`, status: 'completed', amount: 7000 }
+      )
+    );
+    await s.deliver();
+    expect(await s.facts()).toEqual(before);
+  });
+
+  it('arrives after the return was recorded by hand: nothing to tell', async () => {
+    const s = await shop({ provider: 'paymob', coupon: true });
+    const id = await s.open([0]);
+    out.answer = 'timeout';
+    await s.complete(id, 'original');
+    await threeDaysOn(s);
+    const recorded = await s.record(id);
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+    await confirm(s);
+    await s.deliver();
+    await new Promise(r => setTimeout(r, 200));
+    expect(alerts(s)).toEqual([]);
+  });
 });

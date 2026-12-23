@@ -103,5 +103,7 @@ export function withOffChangeNote<R extends Reply>(
   ];
   // "not covered" is replaced: this IS the answer
   if (r.status === 'not_covered') return { ...r, status: 'answered', segments: note };
-  return { ...r, segments: [...r.segments, { kind: 'text', text: '\n\n' }, ...note] };
+  // a blank line only between the model's words and the note: with no words there is nothing to separate
+  const gap: Segment[] = r.segments.length ? [{ kind: 'text', text: '\n\n' }] : [];
+  return { ...r, segments: [...r.segments, ...gap, ...note] };
 }

@@ -54,9 +54,11 @@ vi.mock('@api/utils/store-helpers', () => ({
   getAuthUser: vi.fn(),
 }));
 
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     publicLimiter: pass,
     publicTenantLimiter: pass,
     guestReturnIpLimiter: pass,

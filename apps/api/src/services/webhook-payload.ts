@@ -130,7 +130,14 @@ export async function loadOrderParts(storeId: string, orderId: string) {
             ).get((raw as { customerId?: string | null }).customerId ?? '') ?? null,
         }
       : raw;
-  return { row, ...formatOrderParts(row as unknown as OrderRow) };
+  // When the order ENTERED its current status: saving the same status again (from = to) does not move it.
+  const entered = await reader.orderEvent.findFirst({
+    where: { storeId, orderId, toStatus: raw.status, fromStatus: { not: raw.status } },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  });
+  const statusEnteredAt = entered ? new Date(entered.createdAt).toISOString() : null;
+  return { row: { ...row, statusEnteredAt }, ...formatOrderParts(row as unknown as OrderRow) };
 }
 
 export async function loadProductData(storeId: string, productId: string) {

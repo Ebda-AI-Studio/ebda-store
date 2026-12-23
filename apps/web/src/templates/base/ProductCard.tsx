@@ -144,9 +144,7 @@ function MinimalProductCard({
   const discountBadgeText = getDiscountBadgeText(product, isRtl, undefined, undefined, numerals);
   // Task 13: backorder-aware orderable signal. OOS + backorder allowed → orderable.
   const orderable = canBuyNow(product);
-  const handleAddToCart = async (productId: string) => {
-    await onAddToCart?.(productId);
-  };
+  const handleAddToCart = async (productId: string) => onAddToCart?.(productId);
   const frameCls =
     `${cardFrameClass(showCardFrame, cardFrameStyle)} ${showCardFrame ? cardFrameWidthClass(cardFrameWidth) : ''} ${showCardFrame ? cardFrameSizeClass(cardFrameSize) : ''}`.trim();
 

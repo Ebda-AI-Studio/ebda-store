@@ -118,7 +118,13 @@ describe('feature-gated operations on the DO (Ruling NZ-FEAT-1)', () => {
       ).toEqual({
         found: false,
       });
-      expect(() => r.money('backorderCancel', { backorderLineId: 'b1', reason: '' })).toThrow();
+      let noReason: unknown;
+      try {
+        r.money('backorderCancel', { backorderLineId: 'b1', reason: '' });
+      } catch (err) {
+        noReason = err;
+      }
+      expect(noReason).toMatchObject({ name: 'MoneyError', code: 'BAD_ARGS', message: 'reason' });
       r.raw.exec(
         `INSERT INTO backorder_lines (id, store_id, order_item_id, product_id, qty, stock_taken) VALUES ('b2', 's1', 'i1', 'p1', 1, 1)`
       );
@@ -379,7 +385,10 @@ describe('money guards on the generic writer and the new ops (Ruling NZ-FEAT-1, 
     r.raw.exec(
       `CREATE TRIGGER fail_marker BEFORE INSERT ON order_events BEGIN SELECT RAISE(ABORT, 'injected'); END;`
     );
-    expect(() => r.money('backorderCancel', { backorderLineId: 'b1', reason: 'x' })).toThrow();
+    // the refusal is the one injected at the LAST step, so the writes before it really happened and were rolled back
+    expect(() => r.money('backorderCancel', { backorderLineId: 'b1', reason: 'x' })).toThrow(
+      /injected/
+    );
     expect(
       r.q(`SELECT cancelled_at FROM backorder_lines WHERE id = 'b1'`)[0].cancelled_at
     ).toBeNull();
@@ -403,7 +412,7 @@ describe('money guards on the generic writer and the new ops (Ruling NZ-FEAT-1, 
           { accountId: 'a2', debit: 0, credit: 100 },
         ],
       })
-    ).toThrow();
+    ).toThrow(/injected/);
     expect(r.q(`SELECT COUNT(*) AS n FROM journal_entries`)[0].n).toBe(0);
     expect(r.q(`SELECT COUNT(*) AS n FROM journal_lines`)[0].n).toBe(0);
   });

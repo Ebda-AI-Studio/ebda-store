@@ -9,7 +9,8 @@ import Link from '../../components/StoreLink';
 import type { ProductCardProps } from '../types';
 import type { TemplateId, ProductCardSize } from '@ebda/shared';
 import { getLook, getProductCardTextSizes, resolveColor } from '@ebda/shared';
-import { cn } from '@ebda/ui';
+import { cn, useOptionalToast } from '@ebda/ui';
+import { useWishlistHeart } from '../../hooks/useWishlistHeart';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useStore } from '../../contexts/StoreContext';
 import { useImageShapes } from './image-shapes';
@@ -153,7 +154,6 @@ function StorefrontProductCardImpl({
   const aspectOverride = shape.aspect || cardAspectClass(cardAspect);
   const frameCls =
     `${cardFrameClass(showCardFrame, cardFrameStyle)} ${showCardFrame ? cardFrameWidthClass(cardFrameWidth) : ''} ${showCardFrame ? cardFrameSizeClass(cardFrameSize) : ''}`.trim();
-  const [isWishlisted, setIsWishlisted] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
 
   // Item 8 — per-card image aspect + radius overrides.
@@ -194,6 +194,12 @@ function StorefrontProductCardImpl({
   const name = isRtl && product.nameAr ? product.nameAr : product.name;
   const href = `${urlPrefix}/products/${product.slug}`;
   const img = product.images?.[0]?.url;
+  // Saves for real. A card rendered with no ToastProvider still fills and reverts, silently.
+  const { isWishlisted, toggle: toggleWishlist } = useWishlistHeart(
+    // A row card shows no heart, so it asks for no saved list.
+    row ? null : { id: product.id, name },
+    useOptionalToast()
+  );
 
   const handleWishlist = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -202,7 +208,7 @@ function StorefrontProductCardImpl({
       onRemoveFromWishlist(product.id);
       return;
     }
-    setIsWishlisted(w => !w);
+    void toggleWishlist();
     onAddToWishlist?.(product.id);
   };
 

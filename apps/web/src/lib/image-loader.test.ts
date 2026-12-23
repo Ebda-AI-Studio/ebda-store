@@ -23,6 +23,12 @@ describe('image loader (variants, no request-time transformation)', () => {
     ])
       expect(variantFor(src, 800)).toBe(src);
   });
+  it('asks for no variant of the demo shops’ photos, which were put there without any', () => {
+    vi.stubEnv('NEXT_PUBLIC_IMAGE_VARIANTS', '1');
+    const src = 'https://media.ebda.app/demo/qamar/linen-abaya-1.webp';
+    expect(variantFor(src, 480)).toBe(src);
+    expect(imageSrcSet(src)).toBeUndefined();
+  });
   it('builds a srcset only when variants are on', () => {
     const src = 'https://media.ebda.app/stores/a/x.jpg';
     expect(imageSrcSet(src)).toBeUndefined();

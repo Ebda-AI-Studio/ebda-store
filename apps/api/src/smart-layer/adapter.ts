@@ -24,6 +24,7 @@ import { aggregateCustomers } from '../services/customer-aggregate.service';
 import { planService } from '../services/plan.service';
 import { guardAssistantAi, hasEmptySlot, isFranco, plainAnswer, questionPart } from './ai-guard';
 import { evidenceOf, finishAnswer, guideSteps } from './answer-finish';
+import { cancellableOrder } from './cancel-chip';
 import { storeControls } from './controls';
 import { openReadTools } from './deferred-screens';
 import { storeHandoff } from './handoff';
@@ -83,6 +84,8 @@ export type StoreAdapterDeps = {
   checkRef?: (storeId: string, r: RefCheck) => Promise<boolean>;
   /** The guard gave the plain "could not answer" sentence this turn (the route records the turn as failed). */
   onFallback?: () => void;
+  /** The order whose cancel chip the guard kept this turn (cancel-chip.ts): the route fills the screen path with it. */
+  onCancelChip?: (orderId: string) => void;
   /** The turn's output-token meter (token-budget.ts): checked before every model call. */
   meter?: TurnMeter;
 };
@@ -239,6 +242,8 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
           ].filter(c => registry.caps.get(c)?.appPaths.length);
         },
         capOfTool: name => tools.find(t => t.name === name)?.capabilityId,
+        cancelOrder: ids => cancellableOrder(d.storeId, ids),
+        onCancelChip: d.onCancelChip,
         finish,
         stepsOf: async (id, inputs, locale) => {
           const doc = (d.corpus ?? (await helpCorpus())).docs.find(

@@ -1,3 +1,4 @@
+import { localizedName } from '@ebda/shared';
 import { escapeHtml, emailMoney } from './_util';
 
 /**
@@ -10,6 +11,8 @@ import { escapeHtml, emailMoney } from './_util';
  */
 export interface CartRecoveryItem {
   productName: string;
+  /** Saved with the cart since this field exists; a cart saved earlier has only `productName`. */
+  productNameAr?: string | null;
   price: number;
   quantity: number;
 }
@@ -31,7 +34,7 @@ function rows(items: CartRecoveryItem[], locale: 'en' | 'ar'): string {
     .slice(0, MAX_LISTED)
     .map(
       i =>
-        `<tr><td style="padding:6px 0;">${escapeHtml(i.productName)} &times; ${i.quantity}</td>` +
+        `<tr><td style="padding:6px 0;">${escapeHtml(localizedName(i.productName, i.productNameAr, locale === 'ar'))} &times; ${i.quantity}</td>` +
         `<td style="padding:6px 0;text-align:${locale === 'ar' ? 'left' : 'right'};white-space:nowrap;">${escapeHtml(emailMoney(i.price * i.quantity, null, locale))}</td></tr>`
     )
     .join('');

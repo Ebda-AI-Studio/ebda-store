@@ -8,6 +8,7 @@ import { BillingStatusBanner } from '../../../components/billing/BillingStatusBa
 import { LegalNoticeBanner } from '../../../components/legal/LegalNoticeBanner';
 import { PlanGate } from '../../../components/PlanGate';
 import { StoreNotFound } from '../../../components/StoreNotFound';
+import { StoreClock } from '../../../components/StoreClock';
 import { featureForStorePath } from '../../../lib/route-feature-gates';
 
 /**
@@ -42,9 +43,11 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
 
   return (
     <AdminFeatureProvider storeId={storeId}>
-      <StoreGuard storeId={storeId} gatedFeature={gatedFeature}>
-        {children}
-      </StoreGuard>
+      <StoreClock storeId={storeId}>
+        <StoreGuard storeId={storeId} gatedFeature={gatedFeature}>
+          {children}
+        </StoreGuard>
+      </StoreClock>
     </AdminFeatureProvider>
   );
 }

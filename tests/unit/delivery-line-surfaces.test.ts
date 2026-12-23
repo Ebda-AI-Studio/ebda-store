@@ -4,7 +4,7 @@
  * Mutation proof: make deliveryLineFromNotes scan every line -> the forged-line case goes red.
  */
 import { describe, it, expect } from 'vitest';
-import { deliveryLineFromNotes } from '@ebda/shared';
+import { deliveryLineFromNotes, deliveryNoteLine } from '@ebda/shared';
 import { orderConfirmationTemplate } from '@api/services/email-templates/order-confirmation';
 import type { OrderEmailData } from '@api/services/email.service';
 
@@ -23,6 +23,36 @@ describe('deliveryLineFromNotes', () => {
     expect(deliveryLineFromNotes('')).toBeNull();
     expect(deliveryLineFromNotes('من غير فستق')).toBeNull();
     expect(deliveryLineFromNotes('من غير فستق\nالتوصيل: بكرة')).toBeNull();
+  });
+
+  it('reads every form the shop writes', () => {
+    const window = { label: 'Lunch (hot)', labelAr: 'غدا', start: '12:00', end: '14:00' };
+    for (const locale of ['ar', 'en'])
+      for (let day = 1; day <= 28; day++)
+        for (const month of ['01', '02', '05', '09', '12'])
+          for (const w of [window, null]) {
+            const date = `2026-${month}-${String(day).padStart(2, '0')}`;
+            const line = deliveryNoteLine({ locale, date, window: w });
+            expect(deliveryLineFromNotes(line), line).toBe(line.slice(line.indexOf(': ') + 2));
+          }
+    for (const line of [
+      'Today, Lunch (12:00 PM–2:00 PM)',
+      'Tomorrow, Evening (6:00 PM–8:00 PM)',
+      'اليوم, غدا (12:00 م–2:00 م)',
+      'غدًا, مسا (6:00 م–8:00 م)',
+    ])
+      expect(deliveryLineFromNotes(`Delivery: ${line}`)).toBe(line);
+  });
+
+  it('is null for staff text that only starts with the same word', () => {
+    for (const text of [
+      'Delivery: refused the last parcel, call first',
+      'Delivery: Today call before going',
+      'Delivery: Fri 23 Oct refused the last parcel',
+      'Delivery: Friday, he pays late (twice)',
+      'التوصيل: العميل رفض آخر شحنة',
+    ])
+      expect(deliveryLineFromNotes(text), text).toBeNull();
   });
 });
 

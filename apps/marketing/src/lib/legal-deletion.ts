@@ -3,9 +3,9 @@ import type { LegalDoc } from './legal-types';
 /**
  * The data deletion page (/legal/data-deletion/): how to ask for erasure or export. It describes what the product
  * and docs/RETENTION.md really do (self-serve erasure, merchant-initiated customer erase and export, 90-day store
- * deletion in the Privacy Policy, 30-day backups). Version and date are its own; change them with any edit.
+ * deletion in the Privacy Policy, the backup sentence is BACKUP-WORDS-1223). Version and date are its own; change them with any edit.
  */
-const META = { version: '1.1', publishedAt: '2026-10-29' } as const;
+const META = { version: '1.2', publishedAt: '2026-12-23' } as const;
 
 export const DELETION_EN: LegalDoc = {
   title: 'Data deletion and export',
@@ -53,7 +53,7 @@ export const DELETION_EN: LegalDoc = {
     {
       h: '7. Backups',
       p: [
-        'Backups are copies taken before your request. We do not edit them; they expire on the backup cycle, which keeps copies for 30 days. After that, no copy of the erased data remains with us, except what section 6 lists.',
+        'Backups are copies taken before your request, kept only to recover from a failure. We do not edit them. Database backups on our servers expire within 93 days. Image backups and some separate safety copies do not expire automatically yet; write to us and we will remove your data from them.',
       ],
     },
     {
@@ -119,7 +119,7 @@ export const DELETION_AR: LegalDoc = {
     {
       h: '7. النسخ الاحتياطية',
       p: [
-        'النسخ الاحتياطية نسخ أُخذت قبل طلبك. لا نعدّلها، وتنتهي بدورة النسخ الاحتياطي التي تحتفظ بالنسخ 30 يومًا. وبعد ذلك لا تبقى لدينا أي نسخة من البيانات المحذوفة، عدا ما ورد في البند 6.',
+        'النسخ الاحتياطية نسخ أُخذت قبل طلبك، ونحتفظ بها لاستعادة الخدمة عند حدوث عطل فقط. لا نعدّلها. تنتهي نسخ قواعد البيانات على خوادمنا خلال 93 يومًا. أما نسخ الصور وبعض النسخ الاحتياطية المنفصلة فلا تنتهي تلقائيًا حتى الآن؛ راسلنا وسنحذف بياناتك منها.',
       ],
     },
     {

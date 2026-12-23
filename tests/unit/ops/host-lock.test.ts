@@ -122,7 +122,11 @@ describe('host-lock.sh', () => {
         new RegExp(`^\\s*(npm|npx)[^#\\n]*${heavy}`, 'm')
       );
     expect(gate).toContain('check-action-pins');
-    expect(gate).toContain('gitleaks detect');
+    // foundation v0.4.27: the gate calls the one scan script, and the script runs gitleaks
+    expect(gate).toContain('gitleaks-scan.sh" "${BASE}..HEAD"');
+    expect(
+      readFileSync(join(__dirname, '../../../scripts/foundation/gitleaks-scan.sh'), 'utf8')
+    ).toContain('gitleaks detect --source .');
     expect(gate).toContain('vitest related');
     expect(gate).not.toContain('npm run test:unit');
     // not re-entrant: a nested lock on the same file would wait on its own parent forever, so the gate may take

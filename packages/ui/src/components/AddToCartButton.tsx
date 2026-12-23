@@ -14,8 +14,8 @@ export interface AddToCartButtonProps extends Omit<ButtonProps, 'onClick' | 'var
   quantityInCart?: number;
   /** Show in RTL format */
   isRtl?: boolean;
-  /** Callback when add to cart is clicked */
-  onAddToCart?: (productId: string) => Promise<void> | void;
+  /** Callback when add to cart is clicked. Answering `false` means the add failed: no "added". */
+  onAddToCart?: (productId: string) => Promise<boolean | void> | boolean | void;
   /** Custom labels */
   labels?: {
     addToCart?: string;
@@ -80,7 +80,7 @@ export const AddToCartButton = forwardRef<HTMLButtonElement, AddToCartButtonProp
 
       setIsLoading(true);
       try {
-        await onAddToCart?.(productId);
+        if ((await onAddToCart?.(productId)) === false) return;
         setIsAdded(true);
         setTimeout(() => setIsAdded(false), 2000);
       } finally {

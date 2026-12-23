@@ -61,7 +61,8 @@ export async function anonymiseDeletedStore(
       requestId: string
     ) => Promise<{ refused?: unknown; remaining: number }>;
     eraseD1?: (storeId: string) => Promise<void>;
-    erasePayments?: (storeId: string, requestId: string) => Promise<unknown>;
+    /** The platform payer fields, through the erasure job's own payments surface: throws while any row still holds a payer value. */
+    erasePayments?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
     /** The store's product vectors in Vectorize (P2-7): idempotent, throws on failure so the retry + P1 alert apply. */
     purgeVectors?: (storeId: string) => Promise<unknown>;
     /** The store's VAT-registration change records (a pending request, its private evidence object, the decision notice): platform rows with a legal name and a registration number. */
@@ -107,7 +108,10 @@ export async function anonymiseDeletedStore(
   }
   if (deps.erasePayments) {
     const erasePayments = deps.erasePayments;
-    await step('platform-payments', async () => void (await erasePayments(storeId, requestId)));
+    await step('platform-payments', async () => {
+      const r = await erasePayments(storeId, requestId);
+      if (r.remaining > 0) throw new Error(`${r.remaining} payer row(s) remain`);
+    });
   }
   if (deps.purgeVectors) {
     const purgeVectors = deps.purgeVectors;

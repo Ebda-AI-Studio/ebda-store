@@ -222,18 +222,19 @@ export default function DahabProductCard({
 
       <div className="mt-3 flex flex-1 flex-col gap-1.5">
         {nameVisible && (
-          <h3 className="-my-3 line-clamp-2 py-3 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
+          <h3 className="text-[15px] leading-normal text-foreground [overflow-wrap:anywhere]">
             <Link
               href={href}
               prefetch={false}
               tabIndex={-1}
-              // 22px of text is the visible size. line-clamp clips overflow, so the h3 carries 12px of padding (cancelled by a
-              // -12px margin: no layout shift) and the invisible ::before fills it: a 44px+ tap target, 8px sideways (a one-word
-              // title stays wide enough). The ::before reaches 12px up (the mt-3 gap above) and 8px down (the 6px gap-1.5 below plus
-              // 2px onto the non-interactive price line), measured at 44px; never into another control. py-1 widens the padding box.
-              className="relative py-1 transition-colors before:absolute before:-inset-x-2 before:-top-3 before:-bottom-2 before:content-[''] hover:text-primary"
+              // One line is about 22px. The clamp sits on the inner span, so the link is free to carry the invisible ::before:
+              // 12px up (the mt-3 gap) and 12px down (the gap-1.5 below and the non-interactive price line), a 44px+ tap
+              // target, 8px sideways; never into another control. The Arabic line height sits on the span because the
+              // pack's rtl h3 rule (globals.css) beats a class on the h3; it keeps the dots inside the second line.
+              // Padding on the clamp would show the top of a third one.
+              className="relative block transition-colors before:absolute before:-inset-x-2 before:-top-3 before:-bottom-3 before:content-[''] hover:text-primary"
             >
-              {name}
+              <span className="line-clamp-2 rtl:leading-relaxed">{name}</span>
             </Link>
           </h3>
         )}

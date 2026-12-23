@@ -130,6 +130,8 @@ export const GLOBAL_MODELS: readonly string[] = [
   // Ruling FOUNDING-1: platform billing ledgers keyed by store ids, no store_id column, no tenant data.
   'BillingReferral',
   'BillingGrant',
+  // BILLING-SWEEPS-1221: one row per day and mode of the platform-wide daily billing sweeps; counts only, no store id.
+  'BillingCycleRun',
   // Ruling LEGAL-4: one row per announced policy version, read by every merchant.
   'LegalNoticeSend',
   'Plan',
@@ -220,6 +222,26 @@ function keyVerdict(where: unknown, field: string, expected: string | undefined)
   visit(where);
   if (seen.includes('mismatch')) return 'mismatch';
   return seen.includes('match') ? 'match' : 'missing';
+}
+
+/**
+ * The `store` READ rule for the router: inside a store scope `where.id` is the ambient store. Same verdict and hatches as
+ * `assertTenantScoped`; reads by slug, domain or ownerId pass.
+ */
+export function assertStoreReadNotForeign(
+  operation: string,
+  args: unknown,
+  scope: AmbientScope
+): void {
+  if (!scope.storeId || scope.hatch) return;
+  if (keyVerdict(isObj(args) ? args.where : undefined, 'id', scope.storeId) === 'mismatch') {
+    throw new TenantScopeViolation(
+      STORE_MODEL,
+      operation,
+      'where.id is not the ambient store',
+      argShape(args)
+    );
+  }
 }
 
 /** `where{id,storeId} data{...}`: the keys of the top-level args, for the error message. */

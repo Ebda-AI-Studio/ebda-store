@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { apiGet } from '@/lib/api';
+import { ATTENTION_REFRESH_EVENT } from '@/lib/store-written';
 
 /**
  * Superset of the store fields any admin page has been observed reading
@@ -90,6 +91,17 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const cache = new Map<string, { store: Store; expiresAt: number }>();
 const inFlight = new Map<string, Promise<Store>>();
 
+// A save anywhere in the admin drops the cached shop: the next page reads what was just saved.
+// The count lets a read that started before the save know its answer is old, so it is not kept.
+let saves = 0;
+if (typeof window !== 'undefined') {
+  window.addEventListener(ATTENTION_REFRESH_EVENT, () => {
+    saves++;
+    cache.clear();
+    inFlight.clear();
+  });
+}
+
 function cacheGet(storeId: string): Store | undefined {
   const entry = cache.get(storeId);
   if (!entry) return undefined;
@@ -128,6 +140,7 @@ async function fetchStore(storeId: string): Promise<Store> {
   const existing = inFlight.get(storeId);
   if (existing) return existing;
 
+  const savesAtStart = saves;
   const promise = apiGet<{ store: Store }>(`/api/v1/stores/${storeId}`).then(res => {
     if (res.error) {
       throw new StoreFetchError(
@@ -137,12 +150,15 @@ async function fetchStore(storeId: string): Promise<Store> {
       );
     }
     if (!res.data?.store) throw new StoreFetchError('Store not found', 404);
-    cacheSet(storeId, res.data.store);
+    if (saves === savesAtStart) cacheSet(storeId, res.data.store);
     return res.data.store;
   });
   inFlight.set(storeId, promise);
   // Clear the in-flight marker once settled, success or not, so a later refetch() can fire a new request.
-  const clear = () => inFlight.delete(storeId);
+  // Only its own marker: after a save a newer read may already hold the place.
+  const clear = () => {
+    if (inFlight.get(storeId) === promise) inFlight.delete(storeId);
+  };
   promise.then(clear, clear);
   return promise;
 }

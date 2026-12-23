@@ -235201,13 +235201,13 @@
       "norm_label": "seed"
     },
     {
-      "label": "code:block1 (DATABASE_URL=postgresql://test:test@localhost:5432/ebda_amel)",
+      "label": "code:block1 (DATABASE_URL=postgresql://localhost:5432/ebda_amel)",
       "file_type": "document",
       "source_file": "docs/ebda/plans/sp4-amelia-local-run.md",
       "source_location": "L11",
       "id": "plans_sp4_amelia_local_run_codeblock_1",
       "community": 1146,
-      "norm_label": "code:block1 (database_url=postgresql://test:test@localhost:5432/ebda_amel)"
+      "norm_label": "code:block1 (database_url=postgresql://localhost:5432/ebda_amel)"
     },
     {
       "label": "code:block2 (csv format: shopify   total rows: 33   created: 13   variant)",
@@ -283036,12 +283036,12 @@
       "id": "plans_2026_05_19_ebda_accounting_batch_2_stock_backorders_codeblock_1"
     },
     {
-      "label": "code:bash (git config user.email   # expect: ahmed0montaser@gmail.com)",
+      "label": "code:bash (git config user.email   # expect: your configured author address)",
       "file_type": "document",
       "source_file": "docs/superpowers/plans/2026-05-19-ebda-accounting-batch-2-stock-backorders.md",
       "source_location": "L106",
       "community": 1726,
-      "norm_label": "code:bash (git config user.email   # expect: ahmed0montaser@gmail.com)",
+      "norm_label": "code:bash (git config user.email   # expect: your configured author address)",
       "id": "plans_2026_05_19_ebda_accounting_batch_2_stock_backorders_codeblock_2"
     },
     {

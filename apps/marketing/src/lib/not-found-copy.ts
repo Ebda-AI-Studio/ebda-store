@@ -20,8 +20,6 @@ export interface NotFoundCopy {
   searchLabel: string;
   searchPlaceholder: string;
   searchButton: string;
-  /** The Menu's search on a phone opens the help centre's results, so it says so. */
-  helpSearchLabel: string;
   mapLabel: string;
   phoneCaption: string;
   groups: NotFoundGroup[];
@@ -40,7 +38,6 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
     searchLabel: 'دوّر في الموقع',
     searchPlaceholder: 'دوّر في الموقع والمساعدة والوثائق',
     searchButton: 'بحث',
-    helpSearchLabel: 'دوّر في المساعدة',
     mapLabel: 'خريطة الموقع',
     phoneCaption: 'جرّب متجر تجريبي',
     groups: [
@@ -48,7 +45,7 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
         title: BRAND.company.shortNameAr,
         links: [
           { href: HOME.ar, label: 'الرئيسية' },
-          { href: pagePath('ar', 'contact'), label: 'تواصل معنا' },
+          { href: pagePath('ar', 'contact'), label: 'تواصل معانا' },
         ],
       },
       {
@@ -84,7 +81,6 @@ export const NOT_FOUND: Record<Locale, NotFoundCopy> = {
     searchLabel: 'Search the site',
     searchPlaceholder: 'Search the site, help and docs',
     searchButton: 'Search',
-    helpSearchLabel: 'Search help',
     mapLabel: 'Site map',
     phoneCaption: 'Try a demo store',
     groups: [

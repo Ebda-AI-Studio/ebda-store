@@ -42,6 +42,7 @@ describe('owner fields asked of a store read', () => {
       'lib/inngest/functions/gold-rate-feed-fetch.ts',
       'lib/inngest/functions/gold-rate-staleness-watch.ts',
       'lib/inngest/functions/webhook-delivery.ts',
+      'lib/online-on-cash-notify.ts',
       'routes/admin.routes.ts',
       'routes/store.routes.ts',
       'services/billing/addons.service.ts',

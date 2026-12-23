@@ -61,6 +61,8 @@ describe('GOLD_PRICE_MANAGED', () => {
       expect(r.status).toBe(409);
       expect(r.body?.error.code).toBe('GOLD_PRICE_MANAGED');
       expect(r.body?.error.messageAr).toMatch(/سعر الدهب/);
+      // the admin reads the Arabic from `details`, and only from there
+      expect((r.body?.error as any).details.messageAr).toBe(r.body?.error.messageAr);
       expect(JSON.stringify(r.body)).not.toMatch(/P0001|prisma|repricer|originalMessage/i);
     }
   });
@@ -79,6 +81,15 @@ describe('GoldPriceError (Ruling B5-36)', () => {
     expect(r.status).toBe(409);
     expect(r.body?.error.code).toBe('GOLD_PRICE_OUT_OF_RANGE');
     expect(r.body?.error.messageAr).toMatch(/الدهب/);
+    expect((r.body?.error as any).details.messageAr).toBe(r.body?.error.messageAr);
     expect(JSON.stringify(r.body)).not.toMatch(/2147483647/);
+  });
+});
+
+describe('the import currency gate', () => {
+  it('sends its Arabic where the admin reads it', () => {
+    const r = respond(new Error('IMPORT_CURRENCY_NOT_ACKNOWLEDGED'));
+    expect(r.body?.error.code).toBe('IMPORT_CURRENCY_NOT_ACKNOWLEDGED');
+    expect((r.body?.error as any).details.messageAr).toBe(r.body?.error.messageAr);
   });
 });

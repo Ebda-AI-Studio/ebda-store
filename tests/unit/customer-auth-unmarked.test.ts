@@ -124,7 +124,7 @@ describe('a DO store without a marker, Postgres gone', () => {
     expect(h.alerts[0]).toMatchObject({ level: 'p1', context: { storeId: S } });
     expect(h.alerts[0]!.title).toContain(S); // alerts are throttled per title
     expect(h.keys.size).toBe(0);
-    expect(await customerAuthOnDo(S)).toBe(false); // cf/cutover.ts closes imports on true
+    expect(await customerAuthOnDo(S)).toBe(false);
   });
 
   it('the REAL data move on the real DO schema: imported, sealed or wiped again, a store is never "created here"', async () => {

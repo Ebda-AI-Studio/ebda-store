@@ -1413,7 +1413,7 @@ async function notifyMerchant(
       decision === 'activated'
         ? `${ar} اتفعّلت على ${store?.name}. تقدر تشغّلها من إعدادات الدفع / الشحن.`
         : decision === 'deactivated'
-          ? `فريق Ebda Store قفل ${ar} على ${store?.name}. ${note ?? ''}`
+          ? `فريق ابدأ ستور قفل ${ar} على ${store?.name}. ${note ?? ''}`
           : `لسه مقدرناش نفعّل ${ar}. ${note ?? ''}`;
     await emailQueue.enqueue(null, {
       to,

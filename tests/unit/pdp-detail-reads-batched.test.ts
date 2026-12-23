@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   rpcs: [] as string[][],
   features: new Set<string>(),
   failModel: null as string | null,
+  storeAsked: 0,
+  storeGate: undefined as Promise<void> | undefined,
 }));
 
 vi.mock('../../apps/api/src/lib/repo-factory', async () => {
@@ -44,7 +46,13 @@ vi.mock('../../apps/api/src/lib/repo-factory', async () => {
   const withStore = new Proxy(client, {
     get: (t, prop) =>
       prop === 'store'
-        ? { findUnique: async () => ({ id: STORE, name: 'Gold house', slug: 'gold-house' }) }
+        ? {
+            findUnique: async () => {
+              h.storeAsked += 1;
+              await h.storeGate;
+              return { id: STORE, name: 'Gold house', slug: 'gold-house' };
+            },
+          }
         : t[prop as string],
   });
   return {
@@ -183,6 +191,8 @@ beforeEach(() => {
   h.rpcs.length = 0;
   h.features.clear();
   h.failModel = null;
+  h.storeAsked = 0;
+  h.storeGate = undefined;
 });
 
 describe('PDP fill: reads after the detail row go out as ONE StoreDO RPC', () => {
@@ -216,6 +226,20 @@ describe('PDP fill: reads after the detail row go out as ONE StoreDO RPC', () =>
       statusCode: 404,
     });
     expect(h.rpcs).toHaveLength(1);
+    // a made-up address costs nothing more: the store record is asked only once there is a product
+    expect(h.storeAsked).toBe(0);
+  });
+
+  it('the store record does not hold back the reads that follow the product row', async () => {
+    let release = () => {};
+    h.storeGate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const page = ProductService.getPublicBySlug(STORE, 'scarf');
+    await vi.waitFor(() => expect(h.rpcs).toHaveLength(2), { timeout: 2000 });
+    expect(h.storeAsked).toBe(1);
+    release();
+    await expect(page).resolves.toMatchObject({ store: { slug: 'gold-house' } });
   });
 
   it('a failed tier read fails the page only where the tiers are shown (as when it ran after the entitlement check)', async () => {

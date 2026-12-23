@@ -94,17 +94,6 @@ export interface SuppressionPort {
   remainingPlain(email: string): Promise<number>;
 }
 
-export interface StoreDoStub {
-  /** READ-ONLY money-in-flight gate of one store (Ruling NZ-D20): counts only, writes nothing, closes nothing. */
-  moneyInFlight(): Promise<Record<string, number>>;
-  exportSubject(s: Subject): Promise<{ tables: Record<string, Array<Record<string, unknown>>> }>;
-  eraseSubject(s: Subject): Promise<{
-    erased: Record<string, number>;
-    remaining: number;
-    refused?: Record<string, number>;
-  }>;
-}
-
 export interface ErasureEnv {
   PDPL_CF_ERASURE_ENABLED?: string;
   STORE_DO?: { idFromName(n: string): unknown; get(id: unknown): unknown };

@@ -36,6 +36,16 @@
   font-size: clamp(1.125rem, 1.6vw, 1.4375rem);
   text-wrap: pretty;
 }
+.product-say p.soon {
+  display: inline-block;
+  margin: 0 0 16px;
+  padding: 2px 14px;
+  border: 1px solid var(--t-lift);
+  border-radius: 999px;
+  color: var(--t-lift);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
 .products .link-arrow {
   color: var(--t-lift);
 }

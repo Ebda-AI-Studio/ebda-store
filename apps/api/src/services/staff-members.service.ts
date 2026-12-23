@@ -7,6 +7,7 @@ import { AppError } from '../middleware/error-handler';
 import { getAccountsBrief } from '../lib/identity-client';
 import { inAccessScope, onAccessD1, removeStaffMember } from './platform/access-d1';
 import { sendAlert } from './alerts.service';
+import { dropOrderAlertTag } from './order-alert-tag';
 import logger from '../lib/logger';
 
 interface StaffListUser {
@@ -161,6 +162,9 @@ export async function removeStaffFromStore(
       }).catch(() => undefined);
     }
   }
+
+  // A removed member must not stay tagged for this shop's order alerts, so the server clears the tag itself.
+  await dropOrderAlertTag(storeId, userId);
 
   return { membershipId: membership.id };
 }

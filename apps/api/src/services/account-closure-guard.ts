@@ -10,7 +10,7 @@ export const BILLED_SUBSCRIPTION_STATUSES = ['active', 'past_due', 'trialing'] a
 /**
  * The live stores `ownerId` owns whose subscription is still billed (OFFBOARD-1, Ruling OFFBOARD-1). Closing an
  * owner account with one of these would leave a paying store with no owner to cancel, pay or receive its invoices.
- * Shared by `DELETE /auth/me` and the merchant account-closure trigger so both refuse on the same predicate.
+ * Every route that can end a merchant account asks it through account-closure.service, so all refuse on the same predicate.
  */
 export async function liveBilledStoresOf(ownerId: string): Promise<string[]> {
   const owned = await ownedStoreIds(ownerId);
@@ -25,6 +25,3 @@ export async function liveBilledStoresOf(ownerId: string): Promise<string[]> {
   }
   return billed;
 }
-
-export const OWNER_HAS_BILLED_STORE_MESSAGE_AR =
-  'مش هينفع تقفل حسابك دلوقتي لأنك مالك متجر شغال وعليه اشتراك مدفوع. الغي الاشتراك من صفحة الفوترة أو انقل ملكية المتجر لحد تاني، وبعدها اقفل حسابك.';

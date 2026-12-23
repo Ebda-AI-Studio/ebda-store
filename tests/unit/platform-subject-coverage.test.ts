@@ -30,6 +30,9 @@ const ROOT = path.resolve(__dirname, '../..');
 type Entry = { db: 'store-do' | 'd1'; class: string; action: string };
 const CLS = classification as unknown as Record<string, Entry>;
 
+// the shape erasure writes (`erased:<uuid>`): platform 0030 refuses any other new user_id on an acceptance
+const PINNED = 'erased:00000000-0000-4000-8000-000000000000';
+
 function openPlatform(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   // FKs off: the rows here only need the columns under test (D1 enforces them; the engine never relies on them)
@@ -220,16 +223,14 @@ describe('platform D1: user export + erasure covers every personal table', () =>
         { userId: U, email: null },
         Date.now(),
         platformPlan(),
-        'erased:fixed-test'
+        PINNED
       );
-      expect(done.pseudonym).toBe('erased:fixed-test'); // returned so the erasure record can name it
+      expect(done.pseudonym).toBe(PINNED); // returned so the erasure record can name it
       expect(count(db, table, `"${p.userColumns[0]}" = ?`, U)).toBe(0);
-      expect(count(db, table, `"${p.userColumns[0]}" = ?`, 'erased:fixed-test')).toBe(1); // the row is KEPT, under the pseudonym
+      expect(count(db, table, `"${p.userColumns[0]}" = ?`, PINNED)).toBe(1); // the row is KEPT, under the pseudonym
       expect(count(db, table, `"${p.userColumns[0]}" = ?`, B)).toBe(1);
       for (const c of p.scrub) {
-        expect(
-          count(db, table, `"${c}" IS NULL AND "${p.userColumns[0]}" = ?`, 'erased:fixed-test')
-        ).toBe(1);
+        expect(count(db, table, `"${c}" IS NULL AND "${p.userColumns[0]}" = ?`, PINNED)).toBe(1);
         expect(count(db, table, `"${c}" = 'personal-value'`)).toBe(1); // only the bystander still holds a value
       }
       expect(count(db, table, '1 = 1')).toBe(2);

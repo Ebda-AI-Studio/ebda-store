@@ -7,6 +7,7 @@ vi.mock('@api/lib/derived-secret', () => ({ derivedSecret: () => Buffer.alloc(32
 
 import { AGENT_LINK_TTL_MS, signAgentLink, verifyAgentLink } from '@api/lib/agent-checkout/token';
 import { signCheckoutToken } from '@api/lib/wa/bridge/checkout-token';
+import { tamper } from '../helpers/tamper';
 
 const payload = { s: 'store-a', i: [{ p: 'p1', v: 'v1', q: 2 }] };
 const T0 = 1_800_000_000_000;
@@ -32,7 +33,7 @@ describe('agent checkout link token', () => {
       JSON.stringify({ s: 'store-b', i: payload.i, exp: Math.floor((T0 + 1e6) / 1000) })
     ).toString('base64url');
     expect(verifyAgentLink(`${forged}.${s}`, T0)).toBeNull();
-    expect(verifyAgentLink(`${b}.${s!.slice(0, -2)}AA`, T0)).toBeNull();
+    expect(verifyAgentLink(`${b}.${tamper(s!)}`, T0)).toBeNull();
     for (const junk of [undefined, null, 5, '', 'a.b.c', 'x'.repeat(5000)])
       expect(verifyAgentLink(junk, T0)).toBeNull();
   });

@@ -396,6 +396,26 @@ p {
     transition: none;
   }
 }
+/* the contact button of a service row; two classes so the row's own link rules do not reach it */
+.rows .row-ask {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  grid-column: 2;
+  padding: 0 18px;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.rows .row-ask:hover {
+  background: var(--tint);
+}
+/* this row's link is the grid, not the li: start the button where the link's description column starts */
+.rows li > a + .row-ask {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 24px;
+  margin-inline-start: calc((100% - 48px) * 0.9 / 2.9 + 40px);
+}
 .cf-reply {
   margin: 16px 0 0;
   color: var(--muted);
@@ -703,6 +723,12 @@ details p {
   .rows a,
   .rows-static li {
     grid-template-columns: 1fr;
+  }
+  .rows .row-ask {
+    grid-column: 1;
+  }
+  .rows li > a + .row-ask {
+    margin-inline-start: 8px;
   }
   .kv div {
     grid-template-columns: 1fr;

@@ -25,7 +25,7 @@ import { setBuyerPrivate } from '../lib/edge-cache';
 import { WholesaleApplicationService } from '../services/wholesale-application.service';
 import { AppError } from '../middleware/error-handler';
 import { prisma } from '@ebda/database';
-import { cartLimiter } from '../middleware/security';
+import { adminReadLimiter, cartLimiter } from '../middleware/security';
 import { buyerFromRequest } from '../lib/buyer-identity';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import { PriceResolver } from '../services/price-resolver.service';
@@ -234,6 +234,7 @@ const noteSchema = z.object({ note: z.string().trim().max(500).nullish() }).stri
 merchantWholesaleRouter.get(
   base,
   ...guard,
+  adminReadLimiter,
   requireFeature('b2b.wholesale'), // BE:S-29 / D7
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -252,6 +253,7 @@ merchantWholesaleRouter.get(
 merchantWholesaleRouter.get(
   `${base}/summary`,
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({

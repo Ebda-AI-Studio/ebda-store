@@ -39,7 +39,12 @@ import {
   InstapayReceiptService,
   toReceiptView,
 } from '../services/payment-providers/instapay-receipt.service';
-import { uploadLimiter, dailyUploadLimiter } from '../middleware/security';
+import {
+  adminPollLimiter,
+  adminReadLimiter,
+  uploadLimiter,
+  dailyUploadLimiter,
+} from '../middleware/security';
 import { auditLog } from '../middleware/security';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
@@ -48,6 +53,7 @@ import { authenticate, authorize, rejectImpersonated } from '../middleware/auth'
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { getUsageSummary } from '../services/plan-limit.service';
+import { getEntitlements, type Entitlements } from '../services/plan-entitlements';
 import { planService } from '../services/plan.service';
 import addonsRoutes from './addons.routes';
 
@@ -56,34 +62,53 @@ const router = Router({ mergeParams: true });
 // Add-ons + AI packs (SELF-SERVICE A8/A9): the same card flow, its own router.
 router.use('/addons', addonsRoutes);
 
+const planView = (e: Entitlements) => ({
+  code: e.planCode,
+  nameEn: e.planNameEn,
+  nameAr: e.planNameAr,
+  subscribedPlanCode: e.subscribedPlanCode,
+  /** The feature-baseline tier of the EFFECTIVE plan: what the super-admin feature matrix must compare against. */
+  featureTier: e.featureTier,
+});
+
+/**
+ * GET / answers the billing page in full; `?view=plan` answers the plan's name and code alone, for a screen that shows
+ * nothing else. Nothing is cached here: a payment or a super-admin change shows on the next request.
+ */
 router.get(
   '/',
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
-      const payOn = await assertPayableStore(storeId).then(
-        () => null,
-        (err: { code?: string; details?: { parentStoreId?: string; included?: boolean } }) =>
-          err?.code === 'PAY_ON_PARENT_STORE' ? (err.details ?? null) : null
+      if (req.query.view === 'plan') {
+        const e = await getEntitlements(storeId);
+        if (!e) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
+        res.json({ success: true, data: { plan: planView(e) } });
+        return;
+      }
+      // None of these needs another one's answer, so they start together. A store on its Durable Object holds no
+      // request transaction; a Postgres store's transaction queues them on its one connection, as before.
+      const [payOn, { entitlements: e, usage }, availablePlans, billing, store] = await Promise.all(
+        [
+          assertPayableStore(storeId).then(
+            () => null,
+            (err: { code?: string; details?: { parentStoreId?: string; included?: boolean } }) =>
+              err?.code === 'PAY_ON_PARENT_STORE' ? (err.details ?? null) : null
+          ),
+          getUsageSummary(storeId),
+          planService.listPlans({ publicOnly: true }),
+          getSubscriptionBillingState(storeId),
+          prisma.store.findUnique({ where: { id: storeId }, select: { status: true } }),
+        ]
       );
-      const [{ entitlements: e, usage }, availablePlans] = await Promise.all([
-        getUsageSummary(storeId),
-        planService.listPlans({ publicOnly: true }),
-      ]);
       res.json({
         success: true,
         data: {
-          plan: {
-            code: e.planCode,
-            nameEn: e.planNameEn,
-            nameAr: e.planNameAr,
-            subscribedPlanCode: e.subscribedPlanCode,
-            /** The feature-baseline tier of the EFFECTIVE plan: what the super-admin feature matrix must compare against. */
-            featureTier: e.featureTier,
-          },
+          plan: planView(e),
           subscription: {
             status: e.status,
             currentPeriodEnd: e.currentPeriodEnd,
@@ -97,7 +122,7 @@ router.get(
             ? e.ordersOverLimitMonth.toISOString().slice(0, 10)
             : null,
           availablePlans,
-          billing: await getSubscriptionBillingState(storeId),
+          billing,
           provider: (() => {
             try {
               return getBillingProvider().name;
@@ -113,9 +138,7 @@ router.get(
           /** true = a child INCLUDED in the main store's plan; false = paused beyond the allowance. */
           payOnStoreIncluded: payOn ? payOn.included === true : false,
           /** `inactive` until the go-live gate passes (onboarding / this page). */
-          storeStatus:
-            (await prisma.store.findUnique({ where: { id: storeId }, select: { status: true } }))
-              ?.status ?? null,
+          storeStatus: store?.status ?? null,
         },
       });
     } catch (err) {
@@ -146,13 +169,18 @@ const checkoutSchema = z.object({
 });
 
 /** GET /invoices — this store's charges (checkouts, renewals, upgrades, refunds). */
-router.get('/invoices', ...guard, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    res.json({ success: true, data: { charges: await listStoreCharges(req.params.storeId) } });
-  } catch (err) {
-    next(err);
+router.get(
+  '/invoices',
+  ...guard,
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: { charges: await listStoreCharges(req.params.storeId) } });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 /** POST /checkout — hosted card page + first charge. Refuses a plan with no price. */
 router.post('/checkout', ...writeGuard, async (req: Request, res: Response, next: NextFunction) => {
@@ -173,6 +201,7 @@ router.post('/checkout', ...writeGuard, async (req: Request, res: Response, next
 router.get(
   '/checkout/return',
   ...writeGuard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const hint = getBillingProvider().parseReturn(req.query as Record<string, unknown>);
@@ -278,13 +307,18 @@ router.post(
 );
 
 /** GET /payment-claims — this store's "I paid" submissions and their review status. */
-router.get('/payment-claims', ...guard, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    res.json({ success: true, data: { claims: await listStoreClaims(req.params.storeId) } });
-  } catch (err) {
-    next(err);
+router.get(
+  '/payment-claims',
+  ...guard,
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: { claims: await listStoreClaims(req.params.storeId) } });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 /**
  * POST /payment-claims — RETIRED (money batch A): a reference alone is no longer
@@ -369,6 +403,7 @@ router.post(
 router.get(
   '/receipts/:receiptId',
   ...guard,
+  adminPollLimiter, // the upload screen asks every 2 s while the receipt is read
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const receiptId = z.string().uuid().parse(req.params.receiptId);
@@ -432,6 +467,7 @@ router.post(
 router.get(
   '/change-plan/quote',
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { planCode } = z.object({ planCode: z.string().min(1).max(64) }).parse(req.query);

@@ -22,7 +22,14 @@ import { InstallPrompt } from '@/components/InstallPrompt';
 import { MissingReceipts } from '@/components/MissingReceipts';
 import { EnableNotifications } from '@/components/EnableNotifications';
 import { NewOrderWatcher } from '@/components/NewOrderWatcher';
-import { reportRangeParams, searchQueryHeaders } from '@ebda/shared';
+import {
+  codVoidedArabic,
+  reportRangeParams,
+  searchQueryHeaders,
+  voidedCodPayment,
+} from '@ebda/shared';
+import { storeDay, storeDayBounds } from '@/lib/store-time';
+import { useDropLeftOrders } from '@/lib/use-drop-left-orders';
 
 const POLL_MS = 30_000;
 const PER_PAGE_OPTIONS = [10, 25, 50] as const;
@@ -35,34 +42,14 @@ interface CustomRange {
   to: string;
 }
 
-function toDateStr(d: Date): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
+// Days are the store's calendar days, the clock the order times are shown on.
 function resolvePreset(preset: DatePreset, custom?: CustomRange): { from: string; to: string } {
-  const now = new Date();
-  if (preset === 'today') {
-    const s = toDateStr(now);
-    return { from: s, to: s };
-  }
-  if (preset === 'last7') {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 6);
-    return { from: toDateStr(start), to: toDateStr(now) };
-  }
-  if (preset === 'last30') {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 29);
-    return { from: toDateStr(start), to: toDateStr(now) };
-  }
+  if (preset === 'today') return { from: storeDay(), to: storeDay() };
+  if (preset === 'last7') return { from: storeDay(6), to: storeDay() };
+  if (preset === 'last30') return { from: storeDay(29), to: storeDay() };
   // custom
   if (custom?.from && custom?.to) return { from: custom.from, to: custom.to };
-  const start = new Date(now);
-  start.setDate(start.getDate() - 29);
-  return { from: toDateStr(start), to: toDateStr(now) };
+  return { from: storeDay(29), to: storeDay() };
 }
 
 // Terminal statuses can never be marked paid → never selectable for the bulk
@@ -74,8 +61,9 @@ function isCodUnpaid(order: Order): boolean {
   if (TERMINAL_ORDER_STATUSES.includes(order.status)) return false;
   if (order.paymentStatus === 'paid') return false;
   const payments = order.payments ?? [];
-  if (payments.length === 0) return true; // no payments recorded = COD
-  return payments.some(p => p.provider === 'cod');
+  // no payment row (a phone order): opened one by one, where the merchant says how the money came in; bulk refuses it
+  if (payments.length === 0) return false;
+  return payments.some(p => p.provider === 'cod') && !voidedCodPayment(payments);
 }
 
 function interpolate(template: string, vars: Record<string, string | number>): string {
@@ -83,9 +71,14 @@ function interpolate(template: string, vars: Record<string, string | number>): s
 }
 
 export default function OrdersListPage() {
-  const { selectedStoreId, isLoading: storeLoading } = useStore();
+  const {
+    selectedStoreId,
+    isLoading: storeLoading,
+    loadFailed: storesFailed,
+    reload: reloadStores,
+  } = useStore();
   const { isLoading: authLoading, isAuthenticated, user } = useAuth();
-  const { t, dir } = useLanguage();
+  const { t, dir, locale } = useLanguage();
   const { notify } = useToast();
 
   // ── Per-page preference (persisted per store) ────────────────────────────
@@ -145,8 +138,11 @@ export default function OrdersListPage() {
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  useDropLeftOrders(orders, pageRef, isCodUnpaid, setSelectedOrders);
 
   const canManage = can(user, 'orders:manage');
+  // Selecting orders exists only to mark them paid, which the API refuses to a platform super-admin.
+  const canMarkPaid = canManage && user?.role !== 'super_admin';
   // Bumped after an order changes: the list of paid orders without a receipt may have changed too.
   const [receiptsKey, setReceiptsKey] = useState(0);
 
@@ -164,18 +160,13 @@ export default function OrdersListPage() {
       setMfaRequired(false);
       try {
         const resolved = resolvePreset(datePreset, customRange);
-        // The shared report-range contract: the picked days as instants in
-        // the viewer's timezone. The date-only `from`/`to` this sent were
-        // read by the API as UTC days (an Egypt "today" started 3h late).
-        const [fy, fm, fd] = resolved.from.split('-').map(Number);
-        const [ty, tm, td] = resolved.to.split('-').map(Number);
+        // The shared report-range contract: the picked days as instants on the
+        // store's calendar. The date-only `from`/`to` this sent were read by
+        // the API as UTC days (an Egypt "today" started 3h late).
         const qs = new URLSearchParams({
           page: String(pageRef.current),
           limit: String(pagination.limit),
-          ...reportRangeParams({
-            startDate: new Date(fy, fm - 1, fd, 0, 0, 0, 0),
-            endDate: new Date(ty, tm - 1, td, 23, 59, 59, 999),
-          }),
+          ...reportRangeParams(storeDayBounds(resolved.from, resolved.to)),
           // Orders PWA is a fulfillment tool — staff should only see orders
           // that are actionable: COD orders (any status) and confirmed/paid
           // online orders. Unconfirmed online orders (pending + unpaid, customer
@@ -315,23 +306,27 @@ export default function OrdersListPage() {
     if (ids.length === 0) return;
     setIsBulkProcessing(true);
     try {
-      const { data, error: apiError } = await apiPost<{ updated: number; skipped: number }>(
-        `/api/v1/stores/${selectedStoreId}/orders/bulk-mark-paid`,
-        { orderIds: ids.slice(0, 50) }
-      );
+      const { data, error: apiError } = await apiPost<{
+        updated: number;
+        skipped: number;
+        updatedOrderIds?: string[];
+        voidedMessage?: { messageAr: string; messageEn: string };
+      }>(`/api/v1/stores/${selectedStoreId}/orders/bulk-mark-paid`, { orderIds: ids.slice(0, 50) });
       if (!apiError && data) {
         notify(interpolate(t.bulk.markPaidSuccess, { count: data.updated }), 'success');
-        const idSet = new Set(ids);
+        if (data.voidedMessage)
+          notify(
+            locale === 'ar' ? data.voidedMessage.messageAr : data.voidedMessage.messageEn,
+            'error'
+          );
+        const idSet = new Set(data.updatedOrderIds ?? (data.skipped === 0 ? ids.slice(0, 50) : []));
         setOrders(prev =>
           prev.map(o =>
             idSet.has(o.id)
               ? {
                   ...o,
                   paymentStatus: 'paid',
-                  status: 'confirmed',
-                  payments: o.payments?.map(p =>
-                    p.provider === 'cod' ? { ...p, status: 'completed' } : p
-                  ),
+                  status: o.status === 'pending' ? 'confirmed' : o.status,
                 }
               : o
           )
@@ -340,7 +335,12 @@ export default function OrdersListPage() {
         fetchOrders();
         setReceiptsKey(k => k + 1);
       } else {
-        notify(apiError?.message || t.bulk.markPaidError, 'error');
+        notify(
+          apiError?.code === 'COD_ORDER_VOIDED' && locale === 'ar'
+            ? codVoidedArabic(apiError.message)
+            : apiError?.message || t.bulk.markPaidError,
+          'error'
+        );
       }
     } catch {
       notify(t.bulk.markPaidError, 'error');
@@ -586,7 +586,7 @@ export default function OrdersListPage() {
         )}
 
         {/* ── Bulk action bar ── */}
-        {canManage && selectedOrders.size > 0 && (
+        {canMarkPaid && selectedOrders.size > 0 && (
           <div className="mb-4 flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3">
             <span className="flex-1 text-sm font-medium text-foreground">
               {interpolate(t.bulk.selected, { count: selectedOrders.size })}
@@ -605,6 +605,22 @@ export default function OrdersListPage() {
               className="text-xs text-muted-foreground active:text-foreground"
             >
               {t.bulk.clearSelection}
+            </button>
+          </div>
+        )}
+
+        {storesFailed && !blocked && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink"
+          >
+            <span className="min-w-0">{t.orders.error}</span>
+            <button
+              type="button"
+              onClick={reloadStores}
+              className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+            >
+              {t.orders.retry}
             </button>
           </div>
         )}
@@ -631,7 +647,7 @@ export default function OrdersListPage() {
           </div>
         )}
 
-        {(isLoading || blocked) && (
+        {(isLoading || blocked) && !(storesFailed && !blocked) && (
           <div className="space-y-3">
             {[0, 1, 2, 3].map(i => (
               <div
@@ -680,7 +696,7 @@ export default function OrdersListPage() {
         {!isLoading && !blocked && visibleOrders.length > 0 && (
           <>
             {/* Select-all row when there are selectable (COD/unpaid) orders */}
-            {canManage && selectableIds.size > 0 && (
+            {canMarkPaid && selectableIds.size > 0 && (
               <div className="mb-2 flex items-center gap-2 px-1">
                 <input
                   type="checkbox"
@@ -699,7 +715,7 @@ export default function OrdersListPage() {
 
             <div className="space-y-3">
               {visibleOrders.map(order => {
-                const selectable = canManage && isCodUnpaid(order);
+                const selectable = canMarkPaid && isCodUnpaid(order);
                 const isChecked = selectedOrders.has(order.id);
                 return (
                   <div key={order.id} className="relative">
@@ -766,7 +782,9 @@ export default function OrdersListPage() {
               {dir === 'rtl' ? '›' : '‹'}
             </button>
             <span className="flex-1 text-center text-sm text-muted-foreground">
-              {pagination.page} / {pagination.totalPages}
+              <bdi dir="ltr">
+                {pagination.page} / {pagination.totalPages}
+              </bdi>
             </span>
             <button
               type="button"

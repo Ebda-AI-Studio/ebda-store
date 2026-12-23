@@ -98,7 +98,8 @@ describe('the page', () => {
   it('forms are POST and never carry an action (nothing reaches a URL without the script)', async () => {
     const { html } = await page();
     const forms = html.match(/<form\b[^>]*>/g) ?? [];
-    expect(forms.length).toBe(2);
+    // password, verification code, and the lost-device steps: start, mailbox code, finish, the cancel mail's button
+    expect(forms.length).toBe(6);
     for (const f of forms) {
       expect(f).toContain('method="post"');
       expect(f).not.toContain('action=');
@@ -124,7 +125,13 @@ describe('the page', () => {
 
   it('the script calls only this origin, with the Store page’s exact request bodies', () => {
     const paths = [...SIGN_IN_JS.matchAll(/post\('([^']+)'/g)].map(m => m[1]);
-    expect(paths.sort()).toEqual(['/login', '/login/mfa']);
+    // the two sign-in calls, and the lost-device steps (their paths are pinned further down)
+    expect(paths.sort()).toEqual([
+      '/login',
+      '/login/mfa',
+      '/mfa/recovery/',
+      '/mfa/recovery/cancel',
+    ]);
     expect(SIGN_IN_JS).toContain("aud: 'store'");
     expect(SIGN_IN_JS).toContain("credentials: 'same-origin'");
     expect(SIGN_IN_JS).not.toMatch(/https?:\/\/[a-z]/i);
@@ -143,7 +150,7 @@ describe('product: an allowlist that names the product, never the raw value', ()
     expect(lockup(wa.html)).toBe('Ebda Chat');
     const chat = await page('?product=chat');
     expect(chat.html).toContain('<h1>تسجيل الدخول</h1>');
-    expect(chat.html).toContain('<title>تسجيل الدخول لابدأ شات');
+    expect(chat.html).toContain('<title>تسجيل الدخول إلى ابدأ شات');
     expect(lockup(chat.html)).toBe('ابدأ شات');
     const store = await page('?product=store&lang=en');
     expect(store.html).toContain('<h1>Sign in</h1>');
@@ -170,7 +177,7 @@ describe('the Ebda Chat flow, end to end (contract: ebda-whatsapp web/src/data/a
     const landing = await call(entry, { redirect: 'manual' });
     expect(landing.status).toBe(200);
     const html = await landing.text();
-    expect(html).toContain('تسجيل الدخول لابدأ شات');
+    expect(html).toContain('تسجيل الدخول إلى ابدأ شات');
     const dest = dataReturn(html);
     expect(dest).toBe(waUrl);
     // 3. The page's script signs in with the Store page's body, from its own origin.
@@ -464,5 +471,81 @@ describe('sign-in field contrast', () => {
     const [a, b] = [lum(line), lum(panel)].sort((x, y) => y - x);
     expect((a! + 0.05) / (b! + 0.05)).toBeGreaterThanOrEqual(3);
     expect(SIGN_IN_CSS).toMatch(/input\{[^}]*border:1px solid var\(--field-line\)/);
+  });
+});
+
+describe('lost-device screen (MFA recovery)', () => {
+  it('the MFA step links to it, in both languages, and the page ships its steps', () => {
+    for (const lang of ['ar', 'en'] as const) {
+      const html = renderSignInPage({ lang, product: 'store', returnTo: DEFAULT });
+      expect(html).toContain('id="mfa-lost"');
+      for (const id of [
+        'rec-start-form',
+        'rec-confirm-form',
+        'rec-finish-form',
+        'rec-link-form',
+        'rec-back',
+        'rec-error',
+      ])
+        expect(html).toContain(`id="${id}"`);
+    }
+    expect(renderSignInPage({ lang: 'en', product: 'store', returnTo: DEFAULT })).toContain(
+      'Lost your device?'
+    );
+    expect(renderSignInPage({ lang: 'ar', product: 'store', returnTo: DEFAULT })).toContain(
+      'ضاع منك الجهاز؟'
+    );
+  });
+  it('the script calls the four recovery routes and no others', () => {
+    const paths = [...SIGN_IN_JS.matchAll(/recPost\('(\w+)'/g)].map(m => m[1]);
+    expect(new Set(paths)).toEqual(new Set(['start', 'confirm', 'complete']));
+    expect(SIGN_IN_JS).toContain("'/mfa/recovery/'");
+    expect(SIGN_IN_JS).toContain("post('/mfa/recovery/cancel', { secret: cancelSecret })");
+    expect(SIGN_IN_JS).toContain('RECOVERY_WAITING');
+  });
+  it('a passkey account can open it from the password step, hidden until a challenge arrives', () => {
+    for (const lang of ['ar', 'en'] as const) {
+      const html = renderSignInPage({ lang, product: 'store', returnTo: DEFAULT });
+      expect(html).toContain('<p class="switch" id="pk-lost-row" hidden>');
+    }
+    expect(SIGN_IN_JS).toContain("if (!d.challenge) return say(err, 'adminNeedsSecondFactor')");
+    expect(SIGN_IN_JS).toContain("opener = 'step-password'");
+  });
+  it('it says before and after that every passkey goes, not only the lost one', () => {
+    const times = (html: string, text: string) => html.split(text).length - 1;
+    const en = renderSignInPage({ lang: 'en', product: 'store', returnTo: DEFAULT });
+    expect(times(en, 'including those on devices you still have')).toBe(2);
+    expect(times(en, 'Any passkeys on the account were removed too')).toBe(1);
+    const ar = renderSignInPage({ lang: 'ar', product: 'store', returnTo: DEFAULT });
+    expect(times(ar, 'حتى اللي على أجهزة لسه معاك')).toBe(2);
+    expect(times(ar, 'وأي مفاتيح مرور على الحساب اتمسحت كمان')).toBe(1);
+  });
+  it('the served script is valid JavaScript', () => {
+    expect(() => new Function(SIGN_IN_JS)).not.toThrow();
+  });
+});
+
+// An account from before password changes were recorded counts from any edit, so the page must not say the password changed
+describe('a password too new, or of unknown age, to start a lost-device reset', () => {
+  const messages = (lang: 'ar' | 'en') => {
+    const html = renderSignInPage({ lang, product: 'store', returnTo: DEFAULT });
+    const json = /id="messages"[^>]*>([^<]*)</.exec(html)![1];
+    return JSON.parse(json) as { recPasswordNew: string; recNeedsPasswordFrom: string };
+  };
+  it('says what is not confirmed, claims no change and promises no fixed date', () => {
+    const en = messages('en');
+    expect(en.recPasswordNew).toBe(
+      'We cannot yet confirm that your password has been unchanged for long enough. The earliest you can start is'
+    );
+    expect(en.recNeedsPasswordFrom).toBe(
+      'Sign in with your password, not an emailed code. We also cannot yet confirm that your password has been unchanged for long enough. The earliest you can start is'
+    );
+    const ar = messages('ar');
+    expect(ar.recPasswordNew).toBe(
+      'لسه مش قادرين نتأكد إن كلمة السر بقالها مدة كفاية من غير تغيير. أقرب معاد تقدر تبدأ فيه:'
+    );
+    expect(ar.recNeedsPasswordFrom).toBe(
+      'ادخل بكلمة السر مش بالكود اللي على الإيميل. ولسه مش قادرين نتأكد إن كلمة السر بقالها مدة كفاية من غير تغيير. أقرب معاد تقدر تبدأ فيه:'
+    );
   });
 });

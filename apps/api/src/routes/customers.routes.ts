@@ -12,6 +12,7 @@ import {
 } from '../lib/exports/xlsx';
 import { prisma, type RfmSegment } from '@ebda/database';
 import { storeDb } from '../lib/repo-factory';
+import { customerRow } from '../lib/customer-directory';
 import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requirePermission } from '../middleware/rbac';
@@ -24,7 +25,6 @@ import { SmsConsentService } from '../services/sms-consent.service';
 import {
   aggregateCustomers,
   aggregateCustomersMatching,
-  MAX_ZERO_ORDER_CUSTOMERS,
   getCustomerProfile,
   filterCustomersBySegment,
   parseSegmentFilter,
@@ -242,13 +242,13 @@ router.get(
       // silently believing it's the complete customer history.
       if (ordersTruncated) {
         const noticeRow = sheet.addRow({
-          storeName: `NOTE: export truncated — only the most recent ${ordersScanned.toLocaleString('en-US')} orders were aggregated. Contact support for a full export of larger stores.`,
+          storeName: `NOTE: export truncated — only the most recent ${ordersScanned.toLocaleString('en-US')} orders were aggregated. To find an older customer, search on the Customers page.`,
         });
         noticeRow.font = { bold: true, color: { argb: 'FFB91C1C' } };
       }
       if (zeroOrderTruncated) {
         const noticeRow = sheet.addRow({
-          storeName: `NOTE: export truncated — only the newest ${MAX_ZERO_ORDER_CUSTOMERS.toLocaleString('en-US')} registered customers who have not ordered yet are included.`,
+          storeName: `NOTE: export truncated — some registered customers who have not ordered yet may be missing; only newer sign-ups are included.`,
         });
         noticeRow.font = { bold: true, color: { argb: 'FFB91C1C' } };
       }
@@ -488,7 +488,7 @@ router.get(
         const noticeRow = summarySheet.addRow([
           ordersTruncated
             ? `NOTE: export truncated — only the most recent ${ordersScanned.toLocaleString('en-US')} orders were included.`
-            : `NOTE: export truncated — only the newest ${MAX_ZERO_ORDER_CUSTOMERS.toLocaleString('en-US')} registered customers who have not ordered yet are included.`,
+            : 'NOTE: export truncated — some registered customers who have not ordered yet may be missing; only newer sign-ups are included.',
         ]);
         noticeRow.getCell(1).font = { bold: true, color: { argb: 'FFB91C1C' } };
       }
@@ -701,6 +701,21 @@ router.get(
 );
 
 /**
+ * The sign-in status of one customer of this store, from the Durable Object that holds the store's accounts. None for a deleted
+ * or erased account (nothing to block or bring back), or where there is no such Object. A read that fails is none too: the
+ * block card is left off, the customer page still opens.
+ */
+async function customerStatus(storeId: string, id: string): Promise<string | undefined> {
+  try {
+    const row = await customerRow(storeId, id);
+    return row && row.deletedAt === null ? row.status : undefined;
+  } catch (err) {
+    logger.warn({ err, storeId, customerId: id }, '[customers] sign-in status could not be read');
+    return undefined;
+  }
+}
+
+/**
  * GET /stores/:storeId/customers/:customerKey
  * Returns a single customer's full profile + every order they've placed.
  *
@@ -720,7 +735,12 @@ router.get(
     try {
       const { storeId, customerKey } = req.params;
       const profile = await getCustomerProfile(storeId, decodeURIComponent(customerKey));
-      res.json({ success: true, data: profile });
+      // a registered customer: the page offers to block or unblock their sign-in (row 3807)
+      const { customer } = profile;
+      const accountStatus = customer.isGuest
+        ? undefined
+        : await customerStatus(storeId, customer.id);
+      res.json({ success: true, data: { ...profile, customer: { ...customer, accountStatus } } });
     } catch (error) {
       next(error);
     }

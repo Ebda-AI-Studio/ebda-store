@@ -82,6 +82,21 @@ export const answerEngineProviderConfigs = sqliteTable('answer_engine_provider_c
 });
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const billingCycleRuns = sqliteTable(
+  'billing_cycle_runs',
+  {
+    day: text('day').notNull(),
+    mode: text('mode').notNull(),
+    startedAt: integer('started_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+    finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+    summaryJson: text('summary_json'),
+  },
+  t => [primaryKey({ columns: [t.day, t.mode] })]
+);
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const billingEvents = sqliteTable('billing_events', {
   id: text('id')
     .primaryKey()

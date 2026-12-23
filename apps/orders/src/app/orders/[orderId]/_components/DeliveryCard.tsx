@@ -1,7 +1,15 @@
 'use client';
 
 import { useLanguage } from '@/contexts/LanguageContext';
-import { formatAddressLines, formatDateTime, type AddressLabels } from '@/lib/format';
+import {
+  deletedCustomer,
+  formatAddressLines,
+  formatDateTime,
+  isErasedAddress,
+  personName,
+  shownEmail,
+  type AddressLabels,
+} from '@/lib/format';
 import type { OrderDetail } from '@/lib/orders';
 
 interface DeliveryCardProps {
@@ -31,12 +39,14 @@ export function DeliveryCard({ order }: DeliveryCardProps) {
   const lines = formatAddressLines(order.shippingAddress, addressLabels, locale);
 
   const ship = order.shippingAddress;
-  const recipientName =
-    [ship?.firstName, ship?.lastName].filter(Boolean).join(' ').trim() ||
-    [order.customer?.firstName, order.customer?.lastName].filter(Boolean).join(' ').trim();
+  const recipientName = isErasedAddress(ship)
+    ? deletedCustomer(locale)
+    : personName(ship?.firstName, ship?.lastName, locale) ||
+      personName(order.customer?.firstName, order.customer?.lastName, locale);
   const recipientPhone = ship?.phone || order.customer?.phone || '';
-  const recipientEmail = ship?.email || order.customer?.email || '';
-  const deliveryNotes = ship?.notes?.trim() || order.customerNotes?.trim() || '';
+  const recipientEmail = shownEmail(ship?.email || order.customer?.email);
+  // the address's own note; the order's `customerNotes` has its place in NotesCard and is shown once
+  const deliveryNotes = ship?.notes?.trim() || '';
 
   const phoneDigits = recipientPhone.replace(/\D/g, '');
   const callHref = phoneDigits ? `tel:${phoneDigits}` : null;

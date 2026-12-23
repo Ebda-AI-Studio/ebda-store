@@ -16,14 +16,18 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const h = vi.hoisted(() => ({
-  dispatch: vi.fn(async () => undefined),
+  dispatch: vi.fn(async () => ({ accepted: 1, failed: 0 })),
   update: vi.fn(async () => ({})),
+  updateMany: vi.fn(async () => ({ count: 1 })),
   groupBy: vi.fn(),
   queryRaw: vi.fn(),
 }));
 
 vi.mock('@ebda/database', () => ({
-  prisma: { abandonedCart: { update: h.update, groupBy: h.groupBy }, $queryRaw: h.queryRaw },
+  prisma: {
+    abandonedCart: { update: h.update, updateMany: h.updateMany, groupBy: h.groupBy },
+    $queryRaw: h.queryRaw,
+  },
   // the recovered-revenue SQL splices the shared revenue definition through Prisma.raw (REVENUE-DEF-1)
   Prisma: { raw: (sql: string) => ({ sql }) },
   withRlsBypass: vi.fn(),

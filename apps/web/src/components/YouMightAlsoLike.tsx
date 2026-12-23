@@ -77,8 +77,9 @@ export function YouMightAlsoLike({ storeId, productId }: YouMightAlsoLikeProps) 
 
   const handleAddToCart = async (pid: string) => {
     const p = products.find(x => x.id === pid);
-    if (!p) return;
-    await addItem({
+    if (!p) return false;
+    // Add-to-cart toast is centralized in CartContext.addItem (Group E).
+    return addItem({
       id: p.id,
       name: p.name,
       nameAr: p.nameAr,
@@ -86,7 +87,6 @@ export function YouMightAlsoLike({ storeId, productId }: YouMightAlsoLikeProps) 
       slug: p.slug,
       image: p.images?.[0]?.url,
     });
-    // Add-to-cart toast is centralized in CartContext.addItem (Group E).
   };
 
   return (

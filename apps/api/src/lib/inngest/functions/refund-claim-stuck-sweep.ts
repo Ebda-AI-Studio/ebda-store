@@ -165,21 +165,23 @@ export async function handleStuckRefundClaimSweep(
             const resolved = new Set<string>();
             let resCursor: string | null = null;
             for (;;) {
-              const resolutionRows: Array<{ id: string; details: unknown }> =
+              const resolutionRows: Array<{ id: string; eventType: string; details: unknown }> =
                 await db.paymentEvent.findMany({
                   where: {
                     storeId,
                     eventType: { in: RESOLVING_EVENTS },
                     paymentId: { in: paymentIds },
                   },
-                  select: { id: true, details: true },
+                  select: { id: true, eventType: true, details: true },
                   orderBy: { id: 'asc' },
                   take: RESOLUTION_PAGE_SIZE,
                   ...(resCursor ? { cursor: { id: resCursor }, skip: 1 } : {}),
                 });
               for (const e of resolutionRows) {
-                const claimId = ((e.details ?? {}) as Record<string, unknown>).claimId;
-                if (typeof claimId === 'string') resolved.add(claimId);
+                const d = (e.details ?? {}) as Record<string, unknown>;
+                // a late confirmation that left its return open is not an outcome yet: recording the return is
+                if (e.eventType === REFUND_EXECUTED_EVENT && d.returnOpen === true) continue;
+                if (typeof d.claimId === 'string') resolved.add(d.claimId);
               }
               if (resolutionRows.length < RESOLUTION_PAGE_SIZE) break;
               resCursor = resolutionRows[resolutionRows.length - 1].id;
@@ -258,8 +260,11 @@ export async function handleStuckRefundClaimSweep(
         `${toAlert.length} refund claim(s) reached a new age (15m / 24h / 72h) with no outcome ` +
         `(${stuck.length} open in total). Each payment's refunded total already counts the ` +
         `amount. Check each one in the provider dashboard; if the money went out, complete the ` +
-        `return with "Already refunded — record only" to settle the claim. The claim is on the ` +
-        `order page's payment timeline.`,
+        `return with "Already refunded — record only" to settle the claim (with no answer from ` +
+        `the company, a card refund may be recorded at once for Kashier and 3 days after it was ` +
+        `sent for any other). A refund the provider ` +
+        `confirmed late stays listed until its return is recorded. The claim is on the order ` +
+        `page's payment timeline.`,
       context: {
         totalOpen: stuck.length,
         claims: toAlert.slice(0, 20).map(c => ({

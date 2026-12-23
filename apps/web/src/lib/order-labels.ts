@@ -43,34 +43,8 @@ const PAYMENT_STATUS: Record<string, LabelPair> = {
   unpaid: ['Unpaid', 'غير مدفوع'],
 };
 
-const PAYMENT_PROVIDER: Record<string, LabelPair> = {
-  cod: ['Cash on delivery', 'الدفع عند الاستلام'],
-  instapay: ['InstaPay', 'إنستاباي'],
-  paymob: ['Paymob', 'باي موب'],
-  kashier: ['Kashier', 'كاشير'],
-  fawry: ['Fawry', 'فوري'],
-  geidea: ['Geidea', 'جيديا'],
-};
-
-const PAYMENT_METHOD: Record<string, LabelPair> = {
-  cod: ['Cash on delivery', 'الدفع عند الاستلام'],
-  instapay: ['InstaPay', 'إنستاباي'],
-  card: ['Card', 'بطاقة'],
-  credit_card: ['Credit card', 'بطاقة ائتمان'],
-  debit_card: ['Debit card', 'بطاقة خصم'],
-  meeza: ['Meeza', 'ميزة'],
-  wallet: ['Mobile wallet', 'محفظة إلكترونية'],
-  mobile_wallet: ['Mobile wallet', 'محفظة إلكترونية'],
-  payatfawry: ['Pay at Fawry', 'الدفع في فوري'],
-  pay_at_fawry: ['Pay at Fawry', 'الدفع في فوري'],
-  fawry: ['Fawry', 'فوري'],
-  bank_transfer: ['Bank transfer', 'تحويل بنكي'],
-  installments: ['Installments', 'تقسيط'],
-};
-
 const UNKNOWN: Record<string, LabelPair> = {
   status: ['Status unavailable', 'الحالة غير متاحة'],
-  method: ['Other method', 'وسيلة أخرى'],
 };
 
 function norm(v: unknown): string {
@@ -101,9 +75,5 @@ export function orderPaymentStatusLabel(value: unknown, lang: LabelLanguage): st
 export function paymentStatusLabel(value: unknown, lang: LabelLanguage): string {
   return resolve(PAYMENT_STATUS, value, lang, UNKNOWN.status);
 }
-export function paymentProviderLabel(value: unknown, lang: LabelLanguage): string {
-  return resolve(PAYMENT_PROVIDER, value, lang, UNKNOWN.method);
-}
-export function paymentMethodLabel(value: unknown, lang: LabelLanguage): string {
-  return resolve(PAYMENT_METHOD, value, lang, UNKNOWN.method);
-}
+// The payment company and method words are shared with the invoice (packages/shared/src/payment-words.ts).
+export { paymentMethodLabel, paymentProviderLabel } from '@ebda/shared';

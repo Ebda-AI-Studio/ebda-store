@@ -54,7 +54,7 @@ export const PREPUSH_EXCLUDE = [
  * route-table-manifest went red in CI on #811 and #887 for a new route (PREPUSH-7).
  */
 export const SCANNER_RULE =
-  /\b(readdirSync|globSync)\b|\bwalk\w*\(|git[ '",]+(ls-files|grep)\b|['"`]ls-files['"`]|['"`]grep['"`]|['"`]@api\/routes['"`]/;
+  /\b(readdirSync|globSync)\b|\bwalk\w*\(|git[ '",]+(ls-files|grep)\b|['"`]ls-files['"`]|['"`]grep['"`]|['"`]@api\/routes['"`]|\bloadApiRoutes\b/;
 
 export function scannerTests(root = ROOT, rel = 'tests/unit') {
   const out = [];

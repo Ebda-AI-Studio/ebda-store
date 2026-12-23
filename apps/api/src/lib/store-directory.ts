@@ -17,6 +17,7 @@
  * Cost if wrong: a suspended store's pages stay browsable for up to a minute; no sale can complete.
  */
 import { getCached, invalidateCached } from './public-cache';
+import { allInvalidations } from './all-invalidations';
 import { lookupStore, type StoreStatusName } from './definer';
 import { isLegacyReservedSlug, storeHost } from '@ebda/shared';
 
@@ -117,10 +118,11 @@ export async function invalidateStoreDirectory(
   const domains = new Set(
     [domain, previous.domain].filter((d): d is string => !!d).map(d => d.toLowerCase())
   );
-  await invalidateCached(keyOf.id(storeId));
-  for (const s of slugs) {
-    await invalidateCached(keyOf.slug(s));
-    await invalidateCached(keyOf.domain(storeHost(s)));
-  }
-  for (const d of domains) await invalidateCached(keyOf.domain(d));
+  await allInvalidations(
+    [
+      keyOf.id(storeId),
+      ...[...slugs].flatMap(s => [keyOf.slug(s), keyOf.domain(storeHost(s))]),
+      ...[...domains].map(d => keyOf.domain(d)),
+    ].map(key => invalidateCached(key))
+  );
 }

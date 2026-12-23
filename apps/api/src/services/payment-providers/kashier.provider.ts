@@ -200,13 +200,20 @@ const REFUND_EVENTS = new Set(['refund', 'partial_refund', 'void', 'reversal']);
 /** Webhook `event`s that report the payment itself. */
 const PAYMENT_EVENTS = new Set(['pay', 'authorize', 'capture', 'reject']);
 
-/** One entry of `GET /v3/payment/orders` (documented projection: no amounts). */
+/**
+ * One entry of `GET /v3/payment/orders`. The money fields are `order.amount`, `totalCapturedAmount` and `totalRefundedAmount`
+ * (developers.kashier.io/docs/accept-payments/order-reconciliation; seen on a TEST-mode answer 2026-12-23, where
+ * a partly refunded order keeps `status: CAPTURED` and the full captured total). The flat
+ * `amount` / `capturedAmount` / `refundedAmount` were our own guess and are read only when the documented ones are absent.
+ */
 interface KashierOrderEntry {
   merchantOrderId?: string;
   /** The Kashier order id (uuid): the path parameter of `PUT /v3/orders/:id`. */
   orderId?: string;
   status?: string;
-  // UNVERIFIED: the documented projection carries no money; read only if a response has them.
+  order?: { amount?: string | number };
+  totalCapturedAmount?: string | number;
+  totalRefundedAmount?: string | number;
   amount?: string | number;
   capturedAmount?: string | number;
   refundedAmount?: string | number;
@@ -225,6 +232,8 @@ interface RefundResponse {
     status?: string;
     transactionId?: string;
     amount?: string | number;
+    /** Where a TEST-mode refund answer of 2026-12-23 put the running total; `payload` is the documented place. */
+    totalRefundedAmount?: string | number;
     payload?: {
       order?: { status?: string; totalRefundedAmount?: string | number };
       transaction?: { amount?: string | number };
@@ -249,7 +258,8 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     if (!c.merchantId || !c.secretKey || !c.apiKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Kashier is not set up: add the merchant id, Payment API key and Secret key'
+        'Kashier is not set up: add the merchant id, Payment API key and Secret key',
+        true
       );
     }
     return { merchantId: c.merchantId, secretKey: c.secretKey, apiKey: c.apiKey };
@@ -260,7 +270,8 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     if (!c.secretKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Kashier is not set up: add the Secret key'
+        'Kashier is not set up: add the Secret key',
+        true
       );
     }
     return { Authorization: c.secretKey, 'Content-Type': 'application/json' };
@@ -294,46 +305,59 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
   };
 
   /**
-   * Money truth does NOT come from this call: the documented order-search projection has no
-   * amounts. When a response carries them (UNVERIFIED) they are used; otherwise the amounts are
-   * reported as 0 and `amountsKnown` is false. The amount and the refund total of record come
-   * from the signed webhook and the refund response.
+   * Each figure has its own "stated" flag: a missing one stays unknown (its 0 is a placeholder), never a real 0. The amount
+   * and the refund total of record still come from the signed webhook and the refund response. A state that cannot be read
+   * THROWS: answering `pending` for it would let the nightly sweep cancel the order.
    */
-  const toStatus = (o: KashierOrderEntry): { st: PaymentStatusV2; amountsKnown: boolean } => {
-    const mapped = ORDER_STATUS_MAP[String(o.status ?? '').toUpperCase()] ?? 'pending';
-    const amountsKnown = present(o.amount);
-    const amountMinor = amountsKnown ? moneyFromGateway(o.amount, 'amount') : 0;
-    const captured = present(o.capturedAmount)
-      ? moneyFromGateway(o.capturedAmount, 'capturedAmount')
+  const toStatus = (o: KashierOrderEntry): PaymentStatusV2 => {
+    const word = String(o.status ?? '').toUpperCase();
+    const mapped = ORDER_STATUS_MAP[word];
+    const orderAmount = o.order?.amount ?? o.amount;
+    const paidTotal = o.totalCapturedAmount ?? o.capturedAmount;
+    const refundTotal = o.totalRefundedAmount ?? o.refundedAmount;
+    const amountsKnown = present(orderAmount);
+    const amountMinor = amountsKnown ? moneyFromGateway(orderAmount, 'amount') : 0;
+    const captured = present(paidTotal) ? moneyFromGateway(paidTotal, 'capturedAmount') : 0;
+    const refundedMinor = present(refundTotal)
+      ? moneyFromGateway(refundTotal, 'refundedAmount')
       : 0;
-    const refundedMinor = present(o.refundedAmount)
-      ? moneyFromGateway(o.refundedAmount, 'refundedAmount')
-      : 0;
+    // A voided order reads CANCELLED with captured 0 (TEST mode 2026-12-23), so a captured figure left on any not-paid word,
+    // REVERSED included (never seen), is money nobody can account for: a person decides
+    const calledPaid = ['completed', 'refunded', 'partially_refunded'].includes(mapped ?? '');
+    const contradicts = !calledPaid && captured > 0 && refundedMinor === 0;
+    if (!mapped || contradicts) {
+      throw new PaymentProviderError(
+        'PROVIDER_REJECTED',
+        'kashier.getStatus: the order state in the answer is unknown or contradicts its paid total'
+      );
+    }
     const paid =
       mapped === 'completed' ||
       mapped === 'partially_refunded' ||
       mapped === 'refunded' ||
-      captured > 0;
+      captured > 0 ||
+      refundedMinor > 0;
     let status: PaymentStatus = mapped;
-    if (amountsKnown && paid && refundedMinor > 0) {
-      status = refundedMinor >= amountMinor ? 'refunded' : 'partially_refunded';
+    // money came back: with no order amount it cannot be told from a full refund, so it is only "partly" (the sweep holds it)
+    if (refundedMinor > 0) {
+      const whole = amountsKnown ? amountMinor : captured;
+      if (whole > 0) status = refundedMinor >= whole ? 'refunded' : 'partially_refunded';
+      else if (mapped !== 'refunded') status = 'partially_refunded';
     }
-    // `capturedAmount` is the only PAID field; the order's `amount` is what we asked for. A refund still bounds itself by
+    // the captured total is the only PAID field; the order's `amount` is what we asked for. A refund still bounds itself by
     // the order amount when no captured field came (below), but the status answer reports the paid amount as unknown.
-    const capturedStated = present(o.capturedAmount);
+    const capturedStated = present(paidTotal);
     return {
       amountsKnown,
-      st: {
-        amountsKnown,
-        capturedStated: !paid || capturedStated,
-        status,
-        amountMinor,
-        capturedMinor: amountsKnown && paid ? (capturedStated ? captured : amountMinor) : 0,
-        refundedMinor: amountsKnown && paid ? refundedMinor : 0,
-        currency: 'EGP',
-        method: o.method,
-        paidAt: o.paidAt ? new Date(o.paidAt) : undefined,
-      },
+      capturedStated: capturedStated || (!paid && amountsKnown),
+      refundedStated: present(refundTotal),
+      status,
+      amountMinor,
+      capturedMinor: capturedStated ? captured : amountsKnown && paid ? amountMinor : 0,
+      refundedMinor,
+      currency: 'EGP',
+      method: o.method,
+      paidAt: o.paidAt ? new Date(o.paidAt) : undefined,
     };
   };
 
@@ -344,7 +368,13 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     reason?: string
   ): Promise<RefundV2Result> {
     const order = await findOrder(c, providerRef);
-    const { st, amountsKnown } = toStatus(order);
+    let st: PaymentStatusV2;
+    try {
+      st = toStatus(order);
+    } catch (err) {
+      // nothing has been sent yet: a refusal, so the refund claim is released
+      throw new PaymentProviderError('PROVIDER_REJECTED', (err as Error).message);
+    }
     const paid =
       st.status === 'completed' || st.status === 'partially_refunded' || st.status === 'refunded';
     if (!paid) {
@@ -356,12 +386,14 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
         'kashier.refund: order has no Kashier order id'
       );
     }
-    // Local bound only when the order reported amounts; otherwise Kashier enforces it.
+    // Local bound only from figures the answer stated; otherwise Kashier enforces it. With no refunded total the captured
+    // one is still an upper bound, but the remainder is unknown, so a full refund sends no amount.
+    const prior = st.refundedStated ? st.refundedMinor : undefined;
     let amount = wantMinor;
-    if (amountsKnown) {
-      const remaining = st.capturedMinor - st.refundedMinor;
-      amount = wantMinor ?? remaining;
-      if (amount <= 0 || amount > remaining) {
+    if (st.amountsKnown || st.capturedStated) {
+      const remaining = st.capturedMinor - (prior ?? 0);
+      if (prior !== undefined) amount = wantMinor ?? remaining;
+      if (remaining <= 0 || (amount !== null && (amount <= 0 || amount > remaining))) {
         throw new PaymentProviderError(
           'REFUND_EXCEEDS_CAPTURED',
           `refund ${amount} exceeds the ${remaining} piastres still refundable`
@@ -392,8 +424,9 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
       throw new PaymentProviderError('PROVIDER_REJECTED', 'Kashier did not accept the refund');
     }
     const payload = res.response?.payload;
-    const reported = present(payload?.order?.totalRefundedAmount)
-      ? moneyFromGateway(payload?.order?.totalRefundedAmount, 'totalRefundedAmount')
+    const running = res.response?.totalRefundedAmount ?? payload?.order?.totalRefundedAmount;
+    const reported = present(running)
+      ? moneyFromGateway(running, 'totalRefundedAmount')
       : undefined;
     const sentOrReported =
       amount ??
@@ -401,8 +434,8 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
         ? moneyFromGateway(res.response?.amount, 'amount')
         : present(payload?.transaction?.amount)
           ? moneyFromGateway(payload?.transaction?.amount, 'amount')
-          : reported !== undefined
-            ? reported - st.refundedMinor
+          : reported !== undefined && prior !== undefined
+            ? reported - prior
             : undefined);
     if (sentOrReported === undefined || sentOrReported <= 0) {
       throw new PaymentProviderError(
@@ -410,14 +443,16 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
         'Kashier accepted the refund but did not report its amount'
       );
     }
+    const total = reported ?? (prior !== undefined ? prior + sentOrReported : undefined);
     return {
+      // with no id and no running total, a made-up total could repeat an earlier id and drop this refund as already seen
       refundRef:
         res.response?.transactionId ??
-        `kashier-refund-${providerRef}-${st.refundedMinor + sentOrReported}`,
+        `kashier-refund-${providerRef}-${total ?? crypto.randomUUID()}`,
       status: outcome === 'PENDING' ? 'pending' : 'completed',
       amountMinor: sentOrReported,
-      // `totalRefundedAmount` is Kashier's own running total; UNVERIFIED fallback when it is absent.
-      refundedTotalMinor: reported ?? st.refundedMinor + sentOrReported,
+      // `totalRefundedAmount` is Kashier's own running total. Unknown: at least this refund came back.
+      refundedTotalMinor: total ?? sentOrReported,
     };
   }
 
@@ -742,7 +777,7 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     },
 
     async getStatus(providerRef: string, creds: ProviderCredentials): Promise<PaymentStatusV2> {
-      return toStatus(await findOrder(creds, providerRef)).st;
+      return toStatus(await findOrder(creds, providerRef));
     },
 
     async refund(req: RefundV2Request, creds: ProviderCredentials): Promise<RefundV2Result> {

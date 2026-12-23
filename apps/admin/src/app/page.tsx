@@ -29,6 +29,7 @@ export default function DashboardPage() {
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Store admins shouldn't see the platform-wide super-admin dashboard.
   // As soon as their store list resolves, redirect them to their store
@@ -60,12 +61,14 @@ export default function DashboardPage() {
         const params = new URLSearchParams();
         if (selectedStoreId !== 'all') params.append('storeId', selectedStoreId);
         const qs = params.toString() ? `?${params}` : '';
-        const { data } = await apiGet<{
+        // apiGet answers a failure in `error`, it does not throw: unread, a refusal showed "no stores, no orders".
+        const { data, error: apiError } = await apiGet<{
           stats: PlatformStats;
           referrals?: PlatformStats['referrals'];
           recentStores: RecentStore[];
           recentOrders: RecentOrder[];
         }>(`/api/v1/admin/dashboard${qs}`);
+        if (apiError) setHasError(true);
         if (data) {
           setStats({ ...data.stats, referrals: data.referrals ?? null });
           setRecentStores(data.recentStores || []);
@@ -79,20 +82,14 @@ export default function DashboardPage() {
       }
     }
     fetchData();
-  }, [selectedStoreId, user?.role]);
+  }, [selectedStoreId, user?.role, attempt]);
 
   if (hasError) {
     return (
       <AdminLayout title={t('title')} subtitle={t('subtitleAll')}>
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <p className="text-muted-foreground mb-4">{t('loadFailed')}</p>
-          <Button
-            type="button"
-            onClick={() => {
-              setHasError(false);
-              setIsLoading(true);
-            }}
-          >
+          <Button type="button" onClick={() => setAttempt(n => n + 1)}>
             {t('retry')}
           </Button>
         </div>
@@ -125,6 +122,9 @@ export default function DashboardPage() {
     >
       {/* Stats Grid */}
       <StatsGrid stats={stats} isLoading={isLoading} />
+      {stats?.storesTruncated && !isLoading ? (
+        <p className="mt-2 text-sm text-warning-ink">{t('partialStores')}</p>
+      ) : null}
 
       <ReferralCard referrals={stats?.referrals} />
 

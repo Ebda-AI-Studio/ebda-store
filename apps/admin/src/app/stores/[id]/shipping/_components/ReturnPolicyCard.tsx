@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '../../../../../components/ErrorState';
 import { apiGet, apiPut } from '../../../../../lib/api';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -43,13 +44,23 @@ export const ReturnPolicyCard = forwardRef<ReturnPolicyHandle, Props>(function R
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // A failed read: empty fields would look like "no policy", and saving would overwrite the real one.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data } = await apiGet<{
+      setLoadError(null);
+      const { data, error: failed } = await apiGet<{
         store?: { returnWindowDays?: number | null; returnFeesPaidBy?: string | null };
       }>(`/api/v1/stores/${storeId}`);
       if (cancelled) return;
+      if (failed) {
+        setLoadError(failed.message);
+        setLoading(false);
+        return;
+      }
       const store = data?.store;
       // `?? ''` not `|| ''` — 0 is a real value here, not "empty".
       const loadedDays =
@@ -65,7 +76,7 @@ export const ReturnPolicyCard = forwardRef<ReturnPolicyHandle, Props>(function R
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
   const dirty = stored !== null && (days !== stored.days || feesPaidBy !== stored.feesPaidBy);
   useEffect(() => {
@@ -105,6 +116,14 @@ export const ReturnPolicyCard = forwardRef<ReturnPolicyHandle, Props>(function R
   }));
 
   if (loading) return null;
+  if (loadError !== null) {
+    const retry = () => {
+      // Back to loading, so empty fields never show while the second read is on its way.
+      setLoading(true);
+      setAttempt(n => n + 1);
+    };
+    return <ErrorState message={loadError} onRetry={retry} />;
+  }
 
   return (
     <div className="rounded-md border border-border bg-card p-4">

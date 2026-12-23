@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
+import { PAYMENT_CHANGED_MESSAGE, codVoidedArabic } from '@ebda/shared';
 import { statusUpdateSchema, type OrderDetail } from '@/lib/orders';
 import { useStore } from '@/contexts/StoreContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -12,7 +13,9 @@ import { useAuth } from '@/lib/auth';
 import { useToast } from '@/contexts/ToastContext';
 import { can } from '@/lib/permissions';
 import { ManualRefundDialog, type ManualRefundInput } from './_components/ManualRefundDialog';
+import { CancelOrderDialog } from './_components/CancelOrderDialog';
 import { OrderDocuments } from './_components/OrderDocuments';
+import { AlertsOffLine } from '@/components/AlertsOffLine';
 import { StatusBadge } from '@/components/StatusBadge';
 import { formatDateTime } from '@/lib/format';
 import { DeliveryCard } from './_components/DeliveryCard';
@@ -23,6 +26,7 @@ import { SummaryCard } from './_components/SummaryCard';
 import { NotesCard } from './_components/NotesCard';
 import { OrderTimeline } from './_components/OrderTimeline';
 import { ActionFooter } from './_components/ActionFooter';
+import type { HandPaymentMethod } from './_components/MarkPaidChoice';
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -45,6 +49,7 @@ export default function OrderDetailPage() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
 
   const fetchOrder = useCallback(async () => {
     if (!storeId || !orderId) return;
@@ -82,6 +87,9 @@ export default function OrderDetailPage() {
   const requestStatusChange = (newStatus: string) => {
     if (newStatus === 'refunded') {
       if (canRefund) setConfirmRefundOpen(true);
+    } else if (newStatus === 'cancelled') {
+      // a cancelled order cannot be brought back: ask first
+      setConfirmCancelOpen(true);
     } else void handleStatusChange(newStatus);
   };
 
@@ -146,19 +154,23 @@ export default function OrderDetailPage() {
     }
   };
 
-  const handleMarkPaid = async () => {
+  const handleMarkPaid = async (paymentMethod?: HandPaymentMethod) => {
     if (!order) return;
     setIsUpdating(true);
     try {
       const { error: apiError } = await apiPost(
         `/api/v1/stores/${storeId}/orders/${order.id}/mark-paid`,
-        {}
+        paymentMethod ? { paymentMethod } : {}
       );
       if (apiError) {
         notify(
           isMfaEnrollmentRequired(apiError)
             ? t.orders.mfaRequired
-            : apiError.message || t.orders.error,
+            : apiError.code === 'COD_ORDER_VOIDED' && locale === 'ar'
+              ? codVoidedArabic(apiError.message)
+              : apiError.code === 'PAYMENT_CHANGED' && locale === 'ar'
+                ? PAYMENT_CHANGED_MESSAGE.messageAr
+                : apiError.message || t.orders.error,
           'error'
         );
       } else {
@@ -193,6 +205,7 @@ export default function OrderDetailPage() {
           </h1>
         </div>
       </header>
+      <AlertsOffLine />
 
       <main className="mx-auto max-w-2xl space-y-4 px-4 pt-4">
         {isLoading && (
@@ -253,6 +266,7 @@ export default function OrderDetailPage() {
                 storeId={storeId}
                 isUpdating={isUpdating}
                 canRefund={canRefund}
+                hideMarkPaid={user?.role === 'super_admin'}
                 onStatusChange={requestStatusChange}
                 onMarkPaid={handleMarkPaid}
                 onRefetch={fetchOrder}
@@ -264,6 +278,15 @@ export default function OrderDetailPage() {
         )}
       </main>
 
+      <CancelOrderDialog
+        open={confirmCancelOpen}
+        number={order?.orderNumber ?? ''}
+        onConfirm={() => {
+          setConfirmCancelOpen(false);
+          void handleStatusChange('cancelled');
+        }}
+        onClose={() => setConfirmCancelOpen(false)}
+      />
       <ManualRefundDialog
         open={confirmRefundOpen}
         onConfirm={handleManualRefund}

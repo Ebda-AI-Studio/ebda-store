@@ -6,7 +6,7 @@ import { withLeaderLock } from '../lib/leader-election';
 import logger from '../lib/logger';
 import { readInStoreContext } from '../lib/store-scoped-read';
 import { LISTING_SWATCH_OPTIONS_SELECT } from '../lib/listing-swatch-select';
-import { visibleProductWhere } from '../lib/visible-product';
+import { liveProductWhere, visibleProductWhere } from '../lib/visible-product';
 import { enrichStockFlags as enrichStockFlagsRaw, gateBackorder } from '../lib/effective-inventory';
 import { CARD_MODEL3D_SELECT, withHas3d } from './product-model.service';
 
@@ -163,7 +163,7 @@ class RecommendationService {
         storeId,
         sourceProductId: productId,
         type: 'cross_sell',
-        targetProduct: visibleProductWhere(),
+        targetProduct: liveProductWhere(),
       },
       orderBy: { position: 'asc' },
       take: PDP_RECS_CAP,
@@ -192,7 +192,7 @@ class RecommendationService {
       // returned [] and the storefront silently fell back to FBT.
       const aiRecRows = await readInStoreContext(storeId, async () =>
         (await storeDb(storeId)).aiRecommendation.findMany({
-          where: { storeId, sourceProductId: productId, targetProduct: visibleProductWhere() },
+          where: { storeId, sourceProductId: productId, targetProduct: liveProductWhere() },
           orderBy: { score: 'desc' },
           take: PDP_RECS_CAP,
           select: {
@@ -219,8 +219,8 @@ class RecommendationService {
         where: {
           storeId,
           OR: [{ productId1: productId }, { productId2: productId }],
-          product1: visibleProductWhere(),
-          product2: visibleProductWhere(),
+          product1: liveProductWhere(),
+          product2: liveProductWhere(),
         },
         orderBy: { coOccurrenceCount: 'desc' },
         take: PDP_RECS_CAP,
@@ -250,7 +250,7 @@ class RecommendationService {
         storeId,
         sourceProductId: productId,
         type: 'upsell',
-        targetProduct: visibleProductWhere(),
+        targetProduct: liveProductWhere(),
       },
       orderBy: { position: 'asc' },
       take: 4,
@@ -378,7 +378,7 @@ class RecommendationService {
           storeId,
           sourceProductId: { in: productIds },
           type: 'cross_sell',
-          targetProduct: visibleProductWhere(),
+          targetProduct: liveProductWhere(),
         },
         orderBy: { position: 'asc' },
         select: { sourceProductId: true, targetProductId: true },
@@ -388,8 +388,8 @@ class RecommendationService {
             where: {
               storeId,
               OR: [{ productId1: { in: productIds } }, { productId2: { in: productIds } }],
-              product1: visibleProductWhere(),
-              product2: visibleProductWhere(),
+              product1: liveProductWhere(),
+              product2: liveProductWhere(),
             },
             orderBy: { coOccurrenceCount: 'desc' },
             select: { productId1: true, productId2: true },

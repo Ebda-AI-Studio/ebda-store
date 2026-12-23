@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /** Register «Shopper messages in Egyptian Arabic»: the two MSA checkout labels stay Egyptian. */
-const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+// `\uXXXX` escapes are decoded first: the pay button's MSA label hid from this guard that way.
+const read = (p: string) =>
+  readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8').replace(
+    /\\u([0-9a-fA-F]{4})/g,
+    (_, hex: string) => String.fromCharCode(parseInt(hex, 16))
+  );
 
 describe('checkout labels are Egyptian, not MSA', () => {
   const files = [

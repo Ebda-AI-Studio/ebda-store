@@ -16,7 +16,13 @@ import express, { type Express } from 'express';
 import request from 'supertest';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { createPrismaClient, runWithRequestDb, type AppPrismaClient } from '@ebda/database';
+import {
+  createPrismaClient,
+  runInTenantContext,
+  runWithRequestDb,
+  type AppPrismaClient,
+} from '@ebda/database';
+import { confirmPaymentFromProviderStatus } from '@api/services/payment-confirm.service';
 import { PaymobStub, PAYMOB_STUB } from '../stubs/paymob-stub';
 import { serveStub, type ServedStub } from '../stubs/serve';
 import { awaitDeferredWork } from '@api/lib/after-tenant-commit';
@@ -117,6 +123,8 @@ describe.skipIf(!hasDb)('payment scope: link/retry outside a tx, events definer'
         isEnabled: true,
         isDefault: true,
         apiKey: encryption.encrypt(PAYMOB_STUB.secretKey),
+        // Paymob's "API key": the status question needs it
+        secretKey: encryption.encrypt(PAYMOB_STUB.apiKey),
         webhookSecret: encryption.encrypt(PAYMOB_STUB.hmacSecret),
         settings: { publicKey: PAYMOB_STUB.publicKey, integrationIds: PAYMOB_STUB.integrationIds },
       },
@@ -235,6 +243,10 @@ describe.skipIf(!hasDb)('payment scope: link/retry outside a tx, events definer'
     const s = await mkStore('retry');
     const customer = await mkUser('cust-retry', 'customer');
     const { payment } = await mkPayment(s, customer.id, 'failed');
+    // Paymob's own record of that attempt: declined. The retry asks about it before a new payment opens.
+    paymob.orders.set(1, { id: 1, amount: TOTAL, merchantRef: '', methods: [11], txnId: null });
+    paymob.capture(1).success = false;
+    await owner.payment.update({ where: { id: payment.id }, data: { transactionId: '1' } });
     const res = await asApp(async () =>
       http()
         .post(`/api/v1/payments/retry/${payment.id}`)
@@ -243,7 +255,61 @@ describe.skipIf(!hasDb)('payment scope: link/retry outside a tx, events definer'
     );
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(paymob.requests.filter(r => r.path === '/v1/intention/')).toHaveLength(1);
-    expect(idleTxAtGatewayCall).toEqual([0]);
+    // auth token, status question, new intention: none of them inside a transaction
+    expect(idleTxAtGatewayCall).toEqual([0, 0, 0]);
+  });
+
+  it('a refused key after the link ended frees cash, and a late payment on the old row is still recorded', async () => {
+    const s = await mkStore('nokey');
+    const customer = await mkUser('cust-nokey', 'customer');
+    const { order, payment } = await mkPayment(s, customer.id, 'pending');
+    await owner.order.update({ where: { id: order.id }, data: { manualHoldAdmitted: true } });
+    await owner.paymentConfig.create({
+      data: { storeId: s.id, provider: 'cod', isEnabled: true },
+    });
+    await owner.paymentConfig.updateMany({
+      where: { storeId: s.id, provider: 'paymob' },
+      data: { secretKey: encryption.encrypt('a-wrong-api-key') },
+    });
+    await owner.payment.update({
+      where: { id: payment.id },
+      data: { metadata: { instruction: { expiresAt: new Date(Date.now() - 3_600_000) } } },
+    });
+
+    const res = await asApp(async () =>
+      http()
+        .post('/api/v1/payments/create')
+        .set('Authorization', `Bearer ${token(customer.id, 'customer', s.id)}`)
+        .send({ orderId: order.id, provider: 'cod' })
+    );
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const kept = await owner.payment.findUniqueOrThrow({ where: { id: payment.id } });
+    expect(kept.status).toBe('pending');
+
+    await asApp(() =>
+      runInTenantContext(s.id, () =>
+        confirmPaymentFromProviderStatus({
+          payment: kept,
+          order: { ...order, paymentStatus: 'unpaid' },
+          providerStatus: {
+            success: true,
+            provider: 'paymob',
+            transactionId: kept.transactionId!,
+            status: 'completed',
+            amount: TOTAL,
+            paidAmount: TOTAL,
+            paidCurrency: 'EGP',
+            currency: 'EGP',
+          },
+          source: 'pay_retry',
+          triggeredByUserId: null,
+        })
+      )
+    );
+    // recorded. Who is told about money on a cash order is the Durable Object's rule, proved on the production path in
+    // apps/api/workers-do/online-on-cash-alert.test.ts
+    const late = await owner.payment.findUniqueOrThrow({ where: { id: payment.id } });
+    expect(late.status).toBe('completed');
   });
 
   describe('GET /payments/:id/events (guarded store-resolving definer)', () => {

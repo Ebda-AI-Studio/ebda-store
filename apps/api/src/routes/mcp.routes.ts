@@ -8,6 +8,7 @@ import { AppError } from '../middleware/error-handler';
 import { rejectBatches } from '../mcp/reject-batches';
 import { mcpRequestGuard } from '../mcp/request-guard';
 import logger from '../lib/logger';
+import { loadMcpSdk } from '../lib/lazy-modules';
 import { searcherFromIp } from '../lib/search/embed-budget';
 
 /**
@@ -104,13 +105,13 @@ async function handleMcpPost(req: Request, res: Response): Promise<void> {
 
   // Loaded on first MCP call, not at boot: the SDK, its zod schemas and the tool modules are
   // ~10 MB of isolate heap that a Worker serving no MCP traffic should not pay for.
-  const [{ StreamableHTTPServerTransport }, { buildStoreMcpServer }] = await Promise.all([
-    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+  const [sdk, { buildStoreMcpServer }] = await Promise.all([
+    loadMcpSdk(),
     import('../mcp/store-mcp-server.js'),
   ]);
   // The caller's identity for the query-embed limit (search_products, Ruling SEARCH-T12-6).
-  const server = buildStoreMcpServer(store, { searcher: searcherFromIp(req.ip) });
-  const transport = new StreamableHTTPServerTransport({
+  const server = buildStoreMcpServer(sdk, store, { searcher: searcherFromIp(req.ip) });
+  const transport = new sdk.StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });

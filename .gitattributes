@@ -1,2 +1,18 @@
 # Append-only ledgers: keep both sides on parallel-branch merges
 docs/RULINGS.md merge=union
+
+# Generated files (scripts/ci/generated-files.json): never hand-edited. On a rebase conflict take either side, run
+# `npm run gen:all`, commit. GitHub collapses them in the diff.
+packages/cf-schema/generated/manifest.json linguist-generated=true
+packages/cf-schema/generated/prisma-meta.json linguist-generated=true
+packages/cf-schema/migrations/platform/0001_init.sql linguist-generated=true
+packages/cf-schema/migrations/store/0001_init.sql linguist-generated=true
+packages/cf-schema/src/platform/schema.generated.ts linguist-generated=true
+packages/cf-schema/src/store/migrations.generated.ts linguist-generated=true
+packages/cf-schema/src/store/schema.generated.ts linguist-generated=true
+apps/api/src/cf/erasure/registry.generated.ts linguist-generated=true
+packages/database/src/tenant-guard-schema.generated.ts linguist-generated=true
+apps/admin/src/i18n/route-namespaces.generated.ts linguist-generated=true
+apps/admin/src/lib/settings-search-index.generated.json linguist-generated=true
+apps/web/src/lib/look-font-faces.generated.ts linguist-generated=true
+packages/shared/src/barcode/shapes.generated.ts linguist-generated=true

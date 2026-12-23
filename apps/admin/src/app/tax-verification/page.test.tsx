@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Super-admin VAT queue: rows render, approve/reject post the right decision body. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const { apiGet, apiPost } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
@@ -123,6 +123,16 @@ describe('super-admin tax verification page', () => {
   it('shows an error state when the list fails to load', async () => {
     apiGet.mockResolvedValue({ data: null, error: { code: 'X', message: 'boom', status: 500 } });
     render(<TaxVerificationPage />);
-    expect((await screen.findByRole('alert')).textContent).toBe('loadFailed');
+    // Both reads fail here, and each says so in its own block: the list's, and the change-requests panel's.
+    const list = await screen.findByText('loadFailed');
+    expect(list.getAttribute('role')).toBe('alert');
+    const panel = (await screen.findByText('boom')).closest<HTMLElement>('[role="alert"]')!;
+    expect(screen.getAllByRole('alert')).toEqual([panel, list]);
+
+    apiGet.mockClear();
+    fireEvent.click(within(panel).getByRole('button', { name: 'defaultRetry' }));
+    await waitFor(() =>
+      expect(apiGet).toHaveBeenCalledWith('/api/v1/admin/tax-verification/change-requests')
+    );
   });
 });

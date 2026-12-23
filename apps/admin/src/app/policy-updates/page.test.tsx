@@ -100,6 +100,16 @@ describe('policy updates page', () => {
     expect(await screen.findByText('loadFailed')).toBeTruthy();
   });
 
+  it('a failed load offers try again, and pressing it reads the list once more', async () => {
+    apiGet.mockResolvedValueOnce({ data: null, error: { status: 500, code: 'X', message: 'x' } });
+    apiGet.mockResolvedValue({ data: { policies: [row('terms', false)] }, error: null });
+    render(<PolicyUpdatesPage />);
+    await screen.findByText('loadFailed');
+    fireEvent.click(screen.getByRole('button', { name: 'defaultRetry' }));
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('loadFailed')).toBeNull());
+  });
+
   it('lists failed deliveries (masked) and labels an AGED sending row stuck (I4)', async () => {
     apiGet.mockResolvedValue({
       data: {

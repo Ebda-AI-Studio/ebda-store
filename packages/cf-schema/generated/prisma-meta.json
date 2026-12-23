@@ -3702,6 +3702,13 @@
           "optional": true,
           "default": "\"{}\""
         },
+        "aiOnlyUpdatedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "ai_only_updated_at",
+          "list": false,
+          "optional": true
+        },
         "createdAt": {
           "kind": "scalar",
           "type": "DateTime",
@@ -4386,6 +4393,13 @@
           "list": false,
           "optional": false,
           "default": "0"
+        },
+        "source": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source",
+          "list": false,
+          "optional": true
         },
         "product": {
           "kind": "relation",
@@ -14719,6 +14733,50 @@
           "to": ["id"],
           "toProps": ["id"],
           "onDelete": "Cascade"
+        }
+      }
+    },
+    "BillingCycleRun": {
+      "table": "billing_cycle_runs",
+      "db": "d1",
+      "pk": ["day", "mode"],
+      "uniques": [],
+      "fields": {
+        "day": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "day",
+          "list": false,
+          "optional": false
+        },
+        "mode": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "mode",
+          "list": false,
+          "optional": false
+        },
+        "startedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "started_at",
+          "list": false,
+          "optional": false,
+          "default": "now()"
+        },
+        "finishedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "finished_at",
+          "list": false,
+          "optional": true
+        },
+        "summaryJson": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "summary_json",
+          "list": false,
+          "optional": true
         }
       }
     },

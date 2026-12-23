@@ -52,25 +52,20 @@ import { config as appConfig } from '../config';
 import {
   BUILDER_LIMITS,
   PAGE_DEFINITION_SCHEMA_VERSION,
-  definitionToLayout,
   layoutToDefinition,
   mergeDocumentOnlySections,
   publishedDocumentAgrees,
   resolveLayoutSettings,
   snapshotEditableTheme,
-  applyThemePatch,
-  applyTypographyPatch,
   hasTypographyPatch,
   snapshotTypography,
   snapshotChrome,
   isFullChromeSnapshot,
   isFullThemeSnapshot,
-  applyChromePatch,
   chromeLogoColumns,
   isEbdaMediaUrl,
   applyTemplateFamily,
   NEW_STORE_LAYOUT_SETTINGS,
-  hasChromePatch,
   pageDefinitionSchema,
   rebaseDraftOntoLive,
   validateDefinition,
@@ -92,6 +87,12 @@ import {
   validateDefinitionSync,
   type SectionPageKind,
 } from '@ebda/shared';
+import {
+  publishedColumns,
+  replacedParts,
+  unfinishedColumns,
+  withoutPublishBase,
+} from './page-publish-parts';
 import { withSavepoint } from '../lib/savepoint';
 import { fontLibraryProblems } from '../lib/font-url-guard';
 import { readInStoreContext } from '../lib/store-scoped-read';
@@ -274,7 +275,7 @@ function withoutTheme(document: unknown): PageDefinition {
   // Same for the header/footer content patch (`chrome`): once published it is
   // live in `stores.settings`, so it is not re-opened as a pending edit.
   delete rest.chrome;
-  return rest;
+  return withoutPublishBase(rest);
 }
 
 export async function getPageState(storeId: string, pageKey: string): Promise<PageState | null> {
@@ -343,7 +344,10 @@ export async function getPublishedDefinition(
       if (publishedDocumentAgrees(doc, layout, templateId ?? undefined, look))
         return {
           // other pages' settings are read from the live layout, never from this document's copy
-          definition: overlayOwnedSettings(doc, layout as unknown as Record<string, unknown>),
+          definition: overlayOwnedSettings(
+            withoutPublishBase(doc),
+            layout as unknown as Record<string, unknown>
+          ),
           rev: published.rev,
         };
     } catch {
@@ -368,7 +372,11 @@ function publishedPageDocument(
 ): { definition: PageDefinition; rev: number | null } {
   if (published) {
     const check = validateDefinitionSync(published.document);
-    if (check.ok) return { definition: published.document as PageDefinition, rev: published.rev };
+    if (check.ok)
+      return {
+        definition: withoutPublishBase(published.document as PageDefinition),
+        rev: published.rev,
+      };
     logger.warn(
       { pageKey, rev: published.rev },
       '[page-builder] published page document no longer validates; rendering the default document'
@@ -693,6 +701,18 @@ async function promote(
   }
 }
 
+/** A custom font that left the library is deleted from R2 once nothing else references it. */
+function removedFonts(before: unknown, after: unknown): string[] {
+  type Lib = { fonts?: Array<{ type: string; url?: string }> } | null | undefined;
+  const next = (after as Lib)?.fonts;
+  const previous = (before as Lib)?.fonts;
+  if (!Array.isArray(next) || !Array.isArray(previous)) return [];
+  const kept = new Set(next.filter(f => f.type === 'custom').map(f => f.url));
+  return previous
+    .filter(f => f.type === 'custom' && f.url && !kept.has(f.url))
+    .map(f => f.url as string);
+}
+
 /**
  * Back-write `layout_settings` and queue every post-commit side effect:
  * the cache purge (all layers) and the R2 orphan cleanup.
@@ -737,13 +757,8 @@ async function applyPublishedLayout(
     purgePublishedCaches(storeId, store.slug, store.domain);
     return resolvedLayout({ ...store, layoutSettings: next });
   }
-  const layout = definitionToLayout(definition) as unknown as Record<string, unknown>;
+  let layout: Record<string, unknown> = {};
   let removedUrlsBase: unknown = store.layoutSettings ?? {};
-  const themePatch = definition.theme;
-  const typographyPatch = hasTypographyPatch(definition.typography)
-    ? definition.typography
-    : undefined;
-  const chromePatch = hasChromePatch(definition.chrome) ? definition.chrome : undefined;
   let removedFontUrls: string[] = [];
   await withStore(storeId, async () => {
     // Merge the pending theme / typography / header+footer content over the CURRENT live
@@ -756,42 +771,13 @@ async function applyPublishedLayout(
       where: { id: storeId },
       select: { theme: true, typography: true, settings: true, layoutSettings: true },
     });
-    // The keys a product / collection / cart page owns are written only by that page's publish: the
-    // home document keeps the LIVE value (read in this same transaction), whatever its copy says.
-    const liveLayout = (live?.layoutSettings ?? {}) as Record<string, unknown>;
-    for (const k of ALL_PAGE_OWNED_KEYS) {
-      if (liveLayout[k] !== undefined) layout[k] = liveLayout[k];
-      else delete layout[k];
-    }
-    removedUrlsBase = liveLayout;
-    const nextTypography = typographyPatch
-      ? applyTypographyPatch(live?.typography, typographyPatch)
-      : undefined;
-    if (nextTypography) {
-      // A custom font that left the library is deleted from R2 once nothing else references it.
-      const kept = new Set(nextTypography.fonts.filter(f => f.type === 'custom').map(f => f.url));
-      const before = (live?.typography as { fonts?: Array<{ type: string; url?: string }> } | null)
-        ?.fonts;
-      removedFontUrls = (Array.isArray(before) ? before : [])
-        .filter(f => f.type === 'custom' && f.url && !kept.has(f.url))
-        .map(f => f.url as string);
-    }
+    const next = publishedColumns(live ?? {}, definition);
+    layout = next.layoutSettings as Record<string, unknown>;
+    removedUrlsBase = (live?.layoutSettings ?? {}) as Record<string, unknown>;
+    removedFontUrls = removedFonts(live?.typography, next.typography);
     return storeUpdate(prisma, {
       where: { id: storeId },
-      data: {
-        layoutSettings: layout as unknown as object,
-        ...(themePatch
-          ? { theme: applyThemePatch((live?.theme ?? {}) as object, themePatch) as object }
-          : {}),
-        ...(nextTypography ? { typography: nextTypography as unknown as object } : {}),
-        ...(chromePatch
-          ? {
-              settings: applyChromePatch(live?.settings, chromePatch) as unknown as object,
-              // the logo is a `stores` column, not a setting: same statement, same purge below
-              ...chromeLogoColumns(chromePatch),
-            }
-          : {}),
-      },
+      data: next as Record<string, never>,
     });
   });
   for (const url of removedFontUrls)
@@ -845,15 +831,18 @@ export async function publishDraft(args: {
   const { storeId, pageKey, baseRev } = args;
   const store = await loadStore(storeId);
   if (!store) return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Store not found' };
-  const { draft, head } = await loadRows(storeId, pageKey);
+  const { draft, published, head } = await loadRows(storeId, pageKey);
   if (head !== baseRev)
     return conflict(
       storeId,
       pageKey,
       `The page changed (now rev ${head}); reload before publishing.`
     );
-  if (!draft)
+  if (!draft) {
+    const healed = await finishHalfPublished(storeId, pageKey, baseRev, published);
+    if (healed) return healed;
     return { ok: false, status: 409, code: 'NO_DRAFT', message: 'There is no draft to publish.' };
+  }
   const v = await validateForWrite(storeId, draft.document);
   if (!v.ok || !v.definition)
     return {
@@ -878,6 +867,17 @@ export async function publishDraft(args: {
     };
 
   const stamp = publisherStamp(args.userId ?? null);
+  const snapshot = publishedThemeData(
+    draft.document,
+    store.theme,
+    store.typography,
+    store.settings,
+    store
+  );
+  const marked = markPending(
+    snapshot.document ?? draft.document,
+    replacedParts(store, v.definition)
+  );
   const outcome = await promote(storeId, pageKey, async () => {
     const { count } = await (
       await storeWriter(storeId)
@@ -887,7 +887,9 @@ export async function publishDraft(args: {
         status: 'published',
         publishedAt: new Date(),
         ...stamp,
-        ...publishedThemeData(draft.document, store.theme, store.typography, store.settings, store),
+        ...(snapshot.document || marked !== draft.document
+          ? { document: marked as object, docBytes: docBytes(marked) }
+          : {}),
       },
     });
     if (count !== 1) throw new RevConflict();
@@ -899,7 +901,101 @@ export async function publishDraft(args: {
       'Another editor published or saved this page at the same time.'
     );
   const layout = await applyPublishedLayout(storeId, store, v.definition);
+  await markApplied(storeId, pageKey, baseRev, marked);
   return { ok: true, value: { rev: baseRev, layout }, warnings: v.warnings };
+}
+
+/** `document` with the record of what this publish replaces (none when it changes nothing). */
+function markPending(document: unknown, base: Record<string, string>): unknown {
+  const rest = withoutPublishBase(document);
+  return Object.keys(base).length > 0
+    ? { ...(rest as Record<string, unknown>), publishBase: base }
+    : rest;
+}
+
+/** The store row is written: drop the record, so no later press writes this revision's values again. */
+async function markApplied(
+  storeId: string,
+  pageKey: string,
+  rev: number,
+  document: unknown
+): Promise<void> {
+  const clean = withoutPublishBase(document);
+  if (clean === document) return;
+  try {
+    await (
+      await storeWriter(storeId)
+    ).storePageRevision.updateMany({
+      where: { storeId, pageKey, rev, status: 'published' },
+      data: { document: clean as object, docBytes: docBytes(clean) },
+    });
+  } catch (err) {
+    // the publish itself succeeded; the record only lets a later press finish an unfinished one
+    logger.warn({ err, storeId, rev }, '[page-builder] could not clear the publish record');
+  }
+}
+
+/**
+ * A press with no draft to publish. Promoting the revision and writing the live store row are two separate writes on a
+ * Durable Object store (the row goes to D1 and then to the DO over its own call, so they cannot share one storage
+ * transaction). If the second one failed, the revision is already published and the draft is gone, so the next press
+ * would answer NO_DRAFT (which the editor reads as done) while the shop still shows the old page.
+ *
+ * So: when the head revision is the published one and still carries `publishBase`, write what it did not get to write:
+ * layout, theme, typography, header / footer and logos, but only the values the store still holds as they were before
+ * that publish. A value changed since then is kept. A newer revision that lands while this runs has its own publish
+ * written again, so an older revision never stays on top. Returns null when there is nothing to finish (NO_DRAFT).
+ */
+async function finishHalfPublished(
+  storeId: string,
+  pageKey: string,
+  baseRev: number,
+  published: RevisionRow | null
+): Promise<{ ok: true; value: { rev: number; layout: StoreLayoutSettings } } | null> {
+  // only the head revision may be written; an older published row is not
+  if (!published || published.rev !== baseRev) return null;
+  const base = (published.document as { publishBase?: Record<string, string> } | null)?.publishBase;
+  if (!base) return null;
+  const v = await validateForWrite(storeId, published.document);
+  const definition = v.definition;
+  if (!v.ok || !definition) return null;
+
+  const written = await withStore(storeId, async () => {
+    const live = await loadStore(storeId);
+    if (!live) return null;
+    const due = unfinishedColumns(live, definition, base);
+    if (!due) return null;
+    await storeUpdate(prisma, { where: { id: storeId }, data: due as Record<string, never> });
+    return { live, due };
+  });
+  await markApplied(storeId, pageKey, published.rev, published.document);
+  if (!written) return null;
+  const { live, due } = written;
+  for (const url of removedFonts(live.typography, due.typography))
+    void deleteR2ObjectIfOrphan(url).catch(err =>
+      logger.warn({ err, storeId, url }, '[page-builder] font r2 cleanup failed')
+    );
+  if (due.layoutSettings)
+    void cleanupRemovedJsonUrls(live.layoutSettings ?? {}, due.layoutSettings).catch(err =>
+      logger.warn({ err, storeId }, '[page-builder] r2 cleanup failed')
+    );
+  purgePublishedCaches(storeId, live.slug, live.domain);
+
+  let rev = published.rev;
+  let layout = resolvedLayout({ ...live, ...due }) as StoreLayoutSettings;
+  // a newer revision published while this ran: its own write may have landed before ours, so write it again
+  for (let round = 0; round < 2; round++) {
+    const after = await loadRows(storeId, pageKey);
+    const row = after.published;
+    if (after.head === rev || !row || row.rev !== after.head) break;
+    const next = await validateForWrite(storeId, row.document);
+    const store = await loadStore(storeId);
+    if (!next.ok || !next.definition || !store) break;
+    layout = await applyPublishedLayout(storeId, store, next.definition);
+    await markApplied(storeId, pageKey, row.rev, row.document);
+    rev = row.rev;
+  }
+  return { ok: true, value: { rev, layout } };
 }
 
 /**
@@ -1241,10 +1337,11 @@ export async function rollbackToRevision(args: {
       message: 'That revision is not ready to publish',
       errors: readinessErrors,
     };
+  const marked = markPending(v.definition, replacedParts(store, v.definition));
   const outcome = await publishNewRevision({
     storeId,
     pageKey,
-    definition: v.definition,
+    definition: marked as PageDefinition,
     baseRev,
     note: `rollback to rev ${targetRev}`,
     userId: args.userId,
@@ -1254,6 +1351,7 @@ export async function rollbackToRevision(args: {
   if (outcome === 'conflict')
     return conflict(storeId, pageKey, 'Another editor changed this page at the same time.');
   const layout = await applyPublishedLayout(storeId, store, v.definition);
+  await markApplied(storeId, pageKey, baseRev + 1, marked);
   return {
     ok: true,
     value: {

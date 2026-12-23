@@ -458,6 +458,48 @@ describe.each(['admin', 'orders'] as const)('%s: pages and accounts', app => {
     expect({ shown: auth().user?.id, ...jar }).toEqual({ shown: 'B', identity: 'B', store: 'B' });
   });
 
+  it('a second person who comes back signed in to the same browser tab is let in, not sent to /login', async () => {
+    nav.path = '/orders';
+    jar = { identity: 'B', store: 'B' };
+    const first = await tab(app);
+    expect(first.auth().user?.id).toBe('B');
+    await act(async () => {
+      void first.auth().logout();
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    first.view.unmount();
+    // The sign-in page uses up the one renewal without evidence that a tab has.
+    nav.path = '/login';
+    const signedOut = await tab(app);
+    await pass(5_000);
+    expect(signedOut.auth().user).toBeNull();
+    expect(sessionStorage.getItem('authProbe')).toBe('1');
+    expect(localStorage.getItem('hadSession')).toBeNull();
+    signedOut.view.unmount();
+    // A signed in on another Ebda page (the store's, with a passkey), which set both cookies.
+    jar = { identity: 'A', store: 'A' };
+    nav.path = '/orders';
+    const back = await tab(app);
+    await pass(5_000);
+    expect({ shown: back.auth().user?.id, ...jar }).toEqual({
+      shown: 'A',
+      identity: 'A',
+      store: 'A',
+    });
+    expect(localStorage.getItem('ebda.account')).toMatch(/^A /);
+  });
+
+  it('a Store cookie of another account is not enough when the identity service knows nobody', async () => {
+    nav.path = '/orders';
+    localStorage.removeItem('hadSession');
+    sessionStorage.setItem('authProbe', '1');
+    localStorage.setItem('ebda.account', 'B 1');
+    jar = { identity: null, store: 'A' };
+    const { auth } = await tab(app);
+    await pass(5_000);
+    expect(auth().user).toBeNull();
+  });
+
   it('the next person does not inherit the stored choices', async () => {
     const keys =
       app === 'admin'

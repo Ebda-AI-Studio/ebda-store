@@ -8,9 +8,9 @@ describe('builder tap targets at phone width', () => {
   it('section-name and block-name buttons are at least 44 px tall', () => {
     expect((tree.match(/flex min-h-11 min-w-0 flex-1 items-center gap-2/g) ?? []).length).toBe(2);
   });
-  it('the zoom group and its pills are 44 px tall on a phone, compact from sm up', () => {
-    expect(canvas).toContain('inline-flex h-11 items-center rounded-full');
-    expect(canvas).toContain('relative inline-flex h-11 min-w-11 items-center');
-    expect(canvas).not.toMatch(/inline-flex h-6 (items-center|min-w-11)/);
+  it('the zoom group and its pills are at least 44 px at every width', () => {
+    expect(canvas).toContain('inline-flex min-h-11 items-center rounded-full');
+    expect(canvas).toContain('inline-flex min-h-11 min-w-11 items-center');
+    expect(canvas).not.toMatch(/(sm:h-6|sm:min-w-0)/);
   });
 });

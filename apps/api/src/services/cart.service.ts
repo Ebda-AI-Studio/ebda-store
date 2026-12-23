@@ -28,43 +28,20 @@ import { PriceResolver } from './price-resolver.service';
 import { goldQuoteKey, goldQuotesForLines } from './gold-rate/gate';
 import { publicGoldPricingForLines } from './gold-rate/public';
 import { canSeeWholesaleOnly } from '../lib/audience';
+import { currentCart } from '../lib/current-cart';
+import { lineCannotBeSold } from '../lib/cart-line-sellable';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 import { STOREFRONT_PRODUCT_SELECT } from './product.service';
 import { resolveBundle, type ResolvedBundle } from './bundle.service';
-import {
-  storeDb,
-  storeRepo,
-  storeWriter,
-  type StoreReads,
-  type StoreRepo,
-} from '../lib/repo-factory';
-import { activePersonalisation, cleanNote, stripNote, type Resolved } from '@ebda/shared';
+import { storeDb, storeRepo, storeWriter, type StoreRepo } from '../lib/repo-factory';
+import { activePersonalisation, type Resolved } from '@ebda/shared';
+import { resolveLineNote } from '../lib/line-note';
 
 // Bilingual VARIANT_REQUIRED copy lives with the other line writers' guard;
 // re-exported for the cart's tests.
 export { VARIANT_REQUIRED_MESSAGE };
-
-/**
- * Resolve a customer's personalisation note against the product's config.
- * Off / no config → the note is dropped (null) so it can never split a line
- * on a product that does not take one. On → required and maxLength enforced
- * here, server-side; the PDP's disabled button is only a convenience.
- * Returns the error code instead of throwing so the bulk sync can skip a line.
- */
-export function resolveLineNote(
-  personalisation: unknown,
-  raw: unknown
-): { note: string | null } | { error: 'PERSONALISATION_REQUIRED' | 'PERSONALISATION_TOO_LONG' } {
-  const cfg = activePersonalisation(personalisation);
-  if (!cfg) return { note: null };
-  // Length is checked on the full (stripped, trimmed) text BEFORE the 200 cap:
-  // capping first silently cut a 250-char note to 200 and accepted it when
-  // maxLength was 200.
-  const full = stripNote(raw);
-  if (!full) return cfg.required ? { error: 'PERSONALISATION_REQUIRED' } : { note: null };
-  if (full.length > cfg.maxLength) return { error: 'PERSONALISATION_TOO_LONG' };
-  return { note: cleanNote(full) };
-}
+// Lives in lib so the order service does not reach into the cart service for it.
+export { resolveLineNote };
 
 /**
  * A bundle line in a cart response. Priced live — `unitPrice`/`total`/
@@ -85,6 +62,11 @@ export interface CartBundleView {
   unitPrice: number;
   total: number;
   available: number;
+  /**
+   * Off sale (switched off, a piece unpublished, the sale over): shown so it can be removed, never counted. A box that is
+   * only short of stock is not this: it stays counted, with `available` below `quantity`.
+   */
+  unavailable: boolean;
 }
 
 /**
@@ -134,6 +116,12 @@ async function tryResolveCartBundle(
  * Backoff buys nothing against an opponent that has already finished.
  */
 const AMBIENT_TX_RETRY = { retries: 1, baseDelayMs: 5 } as const;
+
+/**
+ * `onlyIfMissing` (the cart links): a line the cart already has is left as it is, never increased. With the cart's unique
+ * line rule this holds for two openings at once too: the loser gets P2002, re-reads, and finds the line.
+ */
+type LineOptions = { onlyIfMissing?: boolean };
 
 const WRITE_OPS = new Set([
   'create',
@@ -221,12 +209,27 @@ const CART_INCLUDE = {
           images: { take: 1, orderBy: { position: 'asc' } },
           // B2B minimum order quantity: public product data (it is shown on the PDP), needed to flag a line `belowMoq`.
           moq: true,
+          // Read ONLY to derive `stockLeft`, and stripped with the variant's stock in computeTotals.
+          trackInventory: true,
           // Read ONLY to derive the line's `unavailable` flag (#1766) and
           // stripped before the cart leaves this service — see computeTotals.
           deletedAt: true,
+          // Also only for `unavailable`, and also stripped there.
+          audience: true,
+          _count: { select: { variants: true } },
         },
       },
-      variant: { select: { id: true, title: true, titleAr: true, price: true } },
+      variant: {
+        select: {
+          id: true,
+          title: true,
+          titleAr: true,
+          price: true,
+          isActive: true,
+          inventory: true,
+          allowBackorder: true,
+        },
+      },
     },
   },
   // Raw rows only — `bundleId`/`quantity` is all we need. Display fields
@@ -239,6 +242,24 @@ type CartWithIncludes = Prisma.CartGetPayload<{ include: typeof CART_INCLUDE }>;
 
 export class CartService {
   /**
+   * Lines checkout would refuse for stock, by line id, with the number left. Lines of one piece (two personalisations of a
+   * size) draw on the same stock, so they are added up first. Backorder, where the store has it, is never short.
+   */
+  private static async shortStock(storeId: string, lines: CartWithIncludes['items']) {
+    const wanted = new Map<string, number>();
+    const key = (l: CartWithIncludes['items'][number]) => l.variant?.id ?? l.productId;
+    for (const l of lines) wanted.set(key(l), (wanted.get(key(l)) ?? 0) + l.quantity);
+    let short = lines.filter(
+      l => l.product.trackInventory && (l.variant ?? l.product).inventory < wanted.get(key(l))!
+    );
+    if (short.some(l => lineAllowsBackorder(l.product, l.variant, true))) {
+      const on = await featureService.isFeatureEnabled(storeId, 'inventory.backorder');
+      short = short.filter(l => !lineAllowsBackorder(l.product, l.variant, on));
+    }
+    return new Map(short.map(l => [l.id, Math.max(0, (l.variant ?? l.product).inventory)]));
+  }
+
+  /**
    * Price a cart's items + bundles into the shape every read/write path
    * returns. Factored out of `getOrCreate` so `view` (#1661 — a read-only
    * lookup that must NOT create a Cart row on a miss) prices an
@@ -250,12 +271,35 @@ export class CartService {
     buyer: BuyerIdentity = ANONYMOUS_BUYER,
     opts: { skipPricing?: boolean } = {}
   ) {
-    // #1766 / rows 3691, 3837: keep lines whose product is soft-deleted or not
-    // `active` (draft, archived) visible for removal, but exclude them from the
-    // subtotal. Checkout already refuses these products. The raw `deletedAt` stays inside this service.
+    // #1766 / rows 3691, 3837: keep lines checkout would refuse (lib/cart-line-sellable.ts) visible for removal, but
+    // exclude them from the subtotal. The raw `deletedAt`, `audience`, `_count` and `isActive` stay inside this service.
+    const member =
+      cart.items.some(item => item.product.audience === 'wholesale_only') &&
+      (await canSeeWholesaleOnly(storeId, buyer));
+    const stockLeft = await CartService.shortStock(
+      storeId,
+      cart.items.filter(item => !lineCannotBeSold(item, member))
+    );
     const items = cart.items.map(item => {
-      const { deletedAt, ...product } = item.product;
-      return { ...item, product, unavailable: deletedAt != null || product.status !== 'active' };
+      const {
+        deletedAt: _deletedAt,
+        audience: _audience,
+        trackInventory: _trackInventory,
+        _count,
+        ...product
+      } = item.product;
+      // `variant` is absent, not null, on a line without one in some callers: keep the line's own shape.
+      const variant = item.variant
+        ? (({ isActive: _isActive, inventory: _inventory, allowBackorder: _backorder, ...rest }) =>
+            rest)(item.variant)
+        : item.variant;
+      return {
+        ...item,
+        product,
+        variant,
+        unavailable: lineCannotBeSold(item, member),
+        ...(stockLeft.has(item.id) ? { stockLeft: stockLeft.get(item.id) } : {}),
+      };
     });
 
     // Every available loose line is priced by the ONE resolver for this buyer (Ruling B3b/B4): the variant price (or the
@@ -349,6 +393,15 @@ export class CartService {
       (cart.bundles ?? []).map(async (cb): Promise<CartBundleView | null> => {
         const resolved = await tryResolveCartBundle(storeId, cb.bundleId);
         if (!resolved) return null;
+        let available = resolved.isPurchasable ? resolved.available : 0;
+        // Short of stock, but the pieces that are short are on backorder: checkout takes the order, so it is not short.
+        if (
+          available >= 1 &&
+          available < cb.quantity &&
+          (resolved.availableWithBackorder ?? 0) >= cb.quantity &&
+          (await featureService.isFeatureEnabled(storeId, 'inventory.backorder'))
+        )
+          available = cb.quantity;
         return {
           id: cb.id,
           bundleId: cb.bundleId,
@@ -358,12 +411,14 @@ export class CartService {
           quantity: cb.quantity,
           unitPrice: resolved.price,
           total: resolved.price * cb.quantity,
-          available: resolved.available,
+          // A box checkout would refuse (a piece unpublished, the sale over) reads as none left, whatever the piece stock.
+          available,
+          unavailable: !resolved.isPurchasable && !resolved.isSoldOut,
         };
       })
     );
     const bundles = resolvedBundles.filter((b): b is CartBundleView => b !== null);
-    const bundlesSubtotal = bundles.reduce((sum, b) => sum + b.total, 0);
+    const bundlesSubtotal = bundles.reduce((sum, b) => sum + (b.unavailable ? 0 : b.total), 0);
 
     return { ...cart, items: pricedItems, bundles, subtotal: itemsSubtotal + bundlesSubtotal };
   }
@@ -381,16 +436,17 @@ export class CartService {
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
     buyer: BuyerIdentity = ANONYMOUS_BUYER
   ) {
-    const cart = await (
-      await storeDb(storeId)
-    ).cart.findFirst({
-      where: {
-        storeId,
-        OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])],
-      },
-      include: CART_INCLUDE,
-      orderBy: { updatedAt: 'desc' },
-    });
+    const db = await storeDb(storeId);
+    const cart = await currentCart(
+      who =>
+        db.cart.findFirst({
+          where: { storeId, ...who },
+          include: CART_INCLUDE,
+          orderBy: { updatedAt: 'desc' },
+        }),
+      sessionId,
+      customerId
+    );
 
     if (!cart) {
       return {
@@ -420,22 +476,24 @@ export class CartService {
   ) {
     // Try to find an existing cart for this session (or customer).
     //
-    // orderBy: updatedAt desc — when a customer logs in mid-session,
+    // Most recently touched first: when a customer logs in mid-session,
     // BOTH their fresh session cart AND their older customer cart may
-    // match the OR clause. Without an explicit order, Postgres returns
-    // either at random which can resurrect an empty stale cart and
-    // cause a spurious EMPTY_CART on POST /orders. Returning the
-    // most-recently-touched cart matches the user's mental model
-    // ("my current cart") and prevents the test-order-cancel flakiness.
+    // match. Without an explicit order, Postgres returns either at random,
+    // which can resurrect an empty stale cart and cause a spurious
+    // EMPTY_CART on POST /orders. "My current cart" is the one touched last.
     const repo = await storeRepo(storeId);
-    let cart = await repo.db.cart.findFirst({
-      where: {
-        storeId,
-        OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])],
-      },
-      include: CART_INCLUDE,
-      orderBy: { updatedAt: 'desc' },
-    });
+    const findCurrent = () =>
+      currentCart(
+        who =>
+          repo.db.cart.findFirst({
+            where: { storeId, ...who },
+            include: CART_INCLUDE,
+            orderBy: { updatedAt: 'desc' },
+          }),
+        sessionId,
+        customerId
+      );
+    let cart = await findCurrent();
 
     if (!cart) {
       try {
@@ -475,13 +533,7 @@ export class CartService {
       } catch (err) {
         // P2002 = Prisma unique constraint violation
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-          const existing = await repo.db.cart.findFirst({
-            where: {
-              storeId,
-              OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])],
-            },
-            include: CART_INCLUDE,
-          });
+          const existing = await findCurrent();
           if (!existing) {
             throw err; // Unexpected — re-throw
           }
@@ -515,7 +567,8 @@ export class CartService {
     variantId?: string,
     rawNote?: string | null,
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
-    buyer: BuyerIdentity = ANONYMOUS_BUYER
+    buyer: BuyerIdentity = ANONYMOUS_BUYER,
+    opts: LineOptions = {}
   ) {
     // Get or create cart first (outside transaction since getOrCreate has its own retry logic)
     const cart = await this.getOrCreate(storeId, sessionId, customerId, buyer);
@@ -626,6 +679,7 @@ export class CartService {
         // repo-tx: tx is the store repo client (doTx) on a DO store
         where: { cartId: cart.id, productId, variantId: variantId ?? null, note },
       });
+      if (existingItem && opts.onlyIfMissing) return;
 
       if (existingItem) {
         const newQuantity = existingItem.quantity + quantity;
@@ -768,11 +822,16 @@ export class CartService {
     customerId?: string
   ): Promise<{ acknowledged: number }> {
     const repo = await storeRepo(storeId);
-    const cart = await repo.db.cart.findFirst({
-      where: { storeId, OR: [{ sessionId }, ...(customerId ? [{ customerId }] : [])] },
-      orderBy: { updatedAt: 'desc' },
-      select: { id: true },
-    });
+    const cart = await currentCart(
+      who =>
+        repo.db.cart.findFirst({
+          where: { storeId, ...who },
+          orderBy: { updatedAt: 'desc' },
+          select: { id: true, updatedAt: true },
+        }),
+      sessionId,
+      customerId
+    );
     if (!cart) return { acknowledged: 0 };
     const lines = await repo.db.cartItem.findMany({
       where: { cartId: cart.id, quotedUnitPrice: { not: null } },
@@ -823,10 +882,11 @@ export class CartService {
     quantity: number = 1,
     customerId?: string,
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
-    buyer: BuyerIdentity = ANONYMOUS_BUYER
+    buyer: BuyerIdentity = ANONYMOUS_BUYER,
+    opts: LineOptions = {}
   ): Promise<
     | { ok: true; cart: Awaited<ReturnType<typeof CartService.getOrCreate>> }
-    | { ok: false; error: 'bundle_not_purchasable' | 'insufficient_stock' }
+    | { ok: false; error: 'bundle_not_purchasable' | 'insufficient_stock' | 'bundle_needs_text' }
   > {
     const cart = await this.getOrCreate(storeId, sessionId, customerId, buyer);
 
@@ -841,6 +901,15 @@ export class CartService {
       return { ok: false, error: 'bundle_not_purchasable' };
     }
 
+    // A box has no field for a piece's own text, so it is refused here rather than at checkout (row 3837).
+    const pieces = await repo.db.bundleItem.findMany({
+      where: { bundleId },
+      select: { product: { select: { personalisation: true } } },
+    });
+    if (pieces.some(p => activePersonalisation(p.product.personalisation)?.required)) {
+      return { ok: false, error: 'bundle_needs_text' };
+    }
+
     // Read-check-write for the (cartId, bundleId) line. Mirrors addItem's
     // writeLine: under the ambient tenant transaction (cart.routes.ts's
     // mount always opens one — see tenant-context.ts) this runs inline on
@@ -853,6 +922,7 @@ export class CartService {
       tx: Prisma.TransactionClient
     ): Promise<{ ok: true } | { ok: false; error: 'insufficient_stock' }> => {
       const existing = await tx.cartBundle.findFirst({ where: { cartId: cart.id, bundleId } }); // repo-tx: tx is the store repo client (doTx) on a DO store
+      if (existing && opts.onlyIfMissing) return { ok: true };
       const targetQuantity = (existing?.quantity ?? 0) + quantity;
 
       if (targetQuantity > resolved.available) {
@@ -958,7 +1028,8 @@ export class CartService {
     items: Array<{ productId: string; quantity: number; variantId?: string; note?: string | null }>,
     customerId?: string,
     /** Who the prices are for (lib/buyer-identity.ts); default anonymous = retail + public tiers. */
-    buyer: BuyerIdentity = ANONYMOUS_BUYER
+    buyer: BuyerIdentity = ANONYMOUS_BUYER,
+    opts: LineOptions = {}
   ) {
     const cart = await this.getOrCreate(storeId, sessionId, customerId, buyer);
 
@@ -1105,6 +1176,7 @@ export class CartService {
         const variant = item.variantId ? variantById.get(item.variantId)! : null;
 
         const existing = existingByLine.get(lineKey(item.productId, item.variantId, item.note));
+        if (existing && opts.onlyIfMissing) continue;
         const targetQuantity = (existing?.quantity ?? 0) + item.quantity;
 
         const availableInventory = variant ? variant.inventory : product.inventory;
@@ -1276,7 +1348,9 @@ export class CartService {
         item.variant,
         backorderFeatureEnabled
       );
+      // Stepping DOWN is never refused: it is how a shopper gets a short line back within stock.
       if (
+        !(quantity <= item.quantity) &&
         item.product.trackInventory &&
         stockHolder.inventory < quantity &&
         !effectiveAllowBackorder

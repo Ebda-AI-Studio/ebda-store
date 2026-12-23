@@ -143,7 +143,7 @@ describe('resolveCustomerContext', () => {
   });
 
   it('SESSION / merchant pick: the group is whatever the shared buyer-group loader returns', async () => {
-    mockLoadBuyerGroup.mockResolvedValue({ id: 'vip' });
+    mockLoadBuyerGroup.mockResolvedValue({ id: 'vip', isActive: true });
     mockPrisma.order.count.mockResolvedValue(3);
     const buyer = sessionBuyer('user-1');
     const ctx = await resolveCustomerContext(STORE, { phone: 'ignored', email: 'ignored' }, buyer);

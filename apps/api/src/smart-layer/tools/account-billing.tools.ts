@@ -34,7 +34,7 @@ import {
 } from '../../services/billing/charge-amount';
 import { StoreService } from '../../services/store.service';
 import { OnboardingService } from '../../services/onboarding.service';
-import { chooseInstapayPlan } from '../../services/billing/account.service';
+import { chooseInstapayPlan, instapayDetails } from '../../services/billing/account.service';
 import {
   cancelSubscription,
   changePlan,
@@ -477,20 +477,31 @@ const instapayPlanChoose = change<{ planCode: string; interval: Interval }>({
   undo: 'irreversible', // choosing again overwrites it, but a reference is issued and the payment claim is Ebda Store's to review
   gate: BILLING_GATE,
   audit: { action: 'billing.instapay_plan_chosen', resourceType: 'store_subscription' },
-  state: (ctx, a) => billingState(ctx.storeId, a.planCode),
+  state: async (ctx, a) => {
+    const [st, transfer] = await Promise.all([
+      billingState(ctx.storeId, a.planCode),
+      instapayDetails(ctx.storeId, { planCode: a.planCode, interval: a.interval }),
+    ]);
+    // What the receipt will be checked against when it is not the plan's price (the one place that says it: `instapayDetails`).
+    return { ...st, difference: transfer?.prorated ? transfer.amountMinor : null };
+  },
   describe: (_ctx, a, state) => {
-    const st = state as BState;
+    const st = state as BState & { difference?: number | null };
     const t = targetOf(st, a.planCode);
     const price = targetPrice(t, a.interval);
+    const difference = st.difference ?? null;
+    const total = difference ?? amountOf(price, st)?.totalMinor ?? null;
     return {
       summary: pair(
-        `الدفع بانستاباي لباقة ${t.name.ar} (${a.interval === 'yearly' ? 'سنوي' : 'شهري'}): المطلوب تحويله ${egp(amountOf(price, st)?.totalMinor ?? null)} جنيه شامل الضريبة. مفيش حاجة هتتخصم دلوقتي، وهتحول وترفع صورة الإيصال من شاشة الاشتراك.`,
-        `Pay for ${t.name.en} (${a.interval}) by InstaPay: the transfer is ${egp(amountOf(price, st)?.totalMinor ?? null)} EGP including VAT. Nothing is charged now; you transfer and upload the receipt on the billing screen.`
+        `الدفع بانستاباي لباقة ${t.name.ar} (${a.interval === 'yearly' ? 'سنوي' : 'شهري'}): المطلوب تحويله ${egp(total)} جنيه شامل الضريبة. مفيش حاجة هتتخصم دلوقتي، وهتحول وترفع صورة الإيصال من شاشة الاشتراك.`,
+        `Pay for ${t.name.en} (${a.interval}) by InstaPay: the transfer is ${egp(total)} EGP including VAT. Nothing is charged now; you transfer and upload the receipt on the billing screen.`
       ),
       rows: [
         row('الباقة', 'Plan', st.pendingPlanCode ?? st.planCode, t.code),
         row('الدورة', 'Period', st.interval, a.interval),
-        ...amountRows(price, st),
+        ...(difference === null
+          ? amountRows(price, st)
+          : [row('الإجمالي بالجنيه', 'Total in EGP', null, egp(difference))]),
       ],
       affectedCount: 1,
     };

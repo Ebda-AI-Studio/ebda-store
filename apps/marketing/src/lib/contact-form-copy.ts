@@ -23,6 +23,11 @@ export interface ContactFormCopy {
   submit: string;
   sending: string;
   errorSummary: string;
+  /** Short field names for the lines of the error box, so each line says which field it is about. */
+  fieldNames: Record<
+    'name' | 'company' | 'phone' | 'email' | 'topic' | 'message' | 'consent',
+    string
+  >;
   errors: Record<
     | 'required'
     | 'too_long'
@@ -39,6 +44,8 @@ export interface ContactFormCopy {
   tooFast: string;
   rateLimited: string;
 }
+
+export { errorLine } from './contact-error-line';
 
 /** Standalone (no other copy) so the client-side contact form does not bundle the whole site copy. */
 export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
@@ -64,6 +71,15 @@ export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
     submit: 'إرسال',
     sending: 'جاري الإرسال…',
     errorSummary: 'في حقول محتاجة تتصلّح:',
+    fieldNames: {
+      name: 'الاسم',
+      company: 'الشركة أو المتجر',
+      phone: 'رقم الموبايل',
+      email: 'الإيميل',
+      topic: 'الموضوع',
+      message: 'رسالتك',
+      consent: 'الموافقة',
+    },
     errors: {
       required: 'الحقل ده مطلوب.',
       too_long: 'النص أطول من المسموح.',
@@ -101,6 +117,15 @@ export const CONTACT_FORM_COPY: Record<Locale, ContactFormCopy> = {
     submit: 'Send',
     sending: 'Sending…',
     errorSummary: 'Some fields need fixing:',
+    fieldNames: {
+      name: 'Name',
+      company: 'Company or store',
+      phone: 'Mobile number',
+      email: 'Email',
+      topic: 'Topic',
+      message: 'Message',
+      consent: 'Consent',
+    },
     errors: {
       required: 'This field is required.',
       too_long: 'This is longer than allowed.',

@@ -80,13 +80,19 @@ describe('Ebda Chat page', () => {
       const p = WHATSAPP_PAGE[l];
       expect(p.h1).toBe(
         l === 'ar'
-          ? 'ابدأ شات — بيع، ورُدّ على عملائك على واتساب'
-          : 'Ebda Chat — sell and support your customers on WhatsApp'
+          ? 'ابدأ شات — صندوق واحد لرسايل عملائك على واتساب'
+          : 'Ebda Chat — one shared inbox for your customers on WhatsApp'
       );
       expect(p.lead).toContain(
         l === 'ar'
-          ? 'أكّد الطلبات وابعت الحملات لعملائك على واتساب من مكان واحد'
-          : 'Confirm orders and send campaigns to your customers on WhatsApp, all in one place'
+          ? 'فريقك كله بيرد من مكان واحد، والطلبات بتتأكّد على واتساب'
+          : 'Your whole team replies from one place and orders are confirmed on WhatsApp'
+      );
+      // CHAT-OPENS-SOON-1222: said near the top, and campaigns belong to the bigger packages only
+      const page = renderToStaticMarkup(<WhatsAppPage locale={l} />);
+      expect(page).toContain(p.soon.line);
+      expect(page.split(`<li>${p.pricing.campaigns}</li>`)).toHaveLength(
+        WHATSAPP_MONTHLY_PACKAGES.filter(x => x.features.campaigns).length + 1
       );
       expect(p.lead).toContain(
         l === 'ar'

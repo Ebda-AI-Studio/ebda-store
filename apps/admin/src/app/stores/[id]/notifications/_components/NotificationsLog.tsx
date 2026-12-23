@@ -1,16 +1,21 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { LoadedList } from '@/components/LoadedList';
 import type { NotificationLog } from './types';
 import { withNumerals } from '@ebda/shared';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 interface NotificationsLogProps {
   logs: NotificationLog[];
+  /** The failed read's message: it replaces the "no messages" block. */
+  error: string | null;
+  onRetry: () => void;
   total: number;
   page: number;
   limit: number;
@@ -35,6 +40,8 @@ const CHANNEL_LABEL_KEYS: Record<string, string> = {
  */
 export function NotificationsLog({
   logs,
+  error,
+  onRetry,
   total,
   page,
   limit,
@@ -60,7 +67,10 @@ export function NotificationsLog({
       header: t('columns.timestamp'),
       cell: log => (
         <span className="text-sm text-muted-foreground whitespace-nowrap">
-          {new Date(log.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(log.createdAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },
@@ -153,13 +163,15 @@ export function NotificationsLog({
         </div>
       </div>
 
-      <DataTable<NotificationLog>
-        ariaLabel={t('tableLabel')}
-        columns={columns}
-        rows={logs}
-        rowKey={log => log.id}
-        emptyState={emptyState}
-      />
+      <LoadedList error={error} onRetry={onRetry} hasRows={logs.length > 0}>
+        <DataTable<NotificationLog>
+          ariaLabel={t('tableLabel')}
+          columns={columns}
+          rows={logs}
+          rowKey={log => log.id}
+          emptyState={emptyState}
+        />
+      </LoadedList>
 
       {logs.length > 0 && pages > 1 && (
         <div className="flex items-center justify-between px-6 py-4 rounded-md border border-border bg-card">

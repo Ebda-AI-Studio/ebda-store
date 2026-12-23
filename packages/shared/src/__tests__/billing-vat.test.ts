@@ -9,11 +9,21 @@ describe('billing VAT math (integer minor units)', () => {
     n => {
       for (const bp of [1400, 0]) {
         const a = addVat(n, bp);
-        expect(a.grossMinor).toBe(a.netMinor + a.vatMinor);
+        const addedVat = Math.round((n * bp) / 10_000);
+        expect(a).toEqual({
+          netMinor: n,
+          vatMinor: addedVat,
+          grossMinor: n + addedVat,
+          rateBp: bp,
+        });
         const s = splitGross(n, bp);
-        expect(s.grossMinor).toBe(s.netMinor + s.vatMinor);
-        expect(s.vatMinor).toBeGreaterThanOrEqual(0);
-        expect(s.vatMinor).toBeLessThanOrEqual(n);
+        const includedVat = Math.round((n * bp) / (10_000 + bp));
+        expect(s).toEqual({
+          grossMinor: n,
+          vatMinor: includedVat,
+          netMinor: n - includedVat,
+          rateBp: bp,
+        });
       }
     }
   );
@@ -28,10 +38,10 @@ describe('billing VAT math (integer minor units)', () => {
     expect(splitGross(100).vatMinor).toBe(12); // 12.28 -> 12
   });
 
-  it('the two directions agree within one minor unit', () => {
+  it('adding and then splitting VAT preserves the original net minor units', () => {
     for (let n = 0; n < 5000; n++) {
       const g = addVat(n).grossMinor;
-      expect(Math.abs(splitGross(g).netMinor - n)).toBeLessThanOrEqual(1);
+      expect(splitGross(g).netMinor, `net ${n} from gross ${g}`).toBe(n);
     }
   });
 

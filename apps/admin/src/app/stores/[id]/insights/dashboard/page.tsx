@@ -1,6 +1,7 @@
 'use client';
 
 import { formatPrice, formatSignedPercent, intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
@@ -49,6 +50,7 @@ interface InsightsDashboard {
   /** Fraction 0..1 over identifiable buyers (customer or guest contact); null = unknown. */
   repeatPurchaseRate: number | null;
   repeatPurchaseBuyers?: number;
+  buyersPartial?: boolean;
   topSegment: TopSegment | null;
   topSkus: TopSku[];
   /** Store took guest orders in the last 30d — funnel checkouts miss guest carts. */
@@ -200,6 +202,7 @@ export default function InsightsDashboardPage() {
                 {formatSignedPercent(aovChange)}
               </p>
             )}
+            <p className="text-sm text-muted-foreground">{t('aovBasis')}</p>
           </div>
 
           {/* MRR / 30d revenue */}
@@ -222,6 +225,9 @@ export default function InsightsDashboardPage() {
                 ? t('repeatPurchaseUnknown')
                 : t('repeatPurchaseBasis', { count: data.repeatPurchaseBuyers ?? 0 })}
             </p>
+            {data.buyersPartial && (
+              <p className="text-sm text-muted-foreground">{t('buyersPartial')}</p>
+            )}
           </div>
 
           {/* Top segment */}
@@ -301,7 +307,10 @@ export default function InsightsDashboardPage() {
               {data.velocityAsOf && (
                 <span className="text-xs text-muted-foreground whitespace-nowrap">
                   {t('asOf')}:{' '}
-                  {new Date(data.velocityAsOf).toLocaleString(intlLocaleForUi(), withNumerals())}
+                  {new Date(data.velocityAsOf).toLocaleString(
+                    intlLocaleForUi(),
+                    withNumerals({ timeZone: storeTimeZone() })
+                  )}
                 </span>
               )}
             </div>

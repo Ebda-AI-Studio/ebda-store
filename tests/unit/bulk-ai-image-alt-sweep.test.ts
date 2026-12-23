@@ -39,6 +39,7 @@ vi.mock('../../apps/api/src/lib/ai/product-alt-text-generator', () => ({
 }));
 
 const mockFindManyProduct = vi.fn();
+const mockTouchProduct = vi.fn();
 // the sweep writes through the guarded row writer (NEVER-OVERWRITE-1): one conditional `updateMany` per image, matching only
 // while the column is still blank (or still the value the job read)
 const mockUpdateProductImage = vi.fn();
@@ -61,6 +62,7 @@ vi.mock('@ebda/database', () => ({
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
   storeWriter: async () => ({
     productImage: { updateMany: (...args: unknown[]) => mockUpdateProductImage(...args) },
+    product: { updateMany: (...args: unknown[]) => mockTouchProduct(...args) },
     bulkAiJob: { update: (...args: unknown[]) => mockUpdateJob(...args) },
   }),
   storeDb: async () => ({
@@ -91,6 +93,7 @@ beforeEach(async () => {
   mockGenerateProductAltText.mockReset();
   mockReplaceText.mockReset();
   mockFindManyProduct.mockReset();
+  mockTouchProduct.mockReset();
   mockUpdateProductImage.mockReset();
   mockFindUniqueJob.mockReset();
   mockUpdateJob.mockReset();
@@ -124,6 +127,7 @@ describe('bulk-ai-image-alt sweep', () => {
     await runSweep({ jobId: 'job-1', storeId: 'store-1' });
 
     expect(mockGenerateProductAltText).not.toHaveBeenCalled();
+    expect(mockTouchProduct).not.toHaveBeenCalled();
     const finalCall = mockUpdateJob.mock.calls[mockUpdateJob.mock.calls.length - 1][0];
     expect(finalCall.data.skipped).toBe(1);
   });
@@ -155,6 +159,11 @@ describe('bulk-ai-image-alt sweep', () => {
     expect(mockUpdateProductImage).toHaveBeenCalledWith({
       where: { id: 'img-2', OR: [{ alt: null }, { alt: '' }] },
       data: { alt: 'A generated alt string' },
+    });
+    // the merchant asked for this run: the product counts as edited (row 1058)
+    expect(mockTouchProduct).toHaveBeenCalledWith({
+      where: { id: { in: ['p1'] }, storeId: 'store-1' },
+      data: { updatedAt: expect.any(Date) },
     });
     const finalCall = mockUpdateJob.mock.calls[mockUpdateJob.mock.calls.length - 1][0];
     expect(finalCall.data.filled).toBe(1);

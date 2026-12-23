@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale } from 'next-intl';
+import { localizedName, orderLineVariantTitle } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import type { OrderDetail, WarehouseAllocation } from './types';
 
@@ -20,8 +21,9 @@ export function WarehouseCard({ order }: WarehouseCardProps) {
       order.items?.find(i => r.orderItemId && i.id === r.orderItemId) ??
       order.items?.find(i => i.productId === r.productId);
     if (!item) return r.productId;
-    const variant = locale === 'ar' ? (item.variantNameAr ?? item.variantName) : item.variantName;
-    return variant ? `${item.productName} · ${variant}` : item.productName;
+    const variant = orderLineVariantTitle(item, locale === 'ar');
+    const product = localizedName(item.productName, item.product?.nameAr, locale === 'ar');
+    return variant ? `${product} · ${variant}` : product;
   };
   // Ruling WAREHOUSE-ROUTE-3: one line can ship from several warehouses; show it once with every warehouse and its quantity
   const lines = new Map<string, { first: WarehouseAllocation; parts: WarehouseAllocation[] }>();

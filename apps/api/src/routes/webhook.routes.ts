@@ -23,6 +23,7 @@ import {
 import { config } from '../config';
 import { auditLog } from '../middleware/security';
 import logger from '../lib/logger';
+import { sendPaymentUnconfirmed } from '../lib/payment-unconfirmed-page';
 import { hasStoresOnBackend } from '../lib/store-backend';
 import { storeMoney } from '../lib/repo-factory';
 import { shippingCarrierService } from '../services/shipping-carrier.service';
@@ -1018,42 +1019,39 @@ router.get('/payment/callback', async (req: Request, res: Response) => {
       ? resolveStoreFromWebhookRef({ transactionId, provider: callbackProvider })
       : null;
 
-  // Resolve the correct storefront URL — custom domain if the store has one,
-  // otherwise fall back to the platform's web URL.
-  async function getStorefrontUrl(storeId: string | null): Promise<string> {
+  // The shop's own address (its domain if it has one), or null: the platform host has no checkout page to fall back to.
+  async function getStorefrontUrl(storeId: string): Promise<string | null> {
     try {
-      if (!storeId) return config.webUrl;
       const store = await storefrontForStoreId(storeId);
-      if (store) return storefrontOrigin(store);
-      return config.webUrl;
+      return store ? storefrontOrigin(store) : null;
     } catch {
-      return config.webUrl;
+      return null;
     }
   }
 
   if (!transactionId) {
-    res.redirect(`${config.webUrl}/checkout/error?reason=missing_transaction`);
+    sendPaymentUnconfirmed(res);
     return;
   }
 
+  // The shop, once known: a failure after that leaves the shopper waiting on their shop, never on an error that
+  // could read as "pay again" (the webhook decides the payment).
+  let shopUrl: string | null = null;
   try {
     // Under strict RLS the payment is found inside its store's scope (the store comes from
     // the same definer the webhooks use).
     const callbackStoreId = await resolveCallbackStore();
     // No store owns the reference (yet): nothing to ask a gateway about, and a storeless status read could only consult
-    // Postgres, gone from the Worker. The shopper lands on the pending page, which polls the order (the webhook decides).
-    if (!callbackStoreId) {
-      res.redirect(
-        `${config.webUrl}/checkout/pending?transaction=${encodeURIComponent(transactionId)}`
-      );
+    // Postgres, gone from the Worker.
+    const baseUrl = callbackStoreId ? await getStorefrontUrl(callbackStoreId) : null;
+    if (!callbackStoreId || !baseUrl) {
+      sendPaymentUnconfirmed(res);
       return;
     }
-    const [status, baseUrl] = await Promise.all([
-      withStore(callbackStoreId, () =>
-        PaymentService.getPaymentStatus(transactionId, callbackProvider, callbackStoreId)
-      ),
-      getStorefrontUrl(callbackStoreId),
-    ]);
+    shopUrl = baseUrl;
+    const status = await withStore(callbackStoreId, () =>
+      PaymentService.getPaymentStatus(transactionId, callbackProvider, callbackStoreId)
+    );
 
     if (status.status === 'completed') {
       res.redirect(`${baseUrl}/checkout/success?transaction=${encodeURIComponent(transactionId)}`);
@@ -1062,11 +1060,19 @@ router.get('/payment/callback', async (req: Request, res: Response) => {
         `${baseUrl}/checkout/error?reason=${encodeURIComponent(status.failureReason || status.status)}`
       );
     } else {
-      res.redirect(`${baseUrl}/checkout/pending?transaction=${encodeURIComponent(transactionId)}`);
+      res.redirect(
+        `${baseUrl}/checkout/success?state=pending&transaction=${encodeURIComponent(transactionId)}`
+      );
     }
   } catch (error) {
     logger.error({ err: error }, '[CALLBACK ERROR] Failed to process payment callback');
-    res.redirect(`${config.webUrl}/checkout/error?reason=unknown`);
+    if (!shopUrl) {
+      sendPaymentUnconfirmed(res);
+      return;
+    }
+    res.redirect(
+      `${shopUrl}/checkout/success?state=pending&transaction=${encodeURIComponent(transactionId)}`
+    );
   }
 });
 
@@ -1083,14 +1089,19 @@ router.get('/payment/error', async (req: Request, res: Response) => {
   );
 
   // Resolve storefront URL for the order's store
-  let baseUrl = config.webUrl;
+  let baseUrl: string | null = null;
   if (transaction_id) {
     try {
       const store = await getStorefrontForPaymentRef(String(transaction_id));
       if (store) baseUrl = storefrontOrigin(store);
     } catch {
-      // Fall back to platform URL
+      // no shop to return to
     }
+  }
+
+  if (!baseUrl) {
+    sendPaymentUnconfirmed(res);
+    return;
   }
 
   res.redirect(
