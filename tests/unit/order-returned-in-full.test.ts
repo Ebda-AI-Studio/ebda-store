@@ -5,6 +5,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { returnedInFullIds } from '../../apps/api/src/lib/order-refunds';
 
+const { storeDb } = vi.hoisted(() => ({ storeDb: vi.fn() }));
+vi.mock('../../apps/api/src/lib/repo-factory', () => ({ storeDb }));
+
 interface Ret {
   id: string;
   orderId: string;
@@ -45,9 +48,10 @@ const ret = (id: string, amount: number, items: Ret['items'], type = 'return'): 
   amount,
   items,
 });
-const run = async (returns: Ret[], o = order) => [
-  ...(await returnedInFullIds(fakeDb(returns) as never, 's1', [o])),
-];
+const run = async (returns: Ret[], o = order) => {
+  storeDb.mockResolvedValue(fakeDb(returns));
+  return [...(await returnedInFullIds('s1', [o]))];
+};
 
 const first = ret('r1', 600, [{ orderItemId: 'a', quantity: 2 }]);
 const last = ret('r2', 400, [{ orderItemId: 'b', quantity: 1 }]);
@@ -70,10 +74,10 @@ describe('returnedInFullIds', () => {
   });
 
   it('does not label an order whose money was never taken', async () => {
-    const db = fakeDb([first, last]);
+    storeDb.mockClear();
     const unpaid = { ...order, paymentStatus: 'unpaid' };
-    expect([...(await returnedInFullIds(db as never, 's1', [unpaid]))]).toEqual([]);
-    expect(db.return.findMany).not.toHaveBeenCalled();
+    expect([...(await returnedInFullIds('s1', [unpaid]))]).toEqual([]);
+    expect(storeDb).not.toHaveBeenCalled(); // nothing is read for it
   });
 
   it('leaves a refunded or cancelled order to its own status', async () => {

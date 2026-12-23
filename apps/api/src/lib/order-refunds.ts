@@ -4,7 +4,7 @@
  * returns' refund_amount, sum of its payments.refunded_amount) - one refund is recorded on both, so they are never added.
  * Works on Postgres and on a StoreDO store (`db` is `storeDb(storeId)`).
  */
-import type { storeDb } from './repo-factory';
+import { storeDb } from './repo-factory';
 import {
   latestPaymentIsOnline,
   NON_REVENUE_ORDER_STATUSES,
@@ -172,7 +172,6 @@ export async function topCustomersNet(
  * delivery fee that was kept leaves money, so neither counts. Money is read only for orders whose units are all back.
  */
 export async function returnedInFullIds(
-  db: StoreDbClient,
   storeId: string,
   orders: ReadonlyArray<{
     id: string;
@@ -191,6 +190,7 @@ export async function returnedInFullIds(
       (o.items?.length ?? 0) > 0
   );
   if (open.length === 0) return new Set();
+  const db = await storeDb(storeId);
   const rows = (await db.return.findMany({
     where: {
       storeId,

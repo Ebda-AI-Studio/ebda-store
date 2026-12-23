@@ -721,9 +721,8 @@ export class OrderService {
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
     // Row 4240: a label for orders that came back in full. Display only: the list must still load.
     const full = await returnedInFullIds(
-      repo.db as never,
       storeId,
-      pageRows as unknown as Parameters<typeof returnedInFullIds>[2]
+      pageRows as unknown as Parameters<typeof returnedInFullIds>[1]
     ).catch(err => {
       logger.warn({ err, storeId }, '[order.list] returned-in-full label unavailable');
       return new Set<string>();
