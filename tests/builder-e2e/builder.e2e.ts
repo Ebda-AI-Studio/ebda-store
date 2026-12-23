@@ -56,6 +56,9 @@ async function openBuilder(page: Page) {
   await page.goto(`/stores/${STORE_ID}/builder`);
   await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('html')).toHaveAttribute('dir', locale() === 'ar' ? 'rtl' : 'ltr');
+  // `next dev` paints its own badge (<nextjs-portal>) over the bottom corner, and keeps the "Issues" one even with
+  // devIndicators off. It is not admin UI and it takes clicks on the controls under it at 390 and 820 px.
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
 }
 
 async function structure(page: Page) {
@@ -386,9 +389,6 @@ test('section design: typography and dividers are editors in the panel, never a 
   await page.getByTestId('tree-select-categories').click();
   await settings(page);
   await page.getByRole('tab', { name: L('التصميم', 'Design') }).click();
-  // `next dev` paints its own indicator (<nextjs-portal>) over the page. It is not admin UI, and with Next 16.5 it took the
-  // click on the row below at 390 and 820 px ("nextjs-portal ... intercepts pointer events"), so hide it as the tap-target suite does.
-  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
   // typography and dividers sit in the collapsed "Advanced" group of the design tab (#397): open it
   await page.getByTestId('advanced-design').getByRole('button').first().click();
   await expect(page.getByTestId('section-typography-field')).toBeVisible();
@@ -1007,4 +1007,34 @@ test('Leave in the unsaved-changes dialog really leaves the editor', async ({ pa
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: L('اخرج من غير حفظ', 'Leave without saving') }).click();
   await expect(page).not.toHaveURL(/\/builder/);
+});
+
+// Register 3552/3408: a real browser delivers a burst of keys with no yield between them. A state write per keystroke was a
+// nested update per key, so React stopped at 50 (#185) and the 53rd letter vanished from the slide's text.
+test('a slide text field keeps every letter of a long burst of keystrokes', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', m => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', e => errors.push(e.message));
+  await openBuilder(page);
+  await structure(page);
+  await page.locator('[data-testid^="tree-block-hero-"] button').first().click();
+  await settings(page);
+  const field = page.getByTestId('field-alt');
+  const text = 'Grey ring on soft grey velvet cushion with studio light, seen from above';
+  await field.evaluate((el, value) => {
+    const input = el as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    for (const ch of Array.from(value)) {
+      set.call(input, input.value + ch);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }, text);
+  await expect(field).toHaveValue(text);
+  // and as real key events with no pause between them
+  await field.fill('');
+  await field.pressSequentially(text, { delay: 0 });
+  await expect(field).toHaveValue(text);
+  expect(errors.filter(e => /Maximum update depth|#185/.test(e))).toEqual([]);
 });

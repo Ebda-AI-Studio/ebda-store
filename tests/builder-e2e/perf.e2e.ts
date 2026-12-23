@@ -149,6 +149,15 @@ test('keystroke -> canvas paint stays inside the budget', async ({ page, browser
   test.skip(!phone && !laptop, 'budgets are defined for the laptop and the 390 phone profile');
   await openBuilder(page, phone);
   const { p95s, n, value } = await measurePasses(page, SAMPLES, PASSES);
+  // Register 3360: the absolute budget moves with the runner. This prints how fast THIS machine is (a fixed CPU loop, same
+  // page, same throttle) next to the p95, so a same-job baseline can be set from real CI numbers instead of a guess.
+  const calibration = await page.evaluate(() => {
+    const t = performance.now();
+    let x = 0;
+    for (let i = 0; i < 3e7; i++) x = (x + i) % 1_000_003;
+    return performance.now() - t + (x < 0 ? 1 : 0);
+  });
+  console.log(`PERF calibration ${phone ? 'phone4x' : 'laptop'} ${calibration.toFixed(1)}ms`);
   console.log(
     `PERF keystroke-to-paint ${phone ? 'phone4x' : 'laptop'} n=${n} p95=${value.toFixed(1)}ms ` +
       `(median of ${PASSES} passes: ${p95s.map(v => v.toFixed(1)).join(' / ')})`

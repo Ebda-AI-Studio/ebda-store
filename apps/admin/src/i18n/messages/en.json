@@ -12396,6 +12396,8 @@
     "publishing": "Publishing…",
     "published": "Published — your store shows the new page.",
     "publishFailed": "Publish failed. Your draft is saved; try again.",
+    "publishNotSaved": "Not published: your last change could not be saved. It is still here; try again.",
+    "nothingToPublish": "Nothing was published: there is no new change to publish.",
     "publishBlocked": {
       "title": "Not published yet. Your draft is saved. Fix these first:"
     },
@@ -12403,9 +12405,11 @@
     "status": {
       "loading": "Loading…",
       "saved": "Draft saved",
+      "savedHint": "Saved as a draft. Your store shows it only after you press Publish.",
       "dirty": "Unsaved changes",
       "saving": "Saving…",
       "error": "Not saved — fix the highlighted fields",
+      "notPublished": "Not published. Draft saved",
       "conflict": "Changed elsewhere"
     },
     "rejected": {
