@@ -891,6 +891,20 @@ const scenarios: Array<{
     want: ['created:created', 'status_change:cod_recorded'],
   },
   {
+    name: 'cash collected on delivery of a voided COD order',
+    money: 'the cash is recorded but the order is not paid',
+    provider: 'cod',
+    run: async c => {
+      await c.do('orderStatus', { orderId: c.orderId, status: 'confirmed' });
+      await c.do('orderStatus', { orderId: c.orderId, status: 'shipped' });
+      await runInDurableObject(c.stub, (_i, s) => {
+        s.storage.sql.exec("UPDATE payments SET status = 'expired' WHERE id = ?", c.paymentId);
+      });
+      await c.do('orderStatus', { orderId: c.orderId, status: 'delivered' });
+    },
+    want: ['created:created', 'cod_cash_on_voided_order:cod_cash_on_voided_order'],
+  },
+  {
     name: 'the store confirms an InstaPay transfer',
     money: 'the hold is confirmed and the payment completed',
     provider: 'instapay-hold',

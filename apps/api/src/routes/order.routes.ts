@@ -85,7 +85,12 @@ import { shopperShipmentHistory } from '../lib/customer-shipment';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
-import { INSTAPAY_RECEIPT_MAX_BYTES, instapayRefundRecordSchema } from '@ebda/shared';
+import {
+  codVoidedMessage,
+  INSTAPAY_RECEIPT_MAX_BYTES,
+  instapayRefundRecordSchema,
+  voidedCodPayment,
+} from '@ebda/shared';
 import { confirmPaymentFromProviderStatus } from '../services/payment-confirm.service';
 
 import { config } from '../config';
@@ -993,7 +998,16 @@ router.post(
       const { storeId, orderId } = req.params;
       const user = getAuthUser(req);
       // The logic lives in OrderService.markCodPaid so the merchant assistant calls the same path.
-      const { orderNumber, amount } = await OrderService.markCodPaid(storeId, orderId, user.userId);
+      // sent only for an order with no payment row, where the merchant says how the money came in
+      const { paymentMethod } = z
+        .object({ paymentMethod: z.enum(['cash', 'instapay', 'bank_transfer']).optional() })
+        .parse(req.body ?? {});
+      const { orderNumber, amount } = await OrderService.markCodPaid(
+        storeId,
+        orderId,
+        user.userId,
+        paymentMethod
+      );
 
       await auditLog({
         action: 'order.cod_marked_paid',
@@ -1279,7 +1293,6 @@ router.post(
         where: {
           id: { in: orderIds },
           storeId,
-          status: { notIn: ['cancelled', 'refunded'] },
         },
         include: {
           payments: { where: { provider: 'cod' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
@@ -1287,7 +1300,11 @@ router.post(
       });
 
       // Filter to only COD orders
-      const codOrders = orders.filter(o => o.payments.length > 0);
+      const codOrders = orders.filter(
+        o =>
+          o.payments.length > 0 &&
+          (!['cancelled', 'refunded'].includes(o.status) || voidedCodPayment(o.payments))
+      );
 
       if (codOrders.length === 0) {
         res.status(400).json({
@@ -1305,14 +1322,22 @@ router.post(
       // requested list.
       let flipped: Array<{ orderId: string; paymentId: string; fromStatus: string }>;
       let receipts: CodReceiptOutcome[];
+      let voided: string[];
       if (money) {
         // Durable Object store (Ruling NZ-A-2): the whole batch in ONE section there, each order's flip and receipt in it.
         const done = await money.codMarkPaid({ orderIds: codOrders.map(o => o.id) });
         flipped = done.updated;
         receipts = done.receipts;
+        voided = done.voided ?? [];
       } else {
         // Postgres store: every flip and receipt in ONE transaction (the request's), see the service.
-        ({ flipped, receipts } = await bulkCollectCodPostgres(storeId, codOrders));
+        const payable = codOrders.filter(o => !voidedCodPayment(o.payments));
+        voided = codOrders.filter(o => voidedCodPayment(o.payments)).map(o => o.id);
+        if (voided.length && !payable.length) {
+          const words = codVoidedMessage(codOrders.map(o => o.status));
+          throw new AppError(409, 'COD_ORDER_VOIDED', words.messageEn, { ...words });
+        }
+        ({ flipped, receipts } = await bulkCollectCodPostgres(storeId, payable));
       }
       const byOrder = new Map(codOrders.map(o => [o.id, o]));
       const flippedOrders = flipped.flatMap(f => {
@@ -1383,6 +1408,15 @@ router.post(
         data: {
           message: `${flippedOrders.length} order(s) marked as paid`,
           updated: flippedOrders.length,
+          updatedOrderIds: flippedOrders.map(f => f.order.id),
+          ...(voided.length
+            ? {
+                voided,
+                voidedMessage: codVoidedMessage(
+                  codOrders.filter(o => voided.includes(o.id)).map(o => o.status)
+                ),
+              }
+            : {}),
           skipped: orderIds.length - flippedOrders.length,
           // COD-RECEIPT-ATOMIC-1: the truth per order. `receiptsPending` lists the orders recorded as paid whose receipt
           // number is not issued yet; sending them again completes it.

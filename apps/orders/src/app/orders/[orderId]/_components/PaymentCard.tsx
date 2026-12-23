@@ -38,10 +38,14 @@ export function PaymentCard({ order }: PaymentCardProps) {
     const provider = detailPayment.provider?.trim();
     const method = detailPayment.method?.trim();
     if (!provider) return null;
+    // what the merchant answered when marking a phone order paid: its own word, not a raw code
+    if (provider === 'cod' && method === 'cash') return t.detail.actions.paidCash;
+    if (provider === 'cod' && method === 'bank_transfer') return t.detail.actions.paidBankTransfer;
+    const known = provider.toLowerCase() === 'instapay' ? t.detail.actions.paidInstapay : provider;
     if (method && method.toLowerCase() !== provider.toLowerCase()) {
-      return `${provider} · ${method}`;
+      return `${known} · ${method}`;
     }
-    return provider;
+    return known;
   })();
 
   return (

@@ -389,6 +389,16 @@ export interface CodReceiptOutcome {
   error?: string;
 }
 
+/**
+ * What a sale document prints as the payment (WORDS-HAND-PAID-1222): the provider, or for a payment recorded by hand, stored
+ * under `cod`, the way the money really came in. Twin of `loadSaleOrder` in packages/repo/src/do/fiscal.ts.
+ */
+function documentPaymentMethod(p?: { provider: string; method: string | null }): string | null {
+  if (p?.provider === 'cod' && (p.method === 'cash' || p.method === 'bank_transfer'))
+    return p.method;
+  return p?.provider ?? null;
+}
+
 export class FiscalDocumentService {
   /**
    * COD-RECEIPT-NUMBER-AT-PAYMENT-1 / COD-RECEIPT-ATOMIC-1: the cash of a cash-on-delivery order was just collected, so its
@@ -637,8 +647,9 @@ export class FiscalDocumentService {
         total: order.total,
       },
       // the payment that actually settled the order (a completed one), else the first row (see the Durable Object twin)
-      paymentMethod:
-        (order.payments.find(p => p.status === 'completed') ?? order.payments[0])?.provider ?? null,
+      paymentMethod: documentPaymentMethod(
+        order.payments.find(p => p.status === 'completed') ?? order.payments[0]
+      ),
       paymentStatus: order.paymentStatus,
     };
     return tx.fiscalDocument.create({

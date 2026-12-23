@@ -827,7 +827,11 @@ export default function OrderDetailClient() {
           <div className="p-4">
             <div className="space-y-4">
               {order.payments.map(payment => {
-                const providerLabel = paymentProviderLabel(payment.provider, language);
+                const providerLabel = paymentProviderLabel(
+                  payment.provider,
+                  language,
+                  payment.method
+                );
                 const methodLabel = payment.method && paymentMethodLabel(payment.method, language);
                 // For COD the provider already names the method; the badge should say whether it's pending.
                 const status = payment.status === 'cod_pending' ? 'pending' : payment.status;

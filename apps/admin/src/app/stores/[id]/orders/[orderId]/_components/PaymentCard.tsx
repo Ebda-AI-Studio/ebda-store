@@ -20,6 +20,7 @@ interface PaymentCardProps {
 export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
   const t = useT('orders.detail');
   const tInstapay = useT('orders.detail.instapay');
+  const tPaid = useT('orders.list.confirm');
   const locale = useLocale();
   // paid / refunded / unpaid. A refunded order is NOT unpaid: nothing is owed on it.
   // `remain` is the order value less any part paid from the customer wallet at checkout (D1), only when unpaid.
@@ -48,7 +49,12 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
     const method = detailPayment.method?.trim();
     if (!provider) return null;
     // QA-D1: a raw provider code («cod») is never shown; known codes get a localised name.
-    const known = provider.toLowerCase() === 'cod' ? t('methodCod') : provider;
+    const code = provider.toLowerCase();
+    const known =
+      code === 'cod' ? t('methodCod') : code === 'instapay' ? tPaid('paidInstapay') : provider;
+    // what the merchant answered when marking a phone order paid: its own word, not «cash on delivery · bank_transfer»
+    if (provider === 'cod' && method === 'cash') return tPaid('paidCash');
+    if (provider === 'cod' && method === 'bank_transfer') return tPaid('paidBankTransfer');
     if (method && method.toLowerCase() !== provider.toLowerCase()) {
       return `${known} · ${method}`;
     }

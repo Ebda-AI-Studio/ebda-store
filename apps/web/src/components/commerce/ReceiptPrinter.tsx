@@ -453,7 +453,7 @@ function paymentLabel(order: Order, state: PaymentState, lang: 'ar' | 'en'): str
     const gateway = p.provider === 'paymob' || p.provider === 'kashier';
     return gateway && p.method
       ? paymentMethodLabel(p.method, lang)
-      : paymentProviderLabel(p.provider, lang);
+      : paymentProviderLabel(p.provider, lang, p.method);
   }
   return state === 'cod' ? paymentProviderLabel('cod', lang) : null;
 }

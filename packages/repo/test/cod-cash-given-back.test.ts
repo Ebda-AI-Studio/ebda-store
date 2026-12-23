@@ -127,6 +127,28 @@ const CASES: Array<[string, Parameters<typeof courierCashGivenBack>[0], boolean]
     false,
   ],
   [
+    'bank transfer marked by hand and refunded: the courier cash is extra',
+    {
+      paymentStatus: 'paid',
+      payments: [{ ...cod('refunded', 2000, 2000), method: 'bank_transfer' }],
+      refunded: 2000,
+      refundable: 0,
+      collectedTotal: 2000,
+    },
+    false,
+  ],
+  [
+    'cash marked by hand and refunded: it is the courier cash',
+    {
+      paymentStatus: 'paid',
+      payments: [{ ...cod('refunded', 2000, 2000), method: 'cash' }],
+      refunded: 2000,
+      refundable: 0,
+      collectedTotal: 2000,
+    },
+    true,
+  ],
+  [
     'uncaptured order, small wallet share given back',
     {
       paymentStatus: 'unpaid',
