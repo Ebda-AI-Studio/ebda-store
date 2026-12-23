@@ -8,7 +8,7 @@ import { storeDirectory, withoutHiddenStores } from '@ebda/database';
 import { analyticsMoney } from '../lib/analytics-backend';
 import logger from '../lib/logger';
 
-export interface SearchRepeatStats {
+interface SearchRepeatStats {
   stores: number;
   failedStores: number;
   searches: number;

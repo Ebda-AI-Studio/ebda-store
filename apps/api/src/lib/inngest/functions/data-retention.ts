@@ -143,7 +143,15 @@ export const searchLogPurge: JobDef = inngest.createFunction(
     );
     // Row 4021: numbers only, read after the purge, so the window is the 90 days the log keeps.
     const repeats = await step.run('count-search-repeats', () => countRepeatedSearches());
-    logger.info(repeats, 'search-repeat-count: completed');
+    logger.info(
+      {
+        stores: repeats.stores,
+        failedStores: repeats.failedStores,
+        searches: repeats.searches,
+        repeated: repeats.repeated,
+      },
+      'search-repeat-count: completed'
+    );
     // The AI replace undo history rides this daily run (Ruling AITOOLS-5, 90 days, batch-bounded per store).
     const replace = await step.run('purge-ai-replace-backups', () =>
       purgeReplaceBackupsAcrossStores()
