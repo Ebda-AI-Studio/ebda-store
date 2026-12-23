@@ -1137,7 +1137,14 @@ export function createApp() {
     if (!user.email_verified) throw err(403, 'EMAIL_NOT_VERIFIED', 'Verify your email first');
     await attempt.succeeded();
 
-    if (user.mfa_enabled && user.mfa_secret) {
+    const hasTotp = !!user.mfa_enabled && !!user.mfa_secret;
+    // Anyone who has a passkey but no TOTP is not signed in by the password alone (PASSKEY-2ND-1222): no session, no cookie,
+    // no token. The passkey sign-in is the way to finish. A half session could otherwise be used to remove the passkey.
+    const passkeyOnly = !hasTotp && (await hasAnyFactor(c.env.DB, user));
+    // A platform admin gets no challenge: the slow lost-device reset is not for them.
+    if (passkeyOnly && user.role === 'super_admin')
+      return c.json({ success: true, data: { secondFactorRequired: true } });
+    if (hasTotp || passkeyOnly) {
       const challenge = randomCode() + crypto.randomUUID().replaceAll('-', '') + randomCode();
       await c.env.DB.batch([
         // ONE live challenge per user: a password holder cannot accumulate challenges to guess codes against in parallel.
@@ -1148,12 +1155,12 @@ export function createApp() {
           `INSERT INTO challenges (id, kind, user_id, data, expires_at) VALUES (?1,'mfa',?2,?3,?4)`
         ).bind(await sha256Hex(challenge), user.id, JSON.stringify({ aud }), nowMs() + 5 * 60_000),
       ]);
-      return c.json({ success: true, data: { mfaRequired: true, challenge } });
+      // Without TOTP the challenge signs nobody in (/login/mfa refuses it): it only opens the slow way back for a lost passkey.
+      return c.json({
+        success: true,
+        data: hasTotp ? { mfaRequired: true, challenge } : { secondFactorRequired: true, challenge },
+      });
     }
-    // Anyone who has a passkey but no TOTP is not signed in by the password alone (PASSKEY-2ND-1222): no session, no cookie,
-    // no token. The passkey sign-in is the way to finish. A half session could otherwise be used to remove the passkey.
-    if (await hasAnyFactor(c.env.DB, user))
-      return c.json({ success: true, data: { secondFactorRequired: true } });
     return c.json({ success: true, data: await sessionResponse(c, user, 'pwd', aud) });
   });
 

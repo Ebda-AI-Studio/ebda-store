@@ -74,8 +74,29 @@ describe.each(['store_admin', 'staff'] as const)('a passkey is a second step (%s
     const res = await passwordLogin(u);
     expect(res.status).toBe(200);
     expect(cookieOf(res)).toBe('');
-    expect(((await res.json()) as { data: object }).data).toEqual({ secondFactorRequired: true });
+    // the challenge is only for the lost-device reset; the next test proves that it signs nobody in
+    expect(((await res.json()) as { data: object }).data).toEqual({
+      secondFactorRequired: true,
+      challenge: expect.any(String),
+    });
     expect(await sessions()).toEqual(before);
+  });
+
+  it('the challenge of that answer signs nobody in, and opens the slow reset of a lost passkey', async () => {
+    const { u } = await withPasskey(role);
+    // a password old enough to start (MFA-RESET-RULE-1222)
+    await env.DB.prepare(`UPDATE users SET updated_at = ?2 WHERE id = ?1`)
+      .bind(u.id, new Date(Date.now() - 30 * 24 * 3_600_000).toISOString())
+      .run();
+    const answer = (await (await passwordLogin(u)).json()) as { data: { challenge: string } };
+    const { challenge } = answer.data;
+    const mfa = await call('/login/mfa', { json: { challenge, code: '123456' } });
+    expect(mfa.status).toBe(401);
+    expect(cookieOf(mfa)).toBe('');
+    fakes.mails.length = 0;
+    expect((await call('/mfa/recovery/start', { json: { challenge } })).status).toBe(202);
+    expect(fakes.mails.filter(m => m.kind === 'mfa_recovery')).toHaveLength(1);
+    expect(await count(u.id)).toBe(1); // nothing is removed before the mailbox code and the 24 hours
   });
 
   it('the passkey itself signs in', async () => {
