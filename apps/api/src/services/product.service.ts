@@ -363,29 +363,39 @@ export function priceRangeWhere(min?: number, max?: number): Prisma.ProductWhere
 }
 
 // pq-allow(unused-export): test seam, imported by tests/unit/catalogue-max-price.test.ts
-export async function catalogueMaxPrice(storeId: string): Promise<number> {
-  const db = await storeDb(storeId);
+export async function catalogueMaxPrice(
+  storeId: string,
+  reads?: Awaited<ReturnType<typeof storeDb>>
+): Promise<number> {
+  const db = reads ?? (await storeDb(storeId));
+  const shown = {
+    storeId,
+    status: 'active' as const,
+    deletedAt: null,
+    audience: 'public' as const,
+  };
+  // The dearest variant is read through its price index (store migration 0021): MAX() walked every variant of the shop.
   const [p, v] = await Promise.all([
-    db.product.aggregate({
-      where: { storeId, status: 'active', deletedAt: null, audience: 'public' },
-      _max: { price: true },
-    }),
-    db.productVariant.aggregate({
-      where: { product: { storeId, status: 'active', deletedAt: null, audience: 'public' } },
-      _max: { price: true },
+    // the audience is written in the read itself: the trade-only guard (b2b-prisma-product-read-visibility) reads it here
+    db.product.aggregate({ where: { ...shown, audience: 'public' }, _max: { price: true } }),
+    db.productVariant.findFirst({
+      where: { price: { not: null }, product: shown },
+      orderBy: { price: 'desc' },
+      select: { price: true },
     }),
   ]);
-  return Math.max(p._max.price ?? 0, v._max.price ?? 0);
+  return Math.max(p._max.price ?? 0, v?.price ?? 0);
 }
 
 async function computeFacets(
   storeId: string,
-  baseWhere: Prisma.ProductWhereInput
+  baseWhere: Prisma.ProductWhereInput,
+  reads?: Awaited<ReturnType<typeof storeDb>>
 ): Promise<ProductFacet[]> {
   // Fetch all (optionName, nameAr, value, valueAr) tuples for in-scope products.
-  const rows = await (
-    await storeDb(storeId)
-  ).productOption.findMany({
+  // With `reads` given nothing is awaited before the query, so it goes out with the caller's other reads.
+  const db = reads ?? (await storeDb(storeId));
+  const rows = await db.productOption.findMany({
     where: {
       product: { ...baseWhere, storeId },
     },
@@ -599,14 +609,17 @@ async function storeRefFor(storeId: string) {
   );
 }
 
-/** The listing select for this store's backend, and the Store ref to put back on each row when it is a DO store. */
+/**
+ * The listing select for this store's backend, and the Store ref to put back on each row when it is a DO store. The ref is
+ * its own call that no list read waits for: start `storeRef()` beside them.
+ */
 async function listingFor(storeId: string) {
   const onDo = (await storeRepo(storeId)).backend === 'do';
   return {
     select: (onDo
       ? PUBLIC_LISTING_SELECT_DO
       : PUBLIC_LISTING_SELECT) as typeof PUBLIC_LISTING_SELECT,
-    storeRef: onDo ? await storeRefFor(storeId) : null,
+    storeRef: () => (onDo ? storeRefFor(storeId) : Promise.resolve(null)),
   };
 }
 const withStoreRef = <T extends object>(rows: T[], storeRef: unknown): T[] =>
@@ -896,7 +909,6 @@ export class ProductService {
    */
   private static async invalidateStoreProductCache(storeId: string): Promise<void> {
     try {
-      await redis.delete(`categories:store:${storeId}`);
       await redis.delete(`public:categories:${storeId}`);
     } catch (err) {
       logger.warn(
@@ -2224,8 +2236,9 @@ export class ProductService {
         pageIdList = ordered.slice(skip, skip + limit);
       }
       const listing = await listingFor(storeId);
-      const [rawRows, facets] = await Promise.all([
-        (await storeDb(storeId)).product.findMany({
+      const reads = await storeDb(storeId);
+      const [rawRows, facets, storeRef] = await Promise.all([
+        reads.product.findMany({
           where: {
             storeId,
             status: status as ProductStatus,
@@ -2236,9 +2249,10 @@ export class ProductService {
         }),
         options.withoutFacets
           ? Promise.resolve([] as ProductFacet[])
-          : computeFacets(storeId, whereForFacets),
+          : computeFacets(storeId, whereForFacets, reads),
+        listing.storeRef(),
       ]);
-      const rows = withStoreRef(rawRows, listing.storeRef);
+      const rows = withStoreRef(rawRows, storeRef);
       const byId = new Map(rows.map(r => [r.id, r]));
       const pageRows = pageIdList.flatMap(id => {
         const row = byId.get(id);
@@ -2391,7 +2405,7 @@ export class ProductService {
         orderBy = { createdAt: 'desc' };
       }
 
-      // The projection and injected store reference are a single per-list snapshot.
+      // The projection and the injected store reference belong to one list: both come from this `listing`.
       const listing = await listingFor(storeId);
       // Override the baseFindManyArgs below to re-sort by position after fetch.
       const positionFindArgs = {
@@ -2402,15 +2416,17 @@ export class ProductService {
         select: listing.select,
         orderBy: { createdAt: 'desc' as const },
       };
-      const positionStoreRef = listing.storeRef;
 
-      const [allMatchingFetched, total, facets, priceMax] = await Promise.all([
-        (await storeDb(storeId)).product.findMany(positionFindArgs),
-        (await storeDb(storeId)).product.count({ where }),
+      // One handle for all of them, so the Durable Object transport sends them as one call.
+      const reads = await storeDb(storeId);
+      const [allMatchingFetched, total, facets, priceMax, positionStoreRef] = await Promise.all([
+        reads.product.findMany(positionFindArgs),
+        reads.product.count({ where }),
         options.withoutFacets
           ? Promise.resolve([] as ProductFacet[])
-          : computeFacets(storeId, whereForFacets),
-        options.withPriceMax ? catalogueMaxPrice(storeId) : Promise.resolve(undefined),
+          : computeFacets(storeId, whereForFacets, reads),
+        options.withPriceMax ? catalogueMaxPrice(storeId, reads) : Promise.resolve(undefined),
+        listing.storeRef(),
       ]);
 
       const allMatchingRaw = withStoreRef(allMatchingFetched, positionStoreRef);
@@ -2495,23 +2511,24 @@ export class ProductService {
       select: listing.select,
       orderBy,
     };
-    const listStoreRef = listing.storeRef;
-
     const findManyArgs = cursor
       ? { ...baseFindManyArgs, cursor: { id: cursor }, skip: 1 }
       : { ...baseFindManyArgs, skip, take: limit };
 
     // The deals strip has no filter sidebar: skip the facet query on this hot homepage path.
-    const [productsFetched, total, facets, priceMax] = await Promise.all([
-      (await storeDb(storeId)).product.findMany(findManyArgs),
-      (await storeDb(storeId)).product.count({ where }),
+    // One handle for all of them, so the Durable Object transport sends them as one call.
+    const reads = await storeDb(storeId);
+    const [productsFetched, total, facets, priceMax, listStoreRef] = await Promise.all([
+      reads.product.findMany(findManyArgs),
+      reads.product.count({ where }),
       sort === 'on_sale' || options.withoutFacets
         ? Promise.resolve([] as ProductFacet[])
-        : computeFacets(storeId, whereForFacets),
+        : computeFacets(storeId, whereForFacets, reads),
       // The deals strip has no price filter either; every other list only on request.
       sort === 'on_sale' || !options.withPriceMax
         ? Promise.resolve(undefined)
-        : catalogueMaxPrice(storeId),
+        : catalogueMaxPrice(storeId, reads),
+      listing.storeRef(),
     ]);
     const productsRaw = withStoreRef(productsFetched, listStoreRef);
 
@@ -2892,6 +2909,10 @@ export class ProductService {
       await storeDb(storeId)
     ).product.findFirst({ where, select: doSelect as unknown as typeof full });
     if (!row) return row;
+    // The store record is its own call that nothing here waits for: started only once there is a product (a made-up address
+    // costs no extra read), and awaited with the payload's reads in `publicDetailPayload`.
+    const storeRef = storeRefFor(storeId);
+    storeRef.catch(() => undefined); // never unhandled if a read below throws first
     const rows = row.reviews as unknown as Array<
       Record<string, unknown> & { customerId?: string | null }
     >;
@@ -2916,7 +2937,7 @@ export class ProductService {
       ...r,
       customer: customerId ? (byId.get(customerId) ?? null) : null,
     }));
-    return { ...row, store: await storeRefFor(storeId), reviews: withCustomer } as typeof row;
+    return { ...row, store: storeRef, reviews: withCustomer } as unknown as typeof row;
   }
 
   /**
@@ -2930,7 +2951,7 @@ export class ProductService {
     product: NonNullable<Awaited<ReturnType<typeof ProductService.readPublicDetail>>>
   ) {
     const db = await storeDb(storeId);
-    const [ratingAggregate, b2b, gold] = await Promise.all([
+    const [ratingAggregate, b2b, gold, store] = await Promise.all([
       db.review.aggregate({
         where: { productId: product.id, storeId, status: 'published', verifiedPurchase: true },
         _avg: { rating: true },
@@ -2939,6 +2960,8 @@ export class ProductService {
       this.b2bPublicFields(storeId, product, db),
       // Gold-rate pricing (Ruling B5-13): the storefront-safe view (no margin, no rate id, no source).
       publicGoldFields(db as unknown as Prisma.TransactionClient, storeId, product),
+      // a promise on a Durable Object store (readPublicDetail), the joined record on Postgres
+      product.store,
     ]);
 
     const ratingStats = {
@@ -2950,6 +2973,7 @@ export class ProductService {
 
     return {
       ...this.publicDetailWithStock(this.withSizeChart(product)),
+      store, // overwrites the key in place: the payload's key order is unchanged
       model3d: toPublicModel3d(product.model3d),
       ratingStats,
       ...b2b,
@@ -3057,19 +3081,8 @@ export class ProductService {
   }
 
   static async getCategories(storeId: string) {
-    // Try Redis cache first (best-effort)
-    const cacheKey = `categories:store:${storeId}`;
-    try {
-      const cached = await redis.get<string>(cacheKey);
-      if (cached) {
-        return typeof cached === 'string' ? JSON.parse(cached) : cached;
-      }
-    } catch (err) {
-      logger.warn(
-        { err: err instanceof Error ? err.message : 'unknown' },
-        '[PRODUCT] Redis cache read failed for getCategories'
-      );
-    }
+    // No cache here: the public route keeps the one copy (`public:categories:<store>`). A second one under
+    // `categories:store:<store>` was a strongly consistent read and write on every fill.
 
     // Three queries in parallel: real categories + the count of products
     // flagged as best-sellers + the store's bestSellersImage cover.
@@ -3180,17 +3193,6 @@ export class ProductService {
             ...realCategories,
           ]
         : realCategories;
-
-    // Write to cache (best-effort, 120s TTL — invalidated when
-    // categories or product status changes).
-    try {
-      await redis.set(cacheKey, JSON.stringify(result), 120);
-    } catch (err) {
-      logger.warn(
-        { err: err instanceof Error ? err.message : 'unknown' },
-        '[PRODUCT] Redis cache write failed for getCategories'
-      );
-    }
 
     return result;
   }
