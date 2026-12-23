@@ -183,7 +183,11 @@ export class CouponService {
     });
 
     if (existingCoupon) {
-      throw new AppError(409, 'DUPLICATE_CODE', 'A coupon with this code already exists');
+      throw new AppError(
+        409,
+        'DUPLICATE_CODE',
+        `A coupon with the code "${data.code}" already exists`
+      );
     }
 
     await assertCustomerGroupInStore(storeId, data.customerGroupId); // BE:S-25
@@ -240,7 +244,11 @@ export class CouponService {
       });
 
       if (existingCoupon) {
-        throw new AppError(409, 'DUPLICATE_CODE', 'A coupon with this code already exists');
+        throw new AppError(
+          409,
+          'DUPLICATE_CODE',
+          `A coupon with the code "${data.code}" already exists`
+        );
       }
     }
 
