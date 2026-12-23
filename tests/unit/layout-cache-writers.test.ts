@@ -343,7 +343,7 @@ const SHOP_WRITES: Record<string, Decision> = {
   ),
   'services/barcode-scan.service.ts': own(1, PRODUCTS),
   'services/barcode.service.ts': skip(4, 'a barcode is not printed on a shop page'),
-  'services/billing/account.service.ts': own(8, 'bustStoreCaches'),
+  'services/billing/account.service.ts': own(9, 'bustStoreCaches'),
   'services/billing/comp-migration.ts': own(1, 'bustStoreCaches'),
   'services/billing/grants.service.ts': skip(2, PERIOD_DATES_ONLY),
   'services/billing/receipt-hold.ts': skip(1, RETRY_DATE_MOVE),
