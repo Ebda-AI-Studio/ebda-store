@@ -654,7 +654,11 @@ export function newest(db: SyncSql, a: { limit: number; ids?: string[] }): Res<C
   );
 }
 
-/** Soft-deleted accounts past the retention cutoff that are not yet anonymised (the retention cron's candidates). */
+/**
+ * Soft-deleted accounts past the retention cutoff that are not yet anonymised (the retention cron's candidates).
+ * The same failing accounts can fill the limit run after run. The order stays as it is on purpose: reaching further would
+ * erase accounts that wait today, which is held until the records-keeping change is live. The job reports how many wait.
+ */
 export function expiredDeleted(db: SyncSql, a: { before: number; limit: number }): Res<string[]> {
   return ok(
     db

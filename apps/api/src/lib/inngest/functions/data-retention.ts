@@ -304,36 +304,55 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
     }
 
     // Reporting only: who is still past the limit after this run. Selects and erases nobody.
-    const waiting = await countExpiredAccounts(cutoff.getTime());
+    const count = await countExpiredAccounts(cutoff.getTime());
     logger.info(
-      { cutoff, candidates: candidates.length, anonymized, failed, waiting },
+      { cutoff, candidates: candidates.length, anonymized, failed, ...count },
       'soft-deleted-user-anonymize: completed'
     );
-    if (!waiting) return { anonymized, failed };
+    if (!count.waiting && !count.incomplete && !failed) return { anonymized, failed };
     await tellWaiting(
       'cron.soft-deleted-user-anonymize',
       'Deleted accounts past the limit still wait',
-      `${anonymized} account(s) erased, ${failed} failed, ${waiting} still wait.`,
-      { waiting, failed }
+      `${anonymized} account(s) erased, ${failed} failed, ${count.waiting} still wait.` +
+        (count.incomplete
+          ? ` The count is incomplete: ${count.unreadStores} store(s) could not be read.`
+          : ''),
+      { failed, ...count }
     );
-    return { anonymized, failed, waiting };
+    return { anonymized, failed, ...count };
   }
 );
 
-/** Accounts of the stores on their Durable Object past the limit, as a number; 0 when it cannot be counted. Never throws. */
-async function countExpiredAccounts(before: number): Promise<number> {
+/**
+ * Accounts of the stores on their Durable Object past the limit, as a number. A store that cannot be read is counted in
+ * `unreadStores` and makes the count `incomplete`; a failed store list does too. Never throws.
+ */
+async function countExpiredAccounts(
+  before: number
+): Promise<{ waiting: number; incomplete: boolean; unreadStores: number }> {
+  const out = { waiting: 0, incomplete: false, unreadStores: 0 };
+  let storeIds: string[] = [];
   try {
-    let total = 0;
-    for (const storeId of await doStoreIdList()) {
+    storeIds = await doStoreIdList();
+  } catch (err) {
+    out.incomplete = true;
+    logger.warn({ err }, 'soft-deleted-user-anonymize: the stores could not be listed');
+  }
+  for (const storeId of storeIds) {
+    try {
       const route = await customerAuthRoute(storeId, { write: false });
       if (route.kind !== 'do') continue;
-      total += Number(await route.client.call<number>('expiredDeletedCount', { before })) || 0;
+      out.waiting +=
+        Number(await route.client.call<number>('expiredDeletedCount', { before })) || 0;
+    } catch (err) {
+      // as in find-candidates: a store whose accounts were never moved has none here
+      if ((err as { code?: unknown }).code === CUSTOMER_ACCOUNTS_NOT_MOVED) continue;
+      out.incomplete = true;
+      out.unreadStores += 1;
+      logger.warn({ err, storeId }, 'soft-deleted-user-anonymize: store could not be counted');
     }
-    return total;
-  } catch (err) {
-    logger.warn({ err }, 'soft-deleted-user-anonymize: waiting accounts could not be counted');
-    return 0;
   }
+  return out;
 }
 
 async function tellWaiting(
