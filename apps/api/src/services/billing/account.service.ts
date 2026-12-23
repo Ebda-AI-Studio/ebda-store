@@ -2072,25 +2072,6 @@ async function healSubscriptionFromRecord(storeId: string, billingEventId: strin
       );
       return;
     }
-    const subFacts = await withStore(storeId, tx =>
-      tx.storeSubscription.findUnique({
-        where: { storeId },
-        select: { status: true, currentPeriodEnd: true },
-      })
-    );
-    // Diagnostic only (no behaviour change): the four values that decide the two silent exits below, in one line.
-    logger.warn(
-      {
-        storeId,
-        billingEventId,
-        paidStatus: paid.status,
-        forPeriodEnd: paid.forPeriodEnd?.toISOString() ?? null,
-        subStatus: subFacts?.status ?? null,
-        subPeriodEnd: subFacts?.currentPeriodEnd?.toISOString() ?? null,
-        now: new Date().toISOString(),
-      },
-      '[billing] replay heal: the four values'
-    );
     if (paid.status !== 'succeeded' || !paid.forPeriodEnd) return;
     if (paid.forPeriodEnd.getTime() <= Date.now()) return;
     const sub = await withStore(storeId, tx =>
@@ -2100,7 +2081,17 @@ async function healSubscriptionFromRecord(storeId: string, billingEventId: strin
       })
     );
     if (!sub) return;
-    if (['active', 'trialing', 'comped'].includes(sub.status)) return;
+    if (['active', 'trialing', 'comped'].includes(sub.status)) {
+      // The first attempt wrote the subscription and then died before it lifted the hold (it failed on the claim update
+      // after the ledger commit). The payment stands and the row it wrote is the proof, so the store must not stay
+      // suspended: this is the same restore the completed path does below.
+      logger.info(
+        { storeId, billingEventId, status: sub.status },
+        '[billing] replay: the subscription already stands, lifting the billing hold'
+      );
+      await restoreFromBilling(storeId, 'unpaid');
+      return;
+    }
     if (sub.status === 'canceled') return;
     const { count } = await withStore(storeId, tx =>
       tx.storeSubscription.updateMany({
