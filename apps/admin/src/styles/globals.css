@@ -891,6 +891,19 @@ main > div {
   }
 }
 
+/* Messages: on the foundation's toast layer, above every page window. */
+[data-toast-region] {
+  z-index: var(--ebda-layer-toast, 60);
+}
+/* On a phone a window's buttons sit at its bottom, where messages otherwise stand: in a window they go to the top. */
+@media (max-width: 767.98px) {
+  [data-toast-host='window'] [data-toast-region] {
+    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+    bottom: auto;
+    inset-inline: 1rem auto;
+  }
+}
+
 /* ── Visual editor premium pass (findings 65, 67): scoped to the editor shell, never global ── */
 
 /* One focus ring for every editor control: the gold --ring token. Beats each control's own ring
@@ -1008,17 +1021,4 @@ body:has(.editor-shell) a[href='#admin-main-content']:focus {
    (the EDITOR-MOBILE-1 spec measures scrollWidth). Clip, not hidden: no scroll container is created. */
 .editor-shell {
   overflow-x: clip;
-}
-
-/* Messages: on the foundation's toast layer, above every page window. */
-[data-toast-region] {
-  z-index: var(--ebda-layer-toast, 60);
-}
-/* On a phone a window's buttons sit at its bottom, where messages otherwise stand: in a window they go to the top. */
-@media (max-width: 767.98px) {
-  [data-toast-host='window'] [data-toast-region] {
-    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
-    bottom: auto;
-    inset-inline: 1rem auto;
-  }
 }
