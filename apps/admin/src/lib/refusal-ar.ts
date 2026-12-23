@@ -155,6 +155,33 @@ const RETURNS: Record<string, RefusalArabic> = {
   PARTIAL_REFUND_NOTHING_TO_REFUND: 'مفيش مبلغ يترد: كل المنتجات دي اتردت قبل كده في مرتجع تاني.',
 };
 
+// A repeated option value, and the database's own duplicate (error-handler.ts), which names its columns in English:
+// each column, and each pair, in Arabic.
+const COLUMNS: Readonly<Record<string, string>> = {
+  SKU: 'كود المنتج (SKU)',
+  'URL slug': 'الرابط',
+  domain: 'الدومين',
+  code: 'الكود',
+  barcode: 'الباركود',
+  'order number': 'رقم الطلب',
+};
+const taken = (names: string) =>
+  `That ${names} is already used by another record. Choose a different one.`;
+const DUPLICATE_VALUE: Record<string, string> = {
+  'Value "{}" already exists': 'القيمة «{0}» موجودة بالفعل.',
+  'One of the values you entered is already in use. Choose a different one.':
+    'فيه قيمة من اللي كتبتها مستخدمة قبل كده. غيّرها وجرّب تاني.',
+};
+for (const [a, first] of Object.entries(COLUMNS)) {
+  DUPLICATE_VALUE[taken(a)] = `${first} ده مستخدم في سجل تاني. اكتب غيره.`;
+  for (const [b, second] of Object.entries(COLUMNS)) {
+    if (a !== b) {
+      DUPLICATE_VALUE[taken(`${a} + ${b}`)] =
+        `${first} و${second} مستخدمين في سجل تاني. غيّرهم وجرّب تاني.`;
+    }
+  }
+}
+
 // ── products, variants, bundles, coupons ────────────────────────────────────────────────────────────────────────────
 const CATALOG: Record<string, RefusalArabic> = {
   DUPLICATE_BUNDLE_COMPONENT: {
@@ -180,7 +207,7 @@ const CATALOG: Record<string, RefusalArabic> = {
       'السطر ده مفيهوش متغير والمنتج ليه متغيرات. ألغي أمر الشراء واعمل واحد جديد لكل متغير.',
   },
   DUPLICATE_OPTION: { 'Option "{}" already exists': 'الخيار «{0}» موجود بالفعل.' },
-  DUPLICATE_VALUE: { 'Value "{}" already exists': 'القيمة «{0}» موجودة بالفعل.' },
+  DUPLICATE_VALUE,
   DUPLICATE_VARIANT: 'المتغير ده بنفس الخيارات موجود بالفعل.',
   INVALID_OPTION: {
     'Option {} does not belong to this product': 'الخيار ده مش تبع المنتج. حدّث الصفحة.',
@@ -354,7 +381,14 @@ const STORE: Record<string, RefusalArabic> = {
   CONFIRM_REQUIRED: 'اقرا الشرح وأكّد الأول عشان تكمّل.',
   CONFIRM_TOKEN_INVALID: 'التأكيد انتهت مدته. راجع وأكّد تاني.',
   SLUG_MISMATCH: 'عنوان المتجر اللي كتبته مش مطابق. اكتبه زي ما هو.',
-  SLUG_TAKEN: 'العنوان ده واخده متجر تاني. اختار عنوان تاني.',
+  SLUG_TAKEN: {
+    ...same(
+      'العنوان ده واخده متجر تاني. اختار عنوان تاني.',
+      'This store address is already taken',
+      'Store URL is already taken'
+    ),
+    'A blog post with that slug already exists': 'فيه مقالة بنفس الرابط. غيّر رابط المقالة.',
+  },
   SLUG_RESERVED: 'العنوان ده محجوز. اختار عنوان تاني.',
   SLUG_PROTECTED: 'العنوان ده اسم محمي. اختار عنوان تاني.',
   SLUG_NOT_PROTECTED: 'العنوان ده مش محمي. استخدمه على طول.',
@@ -411,7 +445,36 @@ const STORE: Record<string, RefusalArabic> = {
 
 // ── accounts, customers, loyalty, team, billing, accounting ─────────────────────────────────────────────────────────
 const ACCOUNTS: Record<string, RefusalArabic> = {
-  ALREADY_EXISTS: 'العميل ده ليه نقاط ولاء بالفعل.',
+  ALREADY_EXISTS: {
+    'Customer already has loyalty points': 'العميل ده ليه نقاط ولاء بالفعل.',
+    'Store with this domain already exists': 'الدومين ده مستخدم في متجر تاني. اختار دومين تاني.',
+    'Provider already configured for this store': 'وسيلة الدفع دي متضافة للمتجر بالفعل.',
+    'You have already reviewed this product for this order':
+      'العميل قيّم المنتج ده في الطلب ده قبل كده.',
+  },
+  // duplicates: each says what clashes, and quotes the code where the API sends it
+  DUPLICATE_CODE: {
+    'A coupon with the code "{}" already exists': 'فيه كوبون بالكود «{0}» بالفعل. اختار كود تاني.',
+  },
+  COUPON_CODE_TAKEN: {
+    'A coupon with the code {} already exists. Rename it, then try again.':
+      'فيه كوبون بالكود «{0}» بالفعل. غيّر الاسم وجرّب تاني.',
+  },
+  WAREHOUSE_CODE_EXISTS: {
+    'A warehouse with code "{}" already exists': 'فيه مستودع بالكود «{0}» بالفعل. اختار كود تاني.',
+  },
+  ACCOUNT_CODE_EXISTS: {
+    'Account code {} already exists in this store':
+      'كود الحساب «{0}» موجود بالفعل. اختار كود تاني.',
+  },
+  PAGE_EXISTS: 'فيه صفحة بنفس الرابط، ومفيش حاجة اتحفظت. غيّر الرابط.',
+  DUPLICATE_REFERENCE: 'رقم التحويل ده اتستخدم قبل كده. كل تحويل بيدفع مرة واحدة بس.',
+  PAYMENT_TAKEN: 'جزء من الطلب ده اتدفع قبل كده. استخدم التوصيل اليدوي.',
+  TAG_EXISTS: 'فيه وسم بنفس الاسم. اكتب اسم تاني.',
+  DUPLICATE_NAME: 'فيه مجموعة بنفس الاسم. اكتب اسم تاني.',
+  DUPLICATE_EMAIL: 'فيه مسوّق بنفس الإيميل. اكتب إيميل تاني.',
+  EMAIL_TAKEN: 'فيه حساب بنفس الإيميل ده. اكتب إيميل تاني.',
+  REORDER_RULE_EXISTS: 'الصنف ده ليه قاعدة إعادة طلب بالفعل. عدّل القاعدة الموجودة.',
   LOYALTY_DISABLED: same(
     // two checks send this: the merchant's switch on the loyalty screen, and the feature itself
     'برنامج الولاء مش شغّال للمتجر ده. اتأكد إنه مفعّل من «الولاء» وإن باقتك فيها الميزة.',
