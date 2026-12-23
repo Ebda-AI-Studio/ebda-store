@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS "gateway_payout_lines" (
   "cancelled_by" TEXT,
   "cancelled_reason" TEXT,
   CONSTRAINT "gateway_payout_lines_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "gateway_payout_lines_payout_id_fkey" FOREIGN KEY ("payout_id") REFERENCES "gateway_payouts" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+  CONSTRAINT "gateway_payout_lines_payout_id_fkey" FOREIGN KEY ("payout_id") REFERENCES "gateway_payouts" ("id") ON UPDATE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "gateway_payout_lines_payout_id_line_no_idx" ON "gateway_payout_lines" ("payout_id", "line_no");
 CREATE INDEX IF NOT EXISTS "gateway_payout_lines_store_id_order_id_idx" ON "gateway_payout_lines" ("store_id", "order_id");

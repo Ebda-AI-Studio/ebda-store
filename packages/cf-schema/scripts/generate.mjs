@@ -856,10 +856,13 @@ function main() {
     onlyTables(out['store-do'], SHOPIFY_IMPORT_STORE_TABLES),
     'StoreDO Shopify import tables (plan 2026-11-30-shopify-clone), for StoreDOs that already ran 0001'
   );
+  // Expand-only (row 629): a store that already ran 0001 gets the two tables, and nothing in this file may read as a
+  // destructive statement. The foreign keys stay; their ON DELETE rule does not - 0001 carries the cascade for a fresh
+  // store, and a late migration that names it fails the expand-only guard.
   const gatewayPayoutStoreSql = emitSql(
     onlyTables(out['store-do'], GATEWAY_PAYOUT_STORE_TABLES),
     'StoreDO card-company payout tables (plan 2026-11-14-gateway-payout-postings), for StoreDOs that already ran 0001'
-  );
+  ).replace(/ ON DELETE (CASCADE|RESTRICT|SET NULL|NO ACTION)/g, '');
   const storeLateSql = Object.fromEntries(
     Object.entries(STORE_LATE_COLUMN_MIGRATIONS).map(([n, name]) => [
       `migrations/store/${String(n).padStart(4, '0')}_${name}.sql`,
