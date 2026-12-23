@@ -1,7 +1,7 @@
 /** Regression tests for the Opus security review of the identity service (pre-hijacking, MFA races, login CSRF, TOTP replay). */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
-import { call, emailCodeFor, cookieOf, fakes, login, seedUser } from './helpers';
+import { call, emailCodeFor, cookieOf, fakes, login, seedUser, wrongTotp } from './helpers';
 import { totpAt } from '../src/totp';
 import { sha256Hex } from '../src/util';
 
@@ -480,10 +480,11 @@ describe('2. MFA brute force: atomic attempt counter and a per-user budget', () 
     const u = await seedUser();
     const secret = await enrollMfa(u);
     const ch = await startChallenge(u);
+    const wrong = await wrongTotp(secret);
     const results = await Promise.all(
       Array.from({ length: 12 }, () =>
         call('/login/mfa', {
-          json: { challenge: ch, code: '000000' },
+          json: { challenge: ch, code: wrong },
           headers: { 'cf-connecting-ip': '192.0.2.77' },
         })
       )
@@ -509,7 +510,7 @@ describe('2. MFA brute force: atomic attempt counter and a per-user budget', () 
     for (let i = 0; i < 5; i++) {
       const ch = await startChallenge(u, `192.0.2.${100 + i}`);
       await call('/login/mfa', {
-        json: { challenge: ch, code: '000000' },
+        json: { challenge: ch, code: await wrongTotp(secret) },
         headers: { 'cf-connecting-ip': `192.0.2.${100 + i}` },
       });
     }
@@ -527,7 +528,7 @@ describe('2. MFA brute force: atomic attempt counter and a per-user budget', () 
     for (let i = 0; i < 3; i++) {
       const ch = await startChallenge(u, `192.0.2.${110 + i}`);
       await call('/login/mfa', {
-        json: { challenge: ch, code: '000000' },
+        json: { challenge: ch, code: await wrongTotp(secret) },
         headers: { 'cf-connecting-ip': `192.0.2.${110 + i}` },
       });
     }
