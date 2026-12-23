@@ -18,7 +18,12 @@ vi.mock('web-push', () => ({
   default: { setVapidDetails: vi.fn(), sendNotification: h.sendNotification },
 }));
 vi.mock('@api/config', () => ({
-  config: { vapidPublicKey: 'pub', vapidPrivateKey: 'priv', vapidSubject: 'mailto:a@b.test' },
+  // made-up values of the right shape (65 and 32 bytes of base64url)
+  config: {
+    vapidPublicKey: 'B'.repeat(87),
+    vapidPrivateKey: 'A'.repeat(43),
+    vapidSubject: 'mailto:a@b.test',
+  },
 }));
 vi.mock('@api/services/notification-config.service', () => ({
   notificationConfigService: { getConfig: h.getConfig },
