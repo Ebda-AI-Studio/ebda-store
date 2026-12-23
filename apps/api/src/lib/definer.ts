@@ -1085,15 +1085,15 @@ async function detachD1(sql: string, id: string): Promise<number> {
 }
 
 /** Whether the audit record of an owner's store deletion was already written for this request. */
-export async function storeDeletionRecorded(
-  db: { $queryRaw: <T>(sql: TemplateStringsArray, ...values: unknown[]) => Promise<T> },
-  storeId: string,
-  requestId: string
-): Promise<boolean> {
-  const rows = await db.$queryRaw<Array<{ one: number }>>`
-    SELECT 1 AS one FROM platform_audit_log
-     WHERE action = 'STORE_DELETED_BY_OWNER' AND target_id = ${storeId}
-       AND json_valid(meta) AND json_extract(meta, '$.details.requestId') = ${requestId} LIMIT 1`;
+export async function storeDeletionRecorded(storeId: string, requestId: string): Promise<boolean> {
+  const { d1All } = await import('../services/platform/billing-d1.js');
+  const rows = await d1All<{ one: number }>(
+    `SELECT 1 AS one FROM platform_audit_log
+      WHERE action = 'STORE_DELETED_BY_OWNER' AND target_id = ?1
+        AND json_valid(meta) AND json_extract(meta, '$.details.requestId') = ?2 LIMIT 1`,
+    storeId,
+    requestId
+  );
   return rows.length > 0;
 }
 

@@ -96,7 +96,7 @@ export function productionDeletionDeps(): DeletionDeps {
         await writeMarker({ ...stored, tail });
       },
       async hasRecord(marker) {
-        return storeDeletionRecorded(await requirePlatformDb(), marker.storeId, marker.requestId);
+        return storeDeletionRecorded(marker.storeId, marker.requestId);
       },
     },
     async loadStore(storeId) {
