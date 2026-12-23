@@ -98,7 +98,8 @@ type GeminiRestResponse = {
 };
 
 type GeminiCallResult =
-  { ok: true; body: GeminiRestResponse } | { ok: false; status: number; errorMessage?: string };
+  | { ok: true; body: GeminiRestResponse }
+  | { ok: false; status: number; errorMessage?: string };
 
 /** The answer is a 502 whatever Gemini said; its own status travels as the (safe) cause, for the scan's failure note. */
 function geminiApiError(call: { status: number; errorMessage?: string }): AppError {
