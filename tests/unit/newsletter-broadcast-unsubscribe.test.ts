@@ -93,6 +93,7 @@ import {
   signUnsubscribeToken,
   verifyUnsubscribeToken,
 } from '@api/lib/campaign-unsubscribe-token';
+import { tamper } from '../helpers/tamper';
 
 let app: Express;
 let db: FakeDb;
@@ -177,7 +178,7 @@ describe('subscriber unsubscribe token', () => {
     expect(verifySubscriberUnsubscribeToken(t)).toEqual({ storeId: STORE_A, subscriberId: id });
     expect(verifyUnsubscribeToken(t)).toBeNull();
     expect(verifySubscriberUnsubscribeToken(signUnsubscribeToken(STORE_A, id))).toBeNull();
-    expect(verifySubscriberUnsubscribeToken(t.slice(0, -2) + 'xx')).toBeNull();
+    expect(verifySubscriberUnsubscribeToken(tamper(t))).toBeNull();
   });
 });
 
@@ -213,7 +214,7 @@ describe('public unsubscribe for broadcast tokens', () => {
     const sub = db.subscribers[0];
     const t = signSubscriberUnsubscribeToken(STORE_A, sub.id);
     const res = await request(app)
-      .post(url(t.slice(0, -2) + 'xx'))
+      .post(url(tamper(t)))
       .send({});
     expect(res.status).toBe(400);
     expect(sub.isActive).toBe(true);

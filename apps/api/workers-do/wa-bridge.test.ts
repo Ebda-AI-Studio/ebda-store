@@ -53,6 +53,7 @@ import { CartService } from '../src/services/cart.service';
 import { restoreCartIntoSession } from '../src/services/cart-email-optin.service';
 import { signCartRestoreToken } from '../src/lib/cart-restore-token';
 import { createDoPort, refusalOf } from '../src/lib/wa/bridge/do-port';
+import { tamper } from '../../../tests/helpers/tamper';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -384,7 +385,7 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       redeemed: false,
       reason: 'invalid',
     });
-    expect(await run(() => redeemWaCheckout(B, token.slice(0, -3) + 'AAA', 'sess-3'))).toEqual({
+    expect(await run(() => redeemWaCheckout(B, tamper(token), 'sess-3'))).toEqual({
       redeemed: false,
       reason: 'invalid',
     });
