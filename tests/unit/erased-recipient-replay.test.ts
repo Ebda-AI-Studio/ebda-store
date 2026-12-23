@@ -21,7 +21,16 @@ const client = {
   ltrim: async (k: string, a: number, b: number) => run('ltrim', k, a, b),
   expire: async (k: string, s: number) => run('expire', k, s),
 };
-type Mail = { storeId: string; attempts: number; error?: string; options: { to: string } };
+type Mail = {
+  storeId: string;
+  attempts: number;
+  error?: string;
+  createdAt?: string;
+  options: { to: string };
+};
+const ERASED_AT = Date.UTC(2026, 0, 2);
+const BEFORE = new Date(Date.UTC(2026, 0, 1)).toISOString();
+const AFTER = new Date(Date.UTC(2026, 0, 3)).toISOString();
 const isMail = (v: unknown): v is Mail => !!v;
 const replay = (get = markClient.get) =>
   replayDeadLetters<Mail>(
@@ -29,10 +38,10 @@ const replay = (get = markClient.get) =>
     { failed: 'f', corrupt: 'c', queue: 'q' },
     isMail,
     { error: () => undefined },
-    e => isToErasedRecipient({ get }, e.storeId, e.options)
+    e => isToErasedRecipient({ get }, e.storeId, e.options, e.createdAt)
   );
-const push = (storeId: string, to: string) =>
-  run('lpush', 'f', JSON.stringify({ storeId, attempts: 3, options: { to } }));
+const push = (storeId: string, to: string, createdAt: string | undefined = BEFORE) =>
+  run('lpush', 'f', JSON.stringify({ storeId, attempts: 3, createdAt, options: { to } }));
 
 beforeEach(() => {
   store = new AuthStateStore(createSqlite());
@@ -41,13 +50,20 @@ beforeEach(() => {
 
 describe('replay of failed mails after an erasure', () => {
   it('keeps the mail to the erased shopper and sends the others', async () => {
-    await markErasedRecipient(markClient, 's1', 'A@b.co');
+    await markErasedRecipient(markClient, 's1', 'A@b.co', ERASED_AT);
     push('s1', 'Name <a@b.co>');
     push('s2', 'a@b.co');
     push('s1', 'x@y.co');
     expect(await replay()).toMatchObject({ retried: 2, kept: 1, lost: 0 });
     expect(run('llen', 'f')).toBe(1);
     expect([...marks.keys()].join()).not.toContain('a@b.co');
+  });
+
+  it('sends a mail created after the erasure, and keeps one with no creation time', async () => {
+    await markErasedRecipient(markClient, 's1', 'a@b.co', ERASED_AT);
+    push('s1', 'a@b.co', AFTER);
+    push('s1', 'a@b.co', 'not a date');
+    expect(await replay()).toMatchObject({ retried: 1, kept: 1 });
   });
 
   it('sends nothing when the mark cannot be read', async () => {

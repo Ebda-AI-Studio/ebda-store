@@ -19,24 +19,35 @@ const erasedRecipientKey = (storeId: string, address: string): string => {
   return `erased-recipient:${storeId}:${hash}`;
 };
 
-/** Set at erasure, without expiry: a failed mail to this address stays readable and is never sent again. */
+/**
+ * Set at erasure, without expiry; the value is the erasure time. A failed mail to this address that was created up to then
+ * stays readable and is never sent again.
+ */
 export async function markErasedRecipient(
   client: { set(key: string, value: string): Promise<unknown> },
   storeId: string,
-  verifiedEmail: string
+  verifiedEmail: string,
+  now = Date.now()
 ): Promise<void> {
-  await client.set(erasedRecipientKey(storeId, verifiedEmail), '1');
+  await client.set(erasedRecipientKey(storeId, verifiedEmail), String(now));
 }
 
-/** True when any recipient of this store's mail was erased there. Throws when it cannot be read: the caller then refuses. */
+/**
+ * True when a recipient of this store's mail was erased there at or after the mail was created; a mail with no readable
+ * creation time counts as before. A later account with the same address is not blocked. Throws when the mark cannot be read:
+ * the caller then refuses.
+ */
 export async function isToErasedRecipient(
   client: { get(key: string): Promise<string | null> },
   storeId: string,
-  options: { to?: unknown; cc?: unknown; bcc?: unknown }
+  options: { to?: unknown; cc?: unknown; bcc?: unknown },
+  createdAt: unknown
 ): Promise<boolean> {
+  const created = typeof createdAt === 'string' ? Date.parse(createdAt) : NaN;
   for (const address of [options.to, options.cc, options.bcc].flat()) {
-    if (typeof address === 'string' && (await client.get(erasedRecipientKey(storeId, address))))
-      return true;
+    if (typeof address !== 'string') continue;
+    const erasedAt = await client.get(erasedRecipientKey(storeId, address));
+    if (erasedAt && !(created > Number(erasedAt))) return true;
   }
   return false;
 }

@@ -46,6 +46,8 @@ describe('Email Queue Service', () => {
       ltrim: vi.fn().mockResolvedValue('OK'),
       expire: vi.fn().mockResolvedValue(1),
       del: vi.fn().mockResolvedValue(1),
+      // the replay asks whether the recipient was erased
+      get: vi.fn().mockResolvedValue(null),
     };
 
     vi.mocked(redis.isAvailable).mockReturnValue(true);

@@ -121,17 +121,11 @@ const REVIEWED_SPREADS: Record<string, string> = {
     'Record<string, unknown>; the four callers in payment.factory.ts pass payment / order / claim / refund ids and piastres amounts only',
   'packages/database/prisma/seed.ts|e':
     'bare first arg: `.catch(e => console.error(e))` — the Error from a local dev CLI, never deployed',
-  'apps/api/src/lib/inngest/functions/data-retention.ts|report':
-    '{ anonymized, failed, unreadStores, waiting, done } → counts and a flag',
-  'apps/api/src/lib/inngest/functions/data-retention.ts|counts':
-    '{ failed, unreadStores } → numbers only',
-  'apps/api/src/lib/inngest/functions/data-retention.ts|out':
-    '{ anonymized, waiting } → order counts from the store’s scrub',
+  'apps/api/src/lib/inngest/functions/data-retention.ts|count':
+    '{ waiting, incomplete, unreadStores } → numbers and a flag',
   'apps/api/src/lib/inngest/functions/failed-message-age.ts|counts':
     'FailedMessageCounts → per list { read, expired, undated, removed } numbers: no recipient, text or id',
   'apps/api/src/services/auth.service.ts|context': '{ userId, storeId } ids only',
-  'apps/api/src/services/pending-erasure-sweep.ts|out':
-    '{ found, erased, failed, alerted, unfinishedStores?, waiting? } → counts only',
 };
 
 function walk(dir: string): string[] {

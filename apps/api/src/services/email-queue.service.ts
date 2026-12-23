@@ -482,7 +482,8 @@ class EmailQueueService {
       isQueuedEmail,
       logger,
       // a mail to a shopper erased in that store stays on the list and is not sent; unreadable mark = not sent either
-      async e => !!e.storeId && (await isToErasedRecipient(client, e.storeId, e.options))
+      async e =>
+        !!e.storeId && (await isToErasedRecipient(client, e.storeId, e.options, e.createdAt))
     );
 
     logger.info({ retried, skipped, kept, lost }, '[EMAIL QUEUE] Retrying failed emails');
