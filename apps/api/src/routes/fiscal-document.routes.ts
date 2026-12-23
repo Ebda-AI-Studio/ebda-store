@@ -21,6 +21,7 @@ import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { adminReadLimiter, exportLimiter } from '../middleware/security';
 import { FiscalDocumentService } from '../services/fiscal-document.service';
 import { renderFiscalDocumentHtml } from '../services/fiscal-document-render';
+import { ensureBarcodeShapesForHtml } from '../lib/barcode-shapes';
 import { fiscalArchive, fiscalArchiveStores } from '../lib/definer';
 import {
   defaultPeriod,
@@ -163,15 +164,12 @@ fiscalDocumentRoutes.get(
           ? 'en'
           : 'ar');
       const eta = await etaForDocument(storeId, doc);
+      const shape = (store?.settings as { receiptBarcodeShape?: unknown } | null)
+        ?.receiptBarcodeShape;
+      await ensureBarcodeShapesForHtml(shape);
       sendFiscalHtml(
         res,
-        renderFiscalDocumentHtml(
-          doc,
-          lang,
-          store?.timezone || 'Africa/Cairo',
-          (store?.settings as { receiptBarcodeShape?: unknown } | null)?.receiptBarcodeShape,
-          eta
-        )
+        renderFiscalDocumentHtml(doc, lang, store?.timezone || 'Africa/Cairo', shape, eta)
       );
     } catch (error) {
       next(error);

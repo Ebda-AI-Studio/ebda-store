@@ -15,6 +15,7 @@ import {
 } from '@ebda/shared';
 import { emailMoney, moneyHtml } from './email-templates/_util';
 import { orderBarcodeBlock } from './order-barcode';
+import { ensureBarcodeShapesForHtml } from '../lib/barcode-shapes';
 import {
   EMAIL_COLORS,
   EMAIL_THUMB_SIZE,
@@ -352,6 +353,9 @@ export class InvoiceService {
       throw new AppError(404, 'NOT_FOUND', 'Order not found');
     }
     const docs = await loadInvoiceDocs(storeId, orderId);
+    await ensureBarcodeShapesForHtml(
+      (order.store.settings as Record<string, unknown> | null)?.receiptBarcodeShape
+    );
 
     // Locale resolution: explicit param → order.locale → 'en'
     const resolvedLocale: InvoiceLocale =
