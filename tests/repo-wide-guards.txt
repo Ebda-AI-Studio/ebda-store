@@ -346,6 +346,7 @@ tests/unit/sale-badge-default-contrast.test.ts
 tests/unit/sentry-query-scrub-wiring.test.ts
 tests/unit/r2-store-image-refs.test.ts
 tests/unit/shared-node-loaded-exports.test.ts
+tests/unit/shared-side-effects.test.ts
 tests/unit/sheet-single-primitive.test.ts
 tests/unit/signed-number-guard.test.ts
 tests/unit/signup-funnel-card-d1.test.ts
