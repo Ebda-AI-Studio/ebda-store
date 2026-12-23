@@ -415,6 +415,8 @@ export interface PaymentStatusV2 {
    * of what was paid, so the bridge reports the paid amount as UNKNOWN then. Absent = stated.
    */
   capturedStated?: boolean;
+  /** `false` when the answer stated no refunded total: `refundedMinor` is then a placeholder, never "nothing refunded". */
+  refundedStated?: boolean;
 }
 
 export interface RefundV2Request {

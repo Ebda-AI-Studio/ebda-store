@@ -174,3 +174,16 @@ describe('decideAutoCancelAction: a held payment the gateway refunded', () => {
     ).toBe('held');
   });
 });
+
+describe('decideAutoCancelAction: part of the money came back', () => {
+  it('a partly refunded answer never cancels, held payment or not', () => {
+    expect(
+      decideAutoCancelAction({
+        hasGatewayPayment: true,
+        providerReachable: true,
+        providerStatus: 'partially_refunded',
+        refundedAmount: 1000,
+      })
+    ).toBe('held');
+  });
+});

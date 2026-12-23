@@ -37,13 +37,23 @@ const sweep = async (entry: Record<string, unknown>) => {
       hasGatewayPayment: true,
       providerReachable: true,
       providerStatus: st.status,
+      provider: 'kashier',
     });
   } catch {
     return decideAutoCancelAction({ hasGatewayPayment: true, providerReachable: false });
   }
 };
 
-const WORDS = ['AUTHORIZED', 'CANCELLED', 'FAILED', 'REJECTED', 'EXPIRED', 'INITIATED', 'SETTLING'];
+const WORDS = [
+  'AUTHORIZED',
+  'CANCELLED',
+  'REVERSED',
+  'FAILED',
+  'REJECTED',
+  'EXPIRED',
+  'INITIATED',
+  'SETTLING',
+];
 
 describe('money captured on an order that is not called paid', () => {
   it.each(WORDS)('%s: the sweep skips, under the documented name and the old one', async word => {
@@ -59,10 +69,32 @@ describe('money captured on an order that is not called paid', () => {
     }
   );
 
-  it('all of it came back: still cancelled', async () => {
-    expect(
-      await sweep({ status: 'CANCELLED', totalCapturedAmount: 1000, totalRefundedAmount: 1000 })
-    ).toBe('cancel');
+  // a finished refund cannot be told from a pending one, so money that shows as refunded is a person's call
+  it.each(['CAPTURED', 'CANCELLED', 'REVERSED'])(
+    '%s with all of it shown as refunded: held, never cancelled',
+    async word => {
+      expect(
+        await sweep({ status: word, totalCapturedAmount: 1000, totalRefundedAmount: 1000 })
+      ).toBe('held');
+    }
+  );
+
+  // the shape of a TEST-mode answer after a void (2026-12-23); ids are made up
+  it('a voided payment reads cancelled with nothing captured, and the order is cancelled', async () => {
+    const voided = {
+      status: 'CANCELLED',
+      order: { amount: 10 },
+      totalCapturedAmount: 0,
+      totalRefundedAmount: 0,
+      totalAuthorizedAmount: 0,
+    };
+    expect((await status(voided)).status).toBe('cancelled');
+    expect(await sweep(voided)).toBe('cancel');
+  });
+
+  it('cancelled with more captured than came back is held', async () => {
+    const entry = { order: { amount: 10 }, totalCapturedAmount: 10, totalRefundedAmount: 3 };
+    expect(await sweep({ status: 'CANCELLED', ...entry })).toBe('held');
   });
 
   it('a paid order is answered as before', async () => {
