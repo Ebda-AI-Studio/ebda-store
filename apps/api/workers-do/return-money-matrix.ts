@@ -6,7 +6,7 @@
 //   outside the card the goods' share goes back, the wallet first; every line at once by card, or as credit in the customer
 //   wallet, gives back all that was paid. For each case: the figure the screen shows before, the amount and where it goes,
 //   the receipts, and the ledger account by account.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, doSyncSql, encodeRpc } from '@ebda-src/repo';
 import { issueSaleDocument } from '../../../packages/repo/src/do/fiscal';
@@ -90,6 +90,9 @@ const ON_TOP: Record<keyof typeof DISCOUNTS, Record<string, number[]>> = {
   'some products': { 'line by line': [3427, 7981, 3804], 'two steps': [9694, 5518] },
 };
 
+/** the stores of the case that is running, to be put to rest when it ends */
+const stores: DurableObjectStub<StoreDO>[] = [];
+
 async function run(
   discount: keyof typeof DISCOUNTS,
   inclusive: boolean,
@@ -101,6 +104,7 @@ async function run(
   const d = DISCOUNTS[discount];
   const store = `rm-${crypto.randomUUID()}`;
   const stub = e.STORE_DO.get(e.STORE_DO.idFromName(store));
+  stores.push(stub);
   const op = async (name: string, args: object): Promise<OpAnswer> => {
     const a = (await stub.moneyOp(store, name, encodeRpc(args))) as Answer;
     if (!a.ok) throw new Error(`${name} refused ${a.code}`);
@@ -422,6 +426,12 @@ async function run(
 // pq-allow(unused-export): test module, imported by the six return-money-*.test.ts files
 export const returnMoneyMatrix = (discount: keyof typeof DISCOUNTS) =>
   describe(`discount: ${discount}`, () => {
+    // These files give D1 no tables, so a store's index rows are never delivered and its alarm retries them for as long as the
+    // file runs. With 144 stores the retries piled up until one case passed the time limit. A finished case is never read again.
+    afterEach(async () => {
+      for (const stub of stores.splice(0))
+        await runInDurableObject(stub, (_i, s) => s.storage.deleteAlarm());
+    });
     for (const payment of Object.keys(PAYMENTS) as Array<keyof typeof PAYMENTS>)
       for (const inclusive of [true, false])
         for (const step of Object.keys(STEPS))
