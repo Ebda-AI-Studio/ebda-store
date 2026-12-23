@@ -59,9 +59,18 @@ export function orderAnonymizeOp(
   db: SyncSql,
   storeId: string,
   a: Record<string, unknown>
-): { anonymized: number } {
+): { anonymized: number; remaining: number } {
   const cutoffMs = intArg(a.cutoffMs, 'cutoffMs', 0, Number.MAX_SAFE_INTEGER);
   const limit = intArg(a.limit, 'limit', 1, 5000);
+  // how many old orders are still not scrubbed: a full batch must never read as "finished"
+  const remaining = () =>
+    Number(
+      db.all(
+        `SELECT COUNT(*) AS n FROM orders WHERE store_id = ? AND created_at < ?
+           AND COALESCE(json_extract(shipping_address, '$.anonymized'), 0) != 1`,
+        [storeId, cutoffMs]
+      )[0]?.n ?? 0
+    );
   return db.transactionSync(() => {
     const ids = db
       .all(
@@ -71,7 +80,7 @@ export function orderAnonymizeOp(
         [storeId, cutoffMs, limit]
       )
       .map(r => r.id as string);
-    if (ids.length === 0) return { anonymized: 0 };
+    if (ids.length === 0) return { anonymized: 0, remaining: remaining() };
     scrubOrderCopies(db, storeId, ids);
     db.run(
       `UPDATE orders SET customer_id = NULL, shipping_address = ?, billing_address = ?,
@@ -81,7 +90,7 @@ export function orderAnonymizeOp(
       [ANONYMIZED_ADDRESS, ANONYMIZED_ADDRESS, storeId, JSON.stringify(ids)]
     );
     refreshCustomerIndex(db, { orderIds: ids });
-    return { anonymized: ids.length };
+    return { anonymized: ids.length, remaining: remaining() };
   });
 }
 

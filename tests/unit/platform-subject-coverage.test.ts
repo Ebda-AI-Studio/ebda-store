@@ -385,7 +385,13 @@ describe('the engine is wired into the flows (a complete function nobody calls i
     [
       // the post-delete steps live in ONE place: StoreService.delete runs them, the owner deletion's job resumes them
       'apps/api/src/lib/store-erasure-deps.ts',
-      ['eraseStorePlatformData(', 'paymentsErasurePort', "kind: 'merchant'"],
+      [
+        'eraseStorePlatformData(',
+        'paymentsErasurePort',
+        "kind: 'merchant'",
+        'purgeStorePrivateFiles(',
+        'dropStoreDeadLetters(',
+      ],
     ],
     ['apps/api/src/cf/store-do/store-do.ts', ['scrubActor(', 'scrubUserFromStoreDo(']],
   ])('%s calls %j', (file, needles) => {

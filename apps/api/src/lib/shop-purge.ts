@@ -27,10 +27,20 @@ export async function purgeShopAfterWrite(
 /** A write only product pages and cards show (a review, a product question): products, categories and bundles of this store. */
 export async function purgeShopProducts(storeId: string): Promise<void> {
   try {
-    await deferAfterTenantCommit('shop.purge-products', async () => {
-      const { invalidateStoreProductCaches } = await import('./public-cache.js');
-      await invalidateStoreProductCaches(storeId);
-    });
+    await deferAfterTenantCommit('shop.purge-products', () => purgeShopProductsNow(storeId));
+  } catch (err) {
+    logger.warn({ err, storeId }, '[shop-purge] product purge failed after a committed write');
+  }
+}
+
+/**
+ * For rows already committed outside the request's transaction (a store's Durable Object): purge at once, so a later failure
+ * or rollback cannot drop it. Never rejects, and purging twice is harmless.
+ */
+export async function purgeShopProductsNow(storeId: string): Promise<void> {
+  try {
+    const { invalidateStoreProductCaches } = await import('./public-cache.js');
+    await invalidateStoreProductCaches(storeId);
   } catch (err) {
     logger.warn({ err, storeId }, '[shop-purge] product purge failed after a committed write');
   }

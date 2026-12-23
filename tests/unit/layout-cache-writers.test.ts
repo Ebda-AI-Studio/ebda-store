@@ -333,10 +333,7 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/accounting/stock-adjustment.service.ts': own(2, PRODUCTS),
   'services/ai-autofill.service.ts': own(3, PRODUCTS),
   'services/ai-claims-refill.service.ts': own(1, SHOP),
-  'services/auth.service.ts': skip(
-    1,
-    'OPEN: an erased customer keeps their name on a stored product page until it expires; sign-in file, not edited here'
-  ),
+  'services/auth.service.ts': own(1, 'purgeShopProducts'),
   'services/barcode-scan.service.ts': own(1, PRODUCTS),
   'services/barcode.service.ts': skip(4, 'a barcode is not printed on a shop page'),
   'services/billing/account.service.ts': own(8, 'bustStoreCaches'),

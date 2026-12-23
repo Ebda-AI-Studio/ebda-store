@@ -61,9 +61,11 @@ import { onAccessD1 } from './platform/access-d1';
 import { getEntitlements, parseLimits, type Entitlements } from './plan-entitlements';
 import { socketService } from './socket.service';
 import { EmailService } from './email.service';
+import { sendUnlessSuppressed } from './mail-transport';
 import { config } from '../config';
 import { ownerStores } from '../lib/store-create-do';
 import logger from '../lib/logger';
+import { isUnknownOutcomeError } from '../lib/unknown-outcome';
 import { sendAlert } from './alerts.service';
 
 type Tx = Prisma.TransactionClient;
@@ -414,6 +416,8 @@ export async function assertNotDemoStore(storeId: string): Promise<void> {
   }
 }
 
+const OVER_LIMIT_MAIL_TRIES = 3;
+
 /** Records first over-limit time and notifies the merchant once per month. */
 export async function noteOrderCreated(storeId: string): Promise<{ over: boolean }> {
   try {
@@ -479,19 +483,36 @@ async function notifyMerchantOverOrderLimit(
   } catch (err) {
     logger.warn({ err, storeId }, '[plan-limit] in-app notification failed');
   }
-  if (store.owner?.email) {
-    await EmailService.sendPlanLimitReached(
-      storeId,
-      {
-        to: store.owner.email,
-        storeName: store.name,
-        planName: lang === 'ar' ? e.planNameAr : e.planNameEn,
-        limit,
-        used,
-        billingUrl: `${config.adminUrl ?? ''}${url}`,
-      },
-      lang
-    ).catch(err => logger.warn({ err, storeId }, '[plan-limit] over-limit email failed'));
+  const to = store.owner?.email;
+  if (!to) return;
+  const send = () =>
+    sendUnlessSuppressed(
+      () =>
+        EmailService.sendPlanLimitReached(
+          storeId,
+          {
+            to,
+            storeName: store.name,
+            planName: lang === 'ar' ? e.planNameAr : e.planNameEn,
+            limit,
+            used,
+            billingUrl: `${config.adminUrl ?? ''}${url}`,
+          },
+          lang
+        ),
+      { job: 'plan-limit', storeId }
+    );
+  // The month stays claimed whatever happens: it also starts the 7 days of grace. So only the mail is tried again, here.
+  // Never after a timeout or a dropped connection: the mail may have gone.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send();
+      return;
+    } catch (err) {
+      if (attempt < OVER_LIMIT_MAIL_TRIES && !isUnknownOutcomeError(err)) continue;
+      logger.error({ err, storeId, attempt }, '[plan-limit] over-limit email not sent');
+      return;
+    }
   }
 }
 
