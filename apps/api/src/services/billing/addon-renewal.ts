@@ -101,8 +101,9 @@ async function unreadableCardLine(
   return `${storeId}: this run sent no charge (tried daily until ${lastDay.toISOString().slice(0, 10)}); check the provider before collecting by hand`;
 }
 
-export async function renewDueAddons(now: Date, providerArg?: BillingProvider): Promise<number> {
-  const parts = await acrossBilling(
+/** The one scan: succeeded add-on terms whose end is inside the renewal window (shared by the renewal pass and its shadow count). */
+function termsInRenewalWindow(now: Date, onScanError?: () => void) {
+  return acrossBilling(
     storeId =>
       prisma.billingEvent.findMany({
         where: {
@@ -122,10 +123,31 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
         },
       }),
     {
-      onStoreError: (storeId, err) =>
-        logger.error({ err, storeId }, '[addons] renewal scan failed'),
+      onStoreError: (storeId, err) => {
+        logger.error({ err, storeId }, '[addons] renewal scan failed');
+        onScanError?.();
+      },
     }
   );
+}
+
+/**
+ * BILLING-SWEEPS-1221, shadow mode: how many add-on terms `renewDueAddons` would LOOK at now (the same scan, read only). It touches no
+ * notice sentinel, sends nothing, clears no cache and asks no provider; it never decides whether a term would be charged, only
+ * that the renewal pass would examine it. A store whose scan failed is counted in `scanErrors`, so a total that came out too low says so.
+ */
+export async function countAddonTermsInRenewalWindow(
+  now: Date
+): Promise<{ count: number; scanErrors: number }> {
+  let scanErrors = 0;
+  const parts = await termsInRenewalWindow(now, () => {
+    scanErrors++;
+  });
+  return { count: parts.reduce((n, p) => n + p.value.length, 0), scanErrors };
+}
+
+export async function renewDueAddons(now: Date, providerArg?: BillingProvider): Promise<number> {
+  const parts = await termsInRenewalWindow(now);
   let charged = 0;
   const effects: BillingEffect[] = [];
   // A term that has ended is an entitlement change: drop every layer for that store once per run (Ruling ADDON-SS-3).

@@ -824,6 +824,8 @@ const TRUST_PLATFORM_TABLES = ['trust_requests'];
 const INSTAPAY_AUTO_PLATFORM_TABLES = ['instapay_auto_confirmations'];
 // COST-MEASURE-1217: one row per Workers AI call (neuron measuring), added after 0001 went live.
 const AI_CALL_METER_PLATFORM_TABLES = ['ai_call_meter', 'ai_call_meter_daily'];
+// BILLING-SWEEPS-1221: one row per day and mode of the daily billing sweeps, added after 0001 went live.
+const BILLING_CYCLE_RUN_PLATFORM_TABLES = ['billing_cycle_runs'];
 const onlyTables = (db, names) => ({
   ...db,
   tables: db.tables.filter(t => names.includes(t.name)),
@@ -919,6 +921,10 @@ function main() {
     'migrations/platform/0028_ai_call_meter.sql': emitSql(
       onlyTables(out.d1, AI_CALL_METER_PLATFORM_TABLES),
       'D1 ai_call_meter + ai_call_meter_daily (COST-MEASURE-1217), for a D1 that already ran 0001'
+    ),
+    'migrations/platform/0029_billing_cycle_runs.sql': emitSql(
+      onlyTables(out.d1, BILLING_CYCLE_RUN_PLATFORM_TABLES),
+      'D1 billing_cycle_runs (BILLING-SWEEPS-1221), for a D1 that already ran 0001'
     ),
     ...Object.fromEntries(
       Object.entries(LATE_COLUMN_MIGRATIONS).map(([n, name]) => [

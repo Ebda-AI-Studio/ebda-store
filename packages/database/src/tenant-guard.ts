@@ -130,6 +130,8 @@ export const GLOBAL_MODELS: readonly string[] = [
   // Ruling FOUNDING-1: platform billing ledgers keyed by store ids, no store_id column, no tenant data.
   'BillingReferral',
   'BillingGrant',
+  // BILLING-SWEEPS-1221: one row per day and mode of the platform-wide daily billing sweeps; counts only, no store id.
+  'BillingCycleRun',
   // Ruling LEGAL-4: one row per announced policy version, read by every merchant.
   'LegalNoticeSend',
   'Plan',

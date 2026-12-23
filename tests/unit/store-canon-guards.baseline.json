@@ -8,6 +8,7 @@
     "provider_verification_events": "the shop is in source_store_id",
     "billing_grants": "the shop is in source_store_id, the receiver in beneficiary_id",
     "billing_referrals": "both shops are named: referred_store_id, referrer_store_id",
+    "billing_cycle_runs": "one row per day and mode for the platform's daily billing sweep, not one shop's data",
     "billing_webhook_events": "replay protection per provider event",
     "ci_insights": "findings about groups of shops, not one shop",
     "legal_acceptances": "belongs to a person (user_id)",

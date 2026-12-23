@@ -383,6 +383,10 @@
     "target": "d1",
     "reason": "COST-MEASURE-1217: the finished-day roll-up of ai_call_meter, read across stores by the neuron report (platform-wide on D1)"
   },
+  "BillingCycleRun": {
+    "target": "d1",
+    "reason": "BILLING-SWEEPS-1221: one row per day and mode of the platform-wide daily billing sweeps (counts only), read and written across stores by the billing job (platform-wide on D1)"
+  },
   "StoreFaq": {
     "target": "store-do",
     "reason": "storeId-scoped, read only in one store context"

@@ -4084,6 +4084,23 @@ model AiCallMeterDaily {
   @@map("ai_call_meter_daily")
 }
 
+/// BILLING-SWEEPS-1221 (register row 3504): one row per Cairo day and mode of the daily billing sweeps. Platform-wide, no store id,
+/// no person: the pass counts and error counts of one run (store ids only, counts only, no money amounts). `INSERT OR IGNORE` on
+/// the key means a second tick the same day in the same mode cannot start a second run.
+model BillingCycleRun {
+  /// The Cairo day, YYYY-MM-DD.
+  day         String
+  /// off | shadow | live
+  mode        String
+  startedAt   DateTime  @default(now()) @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+  /// JSON: per pass, what it did (live) or would do (shadow), and its error count.
+  summaryJson String?   @map("summary_json")
+
+  @@id([day, mode])
+  @@map("billing_cycle_runs")
+}
+
 // ==========================================
 // AEO / GEO content — FAQ + HowTo
 // ==========================================
