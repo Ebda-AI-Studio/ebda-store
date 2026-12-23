@@ -5,11 +5,15 @@ import { cleanup, render } from '@testing-library/react';
 import React from 'react';
 
 vi.mock('next/link', () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: (p: { href: string; className?: string; children: React.ReactNode }) => (
+    <a href={p.href} className={p.className}>
+      {p.children}
+    </a>
   ),
 }));
-vi.mock('@/components/ui/Button', () => ({ buttonVariants: () => 'btn' }));
+vi.mock('@/components/ui/Button', () => ({
+  buttonVariants: (o: { className?: string }) => o.className ?? '',
+}));
 vi.mock('@/i18n/useT', () => ({ useT: () => (k: string) => k }));
 
 import { Segments } from './Citation';
@@ -65,6 +69,21 @@ describe('Segments: stray punctuation after a chip', () => {
     expect(container.textContent).not.toContain('.');
     expect(container.textContent).not.toContain(')');
   });
+  // The live shape: the model's "." after its chip and the server's "nothing was changed" note reach the panel as ONE merged piece.
+  it.each([
+    ['opens', '.\n\nNothing was changed.', '\n\nNothing was changed.'],
+    ['closes', 'Open the order.\n.', 'Open the order.\n'],
+    ['sits inside', 'First.\n).\nSecond.', 'First.\n\nSecond.'],
+  ])('cuts a punctuation-only line that %s a longer piece', (_where, text, expected) => {
+    const { container } = render(
+      <Segments
+        segments={[chip, { kind: 'text', text }, chip]}
+        storeId="s1"
+        onNavigate={() => undefined}
+      />
+    );
+    expect(container.querySelector(':scope > span[dir="auto"]')!.textContent).toBe(expected);
+  });
   it('keeps a lone dash between two chips so they do not run together', () => {
     const { container } = render(
       <Segments
@@ -75,4 +94,14 @@ describe('Segments: stray punctuation after a chip', () => {
     );
     expect(container.textContent).toContain('–');
   });
+});
+
+it('a screen chip wraps inside its bubble: a chip that sticks out left a double blank line after it', () => {
+  const { container } = render(
+    <Segments segments={[chip]} storeId="s1" onNavigate={() => undefined} />
+  );
+  const classes = container.querySelector('a')!.className.split(' ');
+  expect(classes).toEqual(
+    expect.arrayContaining(['whitespace-normal', 'max-w-[calc(100%-0.25rem)]', 'min-h-11'])
+  );
 });

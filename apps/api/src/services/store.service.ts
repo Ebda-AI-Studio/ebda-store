@@ -359,7 +359,7 @@ async function countStoreRows(
     order: { count(a: object): Promise<number> };
   }) => {
     const [products, categories, orders] = await Promise.all([
-      db.product.count({ where: { storeId } }),
+      db.product.count({ where: { storeId, deletedAt: null } }),
       db.category.count({ where: { storeId } }),
       opts.orders ? db.order.count({ where: { storeId } }) : Promise.resolve(undefined),
     ]);
@@ -536,7 +536,7 @@ export class StoreService {
           const db = await storeDb(id);
           const [st, products, orders] = await Promise.all([
             db.store.findUnique({ where: { id } }),
-            db.product.count({ where: { storeId: id } }),
+            db.product.count({ where: { storeId: id, deletedAt: null } }),
             db.order.count({ where: { storeId: id } }),
           ]);
           return st ? { st, products, orders } : null;
@@ -582,7 +582,9 @@ export class StoreService {
       (
         await acrossStores(
           async storeId => ({
-            products: await (await storeDb(storeId)).product.count({ where: { storeId } }),
+            products: await (
+              await storeDb(storeId)
+            ).product.count({ where: { storeId, deletedAt: null } }),
             orders: await prisma.order.count({ where: { storeId } }),
           }),
           { storeIds: stores.map(st => st.id), abortOnError: true }

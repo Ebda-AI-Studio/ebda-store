@@ -316,9 +316,35 @@ describe('customerProfile', () => {
           orderNumber: 'EB-1',
           status: 'delivered',
           totalMinor: 25000,
-          items: [{ name: 'Dress - Red', quantity: 2 }],
+          items: [{ name: 'Dress - Red', nameAr: null, quantity: 2 }],
         },
       ],
     });
+  });
+  it("an order line carries the product's Arabic name beside the English one", async () => {
+    const line = { productName: 'Dress', quantity: 1, product: { nameAr: 'فستان' } };
+    state.orders = [
+      {
+        orderNumber: 'EB-2',
+        status: 'delivered',
+        paymentStatus: 'paid',
+        total: 100,
+        walletAmount: 0,
+        currency: 'EGP',
+        createdAt: new Date(1_762_000_000_000),
+        items: [
+          { ...line, variantName: 'Red', variantNameAr: 'أحمر' },
+          { ...line, variantName: 'Size 7', variantNameAr: null },
+          { ...line, variantName: null, variantNameAr: null },
+        ],
+        payments: [{ provider: 'cod' }],
+      },
+    ];
+    const p = await createDoPort().customerProfile('s1', 'a'.repeat(64));
+    expect(p!.recentOrders[0]!.items.map(i => i.nameAr)).toEqual([
+      'فستان - أحمر',
+      'فستان - مقاس 7',
+      'فستان',
+    ]);
   });
 });

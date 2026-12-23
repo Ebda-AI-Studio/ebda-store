@@ -7,7 +7,13 @@ const src = readFileSync('apps/admin/src/components/assistant/Citation.tsx', 'ut
 describe('assistant chips', () => {
   it('both chip links may wrap and grow, never under 44 px', () => {
     const rule = src.match(/const CHIP =\s*'([^']+)'/)?.[1] ?? '';
-    for (const c of ['whitespace-normal', 'h-auto', 'min-h-11', 'max-w-full', 'shrink'])
+    for (const c of [
+      'whitespace-normal',
+      'h-auto',
+      'min-h-11',
+      'max-w-[calc(100%-0.25rem)]',
+      'shrink',
+    ])
       expect(rule.split(' '), c).toContain(c);
     expect(src.match(/className: CHIP,/g)).toHaveLength(2);
   });

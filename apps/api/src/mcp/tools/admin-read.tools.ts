@@ -6,6 +6,7 @@ import type { McpStore } from '../resolve-store';
 import { ProductService } from '../../services/product.service';
 import { effectiveInventory } from '../../lib/effective-inventory';
 import { OrderService } from '../../services/order.service';
+import { InventoryService } from '../../services/inventory.service';
 import { AnalyticsService } from '../../services/analytics.service';
 import { assertScope, MERCHANT_SCOPES } from '../merchant-auth';
 import { ok } from './tool-result';
@@ -90,7 +91,16 @@ interface ShipmentSummary {
   estimatedDeliveryAt: Date | null;
 }
 
-function deliveryOf(o: any, shipment: ShipmentSummary | undefined) {
+type ToolExtra = { authInfo?: unknown } | undefined;
+type ProductRows = Awaited<ReturnType<typeof ProductService.list>>;
+type ProductDetail = Awaited<ReturnType<typeof ProductService.getById>>;
+type OrderDetail = Awaited<ReturnType<typeof OrderService.getById>>;
+type OrderDelivery = Pick<
+  OrderDetail,
+  'shippingAddress' | 'shipping' | 'createdAt' | 'shippedAt' | 'deliveredAt'
+>;
+
+function deliveryOf(o: OrderDelivery, shipment: ShipmentSummary | undefined) {
   const addr = (o.shippingAddress ?? {}) as Record<string, unknown>;
   const str = (k: string) => (typeof addr[k] === 'string' && addr[k] ? (addr[k] as string) : null);
   return {
@@ -122,7 +132,7 @@ const SHIPMENT_SUMMARY_SELECT = {
 } as const;
 
 /** Shared shape so a product looks the same from every admin tool. */
-function productSummary(p: any) {
+function productSummary(p: ProductRows['products'][number] | ProductDetail) {
   return {
     id: p.id,
     name: p.name,
@@ -132,6 +142,8 @@ function productSummary(p: any) {
     status: p.status,
     price: p.price,
     compareAtPrice: p.compareAtPrice ?? undefined,
+    // set by a price order only (ProductService.list): a variant of this product sells at another price
+    otherVariantPrices: 'otherVariantPrices' in p ? p.otherVariantPrices : undefined,
     // `products.inventory` is stock ONLY for a product with no variants; for a
     // variant product it is unused and stays 0. Reading it directly is the
     // defect that filled the Low Stock Alerts card with well-stocked products
@@ -147,7 +159,7 @@ function productSummary(p: any) {
     hasVariants: Boolean(p.hasVariants),
     trackInventory: p.trackInventory,
     featured: p.featured,
-    categories: (p.categories ?? []).map((c: any) => c.category?.name ?? c.categoryId),
+    categories: (p.categories ?? []).map(c => c.category?.name ?? c.categoryId),
     updatedAt: p.updatedAt,
   };
 }
@@ -161,7 +173,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         'domain. The starting point for any store-management session.',
       inputSchema: {},
     },
-    async (_args: unknown, extra: any) => {
+    async (_args: unknown, extra: ToolExtra) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_get_store');
       return ok({
         id: store.id,
@@ -184,27 +196,75 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         search: z.string().optional().describe('match against English and Arabic name'),
         status: z.enum(['active', 'draft', 'archived']).optional(),
         featured: z.boolean().optional(),
+        sort: z
+          .enum(['price_high', 'price_low', 'stock_high', 'stock_low'])
+          .optional()
+          .describe('order over the whole store before paging; default newest first'),
+        stock: z
+          .enum(['low', 'out'])
+          .optional()
+          .describe('low = at or under the low-stock threshold and above zero; out = none left'),
         page: z.number().int().min(1).optional(),
         limit: z.number().int().min(1).max(200).optional(),
       },
     },
     async (
-      args: { search?: string; status?: string; featured?: boolean; page?: number; limit?: number },
-      extra: any
+      args: {
+        search?: string;
+        status?: string;
+        featured?: boolean;
+        sort?: 'price_high' | 'price_low' | 'stock_high' | 'stock_low';
+        stock?: 'low' | 'out';
+        page?: number;
+        limit?: number;
+      },
+      extra: ToolExtra
     ) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_list_products');
-      const result: any = await readInStoreContext(store.id, () =>
-        ProductService.list(store.id, {
+      const byStock = !!args.stock || !!args.sort?.startsWith('stock');
+      // the two queries are different: stock is variant-aware SQL with no price, so a mix would be silently ignored
+      if (byStock && (args.sort?.startsWith('price') || args.featured !== undefined))
+        throw new Error('INVALID_ARGUMENT: a stock filter or sort cannot be combined with that');
+      const list = (options: Record<string, unknown>) =>
+        ProductService.list(store.id, options as Parameters<typeof ProductService.list>[1]);
+      const result = await readInStoreContext(store.id, async () => {
+        if (!byStock)
+          return list({
+            search: args.search,
+            status: args.status,
+            featured: args.featured,
+            ...(args.sort
+              ? { priceSort: args.sort === 'price_high' ? 'price_desc' : 'price_asc' }
+              : {}),
+            page: args.page ?? 1,
+            limit: args.limit ?? 25,
+          });
+        const ranked = await InventoryService.listProducts(store.id, {
           search: args.search,
           status: args.status,
-          featured: args.featured,
+          stockFilter:
+            args.stock === 'low' ? 'low_stock' : args.stock === 'out' ? 'out_of_stock' : 'all',
+          trackedOnly: true,
+          sortBy: 'inventory',
+          sortOrder: args.sort === 'stock_high' ? 'desc' : 'asc',
           page: args.page ?? 1,
-          limit: args.limit ?? 25,
-        } as Parameters<typeof ProductService.list>[1])
-      );
+          limit: Math.min(args.limit ?? 25, 50), // `ids` below takes at most 50
+        });
+        const ids = ranked.products.map(p => p.id);
+        if (!ids.length) return { products: [], pagination: ranked.pagination };
+        const rows = await list({ ids, limit: ids.length });
+        const byId = new Map(rows.products.map(p => [p.id, p] as const));
+        return {
+          products: ids
+            .map(id => byId.get(id))
+            .filter((p): p is NonNullable<typeof p> => Boolean(p)),
+          pagination: ranked.pagination,
+        };
+      });
+      const found: ProductRows['products'][number][] = result.products ?? [];
       return ok({
-        products: (result.products ?? []).map(productSummary),
-        pagination: result.pagination ?? result.meta ?? undefined,
+        products: found.map(productSummary),
+        pagination: 'pagination' in result ? result.pagination : result.meta,
       });
     }
   );
@@ -217,12 +277,12 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         'categories, images, and status. Throws if the id belongs to another store.',
       inputSchema: { productId: z.string().min(1) },
     },
-    async ({ productId }: { productId: string }, extra: any) => {
+    async ({ productId }: { productId: string }, extra: ToolExtra) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_get_product');
       // ProductService.getById is store-scoped and throws AppError(404) for an
       // id owned by another store — the SDK turns a thrown Error into
       // `{ isError: true }`, so no try/catch and no leak of the other tenant.
-      const p: any = await readInStoreContext(store.id, () =>
+      const p = await readInStoreContext(store.id, () =>
         ProductService.getById(store.id, productId)
       );
       return ok({
@@ -237,7 +297,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         leadTimeDays: p.leadTimeDays ?? undefined,
         personalisation: p.personalisation ?? undefined,
         sizeChartId: p.sizeChartId ?? undefined,
-        variants: (p.variants ?? []).map((v: any) => ({
+        variants: (p.variants ?? []).map(v => ({
           id: v.id,
           // ProductVariant's Prisma field is `title`, not `name` — mapped to
           // this response's `name` key (#1735: this mapping already existed
@@ -253,7 +313,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
           // units are missing from that total.
           isActive: v.isActive !== false,
         })),
-        images: (p.images ?? []).map((i: any) => i.url),
+        images: (p.images ?? []).map(i => i.url),
       });
     }
   );
@@ -269,13 +329,24 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         status: z.string().optional(),
         from: z.string().optional().describe('ISO date, inclusive'),
         to: z.string().optional().describe('ISO date, inclusive'),
+        sort: z
+          .enum(['total_high', 'total_low', 'oldest'])
+          .optional()
+          .describe('order over every matching order before paging; default newest first'),
         page: z.number().int().min(1).optional(),
         limit: z.number().int().min(1).max(100).optional(),
       },
     },
     async (
-      args: { status?: string; from?: string; to?: string; page?: number; limit?: number },
-      extra: any
+      args: {
+        status?: string;
+        from?: string;
+        to?: string;
+        sort?: 'total_high' | 'total_low' | 'oldest';
+        page?: number;
+        limit?: number;
+      },
+      extra: ToolExtra
     ) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_list_orders');
       // An unparseable date must not become `Invalid Date` and silently widen
@@ -286,17 +357,27 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         if (Number.isNaN(d.getTime())) throw new Error(`INVALID_ARGUMENT: ${label} is not a date`);
         return d;
       };
-      const result: any = await readInStoreContext(store.id, () =>
+      const result = await readInStoreContext(store.id, () =>
         OrderService.list(store.id, {
           status: args.status,
           from: parseDate(args.from, 'from'),
           to: parseDate(args.to, 'to'),
+          ...(args.sort
+            ? {
+                sort:
+                  args.sort === 'total_high'
+                    ? 'total_desc'
+                    : args.sort === 'total_low'
+                      ? 'total_asc'
+                      : 'oldest',
+              }
+            : {}),
           page: args.page ?? 1,
           limit: args.limit ?? 25,
         })
       );
       // One batched read for the page's booked shipments (never one per order).
-      const orderIds: string[] = (result.orders ?? []).map((o: any) => o.id);
+      const orderIds: string[] = (result.orders ?? []).map(o => o.id);
       const shipments =
         orderIds.length > 0
           ? await readInStoreContext(store.id, async () =>
@@ -308,7 +389,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
           : [];
       const shipmentByOrder = new Map(shipments.map(s => [s.orderId, s]));
       return ok({
-        orders: (result.orders ?? []).map((o: any) => ({
+        orders: (result.orders ?? []).map(o => ({
           id: o.id,
           orderNumber: o.orderNumber,
           status: o.status,
@@ -320,7 +401,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
           createdAt: o.createdAt,
           delivery: deliveryOf(o, shipmentByOrder.get(o.id)),
         })),
-        pagination: result.pagination ?? result.meta ?? undefined,
+        pagination: result.meta,
         deliveryNote: DELIVERY_FIELDS_NOTE,
       });
     }
@@ -337,11 +418,11 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         'Throws if the id belongs to another store.',
       inputSchema: { orderId: z.string().min(1) },
     },
-    async ({ orderId }: { orderId: string }, extra: any) => {
+    async ({ orderId }: { orderId: string }, extra: ToolExtra) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_get_order');
       return readInStoreContext(store.id, async () => {
         // Store-scoped: throws 404 for another store's order id.
-        const o: any = await OrderService.getById(store.id, orderId);
+        const o = await OrderService.getById(store.id, orderId);
         const [shipment, events] = await Promise.all([
           (await storeDb(store.id)).shipment.findFirst({
             where: { storeId: store.id, orderId: o.id },
@@ -389,7 +470,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
           // Free text: phone- and email-shaped runs redacted, the rest kept.
           notes: redactFreeText(o.notes),
           customerNotes: redactFreeText(o.customerNotes),
-          items: (o.items ?? []).map((it: any) => ({
+          items: (o.items ?? []).map(it => ({
             id: it.id,
             productId: it.productId,
             variantId: it.variantId,
@@ -402,7 +483,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
             bundleId: it.bundleId,
             bundleName: it.bundleName,
           })),
-          payments: (o.payments ?? []).map((p: any) => ({
+          payments: (o.payments ?? []).map(p => ({
             id: p.id,
             provider: p.provider,
             method: p.method,
@@ -443,7 +524,8 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
     {
       description:
         'Dashboard figures for this store: revenue, order count, average order ' +
-        'value, top products, and low-stock items. Revenue is NET SALES: all orders except ' +
+        'value, top products, and low-stock items. totalProducts counts only ACTIVE products and ' +
+        'totalCustomers only customers who ordered in the window. Revenue is NET SALES: all orders except ' +
         'cancelled, refunded and failed/refunded payments, net of refunds, INCLUDING unpaid ' +
         'cash-on-delivery orders (sales, not cash collected). ' +
         'The numbers behind the admin ' +
@@ -466,7 +548,7 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
         topProductsLimit?: number;
         lowStockThreshold?: number;
       },
-      extra: any
+      extra: ToolExtra
     ) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_get_analytics');
       const parseDate = (v: string | undefined, label: string) => {

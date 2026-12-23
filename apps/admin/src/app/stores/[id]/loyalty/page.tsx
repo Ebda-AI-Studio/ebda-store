@@ -21,6 +21,7 @@ import { AwardPointsModal } from './_components/AwardPointsModal';
 import { DisableConfirmDialog } from './_components/DisableConfirmDialog';
 import {
   DEFAULT_SETTINGS,
+  settingsToSave,
   type LoyaltyMember,
   type LoyaltySettings,
   type LoyaltyStats,
@@ -162,7 +163,9 @@ export default function LoyaltySettingsPage() {
   const handleSaveSettings = async () => {
     setSaving(true);
     try {
-      const { error } = await apiPut(`/api/v1/stores/${storeId}/loyalty/settings`, { settings });
+      const { error } = await apiPut(`/api/v1/stores/${storeId}/loyalty/settings`, {
+        settings: settingsToSave(settings),
+      });
       if (!error) {
         setSavedSettings(settings);
         toastSuccess(tToast('savedTitle'), tToast('savedDescription'));

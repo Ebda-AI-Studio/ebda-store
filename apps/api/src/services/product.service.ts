@@ -265,6 +265,8 @@ interface ListProductsOptions {
   tag?: string;
   search?: string;
   featured?: boolean;
+  /** `list` only: order by the product's own price over the WHOLE store, before paging. Absent = newest first. */
+  priceSort?: 'price_asc' | 'price_desc';
   /** Admin list tri-state: true = only products WITH a 3D model, false = only without; absent = all. */
   has3d?: boolean;
   /** Inclusive lower bound on `Product.price` (in piastres). */
@@ -749,7 +751,10 @@ export class ProductService {
           // can never disagree with the API (W1a re-review minor 4).
           _count: { select: { variants: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        // `id` breaks price ties, so two pages never repeat or skip a product
+        orderBy: options.priceSort
+          ? [{ price: options.priceSort === 'price_asc' ? 'asc' : 'desc' }, { id: 'asc' }]
+          : { createdAt: 'desc' },
       }),
       (await storeDb(storeId)).product.count({ where }),
     ]);
@@ -774,8 +779,23 @@ export class ProductService {
         variantSumByProduct.set(row.productId, row._sum.inventory ?? 0);
       }
     }
+    // A price order compares `product.price` only: mark the rows where a variant sells at another price, so the assistant can say so.
+    const otherPriced = new Set<string>();
+    if (options.priceSort && products.length > 0) {
+      const priced = await (
+        await storeDb(storeId)
+      ).productVariant.findMany({
+        where: { productId: { in: products.map(p => p.id) }, isActive: true, price: { not: null } },
+        select: { productId: true, price: true },
+      });
+      const own = new Map(products.map(p => [p.id, Number(p.price)]));
+      for (const v of priced)
+        if (Number(v.price) !== own.get(v.productId)) otherPriced.add(v.productId);
+    }
+
     const withTotalInventory = products.map(({ _count, ...p }) => ({
       ...p,
+      ...(otherPriced.has(p.id) ? { otherVariantPrices: true } : {}),
       // Keyed on the real variant rows, not the `hasVariants` column, which can drift.
       totalInventory: _count.variants > 0 ? (variantSumByProduct.get(p.id) ?? 0) : p.inventory,
       variantCount: _count.variants,

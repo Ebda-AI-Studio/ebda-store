@@ -174,6 +174,10 @@ export class InventoryService {
       stockFilter?: 'all' | 'in_stock' | 'low_stock' | 'out_of_stock';
       sortBy?: 'name' | 'inventory' | 'sku';
       sortOrder?: 'asc' | 'desc';
+      /** Product status (active, draft, archived). */
+      status?: string;
+      /** Only products that track inventory: an untracked product has no stock to rank or to run out of. */
+      trackedOnly?: boolean;
     }
   ): Promise<{
     products: ProductInventory[];
@@ -194,6 +198,8 @@ export class InventoryService {
             (r.nameAr ?? '').toLowerCase().includes(needle) ||
             (r.sku ?? '').toLowerCase().includes(needle)
         );
+      if (options?.status) rows = rows.filter(r => r.status === options.status);
+      if (options?.trackedOnly) rows = rows.filter(r => r.trackInventory);
       const f = options?.stockFilter;
       if (f === 'out_of_stock') rows = rows.filter(r => r.onHand <= 0);
       else if (f === 'low_stock')
@@ -245,8 +251,15 @@ export class InventoryService {
       options?.sortBy === 'name' ? 'p.name' : options?.sortBy === 'sku' ? 'p.sku' : 'on_hand';
     const sortDir = options?.sortOrder === 'desc' ? 'DESC' : 'ASC';
 
+    const statusSql = options?.status
+      ? Prisma.sql`AND p.status::text = ${options.status}`
+      : Prisma.empty;
+    const trackedSql = options?.trackedOnly
+      ? Prisma.sql`AND p.track_inventory = true`
+      : Prisma.empty;
+
     const where = Prisma.sql`
-      WHERE p.store_id = ${storeId} AND p.deleted_at IS NULL ${searchSql} ${stockSql}
+      WHERE p.store_id = ${storeId} AND p.deleted_at IS NULL ${searchSql} ${stockSql} ${statusSql} ${trackedSql}
     `;
 
     const [rows, [{ count }]] = await Promise.all([

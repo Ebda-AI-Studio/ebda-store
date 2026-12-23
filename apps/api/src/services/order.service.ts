@@ -659,6 +659,8 @@ export class OrderService {
        * confirmed/processing/shipped/delivered/cancelled/refunded.
        */
       confirmedOnly?: boolean;
+      /** Order of the WHOLE matching set, before paging. Absent = newest first. Offset paging only: a cursor is newest first. */
+      sort?: 'total_desc' | 'total_asc' | 'oldest';
       /**
        * Opaque order id from a previous response's `meta.nextCursor`. When
        * present, uses keyset pagination instead of `skip`/`OFFSET` — O(1) at
@@ -698,7 +700,15 @@ export class OrderService {
       // the cursor row, and createdAt is not unique — bulk-imported or
       // same-second orders share a timestamp, so a page boundary landing inside
       // such a group could skip rows or repeat them.
-      orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+      orderBy:
+        options.sort === 'total_desc' || options.sort === 'total_asc'
+          ? [
+              { total: options.sort === 'total_asc' ? ('asc' as const) : ('desc' as const) },
+              { id: 'desc' as const },
+            ]
+          : options.sort === 'oldest'
+            ? [{ createdAt: 'asc' as const }, { id: 'asc' as const }]
+            : [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     };
 
     // Cursor path fetches one extra row (`limit + 1`) so we know whether a
