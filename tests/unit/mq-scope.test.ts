@@ -190,7 +190,7 @@ describe('MQ-WEB-DRYRUN-1: the merge group dry-runs web / admin from its own dif
     for (const app of ['web', 'admin'])
       expect(ci).toMatch(
         new RegExp(
-          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref origin/main`
+          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+base="\\$\\(bash scripts/ci/startup-base\\.sh\\)"\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref "\\$base"`
         )
       );
     // main push also measures both
