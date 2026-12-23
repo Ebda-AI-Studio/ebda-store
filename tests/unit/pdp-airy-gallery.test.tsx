@@ -158,6 +158,7 @@ describe('airy (image-led) PDP gallery', () => {
     for (const c of [
       'aspect-[4/5]',
       'sm:aspect-[3/4]',
+      'max-sm:max-h-[52svh]',
       '-mx-4',
       'w-[calc(100%+2rem)]',
       'rounded-none',
@@ -187,6 +188,7 @@ describe('airy (image-led) PDP gallery', () => {
     );
     expect(frame.className.split(' ')).toContain('aspect-square');
     expect(frame.className).not.toContain('aspect-[4/5]');
+    expect(frame.className).not.toContain('max-h-');
     expect(frame.className.split(' ')).toContain('-mx-4');
   });
   it('the airy looks are pinned: a new one needs the design.md exception review (Ruling B1-50)', async () => {
