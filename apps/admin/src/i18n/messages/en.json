@@ -7038,6 +7038,7 @@
       "statusActiveOption": "Active: can log in",
       "statusInactiveOption": "Inactive: cannot log in",
       "statusSuspendedOption": "Suspended: policy violation",
+      "statusUnknownOption": "Unknown status",
       "activeStatus": "Active Status",
       "activeStatusHint": "Toggle to quickly enable or disable this account",
       "userIdLabel": "User ID:",

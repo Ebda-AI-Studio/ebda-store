@@ -21,8 +21,17 @@ vi.mock('../../lib/accounts', () => ({
     }
   },
 }));
-vi.mock('../../lib/auth', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const { authRef, push } = vi.hoisted(() => ({
+  authRef: {
+    value: { isAuthenticated: false } as {
+      isAuthenticated: boolean;
+      user?: { platformAdmin?: boolean };
+    },
+  },
+  push: vi.fn(),
+}));
+vi.mock('../../lib/auth', () => ({ useAuth: () => authRef.value }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => (
     <a href={href}>{children}</a>
@@ -54,11 +63,34 @@ function renderPage() {
 }
 
 afterEach(() => {
+  authRef.value = { isAuthenticated: false };
   cleanup();
   vi.clearAllMocks();
 });
 
 describe('verify-email page', () => {
+  it.each([
+    [
+      'a platform admin with the two-step grant',
+      { isAuthenticated: true, user: { platformAdmin: true } },
+      '/',
+    ],
+    ['anyone else signed in', { isAuthenticated: true, user: {} }, '/onboarding'],
+    ['a signed-out visitor', { isAuthenticated: false }, '/login?returnTo=%2Fonboarding'],
+  ])('after confirming sends %s on to %s', async (_who, auth, dest) => {
+    authRef.value = auth;
+    visit(LINK);
+    accountsFetch.mockResolvedValue({ verified: true });
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('onboarding.verify.password'), {
+      target: { value: 'Str0ng!Passw0rd' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.verify.verifyButton' }));
+    await screen.findByText('onboarding.verify.successTitle');
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.verify.continue' }));
+    expect(push).toHaveBeenCalledWith(dest);
+  });
+
   it('strips the address and code from the address bar, asks for the password, then verifies once', async () => {
     visit(LINK);
     accountsFetch.mockResolvedValue({ verified: true });

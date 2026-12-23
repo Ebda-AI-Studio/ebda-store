@@ -513,6 +513,15 @@ function mayIssueCsrfToken(
 // mutation cap, so nothing else supplies one.
 const refreshGuards = [refreshIpLimiter, refreshLimiter];
 
+/**
+ * Tells the app that THIS session holds the platform admin's second-step grant (Ruling ID-15: `req.user.role` is super_admin only
+ * with the token's `pa` claim). The profile's `role` says super_admin with or without it. It decides only where a person lands:
+ * every server check reads the token, never this field.
+ */
+function withPlatformGrant<T extends object>(profile: T, sessionRole: string) {
+  return sessionRole === 'super_admin' ? { ...profile, platformAdmin: true } : profile;
+}
+
 // POST /auth/session
 // Exchanges an identity-service access token (Authorization: Bearer <ES256>, aud=store) for the Store's HttpOnly `token`
 // cookie, after reconciling the Store's profile row from the identity service. The browser calls it after every
@@ -536,10 +545,12 @@ router.post(
         })
       )
         throw new AppError(403, 'CORS_ORIGIN_NOT_ALLOWED', 'Origin not allowed');
-      const { claims } = await authenticateAccounts(token, { allowMissingProfile: true });
+      const { claims, user: session } = await authenticateAccounts(token, {
+        allowMissingProfile: true,
+      });
       await reconcileShadowUser(claims.sub);
       setTokenCookie(res, token);
-      const user = await AuthService.getProfile(claims.sub);
+      const user = withPlatformGrant(await AuthService.getProfile(claims.sub), session.role);
       res.json({ success: true, data: { user, sessionExpiresAt: claims.exp * 1000 } });
     } catch (error) {
       next(error);
@@ -1003,11 +1014,13 @@ router.get(
   rejectAdminOnMerchantOrigin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const user = await AuthService.getProfile(req.user!.userId, { storeId: req.user!.storeId });
+      const profile = await AuthService.getProfile(req.user!.userId, {
+        storeId: req.user!.storeId,
+      });
 
       res.json({
         success: true,
-        data: { user },
+        data: { user: withPlatformGrant(profile, req.user!.role) },
       });
     } catch (error) {
       next(error);
