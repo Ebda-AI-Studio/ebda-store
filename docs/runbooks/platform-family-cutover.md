@@ -1,5 +1,7 @@
 # Platform table family cutover (Postgres -> D1)
 
+The cutover is finished; the `/cutover/` write calls in this runbook answer 410.
+
 NEON-ZERO-1 item N-10. Run by the CONTROLLER (this repo never holds production credentials). Plan: `docs/plans/2026-11-02-neon-zero.md`
 (N-10, Rulings NZ-10-1..4). First family: `billing` = `plans`, `store_subscriptions`, `billing_events`, `billing_grants`,
 `billing_referrals`, `billing_reminders`, `billing_webhook_events`, `store_lifecycle_emails`.

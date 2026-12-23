@@ -29,10 +29,6 @@
       "sites": 20,
       "reason": "object"
     },
-    "apps/api/src/cf/cutover.ts": {
-      "sites": 1,
-      "reason": "platform"
-    },
     "apps/api/src/cf/erasure/merchant-anonymise.ts": {
       "sites": 8,
       "reason": "platform"

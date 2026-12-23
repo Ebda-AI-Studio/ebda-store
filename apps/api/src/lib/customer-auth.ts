@@ -102,6 +102,7 @@ export async function primeCustomerAuthRoutes(storeIds: readonly string[]): Prom
 }
 
 /** READ path: true when this store's customers are served by its StoreDO. "On" is cached for good; "off" for OFF_TTL_MS, never while frozen. */
+// pq-allow(unused-export): used here; imported by the unit tests
 export async function customerAuthOnDo(storeId: string): Promise<boolean> {
   if (on.has(storeId)) return true;
   const db = d1();
@@ -159,6 +160,7 @@ export function customerAuthMarkerStatement<S>(
 }
 
 /** Writes that marker on its own: a store created before creation wrote it (`unmarkedOnWorker`). */
+// pq-allow(unused-export): used here; imported by the unit tests
 export async function markCustomerAuthOnDo(
   db: {
     prepare(sql: string): { bind(...v: unknown[]): { run(): Promise<unknown> } };
