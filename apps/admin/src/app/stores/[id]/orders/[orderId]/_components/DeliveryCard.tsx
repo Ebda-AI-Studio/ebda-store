@@ -41,7 +41,8 @@ export function DeliveryCard({ order, locale, onEdit }: DeliveryCardProps) {
   const recipientName = shipName || customerName(order.customer);
   const recipientPhone = ship?.phone || order.customer?.phone || '';
   const recipientEmail = shownEmail(ship?.email || order.customer?.email);
-  const deliveryNotes = ship?.notes?.trim() || order.customerNotes?.trim() || '';
+  // the address's own note; the order's `customerNotes` has its place in NotesCard and is shown once
+  const deliveryNotes = ship?.notes?.trim() || '';
 
   const phoneDigits = recipientPhone.replace(/\D/g, '');
   const callHref = phoneDigits ? `tel:${phoneDigits}` : null;

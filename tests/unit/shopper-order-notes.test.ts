@@ -91,6 +91,15 @@ describe.each(Object.entries(RENDERERS))('the invoice %s', (_name, render) => {
     for (const line of INTERNAL) expect(html).not.toContain(line);
     expect(html).not.toContain('Order notes');
   });
+
+  it("prints the shopper's own note, escaped, and still no internal line", async () => {
+    findFirst.mockResolvedValue({ ...order(NOTES), customerNotes: 'ring twice <b>please</b>' });
+    const html = await render();
+    expect(html).toContain('Order notes');
+    expect(html).toContain('ring twice &lt;b&gt;please&lt;/b&gt;');
+    expect(html).not.toMatch(/<(p|div)style/);
+    for (const line of INTERNAL) expect(html).not.toContain(line);
+  });
 });
 
 describe('a customer order read', () => {

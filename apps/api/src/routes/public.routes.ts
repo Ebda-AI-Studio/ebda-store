@@ -281,6 +281,8 @@ export const createOrderSchema = z.object({
   billingAddress: shippingAddressSchema.optional(),
   paymentMethod: z.string().min(1),
   notes: z.string().max(2000).optional(),
+  /** What the shopper typed, alone: kept apart from the store's internal notes. Also inside `notes`. */
+  customerNotes: z.string().max(2000).optional(),
   /**
    * The delivery date (store-local `YYYY-MM-DD`) and window the shopper picked, for a store with
    * `checkoutDelivery.daysAhead` (Ruling B4-7). A REQUEST: the server recomputes the offered set

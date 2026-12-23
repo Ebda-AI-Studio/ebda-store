@@ -318,6 +318,20 @@ it('the same delivery window sent again in the other language is the same reques
   }
 });
 
+it.each([
+  ['ring twice', { notes: 'ring twice', customerNotes: 'ring twice' }],
+  ['  ', { notes: '  ' }],
+])('the typed note %j is also sent alone, a blank one is not', async (notes, sent) => {
+  sessionStorage.setItem('force-checkout-form-s1', JSON.stringify({ ...form, notes }));
+  h.createOrder.mockResolvedValueOnce(placed);
+  const page = await openPage();
+  await page.submit();
+  await page.submit();
+  const order = h.createOrder.mock.calls[0]![0];
+  expect(order).toMatchObject(sent);
+  expect('customerNotes' in order).toBe('customerNotes' in sent);
+});
+
 it('a failed finish keeps the first order and its button on the page, although the cart is empty by now', async () => {
   const { cart } = h;
   try {

@@ -36,6 +36,7 @@ import {
   stripNote,
   REGION,
   orderNumberFromScanCode,
+  splitShopperNote,
 } from '@ebda/shared';
 import { FiscalDocumentService } from './fiscal-document.service';
 import { recordPaymentEvent, recordPaymentEventForStore } from './payment-event.service';
@@ -292,6 +293,8 @@ interface CreateOrderData {
   };
   paymentMethod: string;
   notes?: string;
+  /** What the shopper typed, alone (`splitShopperNote`). It is also inside `notes`. */
+  customerNotes?: string;
   /** The delivery date (store-local YYYY-MM-DD) + window picked at a `daysAhead` checkout (Ruling B4-7). A request, validated against live settings. */
   deliveryDate?: string;
   deliveryWindowId?: string;
@@ -1567,11 +1570,13 @@ export class OrderService {
           locale: data.locale,
           enforce: (data.source ?? 'web') === 'web',
         });
+    // The shopper's own text goes to `customerNotes`; `data.notes` itself stays whole for the request fingerprint.
+    const note = splitShopperNote(data);
     const orderNotes = deliveryNoteLine
-      ? data.notes
-        ? `${deliveryNoteLine}\n${data.notes}`
+      ? note.notes
+        ? `${deliveryNoteLine}\n${note.notes}`
         : deliveryNoteLine
-      : data.notes;
+      : note.notes;
 
     // Resolve the store's configured tax rate. The tax itself is computed
     // below, once the discount is known — VAT is levied after discount (#193).
@@ -2363,6 +2368,7 @@ export class OrderService {
               shippingAddress: data.shippingAddress,
               billingAddress: data.billingAddress || data.shippingAddress,
               notes: orderNotes,
+              customerNotes: note.customerNotes,
               items: {
                 create: [
                   ...cart.items.map(item => ({
@@ -2781,7 +2787,9 @@ export class OrderService {
     // Ruling B4-7 (CF-FINAL-1): the delivery date is validated against the live store row and the cart's longest lead time
     // (read from the DO's own products) and written as the first line of the order notes, exactly like the Postgres path.
     // A quote never refuses on it.
-    let orderNotes: string | undefined = data.notes;
+    // The shopper's own text goes to `customerNotes`; `data.notes` itself stays whole for the request fingerprint.
+    const note = splitShopperNote(data);
+    let orderNotes = note.notes;
     // ONE primary-key read of the store row, shared by the delivery note and the per-store hold caps (QA-HOLDS-1).
     // From the store's own backend (a Durable Object store's record is its DO, NEON-ZERO-1 N-4); same row, same select.
     const storeRow = await readStoreSettings(storeId);
@@ -2803,7 +2811,7 @@ export class OrderService {
         enforce: (data.source ?? 'web') === 'web',
       });
       if (deliveryNoteLine)
-        orderNotes = data.notes ? `${deliveryNoteLine}\n${data.notes}` : deliveryNoteLine;
+        orderNotes = note.notes ? `${deliveryNoteLine}\n${note.notes}` : deliveryNoteLine;
     }
     const orderArgs: CreateOrderArgs = {
       // the cart rows live on this DO: the engine claims them in the SAME section as the order (compared by content, deleted
@@ -2838,6 +2846,7 @@ export class OrderService {
       goldRequireQuote: c.requestContext?.dryRun !== true,
       expectedTotal: data.expectedTotal,
       orderNotes,
+      ...(note.customerNotes ? { customerNotes: note.customerNotes } : {}),
       locale: data.locale,
       smsOptIn: data.smsOptIn === true,
       source: data.source ?? 'web',

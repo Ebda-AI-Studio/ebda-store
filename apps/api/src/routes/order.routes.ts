@@ -552,6 +552,7 @@ const createOrderSchema = z.object({
   billingAddress: addressSchema.optional(),
   paymentMethod: z.string(),
   notes: z.string().max(2000).optional(),
+  customerNotes: z.string().max(2000).optional(),
   couponCode: z.string().trim().min(1).max(50).optional(),
   // Loyalty points requested for redemption — re-resolved server-side
   // against the customer's balance + store caps (never a trusted discount).

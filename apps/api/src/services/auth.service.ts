@@ -55,6 +55,7 @@ import {
   JWT_ISSUER,
   JWT_MFA_AUDIENCE,
   PASSWORD_RESET_TTL_MINUTES,
+  deliveryLineFromNotes,
   registrationEventId as registrationEventIdFor,
   stripEarnBase,
   toE164,
@@ -3358,7 +3359,10 @@ export class AuthService {
       user,
       addresses,
       // The customer's own orders, without the merchant's cost and the gold margin (Ruling B5-13).
-      orders: orders.map(redactOrderForCustomer),
+      orders: orders.map(o => ({
+        ...redactOrderForCustomer(o),
+        deliveryLine: deliveryLineFromNotes(o.notes),
+      })),
       abandonedCarts,
       wishlists,
       // why staff refused it and the spam filter's verdict are not the writer's data

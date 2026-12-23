@@ -349,6 +349,15 @@ describe('order_create_phone', () => {
     });
   });
 
+  it('keeps the merchant text internal: it never becomes the note the shopper sees', async () => {
+    const t = tool('order_create_phone');
+    const a = parse('order_create_phone', { ...args, notes: 'refused the last parcel' });
+    await t.apply!(ctx(), a, await t.preview!(ctx(), a));
+    const data = m.svc.createAdminOrder.mock.calls[0][2];
+    expect(data.notes).toBe('refused the last parcel');
+    expect(data).not.toHaveProperty('customerNotes');
+  });
+
   it('a user without the route role gets ToolForbidden', async () => {
     const t = tool('order_create_phone');
     const a = parse('order_create_phone', args);
