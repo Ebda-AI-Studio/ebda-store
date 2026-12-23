@@ -6854,6 +6854,10 @@
     "storeUnavailable": "Store unavailable",
     "noStore": "No store",
     "actionLabels": {
+      "finance_gateway_payout_imported": "Card payout imported",
+      "finance_gateway_payout_undone": "Card payout undone",
+      "finance_gateway_payout_line_settled": "Payout line settled",
+      "finance_gateway_payout_line_unsettled": "Payout line unsettled",
       "platform_closed_stores_viewed": "Opened the closed stores list",
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",

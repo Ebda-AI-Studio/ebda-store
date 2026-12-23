@@ -6854,6 +6854,10 @@
     "storeUnavailable": "المتجر غير متاح",
     "noStore": "بدون متجر",
     "actionLabels": {
+      "finance_gateway_payout_imported": "تم استيراد تحصيل البطاقات",
+      "finance_gateway_payout_undone": "تم التراجع عن تحصيل البطاقات",
+      "finance_gateway_payout_line_settled": "تمت تسوية بند التحصيل",
+      "finance_gateway_payout_line_unsettled": "تم إلغاء تسوية بند التحصيل",
       "platform_closed_stores_viewed": "فتح قائمة المتاجر المقفولة",
       "platform_viewed": "فتح سجل التدقيق",
       "audit_platform_viewed": "فتح سجل التدقيق",
