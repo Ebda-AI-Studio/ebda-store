@@ -7,6 +7,8 @@ export interface Product {
   /** Cost-of-goods in piastres. Optional — older rows may not have this set. */
   costPrice?: number | null;
   inventory: number;
+  /** The number the merchant set as "low" for this product. */
+  lowStockThreshold?: number;
   /** Variant-aware stock total from the API (variant sum for variant products, else `inventory`). */
   totalInventory?: number;
   status: string;

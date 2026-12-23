@@ -26,8 +26,8 @@ describe('StoreDO schema', () => {
     }
   });
 
-  it('the decision tables of the plan exist: 131 models + store_profile, store_config, commerce_outcomes, d1_outbox, do_flags', () => {
-    expect(tableNames(db).length).toBe(131 + 5);
+  it('the decision tables of the plan exist: 129 models + store_profile, store_config, commerce_outcomes, d1_outbox, do_flags, backorder_fills, gateway_payouts, gateway_payout_lines', () => {
+    expect(tableNames(db).length).toBe(129 + 8);
   });
 
   it('enum CHECK, boolean CHECK, json_valid CHECK and FK ON DELETE all bite', () => {

@@ -16,7 +16,7 @@ import { ManualRefundModal } from '../../../../components/ManualRefundModal';
 import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { REGION, exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
 import { storeIsoDay, storeTzOffset } from '@/lib/store-time';
 import { MissingReceipts } from './_components/MissingReceipts';
 import { OrdersFilters } from './_components/OrdersFilters';
@@ -561,6 +561,10 @@ export default function StoreOrdersPage() {
       <ManualRefundModal
         open={confirmState.open && confirmState.type === 'manualRefund'}
         orderStatus={confirmState.order?.status}
+        storeId={storeId}
+        orderId={confirmState.order?.id ?? null}
+        currency={REGION.currency}
+        onPartRecorded={() => void fetchOrders()}
         onConfirm={input =>
           confirmState.order
             ? executeManualRefund(confirmState.order, input)

@@ -184,6 +184,8 @@ function StorefrontProductCardImpl({
 
   const inStock = product.inStock !== false;
   const row = orientation === 'row';
+  // A row reads from the inline start: the pack's centred body belongs to the upright card.
+  const bodyCls = row ? '' : (styles.productCardBody ?? '');
   // Task 13: backorder-aware orderable signal. OOS products with backorder
   // allowed are still orderable — CTA stays pressable, no OOS label shown.
   const orderable = canBuyNow(product);
@@ -332,9 +334,10 @@ function StorefrontProductCardImpl({
         `group relative flex ${row ? 'flex-row items-stretch gap-3' : 'flex-col'} w-full transition-[transform,box-shadow] duration-[var(--duration-slow)] ease-[var(--ease-out)]`,
         // IA-05 (W4): on a look store the card fills its grid column, so the first card starts at
         // the section edge like the carousels; a store with no look keeps the compact, centred cap.
-        onLook ? '' : 'mx-auto',
+        // A row always fills its column: the upright card's cap squeezed it to 170px on a store with no look.
+        onLook || row ? '' : 'mx-auto',
         cardHoverCls(store.theme),
-        onLook ? '' : sizeCap || 'md:max-w-[200px]',
+        onLook || row ? '' : sizeCap || 'md:max-w-[200px]',
         frameCls,
         styles.card,
         // LAST so the merchant's explicit cardShape radius beats the pack's
@@ -549,9 +552,7 @@ function StorefrontProductCardImpl({
           and dropped the min-h-[3em] name reservation so the card shrinks
           to whatever the actual content needs. Net effect: ~20-30px shorter
           per card on mobile, denser grid feel matches the demo-store target. */}
-      <div
-        className={`flex flex-1 flex-col ${textSizes.gap} ${textSizes.pad} ${styles.productCardBody ?? ''}`}
-      >
+      <div className={`flex flex-1 flex-col ${textSizes.gap} ${textSizes.pad} ${bodyCls}`}>
         {/* showLabel gates the entire name + price + tax block. When false the
             card shows image + CTA only — useful for icon-style catalog grids.
             Items 6/9: within the block, nameVisible (showCardName) and
@@ -590,7 +591,7 @@ function StorefrontProductCardImpl({
             )}
             {priceVisible && (
               <div
-                className={`flex flex-wrap items-baseline gap-x-2 ${styles.productCardBody ? (styles.productCardBody.includes('text-start') ? 'justify-start' : 'justify-center') : ''}`}
+                className={`flex flex-wrap items-baseline gap-x-2 ${bodyCls ? (bodyCls.includes('text-start') ? 'justify-start' : 'justify-center') : ''}`}
               >
                 <span
                   itemProp="offers"
@@ -711,7 +712,9 @@ function StorefrontProductCardImpl({
             }
             className={cn(
               `mt-auto inline-flex w-full items-center justify-center gap-2 min-h-[44px] ${ctaCls} disabled:cursor-not-allowed disabled:opacity-60`,
-              ctaExtraCls
+              ctaExtraCls,
+              // the base pack's link style is `block`: in a row that stacked the icon over the words.
+              row && 'flex'
             )}
             style={{
               fontFamily: productCtaZone?.fontFamily,

@@ -273,6 +273,17 @@ export interface Messages {
       manualRefundReferenceLabel: string;
       manualRefundReferencePlaceholder: string;
       manualRefundFailed: string;
+      amountLabel: string;
+      amountUpTo: string;
+      amountInvalid: string;
+      amountLoweredCard: string;
+      amountLoweredHand: string;
+      amountConfirm: string;
+      amountAboveCap: string;
+      amountUnconfirmed: string;
+      amountDefaultReason: string;
+      amountSent: string;
+      amountAlready: string;
     };
   };
   connection: {
@@ -624,6 +635,20 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundReferenceLabel: 'Reference (optional)',
         manualRefundReferencePlaceholder: 'Transfer number or a short note',
         manualRefundFailed: 'Could not record the refund. Please try again.',
+        amountLabel: 'Amount to refund ({currency})',
+        amountUpTo: 'Up to {amount}',
+        amountInvalid: 'Type an amount up to {amount}',
+        amountLoweredCard:
+          'Only this amount is sent. Nothing goes back into stock, the coupon stays and the customer gets no email. Loyalty points are taken back in proportion.',
+        amountConfirm: 'I am recording {amount}, and this figure is right.',
+        amountAboveCap: 'That is more than can be refunded. Nothing was recorded.',
+        amountUnconfirmed:
+          'The amount to confirm has changed, or this page is old. Reload the page, check the figure and try again. Nothing was recorded.',
+        amountLoweredHand:
+          'Only this amount is recorded. The order keeps its status, nothing goes back into stock, the coupon stays and the customer gets no email. Loyalty points are taken back in proportion.',
+        amountDefaultReason: 'Part refund',
+        amountSent: 'Refund of {amount} requested',
+        amountAlready: 'A refund of {amount} was already recorded from this window.',
       },
     },
     connection: {
@@ -934,14 +959,14 @@ export const MESSAGES: Record<Locale, Messages> = {
         providerStatusNoChange: 'حالة الدفع لم تتغيّر',
         refundViaProvider: 'استرداد عبر المزوّد',
         refundChecking: 'جارٍ الاسترداد…',
-        refundModalTitle: 'استرداد الطلب {order}؟',
+        refundModalTitle: 'ترجّع فلوس الطلب {order}؟',
         refundModalDesc:
-          'سيُرسل طلب استرداد بقيمة {amount} إلى مزوّد الدفع. عادةً ما يظهر على بطاقة العميل خلال 1–3 أيام عمل.',
+          'هنبعت لمزوّد الدفع طلب استرداد بمبلغ {amount}. غالبًا بيظهر على كارت العميل خلال 1–3 أيام عمل.',
         refundModalEffects:
-          'ستتم إعادة المخزون، وخصم استخدام الكوبون، وعكس نقاط الولاء، وإشعار العميل بالبريد. لا يمكن التراجع عن هذا.',
-        refundReasonLabel: 'السبب (اختياري، يظهر للعميل)',
-        refundReasonPlaceholder: 'نفاد المخزون، طلب العميل، رسم مكرّر…',
-        refundNow: 'استرداد الآن',
+          'البضاعة هترجع للمخزون، واستخدام الكوبون ونقط الولاء هيترجعوا، والعميل هيوصله إيميل. مش هتقدر ترجّع الخطوة دي.',
+        refundReasonLabel: 'السبب (اختياري، العميل هيشوفه)',
+        refundReasonPlaceholder: 'خلص من المخزن، العميل طلب، اتخصم مرتين…',
+        refundNow: 'استرد دلوقتي',
         refunding: 'جارٍ الاسترداد…',
         refundRequested: 'تم طلب استرداد {amount} عبر {provider} — يظهر خلال 1–3 أيام عمل',
         refundFailed: 'فشل الاسترداد',
@@ -956,21 +981,35 @@ export const MESSAGES: Record<Locale, Messages> = {
         emailInvoiceNoEmail: 'لا يوجد بريد عميل مسجّل للطلب',
         emailInvoiceFailed: 'تعذّرت جدولة إرسال الفاتورة',
         invoiceOpenFailed: 'تعذّر فتح الفاتورة',
-        manualRefundTitle: 'تعليم الطلب كمسترد؟',
+        manualRefundTitle: 'تسجّل إن الطلب اترد؟',
         manualRefundDesc:
-          'أكّد فقط بعد أن تكون قد أعدت المبلغ إلى العميل فعلاً. سيُبلَّغ العميل بأنه تم إصدار استرداده. هذا الإجراء يسجّل الاسترداد ولا يرسل أي مبلغ.',
-        manualRefundConfirm: 'تعليم كمسترد',
-        manualRefundMethodLabel: 'كيف أعدت المبلغ إلى العميل؟',
+          'أكّد بس بعد ما ترجّع للعميل فلوسه فعلًا. العميل هيتبلّغ إن الاسترداد اتعمل. ده بيسجّل الاسترداد ومش بيبعت أي مبلغ.',
+        manualRefundConfirm: 'سجّل إنه اترد',
+        manualRefundMethodLabel: 'رجّعت المبلغ للعميل إزاي؟',
         manualRefundMethods: {
-          cash: 'نقداً',
+          cash: 'كاش',
           instapay: 'إنستاباي',
           bank_transfer: 'تحويل بنكي',
           store_credit: 'رصيد في المتجر',
-          other: 'أخرى',
+          other: 'طريقة تانية',
         },
-        manualRefundReferenceLabel: 'المرجع (اختياري)',
+        manualRefundReferenceLabel: 'رقم مرجعي (اختياري)',
         manualRefundReferencePlaceholder: 'رقم التحويل أو ملاحظة قصيرة',
-        manualRefundFailed: 'تعذّر تسجيل الاسترداد. حاول مرة أخرى.',
+        manualRefundFailed: 'معرفناش نسجّل الاسترداد. جرّب تاني.',
+        amountLabel: 'المبلغ اللي هيترد ({currency})',
+        amountUpTo: 'بحد أقصى {amount}',
+        amountInvalid: 'اكتب مبلغ لحد {amount}',
+        amountLoweredCard:
+          'المبلغ ده بس اللي هيتبعت. مفيش حاجة هترجع للمخزون، والكوبون هيفضل، والعميل مش هيوصله إيميل. نقط الولاء بتتخصم بنفس النسبة.',
+        amountConfirm: 'هسجّل {amount}، والرقم ده صح.',
+        amountAboveCap: 'المبلغ أكبر من اللي ينفع يترد. مفيش حاجة اتسجّلت.',
+        amountUnconfirmed:
+          'الرقم المطلوب تأكيده اتغيّر أو الصفحة قديمة. حدّث الصفحة وراجع الرقم وجرّب تاني. مفيش حاجة اتسجّلت.',
+        amountLoweredHand:
+          'المبلغ ده بس اللي هيتسجّل. حالة الطلب هتفضل زي ما هي، ومفيش حاجة هترجع للمخزون، والكوبون هيفضل، والعميل مش هيوصله إيميل. نقط الولاء بتتخصم بنفس النسبة.',
+        amountDefaultReason: 'استرداد جزئي',
+        amountSent: 'طلبنا استرداد {amount}',
+        amountAlready: 'اتسجّل قبل كده استرداد {amount} من الشاشة دي.',
       },
     },
     connection: {

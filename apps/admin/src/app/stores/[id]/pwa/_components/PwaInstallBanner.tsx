@@ -27,6 +27,7 @@ function ToggleRow({ title, description, checked, disabled, onToggle }: ToggleRo
       <label className="relative inline-flex items-center cursor-pointer">
         <input
           type="checkbox"
+          aria-label={title}
           checked={checked}
           onChange={e => onToggle(e.target.checked)}
           className="sr-only peer"
@@ -41,7 +42,7 @@ function ToggleRow({ title, description, checked, disabled, onToggle }: ToggleRo
 }
 
 /**
- * Feature toggles: install prompt, offline support, and push notifications.
+ * Feature toggles: install prompt, no-internet notice, and push notifications.
  * Owns the "install banner" affordance that surfaces the add-to-home-screen UX.
  */
 export function PwaInstallBanner({ settings, pwaEnabled, onChange }: PwaInstallBannerProps) {
@@ -54,14 +55,20 @@ export function PwaInstallBanner({ settings, pwaEnabled, onChange }: PwaInstallB
         <ToggleRow
           title={t('installPrompt.title')}
           description={t('installPrompt.description')}
-          checked={settings.installPromptEnabled}
+          checked={settings.installMessageEnabled === true}
           disabled={!pwaEnabled}
-          onToggle={next => onChange({ ...settings, installPromptEnabled: next })}
+          onToggle={next => onChange({ ...settings, installMessageEnabled: next })}
         />
 
-        {/* Offline-support toggle removed: the storefront service worker has no
-            fetch handler and caches nothing (apps/web/src/lib/pwa/sw-source.ts is push-only),
-            so this toggle was a no-op that promised offline caching we don't do. */}
+        {/* The worker caches nothing: it only shows this notice (apps/web/src/lib/pwa/sw-source.ts).
+            On unless the merchant switches it off (SMALL-THREE-1222). */}
+        <ToggleRow
+          title={t('offlineNotice.title')}
+          description={t('offlineNotice.description')}
+          checked={settings.offlineEnabled !== false}
+          disabled={!pwaEnabled}
+          onToggle={next => onChange({ ...settings, offlineEnabled: next })}
+        />
         <ToggleRow
           title={t('push.title')}
           description={t('push.description')}

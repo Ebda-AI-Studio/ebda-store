@@ -65,6 +65,7 @@ const updateSettingsSchema = z.object({
       orientation: z.enum(['any', 'portrait', 'landscape']).optional(),
       startUrl: z.string().optional(),
       installPromptEnabled: z.boolean().optional(),
+      installMessageEnabled: z.boolean().optional(),
       offlineEnabled: z.boolean().optional(),
       pushNotificationsEnabled: z.boolean().optional(),
       iosStatusBarStyle: z.enum(['default', 'black', 'black-translucent']).optional(),

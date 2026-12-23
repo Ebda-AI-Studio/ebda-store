@@ -186,7 +186,6 @@ const NOT_R2_REFERENCES: Record<string, string> = {
     "the merchant's own https webhook receiver address (a third-party server), never an R2 upload",
   'WebhookDelivery.payload':
     'the signed webhook event JSON (ids, totals, status), no media URLs of ours',
-  'ProductModel.stats': 'vertex/mesh/texture counts and extension names, no URLs',
 };
 
 const FLAGGED = SCHEMA.filter(c => c.type === 'Json' || URL_SHAPED.test(c.field));

@@ -74,7 +74,7 @@ beforeAll(() => {
 describe('product 3D model lifecycle on the StoreDO schema (store A, in order)', () => {
   it('creates the model and lists the product options with value ids', async () => {
     const r = await upsertModel(A, 'prod-a', MODEL('v1'));
-    expect(r).toEqual({ previousModelUrl: null, droppedBindings: 0 });
+    expect(r).toEqual({ previousModelUrl: null, previousOriginalUrl: null, droppedBindings: 0 });
     const got = await getAdminModel(A, 'prod-a');
     expect(got.model?.modelUrl).toContain('/v1.glb');
     expect(got.options.map(o => o.name)).toEqual(['Metal', 'Size']);
@@ -142,7 +142,11 @@ describe('product 3D model lifecycle on the StoreDO schema (store A, in order)',
 
   it('replacing the file drops bindings whose material is gone, keeps the rest', async () => {
     const r = await upsertModel(A, 'prod-a', MODEL('v2', ['Band']));
-    expect(r).toEqual({ previousModelUrl: expect.stringContaining('/v1.glb'), droppedBindings: 1 });
+    expect(r).toEqual({
+      previousModelUrl: expect.stringContaining('/v1.glb'),
+      previousOriginalUrl: null,
+      droppedBindings: 1,
+    });
     expect(n(A, 'SELECT COUNT(*) n FROM product_model_bindings')).toBe(2);
   });
 

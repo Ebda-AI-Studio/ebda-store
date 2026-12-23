@@ -76,7 +76,11 @@ export const latePrismaColumns = {
 };
 
 // The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.
-export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset', 15: 'newsletter_welcome_email_status', 19: 'ai_write_marks' };
+export const STORE_LATE_COLUMN_MIGRATIONS = {
+  13: 'order_delivery_unset',
+  15: 'newsletter_welcome_email_status',
+  19: 'ai_write_marks',
+};
 export const lateStorePrismaColumns = {
   // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
   Order: { deliveryUnset: 13 },
@@ -258,6 +262,25 @@ export const extraModels = {
       ],
       uniques: [],
       indexes: [{ fields: [{ field: 'doneAt' }, { field: 'nextAttemptAt' }], map: null }],
+    },
+    {
+      name: 'BackorderFill',
+      dbName: 'backorder_fills',
+      note: 'Register 3903: one row per delivery that filled part of a backorder line, written with the fill. The books post only (unit_cost - estimate_unit_cost) x qty from it, also when the event was lost.',
+      id: null,
+      fields: [
+        f('id', 'String', { id: true }),
+        f('storeId', 'String'),
+        f('backorderLineId', 'String'),
+        f('poId', 'String'),
+        f('poItemId', 'String'),
+        f('qty', 'Int'),
+        f('unitCost', 'Int', { note: 'piastres, what the delivery cost' }),
+        f('estimateUnitCost', 'Int', { note: 'piastres, what the sale booked; 0 = none' }),
+        f('receivedAt', 'DateTime'),
+      ],
+      uniques: [],
+      indexes: [{ fields: [{ field: 'storeId' }, { field: 'poId' }], map: null }],
     },
   ],
   d1: [

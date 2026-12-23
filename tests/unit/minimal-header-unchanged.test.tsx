@@ -2,6 +2,7 @@
  * Phase B2 Task 2 (C16 pattern): the plain MinimalHeader is byte-identical for every caller that
  * does not pass the Souq-only `searchPlacement`. The stored files are the same pre-change
  * snapshots tests/unit/qamar-chrome-render.test.tsx pins (generated before B1 touched the header).
+ * Since row 3901 the search icon in them is a link to the search page before the script runs.
  */
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';

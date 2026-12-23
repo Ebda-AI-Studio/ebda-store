@@ -39,6 +39,8 @@ export interface AnswerEngineSummary {
   trend: AnswerEngineTrendPoint[];
   prompts: AnswerEngineSummaryPrompt[];
   lastRunAt: string | null;
+  /** Set when the last check got no answer. */
+  lastFailure?: { at: string } | null;
 }
 
 /** Human-friendly display name per engine — falls back to the raw key for

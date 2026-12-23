@@ -193,6 +193,12 @@ describe("SUSPEND-REFUND-1: a suspension never strands a customer's money", () =
       await call(UNPAID, 'PUT', `${O}|/o1/status`, 'store_admin', 'u1', { status: 'refunded' })
     ).toBeUndefined();
   });
+  it('a lowered amount and "I paid this back" stay open too (REFUND-FIXES-1222)', async () => {
+    for (const sub of ['/o1/partial-refund', '/o1/backorder-paybacks/l1']) {
+      expect(await call(UNPAID, 'POST', `${O}|${sub}`), sub).toBeUndefined();
+      expect(await call(OVER, 'POST', `${O}|${sub}`), sub).toBeUndefined();
+    }
+  });
   it('billing suspension: any other order write (ship, edit) is still blocked', async () => {
     expect(
       await call(UNPAID, 'PUT', `${O}|/o1/status`, 'store_admin', 'u1', { status: 'shipped' })

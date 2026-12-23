@@ -2,7 +2,7 @@
   "generatedBy": "packages/cf-schema/scripts/generate.mjs",
   "databases": {
     "store-do": {
-      "tables": 136,
+      "tables": 137,
       "maxColumns": 62,
       "columnCounts": {
         "store_credentials": 4,
@@ -140,7 +140,8 @@
         "store_config": 24,
         "commerce_outcomes": 14,
         "do_flags": 2,
-        "d1_outbox": 7
+        "d1_outbox": 7,
+        "backorder_fills": 9
       }
     },
     "d1": {

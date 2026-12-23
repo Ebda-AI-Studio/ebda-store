@@ -12,6 +12,11 @@ import { TableDigest } from './canon.mjs';
  * columns (plan order). verify compares the target's count + digest with each; any one equal is a pass.
  */
 export const CF_ONLY_TABLES = {
+  'store-do:backorder_fills': {
+    how: 'starts-empty',
+    why: 'written when a purchase order fills a backorder on the DO; fills received before are not backfilled',
+    acceptable: [[]],
+  },
   'store-do:commerce_outcomes': {
     how: 'starts-empty',
     why: 'CI-1 capture rows are written by live traffic only; Postgres never had them',

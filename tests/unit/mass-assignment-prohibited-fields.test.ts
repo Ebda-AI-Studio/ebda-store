@@ -589,6 +589,10 @@ const ROUTE_INVENTORY: Record<string, Coverage> = {
     exempt:
       'strict zod body `{ claimId, providerRefundId }` only; storeId/orderId from the URL; needs orders:refund',
   },
+  "order.routes.ts POST '/:orderId/backorder-paybacks/:lineId'": {
+    exempt:
+      'strict zod body `{ amount, method, reference? }` only; store/order/line ids from the URL; needs orders:refund',
+  },
   "order.routes.ts POST '/:orderId/partial-refund'": {
     exempt:
       'strict zod body `{ items: [{ orderItemId, quantity, restock? }], reason, refundMethod }` only; storeId/orderId from the URL; needs orders:refund',

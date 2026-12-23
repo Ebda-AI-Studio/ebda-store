@@ -31,7 +31,7 @@ import {
   selectInFlightClaims,
   selectOpenExecutedClaims,
 } from '../../../shared/src/refunds/refund-settlement';
-import { cancelOrder, refundOrder } from './refund';
+import { cancelOrder, refundOrder, REFUND_FEE_HELD_MARKER } from './refund';
 import { issueCodReceiptTolerant, deferredReceiptMethod } from './fiscal';
 import { settleRefundTender } from './ledger';
 import {
@@ -906,6 +906,14 @@ export function releaseRefund(
       now,
       p.id,
     ]);
+    // nothing went out: a delivery fee held for this attempt is refundable again, however late the release comes
+    db.run(
+      `UPDATE order_events SET metadata = json_remove(json_set(metadata, '$.shipping', 0), '$.claimedItems')
+        WHERE store_id = ? AND order_id = ? AND to_status = ? AND json_extract(metadata, '$.attemptKey') =
+              (SELECT json_extract(details, '$.attemptKey') FROM payment_events
+                WHERE payment_id = ? AND event_type = ? AND json_extract(details, '$.claimId') = ?)`,
+      [a.storeId, p.order_id, REFUND_FEE_HELD_MARKER, p.id, REFUND_CLAIM_EVENT, a.claimId]
+    );
     addPaymentEvent(db, {
       storeId: a.storeId,
       paymentId: p.id,
@@ -2269,7 +2277,7 @@ function applyRefundWebhook(c: Ctx & { confirmedRefund: boolean }): ApplyResult 
     !answered &&
     !lateSecondPayout && // the surplus of a second payout is not a sale reversal: nothing is booked on the order for it
     !ours && // booked by the answer, by the return, or by the confirmation standing in for the answer
-    !mayBeOurs &&
+    !mayBeOurs && // maybe ours: our own answer books it, so it is only recorded on the payment and alerted
     (s.accountedThisEvent || s.isFullRefund) &&
     s.settledTotal - p.refunded_amount > 0
   ) {
