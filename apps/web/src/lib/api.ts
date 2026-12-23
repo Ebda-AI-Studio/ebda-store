@@ -376,6 +376,8 @@ interface Order {
     variantId?: string | null;
     quantity: number;
     price: number;
+    /** The product name kept on the order row. */
+    productName?: string;
     product?: Product;
     /** Snapshotted canonical (EN) variant title (storefront orders since B0 Task 5). */
     variantName?: string | null;

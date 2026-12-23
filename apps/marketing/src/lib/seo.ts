@@ -70,13 +70,16 @@ export const whatsappBrandLine = (locale: Locale = 'en') =>
     ? `${BRAND.productWhatsapp.nameAr}، من ${BRAND.company.shortNameAr} (${BRAND.domains.marketing})`
     : `${BRAND.productWhatsapp.nameEn} — ${BRAND.productWhatsapp.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
 
-const OG_IMAGE = {
-  url: '/og.png',
+const ogShare = (locale: Locale) => ({
+  url: locale === 'ar' ? '/og.png' : '/og-en.png',
   width: 1200,
   height: 630,
-  // Describes what og.png shows (the wordmark, «ابدأ متجرك» and the domain), nothing else.
-  alt: `${BRAND.product.nameAr} — ابدأ متجرك · ${BRAND.domains.marketing}`,
-};
+  // Describes what the picture shows (the lockup, the sign-up button's words and the domain), nothing else.
+  alt:
+    locale === 'ar'
+      ? `${BRAND.product.nameAr} — افتح متجرك · ${BRAND.domains.marketing}`
+      : `${BRAND.product.nameEn} — Open your store · ${BRAND.domains.marketing}`,
+});
 
 /** `knowsAbout` / `makesOffer` of the Organization node: the core services only (BRAND.services; Ruling MKT-1130-SERVICES-1). */
 const orgServices = (locale: Locale) => servicesJsonLd(locale);
@@ -130,8 +133,8 @@ export function pageMetadata(
   // The five /for/<vertical>/ pages carry their own card (scripts/make-og-verticals.mjs); everything else the shared one.
   const vertical = page.match(/^for\/(fashion|electronics|beauty|food|jewellery)$/)?.[1];
   const ogImage = vertical
-    ? { ...OG_IMAGE, url: `/og/${vertical}.png`, alt: `${t} · ${BRAND.domains.marketing}` }
-    : OG_IMAGE;
+    ? { ...ogShare(locale), url: `/og/${vertical}.png`, alt: `${t} · ${BRAND.domains.marketing}` }
+    : ogShare(locale);
   const languages: Record<string, string> = {
     ar: pagePath('ar', page),
     en: pagePath('en', page),

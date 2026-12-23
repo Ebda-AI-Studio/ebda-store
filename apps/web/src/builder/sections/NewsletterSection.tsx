@@ -14,6 +14,7 @@
  * real signups from a preview).
  */
 import React, { useState } from 'react';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { sectionBgStyle } from '../../templates/shared/section-bg';
@@ -106,37 +107,39 @@ export function NewsletterSection({
             {tr('Thanks — you are subscribed.')}
           </p>
         ) : (
-          <form onSubmit={submit} className="mt-5 flex flex-col gap-2 sm:flex-row" noValidate>
-            <label className="sr-only" htmlFor="newsletter-section-email">
-              {tr('Your email')}
-            </label>
-            <input
-              id="newsletter-section-email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              dir="ltr"
-              required
-              value={email}
-              disabled={editorMode}
-              onChange={e => {
-                setEmail(e.target.value);
-                if (state !== 'idle') setState('idle');
-              }}
-              placeholder={tr('Your email')}
-              className="min-h-[44px] min-w-0 flex-1 rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground sm:text-sm"
-            />
-            <button
-              type="submit"
-              // Not `disabled` in the editor: a disabled button swallows the tap that selects and edits
-              // its text, and the submit is already inert there (`submit` returns early).
-              disabled={state === 'busy'}
-              className="min-h-[44px] rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-              {...edit('buttonText')}
-            >
-              {state === 'busy' ? tr('Subscribing…') : button}
-            </button>
-          </form>
+          <ReadyForm onSubmit={submit} className="mt-5" noValidate>
+            {/* The row is its own box: the form's "still loading" line must not become a column of it. */}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <label className="sr-only" htmlFor="newsletter-section-email">
+                {tr('Your email')}
+              </label>
+              <input
+                id="newsletter-section-email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                dir="ltr"
+                required
+                value={email}
+                disabled={editorMode}
+                onChange={e => {
+                  setEmail(e.target.value);
+                  if (state !== 'idle') setState('idle');
+                }}
+                placeholder={tr('Your email')}
+                className="min-h-[44px] min-w-0 flex-1 rounded-[var(--radius)] border border-input bg-background px-3 text-base text-foreground sm:text-sm"
+              />
+              <ReadySubmit
+                // Not `disabled` in the editor: a disabled button swallows the tap that selects and edits
+                // its text, and the submit is already inert there (`submit` returns early).
+                disabled={state === 'busy'}
+                className="min-h-[44px] rounded-[var(--radius)] bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+                {...edit('buttonText')}
+              >
+                {state === 'busy' ? tr('Subscribing…') : button}
+              </ReadySubmit>
+            </div>
+          </ReadyForm>
         )}
         {state === 'invalid' && (
           <p role="alert" className="mt-2 text-sm text-destructive-ink">

@@ -612,7 +612,7 @@ export default function OrdersListPage() {
         {storesFailed && !blocked && (
           <div
             role="alert"
-            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink"
+            className="mb-4 flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink"
           >
             <span className="min-w-0">{t.orders.error}</span>
             <button

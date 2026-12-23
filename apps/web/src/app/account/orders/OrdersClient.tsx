@@ -12,6 +12,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { formatDate as formatStoreDate } from '@/lib/format-date';
 import { groupOrderLinesForDisplay, storeNumerals } from '@ebda/shared';
 import { orderStatusLabel } from '@/lib/order-labels';
+import { orderLineName } from '@/lib/order-line-name';
 
 export default function OrdersClient() {
   const storeUrl = useStoreUrl();
@@ -164,7 +165,7 @@ export default function OrdersClient() {
                           ? language === 'ar' && row.nameAr
                             ? row.nameAr
                             : row.name
-                          : row.item.product?.name || 'Product';
+                          : orderLineName(row.item, language) || t('Product', 'منتج');
                       const image =
                         row.kind === 'item' ? row.item.product?.images?.[0]?.url : undefined;
                       const quantity = row.kind === 'bundle' ? row.quantity : row.item.quantity;
