@@ -1995,8 +1995,9 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     ]);
   } else {
     // A replay of a recorded payment (a retry after a half-finished run, the stuck sweep) ends with the same guarantee: a store that
-    // paid is not left suspended. Idempotent: it only lifts an `unpaid` suspension once the subscription is in good standing.
-    // Through the effect, so it is tried again and we are told when it keeps failing (PAY-REOPENS-NOW-1222).
+    // paid is not left suspended. The subscription row is finished first, from the recorded payment (the Postgres half never ran on
+    // the attempt that died), then the effect lifts the pause and is retried and reported if it keeps failing (PAY-REOPENS-NOW-1222).
+    await healSubscriptionFromRecord(input.storeId, result.billingEventId);
     await runBillingEffects([{ kind: 'payment_recorded', storeId: input.storeId }]);
   }
   // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
@@ -2008,6 +2009,86 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     ...publicResult
   } = result;
   return publicResult;
+}
+
+/**
+ * A replay can find the payment recorded and the subscription still suspended: the first attempt died between the D1 ledger write and
+ * the Postgres half (the claim UPDATE is the usual place), so the row that makes a store "paid" exists and the row a shopper's access
+ * reads does not. This finishes it, from the recorded payment itself.
+ *
+ * Three rules make it safe:
+ * - it never lifts a hold that is not billing's: a store the platform holds (abuse, a closure, anything the deletion rules protect)
+ *   is left exactly as it is and said so in the log;
+ * - the period comes from the recorded row, never from `now`, so a replay of an old payment cannot extend a period and replaying
+ *   twice lands on the same one;
+ * - a subscription already in good standing is left alone, and a canceled one keeps going through `reopenPaidPlan`, which has its own
+ *   refund and period rules.
+ */
+async function healSubscriptionFromRecord(storeId: string, billingEventId: string): Promise<void> {
+  try {
+    const store = await withStore(storeId, tx =>
+      tx.store.findUnique({
+        where: { id: storeId },
+        select: { billingSuspendedReason: true, platformSuspendedReason: true },
+      })
+    );
+    if (!store) return;
+    if (store.platformSuspendedReason) {
+      logger.info(
+        { storeId, reason: store.platformSuspendedReason },
+        '[billing] a replay leaves the platform hold alone'
+      );
+      return;
+    }
+    if (store.billingSuspendedReason !== 'unpaid') return;
+    const paid = await withStore(storeId, tx =>
+      tx.billingEvent.findFirst({
+        where: { id: billingEventId, storeId },
+        select: {
+          status: true,
+          planCode: true,
+          billingInterval: true,
+          forPeriodEnd: true,
+        },
+      })
+    );
+    if (!paid) {
+      logger.warn(
+        { storeId, billingEventId },
+        '[billing] replay: the recorded payment is not readable here'
+      );
+      return;
+    }
+    if (paid.status !== 'succeeded' || !paid.forPeriodEnd) return;
+    if (paid.forPeriodEnd.getTime() <= Date.now()) return;
+    const sub = await withStore(storeId, tx =>
+      tx.storeSubscription.findUnique({
+        where: { storeId },
+        select: { status: true, currentPeriodEnd: true },
+      })
+    );
+    if (!sub) return;
+    if (['active', 'trialing', 'comped'].includes(sub.status)) return;
+    if (sub.status === 'canceled') return;
+    await withStore(storeId, tx =>
+      tx.storeSubscription.updateMany({
+        where: { storeId, status: sub.status },
+        data: {
+          status: 'active',
+          ...(paid.planCode ? { planCode: paid.planCode } : {}),
+          ...(isInterval(paid.billingInterval) ? { billingInterval: paid.billingInterval } : {}),
+          currentPeriodEnd: paid.forPeriodEnd as Date,
+        },
+      })
+    );
+    logger.info(
+      { storeId, billingEventId },
+      '[billing] replay finished the subscription the first attempt left suspended'
+    );
+    await restoreFromBilling(storeId, 'unpaid');
+  } catch (err) {
+    logger.warn({ err, storeId }, '[billing] a replay could not heal the subscription');
+  }
 }
 
 /** A stable UUID (v4 shape) derived from `seed`, so a retried operation reuses the id it chose the first time. */
