@@ -845,6 +845,8 @@ jobs:
         include: ${{ fromJSON(github.event_name == 'push' && '[{"app":"web"},{"app":"admin"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the startup budget steps measure against the first parent of the PR merge commit (scripts/ci/startup-base.sh)
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
@@ -944,9 +946,13 @@ jobs:
         timeout-minutes: 10
         # PRs: compare with main's bundle profiled in this same job (a starved shared runner slows both
         # alike; the absolute 140 ms ceiling flaked at 189 ms on one). main/nightly: absolute ceiling.
+        # "main" is the main commit inside the tested commit, not the tip (scripts/ci/startup-base.sh).
+        env:
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
+            base="$(bash scripts/ci/startup-base.sh)"
+            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref "$base" --record "$RUNNER_TEMP/worker-startup-budget.json"
           else
             node scripts/ci/worker-startup-budget.mjs --runs 5 --record "$RUNNER_TEMP/worker-startup-budget.json"
           fi
@@ -955,10 +961,13 @@ jobs:
       - name: Web Worker startup budget (startup CPU and bundle size)
         if: matrix.app == 'web'
         timeout-minutes: 20
+        env:
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
-            node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-web.json"
+            base="$(bash scripts/ci/startup-base.sh)"
+            node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --baseline-ref "$base" --record "$RUNNER_TEMP/worker-startup-budget-web.json"
           else
             node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-web.json"
           fi
@@ -967,10 +976,13 @@ jobs:
       - name: Admin Worker startup budget (startup CPU and bundle size)
         if: matrix.app == 'admin'
         timeout-minutes: 25
+        env:
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
-            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
+            base="$(bash scripts/ci/startup-base.sh)"
+            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref "$base" --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           else
             # main push / nightly (M02): the admin CPU reading is REPORT-ONLY here (one noisy runner must not turn main red); the size ceilings stay blocking
             node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --cpu-report-only --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
