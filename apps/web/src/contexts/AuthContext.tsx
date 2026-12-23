@@ -50,7 +50,8 @@ interface AuthContextType {
     firstName: string;
     lastName: string;
   }) => Promise<{ success: boolean; verifyEmailRequired?: boolean; error?: string }>;
-  logout: () => Promise<void>;
+  /** `false`: the server did not end the session, so the shopper may still be signed in. */
+  logout: () => Promise<boolean>;
   refreshUser: () => Promise<void>;
   /** Set while nobody is known to be signed in OR out: the last check got no word. A guard must not send them to sign-in. */
   sessionFailure?: string;
@@ -202,9 +203,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     // First, so a slow or failed request cannot leave the address and phone behind.
     forgetCheckoutOnSignOut(store.id);
-    await api.logout();
+    // Shown signed out only when the server did it; the cookie outlives a request that never arrived.
+    if ((await api.logout()) === false) return false;
     setUser(null);
     setFailure(undefined);
+    return true;
   }, [store.id]);
 
   return (

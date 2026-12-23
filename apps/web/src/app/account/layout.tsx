@@ -101,9 +101,12 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
     return () => clearTimeout(timer);
   }, [isLoading]);
 
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
   async function handleLogout() {
-    await logout();
-    router.push(storeUrl('/'));
+    setSignOutFailed(false);
+    if (await logout()) router.push(storeUrl('/'));
+    else setSignOutFailed(true);
   }
 
   if (isLoading) {
@@ -214,6 +217,23 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
                   </svg>
                   {t('Sign Out', 'تسجيل الخروج')}
                 </button>
+                {signOutFailed && (
+                  <div role="alert" className="mt-2 px-3 text-sm text-destructive-ink">
+                    <p>
+                      {t(
+                        'We could not sign you out. You may still be signed in.',
+                        'معرفناش نسجّل خروجك. ممكن تكون لسه داخل على حسابك.'
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {t('Try Again', 'جرّب تاني')}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </aside>
