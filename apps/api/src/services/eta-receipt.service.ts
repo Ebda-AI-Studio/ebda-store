@@ -17,7 +17,7 @@ import { parseInput } from '../lib/parse-input';
 import { encryption } from './encryption.service';
 import { featureService } from './feature.service';
 import { sendAlert } from './alerts.service';
-import QRCode from 'qrcode';
+import { loadQRCode } from '../lib/lazy-modules';
 import { etaQrPayload } from '../lib/eta/qr';
 import { EtaClient, type EtaCredentials } from '../lib/eta/client';
 import {
@@ -840,7 +840,9 @@ export const EtaReceiptService = {
                 rin: doc.seller.rin,
               })
             : null;
-        const qrSvg = qr ? await QRCode.toString(qr, { type: 'svg', margin: 1 }) : null;
+        const qrSvg = qr
+          ? await (await loadQRCode()).toString(qr, { type: 'svg', margin: 1 })
+          : null;
         return { ...r, qr, qrSvg };
       })
     );

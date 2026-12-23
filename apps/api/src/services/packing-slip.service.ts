@@ -1,4 +1,4 @@
-import QRCode from 'qrcode';
+import { loadQRCode } from '../lib/lazy-modules';
 import { storeDb } from '../lib/repo-factory';
 import {
   canHaveVariants,
@@ -65,8 +65,10 @@ interface SlipAssets {
 }
 
 /** One QR as an inline SVG (its own viewBox: the slip CSS sizes it). */
-const qrSvg = (text: string): Promise<string> =>
-  QRCode.toString(text, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }).then(s => s.trim());
+const qrSvg = async (text: string): Promise<string> =>
+  (
+    await (await loadQRCode()).toString(text, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' })
+  ).trim();
 
 /** One print job is capped here (a browser print dialog chokes well before the API does). */
 export const PACKING_SLIP_MAX_ORDERS = 100;

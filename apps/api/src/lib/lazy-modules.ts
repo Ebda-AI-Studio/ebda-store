@@ -49,6 +49,16 @@ export const loadS3Presigner = loadS3;
 // WebAuthn verification pulls in the @peculiar X.509/ASN.1 stack (attestation formats): only the passkey
 // routes need it, so it is loaded on the first passkey request, not at Worker boot.
 export const loadSimpleWebAuthn = () => import('@simplewebauthn/server');
+// Web Push (with its ASN.1 and big-number code) is needed by a send, QR drawing by two-factor enrolment and by printing.
+// Both are CommonJS: the module object is `default` when imported this way, and the types only declare the named functions.
+export const loadWebPush = async () => {
+  const m = await import('web-push');
+  return (m as unknown as { default?: typeof m }).default ?? m;
+};
+export const loadQRCode = async () => {
+  const m = await import('qrcode');
+  return (m as unknown as { default?: typeof m }).default ?? m;
+};
 
 /**
  * LAZY-LOAD-COST-STANDARD-1221: mount a router whose module (and everything only it imports) is evaluated on its first request, not at

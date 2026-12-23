@@ -7,7 +7,7 @@
  */
 
 import { analyticsRead, analyticsWrite } from '../lib/analytics-backend';
-import webpush from 'web-push';
+import { loadWebPush } from '../lib/lazy-modules';
 import { currentStoreId, prisma, withStore, runInTenantContext } from '@ebda/database';
 import { pushBroadcastMessage, pushBroadcastTooLong } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
@@ -27,24 +27,60 @@ import { withStoreRw } from '../lib/jobs/store-db';
 export type PushAudience = 'storefront' | 'orders_app';
 
 // ==========================================
-// VAPID initialization (one-time, at module load)
+// VAPID initialization (one-time: the check at module load, the `web-push` library on the first send)
 // ==========================================
 
-let vapidConfigured = false;
+/**
+ * What `web-push` would refuse in these VAPID details, or null. The same rules as its `setVapidDetails`, checked here so that a bad
+ * key reads as not configured from the start without loading the library (a test compares the two). Never names a value.
+ */
+function vapidProblem(subject: string, publicKey: string, secretKey: string): string | null {
+  const bytes = (key: string): number =>
+    /^[A-Za-z0-9_-]+$/.test(key) ? Buffer.from(key, 'base64url').length : 0;
+  if (bytes(publicKey) !== 65) return 'the public key is not 65 bytes of URL-safe base64';
+  if (bytes(secretKey) !== 32) return 'the private key is not 32 bytes of URL-safe base64';
+  const protocol = URL.canParse(subject) ? new URL(subject).protocol : '';
+  if (protocol !== 'https:' && protocol !== 'mailto:')
+    return 'the subject is not an https: or mailto: URL';
+  return null;
+}
+
+const vapidKeysSet = Boolean(config.vapidPublicKey && config.vapidPrivateKey);
+const vapidRefusal = vapidKeysSet
+  ? vapidProblem(config.vapidSubject, config.vapidPublicKey, config.vapidPrivateKey)
+  : null;
+const vapidConfigured = vapidKeysSet && vapidRefusal === null;
 let vapidWarnLogged = false;
 
-if (config.vapidPublicKey && config.vapidPrivateKey) {
-  try {
-    webpush.setVapidDetails(config.vapidSubject, config.vapidPublicKey, config.vapidPrivateKey);
-    vapidConfigured = true;
-  } catch (err) {
-    logger.error({ err }, '[PushService] Failed to set VAPID details');
-  }
-} else {
+if (vapidRefusal) {
+  logger.error({ reason: vapidRefusal }, '[PushService] Failed to set VAPID details');
+  vapidWarnLogged = true;
+} else if (!vapidKeysSet) {
   logger.warn(
     '[PushService] VAPID keys not configured — push notifications will be disabled. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.'
   );
   vapidWarnLogged = true;
+}
+
+let sender: ReturnType<typeof loadWebPush> | undefined;
+
+/**
+ * The library with the platform's VAPID details set, or null when it refuses them. A failed load throws, so the send fails instead
+ * of reading as "not configured"; it is not kept.
+ */
+async function webPush(): Promise<Awaited<ReturnType<typeof loadWebPush>> | null> {
+  sender ??= loadWebPush().catch(err => {
+    sender = undefined;
+    throw err;
+  });
+  const wp = await sender;
+  try {
+    wp.setVapidDetails(config.vapidSubject, config.vapidPublicKey!, config.vapidPrivateKey!);
+  } catch (err) {
+    logger.error({ err }, '[PushService] Failed to set VAPID details');
+    return null;
+  }
+  return wp;
 }
 
 // ==========================================
@@ -189,11 +225,13 @@ class PushService {
 
     // 4. Build payload
     const payload = JSON.stringify({ title, body, data: data ?? {} });
+    const wp = await webPush();
+    if (!wp) return { skipped: 'not_configured', recipients: 0, delivered: 0, failed: 0 };
 
     // 5. Send in parallel via Promise.allSettled
     const results = await Promise.allSettled(
       subscriptions.map(sub =>
-        webpush.sendNotification(
+        wp.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
@@ -411,9 +449,12 @@ class PushService {
 
     const payload = JSON.stringify({ title, body, data: data ?? {} });
 
+    const wp = await webPush();
+    if (!wp) return;
+
     const results = await Promise.allSettled(
       subscriptions.map(sub =>
-        webpush.sendNotification(
+        wp.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           payload
         )
