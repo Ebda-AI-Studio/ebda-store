@@ -2032,7 +2032,20 @@ async function healSubscriptionFromRecord(storeId: string, billingEventId: strin
         select: { billingSuspendedReason: true, platformSuspendedReason: true },
       })
     );
-    if (!store) return;
+    if (!store) {
+      logger.warn({ storeId, billingEventId }, '[billing] replay heal: no store row readable');
+      return;
+    }
+    // warn, not info: this line is how a failing retry explains itself in CI, where info is not printed
+    logger.warn(
+      {
+        storeId,
+        billingEventId,
+        billing: store.billingSuspendedReason,
+        platform: store.platformSuspendedReason,
+      },
+      '[billing] replay heal: store facts'
+    );
     if (store.platformSuspendedReason) {
       logger.info(
         { storeId, reason: store.platformSuspendedReason },
