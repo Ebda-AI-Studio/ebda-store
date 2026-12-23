@@ -17,12 +17,21 @@ vi.mock('../../lib/api', async importActual => ({
   apiPost,
   apiGet,
 }));
-vi.mock('../../lib/auth', () => ({
-  useAuth: () => ({ isAuthenticated: false, isLoading: false }),
+const authRef = vi.hoisted(() => ({
+  value: { isAuthenticated: false, isLoading: false } as {
+    isAuthenticated: boolean;
+    isLoading: boolean;
+    user?: { platformAdmin?: boolean };
+  },
 }));
+vi.mock('../../lib/auth', () => ({ useAuth: () => authRef.value }));
 const localeRef = vi.hoisted(() => ({ value: 'en' }));
 vi.mock('next-intl', () => ({ useLocale: () => localeRef.value }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+// One router object for every render, as Next gives: the redirect effect depends on it.
+vi.mock('next/navigation', () => {
+  const router = { replace };
+  return { useRouter: () => router };
+});
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => (
     <a href={href}>{children}</a>
@@ -51,6 +60,7 @@ beforeEach(() => {
 
 afterEach(() => {
   localeRef.value = 'en';
+  authRef.value = { isAuthenticated: false, isLoading: false };
   cleanup();
   vi.clearAllMocks();
 });
@@ -76,6 +86,16 @@ const LEGAL_PATHS =
   /^https:\/\/ebda\.app(\/en)?\/(terms|privacy|merchant-agreement|acceptable-use|legal)\/$/;
 
 describe('signup page', () => {
+  it.each([
+    ['a platform admin with the two-step grant', { platformAdmin: true }, '/'],
+    ['anyone else signed in', {}, '/onboarding'],
+  ])('sends %s to %s', async (_who, user, dest) => {
+    authRef.value = { isAuthenticated: true, isLoading: false, user };
+    render(<SignupPage />);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(dest));
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
   it('blocks submit until the policies are accepted, focuses the checkbox, and links all five documents', async () => {
     render(<SignupPage />);
     fill({ name: 'Mona', email: 'mona@x.com', phone: '01012345678', password: 'Str0ng!Passw0rd' });

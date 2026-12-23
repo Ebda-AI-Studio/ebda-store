@@ -24,7 +24,7 @@ type Phase =
 export default function VerifyEmailPage() {
   const t = useT('onboarding.verify');
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const [phase, setPhase] = useState<Phase>({ kind: 'verifying' });
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -82,7 +82,8 @@ export default function VerifyEmailPage() {
   }
 
   function goOn() {
-    router.push(isAuthenticated ? '/onboarding' : '/login?returnTo=%2Fonboarding');
+    const signedIn = user?.platformAdmin ? '/' : '/onboarding';
+    router.push(isAuthenticated ? signedIn : '/login?returnTo=%2Fonboarding');
   }
 
   // A link opened again after it worked is refused like a wrong one. Shown to everybody, so it says nothing about the address.

@@ -7038,6 +7038,7 @@
       "statusActiveOption": "نشط: يقدر يسجّل دخول",
       "statusInactiveOption": "موقوف: مش هيقدر يسجّل دخول",
       "statusSuspendedOption": "معلّق: مخالفة للسياسة",
+      "statusUnknownOption": "حالة غير معروفة",
       "activeStatus": "الحالة النشطة",
       "activeStatusHint": "بدّل لتفعيل أو تعطيل هذا الحساب سريعًا",
       "userIdLabel": "معرّف المستخدم:",
