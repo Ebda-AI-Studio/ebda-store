@@ -936,6 +936,71 @@ export class OneSignalService {
   }
 
   /**
+   * Platform billing: a store paid EBDA by InstaPay and the receipt waits for review. Super admins only: a merchant never sees another
+   * store's payment, and their own store's team cannot approve it.
+   *
+   * Unlike the order pushes this one THROWS when OneSignal does not take it, so the job step retries; `idempotency_key` (the claim id)
+   * makes a retry of a send that did arrive a no-op. Answers what happened, for the run's own record.
+   */
+  static async notifySuperAdminsOfPlatformPayment(input: {
+    storeId: string;
+    claimId: string;
+    storeName: string;
+    amountMinor: number;
+    addon: boolean;
+    url: string;
+  }): Promise<'sent' | 'no_devices' | 'not_configured'> {
+    if (!isAdminConfigured()) {
+      logger.warn('Admin OneSignal not configured - skipping platform payment notification');
+      return 'not_configured';
+    }
+    const money = formatMoney(input.amountMinor, 'EGP');
+    const playerIds = await this.getAdminPlayerIds({
+      role: 'super_admin',
+      ownsStoreId: input.storeId,
+    });
+    const res = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Key ${config.onesignalAdminRestApiKey}`,
+      },
+      body: JSON.stringify({
+        app_id: config.onesignalAdminAppId,
+        idempotency_key: input.claimId,
+        url: input.url,
+        data: {
+          type: 'billing.instapay_receipt_waiting',
+          storeId: input.storeId,
+          claimId: input.claimId,
+        },
+        headings: { en: 'InstaPay receipt to review', ar: 'إيصال إنستاباي مستني مراجعتك' },
+        contents: {
+          en: `${input.storeName} paid ${money} for ${input.addon ? 'an add-on' : 'its plan'}. Check the receipt and approve or reject it.`,
+          ar: `${input.storeName} دفع ${money} تمن ${input.addon ? 'إضافة' : 'الباقة'}. راجع الإيصال ووافق أو ارفض.`,
+        },
+        ...(playerIds.length > 0
+          ? { include_player_ids: playerIds }
+          : { filters: [{ field: 'tag', key: 'role', relation: '=', value: 'super_admin' }] }),
+      }),
+    });
+    if (!res.ok) {
+      logger.error({ status: res.status }, 'OneSignal platform payment push failed');
+      throw new Error(`OneSignal platform payment push: ${res.status}`);
+    }
+    // 2xx is not delivered: with no reachable device OneSignal answers 200 with no notification id
+    const answer = (await res.json().catch(() => ({}))) as { id?: string; errors?: unknown };
+    if (!answer.id) {
+      logger.warn(
+        { errors: answer.errors, devices: playerIds.length },
+        'OneSignal platform payment push reached 0 super admin devices'
+      );
+      return 'no_devices';
+    }
+    return 'sent';
+  }
+
+  /**
    * Resolve the OneSignal player_ids for a given admin audience by
    * joining `User` (filtered by role / store ownership) against
    * `OneSignalSubscription`. Used by `notifyAdminsOfOrder` to target
