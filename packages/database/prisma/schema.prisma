@@ -1069,6 +1069,9 @@ model Product {
   // AI_AUTOFILL_FIELDS / fieldsNeedingRefresh.
   aiFieldSources       Json          @default("{}") @map("ai_field_sources")
   aiBalanceBackup      Json?         @default("{}") @map("ai_balance_backup")
+  // Set by the AI writer of the store's own database, equal to updatedAt, while nobody but the AI has written the row since it
+  // was made. Any other write moves updatedAt away from it, so "equal" means "no edit by the merchant". NULL = not known.
+  aiOnlyUpdatedAt      DateTime?     @map("ai_only_updated_at")
   createdAt            DateTime      @default(now()) @map("created_at")
   updatedAt            DateTime      @updatedAt @map("updated_at")
   deletedAt            DateTime?     @map("deleted_at") // Soft delete support
@@ -1220,6 +1223,8 @@ model ProductCategory {
   productId  String @map("product_id")
   categoryId String @map("category_id")
   position   Int    @default(0) @map("position")
+  // 'ai' when the AI picked this category for a product that had none; NULL for every other link.
+  source     String?
 
   product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)

@@ -3702,6 +3702,13 @@
           "optional": true,
           "default": "\"{}\""
         },
+        "aiOnlyUpdatedAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "ai_only_updated_at",
+          "list": false,
+          "optional": true
+        },
         "createdAt": {
           "kind": "scalar",
           "type": "DateTime",
@@ -4386,6 +4393,13 @@
           "list": false,
           "optional": false,
           "default": "0"
+        },
+        "source": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "source",
+          "list": false,
+          "optional": true
         },
         "product": {
           "kind": "relation",
