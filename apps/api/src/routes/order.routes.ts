@@ -704,7 +704,10 @@ router.get(
 
       // The id segment is the order's id OR its human order number (the number printed on the
       // invoice, the chat and the shopper email): a non-UUID resolves by number, scoped to this store.
-      const withReceiptState = { withReceiptState: isStoreViewer };
+      const withReceiptState = {
+        withReceiptState: isStoreViewer,
+        ...(isStoreViewer ? {} : { forShopper: true }),
+      };
       const order = z.string().uuid().safeParse(id).success
         ? await OrderService.getById(storeId, id, {
             ...withReceiptState,

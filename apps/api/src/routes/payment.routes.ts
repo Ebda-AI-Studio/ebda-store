@@ -15,6 +15,7 @@ import {
   storefrontOrigin,
 } from '@ebda/shared';
 import { assertGoldPaymentAllowed } from '../services/gold-rate/payment-policy';
+import { redactPaymentForCustomer } from '../services/gold-rate/public';
 import { z } from 'zod/v3';
 import { CardTestingGuard } from '../services/card-testing-guard.service';
 import { PaymentService } from '../services/payment-providers/payment.factory';
@@ -230,6 +231,9 @@ async function readPayment<T>(
 // ==========================================
 // Routes
 // ==========================================
+
+/** The gateway's own references go to the merchant's side only; every other role reads the shopper's copy. */
+const seesGatewayRefs = (role: string) => role === 'super_admin' || role === 'store_admin';
 
 /**
  * GET /payments/config
@@ -1296,7 +1300,7 @@ router.get(
 
       res.json({
         success: true,
-        data: status,
+        data: seesGatewayRefs(user.role) ? status : redactPaymentForCustomer(status),
       });
     } catch (error) {
       next(error);
@@ -1566,6 +1570,13 @@ router.post(
         return;
       }
 
+      // a closed order hands out no link or pay code, a waiting attempt's included
+      const refusal = paymentRefusal(payment.order);
+      if (refusal) {
+        res.status(409).json({ success: false, error: refusal });
+        return;
+      }
+
       // A retry is another online attempt: same card-testing budgets as /create.
       await CardTestingGuard.assertAllowed({
         storeId: payment.order.storeId,
@@ -1600,9 +1611,12 @@ router.post(
         );
 
         await payLock.release();
+        // a shopper's route: the new hosted link is theirs to follow, the gateway's invoice reference is not
+        const { invoiceId: _invoiceId, ...shown } = result;
+        void _invoiceId;
         res.json({
           success: true,
-          data: result,
+          data: shown,
         });
       } finally {
         // a throw reaches next() only after this has run
@@ -1661,7 +1675,12 @@ router.get(
 
       res.json({
         success: true,
-        data: { payment },
+        data: {
+          payment:
+            !payment || seesGatewayRefs(user.role)
+              ? payment
+              : redactPaymentForCustomer(payment, order),
+        },
       });
     } catch (error) {
       next(error);

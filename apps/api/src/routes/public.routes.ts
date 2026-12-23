@@ -1658,7 +1658,7 @@ router.get(
     try {
       const { id } = req.params;
       const storeId = await getStoreIdFromRequest(req);
-      const order = await OrderService.getById(storeId, id);
+      const order = await OrderService.getById(storeId, id, { forShopper: true });
 
       const isCustomer = req.user?.role === 'customer';
       if (isCustomer) {
