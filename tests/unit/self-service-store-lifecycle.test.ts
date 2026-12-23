@@ -4,6 +4,8 @@
  * super_admin `DELETE /stores/:id` stays (support / test stores).
  */
 import { describe, it, expect, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 

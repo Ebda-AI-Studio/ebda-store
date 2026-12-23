@@ -2889,8 +2889,8 @@ export class AuthService {
       outcome.crmChecked = doErase.crmChecked;
       outcome.crmRowsScrubbed = doErase.crmRowsScrubbed;
       outcome.crmAmbiguous = doErase.crmAmbiguous;
-      // The receipt screenshots (private R2) go after the commits: an object delete before the erasure is final would lose
-      // the evidence of a rolled-back one. Each miss is retried by the retention sweep (the rows are marked scrubbed).
+      // The receipt screenshots are offered to `deleteImages` after the commits; it keeps every one (the rows are marked
+      // scrubbed, which locks the picture).
       if (user.storeId && doErase.receiptIds.length > 0) {
         const receiptStore = user.storeId;
         const receiptIds = doErase.receiptIds;

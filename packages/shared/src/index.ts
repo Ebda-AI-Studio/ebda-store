@@ -97,3 +97,4 @@ export * from './trial-end';
 export * from './option-order';
 export * from './number-input';
 export * from './storefront-nav';
+export * from './store-deletion-hold';

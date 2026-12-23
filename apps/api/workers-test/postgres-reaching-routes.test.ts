@@ -324,7 +324,19 @@ describe.skipIf(e.E2E_DB === '1')('routes that reached Postgres on the Worker', 
         method: 'DELETE',
         headers: { authorization: `Bearer ${su}`, 'x-store-id': doomed },
       });
-      expect(del.status, await del.clone().text()).toBeLessThan(300);
+      // shop deletion is on hold: the delete is refused by name and the store stays readable
+      expect(del.status, await del.clone().text()).toBe(409);
+      expect(((await del.json()) as { error: { code: string } }).error.code).toBe(
+        'STORE_DELETION_ON_HOLD'
+      );
+      for (const r of routes(doomed)) {
+        const ok = await call(r, { headers: asA(doomed) });
+        expect(ok.status, `${r} after the refusal: ${await ok.clone().text()}`).toBe(200);
+      }
+      // a store that is already deleted: the state is set on its directory row
+      await e.PLATFORM_DB.prepare('UPDATE stores SET deleted_at = ?2 WHERE id = ?1')
+        .bind(doomed, Date.now())
+        .run();
       await pgReaches(true);
       for (const r of routes(doomed)) {
         const res = await call(r, { headers: asA(doomed) });
