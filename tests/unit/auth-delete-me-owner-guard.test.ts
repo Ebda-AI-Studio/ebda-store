@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   caller: { userId: 'owner-1', role: 'store_admin' },
 }));
 
+// LEGAL-STOP-1223: these assert the dated words, which come back when the hold is lifted.
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 vi.mock('@ebda/database', () => ({
   prisma: {},
   withUser: (...a: unknown[]) => h.withUser(...a),

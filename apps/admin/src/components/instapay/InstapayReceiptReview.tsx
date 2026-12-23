@@ -39,7 +39,7 @@ export function InstapayReceiptReview({
   const tFlags = useT('instapayReceipt.flags');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   // The picture is deleted on purpose (on approval, or by retention): then nothing is asked for and the reason is said.
-  const image = useBlobUrl(receipt.imageDeletedAt ? null : imageEndpoint);
+  const image = useBlobUrl(receipt.imageDeletedAt || receipt.imageLocked ? null : imageEndpoint);
   const imageDeleted = !!receipt.imageDeletedAt || image.gone;
   const deletedText =
     receipt.status !== 'approved'
@@ -160,9 +160,16 @@ export function InstapayReceiptReview({
         </p>
       )}
 
-      <div className={`grid gap-4 ${imageDeleted ? '' : 'md:grid-cols-[minmax(0,14rem)_1fr]'}`}>
+      <div
+        className={`grid gap-4 ${imageDeleted || receipt.imageLocked ? '' : 'md:grid-cols-[minmax(0,14rem)_1fr]'}`}
+      >
         <div>
           {image.loading && <p className="text-xs text-muted-foreground">{t('imageLoading')}</p>}
+          {receipt.imageLocked && (
+            <p className="text-sm text-muted-foreground" data-testid="instapay-image-locked">
+              {t('imageLocked')}
+            </p>
+          )}
           {imageDeleted && (
             <p className="text-sm text-muted-foreground" data-testid="instapay-image-deleted">
               {t(deletedText)}

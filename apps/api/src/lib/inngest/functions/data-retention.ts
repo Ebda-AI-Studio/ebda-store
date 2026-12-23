@@ -230,14 +230,13 @@ export const searchLogPurge: JobDef = inngest.createFunction(
 );
 
 /**
- * InstaPay receipt retention (M-025): screenshots deleted (approved: right away, a missed delete is retried here;
- * rejected / voided: 30 days after the decision; drafts: 30 days after upload) and the personal fields scrubbed 180 days
- * after a final decision. Daily (a missed delete is retried the next day); per store, in the store's own scope. See docs/RETENTION.md.
+ * InstaPay receipt retention (M-025): the personal fields are scrubbed 180 days after a final decision; no screenshot is
+ * deleted, whatever its status. Daily; per store, in the store's own scope. See docs/RETENTION.md.
  */
 export const instapayReceiptRetention: JobDef = inngest.createFunction(
   {
     id: 'instapay-receipt-retention-daily',
-    name: 'Delete InstaPay receipt screenshots and scrub receipt personal fields on schedule',
+    name: 'Scrub InstaPay receipt personal fields on schedule',
     retries: 1,
     triggers: [{ cron: '30 4 * * *' }],
   },

@@ -5,6 +5,11 @@ import en from '@/i18n/messages/en.json';
 
 const lookup = (o: unknown, path: string) =>
   path.split('.').reduce<unknown>((a, k) => (a as Record<string, unknown>)?.[k], o) as string;
+const hold = vi.hoisted(() => ({ on: false }));
+vi.mock('@ebda/shared', async orig => ({
+  ...(await orig<object>()),
+  storeDeletionHeld: () => hold.on,
+}));
 vi.mock('@/i18n/useT', () => ({
   useT: (ns: string) => (k: string, v?: Record<string, string>) => {
     const s = lookup(en, `${ns}.${k}`) ?? `${ns}.${k}`;
@@ -49,6 +54,7 @@ import { OwnerStoreLifecycle } from './OwnerStoreLifecycle';
 
 beforeEach(() => {
   cleanup();
+  hold.on = false;
   apiGet.mockReset().mockResolvedValue({ data: { request: null, isOwner: true }, error: null });
   apiPost.mockReset();
   apiDelete.mockReset();
@@ -222,5 +228,41 @@ describe('OwnerStoreLifecycle', () => {
     fireEvent.click(await screen.findByText('Download my data', { selector: 'button' }));
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
     expect(apiFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('OwnerStoreLifecycle while deletions are on hold (LEGAL-STOP-1223)', () => {
+  it('a recorded request shows no date and can still be cancelled', async () => {
+    hold.on = true;
+    apiGet.mockResolvedValue({
+      data: {
+        request: { id: 'r1', state: 'pending', executeAfter: '2027-01-19T09:00:00.000Z' },
+        isOwner: true,
+      },
+      error: null,
+    });
+    const { container } = render(<OwnerStoreLifecycle storeId="s1" />);
+    await screen.findByText(en.storeLifecycle.heldPendingBody);
+    expect(container.textContent).not.toMatch(/2027|14 days|will be deleted/);
+    expect(screen.getByText(en.storeLifecycle.cancelButton)).toBeTruthy();
+  });
+
+  it('while on hold, the confirm button sends a request and names no date', async () => {
+    hold.on = true;
+    apiPost.mockResolvedValue({
+      data: { slug: 'shop-a', storeName: 'Shop A', coolingOffDays: 14, confirmToken: 't' },
+      error: null,
+    });
+    render(<OwnerStoreLifecycle storeId="s1" />);
+    fireEvent.click(await screen.findByText('Delete this store', { selector: 'button' }));
+    expect(await screen.findByText('Send deletion request', { selector: 'button' })).toBeTruthy();
+    expect(screen.queryByText('Schedule deletion')).toBeNull();
+  });
+
+  it('before a request, nothing promises a number of days', async () => {
+    hold.on = true;
+    const { container } = render(<OwnerStoreLifecycle storeId="s1" />);
+    await screen.findByText(en.storeLifecycle.heldDeleteBody);
+    expect(container.textContent).not.toMatch(/14 days/);
   });
 });

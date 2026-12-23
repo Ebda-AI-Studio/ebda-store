@@ -1,5 +1,7 @@
 /** C1 wiring: the production `deleteStore` dep must hand the OWNER request to StoreService.delete (never the bare owner id). */
 import { describe, it, expect, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 
 const del = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('@api/services/store.service', () => ({ StoreService: { delete: del } }));

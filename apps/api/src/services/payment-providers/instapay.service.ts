@@ -486,14 +486,8 @@ export class InstapayService {
         proofSubmitted: await InstapayService.proofOnDo(storeId, orderId),
       });
       if (r.changed) {
-        // the same post-commit work as the Postgres path: the merchant's confirm approves the submitted receipts and the
-        // screenshots are deleted (M-003), the customers cache is busted, the post-payment fan-out and the socket push fire
-        try {
-          // the receipts were approved INSIDE the DO section (INSTAPAY-DO-1); only the screenshots are left to delete
-          await InstapayReceiptService.deleteImages(storeId, r.approvedReceiptIds ?? []);
-        } catch (err) {
-          logger.error({ err, orderId }, '[INSTAPAY] receipt approval after confirm failed');
-        }
+        // the same post-commit work as the Postgres path: the merchant's confirm approves the submitted receipts (their
+        // screenshots are kept, LEGAL-STOP-1223), the customers cache is busted, the post-payment fan-out and the socket push fire
         await invalidateCustomersCache(storeId);
         await inngest
           .send({ name: 'order/created', data: { orderId, storeId, paymentMethod: 'instapay' } })
@@ -602,16 +596,12 @@ export class InstapayService {
         },
       });
       // The merchant's confirm IS the approval of the shopper's submitted receipt(s).
-      const approvedReceiptIds = await InstapayReceiptService.approveSubmitted(
+      await InstapayReceiptService.approveSubmitted(
         prisma as unknown as Prisma.TransactionClient,
         storeId,
         { orderId },
         args.actorUserId,
         now
-      );
-      // The screenshot has done its job once a human approved the payment (M-003): delete it after the COMMIT.
-      after('instapay.receipt.image-delete', () =>
-        InstapayReceiptService.deleteImages(storeId, approvedReceiptIds)
       );
       await prisma.orderEvent.create({
         data: {
