@@ -1778,7 +1778,11 @@ export const receiptReadLimiter = withoutLimitPlan(
 
 // Owner/admin GETs that read one small record (the CodeQL js/missing-rate-limiting class: GETs skip the global limiter).
 // Per USER (a store's staff share one office IP), generous for normal page loads and polling, a hard stop for a script.
-const ADMIN_READ_LIMIT_PER_MINUTE = 120;
+// The number: a full admin page load makes 3 counted reads in the shell (billing banner, attention, setup guide) plus the
+// page's own: 2 on Promotions, about 7 on the heaviest (Insights). 600 is 60 of the heaviest pages a minute across all of a
+// user's tabs (120 Promotions pages), and still stops a looping script at 10 a second. 120 refused an owner within a minute
+// of quick browsing.
+const ADMIN_READ_LIMIT_PER_MINUTE = 600;
 export const adminReadLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'admin-read'),
@@ -1846,7 +1850,7 @@ export const assistantActionLimiter = withoutLimitPlan(
 );
 
 // Bulk exports, personal-data dumps, cross-store listings and document downloads (a GET skips the global limiter). Its OWN counter
-// (`export`): adminReadLimiter is one shared 120/min bucket for page-load reads, and an export must neither spend it nor hide
+// (`export`): adminReadLimiter is one shared 600/min bucket for page-load reads, and an export must neither spend it nor hide
 // behind it. The number is uploadLimiter's (20/min), the existing "heavy file" class: a person downloading a few files never meets
 // it, a looping script or a held key does. Per USER and per STORE (route `storeId` / `id`; platform-admin routes have none), so a
 // store's staff do not share a bucket across stores and one user cannot drain another's.
