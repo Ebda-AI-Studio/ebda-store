@@ -10816,10 +10816,10 @@
           "list": false,
           "optional": true
         },
-        "contentHash": {
+        "cellsHash": {
           "kind": "scalar",
           "type": "String",
-          "column": "content_hash",
+          "column": "cells_hash",
           "list": false,
           "optional": false
         },

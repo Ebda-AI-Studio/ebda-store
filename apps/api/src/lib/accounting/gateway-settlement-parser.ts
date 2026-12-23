@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { tryToMinor, zonedDayStart } from '@ebda/shared';
-import { parseCsvRecords } from '../services/csv-import';
+import { parseCsvRecords } from '../../services/csv-import';
 
 type LineKind =
   | 'sale'

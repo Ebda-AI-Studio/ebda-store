@@ -3029,7 +3029,7 @@ model GatewayPayout {
   // The deposit the file states for the whole payout, when it has that column.
   reportedNet    Int?      @map("reported_net")
   // sha256 of the payout's own cells, so the same file changes nothing and a changed one is refused.
-  contentHash    String    @map("content_hash")
+  cellsHash      String    @map("cells_hash")
   format         String
   formatVerified Boolean   @default(false) @map("format_verified")
   lineCount      Int       @default(0) @map("line_count")

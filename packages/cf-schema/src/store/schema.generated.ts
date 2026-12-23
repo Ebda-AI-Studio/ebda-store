@@ -1404,7 +1404,7 @@ export const gatewayPayouts = sqliteTable('gateway_payouts', {
   feeAmount: integer('fee_amount').notNull().default(0),
   netAmount: integer('net_amount').notNull().default(0),
   reportedNet: integer('reported_net'),
-  contentHash: text('content_hash').notNull(),
+  cellsHash: text('cells_hash').notNull(),
   format: text('format').notNull(),
   formatVerified: integer('format_verified', { mode: 'boolean' }).notNull().default(false),
   lineCount: integer('line_count').notNull().default(0),

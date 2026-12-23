@@ -1311,7 +1311,7 @@ CREATE TABLE IF NOT EXISTS "gateway_payouts" (
   "fee_amount" INTEGER NOT NULL DEFAULT 0,
   "net_amount" INTEGER NOT NULL DEFAULT 0,
   "reported_net" INTEGER,
-  "content_hash" TEXT NOT NULL,
+  "cells_hash" TEXT NOT NULL,
   "format" TEXT NOT NULL,
   "format_verified" INTEGER NOT NULL DEFAULT 0,
   "line_count" INTEGER NOT NULL DEFAULT 0,

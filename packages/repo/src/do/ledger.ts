@@ -285,10 +285,10 @@ export function postOrderSaleJournal(
     if (!cfg || !cfg.accounting_enabled)
       return { posted: false, skipped: 'accounting_disabled', entries: 0 };
 
-    // a sale booked late may already be partly refunded: its payment still says which cash account the money went to
+    // a sale booked late may already be partly refunded or disputed: its payment still says which cash account the money went to
     const paidBy = db.all(
       // (a link closed by the switch to cash, COD-SWITCH-1216, never names the cash account of this sale)
-      "SELECT provider, method FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded') AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash' ORDER BY created_at LIMIT 1",
+      "SELECT provider, method FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'refunded', 'disputed') AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash' ORDER BY created_at LIMIT 1",
       [a.orderId]
     )[0];
     const provider = (paidBy?.provider as string | undefined) ?? 'cod';
@@ -934,7 +934,7 @@ export function refundCashAccountId(
   if (own) return own;
   const provider =
     (db.all(
-      `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded')
+      `SELECT provider FROM payments WHERE order_id = ?1 AND status IN ('completed', 'partially_refunded', 'refunded', 'disputed')
           AND COALESCE(json_extract(metadata, '$.cancelReason'), '') <> 'switched_to_cash'
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       [orderId]

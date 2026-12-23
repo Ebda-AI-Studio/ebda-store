@@ -522,7 +522,7 @@ router.post(
   }
 );
 
-/** Undo one import: the entry is mirrored, the rows are kept, the reference is free again (a recent sign-in is needed). */
+/** Undo one recorded payout: the entry is mirrored, the rows are kept, the reference is free again (a recent sign-in is needed). */
 router.post(
   '/:storeId/finance/gateway-payouts/:payoutId/undo',
   authenticate,

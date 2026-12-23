@@ -528,11 +528,11 @@ function importGatewayPayout(db: SyncSql, storeId: string, a: Args): GatewayPayo
   const now = Date.now();
   return db.transactionSync(() => {
     const have = db.all(
-      `SELECT id, status, hold_reason, content_hash, journal_entry_id, net_amount, fee_amount, line_count
+      `SELECT id, status, hold_reason, cells_hash, journal_entry_id, net_amount, fee_amount, line_count
          FROM gateway_payouts WHERE store_id = ? AND provider = ? AND payout_key = ?`,
       [storeId, provider, payoutRef]
     )[0];
-    const same = have && have.content_hash === contentHash;
+    const same = have && have.cells_hash === contentHash;
     if (have && (!same || have.status === 'posted'))
       return {
         outcome: same ? ('unchanged' as const) : ('conflict' as const),
@@ -663,7 +663,7 @@ function importGatewayPayout(db: SyncSql, storeId: string, a: Args): GatewayPayo
     else
       db.run(
         `INSERT INTO gateway_payouts (id, store_id, provider, payout_ref, payout_key, payout_date, currency, gross_amount, fee_amount,
-                net_amount, reported_net, content_hash, format, format_verified, line_count, status, hold_reason, journal_entry_id,
+                net_amount, reported_net, cells_hash, format, format_verified, line_count, status, hold_reason, journal_entry_id,
                 created_by, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
@@ -888,14 +888,16 @@ interface SettleLine {
 }
 function postedLine(db: SyncSql, storeId: string, a: Args): SettleLine {
   const r = db.all(
-    `SELECT l.kind, l.order_id, p.provider, p.status, ${OPEN_ON_2170} AS open
+    `SELECT l.kind, l.order_id, l.cancelled_at, p.provider, p.status, ${OPEN_ON_2170} AS open
        FROM gateway_payout_lines l JOIN gateway_payouts p ON p.id = l.payout_id AND p.store_id = ?1
-      WHERE l.id = ?2 AND l.payout_id = ?3 AND l.store_id = ?1 AND l.cancelled_at IS NULL`,
+      WHERE l.id = ?2 AND l.payout_id = ?3 AND l.store_id = ?1`,
     [storeId, str(a.lineId, 'lineId'), str(a.payoutId, 'payoutId')]
   )[0];
   if (!r) return fail('PAYOUT_LINE_NOT_FOUND', 'Payout line not found', 404);
+  // the payout first: an undo cancels its lines too, and "not in the books" is the reason to tell
   if (r.status !== 'posted')
     return fail('PAYOUT_NOT_POSTED', 'This payout is not in the books', 409);
+  if (r.cancelled_at !== null) return fail('PAYOUT_LINE_NOT_FOUND', 'Payout line not found', 404);
   return {
     kind: r.kind as GatewayLineKind,
     orderId: (r.order_id as string | null) ?? null,

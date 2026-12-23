@@ -8,7 +8,7 @@ import {
   parseSettlementFile,
   SettlementFileError,
   type SettlementProvider,
-} from '../../lib/gateway-settlement-parser';
+} from '../../lib/accounting/gateway-settlement-parser';
 import { sendAlert } from '../alerts.service';
 
 type ImportedPayout = Awaited<ReturnType<StockClient['importGatewayPayout']>>;

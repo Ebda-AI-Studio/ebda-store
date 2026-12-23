@@ -7,7 +7,7 @@ import {
   parseSettlementFile,
   SETTLEMENT_FORMATS,
   SettlementFileError,
-} from '@api/lib/gateway-settlement-parser';
+} from '@api/lib/accounting/gateway-settlement-parser';
 
 const NOW = new Date('2026-12-20T10:00:00Z');
 const HEAD =

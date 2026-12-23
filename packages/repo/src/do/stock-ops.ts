@@ -2,6 +2,7 @@ import { canonicalJson, fingerprint } from './keyed-op';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { planDeficit } from './warehouse-deficit';
 import { BOOKS_OPS, type BooksOpName } from './stock-books';
+import { GATEWAY_PAYOUT_OP_NAMES } from './gateway-payout-op-names';
 
 /**
  * Stock and inventory on the StoreDO (INFRA-CF-1 PR D2a, Ruling CF-STOCK-1; plan section 4 rows 1, 2, 6).
@@ -59,14 +60,7 @@ export const STOCK_OP_NAMES: readonly StockOpName[] = [
   'undoCodImport',
   'sweepCodUnappliedReceipts',
   'pickOrderItem',
-  // row 629: card-company payouts (gateway-payouts.ts)
-  'importGatewayPayout',
-  'undoGatewayPayout',
-  'listGatewayPayouts',
-  'gatewayPayoutLines',
-  'gatewayPayoutTwin',
-  'settleGatewayPayoutLine',
-  'unsettleGatewayPayoutLine',
+  ...GATEWAY_PAYOUT_OP_NAMES, // row 629
 ];
 
 type HistoryType =
