@@ -524,30 +524,34 @@ export default function StoreOrdersPage() {
         onClearSelection={() => setSelectedOrders(new Set())}
       />
 
-      <div className="rounded-md border bg-card shadow-sm overflow-hidden">
-        <OrdersTable
-          orders={filteredOrders}
-          isLoading={isLoading}
-          hasActiveFilters={hasActiveFilters}
-          updatingId={updatingId}
-          selectedOrders={selectedOrders}
-          canRefund={canRefund}
-          hideMarkPaid={hideMarkPaid}
-          onStatusChange={handleStatusChange}
-          onMarkPaid={handleMarkPaid}
-          onOpenInvoice={openInvoice}
-          onToggleSelected={handleToggleSelected}
-        />
+      {/* A failed load is not "no orders": the error banner above says so and offers the retry.
+          The box goes too — empty, its border is a stray line under the banner. */}
+      {(!error || filteredOrders.length > 0) && (
+        <div className="rounded-md border bg-card shadow-sm overflow-hidden">
+          <OrdersTable
+            orders={filteredOrders}
+            isLoading={isLoading}
+            hasActiveFilters={hasActiveFilters}
+            updatingId={updatingId}
+            selectedOrders={selectedOrders}
+            canRefund={canRefund}
+            hideMarkPaid={hideMarkPaid}
+            onStatusChange={handleStatusChange}
+            onMarkPaid={handleMarkPaid}
+            onOpenInvoice={openInvoice}
+            onToggleSelected={handleToggleSelected}
+          />
 
-        <OrdersPagination
-          pagination={pagination}
-          onPageChange={updater => setPagination(prev => ({ ...prev, page: updater(prev.page) }))}
-          onLimitChange={limit => {
-            if (limitStorageKey) window.localStorage.setItem(limitStorageKey, String(limit));
-            setPagination(prev => ({ ...prev, limit, page: 1 }));
-          }}
-        />
-      </div>
+          <OrdersPagination
+            pagination={pagination}
+            onPageChange={updater => setPagination(prev => ({ ...prev, page: updater(prev.page) }))}
+            onLimitChange={limit => {
+              if (limitStorageKey) window.localStorage.setItem(limitStorageKey, String(limit));
+              setPagination(prev => ({ ...prev, limit, page: 1 }));
+            }}
+          />
+        </div>
+      )}
 
       <ManualRefundModal
         open={confirmState.open && confirmState.type === 'manualRefund'}

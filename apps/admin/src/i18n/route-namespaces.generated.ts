@@ -1320,6 +1320,17 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly string[]>> = {
     'stock',
     'stores',
   ],
+  '/stores/[id]/stock/history': [
+    'assistant',
+    'attention',
+    'billing',
+    'featureUpgrade',
+    'launchChip',
+    'nav',
+    'settings',
+    'stock',
+    'stores',
+  ],
   '/stores/[id]/stock/inventory': [
     'assistant',
     'attention',

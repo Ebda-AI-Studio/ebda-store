@@ -875,6 +875,8 @@ test('page settings: filters on the collection page start from the baseline, car
   await expect(page.getByTestId('page-settings-cartPage')).toBeVisible();
   await expect(page.getByTestId('page-settings-checkoutPage')).toBeVisible();
   // the cards belong to the home page: this page points there
+  // hide the `next dev` indicator (not admin UI), as above: it takes the click on this link at 390
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
   await page.getByTestId('page-settings-to-home').click();
   await expect(page).not.toHaveURL(/page=/);
   await expect(page.getByTestId('builder')).toBeVisible();

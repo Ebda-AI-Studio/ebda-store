@@ -1260,6 +1260,11 @@
         "defaultOptionName": "Variant",
         "parentSkuNote": "رقم SKU لكل متغير بيتعمل لوحده: رقم المنتج {sku} وبعده اسم المتغير.",
         "multiAxisLockNote": "أسماء المتغيرات متعددة المحاور مقفولة — تقدر تعدل السعر والمخزون والصورة بس.",
+        "removeImageDialog": {
+          "object": "صورة المتغيّر ده",
+          "consequence": "الصورة هتتشال من المتغيّر ده. تقدر ترفعها تاني.",
+          "confirmLabel": "شيل الصورة"
+        },
         "deleteDialog": {
           "object": "المتغير «{name}»",
           "consequence": "هيتمسح من المنتج ومش هتقدر ترجّعه.",
@@ -6719,6 +6724,9 @@
     "idPrefix": "المعرّف:",
     "actionOther": "إجراء تاني",
     "entityOther": "عنصر",
+    "storeLabel": "المتجر",
+    "storeUnavailable": "المتجر غير متاح",
+    "noStore": "بدون متجر",
     "actionLabels": {
       "platform_viewed": "فتح سجل التدقيق",
       "audit_platform_viewed": "فتح سجل التدقيق",
@@ -6732,6 +6740,21 @@
       "gold_rate_confirmed": "أكّد سعر دهب",
       "gold_rate_rejected": "رفض سعر دهب",
       "page_deleted": "مسح صفحة",
+      "page_saved": "حفظ صفحة",
+      "store_page_published": "نشر صفحة",
+      "store_page_rolled_back": "رجّع نسخة سابقة من صفحة",
+      "store_page_updated": "عدّل صفحة",
+      "accounting_refund_journal_repair": "صلّح قيد محاسبي لاسترداد",
+      "accounting_refund_excess_repair": "صلّح قيد استرداد زائد",
+      "billing_refund": "سجّل استرداد للفاتورة",
+      "order_instapay_refund_replayed": "أعاد تسجيل استرداد إنستاباي",
+      "order_instapay_refund_recorded": "سجّل استرداد إنستاباي",
+      "refund_match_claim": "ربط استرداد بمطالبة",
+      "order_refund_status_refreshed": "حدّث حالة استرداد الطلب",
+      "order_refund_via_provider": "طلب استرداد من مزوّد الدفع",
+      "order_partial_refund": "سجّل استرداد جزئي للطلب",
+      "payment_refund_failed": "استرداد الدفعة فشل",
+      "payment_refunded": "استردّ دفعة",
       "store_access": "غيّر حاجة في متجر",
       "store_access_denied": "اتمنع من دخول متجر",
       "create": "أنشأ",
@@ -6777,6 +6800,7 @@
       "bulk_export": "صدّر بيانات"
     },
     "entityLabels": {
+      "page": "صفحة",
       "store": "متجر",
       "user": "مستخدم",
       "product": "منتج",
@@ -8281,6 +8305,32 @@
       "skuLabel": "رمز المنتج: {sku}",
       "linesAdjusted": "{count, plural, one {اتسوّى سطر واحد.} two {اتسوّى سطرين.} few {اتسوّت {count} سطور.} other {اتسوّى {count} سطر.}}",
       "sessionReconciledOn": "الجلسة اتسوّت في {date}."
+    },
+    "history": {
+      "title": "سجل المخزون",
+      "description": "كل تغيير في مخزون أي منتج: إمتى، ليه، وأنهي طلب ورا التغيير.",
+      "link": "سجل المخزون",
+      "date": "إمتى",
+      "product": "المنتج",
+      "change": "التغيير",
+      "stock": "المخزون بعده",
+      "reason": "السبب",
+      "reference": "الطلب أو المستند",
+      "loadFailed": "مش قادرين نحمّل سجل المخزون دلوقتي. جرّب تاني.",
+      "retry": "جرّب تاني",
+      "emptyState": "لسه مفيش تغييرات في المخزون.",
+      "more": "اعرض أكتر",
+      "types": {
+        "manual_add": "اتضاف بإيدك",
+        "manual_remove": "اتشال بإيدك",
+        "sale": "اتباع",
+        "return_stock": "رجع للمخزون",
+        "adjustment": "جرد",
+        "damage": "تالف",
+        "transfer_in": "اتنقل جوّه",
+        "transfer_out": "اتنقل بره",
+        "initial": "مخزون البداية"
+      }
     },
     "adjustments": {
       "statuses": {
