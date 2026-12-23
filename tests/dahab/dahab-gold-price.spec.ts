@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes gold pricing or its checkout notice, before asking for review.
 /**
  * Gold-rate pricing, end to end on a real local stack (Phase B5 Task 14): a shopper sees today's rate on a
  * gold piece, adds it, the MERCHANT changes the rate through the admin API (a real store_admin login), the

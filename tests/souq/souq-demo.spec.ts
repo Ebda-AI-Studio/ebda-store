@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Souq pack or the demo bar, before asking for review.
 /**
  * The Souq showroom (`storedemo-souq`, Ruling B2-7): bar, ?look= preview, link persistence, template
  * switch to the Qamar demo host with its look, closed ordering, catalogue isolation, noindex.

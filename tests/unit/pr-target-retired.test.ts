@@ -37,10 +37,28 @@ describe('pr-quality.yml', () => {
     expect(Object.keys(wf.on.pull_request)).toEqual(['types']);
     expect(Object.values(wf.permissions).every(v => v === 'read')).toBe(true);
     expect(code('pr-quality.yml')).not.toMatch(/secrets\./);
-    for (const j of Object.values<any>(wf.jobs)) {
+    for (const [id, j] of Object.entries<any>(wf.jobs)) {
       expect(j.if).toBeUndefined();
-      expect(j.permissions).toBeUndefined();
+      // the one write: the body job posts its own commit status and runs only base-branch scripts
+      expect(j.permissions).toEqual(
+        id === 'pr-body'
+          ? { contents: 'read', 'pull-requests': 'read', issues: 'read', statuses: 'write' }
+          : undefined
+      );
     }
+  });
+  it('asks for a pending body status only where the token can post it (not on a fork)', () => {
+    const own = 'github.event.pull_request.head.repo.full_name == github.repository';
+    const [check, post] = ['pr-body-check.mjs', '/statuses/$HEAD_SHA'].map(needle =>
+      wf.jobs['pr-body'].steps.find((s: { run?: string }) => s.run?.includes(needle))
+    );
+    expect(check.env.PR_BODY_PENDING_STATUS).toBe(`\${{ ${own} && '1' || '0' }}`);
+    expect(post.if).toBe(own);
+    expect(post.run).toContain('-f context="PR body sections (status)"');
+    // the queue gate accepts a status only from the run it judged
+    expect(post.run).toContain(
+      '-f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"'
+    );
   });
   it('every guard script it runs comes from the base checkout, never from the PR', () => {
     const jobs = wf.jobs;
@@ -478,6 +496,7 @@ describe('the merge queue asks for the PR quality run', () => {
       contents: 'read',
       actions: 'read',
       'pull-requests': 'read',
+      statuses: 'read',
     });
   });
 });

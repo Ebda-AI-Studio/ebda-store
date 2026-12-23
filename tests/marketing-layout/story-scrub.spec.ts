@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, CI skips it (playwright.marketing.config.ts): run by whoever changes the home story, before asking for review.
 /**
  * The home story (id=story on / and /en/), Ruling STORY-PLAYS-1: the store comes together in a phone, one complete screen per step. It plays by
  * itself while the phone is in view, stands still when it is not (or the tab is in the background), ends on step 4 and never repeats; choosing a

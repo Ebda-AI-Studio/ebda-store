@@ -41,6 +41,8 @@ const MAIN_LANE = [
   'test-e2e',
   'builder-e2e',
   'first-shop',
+  // register 4145: merge queue and manual dispatch only
+  'queue-browser',
   'security',
   'mutation',
 ];
@@ -232,7 +234,17 @@ describe('ci.yml lanes', () => {
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
     .filter(j => !PR_ONLY.includes(j) && j !== 'mutation' && j !== 'merge-queue-gate')
+    // register 4145: not on a push or a cron; merge group and manual dispatch only (its own case below)
+    .filter(j => j !== 'queue-browser')
     .sort();
+
+  it('the queue browser checks run on a merge group and a manual dispatch, never a push, cron or pull request', () => {
+    for (const event of ['merge_group', 'workflow_dispatch'])
+      expect(runsOn(event), event).toContain('queue-browser');
+    for (const event of ['push', 'pull_request'])
+      expect(runsOn(event), event).not.toContain('queue-browser');
+    expect(runsOn('schedule', '17 1 * * 1-6')).not.toContain('queue-browser');
+  });
 
   it('a push to main runs the FULL lane except mutation (build, unit, integration, workerd, e2e, audit)', () => {
     expect(runsOn('push')).toEqual(FULL_LANE);
@@ -282,7 +294,7 @@ describe('ci.yml lanes', () => {
     expect(runsOn('schedule', '17 1 * * 1-6')).toEqual([...FULL_LANE, ...TAP].sort());
     expect(runsOn('schedule', '17 1 * * 0')).toEqual([...FULL_LANE, ...TAP, 'mutation'].sort());
     // CI-SPEED-2 (D06-005): a manual dispatch runs the tap-target guard too
-    expect(runsOn('workflow_dispatch')).toEqual([...FULL_LANE, ...TAP].sort());
+    expect(runsOn('workflow_dispatch')).toEqual([...FULL_LANE, ...TAP, 'queue-browser'].sort());
     // Ruling CI-HOSTED-1's scheduled no-op is retired
     expect(raw).not.toMatch(/vars\.EBDA_RUNS_ON != ''/);
   });

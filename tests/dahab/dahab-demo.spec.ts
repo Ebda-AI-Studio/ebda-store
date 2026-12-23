@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Dahab pack or the demo bar, before asking for review.
 /**
  * The Dahab showroom (`storedemo-dahab`, Ruling B5-10): bar, ?look= preview, link persistence, template
  * switch to another demo host and back, closed ordering, catalogue isolation, noindex, and the gold line

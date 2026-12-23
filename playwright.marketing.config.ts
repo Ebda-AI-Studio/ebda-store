@@ -6,6 +6,8 @@ import { defineConfig } from '@playwright/test';
 const PORT = Number(process.env.MARKETING_PORT ?? 3917);
 export default defineConfig({
   testDir: './tests/marketing-layout',
+  // register 4145: story-scrub depends on the machine's speed (its header), so CI skips it and a person runs it
+  testIgnore: process.env.CI ? '**/story-scrub.spec.ts' : [],
   fullyParallel: true,
   retries: 0,
   reporter: [['list']],

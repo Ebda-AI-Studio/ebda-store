@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Souq pack, before asking for review.
 /**
  * Souq scenario matrix (Phase B2 Task 7): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs --template souq) x ar/en x the page list, per viewport

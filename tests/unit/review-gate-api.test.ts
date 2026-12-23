@@ -211,11 +211,12 @@ describe('PR quality on the queued head', () => {
     pull_requests: repo === REPO ? [{ number: 7, base: { ref: 'main' } }] : [],
     ...over,
   });
-  const ask = (repo: string, runs: unknown[], twins: unknown[] = []) =>
+  const ask = (repo: string, runs: unknown[], twins: unknown[] = [], statuses: unknown[] = []) =>
     start(
       ['scripts/ci/pr-quality-on-head.mjs'],
       url => {
         const me = { number: 7, base: { ref: 'main' }, head: head(repo) };
+        if (url.pathname === `/commits/${ONE}/status`) return { statuses };
         if (url.pathname === '/pulls/7') return me;
         if (url.pathname === '/pulls') return [me, ...twins];
         if (url.pathname === '/actions/workflows/pr-quality.yml/runs')
@@ -252,6 +253,23 @@ describe('PR quality on the queued head', () => {
     expect(r.log).toContain('#8');
     expect((await ask(REPO, [green(REPO)], [twin(TWO)])).code).toBe(0);
   });
+  // green() is run 2; a status is on the commit, so another PR on the same commit may have posted the latest one
+  it.each([
+    ['pending', 2, 1],
+    ['failure', 2, 1],
+    ['success', 2, 0],
+    ['success', 3, 1],
+    ['success', 12, 1],
+  ])('green jobs with a %s body status from run %i: exit %i', async (state, run, code) => {
+    const status = {
+      context: 'PR body sections (status)',
+      state,
+      description: 'missing section',
+      target_url: `https://github.com/${REPO}/actions/runs/${run}`,
+    };
+    const r = await ask(REPO, [green(REPO)], [], [status]);
+    expect(r.code, r.log).toBe(code);
+  });
 });
 
 describe('PR description check for Dependabot', () => {
@@ -261,7 +279,7 @@ describe('PR description check for Dependabot', () => {
     commit: { verification: { verified: true } },
     ...over,
   });
-  const check = (user: unknown, commits: unknown[], repo = REPO) =>
+  const check = (user: unknown, commits: unknown[], repo = REPO, env = {}) =>
     start(
       ['.github/pr-quality/pr-body-check.mjs'],
       url => {
@@ -275,12 +293,19 @@ describe('PR description check for Dependabot', () => {
         PR_TITLE: 'build(deps): bump x',
         PR_BRANCH: 'dependabot/npm_and_yarn/x',
         PR_BODY: 'Bumps x from 1 to 2.',
+        ...env,
       }
     );
   const bot = { login: 'dependabot[bot]', type: 'Bot' };
   it('its own PR needs no hand-written sections', async () => {
     const r = await check(bot, [commit(), commit()]);
     expect(r.code, r.log).toBe(0);
+  });
+  // the workflow's post step fails closed on a missing state, so the exempt path must write one too
+  it('with the pending flag its own PR writes state=success', async () => {
+    const r = await check(bot, [commit()], REPO, { PR_BODY_PENDING_STATUS: '1' });
+    expect(r.code, r.log).toBe(0);
+    expect(r.output).toContain('state=success');
   });
   it.each([
     ['a person with the same title and branch', { login: 'someone', type: 'User' }, [commit()]],

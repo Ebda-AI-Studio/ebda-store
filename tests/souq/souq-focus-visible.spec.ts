@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes a storefront header or sticky bar, before asking for review.
 /**
  * WCAG 2.4.11 Focus Not Obscured (Phase B2 STOP-2 a11y audit P1-1). The storefront header is sticky
  * on every template and hides itself on scroll-down on some: a keyboard user walking BACKWARDS
