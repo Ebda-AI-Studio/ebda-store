@@ -14,13 +14,14 @@ import { UpsellDialog } from '../components/billing/UpsellDialog';
 import { PushClickListener } from '../components/PushClickListener';
 import { EbdaFunnelTracking } from '../components/EbdaFunnelTracking';
 import { FlashToast } from '../components/FlashToast';
+import { ToastAboveWindows } from '../components/ToastAboveWindows';
 import { OwnerConsentGate } from '../components/legal/OwnerConsentGate';
 
 function AuthenticatedProviders({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
 
   if (!isAuthenticated) {
-    return <ToastProvider>{children}</ToastProvider>;
+    return <ToastProvider regionWrapper={ToastAboveWindows}>{children}</ToastProvider>;
   }
 
   return (
@@ -30,7 +31,7 @@ function AuthenticatedProviders({ children }: { children: ReactNode }) {
             to satisfy Next.js App Router's static-rendering rules. */}
         <Suspense>
           <FocusModeProvider>
-            <ToastProvider>
+            <ToastProvider regionWrapper={ToastAboveWindows}>
               <UpsellDialog />
               <StepUpDialog />
               <StoreNotOperationalNotice />

@@ -1038,3 +1038,49 @@ test('a slide text field keeps every letter of a long burst of keystrokes', asyn
   await expect(field).toHaveValue(text);
   expect(errors.filter(e => /Maximum update depth|#185/.test(e))).toEqual([]);
 });
+
+test('a message raised while the gallery is open shows above it and can be closed', async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await openLookPane(page);
+  await pickVitrine(page);
+  await page.route(`**/stores/${STORE_ID}/look/preview`, r =>
+    r.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: { code: 'INTERNAL', message: 'no' } }),
+    })
+  );
+  await page.getByTestId('look-preview').click();
+  const message = page.locator('[data-toast-region] [role="alert"]');
+  await expect(message).toBeVisible();
+  // a real click: it fails when the dialog covers the message or leaves it inert
+  await message.getByRole('button').click({ timeout: 4_000 });
+  await expect(message).toHaveCount(0);
+  await expect(page.getByTestId('look-preview')).toBeVisible();
+});
+
+test('a sign-in step-up asked over the gallery opens on top of it and can be answered', async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await openLookPane(page);
+  await pickVitrine(page);
+  await page.route(`**/stores/${STORE_ID}/look/preview`, r =>
+    r.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: { code: 'STEP_UP_REQUIRED', message: 'no' } }),
+    })
+  );
+  await page.getByTestId('look-preview').click();
+  const password = page.locator('#stepup-password');
+  // typing and clicking both fail while the gallery covers the prompt or leaves it inert
+  await password.click({ timeout: 8_000 });
+  await password.fill('x');
+  await expect(password).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(password).toHaveCount(0);
+  await expect(page.getByTestId('look-preview')).toBeVisible();
+});

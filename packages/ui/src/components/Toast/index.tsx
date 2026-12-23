@@ -76,10 +76,13 @@ export function useOptionalToast() {
 export function ToastProvider({
   children,
   dismissLabel = 'Dismiss notification',
+  regionWrapper: RegionWrapper,
 }: {
   children: React.ReactNode;
   /** The close button's name, in the page language (the storefront passes the Arabic one). */
   dismissLabel?: string;
+  /** Draws the message region somewhere else (the admin puts it inside an open window). Keep its identity stable. */
+  regionWrapper?: React.ComponentType<{ children: React.ReactNode }>;
 }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -144,6 +147,10 @@ export function ToastProvider({
 
   const raise = useMemo(() => ({ success, error, replaceToast }), [success, error, replaceToast]);
 
+  const region = (
+    <ToastContainer toasts={toasts} removeToast={removeToast} dismissLabel={dismissLabel} />
+  );
+
   return (
     <ToastContext.Provider
       value={{
@@ -159,7 +166,7 @@ export function ToastProvider({
       }}
     >
       <ToastRaiseContext.Provider value={raise}>{children}</ToastRaiseContext.Provider>
-      <ToastContainer toasts={toasts} removeToast={removeToast} dismissLabel={dismissLabel} />
+      {RegionWrapper ? <RegionWrapper>{region}</RegionWrapper> : region}
     </ToastContext.Provider>
   );
 }
