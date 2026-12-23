@@ -9,6 +9,8 @@
  * (2026-11-10: the onboarding photo upload printed it raw on the Arabic page, Ruling ADMIN-ERR-1).
  */
 
+import { refusalArabic } from './refusal-ar';
+
 export type ErrorLocale = 'ar' | 'en';
 
 export const ERROR_AR: Record<string, string> = {
@@ -115,6 +117,13 @@ export function resolveErrorMessage(args: {
 }): string {
   const { code, status, serverMessage, locale, hasBilingualDetails } = args;
   if (hasBilingualDetails) return serverMessage;
+  // The sentence for this exact refusal (refusal-ar.ts), where neither this map nor the status has one. Asked before the
+  // Arabic check: an English refusal that quotes an Arabic product name is still English.
+  const uncovered = status === undefined || (status < 500 && !codeForStatus(status));
+  if (locale === 'ar' && code && !ERROR_AR[code] && uncovered) {
+    const own = refusalArabic(code, serverMessage);
+    if (own) return own;
+  }
   if (locale === 'ar' && ARABIC_LETTERS.test(serverMessage)) return serverMessage;
   const table = locale === 'ar' ? ERROR_AR : ERROR_EN;
   // A 5xx is always a server failure, whatever code it carries: its text is never shown.

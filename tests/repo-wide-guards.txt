@@ -144,6 +144,7 @@ tests/unit/admin-list-refetch-routes-through-effect.test.ts
 tests/unit/admin-no-emoji-in-controls.test.ts
 tests/unit/admin-no-onesignal.test.ts
 tests/unit/admin-one-money-and-date-format.test.ts
+tests/unit/admin-refusal-arabic.test.ts
 tests/unit/admin-route-feature-gates.test.ts
 tests/unit/admin-rtl-ratios-and-terms.test.ts
 tests/unit/admin-search-no-pii-in-url.test.ts
