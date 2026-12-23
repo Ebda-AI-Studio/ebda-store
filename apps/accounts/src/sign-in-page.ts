@@ -53,8 +53,8 @@ const COPY = {
     // The title is the same on every page of the family (glossary B1.4); the product is named by the lockup.
     docTitle: {
       studio: 'تسجيل الدخول',
-      store: 'تسجيل الدخول لابدأ ستور',
-      chat: 'تسجيل الدخول لابدأ شات',
+      store: 'تسجيل الدخول إلى ابدأ ستور',
+      chat: 'تسجيل الدخول إلى ابدأ شات',
     },
     title: 'تسجيل الدخول',
     subtitle: {

@@ -203,7 +203,7 @@ export function computeAttention(f: AttentionFacts): AttentionItem[] {
       id: 'chat_not_connected',
       severity: 'info',
       section: 'settings',
-      title: { en: 'Ebda Chat is not connected', ar: 'Ebda Chat مش متوصّل' },
+      title: { en: 'Ebda Chat is not connected', ar: 'خدمة ابدأ شات مش متوصّلة' },
       message: {
         en: 'Connect your WhatsApp number to answer customers and send order updates.',
         ar: 'وصّل رقم الواتساب بتاعك علشان ترد على العملاء وتبعتلهم تحديثات الطلبات.',

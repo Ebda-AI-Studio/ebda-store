@@ -150,7 +150,7 @@ describe('product: an allowlist that names the product, never the raw value', ()
     expect(lockup(wa.html)).toBe('Ebda Chat');
     const chat = await page('?product=chat');
     expect(chat.html).toContain('<h1>تسجيل الدخول</h1>');
-    expect(chat.html).toContain('<title>تسجيل الدخول لابدأ شات');
+    expect(chat.html).toContain('<title>تسجيل الدخول إلى ابدأ شات');
     expect(lockup(chat.html)).toBe('ابدأ شات');
     const store = await page('?product=store&lang=en');
     expect(store.html).toContain('<h1>Sign in</h1>');
@@ -177,7 +177,7 @@ describe('the Ebda Chat flow, end to end (contract: ebda-whatsapp web/src/data/a
     const landing = await call(entry, { redirect: 'manual' });
     expect(landing.status).toBe(200);
     const html = await landing.text();
-    expect(html).toContain('تسجيل الدخول لابدأ شات');
+    expect(html).toContain('تسجيل الدخول إلى ابدأ شات');
     const dest = dataReturn(html);
     expect(dest).toBe(waUrl);
     // 3. The page's script signs in with the Store page's body, from its own origin.

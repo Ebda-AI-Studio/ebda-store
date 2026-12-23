@@ -173,7 +173,7 @@ describe('ACCOUNT-CLOSE-2: closing an account never erases a store', () => {
     expect(stores.map(s => s.standing)).toEqual(['open', 'suspended']);
     expect(messageEn).toContain('"Shop s1" is still open');
     expect(messageEn).toMatch(/"Shop s2" was suspended by Ebda Store\..*approve.*ahlan@ebda\.app/);
-    expect(messageAr).toMatch(/«Shop s2» موقوف من Ebda Store\..*يوافق.*ahlan@ebda\.app/);
+    expect(messageAr).toMatch(/«Shop s2» موقوف من ابدأ ستور\..*يوافق.*ahlan@ebda\.app/);
     expect(run).not.toHaveBeenCalled();
   });
 

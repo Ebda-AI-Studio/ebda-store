@@ -142,7 +142,7 @@ export interface DeletionDeps {
 
 const REASON_MESSAGES: Record<GuardReason['code'], string> = {
   STORE_SUSPENDED_BY_PLATFORM:
-    'المتجر ده موقوف من Ebda Store، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
+    'المتجر ده موقوف من ابدأ ستور، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
   STORE_HAS_MONEY_IN_FLIGHT:
     'المتجر لسه عليه فلوس في الطريق (طلبات مدفوعة ما اتسلمتش، تحويلات مستنية تأكيد، مرتجعات مفتوحة، دفع عند الاستلام ما اتسواش أو نزاع على دفع). خلّصها الأول وبعدين جرّب تاني.',
   STORE_HAS_BILLED_SUBSCRIPTION:

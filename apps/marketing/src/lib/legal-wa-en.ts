@@ -254,8 +254,8 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
   waDpa: {
     title: 'Ebda Chat Data Processing Agreement',
     meta: {
-      version: '1.3',
-      publishedAt: '2026-12-07',
+      version: '1.4',
+      publishedAt: '2026-12-23',
     },
     sections: [
       {
@@ -328,7 +328,7 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
       {
         h: '10. Deletion or return',
         p: [
-          "Within 30 days after the end of the Service, the Processor deletes the Controller's data or returns it on request. Backups expire within 30 days. The Processor keeps only what the law requires it to keep, for example financial records, and these do not contain customers' phone numbers or names.",
+          "Within 30 days after the end of the Service, the Processor deletes the Controller's data or returns it on request. Backups expire after about 30 days. The Processor keeps only what the law requires it to keep, for example financial records, and these do not contain customers' phone numbers or names.",
         ],
       },
       {
