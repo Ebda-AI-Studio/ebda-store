@@ -91,6 +91,7 @@ export {
 } from './platform/billing-cas';
 export { scrubReceiptsForOrders } from './do/instapay-receipts';
 export { purgeErasureLedger } from './do/erase-shopper';
+export { purgeExpiredAnswers } from './do/keyed-op';
 export {
   answerSmartLayerOp,
   ensureSmartLayerSchema,

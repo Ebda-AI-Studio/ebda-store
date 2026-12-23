@@ -74,6 +74,7 @@ import {
   type CloseResult,
   ensureSearchIndex,
   purgeErasureLedger,
+  purgeExpiredAnswers,
   scrubUserFromStoreDo,
   MoneyError,
   runReads,
@@ -968,10 +969,22 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     try {
       // Retention purges on every alarm (cheap, idempotent).
       // The saved scope of a half-finished shopper erasure never outlives its TTL (Ruling CF-R6A-3).
-      try {
-        purgeErasureLedger(this.sync);
-      } catch (err) {
-        console.error('erasure ledger purge failed', err);
+      // Saved answers of repeated requests live 24 h; a quiet store has no next write to prune them. A new nightly delete:
+      // off until SAVED_ANSWERS_EXPIRY_APPLY is 'true'. Each purge runs even when the other fails.
+      for (const [name, purge] of [
+        ['erasure ledger', () => purgeErasureLedger(this.sync)],
+        [
+          'saved answers',
+          () => {
+            if (this.env.SAVED_ANSWERS_EXPIRY_APPLY === 'true') purgeExpiredAnswers(this.sync);
+          },
+        ],
+      ] as const) {
+        try {
+          purge();
+        } catch (err) {
+          console.error(`${name} purge failed`, err);
+        }
       }
       // Customer-auth retention (N-9): expired / used tokens and long-revoked refresh rows.
       try {

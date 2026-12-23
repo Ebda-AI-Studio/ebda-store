@@ -4,10 +4,22 @@ import { MoneyError, type SyncSql } from './sync-sql';
  * The idempotency-marker discipline shared by the named StoreDO operations (stock-ops since D2a, money-ops since D2b):
  * the first run stores its result under the key INSIDE the same `transactionSync` section, a replay returns it without
  * touching a row, the same key for other arguments is `IDEMPOTENCY_KEY_REUSED` 409, a refused or failed operation stores
- * nothing (it rolled back), keys live 24 h and are pruned on the next keyed write.
+ * nothing (it rolled back), keys live 24 h and are pruned on the next keyed write and by the nightly alarm.
  */
 export const KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+/**
+ * The limit of a saved answer, read by the replay checks here and in stock-ops and by the purge. A write batch (rpc/writes)
+ * keeps its own 24 h; `do-saved-answers-expiry.test.ts` fails if the purge would remove an answer a batch still replays.
+ */
 export const KEY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Remove the saved answers no replay would use any more (older than `KEY_TTL_MS`). Returns how many went. */
+export function purgeExpiredAnswers(db: SyncSql, now = Date.now()): number {
+  let n = 0;
+  for (const table of ['_money_ops', '_stock_ops', '_idempotency'])
+    n += db.run(`DELETE FROM ${table} WHERE at < ?`, [now - KEY_TTL_MS]).changes;
+  return n;
+}
 
 export function ensureKeyedSchema(db: SyncSql, table: string): void {
   if (!/^_[a-z_]+$/.test(table)) throw new Error('bad marker table');

@@ -2439,6 +2439,9 @@ export interface AuditLogEntry {
    * impersonation scope (lib/impersonation-context.ts) and stores it in `details.impersonatedBy` (BE:S-2).
    */
   impersonatedBy?: string;
+  /** A fact that can be written twice carries its own row id (`fixedAuditId`, lib/fixed-audit-id.ts) and the time it happened. */
+  id?: string;
+  createdAt?: number;
 }
 
 function withImpersonator(entry: AuditLogEntry): Record<string, unknown> {
@@ -2475,6 +2478,8 @@ export async function auditLogStrict(entry: AuditLogEntry): Promise<void> {
       details: withImpersonator(entry),
       ip: entry.ip,
       userAgent: entry.userAgent,
+      ...(entry.id ? { id: entry.id } : {}),
+      ...(entry.createdAt ? { createdAt: entry.createdAt } : {}),
     })
   );
 }

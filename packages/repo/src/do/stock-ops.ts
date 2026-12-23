@@ -1,4 +1,4 @@
-import { canonicalJson, fingerprint } from './keyed-op';
+import { canonicalJson, fingerprint, KEY_TTL_MS } from './keyed-op';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { planDeficit } from './warehouse-deficit';
 import { BOOKS_OPS, type BooksOpName } from './stock-books';
@@ -84,7 +84,6 @@ const HISTORY_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 const KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
-const KEY_TTL_MS = 24 * 60 * 60 * 1000;
 const INT4_MAX = 2147483647;
 
 export function ensureStockOpsSchema(db: SyncSql): void {

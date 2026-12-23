@@ -524,3 +524,28 @@ describe('lost-device screen (MFA recovery)', () => {
     expect(() => new Function(SIGN_IN_JS)).not.toThrow();
   });
 });
+
+// An account from before password changes were recorded counts from any edit, so the page must not say the password changed
+describe('a password too new, or of unknown age, to start a lost-device reset', () => {
+  const messages = (lang: 'ar' | 'en') => {
+    const html = renderSignInPage({ lang, product: 'store', returnTo: DEFAULT });
+    const json = /id="messages"[^>]*>([^<]*)</.exec(html)![1];
+    return JSON.parse(json) as { recPasswordNew: string; recNeedsPasswordFrom: string };
+  };
+  it('says what is not confirmed, claims no change and promises no fixed date', () => {
+    const en = messages('en');
+    expect(en.recPasswordNew).toBe(
+      'We cannot yet confirm that your password has been unchanged for long enough. The earliest you can start is'
+    );
+    expect(en.recNeedsPasswordFrom).toBe(
+      'Sign in with your password, not an emailed code. We also cannot yet confirm that your password has been unchanged for long enough. The earliest you can start is'
+    );
+    const ar = messages('ar');
+    expect(ar.recPasswordNew).toBe(
+      'لسه مش قادرين نتأكد إن كلمة السر بقالها مدة كفاية من غير تغيير. أقرب معاد تقدر تبدأ فيه:'
+    );
+    expect(ar.recNeedsPasswordFrom).toBe(
+      'ادخل بكلمة السر مش بالكود اللي على الإيميل. ولسه مش قادرين نتأكد إن كلمة السر بقالها مدة كفاية من غير تغيير. أقرب معاد تقدر تبدأ فيه:'
+    );
+  });
+});

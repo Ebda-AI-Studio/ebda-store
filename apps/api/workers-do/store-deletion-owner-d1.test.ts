@@ -650,6 +650,58 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     expect(await mediaLeft(id)).toBe(0);
   });
 
+  it('a deletion sealed before the steps after the seal were noted: one repeat writes the real audit row and tells the owner, a second does nothing', async () => {
+    const id = crypto.randomUUID();
+    const requestId = crypto.randomUUID();
+    const sealedAt = new Date(Date.now() - 86_400_000).toISOString();
+    await run(
+      "INSERT OR REPLACE INTO system_settings (id, key, value) VALUES ('m-audit', 'platform_cutover.audit', '{\"at\":1}')"
+    ); // store-less audit rows live in D1, as in production
+    await run(
+      "INSERT INTO system_settings (id, key, value, category) VALUES (?1, ?2, ?3, 'store-deletion')",
+      crypto.randomUUID(),
+      `store.deletion.erasure.${id}`,
+      JSON.stringify({
+        storeId: id,
+        requestId,
+        requestedBy: 'owner-tail',
+        storeName: 'Shop',
+        slug: id,
+        wasOnDo: true,
+        state: 'complete',
+        at: sealedAt,
+      })
+    );
+    notices.length = 0;
+    // the REAL audit writer: the row it leaves is the row the next run has to find
+    const real = () => ({
+      ...deps(),
+      now: () => Date.now(),
+      audit: productionDeletionDeps().audit,
+    });
+    const rows = () =>
+      e.PLATFORM_DB.prepare(
+        "SELECT actor_id, created_at FROM platform_audit_log WHERE action = 'STORE_DELETED_BY_OWNER' AND target_id = ?1"
+      )
+        .bind(id)
+        .all();
+    for (let i = 0; i < 2; i++) {
+      expect((await executeStoreDeletion({ storeId: id, requestId }, real())).outcome).toBe('done');
+      expect((await rows()).results).toEqual([
+        { actor_id: 'owner-tail', created_at: Date.parse(sealedAt) },
+      ]);
+      expect(notices).toEqual(['executed']);
+    }
+    // the same marker without its notes, now that the record is there: found by the real query, so nothing is sent again
+    await run(
+      "UPDATE system_settings SET value = json_remove(value, '$.tail') WHERE key = ?1",
+      `store.deletion.erasure.${id}`
+    );
+    await executeStoreDeletion({ storeId: id, requestId }, real());
+    expect((await rows()).results).toHaveLength(1);
+    expect(notices).toEqual(['executed']);
+  });
+
   it('a store that did NOT live on its Durable Object gets the platform erasure too (staff, API keys, card reference, payer fields): a resumed run clears them', async () => {
     const id = crypto.randomUUID();
     await run(

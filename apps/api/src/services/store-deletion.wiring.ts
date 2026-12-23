@@ -1,6 +1,7 @@
 import { withStore, withUser } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
-import { auditLog } from '../middleware/security';
+import { auditLog, auditLogStrict } from '../middleware/security';
+import { fixedAuditId } from '../lib/fixed-audit-id';
 import { inngest } from '../lib/inngest/client';
 import { storeWritesToDo } from '../lib/repo-factory';
 import { ownerStores } from '../lib/store-create-do';
@@ -14,6 +15,7 @@ import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
 import { erasureEnabled } from '../cf/erasure';
 import type { ErasureEnv } from '../cf/erasure';
+import { storeDeletionRecorded } from '../lib/definer';
 import { requirePlatformDb } from '../lib/platform-db';
 import { anonymiseDeletedStore } from '../lib/store-delete-post-commit';
 import { storeErasureDeps } from '../lib/store-erasure-deps';
@@ -82,7 +84,19 @@ export function productionDeletionDeps(): DeletionDeps {
       },
       async complete(marker) {
         const stored = (await readMarker(marker.storeId)) ?? marker;
-        await writeMarker({ ...stored, state: 'complete', at: new Date().toISOString() });
+        await writeMarker({
+          ...stored,
+          tail: marker.tail,
+          state: 'complete',
+          at: new Date().toISOString(),
+        });
+      },
+      async noteTail(marker, tail) {
+        const stored = (await readMarker(marker.storeId)) ?? marker;
+        await writeMarker({ ...stored, tail });
+      },
+      async hasRecord(marker) {
+        return storeDeletionRecorded(await requirePlatformDb(), marker.storeId, marker.requestId);
       },
     },
     async loadStore(storeId) {
@@ -150,7 +164,9 @@ export function productionDeletionDeps(): DeletionDeps {
       return (await getAccountState(userId))?.email || null;
     },
     async audit(entry) {
-      await auditLog({
+      // A record that is noted as done afterwards must not fail in silence. A failed Postgres write throws here and the repeat writes it;
+      // a failed D1 write does not throw: the audit sink queues the same row (same id), else parks it in R2 and pages.
+      await (entry.once ? auditLogStrict : auditLog)({
         action: entry.action,
         userId: entry.userId,
         // the store row is gone when the delete audit is written: no FK to point at, the id travels in resourceId
@@ -158,6 +174,8 @@ export function productionDeletionDeps(): DeletionDeps {
         resourceType: 'store',
         resourceId: entry.storeId,
         details: entry.details,
+        ...(entry.once ? { id: fixedAuditId(entry.action, entry.once.key) } : {}),
+        ...(entry.once?.at ? { createdAt: Date.parse(entry.once.at) } : {}),
       } as Parameters<typeof auditLog>[0]);
     },
     async emit(name, data, opts) {
