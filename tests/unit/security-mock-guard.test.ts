@@ -1,4 +1,5 @@
 /** A mock of middleware/security must not stop a test file loading when a route gains a limiter. */
+// @repo-wide-guard
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
