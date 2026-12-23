@@ -847,15 +847,31 @@ describe('AuthService.eraseAccount — failed mails and texts', () => {
     const { redis } = await import('@api/services/redis.service');
     vi.mocked(redis.isAvailable).mockReturnValue(true);
     vi.mocked(redis.getClient).mockReturnValue({} as never);
-    mockPrisma.user.findUnique.mockResolvedValue({ ...CUSTOMER, email: 'a@b.co', phone: null });
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...CUSTOMER,
+      email: 'a@b.co',
+      phone: null,
+      emailVerified: true,
+    });
   });
 
   it('removes them for that account in its store', async () => {
     await AuthService.eraseAccount(CUSTOMER.id);
     expect(dropMessages).toHaveBeenCalledExactlyOnceWith(
       {},
-      { storeId: 'store-1', email: 'a@b.co', phone: null }
+      { storeId: 'store-1', verifiedEmail: 'a@b.co' }
     );
+  });
+
+  it('removes nothing for an address that was never verified', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...CUSTOMER,
+      email: 'a@b.co',
+      phone: '01001234567',
+      emailVerified: false,
+    });
+    await AuthService.eraseAccount(CUSTOMER.id);
+    expect(dropMessages).not.toHaveBeenCalled();
   });
 
   it('removes nothing when the erasure transaction fails', async () => {

@@ -63,7 +63,14 @@ const erased = {
   crmRowsScrubbed: 0,
   crmAmbiguous: false,
 };
-const profile = { id: 'u1', role: 'customer', email: 'a@b.co', phone: null, avatar: null };
+const profile = {
+  id: 'u1',
+  role: 'customer',
+  email: 'a@b.co',
+  emailVerified: true,
+  phone: null,
+  avatar: null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -78,7 +85,7 @@ beforeEach(() => {
 
 describe('erasing a customer drops their failed mails and texts', () => {
   const run = () => AuthService.eraseAccount('u1', { actorId: 'admin-1', storeHint: 'store-1' });
-  const who = { storeId: 'store-1', email: 'a@b.co', phone: null };
+  const who = { storeId: 'store-1', verifiedEmail: 'a@b.co' };
 
   it('matches on the address as it was, in that store only', async () => {
     await run();

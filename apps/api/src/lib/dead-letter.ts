@@ -8,8 +8,6 @@
  * on. The entries are raw customer message payloads, so this is a retention
  * surface (docs/RETENTION.md), never a forever-growing parking lot.
  */
-import { toE164 } from '@ebda/shared';
-
 export const CORRUPT_CAP = 200;
 export const CORRUPT_TTL_S = 30 * 24 * 60 * 60;
 
@@ -52,58 +50,38 @@ interface RemoveClient {
   lrem(key: string, count: 0, value: string): Promise<number>;
 }
 
-/** The fields of a failed mail (`options.to`) or text (`recipientPhone`) an erasure matches on. */
+/** The recipients of a failed mail (`options`). */
 interface FailedEntry {
   storeId?: unknown;
-  recipientPhone?: unknown;
-  options?: { to?: unknown };
-}
-
-async function dropWhere(
-  client: RemoveClient,
-  matches: (entry: FailedEntry) => boolean
-): Promise<number> {
-  let removed = 0;
-  for (const list of ['email:failed', 'sms:failed']) {
-    for (const raw of await client.lrange(list, 0, -1)) {
-      let entry: FailedEntry | null;
-      try {
-        entry = JSON.parse(raw) as FailedEntry | null;
-      } catch {
-        continue;
-      }
-      if (entry && matches(entry)) removed += await client.lrem(list, 0, raw);
-    }
-  }
-  return removed;
+  options?: { to?: unknown; cc?: unknown; bcc?: unknown };
 }
 
 /**
- * Remove a deleted store's failed mails and texts (its shoppers' addresses and message bodies). Idempotent; a rejected command
- * throws, so the store erasure retries the step. An unreadable (`corrupt`) entry names no store and is not touched.
- */
-export function dropStoreDeadLetters(client: RemoveClient, storeId: string): Promise<number> {
-  return dropWhere(client, e => e.storeId === storeId);
-}
-
-/**
- * Remove one erased shopper's failed mails and texts, in the account's store only: the same address can be a customer of another
- * store. Call it with the email and phone as they were BEFORE the erasure blanks them. Idempotent; a rejected command throws.
+ * Remove the failed mails that are certainly one erased shopper's: in the account's store only, and addressed to nobody but
+ * their VERIFIED address (pass no other). Everything else is kept: a failed text carries only a phone number, which does not
+ * prove whose it is, and a store deletion removes no failed message. Idempotent; a rejected command throws.
  */
 export async function dropRecipientDeadLetters(
   client: RemoveClient,
-  who: { storeId: string; email?: string | null; phone?: string | null }
+  who: { storeId: string; verifiedEmail: string | null }
 ): Promise<number> {
-  const email = who.email?.trim().toLowerCase();
-  const phone = toE164(who.phone);
-  if (!email && !phone) return 0;
-  return dropWhere(client, e => {
-    if (e.storeId !== who.storeId) return false;
-    const to = [e.options?.to].flat();
-    if (email && to.some(t => typeof t === 'string' && t.trim().toLowerCase() === email))
-      return true;
-    return !!phone && typeof e.recipientPhone === 'string' && toE164(e.recipientPhone) === phone;
-  });
+  const email = who.verifiedEmail?.trim().toLowerCase();
+  if (!email) return 0;
+  let removed = 0;
+  for (const raw of await client.lrange('email:failed', 0, -1)) {
+    let entry: FailedEntry | null;
+    try {
+      entry = JSON.parse(raw) as FailedEntry | null;
+    } catch {
+      continue;
+    }
+    if (!entry || entry.storeId !== who.storeId) continue;
+    const { to, cc, bcc } = entry.options ?? {};
+    const all = [to, cc, bcc].flat().filter(t => t !== undefined && t !== null);
+    if (all.length && all.every(t => typeof t === 'string' && t.trim().toLowerCase() === email))
+      removed += await client.lrem('email:failed', 0, raw);
+  }
+  return removed;
 }
 
 export type SetAsideOutcome = 'parked' | 'requeued' | 'lost';

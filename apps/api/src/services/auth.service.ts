@@ -318,14 +318,15 @@ export function eraseNeedsCrmReview(o: EraseOutcome): boolean {
 }
 
 /**
- * An erased shopper's failed mails and texts keep their address and body. Called with the email and phone as they were, once the
- * store has agreed to the erasure and before a later step can blank them. Never throws. The lists have no time limit, so a drop
- * that could not run leaves the address and message for good: it pages, naming the store and account only.
+ * An erased shopper's failed mails keep their address and body. Called with the VERIFIED email as it was (null otherwise: an
+ * unproven address or phone removes nothing), once the store has agreed to the erasure and before a later step can blank it.
+ * Never throws. A drop that could not run leaves the message there: it pages, naming the store and account only.
  */
 async function dropFailedMessages(
-  who: { storeId: string; email: string | null; phone: string | null },
+  who: { storeId: string; verifiedEmail: string | null },
   userId: string
 ): Promise<void> {
+  if (!who.verifiedEmail) return;
   try {
     const client = redis.isAvailable() ? redis.getClient() : null;
     if (!client) throw new Error('redis unavailable');
@@ -3000,13 +3001,13 @@ export class AuthService {
       logger.warn({ err, userId }, '[auth.eraseAccount] account/erased enqueue failed')
     );
 
-    // Removing a failed mail or text is permanent, so it waits for the commit too. `user` still holds the address and phone as
-    // they were before `anonymize`; the match stays inside the store the erasure ran in.
-    const { email, phone } = user;
+    // Removing a failed mail is permanent, so it waits for the commit too. `user` still holds the address as it was before
+    // `anonymize`; the match stays inside the store the erasure ran in.
+    const verifiedEmail = user.emailVerified ? user.email : null;
     const messagesStoreId = erasedStoreId;
     if (messagesStoreId)
       await deferAfterTenantCommit('auth.erase.failed-messages', () =>
-        dropFailedMessages({ storeId: messagesStoreId, email, phone }, userId)
+        dropFailedMessages({ storeId: messagesStoreId, verifiedEmail }, userId)
       );
 
     // A stored product page still carries the erased shopper's name in its review data. Waits for the commit; never throws.
@@ -3117,7 +3118,10 @@ export class AuthService {
           });
           // The store half has committed, and a stored product page still carries the name in its review data. Both steps
           // run here, not after the ones below: any of those can fail and leave the erasure half done. A retry repeats them.
-          await dropFailedMessages({ storeId, email: user.email, phone: user.phone }, userId);
+          await dropFailedMessages(
+            { storeId, verifiedEmail: user.emailVerified ? user.email : null },
+            userId
+          );
           await purgeShopProductsNow(storeId);
           return erasedRows;
         },

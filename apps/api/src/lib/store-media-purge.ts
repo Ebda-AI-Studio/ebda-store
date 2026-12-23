@@ -27,29 +27,6 @@ export async function purgeStoreMedia(
 }
 
 /**
- * The deleted store's PRIVATE files (`stores/<storeId>/` in `ebda-private`, bound as `STORE_BACKUPS`): transfer receipts with the payer's
- * name, tax papers, expense receipts, import files. Same surface and contract as `purgeStoreMedia`, on the private bucket. The prefix is
- * the store's own folder, so the bucket's other trees (`fiscal-archive/`, `store-do-backups/`, `audit-archive/`) are never listed.
- */
-export async function purgeStorePrivateFiles(
-  storeId: string,
-  requestId: string,
-  ownerUserId: string
-): Promise<{ erased: number; remaining: number }> {
-  const bindings = cfBindings() as { STORE_BACKUPS?: R2BucketLike } | undefined;
-  if (!bindings) return { erased: 0, remaining: 0 };
-  if (!bindings.STORE_BACKUPS)
-    throw new Error('STORE_BACKUPS is not bound: the store private files were not purged');
-  const r = await mediaSurface(bindings.STORE_BACKUPS).eraseSubject({
-    kind: 'merchant',
-    requestId,
-    storeId,
-    ownerUserId,
-  });
-  return { erased: r.erased, remaining: r.remaining };
-}
-
-/**
  * The deleted store's customer-intelligence objects (`outcomes/v1/store=<id>/` and its aggregate prefix in `CI_BUCKET`): the SAME `ciSurface`
  * merchant erasure the account closure uses. Same contract as `purgeStoreMedia`.
  */
