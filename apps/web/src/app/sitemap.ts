@@ -142,7 +142,7 @@ async function fetchProducts(storeId: string, maxPages: number): Promise<Product
   let page = 1;
   while (page <= maxPages) {
     const res = await fetchWithDeadline(
-      `${API_URL}/public/products?page=${page}&limit=100&status=published&storeId=${storeId}`,
+      `${API_URL}/public/products?page=${page}&limit=100&status=published&storeId=${storeId}&facets=0`,
       {
         // The 1-hour TTL is the floor, not the control: the tag lets a product
         // save refresh the sitemap immediately instead of up to an hour later.

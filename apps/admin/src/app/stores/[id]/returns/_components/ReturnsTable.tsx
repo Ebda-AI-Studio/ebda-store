@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import type { ListMeta, ReturnRecord } from './types';
+import { returnReason } from './returnReason';
 
 import { formatDate } from '@/lib/format';
 
@@ -51,6 +52,7 @@ export function ReturnsTable({
   const t = useT('returns.list');
   const tDetails = useT('returns.details');
   const tType = useT('returns.type');
+  const tReason = useT('returns.reasons');
   const customerName = useCustomerName();
 
   return (
@@ -89,7 +91,8 @@ export function ReturnsTable({
                   </p>
                   {ret.reason ? (
                     <p className="text-sm text-muted-foreground">
-                      <span className="font-medium">{t('reasonLabel')}:</span> {ret.reason}
+                      <span className="font-medium">{t('reasonLabel')}:</span>{' '}
+                      {returnReason(tReason, ret.reason)}
                     </p>
                   ) : null}
                   <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">

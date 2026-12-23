@@ -200,6 +200,27 @@ describe('timelines of a Durable Object store', () => {
       })
     );
 
+  it('a return completed on the returns screen is on the order timeline, once (row 4149)', async () => {
+    const s = await shop();
+    const done = () => s.q(`UPDATE returns SET status = 'completed' WHERE id = ?`, s.returnId);
+    const rows = async () =>
+      (await http(`/stores/${s.id}/orders/${s.orderId}/timeline`, s.owner)).json.data
+        .timeline as Array<{ kind: string }>;
+    const count = async (kind: string) => (await rows()).filter(x => x.kind === kind).length;
+    expect(await count('return.completed')).toBe(0); // only approved: not an event yet
+    await done();
+    expect(await count('return.completed')).toBe(1);
+    // an exchange pays nothing back: it has words of its own
+    await s.q(`UPDATE returns SET type = 'exchange' WHERE id = ?`, s.returnId);
+    expect(await count('return.exchange_completed')).toBe(1);
+    expect(await count('return.completed')).toBe(0);
+    await s.q(`UPDATE returns SET type = 'return' WHERE id = ?`, s.returnId);
+    // the order page's own refund writes `order.partial_refund` naming the return: still one line for it
+    await writeLikeTheOrderRoutes(s, 'order.partial_refund', { returnId: s.returnId });
+    expect(await count('order.partial_refund')).toBe(1);
+    expect(await count('return.completed')).toBe(0);
+  });
+
   it('order timeline: rows written the way the order routes write them come back, and the route does not 500', async () => {
     const s = await shop();
     await writeLikeTheOrderRoutes(s, 'order.payment_refreshed', { notes: 'checked' });

@@ -2226,7 +2226,9 @@ export class ProductService {
           },
           select: listing.select,
         }),
-        computeFacets(storeId, whereForFacets),
+        options.withoutFacets
+          ? Promise.resolve([] as ProductFacet[])
+          : computeFacets(storeId, whereForFacets),
       ]);
       const rows = withStoreRef(rawRows, listing.storeRef);
       const byId = new Map(rows.map(r => [r.id, r]));

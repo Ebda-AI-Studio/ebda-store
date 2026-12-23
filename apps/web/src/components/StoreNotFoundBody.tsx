@@ -56,7 +56,11 @@ export function StoreNotFoundBody() {
     setSurpriseNone(false);
     try {
       const slug = await findSurpriseSlug(async (page, limit) => {
-        const res = await api.getProducts({ page: String(page), limit: String(limit) });
+        const res = await api.getProducts({
+          page: String(page),
+          limit: String(limit),
+          facets: '0',
+        });
         if (!res.success || !res.data) return null;
         return { products: res.data.products ?? [], total: res.data.meta?.total ?? 0 };
       });
