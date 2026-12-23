@@ -43,12 +43,14 @@ const asApp = <T>(fn: () => Promise<T>) =>
   runWithRequestDb(() => createPrismaClient({ connectionString: appUrl(), max: 3 }), fn, {
     beforeDisconnect: () => awaitDeferredWork(5000),
   });
-const token = (userId: string, role: string) =>
-  jwt.sign({ userId, email: `${userId}@example.test`, role, tv: 0 }, config.jwtSecret, {
-    expiresIn: '30m',
-    issuer: 'ebda-api',
-    audience: 'ebda-app',
-  });
+// A customer token is bound to one store (Ruling S11-1): the middleware refuses a customer token
+// with no storeId as TOKEN_INVALID, so the shopper tokens below must name the store they are for.
+const token = (userId: string, role: string, storeId?: string) =>
+  jwt.sign(
+    { userId, email: `${userId}@example.test`, role, tv: 0, ...(storeId ? { storeId } : {}) },
+    config.jwtSecret,
+    { expiresIn: '30m', issuer: 'ebda-api', audience: 'ebda-app' }
+  );
 
 describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', () => {
   let owner: AppPrismaClient;
@@ -236,7 +238,7 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
           .set('Authorization', `Bearer ${jwtOfReader}`)
       );
 
-    const mine = await read(token(shopper.id, 'customer'));
+    const mine = await read(token(shopper.id, 'customer', a.id));
     expect(mine.status, JSON.stringify(mine.body)).toBe(200);
     expect(mine.body.data.payment.transactionId).toBe(a.tx);
     expect(JSON.stringify(mine.body)).not.toContain(session);
@@ -267,7 +269,7 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
       asApp(async () =>
         http()
           .get(`/api/v1/payments/order/${a.orderId}`)
-          .set('Authorization', `Bearer ${token(shopperId, 'customer')}`)
+          .set('Authorization', `Bearer ${token(shopperId, 'customer', a.id)}`)
       );
     const open = { status: 'pending', paymentStatus: 'unpaid' };
     const ahead = new Date(Date.now() + 86_400_000).toISOString();
@@ -287,7 +289,7 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
     const retry = await asApp(async () =>
       http()
         .post(`/api/v1/payments/retry/${rows[0]!.id}`)
-        .set('Authorization', `Bearer ${token(shopperId, 'customer')}`)
+        .set('Authorization', `Bearer ${token(shopperId, 'customer', a.id)}`)
     );
     expect(retry.status).toBe(409);
     expect(JSON.stringify(retry.body)).not.toContain(code);
