@@ -89,6 +89,9 @@ vi.mock('@api/services/catalogue-replace-backup.service', () => ({
 vi.mock('@api/services/ai-call-meter-rollup', () => ({
   rollUpAiCallMeter: async () => ({ days: 0, rows: 0, deleted: 0, failedStores: 0 }),
 }));
+vi.mock('@api/services/push-shopper-count', () => ({
+  countPushShoppersAcrossStores: async () => ({}),
+}));
 vi.mock('@api/services/storage.service', () => ({ StorageService: {} }));
 vi.mock('@api/lib/ai/instapay-receipt-reader', () => ({ readInstapayReceipt: vi.fn() }));
 
