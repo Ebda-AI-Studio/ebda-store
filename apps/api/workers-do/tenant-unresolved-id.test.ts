@@ -11,31 +11,36 @@ const BAD_IDS: unknown[] = [undefined, null, '', ' ', '../other', 'a b', 'x'.rep
 describe('unresolved store id is refused (D09-033)', () => {
   it('every entry point answers a refusal for a bad id and the DO stays unbound', async () => {
     const stub = e.STORE_DO.get(e.STORE_DO.idFromName('unresolved-probe'));
-    // A refusal is either a rejected call (StoreError 404 / StoreMismatch thrown across the RPC) or an `ok: false` answer; anything else served data.
-    const refused = async (call: () => Promise<unknown>): Promise<boolean> => {
+    // The refusal must be the ID check's own: the reads and writes throw it (404) across the RPC, the named operations answer it.
+    // Any other error (bad arguments, a broken query) is not a refusal of the id.
+    const thrown = async (call: () => Promise<unknown>): Promise<string> => {
       try {
-        const a = (await call()) as { ok?: boolean } | undefined;
-        return a?.ok === false;
-      } catch {
-        return true;
+        return `answered ${JSON.stringify(await call())}`;
+      } catch (err) {
+        return (err as Error).message;
       }
     };
+    const query = (id: unknown) =>
+      stub.query(id as never, [{ model: 'Product', op: 'findMany' }] as never);
     for (const bad of BAD_IDS) {
-      const calls: Array<() => Promise<unknown>> = [
-        () => stub.query(bad as never, [{ model: 'Product', op: 'findMany' }] as never),
-        () =>
+      const what = `bad id ${JSON.stringify(bad)}`;
+      expect(await thrown(() => query(bad)), what).toBe('PRODUCT_NOT_FOUND');
+      expect(
+        await thrown(() =>
           stub.mutate(
             bad as never,
-            {
-              ops: [{ model: 'BlogPost', op: 'deleteMany', args: {} }],
-            } as never
-          ),
-        () => stub.stockOp(bad as never, 'adjustProduct', '{}' as never),
-        () => stub.moneyOp(bad as never, 'cancel', '{}' as never),
-      ];
-      for (const call of calls) {
-        expect(await refused(call), `bad id ${JSON.stringify(bad)} must be refused`).toBe(true);
-      }
+            { ops: [{ model: 'BlogPost', op: 'deleteMany', args: {} }] } as never
+          )
+        ),
+        what
+      ).toBe('PRODUCT_NOT_FOUND');
+      const notFound = { ok: false, code: 'STORE_NOT_FOUND', status: 404 };
+      expect(await stub.stockOp(bad as never, 'adjustProduct', '{}' as never), what).toMatchObject(
+        notFound
+      );
+      expect(await stub.moneyOp(bad as never, 'cancel', '{}' as never), what).toMatchObject(
+        notFound
+      );
     }
     const bound = await runInDurableObject(
       stub,
@@ -43,5 +48,7 @@ describe('unresolved store id is refused (D09-033)', () => {
         s.storage.sql.exec("SELECT count(*) AS n FROM _identity WHERE k = 'store_id'").one().n
     );
     expect(bound).toBe(0);
+    // control: the same read with a good id is served, so the entry point under test is there and working
+    expect(await query('unresolved-probe')).toMatchObject({ ok: true });
   });
 });

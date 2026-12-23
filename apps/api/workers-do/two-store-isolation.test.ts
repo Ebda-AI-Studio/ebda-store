@@ -57,9 +57,24 @@ describe('two-store isolation (D09-033 / D09-035)', () => {
   it('seeds two stores; every route family as store A against store B ids is refused or empty, and B is untouched', async () => {
     await seed(A, 'a');
     await seed(B, 'b');
+    // a real order in B: the thing A must not reach has to exist, or "refused" proves nothing
+    const orderInB = (await stubFor(B).moneyOp(
+      B,
+      'createOrder',
+      encodeRpc({
+        lines: [{ productId: 'prod-b', quantity: 1 }],
+        shippingAddress: { name: 'x' },
+      })
+    )) as Answer;
+    if (!orderInB.ok) throw new Error(`createOrder in B refused: ${orderInB.code}`);
+    const orderIdB = decodeRpc<{ orderId: string }>(orderInB.json).orderId;
+    const postIdB = (await sqlOf(B, sql =>
+      sql.exec("SELECT id FROM blog_posts WHERE slug = 'post-b'").one()
+    ))!.id as string;
     const before = await fingerprint(B);
     expect(before.products).toHaveLength(1);
     expect(before.posts).toHaveLength(1);
+    expect(before.orders).toBe(1);
 
     // --- read / list family (query): A's client sees only A; B's ids are invisible
     const a = clientFor(A);
@@ -78,8 +93,8 @@ describe('two-store isolation (D09-033 / D09-035)', () => {
     const del = await a.blogPost.deleteMany({ where: { slug: 'post-b' } });
     expect(del.count).toBe(0);
     await expect(
-      a.blogPost.update({ where: { id: 'no-such-id-from-b' }, data: { title: 'pwned' } })
-    ).rejects.toBeDefined();
+      a.blogPost.update({ where: { id: postIdB }, data: { title: 'pwned' } })
+    ).rejects.toMatchObject({ code: 'P2025' });
 
     // --- a row that CARRIES store B's id, written through A's DO (WriteEngine own-store guard)
     const carried = await stubFor(A).mutate(A, {
@@ -91,7 +106,12 @@ describe('two-store isolation (D09-033 / D09-035)', () => {
         },
       ],
     });
-    expect(carried.ok).toBe(false);
+    const OWN_STORE_ONLY = {
+      ok: false,
+      code: 'PRISMA_LITE',
+      message: "prisma-lite: a write may only carry this store's storeId",
+    };
+    expect(carried).toMatchObject(OWN_STORE_ONLY);
     const carriedUpdate = await stubFor(A).mutate(A, {
       ops: [
         {
@@ -101,7 +121,7 @@ describe('two-store isolation (D09-033 / D09-035)', () => {
         },
       ],
     });
-    expect(carriedUpdate.ok).toBe(false);
+    expect(carriedUpdate).toMatchObject(OWN_STORE_ONLY);
 
     // --- money family: A's DO, B's product / order ids
     const money = async (name: string, args: object) =>
@@ -110,16 +130,31 @@ describe('two-store isolation (D09-033 / D09-035)', () => {
       lines: [{ productId: 'prod-b', quantity: 1 }],
       shippingAddress: { name: 'x' },
     });
-    expect(orderB.ok).toBe(false); // B's product does not exist in A's DO
-    expect((await money('cancel', { orderId: 'order-of-b' })).ok).toBe(false);
+    // B's product does not exist in A's DO
+    expect(orderB).toMatchObject({ ok: false, code: 'PRODUCT_UNAVAILABLE' });
+    expect(await money('cancel', { orderId: orderIdB })).toMatchObject({
+      ok: false,
+      code: 'ORDER_NOT_FOUND',
+    });
+    // control: the same calls on A's own ids go through, so the two refusals above are about whose id it is
+    const orderA = await money('createOrder', {
+      lines: [{ productId: 'prod-a', quantity: 1 }],
+      shippingAddress: { name: 'x' },
+    });
+    if (!orderA.ok) throw new Error(`createOrder in A refused: ${orderA.code}`);
+    expect(
+      await money('cancel', { orderId: decodeRpc<{ orderId: string }>(orderA.json).orderId })
+    ).toMatchObject({ ok: true });
 
     // --- stock family
-    const stk = (await stubFor(A).stockOp(
-      A,
-      'adjustProduct',
-      encodeRpc({ productId: 'prod-b', quantity: -1, type: 'sale' })
-    )) as Answer;
-    expect(stk.ok).toBe(false);
+    const adjust = async (productId: string) =>
+      (await stubFor(A).stockOp(
+        A,
+        'adjustProduct',
+        encodeRpc({ productId, quantity: -1, type: 'sale' })
+      )) as Answer;
+    expect(await adjust('prod-b')).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await adjust('prod-a')).toMatchObject({ ok: true }); // control
 
     // --- the same family against the WRONG DO (A's DO asked for store B): every entry point answers STORE_MISMATCH
     const s = stubFor(A);

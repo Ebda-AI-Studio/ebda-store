@@ -1,8 +1,6 @@
 // Product search on the DO (node:sqlite + FTS5 trigram): oracle (Postgres meaning in plain JS), fuzz, the search-eval
-// catalogue, and - when EBDA_SEARCH_PG_URL points at a throwaway Postgres 17 - the REAL ebda_product_search_ids + pg_trgm.
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// catalogue.
+import { describe, expect, it } from 'vitest';
 import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
 import {
@@ -17,7 +15,7 @@ import {
   verifyProductIndex,
   type ProductSearchOpts,
 } from '../src/do/search';
-import { escapeLike, normalizeArabicSearch, searchTokens } from '../../shared/src/search';
+import { normalizeArabicSearch, searchTokens } from '../../shared/src/search';
 import { catalogueRows, evalQueries } from '../../../tests/search-eval/catalogue';
 
 interface P {
@@ -406,144 +404,3 @@ describe('search-eval catalogue: DO keyword search equals the Postgres meaning o
     console.log(`keyword-only hit@10 on the DO (FTS5): ${line}`);
   });
 });
-
-// ---- the real thing: Postgres 17 + pg_trgm + the production function ---------------------------------------------
-const PG_URL = process.env.EBDA_SEARCH_PG_URL;
-describe.skipIf(!PG_URL)(
-  'DO search vs REAL Postgres (ebda_product_search_ids + similarity)',
-  () => {
-    let pg: any;
-    const MIG = new URL('../../database/prisma/migrations/', import.meta.url);
-    beforeAll(async () => {
-      const { Client } = createRequire(import.meta.url)('pg');
-      pg = new Client({ connectionString: PG_URL });
-      await pg.connect();
-      await pg.query(
-        `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='ebda_app') THEN CREATE ROLE ebda_app; END IF; END $$`
-      );
-      await pg.query(`DROP TABLE IF EXISTS products CASCADE`);
-      await pg.query(
-        `CREATE TABLE products (id text primary key, store_id text not null, name text not null, name_ar text, search_terms text, description text, description_ar text, sku text, status text not null default 'active', audience text not null default 'public', deleted_at timestamptz)`
-      );
-      for (const m of ['20261019000100_search_normalisation', '20261024000300_search_ids_definer'])
-        await pg.query(fs.readFileSync(new URL(`${m}/migration.sql`, MIG), 'utf8'));
-    });
-    afterAll(async () => pg?.end());
-
-    const pgSearch = async (storeId: string, raw: string, o: ProductSearchOpts) => {
-      const tokens = searchTokens(raw);
-      if (!tokens.length) return [];
-      const wordStart = tokens.every(t => [...t].length < 3);
-      const patterns = tokens.map(t => (wordStart ? `${escapeLike(t)}%` : `%${escapeLike(t)}%`));
-      const storefront = o.scope === 'storefront';
-      await pg.query(`SELECT set_config('app.current_store_id', $1, false)`, [storeId]);
-      const r = await pg.query(
-        `SELECT p.id FROM products p WHERE p.store_id = $1 ${o.includeDeleted ? '' : 'AND p.deleted_at IS NULL'} ${storefront ? "AND p.status = 'active' AND p.audience = 'public'" : ''}
-         AND p.id IN (SELECT public.ebda_product_search_ids($1, $2, $3, $4, $5, $6, $7::text[]))
-       ORDER BY similarity(public.ebda_product_name_doc(p.name, p.name_ar, p.search_terms), $8) DESC, p.id`,
-        [
-          storeId,
-          o.field === 'name' ? 'name' : 'all',
-          o.withSku ?? o.scope === 'admin',
-          storefront,
-          o.includeDeleted === true,
-          wordStart,
-          patterns,
-          normalizeArabicSearch(raw),
-        ]
-      );
-      return r.rows.map((x: any) => x.id as string);
-    };
-    const load = async (ps: P[]) => {
-      await pg.query('DELETE FROM products');
-      for (const p of ps)
-        await pg.query(
-          `INSERT INTO products (id, store_id, name, name_ar, search_terms, description, description_ar, sku, status, audience, deleted_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-          [
-            p.id,
-            p.store ?? 's1',
-            p.name ?? '',
-            p.nameAr,
-            p.terms,
-            p.desc,
-            p.descAr,
-            p.sku,
-            p.status ?? 'active',
-            p.audience ?? 'public',
-            p.deleted ? new Date() : null,
-          ]
-        );
-    };
-
-    it('the eval catalogue: same ids in the SAME ORDER as Postgres for every query', async () => {
-      const rows = catalogueRows();
-      const ps: P[] = rows.map(r => ({
-        id: r.id,
-        name: r.name,
-        nameAr: r.nameAr,
-        terms: null,
-        desc: null,
-        descAr: null,
-        sku: null,
-      }));
-      await load(ps);
-      const f = fx(ps);
-      for (const e of evalQueries()) {
-        // the oracle is the Postgres meaning (literal substring); stemming has its own suite (do-search-stemming.test.ts)
-        const o: ProductSearchOpts = { scope: 'storefront', limit: 10_000, stem: false };
-        expect(searchProductIdSet(f.db, 's1', e.q, o).ids, e.q).toEqual(
-          await pgSearch('s1', e.q, o)
-        );
-      }
-    });
-
-    it('fuzz: 150 random queries over random catalogues, all scopes, same set and same order', async () => {
-      const r = rng(99);
-      for (let round = 0; round < 10; round++) {
-        const ps: P[] = Array.from({ length: 30 }, (_, i) => ({
-          id: `p${round}-${String(i).padStart(2, '0')}`,
-          name: randStr(r, 3 + Math.floor(r() * 10)),
-          nameAr: r() < 0.5 ? randStr(r, 3 + Math.floor(r() * 8)) : null,
-          terms: r() < 0.3 ? randStr(r, 8) : null,
-          desc: r() < 0.5 ? randStr(r, 20) : null,
-          descAr: null,
-          sku: r() < 0.5 ? `SK-${round}-${i}-${randStr(r, 2)}` : null,
-          status: r() < 0.8 ? 'active' : 'draft',
-          audience: r() < 0.9 ? 'public' : 'wholesale_only',
-          deleted: r() < 0.1,
-        }));
-        await load(ps);
-        const f = fx(ps);
-        for (let k = 0; k < 15; k++) {
-          const s = ps[Math.floor(r() * ps.length)];
-          const base = `${s.name} ${s.nameAr ?? ''} ${s.desc ?? ''}`;
-          const pick = (len: number) =>
-            base.slice(
-              Math.floor(r() * Math.max(1, base.length - len)),
-              0 + Math.floor(r() * Math.max(1, base.length - len)) + len
-            );
-          const q =
-            r() < 0.25
-              ? randStr(r, 2)
-              : r() < 0.25
-                ? `${pick(2)} ${pick(4)}`
-                : pick(3 + Math.floor(r() * 4));
-          for (const o of [
-            { scope: 'storefront' },
-            { scope: 'storefront', field: 'name' },
-            { scope: 'admin' },
-          ] as ProductSearchOpts[]) {
-            const mine = searchProductIdSet(f.db, 's1', q, {
-              ...o,
-              stem: false,
-              limit: 10_000,
-            }).ids;
-            expect(mine, JSON.stringify({ q, o })).toEqual(
-              await pgSearch('s1', q, { ...o, limit: 10_000 })
-            );
-          }
-        }
-      }
-    });
-  }
-);

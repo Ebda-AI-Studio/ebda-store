@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { act, render, cleanup } from '@testing-library/react';
 
-const auth = { isAuthenticated: false, isLoading: false };
-const getOrders = vi.fn(async () => ({ success: true, data: { orders: [] } }));
+const auth = { isAuthenticated: false, isLoading: true };
+const getOrders = vi.fn();
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('@/lib/api', () => ({ api: { getOrders: () => getOrders(), get: vi.fn() } }));
 vi.mock('../../../contexts/StoreContext', () => ({
@@ -26,18 +26,52 @@ import OrdersClient from './OrdersClient';
 
 afterEach(() => {
   cleanup();
-  getOrders.mockClear();
+  getOrders.mockReset();
+  auth.isAuthenticated = false;
+  auth.isLoading = true;
+  vi.useRealTimers();
 });
 
 describe('STORE-QA-43 account orders makes no authed call for a guest', () => {
-  it('guest: no /public/orders request (it would log a red 401)', () => {
-    auth.isAuthenticated = false;
-    render(<OrdersClient />);
-    expect(getOrders).not.toHaveBeenCalled();
-  });
-  it('signed in: loads the orders', () => {
-    auth.isAuthenticated = true;
-    render(<OrdersClient />);
-    expect(getOrders).toHaveBeenCalledTimes(1);
-  });
+  it.each([false, true])(
+    'waits for auth and only loads for an authenticated shopper (%s)',
+    async (signedIn: boolean) => {
+      vi.useFakeTimers();
+      getOrders.mockImplementation(async () => {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return {
+          success: true,
+          data: {
+            orders: [
+              {
+                id: 'fixture-order',
+                orderNumber: 'TEST-42',
+                createdAt: '2026-01-01',
+                total: 150,
+                status: 'confirmed',
+              },
+            ],
+          },
+        };
+      });
+      const { rerender, queryByText } = render(<OrdersClient />);
+      // Auth can expose a previous signed-in value while it is still refreshing.
+      auth.isAuthenticated = true;
+      rerender(<OrdersClient />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2500)));
+      expect(getOrders).not.toHaveBeenCalled();
+
+      auth.isAuthenticated = signedIn;
+      auth.isLoading = false;
+      rerender(<OrdersClient />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2500)));
+      if (signedIn) {
+        expect(getOrders).toHaveBeenCalledTimes(1);
+        expect(queryByText('#TEST-42')).not.toBeNull();
+      } else {
+        expect(getOrders).not.toHaveBeenCalled();
+        expect(queryByText('#TEST-42')).toBeNull();
+      }
+    }
+  );
 });
