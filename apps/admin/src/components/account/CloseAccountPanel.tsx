@@ -1,5 +1,6 @@
 'use client';
 
+import { storeDeletionHeld } from '@ebda/shared';
 import { useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -41,7 +42,9 @@ export function CloseAccountPanel({ onClosed }: { onClosed: () => void }) {
       <h2 id="close-account-title" className="text-lg font-semibold">
         {t('title')}
       </h2>
-      <p className="text-sm text-muted-foreground">{t('description')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(storeDeletionHeld() ? 'heldDescription' : 'description')}
+      </p>
       <div className="grid gap-2 sm:max-w-sm">
         <label className="text-sm" htmlFor="close-account-confirm">
           {t('confirmLabel', { word: t('confirmWord') })}

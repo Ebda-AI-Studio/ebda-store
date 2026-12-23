@@ -24,6 +24,8 @@ const ALLOWED: Record<string, string> = {
     'a WeakMap KEYED by a SharedFlight promise for DEV_STATS notes; the promise is never awaited from it',
   'apps/api/src/lib/barcode-png/render.ts#masksPromise':
     'a lazy module import (no request I/O), retried when it fails',
+  'apps/api/src/lib/barcode-shapes.ts#pending':
+    'a lazy module import (no request I/O), retried when it fails',
   'apps/api/src/smart-layer/help-index.ts#corpusPromise':
     'a lazy module import (no request I/O), retried when it fails',
   'apps/api/src/lib/repo-factory.ts#started':

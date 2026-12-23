@@ -40,7 +40,9 @@ const files = execFileSync(
   // pdf-lib built as a Worker module (Ruling BUNDLE-BUDGET-7)
   .filter(f => f !== 'apps/api/src/cf/modules/pdf-lib.mjs')
   // the MCP server SDK built as a Worker module (row 3841)
-  .filter(f => f !== 'apps/api/src/cf/modules/mcp-sdk.mjs');
+  .filter(f => f !== 'apps/api/src/cf/modules/mcp-sdk.mjs')
+  // the S3 SDK built as a Worker module (row 3841)
+  .filter(f => f !== 'apps/api/src/cf/modules/aws-s3.mjs');
 
 // The one place that may carry the names (the tolerant reader and its own test).
 const READER = [

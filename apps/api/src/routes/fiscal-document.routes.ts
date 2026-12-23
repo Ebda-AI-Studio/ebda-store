@@ -21,6 +21,7 @@ import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { adminReadLimiter, exportLimiter } from '../middleware/security';
 import { FiscalDocumentService } from '../services/fiscal-document.service';
 import { renderFiscalDocumentHtml } from '../services/fiscal-document-render';
+import { ensureBarcodeShapesForHtml } from '../lib/barcode-shapes';
 import { fiscalArchive, fiscalArchiveStores } from '../lib/definer';
 import {
   defaultPeriod,
@@ -163,15 +164,12 @@ fiscalDocumentRoutes.get(
           ? 'en'
           : 'ar');
       const eta = await etaForDocument(storeId, doc);
+      const shape = (store?.settings as { receiptBarcodeShape?: unknown } | null)
+        ?.receiptBarcodeShape;
+      await ensureBarcodeShapesForHtml(shape);
       sendFiscalHtml(
         res,
-        renderFiscalDocumentHtml(
-          doc,
-          lang,
-          store?.timezone || 'Africa/Cairo',
-          (store?.settings as { receiptBarcodeShape?: unknown } | null)?.receiptBarcodeShape,
-          eta
-        )
+        renderFiscalDocumentHtml(doc, lang, store?.timezone || 'Africa/Cairo', shape, eta)
       );
     } catch (error) {
       next(error);
@@ -274,12 +272,16 @@ fiscalArchiveRoutes.get(
         live = rows.filter(s => s.storeExists).map(s => s.storeId);
       }
       // Live stores get their period totals + tax / ETA status; a deleted store has no live tables, so null.
+      // A live store whose totals fail stays on the list and is counted, so the screen says that something is missing.
       const summaries = new Map(
         (
           await hubFanout(
             live,
             id => fiscalStoreSummary(id, period),
-            (id, err) => logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed')
+            (id, err) => {
+              unreadable++;
+              logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed');
+            }
           )
         ).map(r => [r.storeId, r.value])
       );

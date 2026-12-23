@@ -29,6 +29,7 @@ import { goldQuoteKey, goldQuotesForLines } from './gold-rate/gate';
 import { publicGoldPricingForLines } from './gold-rate/public';
 import { canSeeWholesaleOnly } from '../lib/audience';
 import { currentCart } from '../lib/current-cart';
+import { lineCannotBeSold } from '../lib/cart-line-sellable';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 import { STOREFRONT_PRODUCT_SELECT } from './product.service';
 import { resolveBundle, type ResolvedBundle } from './bundle.service';
@@ -61,6 +62,11 @@ export interface CartBundleView {
   unitPrice: number;
   total: number;
   available: number;
+  /**
+   * Off sale (switched off, a piece unpublished, the sale over): shown so it can be removed, never counted. A box that is
+   * only short of stock is not this: it stays counted, with `available` below `quantity`.
+   */
+  unavailable: boolean;
 }
 
 /**
@@ -203,12 +209,27 @@ const CART_INCLUDE = {
           images: { take: 1, orderBy: { position: 'asc' } },
           // B2B minimum order quantity: public product data (it is shown on the PDP), needed to flag a line `belowMoq`.
           moq: true,
+          // Read ONLY to derive `stockLeft`, and stripped with the variant's stock in computeTotals.
+          trackInventory: true,
           // Read ONLY to derive the line's `unavailable` flag (#1766) and
           // stripped before the cart leaves this service — see computeTotals.
           deletedAt: true,
+          // Also only for `unavailable`, and also stripped there.
+          audience: true,
+          _count: { select: { variants: true } },
         },
       },
-      variant: { select: { id: true, title: true, titleAr: true, price: true } },
+      variant: {
+        select: {
+          id: true,
+          title: true,
+          titleAr: true,
+          price: true,
+          isActive: true,
+          inventory: true,
+          allowBackorder: true,
+        },
+      },
     },
   },
   // Raw rows only — `bundleId`/`quantity` is all we need. Display fields
@@ -221,6 +242,24 @@ type CartWithIncludes = Prisma.CartGetPayload<{ include: typeof CART_INCLUDE }>;
 
 export class CartService {
   /**
+   * Lines checkout would refuse for stock, by line id, with the number left. Lines of one piece (two personalisations of a
+   * size) draw on the same stock, so they are added up first. Backorder, where the store has it, is never short.
+   */
+  private static async shortStock(storeId: string, lines: CartWithIncludes['items']) {
+    const wanted = new Map<string, number>();
+    const key = (l: CartWithIncludes['items'][number]) => l.variant?.id ?? l.productId;
+    for (const l of lines) wanted.set(key(l), (wanted.get(key(l)) ?? 0) + l.quantity);
+    let short = lines.filter(
+      l => l.product.trackInventory && (l.variant ?? l.product).inventory < wanted.get(key(l))!
+    );
+    if (short.some(l => lineAllowsBackorder(l.product, l.variant, true))) {
+      const on = await featureService.isFeatureEnabled(storeId, 'inventory.backorder');
+      short = short.filter(l => !lineAllowsBackorder(l.product, l.variant, on));
+    }
+    return new Map(short.map(l => [l.id, Math.max(0, (l.variant ?? l.product).inventory)]));
+  }
+
+  /**
    * Price a cart's items + bundles into the shape every read/write path
    * returns. Factored out of `getOrCreate` so `view` (#1661 — a read-only
    * lookup that must NOT create a Cart row on a miss) prices an
@@ -232,12 +271,35 @@ export class CartService {
     buyer: BuyerIdentity = ANONYMOUS_BUYER,
     opts: { skipPricing?: boolean } = {}
   ) {
-    // #1766 / rows 3691, 3837: keep lines whose product is soft-deleted or not
-    // `active` (draft, archived) visible for removal, but exclude them from the
-    // subtotal. Checkout already refuses these products. The raw `deletedAt` stays inside this service.
+    // #1766 / rows 3691, 3837: keep lines checkout would refuse (lib/cart-line-sellable.ts) visible for removal, but
+    // exclude them from the subtotal. The raw `deletedAt`, `audience`, `_count` and `isActive` stay inside this service.
+    const member =
+      cart.items.some(item => item.product.audience === 'wholesale_only') &&
+      (await canSeeWholesaleOnly(storeId, buyer));
+    const stockLeft = await CartService.shortStock(
+      storeId,
+      cart.items.filter(item => !lineCannotBeSold(item, member))
+    );
     const items = cart.items.map(item => {
-      const { deletedAt, ...product } = item.product;
-      return { ...item, product, unavailable: deletedAt != null || product.status !== 'active' };
+      const {
+        deletedAt: _deletedAt,
+        audience: _audience,
+        trackInventory: _trackInventory,
+        _count,
+        ...product
+      } = item.product;
+      // `variant` is absent, not null, on a line without one in some callers: keep the line's own shape.
+      const variant = item.variant
+        ? (({ isActive: _isActive, inventory: _inventory, allowBackorder: _backorder, ...rest }) =>
+            rest)(item.variant)
+        : item.variant;
+      return {
+        ...item,
+        product,
+        variant,
+        unavailable: lineCannotBeSold(item, member),
+        ...(stockLeft.has(item.id) ? { stockLeft: stockLeft.get(item.id) } : {}),
+      };
     });
 
     // Every available loose line is priced by the ONE resolver for this buyer (Ruling B3b/B4): the variant price (or the
@@ -331,6 +393,15 @@ export class CartService {
       (cart.bundles ?? []).map(async (cb): Promise<CartBundleView | null> => {
         const resolved = await tryResolveCartBundle(storeId, cb.bundleId);
         if (!resolved) return null;
+        let available = resolved.isPurchasable ? resolved.available : 0;
+        // Short of stock, but the pieces that are short are on backorder: checkout takes the order, so it is not short.
+        if (
+          available >= 1 &&
+          available < cb.quantity &&
+          (resolved.availableWithBackorder ?? 0) >= cb.quantity &&
+          (await featureService.isFeatureEnabled(storeId, 'inventory.backorder'))
+        )
+          available = cb.quantity;
         return {
           id: cb.id,
           bundleId: cb.bundleId,
@@ -340,12 +411,14 @@ export class CartService {
           quantity: cb.quantity,
           unitPrice: resolved.price,
           total: resolved.price * cb.quantity,
-          available: resolved.available,
+          // A box checkout would refuse (a piece unpublished, the sale over) reads as none left, whatever the piece stock.
+          available,
+          unavailable: !resolved.isPurchasable && !resolved.isSoldOut,
         };
       })
     );
     const bundles = resolvedBundles.filter((b): b is CartBundleView => b !== null);
-    const bundlesSubtotal = bundles.reduce((sum, b) => sum + b.total, 0);
+    const bundlesSubtotal = bundles.reduce((sum, b) => sum + (b.unavailable ? 0 : b.total), 0);
 
     return { ...cart, items: pricedItems, bundles, subtotal: itemsSubtotal + bundlesSubtotal };
   }
@@ -1275,7 +1348,9 @@ export class CartService {
         item.variant,
         backorderFeatureEnabled
       );
+      // Stepping DOWN is never refused: it is how a shopper gets a short line back within stock.
       if (
+        !(quantity <= item.quantity) &&
         item.product.trackInventory &&
         stockHolder.inventory < quantity &&
         !effectiveAllowBackorder

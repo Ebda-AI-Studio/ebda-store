@@ -176,7 +176,13 @@ export default function CustomerGroupsPage() {
     if (!ok) return;
     setError(null);
     try {
-      await apiDelete(`/api/v1/stores/${storeId}/customer-groups/${group.id}`);
+      const { error: refused } = await apiDelete(
+        `/api/v1/stores/${storeId}/customer-groups/${group.id}`
+      );
+      if (refused) {
+        setError(refused.message);
+        return;
+      }
       await fetchGroups();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('deleteFailed'));

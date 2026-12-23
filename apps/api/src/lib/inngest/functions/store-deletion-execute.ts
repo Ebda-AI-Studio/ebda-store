@@ -98,6 +98,20 @@ export const storeDeletionExecute: JobDef = inngest.createFunction(
         executeStoreDeletion({ storeId, requestId }, productionDeletionDeps())
       );
       if (result.outcome !== 'blocked') return result;
+      // LEGAL-STOP-1223: a held request ends the job at once. Its days do not count as blocked, and nothing starts it again by
+      // itself when the hold is lifted: Ahmad decides that. No sweep picks it up.
+      if (result.reasons.some(r => r.code === 'STORE_DELETION_ON_HOLD')) {
+        await step.run('alert-held', () =>
+          sendAlert({
+            level: 'info',
+            scope: 'store',
+            source: 'job.store-deletion-execute',
+            title: 'Owner store deletion is held',
+            body: `Store ${storeId}, request ${requestId}: not run, shop deletion is on hold. It does not run again by itself.`,
+          } as Parameters<typeof sendAlert>[0])
+        );
+        return { outcome: 'held' };
+      }
       await step.sleep(`blocked-wait-${day}`, '1d');
     }
     await step.run('alert-still-blocked', () =>

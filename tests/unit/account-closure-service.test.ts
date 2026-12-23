@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+// LEGAL-STOP-1223: these assert the dated words, which come back when the hold is lifted.
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 vi.mock('@ebda/database', () => ({ withStore: vi.fn() }));
 vi.mock('@api/lib/definer', () => ({ ownedStoreIds: vi.fn() }));
 

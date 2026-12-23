@@ -317,6 +317,35 @@ export function eraseNeedsCrmReview(o: EraseOutcome): boolean {
 }
 
 /**
+ * The audit entry for the wallet part of a shopper erasure: written when a self-service, admin or cron erasure forfeits a
+ * balance or scrubs a wallet note (a merchant-scoped one writes none). Ids and figures only. `insertAuditLog` queues a
+ * failed write and alerts if it cannot.
+ */
+async function auditWalletErasure(
+  storeId: string,
+  userId: string,
+  scopeStoreId: string | undefined,
+  actorId: string,
+  erased: { walletForfeited: number; walletNotesScrubbed: boolean }
+): Promise<void> {
+  if (scopeStoreId !== undefined) return;
+  if (!(erased.walletForfeited > 0 || erased.walletNotesScrubbed)) return;
+  await insertAuditLog({
+    action: 'customer.wallet.erased',
+    userId: actorId !== 'system' ? actorId : null,
+    storeId,
+    resourceType: 'user',
+    resourceId: userId,
+    details: {
+      actor: actorId,
+      reason: 'account_erasure',
+      forfeitedFils: erased.walletForfeited,
+      notesScrubbed: erased.walletNotesScrubbed,
+    },
+  });
+}
+
+/**
  * Push a bumped tokenVersion into the tv cache the authenticate middleware
  * reads FIRST (`user:tv:<id>`, no TTL — a hit never consults Postgres).
  *
@@ -2408,24 +2437,7 @@ export class AuthService {
         actorId,
         capWindowMs: SEND_CAP_WINDOW_MS,
       });
-      // the wallet audit row Postgres writes for a self-service / cron erasure (a merchant-scoped one writes none)
-      if (
-        opts.scopeStoreId === undefined &&
-        (doErase.walletForfeited > 0 || doErase.walletNotesScrubbed)
-      )
-        await insertAuditLog({
-          action: 'customer.wallet.erased',
-          userId: actorId !== 'system' ? actorId : null,
-          storeId: user.storeId,
-          resourceType: 'user',
-          resourceId: userId,
-          details: {
-            actor: actorId,
-            reason: 'account_erasure',
-            forfeitedFils: doErase.walletForfeited,
-            notesScrubbed: doErase.walletNotesScrubbed,
-          },
-        });
+      await auditWalletErasure(user.storeId, userId, opts.scopeStoreId, actorId, doErase);
     }
 
     const anonymizedEmail = `erased-${user.id}@anonymized.local`;
@@ -2889,8 +2901,8 @@ export class AuthService {
       outcome.crmChecked = doErase.crmChecked;
       outcome.crmRowsScrubbed = doErase.crmRowsScrubbed;
       outcome.crmAmbiguous = doErase.crmAmbiguous;
-      // The receipt screenshots (private R2) go after the commits: an object delete before the erasure is final would lose
-      // the evidence of a rolled-back one. Each miss is retried by the retention sweep (the rows are marked scrubbed).
+      // The receipt screenshots are offered to `deleteImages` after the commits; it keeps every one (the rows are marked
+      // scrubbed, which locks the picture).
       if (user.storeId && doErase.receiptIds.length > 0) {
         const receiptStore = user.storeId;
         const receiptIds = doErase.receiptIds;
@@ -3048,8 +3060,8 @@ export class AuthService {
     const { erase: doErase, identity: auth } = await runShopperErasure(
       { storeId, userId },
       {
-        erase: () =>
-          doMoney.eraseShopper({
+        erase: async () => {
+          const erased = await doMoney.eraseShopper({
             userId,
             role: user.role,
             email: user.email,
@@ -3061,7 +3073,11 @@ export class AuthService {
             capWindowMs: SEND_CAP_WINDOW_MS,
             // the shopper's own closure refuses while an order / return is in flight; the cron and the merchant route do not
             refuseOpen: opts.refuseOpen ?? actorId === userId,
-          }),
+          });
+          // here and not after the identity step: a retry after that step fails finds a balance of 0 and would record nothing
+          await auditWalletErasure(storeId, userId, opts.scopeStoreId, actorId, erased);
+          return erased;
+        },
         eraseIdentity: () =>
           client.call<{ erased: boolean; tokenVersion: number | null }>('eraseCustomer', {
             userId,

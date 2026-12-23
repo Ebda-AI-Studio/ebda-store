@@ -5,6 +5,7 @@ import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '../../../../../lib/api';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
+import { useSingleFlight } from '../../../../../hooks/useSingleFlight';
 import type { ListMeta, ReturnFilter, ReturnRecord, ReturnsStats } from '../_components/types';
 
 interface UseReturnsArgs {
@@ -326,6 +327,11 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     setMeta(prev => ({ ...prev, page }));
   }, []);
 
+  // The drawer's buttons stay pressable while a request runs, and one return takes one action at a time.
+  const once = useSingleFlight();
+  const guard = (action: (returnId: string) => Promise<boolean>) => (returnId: string) =>
+    once(returnId, () => action(returnId)).then(ok => ok ?? false);
+
   return {
     returns,
     stats,
@@ -333,11 +339,11 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     loadError,
     filter,
     meta,
-    approve,
-    reject,
-    cancel,
-    markReceived,
-    complete,
+    approve: guard(approve),
+    reject: guard(reject),
+    cancel: guard(cancel),
+    markReceived: guard(markReceived),
+    complete: guard(complete),
     changeFilter,
     setPage,
     /** refetch the list + stats (after the merchant opens a return from the admin) */

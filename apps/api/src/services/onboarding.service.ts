@@ -12,7 +12,14 @@
 import { cfBindings } from '../cf/bindings';
 import { getAccountState } from '../lib/identity-client';
 import { recordReferral } from './billing/grants.service';
-import { storeDb, storeRepo, storeUpdate, storeWriter, storeWritesToDo } from '../lib/repo-factory';
+import {
+  storeDb,
+  storeRepo,
+  storeUpdateMany,
+  storeWriter,
+  storeWritesToDo,
+  syncStoreEntitlement,
+} from '../lib/repo-factory';
 import { requirePlatformDb } from '../lib/platform-db';
 import { onAccessD1, ownedStoreIdsD1 } from './platform/access-d1';
 import { sendOnboardingStepToCi } from '../lib/ci/emit';
@@ -103,6 +110,18 @@ async function merchantAccount(userId: string) {
       },
     })
   );
+}
+
+/** Going live wrote nothing: say why. A store another request opened is fine; a suspended one is refused. */
+async function refuseUnlessLive(storeId: string): Promise<void> {
+  const now = await (
+    await storeDb(storeId)
+  ).store.findUnique({ where: { id: storeId }, select: { status: true } });
+  if (now?.status === 'active') return;
+  if (now?.status === 'suspended') {
+    throw new AppError(403, 'STORE_SUSPENDED', 'This store is suspended');
+  }
+  throw new AppError(409, 'STORE_CHANGED', 'The store changed while going live, please try again');
 }
 
 export class OnboardingService {
@@ -513,10 +532,20 @@ export class OnboardingService {
         throw new AppError(400, 'NO_PAYMENT_METHOD', 'Enable a payment method before going live');
       }
       await assertDeliveryBeforeOpening(storeId);
-      const statusArgs = { where: { id: storeId }, data: { status: 'active' as const } };
+      // Only a store that is STILL closed: the checks above take time, and an admin may suspend it meanwhile.
+      const statusArgs = {
+        where: { id: storeId, status: 'inactive' as const },
+        data: { status: 'active' as const },
+      };
       // A DO store's status lives in D1/DO: no Postgres transaction is opened for it.
-      if (await storeWritesToDo(storeId)) await storeUpdate(prisma, statusArgs);
-      else await withStore(storeId, tx => storeUpdate(tx, statusArgs));
+      const { count } = (await storeWritesToDo(storeId))
+        ? await storeUpdateMany(prisma, statusArgs)
+        : await withStore(storeId, tx => storeUpdateMany(tx, statusArgs));
+      if (count === 0) {
+        // An earlier try may have opened the row and then failed on the store object: copy the row, then read again.
+        await syncStoreEntitlement(storeId);
+        await refuseUnlessLive(storeId);
+      }
       await bustStoreCaches(store.id, store.slug, store.domain);
       await sendOnboardingStepToCi(store.id, 'went_live');
       await announceOpening(store.id);

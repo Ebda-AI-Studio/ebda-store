@@ -9,6 +9,8 @@ import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { useRequireFeature } from '../../../../../../hooks/useRequireFeature';
 import { ImportDetails } from '../_components/ImportDetails';
 import { PublishDone, PublishStep, type Outcome } from '../_components/PublishStep';
+import { RemovedList } from '../_components/RemovedList';
+import { UndoDone, UndoStep } from '../_components/UndoStep';
 import { PUBLISHED_FLAG, codeKey, isIncomplete } from '../_lib/codes';
 import {
   RUNNING_STATUSES,
@@ -17,6 +19,7 @@ import {
   listAllItems,
   type Item,
   type Job,
+  type UndoResult,
 } from '../_lib/api';
 
 const POLL_MS = 3000;
@@ -47,6 +50,9 @@ export default function ShopifyImportJobPage() {
   const [stopBusy, setStopBusy] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** This import still holds a product it made and never published. An undo deletes only products, so nothing else counts. */
+  const [canUndo, setCanUndo] = useState(false);
+  const [undone, setUndone] = useState<UndoResult | null>(null);
   const fails = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -84,6 +90,7 @@ export default function ShopifyImportJobPage() {
     ]);
     if (p.error) return setLoadError(codeKey(t, 'errors', p.error.code));
     setProducts(p.data);
+    setCanUndo(p.data.some(i => i.status === 'created' && !i.flags.includes(PUBLISHED_FLAG)));
     const made = (rows: Item[] | null) => (rows ?? []).filter(i => i.status === 'created').length;
     const already = (rows: Item[] | null) =>
       (rows ?? []).filter(i => i.status === 'skipped' && i.reasonCode === 'ALREADY_IMPORTED')
@@ -272,9 +279,11 @@ export default function ShopifyImportJobPage() {
                 </p>
               )}
               <p className="text-sm text-foreground">
-                {job.status === 'done'
-                  ? t('result.publishedBody', { count: madeDrafts })
-                  : t('result.draftsBody', { count: madeDrafts })}
+                {madeDrafts === 0 && (job.itemCounts.undone ?? 0) > 0
+                  ? t('undo.already')
+                  : job.status === 'done'
+                    ? t('result.publishedBody', { count: madeDrafts })
+                    : t('result.draftsBody', { count: madeDrafts })}
               </p>
               <ul className="space-y-1 text-sm text-muted-foreground">
                 {(counts.skipped ?? 0) > 0 && (
@@ -315,6 +324,8 @@ export default function ShopifyImportJobPage() {
               </p>
             )}
 
+            {undone && <UndoDone result={undone} />}
+
             {products === null ? (
               loadError ? (
                 <div role="alert" className="space-y-3 text-sm text-destructive-ink">
@@ -354,7 +365,8 @@ export default function ShopifyImportJobPage() {
                 {outcome ? (
                   <PublishDone storeId={storeId} outcome={outcome} />
                 ) : (
-                  job.status !== 'done' && (
+                  job.status !== 'done' &&
+                  !(undone && drafts.length === 0) && (
                     <PublishStep
                       storeId={storeId}
                       job={job}
@@ -368,6 +380,30 @@ export default function ShopifyImportJobPage() {
                 )}
 
                 <ImportDetails products={products} />
+
+                {(undone || (job.itemCounts.undone ?? 0) > 0) && (
+                  <RemovedList
+                    storeId={storeId}
+                    jobId={jobId}
+                    onRestored={() => {
+                      setProducts(null); // read again: what came back returns to the lists
+                      void refresh();
+                    }}
+                  />
+                )}
+
+                {canUndo && !undone && (
+                  <UndoStep
+                    storeId={storeId}
+                    jobId={jobId}
+                    onUndone={result => {
+                      setUndone(result);
+                      setOutcome(null);
+                      setProducts(null); // read again: what was deleted leaves the lists
+                      void refresh();
+                    }}
+                  />
+                )}
               </>
             )}
           </>

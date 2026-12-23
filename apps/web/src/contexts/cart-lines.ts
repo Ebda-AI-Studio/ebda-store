@@ -39,6 +39,8 @@ export interface ServerCartItem {
   priceLadderTopMinQty?: number | null;
   belowMoq?: boolean;
   moqRequired?: number | null;
+  /** Set only when the line asks for more than checkout would sell: the number left (0 = out of stock). */
+  stockLeft?: number;
   /** Gold line (B5-17): the price moved since it was added; the cart / checkout show the notice. */
   priceChanged?: boolean;
   previousUnitPrice?: number | null;
@@ -70,6 +72,7 @@ export function mapServerItem(item: ServerCartItem): CartItem {
     variantTitleAr: item.variant?.titleAr ?? undefined,
     note: item.note ?? undefined,
     unavailable: item.unavailable === true ? true : undefined,
+    stockLeft: typeof item.stockLeft === 'number' ? item.stockLeft : undefined,
     leadTimeDays: item.product.leadTimeDays ?? undefined,
     priceChanged: item.priceChanged === true ? true : undefined,
     previousPrice: item.priceChanged === true ? (item.previousUnitPrice ?? undefined) : undefined,
@@ -100,15 +103,27 @@ export function sameLine(
  */
 export function cartTotals(
   items: ReadonlyArray<Pick<CartItem, 'price' | 'quantity' | 'unavailable'>>,
-  bundles: ReadonlyArray<Pick<CartBundle, 'quantity' | 'total'>>
+  bundles: ReadonlyArray<Pick<CartBundle, 'quantity' | 'total' | 'unavailable'>>
 ): { itemCount: number; total: number } {
   const orderable = items.filter(item => !item.unavailable);
+  const boxes = bundles.filter(b => !b.unavailable);
   return {
     itemCount:
       orderable.reduce((sum, item) => sum + item.quantity, 0) +
-      bundles.reduce((sum, b) => sum + b.quantity, 0),
+      boxes.reduce((sum, b) => sum + b.quantity, 0),
     total:
       orderable.reduce((sum, item) => sum + item.price * item.quantity, 0) +
-      bundles.reduce((sum, b) => sum + b.total, 0),
+      boxes.reduce((sum, b) => sum + b.total, 0),
   };
+}
+
+/** A line or box asking for more than is left: checkout refuses it for stock, so the cart closes the button first. */
+export function hasShortStock(
+  items: ReadonlyArray<Pick<CartItem, 'unavailable' | 'stockLeft'>>,
+  bundles: ReadonlyArray<Pick<CartBundle, 'unavailable' | 'available' | 'quantity'>>
+): boolean {
+  return (
+    items.some(i => !i.unavailable && i.stockLeft !== undefined) ||
+    bundles.some(b => !b.unavailable && b.available < b.quantity)
+  );
 }

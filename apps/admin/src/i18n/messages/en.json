@@ -4445,6 +4445,41 @@
         "doneIncompleteCollections": "{count, plural, one {{count} unfinished collection was kept hidden. Check it in your collections and show it yourself.} other {{count} unfinished collections were kept hidden. Check them in your collections and show them yourself.}}",
         "doneIncompletePages": "{count, plural, one {{count} unfinished page was kept hidden. Check it in your pages and publish it yourself.} other {{count} unfinished pages were kept hidden. Check them in your pages and publish them yourself.}}"
       },
+      "undo": {
+        "title": "Undo this import",
+        "intro": "Brought over the wrong shop, or want to start again? Delete the draft products this import added.",
+        "button": "Undo the import",
+        "question": "Delete the draft products this import added? You can restore them from this page for 30 days. We keep any product you published, edited or added to, and any product in an order, a coupon or an offer. Anything the AI filled in by itself does not count as an edit. Collections and pages are not deleted. The hidden ones stay hidden.",
+        "yes": "Yes, delete them",
+        "no": "No, keep them",
+        "busy": "Deleting...",
+        "doneTitle": "The import was undone",
+        "doneNone": "No products were deleted",
+        "doneProducts": "{count, plural, one {{count} draft product deleted} other {{count} draft products deleted}}",
+        "hidden": {
+          "collections": "{count, plural, one {{count} collection stayed hidden} other {{count} collections stayed hidden}}",
+          "pages": "{count, plural, one {{count} page stayed hidden} other {{count} pages stayed hidden}}",
+          "why": "Undoing an import never deletes collections or pages. Shoppers cannot see the hidden ones until you show them. You can also delete them yourself.",
+          "again": "If you import this shop again, the new products go into the same collections. Publishing the new import does not show those collections, so show them yourself."
+        },
+        "kept": {
+          "LIVE": "{count, plural, one {{count} item was kept because it was published} other {{count} items were kept because they were published}}",
+          "SOLD": "{count, plural, one {{count} product was kept because it is in an order} other {{count} products were kept because they are in an order}}",
+          "NAMED": "{count, plural, one {{count} item was kept because a coupon or offer uses it} other {{count} items were kept because a coupon or offer uses them}}",
+          "EDITED": "{count, plural, one {{count} item was kept because it changed after the import} other {{count} items were kept because they changed after the import}}",
+          "UNSURE": "{count, plural, one {{count} product was kept because we cannot tell whether you changed it} other {{count} products were kept because we cannot tell whether you changed them}}"
+        },
+        "removed": {
+          "title": "Removed by this undo",
+          "note": "You can restore these drafts here for 30 days. If you import this shop again, products it brings back leave this list.",
+          "restore": "Restore",
+          "restoreNamed": "Restore {name}",
+          "busy": "Restoring...",
+          "more": "{count, plural, one {{count} more will show as you restore these} other {{count} more will show as you restore these}}"
+        },
+        "untitled": "Item without a name",
+        "already": "The products this import added were deleted."
+      },
       "details": {
         "untitled": "Product without a name",
         "showAll": "Show all {count}",
@@ -7038,6 +7073,7 @@
       "statusActiveOption": "Active: can log in",
       "statusInactiveOption": "Inactive: cannot log in",
       "statusSuspendedOption": "Suspended: policy violation",
+      "statusUnknownOption": "Unknown status",
       "activeStatus": "Active Status",
       "activeStatusHint": "Toggle to quickly enable or disable this account",
       "userIdLabel": "User ID:",
@@ -8792,6 +8828,7 @@
     "dashboard": {
       "title": "Insights",
       "aov": "Average Order Value",
+      "aovBasis": "Paid orders, last 30 days, minus refunds",
       "mrr30d": "30-day Revenue",
       "repeatPurchase": "Repeat Purchase Rate",
       "topSegment": "Top Segment",
@@ -9707,6 +9744,7 @@
       },
       "closeAccount": {
         "title": "Close my account",
+        "heldDescription": "Permanently erases your personal data and closes your account. First delete every store you own from its Settings. Shop deletion is on hold for now, so a request is only recorded. Legally required order and tax records are kept without your identity. This cannot be undone.",
         "description": "Permanently erases your personal data and closes your account. First delete every store you own from its Settings (each one is deleted 14 days after you ask), then close your account here. Legally required order and tax records are kept without your identity. This cannot be undone.",
         "confirmLabel": "Type {word} to confirm",
         "confirmWord": "CLOSE",
@@ -12943,6 +12981,7 @@
       "imageDeleted": "The screenshot was deleted to protect the sender. We only keep it for a limited time.",
       "imageDeletedApproved": "The screenshot was deleted after you approved it, to protect your customer.",
       "imageDeletedApprovedPlan": "The screenshot was deleted after the payment was approved, to protect the sender.",
+      "imageLocked": "The screenshot is kept for the legal record and is locked. It cannot be opened here.",
       "openImage": "Open full size",
       "imageAlt": "InstaPay transfer receipt",
       "field": "Field",
@@ -14414,6 +14453,12 @@
     "errExportRateLimited": "Your data export already ran in the last hour. Try again later.",
     "errExportFailed": "The export did not finish. Try again.",
     "deleteTitle": "Delete this store",
+    "heldDeleteBody": "Shop deletion is on hold for now. You can record a request: nothing is deleted, and you can cancel any time.",
+    "heldPendingBody": "Your request to delete this store is recorded. Shop deletion is on hold for now and nothing has been deleted. You can cancel any time.",
+    "heldConsequence": "Your request to delete \"{name}\" will be recorded. Shop deletion is on hold for now, so nothing is deleted. You can cancel any time.",
+    "heldRefusal": "The deletion is on hold. Contact Ebda Store support.",
+    "heldToast": "Request recorded",
+    "heldToastBody": "Shop deletion is on hold for now and nothing has been deleted. You can cancel any time.",
     "deleteBody": "Deleting removes the store, its products and its customers' personal data. Orders keep the tax and payment records the law requires, without the customer's identity. Backup copies of the store's database are deleted automatically within 93 days. Backup copies of its images are removed by our team on request, because they have no automatic expiry yet. You have 14 days to change your mind.",
     "deleteButton": "Delete this store",
     "pendingBody": "This store will be deleted on {date}. Until then you can cancel and nothing is lost.",
@@ -14435,6 +14480,7 @@
     "consequence": "The store \"{name}\" will be permanently deleted {days} days from now. You can cancel any time before then.",
     "typeSlugLabel": "Type the store address {slug} exactly to confirm",
     "submit": "Schedule deletion",
+    "heldSubmit": "Send deletion request",
     "errTokenExpired": "The confirmation expired. Review and confirm again.",
     "scheduledToast": "Deletion scheduled",
     "scheduledToastBody": "The store will be deleted on {date}. You can cancel before then.",
