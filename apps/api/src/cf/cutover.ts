@@ -1,12 +1,15 @@
 /**
  * The cutover admin surface on the API Worker (Rulings CUTOVER-2/3/4, docs/runbooks/cutover-cf.md):
  *
- *   /cutover/stores/<storeId>/{__import,__auditimport,__verify,__seal,__status,__unseal,__rebase,__diff,__analytics}
+ *   /cutover/stores/<storeId>/{__import,__verify,__seal,__status,__unseal,__diff,__analytics,__auth,__export,__tables,__fks}
  *
  * The bearer check against CUTOVER_IMPORT_SECRET happens HERE, before the StoreDO sees the request, with
  * the constant-time compare that lives next to the handler (packages/cf-migrate, shared with the rehearsal
  * harness: one source, not a copy). Fail closed: no secret on the Worker = 503, never an open door.
  * Every path under /cutover/ is answered here and never reaches Express.
+ *
+ * The cutover is finished: its write actions are closed (410). The reads stay, and so do __import, __unseal and __seal, which
+ * restoring a store needs (scripts/ops/restore-store-do.mjs, docs/DB-BACKUP-RESTORE.md).
  */
 import { z } from 'zod/v3';
 import { authorizeCutover } from '../../../../packages/cf-migrate/src/store-admin.mjs';
@@ -18,14 +21,12 @@ export const CUTOVER_PREFIX = '/cutover/';
 const ACTIONS = {
   __import: 'POST',
   __verify: 'POST',
-  __auditimport: 'POST',
   __seal: 'POST',
   __unseal: 'POST',
-  __rebase: 'POST',
   __diff: 'POST',
-  // Ruling NZ-AN-1: the per-store analytics copy (scripts/cf/copy-analytics-to-do.mjs): status / import batch / finish
+  // Ruling NZ-AN-1: the per-store analytics copy; only its status is still read
   __analytics: 'POST',
-  // N-9: the customer-auth import/verify channel (scripts/cf/cutover-customer-auth.mjs). Body {op, args}; only the ops below.
+  // N-9: the customer-auth verify channel. Body {op, args}; only the ops below.
   __auth: 'POST',
   // Ruling NZ-BACKUP-1: read-only page of a table for the nightly off-Cloudflare backup (scripts/ops/backup-cf.mjs).
   __export: 'POST',
@@ -38,7 +39,11 @@ const ACTIONS = {
 } as const;
 
 /** The only customer-auth operations the cutover channel may run (never login / refresh / reset). */
-const AUTH_CUTOVER_OPS = new Set(['importRows', 'exportRowsPage', 'counts', 'markLive', 'isLive']);
+const AUTH_CUTOVER_OPS = new Set(['exportRowsPage', 'counts', 'isLive']);
+const CLOSED_AUTH_OPS = new Set(['importRows', 'markLive']);
+
+/** Closed whole: answered before any key is read. */
+const CLOSED_ACTIONS = new Set(['__auditimport', '__rebase']);
 
 /** The only actions BACKUP_EXPORT_SECRET opens (Ruling NZ-BACKUP-1): reads, never a write. */
 export const BACKUP_READ_ACTIONS = new Set(['__export', '__tables', '__status', '__fks']);
@@ -52,10 +57,17 @@ const json = (body: unknown, status: number, headers?: Record<string, string>): 
     headers: { 'content-type': 'application/json', ...headers },
   });
 
+const closed = (): Response =>
+  json({ ok: false, code: 'CUTOVER_FINISHED', error: 'the cutover is finished' }, 410);
+
 /** Answers a /cutover/ request, or null when the path is not ours. */
 export async function routeCutover(request: Request, env: CfBindings): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith(CUTOVER_PREFIX)) return null;
+
+  const m = /^\/cutover\/stores\/([^/]+)\/(__[a-z]+)$/.exec(url.pathname);
+  const action = m?.[2];
+  if (CLOSED_ACTIONS.has(action ?? '')) return closed();
 
   const secret = typeof env.CUTOVER_IMPORT_SECRET === 'string' ? env.CUTOVER_IMPORT_SECRET : '';
   // Ruling NZ-BACKUP-1: a SECOND secret that opens only the read-only actions, so the nightly backup never needs the cutover
@@ -69,8 +81,6 @@ export async function routeCutover(request: Request, env: CfBindings): Promise<R
     );
     return json({ ok: false, error: 'cutover disabled' }, 503);
   }
-  const m = /^\/cutover\/stores\/([^/]+)\/(__[a-z]+)$/.exec(url.pathname);
-  const action = m?.[2];
   const fullAccess = authorizeCutover(request, secret);
   const readOnlyAccess =
     !fullAccess && BACKUP_READ_ACTIONS.has(action ?? '') && authorizeCutover(request, backupSecret);
@@ -86,8 +96,6 @@ export async function routeCutover(request: Request, env: CfBindings): Promise<R
   if (request.method !== ACTIONS[action as keyof typeof ACTIONS])
     return json({ ok: false, error: 'method not allowed' }, 405);
 
-  // Ruling NZ-AN-1: the analytics copy may WIPE a DO's analytics tables to restart cleanly, but only while the D1 marker does not
-  // exist (after it the DO holds native rows that exist nowhere else). The DO cannot see D1, so the check lives here.
   if (action === '__analytics') {
     let op: unknown;
     try {
@@ -95,30 +103,7 @@ export async function routeCutover(request: Request, env: CfBindings): Promise<R
     } catch {
       return json({ ok: false, error: 'bad json' }, 400);
     }
-    if (op === 'analyticsImportReset') {
-      const d1 = (
-        env as unknown as {
-          PLATFORM_DB?: {
-            prepare(sql: string): { bind(...v: unknown[]): { first(): Promise<unknown> } };
-          };
-        }
-      ).PLATFORM_DB;
-      if (!d1) return json({ ok: false, error: 'PLATFORM_DB is not bound' }, 503);
-      let marked: unknown;
-      try {
-        marked = await d1
-          .prepare('SELECT 1 AS n FROM system_settings WHERE key = ?1')
-          .bind('platform_cutover.analytics')
-          .first();
-      } catch {
-        return json({ ok: false, error: 'marker unreadable' }, 503);
-      }
-      if (marked)
-        return json(
-          { ok: false, code: 'ANALYTICS_MARKER_SET', message: 'reset refused after the marker' },
-          409
-        );
-    }
+    if (op !== 'analyticsImportStatus') return closed();
   }
 
   const ns = env.STORE_DO;
@@ -128,6 +113,7 @@ export async function routeCutover(request: Request, env: CfBindings): Promise<R
       op?: unknown;
       args?: unknown;
     } | null;
+    if (body && typeof body.op === 'string' && CLOSED_AUTH_OPS.has(body.op)) return closed();
     if (!body || typeof body.op !== 'string' || !AUTH_CUTOVER_OPS.has(body.op))
       return json({ ok: false, error: 'op not allowed' }, 400);
     const { encodeRpc } = await import('@ebda-src/repo');
@@ -138,20 +124,6 @@ export async function routeCutover(request: Request, env: CfBindings): Promise<R
         argsJson: string
       ): Promise<{ ok: boolean; [k: string]: unknown }>;
     };
-    // Once the store's marker exists (store-create's `markCustomerAuthOnDo`, `--global`, a flip whose run did not finish) the DO is the
-    // source of truth: an import could overwrite what it accepted since. Refused 423, whatever the DO's own live flag says.
-    if (
-      body.op === 'importRows' &&
-      (await (await import('../lib/customer-auth.js')).customerAuthOnDo(id.data))
-    )
-      return json(
-        {
-          ok: false,
-          code: 'CUSTOMER_AUTH_LIVE',
-          error: 'customer auth is served by the StoreDO: imports are closed',
-        },
-        423
-      );
     const a = await authStub.authOp(id.data, body.op, encodeRpc(body.args ?? {}));
     return json(a, a.ok ? 200 : (a.status as number) || 500);
   }
