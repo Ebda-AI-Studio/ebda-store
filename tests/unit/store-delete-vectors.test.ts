@@ -51,6 +51,18 @@ describe('P2-7: vectors die with the store', () => {
     expect(String(alert.mock.calls[0]![1])).toContain('vectorize');
   });
 
+  it('private files that remain, or unreachable failed messages, fail the run by name (the deletion job then resumes)', async () => {
+    const purgePrivateFiles = vi.fn(async () => ({ remaining: 1 }));
+    const purgeFailedMessages = vi.fn(async () => {
+      throw new Error('lists down');
+    });
+    await expect(
+      anonymiseDeletedStore('s1', { purgePrivateFiles, purgeFailedMessages, alert: vi.fn() })
+    ).rejects.toMatchObject({ failed: ['private-files', 'failed-messages'] });
+    expect(purgePrivateFiles).toHaveBeenCalledTimes(3);
+    expect(purgeFailedMessages).toHaveBeenCalledTimes(3);
+  });
+
   it('deletes <id>:d and <id>:w for every product, across pages, and is idempotent', async () => {
     const all = Array.from({ length: 450 }, (_, i) => `p${String(i).padStart(4, '0')}`);
     const deleteByIds = vi.fn(async () => undefined);

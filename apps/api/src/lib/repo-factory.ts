@@ -1372,8 +1372,11 @@ export interface MoneyClient {
   ): Promise<{ expenseId: string; expenseNumber: string }>;
   /** Last paid-sale time (ms) per product, one grouped read (dead-stock scan). */
   lastPaidSales(a: { productIds: string[] }): Promise<{ sales: Record<string, number> }>;
-  /** Retention at 5 years: scrub up to `limit` old orders' personal snapshots (Ruling CF-JOBS-4B). */
-  orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
+  /** Retention at 5 years: scrub up to `limit` old orders' personal snapshots; `remaining` old orders still wait (Ruling CF-JOBS-4B). */
+  orderAnonymize(a: {
+    cutoffMs: number;
+    limit: number;
+  }): Promise<{ anonymized: number; remaining: number }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
   /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */

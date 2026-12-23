@@ -69,6 +69,10 @@ export async function anonymiseDeletedStore(
     purgeTaxChange?: (storeId: string) => Promise<unknown>;
     /** The store's R2 media (`stores/<id>/`), through the erasure job's own media surface: throws while any object remains. */
     purgeMedia?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
+    /** The store's PRIVATE files (`stores/<id>/` in the private bucket: transfer receipts, tax papers). Same contract as `purgeMedia`. */
+    purgePrivateFiles?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
+    /** The store's failed mails and texts on the dead-letter lists (addresses and bodies). Idempotent, throws on failure. */
+    purgeFailedMessages?: (storeId: string) => Promise<unknown>;
     /** The store's customer-intelligence objects in `CI_BUCKET` (outcomes per order, the aggregate prefix), through the erasure job's own CI surface. */
     purgeCi?: (storeId: string, requestId: string) => Promise<{ remaining: number }>;
     /** Evicts the store's cached lookups (slug, domain, public storefront caches). Best effort: never fails the run. */
@@ -127,6 +131,17 @@ export async function anonymiseDeletedStore(
       const r = await purgeMedia(storeId, requestId);
       if (r.remaining > 0) throw new Error(`${r.remaining} media object(s) remain`);
     });
+  }
+  if (deps.purgePrivateFiles) {
+    const purgePrivateFiles = deps.purgePrivateFiles;
+    await step('private-files', async () => {
+      const r = await purgePrivateFiles(storeId, requestId);
+      if (r.remaining > 0) throw new Error(`${r.remaining} private file(s) remain`);
+    });
+  }
+  if (deps.purgeFailedMessages) {
+    const purgeFailedMessages = deps.purgeFailedMessages;
+    await step('failed-messages', async () => void (await purgeFailedMessages(storeId)));
   }
   if (deps.purgeCi) {
     const purgeCi = deps.purgeCi;

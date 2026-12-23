@@ -118,6 +118,10 @@ export const DO_RUNTIME_TABLES = {
   search_dirty: { erasure: 'derived', why: 'queue of rows to re-index' },
   product_vector_state: { erasure: 'derived', why: 'embedding bookkeeping, rebuilt from products' },
   vector_usage: { erasure: 'no-pii', why: 'Workers AI spend counter per day' },
+  lst_exp: {
+    erasure: 'no-pii',
+    why: 'AuthStateDO, never a StoreDO (packages/repo/src/do/auth-lists.ts): the date a key list expires. It holds a fixed list name (email:failed:corrupt and the like) and a time, no subject data; the next push to an empty list clears it',
+  },
   premium_ai_budget_day: {
     erasure: 'no-pii',
     why: 'PremiumAiBudget shard aggregate only, no store, shopper, or attempt identifiers; overwritten on rollover and never part of StoreDO data.',
