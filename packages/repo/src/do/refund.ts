@@ -490,6 +490,39 @@ function givenBackByItem(
   return out;
 }
 
+/**
+ * reverse-coupon: its OWN marker, so a restoreInventory-less / untracked order still releases the use exactly once.
+ * `legacy`: an old payment-failure rollback already released it in its stock row and wrote no event (#1946).
+ */
+function releaseCoupon(
+  db: SyncSql,
+  storeId: string,
+  o: OrderRow,
+  now: number,
+  into: RefundResult,
+  legacy: boolean
+): void {
+  if (!o.coupon_code || legacy) return;
+  const marker = db.all(
+    `SELECT id FROM order_events WHERE store_id = ? AND order_id = ? AND to_status = 'coupon_reversed'`,
+    [storeId, o.id]
+  )[0];
+  if (marker) return;
+  db.run(
+    'UPDATE coupons SET usage_count = usage_count - 1, updated_at = ?3 WHERE store_id = ?1 AND code = ?2 AND usage_count > 0',
+    [storeId, o.coupon_code, now]
+  );
+  addEvent(db, storeId, o.id, null, 'coupon_reversed', {}, now);
+  into.couponUnclaimed = true;
+}
+
+function legacyRollbackRan(db: SyncSql, storeId: string, orderId: string): boolean {
+  return !!db.all(
+    `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND type = 'adjustment' AND reason = ?`,
+    [storeId, orderId, LEGACY_ROLLBACK_REASON]
+  )[0];
+}
+
 /** Whole-order reversal: every step is individually idempotent (see the file header). */
 function reverseWholeOrder(
   db: SyncSql,
@@ -514,10 +547,7 @@ function reverseWholeOrder(
       [now, o.id, storeId]
     );
 
-  const legacy = db.all(
-    `SELECT id FROM inventory_history WHERE store_id = ? AND reference = ? AND type = 'adjustment' AND reason = ?`,
-    [storeId, o.id, LEGACY_ROLLBACK_REASON]
-  )[0];
+  const legacy = legacyRollbackRan(db, storeId, o.id);
 
   // restore-inventory
   if (restoreInventory && !wholeRestoreRan(db, storeId, o.id)) {
@@ -541,21 +571,7 @@ function reverseWholeOrder(
     }
   }
 
-  // reverse-coupon: its OWN marker, so a restoreInventory-less / untracked order still releases the use exactly once
-  if (o.coupon_code) {
-    const marker = db.all(
-      `SELECT id FROM order_events WHERE store_id = ? AND order_id = ? AND to_status = 'coupon_reversed'`,
-      [storeId, o.id]
-    )[0];
-    if (!marker && !legacy) {
-      db.run(
-        'UPDATE coupons SET usage_count = usage_count - 1, updated_at = ?3 WHERE store_id = ?1 AND code = ?2 AND usage_count > 0',
-        [storeId, o.coupon_code, now]
-      );
-      addEvent(db, storeId, o.id, null, 'coupon_reversed', {}, now);
-      into.couponUnclaimed = true;
-    }
-  }
+  releaseCoupon(db, storeId, o, now, into, legacy);
 
   // reverse-loyalty (no-op for a guest order)
   if (o.customer_id) {
@@ -1044,6 +1060,15 @@ export function refundOrder(
         now,
       });
       out.loyalty = { ...out.loyalty, earnedReversed: e?.pointsReversed ?? 0 };
+    }
+    // The last part of an order came back: release what only the whole-order path released. The coupon's total limit is freed;
+    // the per-shopper limit still counts this order, whose status does not change.
+    if (everythingBack) {
+      releaseCoupon(db, a.storeId, o, now, out, legacyRollbackRan(db, a.storeId, o.id));
+      if (o.customer_id) {
+        const r = reverseRedeemedPointsFromOrder(db, { storeId: a.storeId, orderId: o.id, now });
+        out.loyalty = { ...out.loyalty, redeemedRecredited: r?.pointsRecredited ?? 0 };
+      }
     }
     if (review) out.review = review;
     return out;
