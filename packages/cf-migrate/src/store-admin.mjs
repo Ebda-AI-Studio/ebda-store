@@ -406,6 +406,25 @@ async function doDiff({ sql }) {
   return json({ ok: true, total, tables: out });
 }
 
+/**
+ * Empty `tables`. The BEFORE DELETE guards (append-only history, retained documents) on the tables named in `liftGuardsOf` are
+ * dropped first and re-created last, from their own SQL. The CALLER must hold ONE transaction around this call: a failure then rolls
+ * back the rows AND the guards, and no other code ever runs while a guard is down. There is deliberately no flag that switches a
+ * guard off, because a flag could be raised by normal code or left raised by a crash (APPEND-ONLY-1222).
+ */
+export function wipeTables(sql, tables, liftGuardsOf) {
+  const lift = new Set(liftGuardsOf);
+  const guards = sql
+    .exec(`SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name`)
+    .toArray()
+    .filter(g => lift.has(g.tbl_name) && /\bBEFORE\s+DELETE\b/i.test(g.sql));
+  // rows reference each other (and cycle): the foreign keys are checked once, at commit, when every table is empty
+  sql.exec('PRAGMA defer_foreign_keys = ON');
+  for (const g of guards) sql.exec(`DROP TRIGGER ${q(g.name)}`);
+  for (const t of tables) sql.exec(`DELETE FROM ${q(t)}`);
+  for (const g of guards) sql.exec(g.sql);
+}
+
 // UNSEAL wipes every application row and all bookkeeping so the store can be imported afresh. Only for a
 // retry AFTER a verified rollback; refuses without the exact confirmation string.
 function doUnseal(request, { sql, transactionSync }, body) {
@@ -415,9 +434,12 @@ function doUnseal(request, { sql, transactionSync }, body) {
   sql.exec('PRAGMA foreign_keys = OFF');
   try {
     transactionSync(() => {
-      // rows reference each other (and cycle): check the foreign keys once, at commit, when every table is empty
-      sql.exec('PRAGMA defer_foreign_keys = ON');
-      for (const t of appTables(sql)) sql.exec(`DELETE FROM ${q(t.table)}`);
+      // Only the gold_rates guard is lifted: retained fiscal documents and commerce_outcomes still refuse an unseal, as before.
+      wipeTables(
+        sql,
+        appTables(sql).map(t => t.table),
+        ['gold_rates']
+      );
       sql.exec('DELETE FROM cf_import_ledger');
       sql.exec('DELETE FROM cf_import_state');
       sql.exec('DROP TABLE IF EXISTS cf_seal_baseline');
