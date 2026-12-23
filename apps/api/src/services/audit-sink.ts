@@ -15,6 +15,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { cfBindings } from '../cf/bindings';
+import { redactErasedUserDetails, shopperPlatformMetaSql } from '../lib/audit-meta-redact';
+import { SHOPPER_ERASED_ID } from './shopper-platform-log';
 import logger from '../lib/logger';
 import { auditStoreLessOnD1 } from './platform/cutover';
 import { sendAlert } from './alerts.service';
@@ -99,8 +101,11 @@ async function writeDo(row: AuditRow): Promise<void> {
 async function writeD1(row: AuditRow): Promise<void> {
   const { d1Run } = await import('./platform/billing-d1.js');
   await d1Run(
+    // a shopper whose account is closed is cleaned by the same statement that writes the row (shopper-platform-log.ts)
     `INSERT OR IGNORE INTO platform_audit_log (id, actor_id, action, target_type, target_id, store_id, meta, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, CASE WHEN EXISTS (
+       SELECT 1 FROM platform_audit_log WHERE id = '${SHOPPER_ERASED_ID}' || ?2
+     ) THEN ${shopperPlatformMetaSql('?7')} ELSE ?7 END, ?8)`,
     row.id,
     row.userId ?? null,
     row.action,
@@ -212,9 +217,18 @@ export async function applyAuditRetry(
   deps: { pgInsert: (row: AuditRow) => Promise<void> }
 ): Promise<'done' | 'retry'> {
   try {
-    // An erasure that ran while this row waited must not be undone by the replay: the user id is dropped.
+    // An erasure that ran while this row waited must not be undone by the replay: the person's id, address, browser and
+    // identifiers are dropped.
     const row =
-      m.row.userId && (await userWasErased(m.row.userId)) ? { ...m.row, userId: null } : m.row;
+      m.row.userId && (await userWasErased(m.row.userId))
+        ? {
+            ...m.row,
+            userId: null,
+            ip: null,
+            userAgent: null,
+            details: redactErasedUserDetails(m.row.details),
+          }
+        : m.row;
     const targets = m.only ?? (await auditTargets(row));
     if (targets.includes('pg')) await deps.pgInsert(row);
     const cf = targets.filter(t => t !== 'pg');
@@ -222,6 +236,11 @@ export async function applyAuditRetry(
     // Closes the window between the tombstone check above and the write: an erasure that ran in between has already
     // passed this row by, so the user id is nulled here (idempotent, DO and D1 legs; the Postgres leg is erased by its own definer).
     if (row.userId && (await userWasErased(row.userId))) await unlinkWrittenRow(row, cf);
+    // A shopper's erasure leaves no platform tombstone: the store knows, and cleans the row that just landed.
+    if (row.userId && row.storeId && cf.includes('do')) {
+      const { storeRepo } = await import('../lib/repo-factory.js');
+      await (await storeRepo(row.storeId)).money?.scrubErasedShopperLog({ userId: row.userId });
+    }
     return 'done';
   } catch (err) {
     logger.warn({ err, auditId: m.row.id }, '[audit] retry failed; will redeliver');

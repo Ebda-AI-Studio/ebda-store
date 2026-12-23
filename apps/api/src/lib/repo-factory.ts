@@ -1033,6 +1033,8 @@ export interface MoneyClient {
   }>;
   /** The erasure finished: delete its saved scope (Ruling CF-R6A-3). */
   finalizeErasure(a: { userId: string }): Promise<{ deleted: number }>;
+  /** Cleans the shop-log rows of an erased shopper; no-op for anyone else. */
+  scrubErasedShopperLog(a: { userId: string }): Promise<{ scrubbed: number }>;
   /** Product lexical search on the DO's own index (Ruling CF-R6A-1). A read. */
   searchProducts(a: {
     raw: string;
@@ -1372,8 +1374,11 @@ export interface MoneyClient {
   ): Promise<{ expenseId: string; expenseNumber: string }>;
   /** Last paid-sale time (ms) per product, one grouped read (dead-stock scan). */
   lastPaidSales(a: { productIds: string[] }): Promise<{ sales: Record<string, number> }>;
-  /** Retention at 5 years: scrub up to `limit` old orders' personal snapshots (Ruling CF-JOBS-4B). */
-  orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
+  /** Retention at 5 years: scrub up to `limit` old orders' personal snapshots; `remaining` old orders still wait (Ruling CF-JOBS-4B). */
+  orderAnonymize(a: {
+    cutoffMs: number;
+    limit: number;
+  }): Promise<{ anonymized: number; remaining: number }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
   /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */
@@ -2136,6 +2141,7 @@ export function makeMoneyClient(
     searchProducts: a => call('searchProducts', a),
     eraseShopper: a => call('eraseShopper', a),
     finalizeErasure: a => call('finalizeErasure', a),
+    scrubErasedShopperLog: a => call('scrubErasedShopperLog', a),
     searchCustomers: a => call('searchCustomers', a),
     createAdminOrder: (a, key) => call('createAdminOrder', a, key),
     recoveryCoupon: (a, key) => call('recoveryCoupon', a, key),

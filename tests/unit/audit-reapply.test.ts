@@ -60,6 +60,7 @@ vi.mock('../../apps/api/src/lib/logger', () => {
   return { default: { info: log, warn: log, error: log, debug: log } };
 });
 vi.mock('../../apps/api/src/lib/repo-factory', () => ({
+  storeRepo: async () => ({ money: { scrubErasedShopperLog: async () => ({ scrubbed: 0 }) } }),
   storeWritesToDo: async () => {
     if (h.homeUnknown) throw new Error('store not found');
     return h.onDo;

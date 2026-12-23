@@ -157,6 +157,69 @@ export interface EraseShopperResult {
   walletNotesScrubbed: boolean;
 }
 
+/** lib/audit-meta-redact.ts's direct identifiers without address, payer and message; tests/unit/erase-shopper-parity pins it. */
+// pq-allow(unused-export): test seam, imported by tests/unit/erase-shopper-parity.test.ts
+export const SHOP_LOG_IDENTIFIER_KEYS = [
+  'email',
+  'phone',
+  'mobile',
+  'ip',
+  'ipAddress',
+  'ip_address',
+  'userAgent',
+  'user_agent',
+  'name',
+  'firstName',
+  'lastName',
+  'fullName',
+  'payerName',
+];
+const paths = (at: string) => SHOP_LOG_IDENTIFIER_KEYS.map(k => `'$${at}."${k}"'`).join(', ');
+// two calls: D1 and Durable Object SQLite cap the arguments of one function at 32
+const DETAILS_UNLINKED = `json_remove(json_remove(json_remove(details, ${paths('')}), ${paths('."before"')}), ${paths('."after"')})`;
+
+/** Rows the shopper wrote keep what was done and when, not from where or their identifiers. Money facts in `details` stay. */
+function scrubShopLog(db: SyncSql, storeId: string, userId: string): number {
+  return db.run(
+    // an admin who acted as the shopper (`impersonatedBy`) keeps the address and browser on the row: they are the admin's
+    `UPDATE audit_logs SET
+       ip_address = CASE WHEN json_extract(details, '$.impersonatedBy') IS NULL THEN NULL ELSE ip_address END,
+       user_agent = CASE WHEN json_extract(details, '$.impersonatedBy') IS NULL THEN NULL ELSE user_agent END,
+       details = ${DETAILS_UNLINKED}
+      WHERE store_id = ? AND user_id = ?`,
+    [storeId, userId]
+  ).changes;
+}
+
+/**
+ * For a log row that landed late (a queued retry): cleans the rows of a shopper who is being or has been erased here, and
+ * does nothing for anyone else. The saved ledger covers a running erasure, `erased_at` a finished one.
+ */
+export function scrubErasedShopperLog(
+  db: SyncSql,
+  a: { storeId: string; userId: string }
+): { scrubbed: number } {
+  if (!a.storeId || !a.userId) NOT_FOUND();
+  return db.transactionSync(() => {
+    db.run(ERASURE_LEDGER_DDL, []);
+    const running = db.all('SELECT 1 FROM erasure_ledger WHERE user_id = ? AND store_id = ?', [
+      a.userId,
+      a.storeId,
+    ]);
+    // the sign-in table is created by the first shopper account (customer-auth.ts, which imports this file)
+    const hasAccounts = db.all(
+      `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_cauth_users'`,
+      []
+    );
+    const finished = hasAccounts.length
+      ? db.all('SELECT 1 FROM _cauth_users WHERE id = ? AND erased_at IS NOT NULL', [a.userId])
+      : [];
+    return {
+      scrubbed: running.length || finished.length ? scrubShopLog(db, a.storeId, a.userId) : 0,
+    };
+  });
+}
+
 const NOT_FOUND = (): never => {
   throw new MoneyError('BAD_ARGS', 'erase input', 400);
 };
@@ -545,6 +608,9 @@ export function eraseShopper(db: SyncSql, a: EraseShopperInput): EraseShopperRes
           r.buyer_key,
         ]);
     }
+
+    // 12. the shop's log: rows the shopper wrote
+    scrubShopLog(db, storeId, userId);
     return out;
   });
 }

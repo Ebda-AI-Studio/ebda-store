@@ -25,12 +25,14 @@ tests/unit/legal-followups-1130.test.tsx
 tests/unit/admin-i18n-route-namespaces.test.ts
 # == every other scanner (code PRs only; a docs-only PR does not run these) ==
 # scanners through a module or script they import or run (about 32 s of test time together, read from a full CI run)
+tests/unit/closed-store-purge-paging.test.ts
 tests/unit/env-docs-parity.test.ts
 tests/unit/api-money-leaves-in-piastres.test.ts
 tests/unit/ops/host-lock.test.ts
 tests/unit/clear-on-empty-gate.test.ts
 tests/unit/admin-i18n-literal-gate.test.ts
 tests/unit/ci-tap-targets-on-pr.test.ts
+tests/unit/r2-store-image-refs.test.ts
 tests/unit/route-inventory-script.test.ts
 tests/unit/ops/prepush-scanner-cache.test.ts
 tests/unit/editor-matrix.test.ts
@@ -165,6 +167,7 @@ tests/unit/api-error-envelope-registry.test.ts
 tests/unit/arabic-accessible-names.test.tsx
 tests/unit/assistant-tools-products-confirm.test.ts
 tests/unit/audit-meta-redaction.test.ts
+tests/unit/audit-own-address-erasure.test.ts
 tests/unit/autoplay-gate.test.ts
 tests/unit/b2b-buyer-identity.test.ts
 tests/unit/b2b-invalidate-callsites.test.ts

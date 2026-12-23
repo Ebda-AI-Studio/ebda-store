@@ -17,6 +17,7 @@ import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
 import { shopperOneSignalPlayerIds } from './shopper-push-ids';
 import { runShopperErasure } from './shopper-erasure-flow';
+import { eraseShopperPlatformLog, markShopperSignInLines } from './shopper-platform-log';
 import { eraseHubUserData, exportHubUserPlatform } from './platform/hub-user-data';
 import crypto from 'crypto';
 import {
@@ -62,6 +63,8 @@ import {
 import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
 import { buyerKeyForErasure } from '../lib/wa/buyer-key';
+import { dropRecipientDeadLetters } from '../lib/dead-letter';
+import { purgeShopProducts, purgeShopProductsNow } from '../lib/shop-purge';
 import { exportCiOutcomes } from '../lib/ci/export';
 import { ciSinceDay } from '../lib/ci/layout';
 import {
@@ -312,6 +315,36 @@ export interface EraseOutcome {
  */
 export function eraseNeedsCrmReview(o: EraseOutcome): boolean {
   return o.crmChecked && o.crmAmbiguous;
+}
+
+/**
+ * An erased shopper's failed mails and texts keep their address and body. Called with the email and phone as they were, once the
+ * store has agreed to the erasure and before a later step can blank them. Never throws. The lists have no time limit, so a drop
+ * that could not run leaves the address and message for good: it pages, naming the store and account only.
+ */
+async function dropFailedMessages(
+  who: { storeId: string; email: string | null; phone: string | null },
+  userId: string
+): Promise<void> {
+  try {
+    const client = redis.isAvailable() ? redis.getClient() : null;
+    if (!client) throw new Error('redis unavailable');
+    await dropRecipientDeadLetters(client, who);
+  } catch (err) {
+    const context = { userId, storeId: who.storeId };
+    logger.error({ err, ...context }, '[auth.eraseAccount] failed messages not removed');
+    await sendAlert({
+      level: 'p1',
+      source: 'auth.eraseAccount',
+      title: 'An erased account kept its failed mails and texts',
+      // one page per account: a Redis outage during the nightly sweep must not show only the first
+      throttleBy: userId,
+      body:
+        'The erasure succeeded but `email:failed` / `sms:failed` could not be cleaned, and these lists have no ' +
+        "time limit. Remove that account's entries in that store by hand.",
+      context,
+    }).catch(() => undefined);
+  }
 }
 
 /**
@@ -2406,6 +2439,8 @@ export class AuthService {
         actorId,
         capWindowMs: SEND_CAP_WINDOW_MS,
       });
+      // The DO section has committed and detached the reviews: purge now, whatever happens to the steps below.
+      await purgeShopProductsNow(user.storeId);
       // the wallet audit row Postgres writes for a self-service / cron erasure (a merchant-scoped one writes none)
       if (
         opts.scopeStoreId === undefined &&
@@ -2474,11 +2509,14 @@ export class AuthService {
     // What the merchant-CRM scrub actually did (#1880) — returned to the
     // caller so a partial erasure is recorded and shown, not just logged.
     const outcome: EraseOutcome = { crmChecked: false, crmRowsScrubbed: 0, crmAmbiguous: false };
+    // The store the erasure ran in, for the failed-message removal and the stored-page purge below.
+    let erasedStoreId: string | undefined;
 
     const anonymize = async (tx: Prisma.TransactionClient) => {
       // The ambient store of this erasure: the shopper's own store (self-service,
       // retention cron) or the merchant route's store (== user.storeId, checked above).
       const eraseStoreId = user.storeId ?? currentStoreId();
+      erasedStoreId = eraseStoreId;
       // ORDERING: the WhatsApp-consent ownership proof reads the shopper's delivered orders, so it MUST run
       // before the order scrub below nulls `customerId` and the address snapshots (afterwards it would
       // always be false and the current number's consent row would silently survive the erasure). It runs
@@ -2962,6 +3000,18 @@ export class AuthService {
       logger.warn({ err, userId }, '[auth.eraseAccount] account/erased enqueue failed')
     );
 
+    // Removing a failed mail or text is permanent, so it waits for the commit too. `user` still holds the address and phone as
+    // they were before `anonymize`; the match stays inside the store the erasure ran in.
+    const { email, phone } = user;
+    const messagesStoreId = erasedStoreId;
+    if (messagesStoreId)
+      await deferAfterTenantCommit('auth.erase.failed-messages', () =>
+        dropFailedMessages({ storeId: messagesStoreId, email, phone }, userId)
+      );
+
+    // A stored product page still carries the erased shopper's name in its review data. Waits for the commit; never throws.
+    if (erasedStoreId) await purgeShopProducts(erasedStoreId);
+
     return outcome;
   }
 
@@ -3048,11 +3098,13 @@ export class AuthService {
       key && user.phone && (await phoneOnOwnOrder(storeId, userId, user.phone, db as never))
         ? key
         : undefined;
+    // while the address is still known (auth.service.ts keys a sign-in by `loginGate.lockoutKey`)
+    await markShopperSignInLines(userId, loginGate.lockoutKey(user.email, storeId));
     const { erase: doErase, identity: auth } = await runShopperErasure(
       { storeId, userId },
       {
-        erase: () =>
-          doMoney.eraseShopper({
+        erase: async () => {
+          const erasedRows = await doMoney.eraseShopper({
             userId,
             role: user.role,
             email: user.email,
@@ -3064,7 +3116,13 @@ export class AuthService {
             capWindowMs: SEND_CAP_WINDOW_MS,
             // the shopper's own closure refuses while an order / return is in flight; the cron and the merchant route do not
             refuseOpen: opts.refuseOpen ?? actorId === userId,
-          }),
+          });
+          // The store half has committed, and a stored product page still carries the name in its review data. Both steps
+          // run here, not after the ones below: any of those can fail and leave the erasure half done. A retry repeats them.
+          await dropFailedMessages({ storeId, email: user.email, phone: user.phone }, userId);
+          await purgeShopProductsNow(storeId);
+          return erasedRows;
+        },
         eraseIdentity: () =>
           client.call<{ erased: boolean; tokenVersion: number | null }>('eraseCustomer', {
             userId,
@@ -3076,6 +3134,11 @@ export class AuthService {
     );
     if (auth.tokenVersion !== null)
       await pushTokenVersion(userId, auth.tokenVersion, 'auth.eraseAccount.revoke-sessions');
+    // The platform log, before anything later writes a row for this shopper. The account is already closed, so a failure
+    // here does not fail the request: the account/erased job does it again and is retried.
+    await eraseShopperPlatformLog(userId).catch(err =>
+      logger.warn({ err, userId }, '[auth.eraseAccount] platform log not cleaned yet')
+    );
     // The stale Postgres copy of the same person goes too (queued + P1 if Postgres is unreachable).
     await scrubOrEnqueue(userId, storeId);
     if (doErase.receiptIds.length > 0)

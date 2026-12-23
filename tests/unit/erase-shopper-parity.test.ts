@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STORE_DO_REGISTRY } from '../../apps/api/src/cf/erasure/registry';
-import { eraseShopper } from '../../packages/repo/src/do/erase-shopper';
+import { AUDIT_META_PII_KEYS } from '../../apps/api/src/lib/audit-meta-redact';
+import { eraseShopper, SHOP_LOG_IDENTIFIER_KEYS } from '../../packages/repo/src/do/erase-shopper';
 
 type Verdict =
   // `by`: the engine is eraseShopper unless the row is removed by eraseCustomer (customer-auth.ts), the sign-in half.
@@ -104,8 +105,9 @@ const PARITY: Record<string, Verdict> = {
     do: 'row kept (tracking, outcome), the delivery address is overwritten',
   },
   audit_logs: {
-    how: 'kept',
-    reason: 'the actor trail; Postgres keeps it, the PDPL job removes network identifiers',
+    how: 'handled',
+    pg: 'row kept; network identifiers removed by a later job',
+    do: 'row kept; address, browser and identifiers removed with the erasure',
   },
   customer_rfm_snapshots: {
     how: 'kept',
@@ -144,12 +146,17 @@ describe('shopper erasure parity (registry vs Postgres eraseAccount)', () => {
           : new RegExp(`(UPDATE|FROM|INTO)\\s+${t}\\b`).test(src);
       if (v.how === 'handled' && !/cascade/.test(v.pg))
         expect(touched, `${t} is marked handled but the engine never touches it`).toBe(true);
-      if (v.how === 'kept' && t !== 'audit_logs')
+      if (v.how === 'kept')
         expect(
           new RegExp(`DELETE FROM ${t}\\b`).test(src),
           `${t} is marked kept but the engine deletes from it`
         ).toBe(false);
     }
+  });
+
+  it('the shop log loses the identifiers a user erasure removes, except the three nothing has decided for shoppers', () => {
+    const kept = ['before', 'after', 'reason', 'note', 'address', 'payer', 'message'];
+    expect(SHOP_LOG_IDENTIFIER_KEYS).toEqual(AUDIT_META_PII_KEYS.filter(k => !kept.includes(k)));
   });
 
   it('a campaign recipient is never deleted without the in-window anonymise running first', () => {

@@ -56,7 +56,8 @@ export interface PurgeLedger {
   wipedAt?: number;
 }
 export interface PurgePorts {
-  listClosed(): Promise<ClosedStore[]>;
+  /** The next `limit` closed stores after `after`, oldest closing first (ties by id). */
+  listClosed(after: ClosedStore | null, limit: number): Promise<ClosedStore[]>;
   fiscalSummary(storeId: string): Promise<FiscalSummary>;
   /** Latest created_at over the store's billing_events / instapay_receipts / manual_payment_claims (they outlive the store), or null. */
   platformRecordsLastAt(storeId: string): Promise<number | null>;
@@ -220,12 +221,28 @@ export async function purgeOneClosedStore(
   }
 }
 
+/** Closed stores per run: a few calls each, far inside the 10,000 subrequests one Worker run may make. */
+const PURGE_PAGE = 500;
+
+/**
+ * One page of closed stores. `next` is where the following run must start, or null when the list ended. A store kept for its tax
+ * documents stays on the list for years, so the page moves past it: a fixed "oldest 500" would hide every store closed later.
+ */
 export async function runClosedStorePurge(
   p: PurgePorts,
-  opts: { now: number; live: boolean }
-): Promise<PurgeResult[]> {
+  opts: { now: number; live: boolean; after?: ClosedStore | null; acted?: number }
+): Promise<{ results: PurgeResult[]; next: ClosedStore | null; acted: number }> {
+  const page = await p.listClosed(opts.after ?? null, PURGE_PAGE);
   const results: PurgeResult[] = [];
-  for (const s of await p.listClosed())
-    results.push(await purgeOneClosedStore(p, s, opts.now, opts.live));
-  return results;
+  // Reading on must not do more in one night than one page ever could. `acted` counts the stores of this night that were wiped or
+  // got their notice; past one page of them, the rest of the night is a dry run and the next night goes on. An abort counts too,
+  // because the wipe itself may have happened before it.
+  let acted = opts.acted ?? 0;
+  for (const s of page) {
+    const live = opts.live && acted < PURGE_PAGE;
+    const r = await purgeOneClosedStore(p, s, opts.now, live);
+    if (live && ['purged', 'aborted', 'notice_sent'].includes(r.outcome)) acted += 1;
+    results.push(r);
+  }
+  return { results, next: page.length < PURGE_PAGE ? null : page[page.length - 1]!, acted };
 }

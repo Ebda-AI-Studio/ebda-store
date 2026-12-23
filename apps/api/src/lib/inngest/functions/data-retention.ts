@@ -7,10 +7,15 @@ import { acrossOpts, alarmStoreId } from '../../jobs/store-scope';
 import { storeMoney, storeRepo } from '../../repo-factory';
 import { AuthService, eraseNeedsCrmReview } from '../../../services/auth.service';
 import { postgresRemovedOnThisWorker } from '../../postgres-present';
+import { eraseWholeBacklog } from '../../erasure-backlog';
 import logger from '../../logger';
 import { shippingAddressNotAnonymized } from './order-anonymize-where';
 import { inngest } from '../client';
-import { sweepPendingErasures } from '../../../services/pending-erasure-sweep';
+import {
+  PENDING_ERASURE_PAGE,
+  sweepPendingErasures,
+} from '../../../services/pending-erasure-sweep';
+import { sendAlert } from '../../../services/alerts.service';
 import { rollUpAiCallMeter } from '../../../services/ai-call-meter-rollup';
 import { auditLog } from '../../../middleware/security';
 import { purgeReplaceBackupsAcrossStores } from '../../../services/catalogue-replace-backup.service';
@@ -57,6 +62,42 @@ const ORDER_ANONYMIZE_RETENTION_DAYS = 365 * 5; // 1825 days
 const ABANDONED_CART_BATCH_CAP = 10_000;
 const USER_ANONYMIZE_BATCH_CAP = 200;
 const ORDER_ANONYMIZE_BATCH_CAP = 500;
+
+const SOFT_DELETED_CONTINUE_EVENT = 'retention/soft-deleted.continue';
+/** The last account tried. Not named `storeId`: a job event with that field is read as a run about one store. */
+interface AccountCursor {
+  store: string;
+  user: string;
+}
+
+/** Remember that an account failed, so the next month offers its place to the others first. Never throws. */
+async function noteFailedErasure(storeId: string, userId: string): Promise<void> {
+  try {
+    const route = await customerAuthRoute(storeId, { write: true });
+    if (route.kind === 'do') await route.client.call('noteErasureRetry', { userId, ok: false });
+  } catch (err) {
+    logger.warn({ err, storeId, userId }, 'soft-deleted-user-anonymize: failure not written down');
+  }
+}
+
+/** Accounts past the limit on the whole platform, as a number; null when any store could not be counted. Never throws. */
+async function countExpiredAccounts(before: number): Promise<number | null> {
+  try {
+    let total = 0;
+    for (const storeId of await doStoreIdList()) {
+      const route = await customerAuthRoute(storeId, { write: false }).catch(err => {
+        if ((err as { code?: unknown }).code === CUSTOMER_ACCOUNTS_NOT_MOVED) return null;
+        throw err;
+      });
+      if (route?.kind === 'do')
+        total += await route.client.call<number>('expiredDeletedCount', { before });
+    }
+    return total;
+  } catch (err) {
+    logger.error({ err }, 'soft-deleted-user-anonymize: waiting accounts could not be counted');
+    return null;
+  }
+}
 
 export const abandonedCartPurge: JobDef = inngest.createFunction(
   {
@@ -203,22 +244,32 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
     id: 'soft-deleted-user-anonymize-monthly',
     name: 'Anonymize customer users soft-deleted > 12 months ago',
     retries: 2,
-    triggers: [{ cron: '0 2 1 * *' }],
+    triggers: [{ cron: '0 2 1 * *' }, { event: SOFT_DELETED_CONTINUE_EVENT }],
   },
-  async ({ step }) => {
+  async ({ event, step }) => {
     const cutoff = new Date(Date.now() - SOFT_DELETED_USER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    // Without `ERASE_WHOLE_BACKLOG` a month TRIES at most one batch, as it always did (a try that fails may already have erased a
+    // part, so tries are what is limited): accounts that never failed first, then the failed ones, and the rest is counted.
+    // With it, a run that filled its batch queues the next one, behind the last account tried, until nobody is left.
+    const whole = eraseWholeBacklog();
+    const after: AccountCursor | null = event.data?.after ?? null;
+    let failed: number = event.data?.failed ?? 0;
+    // a follow-up run that finds the setting switched off erases nobody; it only counts
+    const batch = after && !whole ? 0 : USER_ANONYMIZE_BATCH_CAP;
 
     // Already-erased rows have email `erased-<uuid>@anonymized.local`
     // (see AuthService.eraseAccount). Skip those — re-running the
     // erase transaction is idempotent but wastes a write per row.
     // FORCE RLS: cross-tenant cron — use withRlsBypass throughout.
     // Customers live in their store's scope: found store by store.
-    const candidates = await step.run('find-candidates', async () => {
+    const page = await step.run('find-candidates', async () => {
+      let unread: number = event.data?.unreadStores ?? 0;
+      let next: AccountCursor | null = null;
       // No Postgres on this Worker (Ruling NZ-D23): there are no Postgres customer rows to find; the DO stores below are the source.
-      const found: Array<{ id: string; storeId?: string }> = postgresRemovedOnThisWorker()
-        ? []
-        : (
-            await acrossStoresFlat(storeId =>
+      const pgRows =
+        after || postgresRemovedOnThisWorker()
+          ? []
+          : await acrossStoresFlat(storeId =>
               prisma.user.findMany({
                 where: {
                   storeId,
@@ -229,33 +280,79 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
                 select: { id: true },
                 take: USER_ANONYMIZE_BATCH_CAP,
               })
-            )
-          ).slice(0, USER_ANONYMIZE_BATCH_CAP);
+            );
+      // The Postgres half has no cursor (no deployed Worker has Postgres): a full batch there counts as a store not read to the end.
+      if (pgRows.length >= USER_ANONYMIZE_BATCH_CAP) unread += 1;
+      const found: Array<{ id: string; storeId?: string }> = pgRows.slice(
+        0,
+        USER_ANONYMIZE_BATCH_CAP
+      );
       // N-9: customers of stores served by their StoreDO are that DO's; their Postgres rows are stale copies.
-      for (const storeId of await doStoreIdList()) {
-        if (found.length >= USER_ANONYMIZE_BATCH_CAP) break;
-        // a store whose accounts were never moved is skipped as before (the route raised its P1); it never stops the other stores
-        const route = await customerAuthRoute(storeId, { write: false }).catch(err => {
-          if ((err as { code?: unknown }).code === CUSTOMER_ACCOUNTS_NOT_MOVED) return null;
-          throw err;
-        });
-        if (route?.kind !== 'do') continue;
-        const ids = await route.client.call<string[]>('expiredDeleted', {
-          before: cutoff.getTime(),
-          limit: USER_ANONYMIZE_BATCH_CAP - found.length,
-        });
-        for (const id of ids) found.push({ id, storeId });
+      const stores = (await doStoreIdList()).sort().filter(id => !after || id >= after.store);
+      const unreadStores = new Set<string>();
+      for (const failedBefore of whole ? [undefined] : [false, true]) {
+        for (const storeId of stores) {
+          const from = after?.store === storeId ? after.user : '';
+          const room = batch - found.length;
+          if (room <= 0) {
+            next ??= { store: storeId, user: from };
+            break;
+          }
+          if (unreadStores.has(storeId)) continue;
+          try {
+            const route = await customerAuthRoute(storeId, { write: false });
+            if (route.kind !== 'do') continue;
+            const ids = await route.client.call<string[]>('expiredDeleted', {
+              before: cutoff.getTime(),
+              limit: room,
+              after: from,
+              failedBefore,
+            });
+            for (const id of ids) found.push({ id, storeId });
+            if (ids.length >= room) {
+              next = { store: storeId, user: ids[ids.length - 1]! };
+              break;
+            }
+          } catch (err) {
+            // a store whose accounts were never moved is skipped as before (the route raised its P1)
+            if ((err as { code?: unknown }).code === CUSTOMER_ACCOUNTS_NOT_MOVED) continue;
+            // one store that does not answer never stops the others; it is counted and reported at the end
+            unreadStores.add(storeId);
+            logger.error({ err, storeId }, 'soft-deleted-user-anonymize: store could not be read');
+          }
+        }
+        if (next) break;
       }
-      return found;
+      // A short hiccup must not cost a store a whole month: ask the silent ones once more, with the places that are left.
+      for (const storeId of [...unreadStores]) {
+        const room = batch - found.length;
+        if (room <= 0) break;
+        try {
+          const route = await customerAuthRoute(storeId, { write: false });
+          const ids =
+            route.kind === 'do'
+              ? await route.client.call<string[]>('expiredDeleted', {
+                  before: cutoff.getTime(),
+                  limit: room,
+                  after: after?.store === storeId ? after.user : '',
+                })
+              : [];
+          for (const id of ids) found.push({ id, storeId });
+          if (ids.length < room) unreadStores.delete(storeId);
+          else if (!whole) {
+            // the limit is reached: the rest of this store is in the count of those who wait
+            unreadStores.delete(storeId);
+            next = { store: storeId, user: ids[ids.length - 1]! };
+          }
+        } catch (err) {
+          logger.error({ err, storeId }, 'soft-deleted-user-anonymize: store still not readable');
+        }
+      }
+      return { found, next, unread: unread + unreadStores.size };
     });
-
-    if (candidates.length === 0) {
-      logger.info({ cutoff }, 'soft-deleted-user-anonymize: nothing to anonymize');
-      return { anonymized: 0 };
-    }
+    const candidates = page.found;
 
     let anonymized = 0;
-    let failed = 0;
     for (const { id, storeId: doStore } of candidates) {
       // Each user gets its own step.run so a single failure doesn't
       // abort the whole batch — Inngest retries the failed step
@@ -278,8 +375,9 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
         });
         anonymized += 1;
       } catch (err) {
-        // Keep going — log the failure, leave the row for next month.
+        // Keep going — log the failure, leave the row for next month, behind the accounts that never failed.
         failed += 1;
+        if (doStore) await noteFailedErasure(doStore, id);
         logger.error(
           { err, userId: id, cutoff },
           'soft-deleted-user-anonymize: row failed, will retry next run'
@@ -287,11 +385,59 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
       }
     }
 
+    const counts = { failed, unreadStores: page.unread };
+    if (page.next && !whole) {
+      // Everything still past the limit, less the accounts tried just now that failed (reported as failed). null = not countable.
+      const total = await countExpiredAccounts(cutoff.getTime());
+      const waiting = total === null ? null : Math.max(0, total - failed);
+      const done = waiting === 0 && failed === 0 && page.unread === 0;
+      const report = { anonymized, ...counts, waiting, done };
+      logger.warn(
+        { cutoff, ...report },
+        'soft-deleted-user-anonymize: monthly limit reached, the rest was counted'
+      );
+      if (!done) {
+        await sendAlert({
+          level: failed > 0 || page.unread > 0 ? 'p1' : 'info',
+          source: 'cron.soft-deleted-user-anonymize',
+          scope: 'platform',
+          title: 'Monthly erasure of deleted accounts stopped at its limit',
+          body: `${anonymized} account(s) erased. Still waiting past the 12-month limit: ${waiting ?? 'could not be counted'}. ${failed} failed, ${page.unread} store(s) could not be read. ERASE_WHOLE_BACKLOG=true erases all of them in one go and cannot be undone.`,
+          context: { ...counts, waiting },
+        }).catch(() => undefined);
+      }
+      return report;
+    }
+    if (page.next) {
+      logger.warn(
+        { cutoff, anonymized, ...counts, after: page.next },
+        'soft-deleted-user-anonymize: not finished, more accounts remain'
+      );
+      // The LAST act: a retry repeats an idempotent batch, and a follow-up that cannot be queued fails the run loudly.
+      await step.sendEvent('continue', {
+        name: SOFT_DELETED_CONTINUE_EVENT,
+        data: { after: page.next, ...counts },
+      });
+      return { anonymized, ...counts, done: false };
+    }
+    const done = failed === 0 && page.unread === 0;
+    if (!done) {
+      await sendAlert({
+        level: 'p1',
+        source: 'cron.soft-deleted-user-anonymize',
+        scope: 'platform',
+        title: 'Monthly erasure of deleted accounts did not reach everyone',
+        body: `${failed} account(s) could not be erased and ${page.unread} store(s) could not be read. Their data is still there. The next run is on the 1st of next month; the Worker log names each one.`,
+        context: counts,
+      }).catch(() => undefined);
+    }
     logger.info(
-      { cutoff, candidates: candidates.length, anonymized, failed },
-      'soft-deleted-user-anonymize: completed'
+      { cutoff, candidates: candidates.length, anonymized, ...counts, done },
+      done
+        ? 'soft-deleted-user-anonymize: completed'
+        : 'soft-deleted-user-anonymize: ended with accounts not reached'
     );
-    return { anonymized, failed };
+    return { anonymized, ...counts, done };
   }
 );
 
@@ -334,16 +480,38 @@ export const orderAnonymizeAtFiveYears: JobDef = inngest.createFunction(
       const out = await step.run('anonymize-do', async () => {
         const money = await storeMoney(only);
         if (!money) throw new Error(`order-anonymize-5y: no money client for DO store ${only}`);
-        return money.orderAnonymize({
-          cutoffMs: cutoff.getTime(),
-          limit: ORDER_ANONYMIZE_BATCH_CAP,
-        });
+        // One batch a month, as always. With `ERASE_WHOLE_BACKLOG`, batch after batch until one changes nothing (a scrubbed order
+        // never matches again, so this ends).
+        let anonymized = 0;
+        for (;;) {
+          const batch = await money.orderAnonymize({
+            cutoffMs: cutoff.getTime(),
+            limit: ORDER_ANONYMIZE_BATCH_CAP,
+          });
+          anonymized += batch.anonymized;
+          if (batch.anonymized === 0 || batch.remaining === 0 || !eraseWholeBacklog())
+            return { anonymized, waiting: batch.remaining };
+        }
       });
-      logger.info(
-        { cutoff, storeId: only, anonymized: out.anonymized },
-        'order-anonymize-5y: completed (durable object)'
+      const done = out.waiting === 0;
+      logger[done ? 'info' : 'warn'](
+        { cutoff, storeId: only, ...out },
+        done
+          ? 'order-anonymize-5y: completed (durable object)'
+          : 'order-anonymize-5y: monthly limit reached, more old orders wait (durable object)'
       );
-      return { anonymized: out.anonymized, failed: 0 };
+      if (!done) {
+        await sendAlert({
+          level: 'info',
+          source: 'cron.order-anonymize-5y',
+          scope: 'store',
+          store: { id: only, name: only },
+          title: 'Monthly scrub of five-year-old orders stopped at its limit',
+          body: `${out.anonymized} order(s) scrubbed, ${out.waiting} still wait. ERASE_WHOLE_BACKLOG=true scrubs all of them in one go and cannot be undone.`,
+          context: { ...out },
+        }).catch(() => undefined);
+      }
+      return { ...out, failed: 0, done };
     }
 
     // FORCE RLS: cross-tenant cron — use withRlsBypass throughout.
@@ -434,11 +602,14 @@ export const pendingErasureSweep: JobDef = inngest.createFunction(
           return route.kind === 'do'
             ? route.client.call<Array<{ userId: string; tries: number; status: string }>>(
                 'pendingErasures',
-                {
-                  limit: 100,
-                }
+                { limit: PENDING_ERASURE_PAGE }
               )
             : [];
+        },
+        wholeBacklog: eraseWholeBacklog(),
+        count: async storeId => {
+          const route = await customerAuthRoute(storeId, { write: false });
+          return route.kind === 'do' ? route.client.call<number>('pendingErasureCount', {}) : 0;
         },
         lock: (storeId, userId) => AuthService.lockStuckShopper(userId, storeId),
         erase: (storeId, userId) =>

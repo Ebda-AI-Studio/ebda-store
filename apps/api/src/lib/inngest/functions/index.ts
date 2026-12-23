@@ -76,6 +76,7 @@ import { domainClaimSweep } from './domain-claim-sweep';
 import { providerActivationLedgerReconcile } from './provider-activation-ledger-reconcile';
 import { closedStorePurge } from './closed-store-purge';
 import { legalEvidenceRetention } from './legal-evidence-retention';
+import { failedMessageAge } from './failed-message-age';
 import { r2OrphanSweep } from './r2-orphan-sweep';
 import { paymentAbandonmentSweep } from './payment-abandonment-sweep';
 import { paymentWebhookProcess } from './payment-webhook-process';
@@ -215,6 +216,8 @@ const allInngestFunctions: JobDef[] = [
   providerActivationLedgerReconcile,
   closedStorePurge,
   legalEvidenceRetention,
+  // Daily count of failed mails/SMS past 30 days. Removal gated on FAILED_MESSAGE_EXPIRY_APPLY=true.
+  failedMessageAge,
   // Weekly R2 orphan sweep: lists bucket vs DB references and reports
   // orphans via logger + Telegram. Deletion gated on R2_ORPHAN_SWEEP_APPLY=true.
   r2OrphanSweep,

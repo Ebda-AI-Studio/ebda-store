@@ -14,6 +14,7 @@ import {
 } from '../../ci/erase';
 import { inngest } from '../client';
 import { storeRepo } from '../../repo-factory';
+import { eraseShopperPlatformLog } from '../../../services/shopper-platform-log';
 
 /**
  * Third-party Right-to-Erasure propagation (GDPR Art. 17 and applicable
@@ -54,6 +55,10 @@ export const accountErasedPropagation: JobDef = inngest.createFunction(
       // Customer Intelligence (PDPL): the buyer's rows in R2 `ebda-ci` and their index entries. Analytics
       // Engine holds no buyer key, so there is nothing to erase there. Not a Worker (Node)? no bucket.
       step.run('erase-ci-outcomes', () => eraseCiOutcomes(userId, ciScope, ciProven)),
+      // SHOPPER-LOGS-ERASE-1222: only a shopper's closure names a store (auth.service.ts eraseOnDo)
+      step.run('erase-platform-log', async () => {
+        if (typeof storeId === 'string' && storeId) await eraseShopperPlatformLog(userId);
+      }),
     ]);
 
     // Re-throw (aggregated) if a step ultimately failed after Inngest's

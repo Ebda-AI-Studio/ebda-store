@@ -2199,7 +2199,8 @@ router.delete(
             userId: req.user!.userId,
             resourceType: 'user',
             resourceId: id,
-            details: { email: target.email, role: target.role, backend: 'store-do' },
+            // no e-mail address: the audit row outlives the erasure it records
+            details: { role: target.role, backend: 'store-do' },
             ip: req.ip,
             userAgent: req.headers['user-agent'],
           });
@@ -2244,7 +2245,8 @@ router.delete(
         userId: req.user!.userId,
         resourceType: 'user',
         resourceId: id,
-        details: { email: target.email, role: target.role },
+        // no e-mail address: the audit row outlives the erasure it records
+        details: { role: target.role },
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       });

@@ -53,17 +53,81 @@ export function redactErasedUserDetails(details: unknown): unknown {
   return kept;
 }
 
+/** The keys under `details` where writers put the address of the person a row is about (auth, sign-up, lockout, admin, staff). */
+const ADDRESS_KEYS = ['email', 'staffEmail', 'to'];
+
+/**
+ * The audit writer keeps the caller's fields under `details` (services/audit-sink.ts), where the top-level paths below do not look.
+ * A field directly under `details` whose value is the erased person's OWN e-mail (bound as `?2`) goes: it is their user reference.
+ * Another person's address and everything inside before / after / reason / note stay as written (AUDIT-META-KEEP-1).
+ */
+export const ownAddressMetaSql = (column = 'meta'): string =>
+  `json_remove("${column}", ${ADDRESS_KEYS.map(
+    k =>
+      `CASE WHEN lower(json_extract("${column}", '$.details.${k}')) = lower(?2) THEN '$.details.${k}' ELSE '$."_none"' END`
+  ).join(', ')})`;
+
+/** Closing a shopper account does not remove these three: no recorded decision covers them. */
+const NOT_CUT_FOR_SHOPPERS: readonly string[] = ['address', 'payer', 'message'];
+const SHOPPER_IDENTIFIERS = DIRECT_IDENTIFIERS.filter(k => !NOT_CUT_FOR_SHOPPERS.includes(k));
+
 /** D1 allows at most 32 arguments per SQL function call, so the paths are removed in nested calls of at most this many. */
 const JSON_REMOVE_CHUNK = 30;
 
-/** User erasure: direct identifiers go, before / after / reason / note stay (identifiers nested in before / after go). */
-export const userErasureMetaSql = (column = 'meta'): string => {
-  const paths = [
-    ...DIRECT_IDENTIFIERS.map(k => `'$."${k}"'`),
-    ...['before', 'after'].flatMap(w => DIRECT_IDENTIFIERS.map(k => `'$."${w}"."${k}"'`)),
-  ];
+/**
+ * A closed SHOPPER account in `platform_audit_log`, whose `meta` is `{ details, ipAddress, userAgent }`: identifiers leave
+ * `details` (and its before / after); the address and browser go unless an admin acted as the shopper (`details.impersonatedBy`),
+ * because they are then the admin's. `value` is a column or a parameter holding valid JSON.
+ */
+export const shopperPlatformMetaSql = (value: string): string => {
+  const paths = ['', '."before"', '."after"'].flatMap(at =>
+    SHOPPER_IDENTIFIERS.map(k => `'$."details"${at}."${k}"'`)
+  );
+  let sql = value;
+  for (let i = 0; i < paths.length; i += JSON_REMOVE_CHUNK)
+    sql = `json_remove(${sql}, ${paths.slice(i, i + JSON_REMOVE_CHUNK).join(', ')})`;
+  return `(CASE WHEN json_extract(${value}, '$.details.impersonatedBy') IS NULL
+    THEN json_remove(${sql}, '$.ipAddress', '$.userAgent') ELSE ${sql} END)`;
+};
+
+const removeSql = (column: string, paths: string[]): string => {
   let sql = `"${column}"`;
   for (let i = 0; i < paths.length; i += JSON_REMOVE_CHUNK)
     sql = `json_remove(${sql}, ${paths.slice(i, i + JSON_REMOVE_CHUNK).join(', ')})`;
   return sql;
 };
+
+/** User erasure: direct identifiers go, before / after / reason / note stay (identifiers nested in before / after go). */
+export const userErasureMetaSql = (column = 'meta'): string =>
+  removeSql(column, [
+    ...DIRECT_IDENTIFIERS.map(k => `'$."${k}"'`),
+    ...['before', 'after'].flatMap(w => DIRECT_IDENTIFIERS.map(k => `'$."${w}"."${k}"'`)),
+  ]);
+
+// PRIVACY-DELETE-1222 (row 3888): e-mail, phone, name, IP and browser. Not `to`: on a change line it says what happened.
+const PERSON_KEYS = [
+  'email',
+  'staffEmail',
+  'targetEmail',
+  'phone',
+  'mobile',
+  'name',
+  'firstName',
+  'lastName',
+  'fullName',
+  'ip',
+  'ipAddress',
+  'ip_address',
+  'userAgent',
+  'user_agent',
+];
+const underDetails = ['$.details', '$.details.before', '$.details.after'].flatMap(at =>
+  PERSON_KEYS.map(k => `'${at}.${k}'`)
+);
+
+/** A line ABOUT the erased person (they are its target): their identifiers go from details, its before and its after. */
+export const aboutUserMetaSql = (column = 'meta'): string => removeSql(column, underDetails);
+
+/** A sign-in or sign-up line with their address has nobody on it: the identifiers go from the whole line. */
+export const nobodyLineMetaSql = (column = 'meta'): string =>
+  removeSql(column, ["'$.ipAddress'", "'$.userAgent'", ...underDetails]);

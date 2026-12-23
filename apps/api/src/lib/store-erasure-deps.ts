@@ -1,9 +1,11 @@
 import { cfBindings } from '../cf/bindings';
 import { eraseStorePlatformData, type D1Like } from '../cf/erasure/platform-subject';
 import { paymentsErasurePort } from '../services/billing/payments-erasure';
+import { redis } from '../services/redis.service';
+import { dropStoreDeadLetters } from './dead-letter';
 import { purgeStoreVectors } from './search/purge-store-vectors';
 import { purgeTaxChangeRecords } from './tax-change-purge';
-import { purgeStoreCi, purgeStoreMedia } from './store-media-purge';
+import { purgeStoreCi, purgeStoreMedia, purgeStorePrivateFiles } from './store-media-purge';
 import { storeDo } from './store-backend';
 import type { anonymiseDeletedStore } from './store-delete-post-commit';
 
@@ -15,7 +17,7 @@ type AnonymiseDeps = Parameters<typeof anonymiseDeletedStore>[1];
  * "erasure pending" marker) when the process died in between. Every step is idempotent.
  *
  * Which steps apply: the platform D1 rows (staff, API keys, invite addresses, the card reference), the payer fields of InstaPay receipts
- * and claims, the Vectorize product vectors, the VAT-change records, the R2 media and the customer-intelligence objects hold the store's
+ * and claims, the Vectorize product vectors, the VAT-change records, the R2 media, the private files, the failed mails and texts and the customer-intelligence objects hold the store's
  * people or payment instruments WHEREVER the store lived, and no store-side cascade reaches them, so they run for EVERY store. Only the
  * StoreDO's own anonymisation (`eraseDo`) is limited to a store that lived on its Durable Object. `evict` (the cache eviction, supplied by
  * the caller because it lives in StoreService) is the last step and never fails the run (a cache that cannot be evicted expires on its TTL).
@@ -55,6 +57,13 @@ export function storeErasureDeps(
     purgeVectors: id => purgeStoreVectors(id),
     purgeTaxChange: id => purgeTaxChangeRecords(id),
     purgeMedia: (id, requestId) => purgeStoreMedia(id, requestId, opts.ownerUserId),
+    purgePrivateFiles: (id, requestId) => purgeStorePrivateFiles(id, requestId, opts.ownerUserId),
+    purgeFailedMessages: async id => {
+      if (!cfBindings()) return 0; // Node tests, like the bucket steps
+      const client = redis.isAvailable() ? redis.getClient() : null;
+      if (!client) throw new Error('the failed-message lists are not reachable');
+      return dropStoreDeadLetters(client, id);
+    },
     purgeCi: (id, requestId) => purgeStoreCi(id, requestId, opts.ownerUserId),
     ...(opts.evict ? { evictCaches: opts.evict } : {}),
   };

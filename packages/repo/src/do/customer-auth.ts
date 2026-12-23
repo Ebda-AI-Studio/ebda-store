@@ -654,15 +654,42 @@ export function newest(db: SyncSql, a: { limit: number; ids?: string[] }): Res<C
   );
 }
 
-/** Soft-deleted accounts past the retention cutoff that are not yet anonymised (the retention cron's candidates). */
-export function expiredDeleted(db: SyncSql, a: { before: number; limit: number }): Res<string[]> {
+/**
+ * Soft-deleted accounts past the retention cutoff that are not yet anonymised (the retention cron's candidates), by id; `after`
+ * continues behind the last id already tried. `failedBefore` picks one half: false = never failed (`noteErasureRetry` has no row),
+ * true = failed before, fewest tries first. A caller with few places asks for the first half first, so a failing account never
+ * blocks the others.
+ */
+export function expiredDeleted(
+  db: SyncSql,
+  a: { before: number; limit: number; after?: string; failedBefore?: boolean }
+): Res<string[]> {
+  db.run(ERASURE_RETRY_DDL, []);
+  const half =
+    typeof a.failedBefore === 'boolean'
+      ? `AND r.user_id IS ${a.failedBefore ? 'NOT ' : ''}NULL`
+      : '';
   return ok(
     db
       .all(
-        `SELECT id FROM _cauth_users WHERE deleted_at IS NOT NULL AND deleted_at < ? AND erased_at IS NULL LIMIT ?`,
-        [a.before, Math.min(Math.max(1, a.limit | 0), 1000)]
+        `SELECT u.id AS id FROM _cauth_users u LEFT JOIN erasure_retry r ON r.user_id = u.id
+          WHERE u.deleted_at IS NOT NULL AND u.deleted_at < ? AND u.erased_at IS NULL AND u.id > ? ${half}
+          ORDER BY ${a.failedBefore ? 'r.tries, ' : ''}u.id LIMIT ?`,
+        [a.before, a.after ?? '', Math.min(Math.max(1, a.limit | 0), 1000)]
       )
       .map(r => r.id as string)
+  );
+}
+
+/** How many accounts `expiredDeleted` still has to offer (a number only). */
+export function expiredDeletedCount(db: SyncSql, a: { before: number }): Res<number> {
+  return ok(
+    Number(
+      db.all(
+        `SELECT COUNT(*) AS n FROM _cauth_users WHERE deleted_at IS NOT NULL AND deleted_at < ? AND erased_at IS NULL`,
+        [a.before]
+      )[0]?.n ?? 0
+    )
   );
 }
 
@@ -690,10 +717,32 @@ export function pendingErasures(
            FROM erasure_ledger l JOIN _cauth_users u ON u.id = l.user_id
            LEFT JOIN erasure_retry r ON r.user_id = u.id
           WHERE u.erased_at IS NULL AND l.created_at < ? AND COALESCE(r.next_at, 0) <= ?
+          ORDER BY COALESCE(r.next_at, 0), l.created_at, u.id
           LIMIT ?`,
         [now - PENDING_ERASURE_MIN_AGE_MS, now, Math.min(Math.max(1, a.limit | 0), 500)]
       )
       .map(r => ({ userId: r.id as string, tries: Number(r.tries), status: String(r.status) }))
+  );
+}
+
+/** How many accounts `pendingErasures` would offer now (a number only). */
+export function pendingErasureCount(
+  db: SyncSql,
+  _a: Record<string, never>,
+  now = Date.now()
+): Res<number> {
+  db.run(ERASURE_LEDGER_DDL, []);
+  db.run(ERASURE_RETRY_DDL, []);
+  return ok(
+    Number(
+      db.all(
+        `SELECT COUNT(*) AS n
+           FROM erasure_ledger l JOIN _cauth_users u ON u.id = l.user_id
+           LEFT JOIN erasure_retry r ON r.user_id = u.id
+          WHERE u.erased_at IS NULL AND l.created_at < ? AND COALESCE(r.next_at, 0) <= ?`,
+        [now - PENDING_ERASURE_MIN_AGE_MS, now]
+      )[0]?.n ?? 0
+    )
   );
 }
 
@@ -704,7 +753,11 @@ export function noteErasureRetry(
   now = Date.now()
 ): Res<{ tries: number }> {
   db.run(ERASURE_RETRY_DDL, []);
-  if (a.ok) {
+  // An account whose sign-in record is already erased has nothing left to retry: a row for it would never be cleared.
+  const erased = db.all('SELECT 1 FROM _cauth_users WHERE id = ? AND erased_at IS NOT NULL', [
+    a.userId,
+  ]);
+  if (a.ok || erased.length > 0) {
     db.run('DELETE FROM erasure_retry WHERE user_id = ?', [a.userId]);
     return ok({ tries: 0 });
   }

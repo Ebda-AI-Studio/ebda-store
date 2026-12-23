@@ -75,6 +75,7 @@ import {
   ERASURE_LEDGER_DDL,
   eraseShopper,
   finalizeErasure,
+  scrubErasedShopperLog,
   type EraseShopperInput,
 } from './erase-shopper';
 import { matchingCustomers } from './search-customers';
@@ -300,6 +301,7 @@ export type MoneyOpName =
   | 'searchProducts'
   | 'eraseShopper'
   | 'finalizeErasure'
+  | 'scrubErasedShopperLog'
   | 'searchCustomers'
   | 'createAdminOrder'
   | 'recoveryCoupon'
@@ -463,6 +465,7 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'searchProducts',
   'eraseShopper',
   'finalizeErasure',
+  'scrubErasedShopperLog',
   'searchCustomers',
   'createAdminOrder',
   'recoveryCoupon',
@@ -1344,6 +1347,9 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   /** The erasure finished: the saved scope (ids and hashes) is deleted (Ruling CF-R6A-3). */
   finalizeErasure: (db, storeId, a) =>
     finalizeErasure(db, { storeId, userId: id(a.userId, 'userId') }),
+  /** A late shop-log row of an erased shopper is cleaned; no-op for anyone else. */
+  scrubErasedShopperLog: (db, storeId, a) =>
+    scrubErasedShopperLog(db, { storeId, userId: id(a.userId, 'userId') }),
   /** Product lexical search (admin palette, lists, storefront; Ruling CF-R6A-1): the ids, best name match first. A read. */
   searchProducts: (db, storeId, a) => {
     const o = (a.opts ?? {}) as Record<string, unknown>;

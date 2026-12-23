@@ -11,7 +11,12 @@
  * engine over the REAL platform schema and fails when a personal-data table is not reachable from it (or not on its allowlist).
  * Money records are never deleted: actor columns are replaced, payer fields are the payments erasure port's job (N-27).
  */
-import { userErasureMetaSql } from '../../lib/audit-meta-redact';
+import {
+  aboutUserMetaSql,
+  nobodyLineMetaSql,
+  ownAddressMetaSql,
+  userErasureMetaSql,
+} from '../../lib/audit-meta-redact';
 import classification from '../../../../../packages/cf-schema/erasure-classification.json';
 
 export interface D1Like {
@@ -195,6 +200,44 @@ export async function erasePlatformSubject(
       )
       .bind(s.userId)
   );
+  // lines about the person, and lines with nobody on them that carry their address (sign-in, failed sign-in, sign-up): PRIVACY-DELETE-1222
+  stmts.push(
+    d1
+      .prepare(
+        `UPDATE "platform_audit_log" SET "meta" = ${aboutUserMetaSql()} WHERE "target_id" = ?1 AND json_valid("meta")`
+      )
+      .bind(s.userId)
+  );
+  if (s.email)
+    stmts.push(
+      d1
+        .prepare(
+          `UPDATE "platform_audit_log" SET "meta" = ${nobodyLineMetaSql()} WHERE "actor_id" IS NULL AND "target_id" IS NULL AND CASE WHEN json_valid("meta") THEN lower(json_extract("meta", '$.details.email')) = lower(?1) ELSE 0 END`
+        )
+        .bind(s.email)
+    );
+  // the same rows: the person's own address under `details` (sign-up, lockout and admin rows carry it there)
+  if (s.email)
+    stmts.push(
+      d1
+        .prepare(
+          `UPDATE "platform_audit_log" SET "meta" = ${ownAddressMetaSql()} WHERE ("actor_id" = ?1 OR "target_id" = ?1) AND json_valid("meta")`
+        )
+        .bind(s.userId, s.email)
+    );
+  // lines somebody ELSE wrote that name the person's address (an invitation, a store made for them): that one field goes
+  if (s.email)
+    for (const [key, actions] of [
+      ['staffEmail', "'staff.invited', 'staff.added'"],
+      ['ownerEmail', "'store.provisioned'"],
+    ])
+      stmts.push(
+        d1
+          .prepare(
+            `UPDATE "platform_audit_log" SET "meta" = json_remove("meta", '$.details.${key}') WHERE "action" IN (${actions}) AND CASE WHEN json_valid("meta") THEN lower(json_extract("meta", '$.details.${key}')) = lower(?1) ELSE 0 END`
+          )
+          .bind(s.email)
+      );
   for (const [table, cols] of Object.entries(plan.actor))
     for (const [col, replacement] of Object.entries(cols))
       stmts.push(
