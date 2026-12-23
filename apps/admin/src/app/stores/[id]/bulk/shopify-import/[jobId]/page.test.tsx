@@ -439,6 +439,177 @@ describe('import result', () => {
     expect(screen.getByText(/منتجات الاستيراد ده بس هي اللي بتتمسك/)).toBeTruthy();
   });
 
+  it('undoes an import only after a second press, then says what was deleted and what was kept (row 1058)', async () => {
+    let items = [
+      itemFixture({ title: 'Linen shirt' }),
+      itemFixture({ title: 'Sold bag' }),
+      itemFixture({ kind: 'collection', title: 'Summer' }),
+    ];
+    let counts: Record<string, number> = { created: 2 };
+    const edge = installEdge([
+      jobRoute(() => jobFixture({ itemCounts: counts })),
+      ({ method, path }) => itemsRoute(items)({ method, path, body: undefined }),
+      ({ method, path }) => {
+        if (method !== 'POST' || path !== `${BASE}/undo`) return null;
+        const kept = {
+          itemId: items[1].id,
+          kind: 'product',
+          title: 'Sold bag',
+          reason: 'SOLD' as const,
+        };
+        // the server deletes products only: the collection keeps its row and its claim
+        items = items.map(i => (i.title === 'Linen shirt' ? { ...i, status: 'undone' } : i));
+        counts = { created: 1, undone: 1 };
+        const hidden = (itemId: string, kind: string, title: string) => ({
+          itemId,
+          kind,
+          title,
+          reason: 'HIDDEN' as const,
+        });
+        return {
+          data: {
+            products: 1,
+            kept: [
+              kept,
+              hidden(items[2].id, 'collection', 'Summer'),
+              hidden('g', 'page', 'About us'),
+            ],
+          },
+        };
+      },
+    ]);
+    const undoCalls = () => edge.calls.filter(c => c.path === `${BASE}/undo`);
+    ui();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo the import' }));
+    expect(screen.getByRole('alertdialog').textContent).toMatch(
+      /restore them from this page for 30 days.*We keep any product you published.*Collections and pages are not deleted/
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'No, keep them' }));
+    expect(undoCalls()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo the import' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete them' }));
+    expect(await screen.findByText('The import was undone')).toBeTruthy();
+    expect(undoCalls()).toHaveLength(1);
+    expect(screen.getByText('1 draft product deleted')).toBeTruthy();
+    expect(screen.getByText('1 product was kept because it is in an order')).toBeTruthy();
+    // what stayed hidden, by name, and why
+    expect(screen.getByText('1 collection stayed hidden')).toBeTruthy();
+    expect(screen.getByText('Summer')).toBeTruthy();
+    expect(screen.getByText('1 page stayed hidden')).toBeTruthy();
+    expect(screen.getByText('About us')).toBeTruthy();
+    expect(
+      screen.getByText(/never deletes collections or pages.*import this shop again/)
+    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Publish 1 product' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo the import' })).toBeNull();
+  });
+
+  it('names a draft the undo could not be sure about, and why it stayed', async () => {
+    const items = [itemFixture({ title: 'Linen shirt' })];
+    installEdge([
+      jobRoute(() => jobFixture()),
+      ({ method, path }) => itemsRoute(items)({ method, path, body: undefined }),
+      ({ method, path }) =>
+        method === 'POST' && path === `${BASE}/undo`
+          ? {
+              data: {
+                products: 0,
+                kept: [
+                  { itemId: items[0].id, kind: 'product', title: 'Old draft', reason: 'UNSURE' },
+                ],
+              },
+            }
+          : null,
+    ]);
+    ui();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo the import' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete them' }));
+    expect(
+      await screen.findByText('1 product was kept because we cannot tell whether you changed it')
+    ).toBeTruthy();
+    expect(screen.getByText('Old draft')).toBeTruthy();
+  });
+
+  it('lists what the undo removed and restores one, saying why when it cannot', async () => {
+    let removed = [
+      { itemId: 'r1', title: 'Linen shirt' },
+      { itemId: 'r2', title: 'Wool hat' },
+    ];
+    let refuse = true;
+    const edge = installEdge([
+      jobRoute(() => jobFixture({ itemCounts: { undone: removed.length } })),
+      ({ method, path }) => itemsRoute([])({ method, path, body: undefined }),
+      ({ method, path }) =>
+        method === 'GET' && path === `${BASE}/removed`
+          ? { data: { items: removed, total: removed.length } }
+          : null,
+      ({ method, path, body }) => {
+        if (method !== 'POST' || path !== `${BASE}/restore`) return null;
+        if (refuse)
+          return {
+            status: 409,
+            error: { code: 'SKU_TAKEN', details: { messageEn: 'Change that SKU first.' } },
+          };
+        removed = removed.filter(r => r.itemId !== (body as { itemId: string }).itemId);
+        return { data: { restored: true } };
+      },
+    ]);
+    ui();
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Linen shirt' }));
+    expect(await screen.findByText('Change that SKU first.')).toBeTruthy();
+    refuse = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Linen shirt' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Restore Linen shirt' })).toBeNull()
+    );
+    expect(screen.getByRole('button', { name: 'Restore Wool hat' })).toBeTruthy();
+    expect(edge.calls.filter(c => c.path === `${BASE}/restore`).map(c => c.body)).toEqual([
+      { itemId: 'r1' },
+      { itemId: 'r1' },
+    ]);
+  });
+
+  it('a refused undo says so in plain words and can be tried again', async () => {
+    installEdge([
+      jobRoute(() => jobFixture()),
+      itemsRoute(products()),
+      ({ method, path }) =>
+        method === 'POST' && path === `${BASE}/undo`
+          ? { status: 500, error: { code: 'INTERNAL_ERROR' } }
+          : null,
+    ]);
+    ui();
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo the import' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, delete them' }));
+    expect(await screen.findByText(/Something went wrong on our side/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo the import' })).toBeTruthy();
+  });
+
+  it('offers no undo when everything the import made is already published', async () => {
+    installEdge([
+      jobRoute(() => jobFixture({ status: 'done' })),
+      itemsRoute([itemFixture({ title: 'Live hat', flags: ['PUBLISHED'] })]),
+    ]);
+    ui();
+    expect(await screen.findByText(/1 product is already published/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo the import' })).toBeNull();
+  });
+
+  it('offers no second undo when only the hidden collections and pages are left', async () => {
+    installEdge([
+      jobRoute(() => jobFixture({ itemCounts: { undone: 1 } })),
+      itemsRoute([
+        itemFixture({ title: 'Linen shirt', status: 'undone' }),
+        itemFixture({ kind: 'collection', title: 'Summer' }),
+      ]),
+    ]);
+    ui();
+    expect(await screen.findByText('The products this import added were deleted.')).toBeTruthy();
+    expect(await screen.findByText(/nothing to publish yet/)).toBeTruthy(); // the lists are read
+    expect(screen.queryByRole('button', { name: 'Undo the import' })).toBeNull();
+  });
+
   it('renders the result in Egyptian Arabic', async () => {
     installEdge([jobRoute(() => jobFixture()), itemsRoute(products())]);
     ui('ar');
