@@ -8,6 +8,7 @@ import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
 import { apiFetch } from '../../../../../../lib/api';
 import { useRequireFeature } from '../../../../../../hooks/useRequireFeature';
+import { useSingleFlight } from '../../../../../../hooks/useSingleFlight';
 
 import { Button } from '@/components/ui/Button';
 export default function OrderInvoicePage() {
@@ -64,17 +65,23 @@ export default function OrderInvoicePage() {
     handlePrint();
   }, [handlePrint]);
 
-  const handleEmail = useCallback(async () => {
-    try {
-      const res = await apiFetch(`/api/v1/stores/${storeId}/orders/${orderId}/invoice/email`, {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error();
-      toastSuccess(t('toast.emailSent'));
-    } catch {
-      toastError(t('errors.emailFailed'));
-    }
-  }, [storeId, orderId, t, toastError, toastSuccess]);
+  // A second press while the first is still going would mail the shopper the invoice twice.
+  const once = useSingleFlight();
+  const handleEmail = useCallback(
+    () =>
+      once('email', async () => {
+        try {
+          const res = await apiFetch(`/api/v1/stores/${storeId}/orders/${orderId}/invoice/email`, {
+            method: 'POST',
+          });
+          if (!res.ok) throw new Error();
+          toastSuccess(t('toast.emailSent'));
+        } catch {
+          toastError(t('errors.emailFailed'));
+        }
+      }),
+    [once, storeId, orderId, t, toastError, toastSuccess]
+  );
 
   if (gate) return gate;
 

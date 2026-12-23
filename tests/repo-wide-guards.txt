@@ -464,4 +464,5 @@ tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
 tests/unit/customers-truncated-notice.test.ts
 tests/unit/mail-product-names.test.ts
+tests/unit/admin-write-errors.test.ts
 tests/unit/admin-settings-save-after-failed-load.test.ts

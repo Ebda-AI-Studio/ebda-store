@@ -269,12 +269,16 @@ fiscalArchiveRoutes.get(
         live = rows.filter(s => s.storeExists).map(s => s.storeId);
       }
       // Live stores get their period totals + tax / ETA status; a deleted store has no live tables, so null.
+      // A live store whose totals fail stays on the list and is counted, so the screen says that something is missing.
       const summaries = new Map(
         (
           await hubFanout(
             live,
             id => fiscalStoreSummary(id, period),
-            (id, err) => logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed')
+            (id, err) => {
+              unreadable++;
+              logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed');
+            }
           )
         ).map(r => [r.storeId, r.value])
       );
