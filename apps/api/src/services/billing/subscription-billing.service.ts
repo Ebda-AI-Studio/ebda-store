@@ -92,6 +92,7 @@ import {
   restoreRevokedGrants,
   revokeGrantsForEvent,
   shiftedByGrants,
+  pendingGrantBeneficiaries,
   sweepFreeMonthGrants,
 } from './grants.service';
 import {
@@ -114,11 +115,13 @@ import {
 import { applyAddonGrant, replaceQueuedTerms } from './addon-grant';
 import { ADDON_MARKER_PREFIX, ADDON_PLAN_PREFIX, skuOfPlanCode } from './addon-catalog';
 import { SETTLE_LEASE, SETTLE_LEASE_MS } from './settle-lease';
-import { renewDueAddons } from './addon-renewal';
+import { countAddonTermsInRenewalWindow, renewDueAddons } from './addon-renewal';
+import { cairoDay, claimCycleRun, finishCycleRun, type SweepsMode } from './billing-cycle-runs';
 import { auditLog } from '../../middleware/security';
 import { instapayHandle, instapayMobile, instapayQrUrl, supportContact } from './manual-config';
 import {
   claimGraceStage,
+  countUnsentGraceNotices,
   deliverGraceStage,
   findReminderCandidates,
   resendUnsentGraceNotices,
@@ -2005,6 +2008,203 @@ export async function expireStaleCheckouts(now: Date): Promise<number> {
   return parts.reduce((n, p) => n + p.value.count, 0);
 }
 
+// ───────────────── the daily sweeps (BILLING-SWEEPS-1221, register row 3504) ─────────────────
+// Plan: docs/plans/2026-12-21-billing-cycle-caller.md. These six passes have no other caller. `billing-renewal-daily` runs them as ONE
+// step before it reads the due list (a granted month, a settled stuck charge or a booked reversal moves who is due today), and
+// `runBillingCycle` (the operator re-run) calls the same function, so the pass list and its order exist once.
+// The deferred-webhook pass is NOT here: the `*/15` cron owns it.
+
+// pq-allow(unused-export): the pass names are the keys of the summary the daily job returns
+export type SweepPass =
+  | 'stuckCharges'
+  | 'freeMonthGrants'
+  | 'planTiers'
+  | 'gatewayReversals'
+  | 'graceNoticeResend'
+  | 'addonRenewal';
+
+/** The one order. The stuck sweep runs first (Ruling P10-2 e: a store with a charge in flight must be settled before grants or tiers look at it). */
+// pq-allow(unused-export): test seam, imported by tests/unit/billing-sweeps.test.ts
+export const SWEEP_PASSES: readonly SweepPass[] = [
+  'stuckCharges',
+  'freeMonthGrants',
+  'planTiers',
+  'gatewayReversals',
+  'graceNoticeResend',
+  'addonRenewal',
+];
+
+// pq-allow(unused-export): the return type of runBillingSweeps
+export interface SweepsSummary {
+  mode: SweepsMode;
+  day: string;
+  /** `ran` = the passes ran (live) or were counted (shadow); `skipped_done` = today's run in this mode already finished; `off` = nothing ran. */
+  status: 'ran' | 'skipped_done' | 'off';
+  /** live: how many things the pass did; shadow: how many it WOULD do (a count of candidates, never a decision). */
+  passes: Record<SweepPass, { count: number; errors: number }>;
+}
+
+const emptyPasses = (): SweepsSummary['passes'] => ({
+  stuckCharges: { count: 0, errors: 0 },
+  freeMonthGrants: { count: 0, errors: 0 },
+  planTiers: { count: 0, errors: 0 },
+  gatewayReversals: { count: 0, errors: 0 },
+  graceNoticeResend: { count: 0, errors: 0 },
+  addonRenewal: { count: 0, errors: 0 },
+});
+
+/**
+ * SHADOW: what each pass would look at, with READ-ONLY queries only. It never calls a pass, so it cannot claim a notice (no Redis
+ * sentinel), send mail or a bell, drop a cache, call a provider, settle or book anything, or alert. The one thing it may do outside
+ * its own run row is the single summary line the caller sends.
+ */
+async function countSweepCandidates(now: Date): Promise<SweepsSummary['passes']> {
+  const passes = emptyPasses();
+  const run = async (pass: SweepPass, count: () => Promise<number>) => {
+    try {
+      passes[pass].count = await count();
+    } catch (err) {
+      passes[pass].errors++;
+      logger.error({ err, pass }, '[billing] shadow sweep count failed');
+    }
+  };
+  await run('stuckCharges', async () => {
+    const rows = await ledgerRowsAcrossStores(
+      {
+        type: { in: ['renewal', 'upgrade'] },
+        status: 'pending',
+        createdAt: { lt: new Date(now.getTime() - STUCK_CHARGE_AFTER_MS) },
+      },
+      'shadow stuck scan'
+    );
+    return rows.filter(r => r.provider !== 'instapay').length;
+  });
+  await run('freeMonthGrants', async () => {
+    return (await pendingGrantBeneficiaries()).length;
+  });
+  await run('planTiers', async () => ((await onD1()) ? (await planTierDriftD1(200)).length : 0));
+  await run('gatewayReversals', async () => {
+    let active: BillingProvider;
+    try {
+      active = getBillingProvider(); // resolves the configured provider; makes no gateway call
+    } catch {
+      return 0; // card billing is off (InstaPay only): no gateway to ask
+    }
+    if (!active.listReversals) return 0;
+    const since = new Date(now.getTime() - REVERSAL_LOOKBACK_DAYS * 86_400_000);
+    const charges = await ledgerRowsAcrossStores(
+      {
+        provider: active.name,
+        type: { in: CARD_MONEY_IN_TYPES },
+        status: 'succeeded',
+        providerRef: { not: null },
+        createdAt: { gte: since },
+      },
+      'shadow reversal scan'
+    );
+    return charges.length;
+  });
+  await run('graceNoticeResend', () => countUnsentGraceNotices(now));
+  await run('addonRenewal', async () => {
+    const r = await countAddonTermsInRenewalWindow(now);
+    passes.addonRenewal.errors += r.scanErrors; // a store whose scan failed: the total is too low, and the run says so
+    return r.count;
+  });
+  return passes;
+}
+
+/** LIVE: the six passes, in `SWEEP_PASSES` order. One failing pass never stops the next; each failure is counted and logged. */
+async function runSweepPasses(
+  now: Date,
+  provider?: BillingProvider
+): Promise<SweepsSummary['passes']> {
+  const passes = emptyPasses();
+  const run = async (pass: SweepPass, fn: () => Promise<number>) => {
+    try {
+      passes[pass].count = await fn();
+    } catch (err) {
+      passes[pass].errors++;
+      logger.error({ err, pass }, '[billing] sweep pass failed');
+    }
+  };
+  await run('stuckCharges', async () => {
+    const r = await sweepStuckCharges(now, provider);
+    return r.settled + r.notFound;
+  });
+  await run('freeMonthGrants', async () => {
+    const r = await sweepFreeMonthGrants(now);
+    return r.applied + r.created;
+  });
+  await run('planTiers', async () => (await reconcilePlanTiers()).repaired);
+  await run(
+    'gatewayReversals',
+    async () => (await reconcileGatewayReversals(now, provider)).booked
+  );
+  await run('graceNoticeResend', () => resendUnsentGraceNotices(now));
+  await run('addonRenewal', () => renewDueAddons(now, provider));
+  return passes;
+}
+
+/**
+ * The daily sweeps. `off` does nothing. `shadow` (the default) counts what each pass would do and writes only its `billing_cycle_runs`
+ * row plus one info line. `live` runs the passes. With `record` (the daily job) a run already finished today in this mode is skipped,
+ * and one that died is resumed (every pass is idempotent); without it (the operator re-run) it always runs.
+ * Money is never computed here: counts only, so there is no amount to round.
+ */
+export async function runBillingSweeps(
+  now: Date,
+  provider: BillingProvider | undefined,
+  mode: SweepsMode,
+  opts: { record?: boolean } = {}
+): Promise<SweepsSummary> {
+  const day = cairoDay(now);
+  if (mode === 'off') return { mode, day, status: 'off', passes: emptyPasses() };
+  const record = opts.record ?? true;
+  if (record) {
+    let claim;
+    try {
+      claim = await claimCycleRun(day, mode, now);
+    } catch (err) {
+      // The daily job logs this error and goes on, so without an alert nobody would learn that the day has no sweeps.
+      await sendAlert({
+        level: 'p1',
+        title: `Billing sweeps (${mode}) did not start on ${day}`,
+        body: 'The run record could not be written, so no pass ran. The renewals of the day go on.',
+      }).catch(() => undefined);
+      throw err;
+    }
+    if (claim === 'done') return { mode, day, status: 'skipped_done', passes: emptyPasses() };
+  }
+  const passes =
+    mode === 'live' ? await runSweepPasses(now, provider) : await countSweepCandidates(now);
+  const summary: SweepsSummary = { mode, day, status: 'ran', passes };
+  if (record)
+    await finishCycleRun(day, mode, now, summary).catch(err =>
+      logger.error({ err }, '[billing] sweeps run record failed')
+    );
+  const errors = Object.values(passes).reduce((n, p) => n + p.errors, 0);
+  const line = SWEEP_PASSES.map(p => `${p}=${passes[p].count}`).join(' ');
+  if (mode === 'shadow' || record) {
+    // ONE summary line (shadow: the only alert a run that started may send). A live run with an erroring pass also raises one P1.
+    // Awaited: the instance can be stopped as soon as the job step returns, and an alert still in flight would be lost.
+    await sendAlert({
+      level: 'info',
+      title: `Billing sweeps (${mode}) ${day}`,
+      body:
+        mode === 'shadow'
+          ? `would do: ${line}; errors ${errors}`
+          : `did: ${line}; errors ${errors}`,
+    }).catch(() => undefined);
+  }
+  if (mode === 'live' && errors > 0)
+    await sendAlert({
+      level: 'p1',
+      title: `Billing sweeps: ${errors} pass error(s) on ${day}`,
+      body: SWEEP_PASSES.filter(p => passes[p].errors > 0).join(', '),
+    }).catch(() => undefined);
+  return summary;
+}
+
 /** One pass of the daily cycle. Idempotent: running it twice charges once. */
 export async function runBillingCycle(
   now: Date = new Date(),
@@ -2033,40 +2233,15 @@ export async function runBillingCycle(
     }
   }
   if (!only) {
-    // BILL-NOTICE-3: finish grace notices claimed by a run that died (or failed) before sending them.
-    try {
-      summary.reminders += await resendUnsentGraceNotices(now);
-    } catch (err) {
-      summary.errors++;
-      logger.error({ err }, '[billing] grace notice resend threw');
-    }
-  }
-  if (!only) {
-    // FOUNDING-1: apply pending free months / re-create lost ones before the due list is read (a granted month
-    // moves a store's due date). Never blocks the renewals below.
-    await sweepFreeMonthGrants(now).catch(err =>
-      logger.error({ err }, '[billing] free-month grant sweep failed')
-    );
-    // M-023: settle / hand on charges whose outcome never arrived, BEFORE the due list is read (a given-up
-    // renewal enters dunning and may be due again today).
+    // M-023: deferred webhooks (stored during a freeze) are applied BEFORE the sweeps and the due list. The `*/15` cron owns this
+    // pass too (cf/cron.ts); it is deliberately NOT part of `runBillingSweeps` (BILLING-SWEEPS-1221, reviewer change 1).
     await processDeferredBillingWebhooks().catch(err =>
       logger.error({ err }, '[billing] deferred webhook processing failed')
     );
-    await reconcilePlanTiers().catch(err =>
-      logger.error({ err }, '[billing] plan tier reconciliation failed')
-    );
-    await sweepStuckCharges(now, provider).catch(err =>
-      logger.error({ err }, '[billing] stuck-charge sweep failed')
-    );
-    // #837: refunds / chargebacks made outside Ebda that no webhook reported.
-    await reconcileGatewayReversals(now, provider).catch(err =>
-      logger.error({ err }, '[billing] reversal reconcile failed')
-    );
-  }
-  if (!only) {
-    await renewDueAddons(now, provider).catch(err =>
-      logger.error({ err }, '[billing] add-on renewal pass failed')
-    );
+    // The six sweeps, once, in their one order (see `runBillingSweeps`). An operator re-run is always live and keeps no run record.
+    const sweeps = await runBillingSweeps(now, provider, 'live', { record: false });
+    summary.errors += Object.values(sweeps.passes).reduce((n, p) => n + p.errors, 0);
+    summary.reminders += sweeps.passes.graceNoticeResend?.count ?? 0;
   }
   const ids = await findDueSubscriptionIds(now, only);
   for (const id of ids) {
