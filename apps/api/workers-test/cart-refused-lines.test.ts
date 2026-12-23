@@ -322,10 +322,16 @@ describe('cart lines checkout would refuse (StoreDO shop)', () => {
       body: { bundleId: made.json.data.bundle.id, quantity: 2 },
     });
     expect(added.status, added.text).toBe(201);
-    await merchant('PUT', `/${productId}`, { inventory: 1, allowBackorder: true });
-    const cart = (await call('/public/cart', { headers })).json.data.cart;
-    expect(cart.bundles).toMatchObject([{ quantity: 2, available: 2, unavailable: false }]);
-    expect((await guestOrder(headers)).status).toBeLessThan(300);
+    await merchant('PUT', `/${productId}`, { inventory: 1 });
+    // the product edit ignores `allowBackorder`; the bulk switch is what sets it
+    await merchant('POST', '/bulk-set-backorder', { enabled: true });
+    try {
+      const cart = (await call('/public/cart', { headers })).json.data.cart;
+      expect(cart.bundles).toMatchObject([{ quantity: 2, available: 2, unavailable: false }]);
+      expect((await guestOrder(headers)).status).toBeLessThan(300);
+    } finally {
+      await merchant('POST', '/bulk-set-backorder', { enabled: false });
+    }
   });
 
   it('flags a sizeless line once the product has sizes', async () => {

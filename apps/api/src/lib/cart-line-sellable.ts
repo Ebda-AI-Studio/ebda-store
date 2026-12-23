@@ -4,7 +4,7 @@
  * deleted or unpublished product, switched-off size, wholesale-only product for a non-member, and a line with no size on a
  * product that now has sizes.
  */
-export interface SellableLine {
+interface SellableLine {
   variantId?: string | null;
   variant?: { isActive?: boolean | null } | null;
   product: {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { lineCannotBeSold, type SellableLine } from '../../apps/api/src/lib/cart-line-sellable';
+import { lineCannotBeSold } from '../../apps/api/src/lib/cart-line-sellable';
+
+type SellableLine = Parameters<typeof lineCannotBeSold>[0];
 
 const ok: SellableLine = {
   variantId: 'v1',
