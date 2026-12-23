@@ -18,7 +18,9 @@ vi.mock('../../apps/api/src/middleware/rbac', () => ({
 vi.mock('../../apps/api/src/middleware/store-access', () => ({
   requireStoreAccess: (_r: unknown, _s: unknown, next: () => void) => next(),
 }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   writeLimiter: (_r: unknown, _s: unknown, next: () => void) => next(),
   auditLog: vi.fn(),
 }));

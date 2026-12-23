@@ -11,7 +11,10 @@ vi.mock('@api/lib/agent-checkout/link', async importOriginal => ({
   mintAgentCheckoutLink: mint,
   takeAgentLinkQuota: quota,
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));

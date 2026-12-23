@@ -46,7 +46,9 @@ vi.mock('@api/lib/identity-client', () => ({
 vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_q: any, _s: any, n: any) => n(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: m.audit,
   adminReadLimiter: (_q: unknown, _s: unknown, n: () => void) => n(),
 }));

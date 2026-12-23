@@ -69,9 +69,11 @@ vi.mock('@api/services/search-log.service', () => ({
   recordSearch: vi.fn(),
 }));
 vi.mock('@api/lib/after-tenant-commit', () => ({ deferAfterTenantCommit: vi.fn() }));
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     publicLimiter: pass,
     publicTenantLimiter: pass,
     storeResolveLimiter: pass,

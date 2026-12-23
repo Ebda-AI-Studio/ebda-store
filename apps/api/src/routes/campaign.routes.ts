@@ -12,7 +12,7 @@ import {
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { storeScopeContext } from '../middleware/tenant-context';
 import { AppError } from '../middleware/error-handler';
 import { storeDb, storeRepo, storeWriter } from '../lib/repo-factory';
@@ -74,7 +74,7 @@ const recipientsQuery = z.object({
 });
 
 // GET /stores/:storeId/campaigns — newest first, cursor-paginated.
-router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+router.get('/', adminReadLimiter, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { storeId } = req.params;
     const { cursor, limit } = listQuery.parse(req.query);
@@ -102,25 +102,29 @@ const audienceQuery = z.object({ campaignId: z.string().uuid().optional() });
 
 // GET /stores/:storeId/campaigns/audience — who a campaign would reach now. With ?campaignId=, `left` is who a Send of THAT
 // campaign would still mail: fewer than `count` once it has started.
-router.get('/audience', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const { campaignId } = audienceQuery.parse(req.query);
-    const r = await campaignReach(storeId, campaignId);
-    res.json({
-      success: true,
-      data: {
-        count: r.audience,
-        left: r.left,
-        dailyCap: r.dailyCap,
-        sentLast24h: r.sentLast24h,
-        remainingToday: r.remaining,
-      },
-    });
-  } catch (error) {
-    next(error);
+router.get(
+  '/audience',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { campaignId } = audienceQuery.parse(req.query);
+      const r = await campaignReach(storeId, campaignId);
+      res.json({
+        success: true,
+        data: {
+          count: r.audience,
+          left: r.left,
+          dailyCap: r.dailyCap,
+          sentLast24h: r.sentLast24h,
+          remainingToday: r.remaining,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 // POST /stores/:storeId/campaigns — create a draft. Sends nothing.
 router.post('/', writeLimiter, async (req: Request, res: Response, next: NextFunction) => {
@@ -148,72 +152,83 @@ router.post('/', writeLimiter, async (req: Request, res: Response, next: NextFun
 // transaction (30s expiry) open while it does.
 
 // GET /stores/:storeId/campaigns/:campaignId — detail + live status counts.
-router.get('/:campaignId', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const { campaignId } = idParam.parse(req.params);
-    const campaign = await findCampaignOr404(storeId, campaignId);
-    const groups = await (
-      await storeDb(storeId)
-    ).campaignRecipient.groupBy({
-      by: ['status'],
-      where: { campaignId, storeId },
-      _count: { _all: true },
-    });
-    const statusCounts = Object.fromEntries(
-      CAMPAIGN_RECIPIENT_STATUSES.map(s => [s, groups.find(g => g.status === s)?._count._all ?? 0])
-    );
-    // The exact predicate DELETE refuses on (`sentAt` set on any recipient) —
-    // a bounced/unsubscribed row can carry it too, so no status count stands in
-    // for it. Lets the admin hide a Delete that can only 409 (issue 2082).
-    const hasSendHistory =
-      (await (
+router.get(
+  '/:campaignId',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { campaignId } = idParam.parse(req.params);
+      const campaign = await findCampaignOr404(storeId, campaignId);
+      const groups = await (
         await storeDb(storeId)
-      ).campaignRecipient.findFirst({
-        where: { campaignId, storeId, sentAt: { not: null } },
-        select: { id: true },
-      })) !== null;
-    res.json({ success: true, data: { campaign, statusCounts, hasSendHistory } });
-  } catch (error) {
-    next(error);
+      ).campaignRecipient.groupBy({
+        by: ['status'],
+        where: { campaignId, storeId },
+        _count: { _all: true },
+      });
+      const statusCounts = Object.fromEntries(
+        CAMPAIGN_RECIPIENT_STATUSES.map(s => [
+          s,
+          groups.find(g => g.status === s)?._count._all ?? 0,
+        ])
+      );
+      // The exact predicate DELETE refuses on (`sentAt` set on any recipient) —
+      // a bounced/unsubscribed row can carry it too, so no status count stands in
+      // for it. Lets the admin hide a Delete that can only 409 (issue 2082).
+      const hasSendHistory =
+        (await (
+          await storeDb(storeId)
+        ).campaignRecipient.findFirst({
+          where: { campaignId, storeId, sentAt: { not: null } },
+          select: { id: true },
+        })) !== null;
+      res.json({ success: true, data: { campaign, statusCounts, hasSendHistory } });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 // GET /stores/:storeId/campaigns/:campaignId/recipients — per-recipient status.
-router.get('/:campaignId/recipients', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { storeId } = req.params;
-    const { campaignId } = idParam.parse(req.params);
-    const { cursor, limit, status } = recipientsQuery.parse(req.query);
-    await findCampaignOr404(storeId, campaignId);
-    const rows = await (
-      await storeDb(storeId)
-    ).campaignRecipient.findMany({
-      where: { campaignId, storeId, ...(status ? { status } : {}) },
-      select: {
-        id: true,
-        email: true,
-        locale: true,
-        status: true,
-        error: true,
-        sentAt: true,
-        unsubscribedAt: true,
-        customerId: true,
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: limit + 1,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
-    const hasMore = rows.length > limit;
-    const recipients = hasMore ? rows.slice(0, limit) : rows;
-    res.json({
-      success: true,
-      data: { recipients, nextCursor: hasMore ? recipients[recipients.length - 1].id : null },
-    });
-  } catch (error) {
-    next(error);
+router.get(
+  '/:campaignId/recipients',
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { campaignId } = idParam.parse(req.params);
+      const { cursor, limit, status } = recipientsQuery.parse(req.query);
+      await findCampaignOr404(storeId, campaignId);
+      const rows = await (
+        await storeDb(storeId)
+      ).campaignRecipient.findMany({
+        where: { campaignId, storeId, ...(status ? { status } : {}) },
+        select: {
+          id: true,
+          email: true,
+          locale: true,
+          status: true,
+          error: true,
+          sentAt: true,
+          unsubscribedAt: true,
+          customerId: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: limit + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      const hasMore = rows.length > limit;
+      const recipients = hasMore ? rows.slice(0, limit) : rows;
+      res.json({
+        success: true,
+        data: { recipients, nextCursor: hasMore ? recipients[recipients.length - 1].id : null },
+      });
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 
 // PUT /stores/:storeId/campaigns/:campaignId — edit, drafts only.
 router.put(

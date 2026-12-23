@@ -23,6 +23,7 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { WarehouseService } from '../services/warehouse.service';
 import { tenantContext } from '../middleware/tenant-context';
+import { adminReadLimiter } from '../middleware/security';
 import { inngest } from '../lib/inngest/client';
 
 const router = Router();
@@ -111,6 +112,7 @@ const mw = [
 router.get(
   '/:storeId/warehouses',
   ...mw,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -142,6 +144,7 @@ router.post(
 router.get(
   '/:storeId/warehouses/:warehouseId',
   ...mw,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, warehouseId } = req.params;
@@ -192,6 +195,7 @@ router.delete(
 router.get(
   '/:storeId/warehouses/:warehouseId/stock',
   ...mw,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, warehouseId } = req.params;
@@ -215,6 +219,7 @@ router.get(
 router.get(
   '/:storeId/warehouse-stock/product',
   ...mw,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

@@ -3,7 +3,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { writeLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter } from '../middleware/security';
 
 import {
   createPurchaseOrder,
@@ -68,6 +68,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.purchase_orders'),
+  adminReadLimiter,
   async (req, res, next) => {
     try {
       const { status, page, perPage, q } = listQuerySchema.parse(req.query);
@@ -95,6 +96,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.purchase_orders'),
+  adminReadLimiter,
   async (req, res, next) => {
     try {
       const data = await runInStoreCtx(req.params.storeId, () =>

@@ -38,7 +38,7 @@ import {
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { publicLimiter, publicTenantLimiter } from '../middleware/security';
+import { adminReadLimiter, publicLimiter, publicTenantLimiter } from '../middleware/security';
 import { tenantContext } from '../middleware/tenant-context';
 import { AppError } from '../middleware/error-handler';
 import { retailUnitPrice } from '../lib/cart-pricing';
@@ -400,6 +400,7 @@ async function tryResolveBundle(storeId: string, id: string): Promise<ResolvedBu
 router.get(
   '/:storeId/bundles',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -460,6 +461,7 @@ router.get(
 router.get(
   '/:storeId/bundles/:id',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;

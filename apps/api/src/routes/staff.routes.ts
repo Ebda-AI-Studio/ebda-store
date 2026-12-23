@@ -19,7 +19,7 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { isStaffRoleConflict } from '../lib/staff-role-conflict';
 import { AppError } from '../middleware/error-handler';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { ensureAdminUser, findUserIdByEmail } from '../lib/definer';
 import { getAccountState, inviteIdentity } from '../lib/identity-client';
 import { STAFF_INVITE_TTL_MINUTES, signStaffInviteToken } from '../lib/staff-invite-token';
@@ -84,6 +84,7 @@ const inviteStaffSchema = z.object({
 router.get(
   '/',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('staff_accounts'),
@@ -433,6 +434,7 @@ router.post(
 router.get(
   '/invites',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('staff_accounts'),

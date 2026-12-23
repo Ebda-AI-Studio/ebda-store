@@ -38,7 +38,9 @@ vi.mock('@api/middleware/auth', async () => {
 });
 const pass = (_req: unknown, _res: unknown, next: () => void) => next();
 vi.mock('@api/middleware/require-mfa', () => ({ requireMfaEnrolled: h.mfa }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   adminReadLimiter: pass,
   auditLogStrict: h.auditLogStrict,
 }));
