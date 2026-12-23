@@ -12,6 +12,7 @@ import {
   repostCodRemittances,
   type BookedCodLine,
 } from './payouts-journals';
+import { GATEWAY_PAYOUT_OPS } from './gateway-payouts';
 import { addOrderEvent, addPaymentEvent } from './payments';
 import { reconcileToAggregate } from './stock-ops';
 import { issueCodReceiptTolerant } from './fiscal';
@@ -1754,5 +1755,6 @@ export const BOOKS_OPS = {
   undoCodImport,
   sweepCodUnappliedReceipts,
   pickOrderItem,
+  ...GATEWAY_PAYOUT_OPS,
 } as const;
 export type BooksOpName = keyof typeof BOOKS_OPS;

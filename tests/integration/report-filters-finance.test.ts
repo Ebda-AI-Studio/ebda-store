@@ -38,6 +38,7 @@ vi.mock('../../apps/api/src/middleware/feature-gate', () => ({
 }));
 vi.mock('../../apps/api/src/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
+  requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('../../apps/api/src/middleware/security', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),

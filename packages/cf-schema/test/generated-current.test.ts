@@ -68,6 +68,7 @@ describe('generated schema is current', () => {
       'cf-0020_order_events_refund_index',
       'cf-0021_hot_path_indexes',
       'cf-0022_backorder_fills',
+      'cf-0023_gateway_payouts',
     ]);
     const sqlOf = (id: string) => STORE_MIGRATIONS.find(m => m.id === id)?.sql;
     expect(sqlOf('cf-0017_books_outbox')).toBe(read('migrations/store/0017_books_outbox.sql'));
@@ -80,6 +81,14 @@ describe('generated schema is current', () => {
     expect(sqlOf('cf-0021_hot_path_indexes')).toBe(
       read('migrations/store/0021_hot_path_indexes.sql')
     );
+    // row 629: only the two new tables, every statement safe to repeat (expand-only)
+    const payouts = read('migrations/store/0023_gateway_payouts.sql');
+    expect(sqlOf('cf-0023_gateway_payouts')).toBe(payouts);
+    expect(
+      [...payouts.matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)"/g)].map(m => m[1]).sort()
+    ).toEqual(['gateway_payout_lines', 'gateway_payouts']);
+    expect(payouts).not.toMatch(/\b(DROP|ALTER|DELETE|UPDATE\s+")/);
+    expect(typeof emitStoreMigrationsTs).toBe('function');
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
     expect(STORE_MIGRATIONS[3].sql).toBe(read('migrations/store/0004_template_current.sql'));

@@ -5,6 +5,7 @@ import { resolvePublicStoreId } from '../utils/store-helpers';
 import logger from '../lib/logger';
 import { getEntitlements } from '../services/plan-entitlements';
 import {
+  LOCKED_FEATURES,
   PLAN_LIMIT_ERROR_CODE,
   planLimitMessage,
   upgradePlanFor,
@@ -72,6 +73,12 @@ export function featureDisabledBody(
  */
 export function requireFeature(featureKey: FeatureKey) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    // A locked feature is closed to everybody, before the super-admin bypass (LOCKED_FEATURES)
+    if (LOCKED_FEATURES[featureKey]) {
+      res.status(403).json(featureDisabledBody(featureKey));
+      return;
+    }
+
     // Super-admin bypass — platform staff can access any store's features
     // regardless of toggle state. This lets them debug and reproduce issues
     // in a merchant's environment without needing to re-enable features.

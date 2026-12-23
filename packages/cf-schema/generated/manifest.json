@@ -2,7 +2,7 @@
   "generatedBy": "packages/cf-schema/scripts/generate.mjs",
   "databases": {
     "store-do": {
-      "tables": 136,
+      "tables": 138,
       "maxColumns": 62,
       "columnCounts": {
         "store_credentials": 4,
@@ -55,6 +55,8 @@
         "shipments": 30,
         "shipment_pickups": 20,
         "cod_remittances": 13,
+        "gateway_payouts": 24,
+        "gateway_payout_lines": 18,
         "affiliates": 18,
         "affiliate_referrals": 11,
         "affiliate_payouts": 10,
