@@ -267,6 +267,14 @@
     "target": "store-do",
     "reason": "storeId-scoped, read only in one store context"
   },
+  "GatewayPayout": {
+    "target": "store-do",
+    "reason": "storeId-scoped, read only in one store context"
+  },
+  "GatewayPayoutLine": {
+    "target": "store-do",
+    "reason": "storeId-scoped, read only in one store context"
+  },
   "Affiliate": {
     "target": "store-do",
     "reason": "storeId-scoped, read only in one store context"

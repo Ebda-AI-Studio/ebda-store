@@ -1690,6 +1690,8 @@ const HEALABLE_ACCOUNTS: Record<string, { nameEn: string; nameAr: string; type: 
   '2180': { nameEn: 'Courier Payable', nameAr: 'مستحقات شركة الشحن', type: 'liability' },
   '5700': { nameEn: 'Courier', nameAr: 'شحن وتوصيل', type: 'expense' },
   '5810': { nameEn: 'Payment Gateway Fees', nameAr: 'رسوم بوابات الدفع', type: 'expense' },
+  // a chargeback the merchant accepts as lost (gateway-payouts.ts)
+  '5920': { nameEn: 'Write-off', nameAr: 'شطب', type: 'expense' },
 };
 /** The accounts `healableAccountId` can create (exported for the template-parity test). */
 // pq-allow(unused-export): read by the template-parity test (packages/repo/test/do-cod-remittance-journal.test.ts)

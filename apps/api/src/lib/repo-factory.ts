@@ -500,6 +500,121 @@ export interface StockClient {
     bankLinesUnmatched: number;
     ordersStillPaid: string[];
   }>;
+  /** one card-company payout as one section: matched, posted or held (packages/repo/src/do/gateway-payouts.ts, row 629) */
+  importGatewayPayout(a: {
+    provider: string;
+    payoutRef: string;
+    payoutDate: Date;
+    currency: string;
+    reportedNet: number | null;
+    contentHash: string;
+    format: string;
+    formatVerified: boolean;
+    /** the hold reasons the merchant answered for THIS payout with "it is another deposit"; each releases only itself */
+    confirmSeparate: Array<'possible_manual_entry' | 'possible_duplicate'>;
+    userId?: string | null;
+    lines: Array<{
+      lineNo: number;
+      kind: string;
+      transactionRef: string | null;
+      orderRef: string | null;
+      gross: number | null;
+      fee: number | null;
+      net: number | null;
+      problem?: string;
+    }>;
+  }): Promise<{
+    outcome: 'posted' | 'held' | 'unchanged' | 'conflict';
+    payoutId: string;
+    payoutRef: string;
+    holdReason: string | null;
+    errorCode?: string;
+    entryId: string | null;
+    entryNumber: string | null;
+    net: number;
+    fees: number;
+    salesApplied: number;
+    refundsApplied: number;
+    unappliedCredit: number;
+    unappliedDebit: number;
+    shortfall: number;
+    lineCount: number;
+    reviewCount: number;
+  }>;
+  undoGatewayPayout(a: { payoutId: string; reason: string; userId?: string | null }): Promise<{
+    alreadyUndone: boolean;
+    payoutRef: string;
+    reversedEntry: boolean;
+    bankLinesUnmatched: number;
+  }>;
+  listGatewayPayouts(a: { limit?: number; offset?: number }): Promise<{
+    payouts: Array<{
+      id: string;
+      provider: string;
+      payoutRef: string;
+      payoutDate: Date;
+      currency: string;
+      gross: number;
+      fees: number;
+      net: number;
+      reportedNet: number | null;
+      format: string;
+      formatVerified: boolean;
+      lineCount: number;
+      status: 'posted' | 'held' | 'undone';
+      holdReason: string | null;
+      journalEntryId: string | null;
+      reviewCount: number;
+      createdAt: Date;
+      undoneAt: Date | null;
+      undoneReason: string | null;
+    }>;
+    total: number;
+    held: number;
+    /** 2170, the two sides apart: one net figure would let one hide the other */
+    unappliedCredit: number;
+    unappliedDebit: number;
+    shortfallOpen: number;
+    /** written off as a loss, refund booked later: the cost is in the books twice until a person puts it right */
+    lossesToReview: number;
+  }>;
+  gatewayPayoutLines(a: { payoutId: string; onlyReview?: boolean }): Promise<
+    Array<{
+      id: string;
+      lineNo: number;
+      kind: string;
+      transactionRef: string | null;
+      orderRef: string | null;
+      paymentId: string | null;
+      orderId: string | null;
+      gross: number | null;
+      fee: number | null;
+      net: number | null;
+      applied: number;
+      /** still on 2170: above zero received, below zero taken */
+      open: number;
+      reviewReason: string | null;
+    }>
+  >;
+  /** a posted import of exactly this deposit within 10 days, asked before one is typed by hand */
+  gatewayPayoutTwin(a: {
+    net: number;
+    date: Date;
+  }): Promise<{ payoutId: string; payoutRef: string } | null>;
+  /** settle what one line holds on the debit side of 2170: against a booked refund, or as a loss (5920) */
+  settleGatewayPayoutLine(a: {
+    payoutId: string;
+    lineId: string;
+    as: 'booked' | 'loss';
+    reason: string;
+    userId?: string | null;
+  }): Promise<{ settled: number; stillOpen: number; entryId: string | null }>;
+  unsettleGatewayPayoutLine(a: {
+    payoutId: string;
+    lineId: string;
+    reason: string;
+    userId?: string | null;
+  }): Promise<{ reversed: number }>;
   sweepCodUnappliedReceipts(): Promise<{
     applied: number;
     orders: number;
@@ -2001,6 +2116,13 @@ export function makeStockClient(
     importCodRemittances: a => call('importCodRemittances', a),
     repostCodRemittances: () => call('repostCodRemittances', {}),
     undoCodImport: a => call('undoCodImport', a),
+    importGatewayPayout: a => call('importGatewayPayout', a),
+    undoGatewayPayout: a => call('undoGatewayPayout', a),
+    listGatewayPayouts: a => call('listGatewayPayouts', a),
+    gatewayPayoutLines: a => call('gatewayPayoutLines', a),
+    gatewayPayoutTwin: a => call('gatewayPayoutTwin', a),
+    settleGatewayPayoutLine: a => call('settleGatewayPayoutLine', a),
+    unsettleGatewayPayoutLine: a => call('unsettleGatewayPayoutLine', a),
     sweepCodUnappliedReceipts: () => call('sweepCodUnappliedReceipts', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),

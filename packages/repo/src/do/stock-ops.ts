@@ -59,6 +59,14 @@ export const STOCK_OP_NAMES: readonly StockOpName[] = [
   'undoCodImport',
   'sweepCodUnappliedReceipts',
   'pickOrderItem',
+  // row 629: card-company payouts (gateway-payouts.ts)
+  'importGatewayPayout',
+  'undoGatewayPayout',
+  'listGatewayPayouts',
+  'gatewayPayoutLines',
+  'gatewayPayoutTwin',
+  'settleGatewayPayoutLine',
+  'unsettleGatewayPayoutLine',
 ];
 
 type HistoryType =

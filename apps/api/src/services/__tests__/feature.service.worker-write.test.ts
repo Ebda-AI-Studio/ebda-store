@@ -60,6 +60,20 @@ describe('FeatureService.updateStoreFeatures on the Worker', () => {
     expect(m.upsert).toHaveBeenCalledTimes(1);
     expect(out.customer_intelligence).toBe(true);
   });
+
+  it('a locked feature refuses to turn on, alone or among others, and nothing is written; off still works', async () => {
+    const key = 'accounting.gateway_payouts';
+    await expect(featureService.setFeature('st1', key, true, 'super')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'FEATURE_LOCKED',
+    });
+    await expect(
+      featureService.updateStoreFeatures('st1', { bundles: true, [key]: true }, 'super')
+    ).rejects.toMatchObject({ code: 'FEATURE_LOCKED' });
+    expect(m.upsert).not.toHaveBeenCalled();
+    await featureService.setFeature('st1', key, false, 'super');
+    expect(m.upsert).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('FeatureService.updateStoreFeatures: a failed multi-key write', () => {

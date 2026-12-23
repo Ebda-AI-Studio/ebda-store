@@ -1119,6 +1119,20 @@
           "optional": false,
           "external": true
         },
+        "gatewayPayouts": {
+          "kind": "relation",
+          "type": "GatewayPayout",
+          "list": true,
+          "optional": false,
+          "external": true
+        },
+        "gatewayPayoutLines": {
+          "kind": "relation",
+          "type": "GatewayPayoutLine",
+          "list": true,
+          "optional": false,
+          "external": true
+        },
         "pageRevisions": {
           "kind": "relation",
           "type": "StorePageRevision",
@@ -10710,6 +10724,380 @@
           "to": ["id"],
           "toProps": ["id"],
           "onDelete": "SetNull"
+        }
+      }
+    },
+    "GatewayPayout": {
+      "table": "gateway_payouts",
+      "db": "store-do",
+      "pk": ["id"],
+      "uniques": [["storeId", "provider", "payoutKey"]],
+      "fields": {
+        "id": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "id",
+          "list": false,
+          "optional": false,
+          "default": "uuid()",
+          "id": true
+        },
+        "storeId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "store_id",
+          "list": false,
+          "optional": false
+        },
+        "provider": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "provider",
+          "list": false,
+          "optional": false
+        },
+        "payoutRef": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "payout_ref",
+          "list": false,
+          "optional": false
+        },
+        "payoutKey": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "payout_key",
+          "list": false,
+          "optional": false
+        },
+        "payoutDate": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "payout_date",
+          "list": false,
+          "optional": false
+        },
+        "currency": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "currency",
+          "list": false,
+          "optional": false,
+          "default": "\"EGP\""
+        },
+        "grossAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "gross_amount",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
+        "feeAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "fee_amount",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
+        "netAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "net_amount",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
+        "reportedNet": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "reported_net",
+          "list": false,
+          "optional": true
+        },
+        "contentHash": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "content_hash",
+          "list": false,
+          "optional": false
+        },
+        "format": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "format",
+          "list": false,
+          "optional": false
+        },
+        "formatVerified": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "format_verified",
+          "list": false,
+          "optional": false,
+          "default": "false"
+        },
+        "lineCount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "line_count",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
+        "status": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "status",
+          "list": false,
+          "optional": false
+        },
+        "holdReason": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "hold_reason",
+          "list": false,
+          "optional": true
+        },
+        "journalEntryId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "journal_entry_id",
+          "list": false,
+          "optional": true
+        },
+        "createdBy": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "created_by",
+          "list": false,
+          "optional": true
+        },
+        "createdAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "created_at",
+          "list": false,
+          "optional": false,
+          "default": "now()"
+        },
+        "undoneAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "undone_at",
+          "list": false,
+          "optional": true
+        },
+        "undoneBy": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "undone_by",
+          "list": false,
+          "optional": true
+        },
+        "undoneReason": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "undone_reason",
+          "list": false,
+          "optional": true
+        },
+        "undoneBankTransactionIds": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "undone_bank_transaction_ids",
+          "list": false,
+          "optional": true
+        },
+        "store": {
+          "kind": "relation",
+          "type": "Store",
+          "list": false,
+          "optional": false,
+          "external": true,
+          "owner": true,
+          "from": ["store_id"],
+          "fromProps": ["storeId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
+        },
+        "lines": {
+          "kind": "relation",
+          "type": "GatewayPayoutLine",
+          "list": true,
+          "optional": false,
+          "external": false,
+          "owner": false,
+          "from": ["id"],
+          "fromProps": ["id"],
+          "to": ["payout_id"],
+          "toProps": ["payoutId"]
+        }
+      }
+    },
+    "GatewayPayoutLine": {
+      "table": "gateway_payout_lines",
+      "db": "store-do",
+      "pk": ["id"],
+      "uniques": [],
+      "fields": {
+        "id": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "id",
+          "list": false,
+          "optional": false,
+          "default": "uuid()",
+          "id": true
+        },
+        "payoutId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "payout_id",
+          "list": false,
+          "optional": false
+        },
+        "storeId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "store_id",
+          "list": false,
+          "optional": false
+        },
+        "lineNo": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "line_no",
+          "list": false,
+          "optional": false
+        },
+        "kind": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "kind",
+          "list": false,
+          "optional": false
+        },
+        "transactionRef": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "transaction_ref",
+          "list": false,
+          "optional": true
+        },
+        "orderRef": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "order_ref",
+          "list": false,
+          "optional": true
+        },
+        "paymentId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "payment_id",
+          "list": false,
+          "optional": true
+        },
+        "orderId": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "order_id",
+          "list": false,
+          "optional": true
+        },
+        "grossAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "gross_amount",
+          "list": false,
+          "optional": true
+        },
+        "feeAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "fee_amount",
+          "list": false,
+          "optional": true
+        },
+        "netAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "net_amount",
+          "list": false,
+          "optional": true
+        },
+        "appliedAmount": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "applied_amount",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
+        "reviewReason": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "review_reason",
+          "list": false,
+          "optional": true
+        },
+        "createdAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "created_at",
+          "list": false,
+          "optional": false,
+          "default": "now()"
+        },
+        "cancelledAt": {
+          "kind": "scalar",
+          "type": "DateTime",
+          "column": "cancelled_at",
+          "list": false,
+          "optional": true
+        },
+        "cancelledBy": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "cancelled_by",
+          "list": false,
+          "optional": true
+        },
+        "cancelledReason": {
+          "kind": "scalar",
+          "type": "String",
+          "column": "cancelled_reason",
+          "list": false,
+          "optional": true
+        },
+        "payout": {
+          "kind": "relation",
+          "type": "GatewayPayout",
+          "list": false,
+          "optional": false,
+          "external": false,
+          "owner": true,
+          "from": ["payout_id"],
+          "fromProps": ["payoutId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
+        },
+        "store": {
+          "kind": "relation",
+          "type": "Store",
+          "list": false,
+          "optional": false,
+          "external": true,
+          "owner": true,
+          "from": ["store_id"],
+          "fromProps": ["storeId"],
+          "to": ["id"],
+          "toProps": ["id"],
+          "onDelete": "Cascade"
         }
       }
     },

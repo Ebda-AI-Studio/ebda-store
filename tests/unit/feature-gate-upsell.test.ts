@@ -52,6 +52,24 @@ beforeEach(() => {
   isFeatureEnabled.mockResolvedValue(false);
 });
 
+describe('requireFeature on a locked feature (LOCKED_FEATURES)', () => {
+  it.each(['super_admin', 'store_admin'])(
+    '%s is refused, also when a row says the feature is on',
+    async role => {
+      isFeatureEnabled.mockResolvedValue(true);
+      const next = vi.fn();
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+      await requireFeature('accounting.gateway_payouts')(
+        { params: { storeId: 's1' }, headers: {}, user: { role } } as unknown as Request,
+        res as unknown as Response,
+        next as unknown as NextFunction
+      );
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(next).not.toHaveBeenCalled();
+    }
+  );
+});
+
 describe('requireFeature 403 upgrade target', () => {
   it('names Growth (not Professional) for a Basic store missing loyalty', async () => {
     getEntitlements.mockResolvedValue({ planCode: 'basic', limits: {} });

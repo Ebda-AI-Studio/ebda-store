@@ -65,6 +65,7 @@ describe('generated schema is current', () => {
       'cf-0019_ai_write_marks',
       'cf-0020_order_events_refund_index',
       'cf-0021_hot_path_indexes',
+      'cf-0023_gateway_payouts',
     ]);
     expect(STORE_MIGRATIONS[16].sql).toBe(
       read('migrations/store/0020_order_events_refund_index.sql')
@@ -97,6 +98,13 @@ describe('generated schema is current', () => {
     expect(read('migrations/store/0019_ai_write_marks.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 19, 'StoreDO: columns added after 0001 (migration 19)')
     );
+    // row 629: only the two new tables, every statement safe to repeat (expand-only)
+    const payouts = read('migrations/store/0023_gateway_payouts.sql');
+    expect(STORE_MIGRATIONS[18].sql).toBe(payouts);
+    expect(
+      [...payouts.matchAll(/CREATE TABLE IF NOT EXISTS "(\w+)"/g)].map(m => m[1]).sort()
+    ).toEqual(['gateway_payout_lines', 'gateway_payouts']);
+    expect(payouts).not.toMatch(/\b(DROP|ALTER|DELETE|UPDATE\s+")/);
     expect(typeof emitStoreMigrationsTs).toBe('function');
   });
   it('platform migration', () => {
