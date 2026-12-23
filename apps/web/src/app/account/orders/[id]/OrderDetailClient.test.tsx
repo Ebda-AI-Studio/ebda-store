@@ -49,6 +49,39 @@ const order = {
   payments: [],
 };
 
+const deliveryPick = async (over: Record<string, unknown>) => {
+  getOrder.mockResolvedValue({ success: true, data: { order: { ...order, ...over } } });
+  render(<OrderDetailClient />);
+  await screen.findByRole('heading', { name: 'عنوان الشحن' });
+  return screen.queryByTestId('order-delivery-pick')?.textContent ?? null;
+};
+
+it.each([
+  // a store with delivery dates: the line already carries its date
+  ['الجمعة 25 ديسمبر، مسا (6:00 م–8:00 م)', 'الجمعة 25 ديسمبر، مسا (6:00 م–8:00 م)'],
+  // today / tomorrow windows: the word becomes the day it stood for when the order was placed (Monday 21 December in Cairo)
+  ['غدًا, مسا (6:00 م–8:00 م)', 'الثلاثاء 22 ديسمبر, مسا (6:00 م–8:00 م)'],
+  ['Today, Evening (6:00 PM–8:00 PM)', 'Mon 21 Dec, Evening (6:00 PM–8:00 PM)'],
+])('shows the delivery pick %s', async (deliveryLine, shown) => {
+  expect(await deliveryPick({ deliveryLine })).toBe(`معاد التوصيل: ${shown}`);
+});
+
+it('counts the day on the shop clock, not in UTC', async () => {
+  // 23:30 UTC is already the 22nd in Cairo
+  const shown = await deliveryPick({
+    createdAt: '2026-12-21T23:30:00Z',
+    deliveryLine: 'Tomorrow, Evening (6:00 PM–8:00 PM)',
+  });
+  expect(shown).toContain('Wed 23 Dec');
+});
+
+it('shows no delivery line when there was no pick, or on a cancelled order', async () => {
+  expect(await deliveryPick({ deliveryLine: null })).toBeNull();
+  cleanup();
+  const deliveryLine = 'الجمعة 25 ديسمبر';
+  expect(await deliveryPick({ deliveryLine, status: 'cancelled' })).toBeNull();
+});
+
 it('shows the COD method once while keeping pending status and distinct gateway details', async () => {
   getOrder.mockResolvedValue({
     success: true,

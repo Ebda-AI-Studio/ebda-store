@@ -507,6 +507,8 @@ interface CreateOrderData {
   billingAddress?: OrderAddress;
   paymentMethod: string;
   notes?: string;
+  /** What the shopper typed, alone; `notes` still carries it too, under the delivery line. */
+  customerNotes?: string;
   couponCode?: string;
   /** Loyalty points the customer requests to redeem. Re-validated server-side
    *  against the real balance + store caps; ignored for guest checkout. */

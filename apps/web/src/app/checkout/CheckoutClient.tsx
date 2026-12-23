@@ -1719,6 +1719,8 @@ export default function CheckoutClient() {
         paymentMethod: selectedProvider.split(':')[0],
         // A date store: the SERVER writes the delivery line from the structured pick (Ruling B4-7).
         notes: dateMode ? formData.notes : notesWithDelivery,
+        // The typed text alone as well: the server keeps it apart from the store's internal notes.
+        ...(formData.notes.trim() ? { customerNotes: formData.notes } : {}),
         ...(dateMode && selectedDeliveryDate
           ? {
               deliveryDate: selectedDeliveryDate,

@@ -1781,6 +1781,8 @@ export interface CreateOrderArgs {
   smsOptIn?: boolean;
   source?: string;
   orderNotes?: string;
+  /** the shopper's own checkout note, written with the order row by the engine */
+  customerNotes?: string;
 }
 export interface PlacedOrderResult {
   orderId: string;

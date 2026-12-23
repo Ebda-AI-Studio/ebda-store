@@ -34,6 +34,7 @@ import {
   paymentMethodLabel,
 } from '@/lib/order-labels';
 import { shopperStatusChange } from '@/lib/shopper-order-status';
+import { datedDeliveryLine } from '@/lib/delivery-line';
 import { useOrderTimeline } from './useOrderTimeline';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
@@ -73,6 +74,8 @@ interface OrderDetail {
   walletAmount?: number;
   /** Piastres that went back to the shopper, over every channel, computed by the API. */
   refundedTotal?: number | null;
+  /** The delivery day and window picked at checkout, or null. */
+  deliveryLine?: string | null;
   customerNotes?: string;
   /** Carrier tracking number, populated when the order is shipped */
   trackingNumber?: string;
@@ -801,6 +804,12 @@ export default function OrderDetailClient() {
             {shippingAddr.phone && (
               <p className="pt-2 text-muted-foreground">
                 {t('Phone', 'رقم الموبايل')}: {shippingAddr.phone}
+              </p>
+            )}
+            {order.deliveryLine && order.status !== 'cancelled' && (
+              <p className="pt-2" data-testid="order-delivery-pick">
+                <span className="text-muted-foreground">{t('Delivery time', 'معاد التوصيل')}:</span>{' '}
+                <bdi>{datedDeliveryLine(order.deliveryLine, order.createdAt, store.timezone)}</bdi>
               </p>
             )}
           </div>
