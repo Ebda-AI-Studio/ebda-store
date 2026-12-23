@@ -34,11 +34,12 @@ export async function suspendedByPlatform(store: SuspensionFacts): Promise<boole
 }
 
 /**
- * An admin suspends a store billing already paused: leave the note above when the caller left none (only one of the three admin
- * writers takes a reason). Called before the status is written, like the caller's own note.
+ * An admin suspends a store that carries a billing reason: leave the note above when the caller left none (only one of the three
+ * admin writers takes a reason). Whatever its status is now: an admin who reopened a paused store left the reason on it, so the
+ * new suspension would read as billing's. Called before the status is written, like the caller's own note.
  */
 export async function noteAdminSuspension(store: SuspensionFacts): Promise<void> {
-  if (await suspendedByPlatform(store)) return;
+  if (await suspendedByPlatform({ ...store, status: 'suspended' })) return;
   await withStore(store.id, tx =>
     tx.trustRequest.create({ data: { kind: 'suspension', storeId: store.id, message: null } })
   );

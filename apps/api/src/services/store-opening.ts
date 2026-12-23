@@ -119,11 +119,8 @@ async function allowedStatus<S extends 'active' | 'inactive' | 'suspended'>(
     return next;
   }
   if (!store) return next;
-  if (store.status === 'suspended') {
-    // suspended twice: the note about a closed store stands, and a billing pause is ours from now on
-    await noteAdminSuspension(store);
-    return next;
-  }
+  await noteAdminSuspension(store);
+  if (store.status === 'suspended') return next; // suspended twice: the note about a closed store stands
   const suspendedWhileClosed = store.status === 'inactive';
   if ((store.settings.suspendedWhileClosed === true) === suspendedWhileClosed) return next;
   if (await storeWritesToDo(storeId)) {

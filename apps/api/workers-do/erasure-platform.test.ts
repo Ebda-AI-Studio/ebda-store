@@ -6,6 +6,8 @@ import {
   countPlatformSubject,
   eraseStorePlatformData,
 } from '../src/cf/erasure/platform-subject';
+import { paymentsSurface, type PaymentsErasurePort } from '../src/cf/erasure/surfaces';
+import type { MerchantSubject, CustomerSubject } from '../src/cf/erasure';
 
 // SC-G10 (PDPL erasure / export), the surfaces erasure.test.ts does not touch: the PLATFORM D1 (memberships, API keys, invites,
 // actor ids on rows that outlive the user), the store-deleted platform rows, and the platform-payments port. Real D1 with the REAL
@@ -180,5 +182,48 @@ describe('store deletion: store-scoped platform rows (Ruling FOLD-ERASURE-2)', (
     expect((await all("SELECT email FROM staff_invites WHERE id = 'ib'"))[0].email).toBe(
       'b@example.com'
     );
+  });
+});
+
+describe('platform-payments surface (N-27)', () => {
+  const calls: Array<[string, string[]]> = [];
+  const port: PaymentsErasurePort = {
+    scrub: async (ids, req) => (calls.push(['scrub', [...ids, req]]), { erased: ids.length * 2 }),
+    remaining: async ids => (calls.push(['remaining', ids]), 0),
+  };
+  const surface = paymentsSurface(port, async () => ['s1', 's2']);
+  it('a merchant erase scrubs the merchant stores, then verifies by re-counting', async () => {
+    const m: MerchantSubject = {
+      kind: 'merchant',
+      requestId: 'req-1',
+      storeId: 's1',
+      ownerUserId: 'o',
+    };
+    expect(await surface.eraseSubject(m)).toEqual({
+      surface: 'platform-payments',
+      erased: 4,
+      remaining: 0,
+    });
+    expect(calls).toEqual([
+      ['scrub', ['s1', 's2', 'req-1']],
+      ['remaining', ['s1', 's2']],
+    ]);
+  });
+  it('a CUSTOMER erase never touches platform payer rows, and the export part is empty', async () => {
+    calls.length = 0;
+    const c: CustomerSubject = {
+      kind: 'customer',
+      requestId: 'r',
+      buyerKey: 'b'.repeat(64),
+      email: 'a@b.c',
+      userId: 'u',
+    };
+    expect(await surface.eraseSubject(c)).toEqual({
+      surface: 'platform-payments',
+      erased: 0,
+      remaining: 0,
+    });
+    expect(calls).toEqual([]);
+    expect((await surface.exportSubject(c)).records).toBe(0);
   });
 });

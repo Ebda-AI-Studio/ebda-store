@@ -16,10 +16,23 @@ describe('P2-7: vectors die with the store', () => {
   });
 
   it('anonymiseDeletedStore scrubs the platform payer fields of that store', async () => {
-    const erasePayments = vi.fn(async () => undefined);
+    const erasePayments = vi.fn(async () => ({ remaining: 0 }));
     const r = await anonymiseDeletedStore('s1', { erasePayments, alert: vi.fn() });
     expect(erasePayments.mock.calls).toEqual([['s1', 'store-delete-s1']]);
     expect(r.failed).toEqual([]);
+  });
+
+  it('a payer row still left after the scrub fails the deletion: retried, alerted, never reported as done', async () => {
+    const erasePayments = vi.fn(async () => ({ remaining: 1 }));
+    const purgeVectors = vi.fn(async () => 1);
+    const alert = vi.fn();
+    await expect(
+      anonymiseDeletedStore('s1', { erasePayments, purgeVectors, alert })
+    ).rejects.toMatchObject({ failed: ['platform-payments'] });
+    expect(erasePayments).toHaveBeenCalledTimes(3);
+    expect(purgeVectors).toHaveBeenCalledTimes(1); // the other steps still run
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(String(alert.mock.calls[0]![1])).toContain('platform-payments');
   });
 
   it('a Vectorize failure is retried, alerted, named in failed, and does not stop the other steps', async () => {

@@ -8,7 +8,15 @@ const h = vi.hoisted(() => ({
   note: null as { createdAt: Date } | null,
   create: vi.fn(async (_a: unknown) => ({})),
   fail: false,
+  row: null as Record<string, unknown> | null,
 }));
+vi.mock('@api/lib/repo-factory', () => ({
+  storeDb: async () => ({ store: { findUnique: async () => h.row } }),
+  storeWritesToDo: async () => true,
+  storePatchOnDo: vi.fn(),
+  storeUpdate: vi.fn(),
+}));
+vi.mock('@api/lib/inngest/send-after-commit', () => ({ sendEventAfterCommit: vi.fn() }));
 vi.mock('@ebda/database', () => ({
   withStore: async (_id: string, fn: (tx: unknown) => unknown) =>
     fn({
@@ -22,6 +30,7 @@ vi.mock('@ebda/database', () => ({
     }),
 }));
 
+import { guardStatusChange } from '@api/services/store-opening';
 import { noteAdminSuspension, suspendedByPlatform } from '@api/services/store-suspender';
 
 const PAUSED = new Date('2027-01-10T09:00:00Z');
@@ -83,6 +92,25 @@ describe('noteAdminSuspension', () => {
     noteAt('2027-01-11T09:00:00Z');
     await noteAdminSuspension(store());
     await noteAdminSuspension(store({ billingSuspendedReason: null }));
+    expect(h.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('guardStatusChange (every admin writer of a status)', () => {
+  it('billing paused it, an admin reopened it, an admin suspends it without a reason: ours, not billing’s', async () => {
+    h.create.mockImplementationOnce(async () => {
+      noteAt('2027-02-01T09:00:00Z');
+      return {};
+    });
+    h.row = { ...store({ status: 'active' }), settings: {} }; // reopening changed the status only
+    expect((await guardStatusChange('s1', 'suspended')).status).toBe('suspended');
+    expect(await suspendedByPlatform(store())).toBe(true); // the row after the write
+  });
+  it('a store without a billing reason needs no note, and reopening writes none', async () => {
+    h.row = { ...store({ status: 'active', billingSuspendedReason: null }), settings: {} };
+    await guardStatusChange('s1', 'suspended');
+    h.row = { ...store(), settings: {} };
+    await guardStatusChange('s1', 'active');
     expect(h.create).not.toHaveBeenCalled();
   });
 });
