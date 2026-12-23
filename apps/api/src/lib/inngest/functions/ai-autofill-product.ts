@@ -90,7 +90,7 @@ export async function handleAiAutofillProduct({
   )) as FillGeneration;
 
   const { filled } = (await step.run('write', () =>
-    runInStoreScope(storeId, () => applyFill(plan, gen))
+    runInStoreScope(storeId, () => applyFill(plan, gen, true))
   )) as { filled: number };
   logger.info({ storeId, productId, op, filled, calls: gen.calls }, '[ai-autofill] product filled');
 }

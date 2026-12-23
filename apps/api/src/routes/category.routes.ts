@@ -16,6 +16,7 @@ import { assertSizeChartInStore } from '../services/size-chart.service';
 import { deleteR2ObjectIfOrphan } from '../services/r2-cleanup.service';
 import { recordSlugRedirect } from '../services/slug-redirect.service';
 import logger from '../lib/logger';
+import { markProductEdited } from '../lib/mark-product-edited';
 import { backfillDefaultCategoryNameAr } from '../lib/default-category-backfill';
 import { storeUpdate } from '../lib/repo-factory';
 
@@ -341,9 +342,10 @@ router.put(
       // error so callers know when their list is stale.
       const existing = await w.productCategory.findMany({
         where: { categoryId, productId: { in: orderedProductIds } },
-        select: { productId: true },
+        select: { productId: true, position: true },
       });
       const existingIds = new Set(existing.map(r => r.productId));
+      const positionOf = new Map(existing.map(r => [r.productId, r.position]));
       const unknown = orderedProductIds.filter(id => !existingIds.has(id));
       if (unknown.length > 0) {
         res.status(422).json({
@@ -355,6 +357,11 @@ router.put(
         });
         return;
       }
+
+      await markProductEdited(
+        storeId,
+        orderedProductIds.filter((id, index) => positionOf.get(id) !== index)
+      );
 
       // Persist positions in a single transaction — set position = index.
       await w.$transaction(

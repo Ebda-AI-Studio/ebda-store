@@ -37,6 +37,7 @@ async function recordPgStockMovements(
   });
 }
 import { assertBarcodeAvailable, ensureBarcode, parseBarcodeOrThrow } from './barcode.service';
+import { markProductEdited } from '../lib/mark-product-edited';
 import { AppError } from '../middleware/error-handler';
 import { effectiveInventory, enrichStockFlags } from '../lib/effective-inventory';
 import {
@@ -540,6 +541,9 @@ export const STOREFRONT_PRODUCT_SELECT = {
   createdAt: true,
 } as const satisfies Prisma.ProductSelect;
 
+/** The columns of a product's category link that shoppers may see. `source` (who made the link: the AI) stays inside. */
+const PUBLIC_CATEGORY_LINK_SELECT = { productId: true, categoryId: true, position: true } as const;
+
 /**
  * The storefront LISTING row (cards): storefront-safe scalars plus what the cards need. One shape
  * for every `listPublic` path (newest/price, merchant category order, hybrid relevance) so they
@@ -553,7 +557,7 @@ const PUBLIC_LISTING_SELECT = {
   // Card "3D" chip: id only, mapped to `has3d` by withHas3d (never ships the relation).
   model3d: CARD_MODEL3D_SELECT,
   images: { orderBy: { position: 'asc' } as const, take: 2 }, // 2 images: primary + hover-reveal second on cards
-  categories: { include: { category: true } },
+  categories: { select: { ...PUBLIC_CATEGORY_LINK_SELECT, category: true } },
   options: LISTING_SWATCH_OPTIONS_SELECT,
   store: { select: { id: true, name: true, slug: true } },
   // Variants are needed by the storefront card components to (a)
@@ -1506,7 +1510,11 @@ export class ProductService {
     const productAt = ops.length;
     // The generic writer refuses stock columns: a new on-hand quantity goes through the stock client after the batch.
     const { inventory: newInventory, ...doData } = a.updateArgs.data as { inventory?: number };
-    ops.push(w.product.update({ ...a.updateArgs, data: doData }));
+    // A patch of only pictures or only categories sets no product column: the row's time is moved all the same, so the undo
+    // of an import sees the merchant's edit (lib/mark-product-edited.ts).
+    const edited =
+      data.images !== undefined || data.categories !== undefined ? { updatedAt: new Date() } : {};
+    ops.push(w.product.update({ ...a.updateArgs, data: { ...doData, ...edited } }));
     const mergeAt =
       Object.keys(a.setSources).length > 0 || a.removedSources.length > 0 ? ops.length : -1;
     if (mergeAt >= 0)
@@ -1884,6 +1892,7 @@ export class ProductService {
         });
         const startPos = (top?.position ?? -1) + 1;
 
+        await markProductEdited(storeId, toLink);
         await w.productCategory.createMany({
           data: toLink.map((productId, idx) => ({
             productId,
@@ -2560,7 +2569,10 @@ export class ProductService {
     // Each category carries its size chart so the PDP can inherit it (`resolvePdpSizeChart`);
     // the nested chart is stripped from the payload again in `withSizeChart`.
     categories: {
-      include: { category: { include: { sizeChart: { select: SIZE_CHART_PUBLIC_SELECT } } } },
+      select: {
+        ...PUBLIC_CATEGORY_LINK_SELECT,
+        category: { include: { sizeChart: { select: SIZE_CHART_PUBLIC_SELECT } } },
+      },
     },
     store: { select: { id: true, name: true, slug: true } },
     // PDP size guide. CACHE CLASS: BOUNDED-stale, rides the PDP cache; every chart write and every
