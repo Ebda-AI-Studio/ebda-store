@@ -988,7 +988,7 @@ describe('a receipt that waits for our review keeps the store open (platform D1)
         const { s, r, paid } = await closedAfterPayment();
         expect((await pay(s.id, r)).duplicate).toBe(true);
         expect(await row(s.subId)).toEqual({ ...paid, stops: 1 });
-        expect(out.effects.map(x => x.kind)).toEqual(['plan_changed', 'payment_recorded']);
+        expect(out.effects.map(x => x.kind)).toEqual(['payment_recorded', 'plan_changed']);
         expect(clearsOf(s.id)).toEqual([{ id: s.id, status: 'active', plan: PLAN.featureTier }]);
         await runsThenEnds(s, r, ago(2));
       });

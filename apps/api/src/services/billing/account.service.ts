@@ -146,6 +146,7 @@ const mayBePaused = (s: { status: string; billingSuspendedReason: string | null 
  * the platform holds stays closed: only its bill is settled. Returns whether the
  * store is open again.
  */
+// pq-allow(unused-export): imported by apps/api/workers-do/store-two-holds-d1.test.ts; the production callers now go through reconcileStoreAccess
 export async function restoreFromBilling(
   storeId: string,
   reason: BillingSuspendReason
@@ -453,9 +454,27 @@ export async function reconcileStoreAccess(storeId: string): Promise<void> {
     const sub = await withStore(storeId, tx =>
       tx.storeSubscription.findUnique({ where: { storeId }, select: { status: true } })
     );
-    if (sub && ['active', 'trialing', 'comped'].includes(sub.status)) {
-      await restoreFromBilling(storeId, 'unpaid');
-    }
+    // Good standing is the subscription row OR the ledger. A half-finished activation can leave the row suspended while the money is
+    // already recorded (the D1 half commits first), and a store that paid must not stay closed for that. The retry heals the row; this
+    // decides the door.
+    const paidThrough =
+      !!sub &&
+      (['active', 'trialing', 'comped'].includes(sub.status) ||
+        (await withStore(storeId, async tx => {
+          const paid = await tx.billingEvent.findFirst({
+            where: { storeId, status: 'succeeded', forPeriodEnd: { gt: new Date() } },
+            orderBy: { forPeriodEnd: 'desc' },
+            select: { id: true },
+          });
+          if (!paid) return false;
+          // money that went back does not open a store (same rule reopenPaidPlan applies)
+          const refunded = await tx.billingEvent.findFirst({
+            where: { storeId, relatedEventId: paid.id, type: 'refund', status: 'succeeded' },
+            select: { id: true },
+          });
+          return !refunded;
+        })));
+    if (paidThrough) await restoreFromBilling(storeId, 'unpaid');
   }
   if (!store.ownerId) return;
   await enforceStoreAllowance(store.ownerId);
