@@ -14,7 +14,7 @@ vi.mock('next-intl', () => ({
         (ar as unknown as Record<string, Record<string, string>>)[ns]?.[key] ?? key
       ),
 }));
-vi.mock('@/components/ui/Button', () => ({
+vi.mock('../../apps/admin/src/components/ui/Button', () => ({
   Button: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
 }));
 vi.mock('../../apps/admin/src/components/AdminLayout', () => ({
@@ -28,9 +28,9 @@ import { FeatureUpgradeGate } from '../../apps/admin/src/components/FeatureUpgra
 afterEach(cleanup);
 
 /** The mail the card's contact button opens, decoded. */
-const mail = (plan: string, featureKey = 'whatsapp') => {
+const mail = (plan: string, featureKey = 'seo') => {
   ctx.plan = plan;
-  // never sold as an add-on, so a smaller plan keeps the contact link (a sellable one shows the buy path instead)
+  // the default key is in a sold plan and is not sold as an add-on: the card keeps the contact link (an add-on shows the buy path)
   render(<FeatureUpgradeGate featureKey={featureKey} storeId="s1" />);
   return decodeURIComponent(document.querySelector('a[href^="mailto:"]')!.getAttribute('href')!);
 };

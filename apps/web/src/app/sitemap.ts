@@ -144,13 +144,13 @@ async function fetchProducts(storeId: string, maxPages: number): Promise<Product
     const res = await fetchWithDeadline(
       `${API_URL}/public/products?page=${page}&limit=100&status=published&storeId=${storeId}&facets=0`,
       {
+        headers: { 'Content-Type': 'application/json', 'X-Store-ID': storeId },
         // The 1-hour TTL is the floor, not the control: the tag lets a product
         // save refresh the sitemap immediately instead of up to an hour later.
         // Kept from main — the pagination rewrite on this branch dropped it,
         // and taking either side of the conflict whole would have lost one of
         // the two fixes.
         next: { revalidate: 3600, tags: [`products:${storeId}`] },
-        headers: { 'Content-Type': 'application/json', 'X-Store-ID': storeId },
       }
     ).catch(error => {
       // A page that never answers is the same "could not ask" as a non-2xx below.

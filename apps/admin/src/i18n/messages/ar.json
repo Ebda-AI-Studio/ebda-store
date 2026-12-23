@@ -9110,9 +9110,9 @@
     "noSoldPlan": "الميزة دي مش جزء من باقة بتتباع. بنفعّلها لمتجر بعينه من فريقنا، كلّمنا لو محتاجها.",
     "contactOnlyCta": "كلّم فريقنا",
     "mailUpgradeSubject": "طلب ترقية",
-    "mailUpgradeBody": "من فضلكم رقّوا متجري ({storeId}) علشان ميزة «{feature}» تشتغل.",
+    "mailUpgradeBody": "ممكن ترقّوا متجري ({storeId}) علشان ميزة «{feature}» تشتغل؟",
     "mailOnSubject": "تشغيل ميزة على متجري",
-    "mailOnBody": "من فضلكم شغّلوا «{feature}» لمتجري ({storeId})."
+    "mailOnBody": "ممكن تشغّلوا «{feature}» لمتجري ({storeId})؟"
   },
   "aiTools": {
     "title": "أدوات الذكاء الاصطناعي",
