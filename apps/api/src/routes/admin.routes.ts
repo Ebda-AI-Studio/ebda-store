@@ -2111,7 +2111,7 @@ router.delete(
             success: false,
             error: {
               code: 'USER_OWNS_STORES',
-              message: `User still owns ${owned.length} store(s) (${owned.map(s => s.name).join(', ')}). Reassign or delete those first.`,
+              message: `User still owns ${owned.length} store(s) (${owned.map(s => s.name).join(', ')}). Delete those first.`,
             },
           });
           return;
@@ -2199,7 +2199,7 @@ router.delete(
           success: false,
           error: {
             code: 'USER_OWNS_STORES',
-            message: `User still owns ${target.stores.length} store(s) (${names}). Reassign or delete those first.`,
+            message: `User still owns ${target.stores.length} store(s) (${names}). Delete those first.`,
           },
         });
         return;

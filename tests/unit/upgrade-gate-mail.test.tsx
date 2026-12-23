@@ -17,6 +17,7 @@ vi.mock('next-intl', () => ({
 vi.mock('../../apps/admin/src/components/ui/Button', () => ({
   Button: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
 }));
+vi.mock('../../apps/admin/src/lib/auth', () => ({ useAuth: () => ({ user: { role: 'owner' } }) }));
 vi.mock('../../apps/admin/src/components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));

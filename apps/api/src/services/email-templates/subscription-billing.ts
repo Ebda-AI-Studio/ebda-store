@@ -27,6 +27,8 @@ export interface SubscriptionBillingNoticeData {
   reason?: string;
   /** instapay_not_received: the end of the 48 h grace (ISO date text). */
   graceUntil?: string;
+  /** instapay_not_received: card billing is switched off, so the mail offers no card. */
+  cardsOff?: boolean;
   /** payment_failed: when the next automatic retry happens (ISO date text). */
   retryOn?: string;
   billingUrl: string;
@@ -168,11 +170,17 @@ function dueText(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): string {
 }
 
 /** The one plain sentence of the "not received" revert (INSTAPAY-AUTO-1), shared by the email and the in-app banner copy. */
-export function notReceivedText(graceUntil: string | undefined, lang: 'en' | 'ar'): string {
+export function notReceivedText(
+  graceUntil: string | undefined,
+  lang: 'en' | 'ar',
+  cardsOff = false
+): string {
   const date = graceUntil ?? '';
+  // with card billing off there is no card to pay with: do not offer one
+  const card = cardsOff ? '' : lang === 'ar' ? ' أو ادفع بالكارت' : ' or pay by card';
   return lang === 'ar'
-    ? `الدفع ما وصلش. ارفع إيصال صح أو ادفع بالكارت قبل ${date} عشان الخدمات المدفوعة ما تقفش.`
-    : `The payment did not arrive. Upload a correct receipt or pay by card before ${date} so paid features do not pause.`;
+    ? `الدفع ما وصلش. ارفع إيصال صح${card} قبل ${date} عشان الخدمات المدفوعة ما تقفش.`
+    : `The payment did not arrive. Upload a correct receipt${card} before ${date} so paid features do not pause.`;
 }
 
 /** Money batch A notices: the review outcome of an InstaPay payment, and the store coming back. */
@@ -195,8 +203,8 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
     if (d.kind === 'instapay_not_received')
       return `
     <h2 dir="rtl">الدفع ما وصلش</h2>
-    <p dir="rtl">${escapeHtml(notReceivedText(d.graceUntil, 'ar'))}</p>
-    <p dir="rtl"><a href="${link}">ارفع إيصال</a> · <a href="${link}">ادفع بالكارت</a></p>
+    <p dir="rtl">${escapeHtml(notReceivedText(d.graceUntil, 'ar', d.cardsOff))}</p>
+    <p dir="rtl"><a href="${link}">ارفع إيصال</a>${d.cardsOff ? '' : ` · <a href="${link}">ادفع بالكارت</a>`}</p>
     ${whatsappLine(d, 'ar')}`;
     if (d.kind === 'store_restored')
       return `
@@ -220,8 +228,8 @@ function reviewNotice(d: SubscriptionBillingNoticeData, lang: 'en' | 'ar'): stri
   if (d.kind === 'instapay_not_received')
     return `
     <h2>Your payment did not arrive</h2>
-    <p>${escapeHtml(notReceivedText(d.graceUntil, 'en'))}</p>
-    <p><a href="${link}">Upload a receipt</a> · <a href="${link}">Pay by card</a></p>
+    <p>${escapeHtml(notReceivedText(d.graceUntil, 'en', d.cardsOff))}</p>
+    <p><a href="${link}">Upload a receipt</a>${d.cardsOff ? '' : ` · <a href="${link}">Pay by card</a>`}</p>
     ${whatsappLine(d, 'en')}`;
   if (d.kind === 'store_restored')
     return `

@@ -302,6 +302,7 @@ export async function handleOrderStatusChanged(
       add('email-admin-refund', () =>
         EmailService.sendAdminRefund({
           to: refundTo,
+          storeId,
           orderNumber: order.orderNumber,
           amount: order.total,
           reason: 'Order refunded',

@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
-import { withNumerals } from '@ebda/shared';
+import { upgradePlanFor, withNumerals } from '@ebda/shared';
+import { useAuth } from '../../lib/auth';
 import { usePlanMeters, type MeterKey, type PlanMeter } from './usePlanMeters';
 import { limitPct } from '../../lib/plan-limits';
 
@@ -34,9 +35,14 @@ export function PlanLimitNotice({
 
 function NoticeCard({ storeId, meter }: { storeId: string; meter: PlanMeter }) {
   const t = useT('planLimits');
+  const tGate = useT('featureUpgrade');
+  const isStaff = useAuth().user?.role === 'staff';
   const full = meter.level === 'full';
   const num = (n: number) => n.toLocaleString(undefined, withNumerals());
-  const body = t(`${meter.key}.${meter.level}Body` as Parameters<typeof t>[0], {
+  // no plan on sale holds more than this: an "Upgrade" button would lead nowhere
+  const top = meter.key !== 'ai' && !upgradePlanFor(meter.key, meter.limit + 1);
+  const bodyKey = top ? 'topBody' : `${meter.key}.${meter.level}Body`;
+  const body = t(bodyKey as Parameters<typeof t>[0], {
     used: num(meter.used),
     limit: num(meter.limit),
     window: meter.window ?? 'monthly',
@@ -56,6 +62,9 @@ function NoticeCard({ storeId, meter }: { storeId: string; meter: PlanMeter }) {
           {t(`${meter.key}.${meter.level}Title` as Parameters<typeof t>[0])}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+        {isStaff && !top && (
+          <p className="mt-1 text-sm font-medium text-foreground">{tGate('askOwner')}</p>
+        )}
         <div
           role="progressbar"
           aria-label={t(`${meter.key}.${meter.level}Title` as Parameters<typeof t>[0])}
@@ -70,12 +79,17 @@ function NoticeCard({ storeId, meter }: { storeId: string; meter: PlanMeter }) {
           />
         </div>
       </div>
-      <Link
-        href={`/stores/${storeId}/billing`}
-        className={buttonVariants({ size: 'sm', className: 'shrink-0 self-start sm:self-center' })}
-      >
-        {t('upgradeCta')}
-      </Link>
+      {!top && !isStaff && (
+        <Link
+          href={`/stores/${storeId}/billing`}
+          className={buttonVariants({
+            size: 'sm',
+            className: 'shrink-0 self-start sm:self-center',
+          })}
+        >
+          {t('upgradeCta')}
+        </Link>
+      )}
     </section>
   );
 }
