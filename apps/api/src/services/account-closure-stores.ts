@@ -69,13 +69,13 @@ const LINE: Record<Standing, { en: Line; ar: Line }> = {
     en: n =>
       `"${n}" was suspended by Ebda Store. Our team has to approve the deletion first. You can reach us at ${BRAND.supportEmail}.`,
     ar: n =>
-      `«${n}» موقوف من Ebda Store. فريقنا لازم يوافق على المسح الأول، وتقدر تكلمنا على ${BRAND.supportEmail}.`,
+      `«${n}» موقوف من ابدأ ستور. فريقنا لازم يوافق على المسح الأول، وتقدر تكلمنا على ${BRAND.supportEmail}.`,
   },
   awaiting: {
     en: n =>
       `The deletion of "${n}" is waiting for our team to approve it, because Ebda Store suspended this store: you can reach us at ${BRAND.supportEmail}.`,
     ar: n =>
-      `مسح «${n}» مستني موافقة فريقنا، لأن المتجر ده موقوف من Ebda Store: تقدر تكلمنا على ${BRAND.supportEmail}.`,
+      `مسح «${n}» مستني موافقة فريقنا، لأن المتجر ده موقوف من ابدأ ستور: تقدر تكلمنا على ${BRAND.supportEmail}.`,
   },
   running: {
     en: n => `"${n}" is being deleted now.`,
@@ -83,7 +83,7 @@ const LINE: Record<Standing, { en: Line; ar: Line }> = {
   },
   unreadable: {
     en: () => 'One of your stores could not be opened: contact Ebda Store support to finish it.',
-    ar: () => 'فيه متجر عندك مقدرناش نفتحه: كلّم دعم Ebda Store عشان نخلّصه معاك.',
+    ar: () => 'فيه متجر عندك مقدرناش نفتحه: كلّم دعم ابدأ ستور عشان نخلّصه معاك.',
   },
 };
 

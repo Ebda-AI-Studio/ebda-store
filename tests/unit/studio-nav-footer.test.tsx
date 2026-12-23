@@ -189,8 +189,11 @@ describe('studio-level links never carry a bare product-specific label (Ahmad, f
       // generic "Features" is Store's, never studio-level (the label says Store, or it is not there)
       for (const l of links)
         if (/^(المميزات|Features)$/.test(l.label)) throw new Error(`bare ${l.label}`);
-      // studio links use the short Arabic name (AR-STUDIO-NAME-1)
-      expect(links.map(l => l.label).join('|')).not.toMatch(/للذكاء الاصطناعي/);
+      // the full company name is the company link's own label and no other link's (NAME-AR-FINAL-1223)
+      const company = links.filter(l => /ابدأ ستوديو|للذكاء الاصطناعي/.test(l.label));
+      expect(company.length > 0).toBe(lang === 'ar');
+      for (const l of company)
+        expect([l.label, l.href]).toEqual([BRAND.nameAr, `https://${BRAND.hosts.company}`]);
     });
   }
 });

@@ -14,7 +14,7 @@ import { BRAND } from './brand';
  * The sentence refers to the receipt (الإيصال, masculine), so the Arabic says «رفضه».
  */
 const TEAM_EN = `The ${BRAND.product.nameEn} team rejected it after review`;
-const TEAM_AR = `فريق ${BRAND.product.nameEn} رفضه بعد المراجعة`;
+const TEAM_AR = `فريق ${BRAND.product.nameAr} رفضه بعد المراجعة`;
 
 /** The known notes are under 60 characters: a longer note is never one of them and is not looked at any further. */
 const LONGEST_KNOWN_NOTE = 60;
