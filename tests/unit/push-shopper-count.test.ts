@@ -11,7 +11,9 @@ const h = vi.hoisted(() => ({
   info: [] as unknown[][],
 }));
 
-vi.mock('@ebda/database', async () => ({
+// The job's imports read `Prisma` and enums while loading, so the real module sits underneath the stand-ins.
+vi.mock('@ebda/database', async importOriginal => ({
+  ...(await importOriginal<typeof import('@ebda/database')>()),
   ...(await import('./helpers/database-mock')).databaseMock({}),
   storeDirectory: async () => {
     if (h.directoryFails) throw new Error('directory down');

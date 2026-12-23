@@ -166,7 +166,15 @@ export const searchLogPurge: JobDef = inngest.createFunction(
     // TEMPORARY (GROUP-A-1222): totals to read before the web push switch is fixed. After the purges, and never fails the run.
     try {
       const push = await step.run('count-push-shoppers', () => countPushShoppersAcrossStores());
-      logger.info(push, 'push-shopper-count: completed');
+      logger.info(
+        {
+          shopsOn: push.shopsOn,
+          shopsWithDevices: push.shopsWithDevices,
+          shopperDevices: push.shopperDevices,
+          unreadShops: push.unreadShops,
+        },
+        'push-shopper-count: completed'
+      );
     } catch (err) {
       logger.warn({ err: (err as Error)?.name }, 'push-shopper-count: failed');
     }
