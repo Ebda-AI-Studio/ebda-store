@@ -100,7 +100,8 @@ const payout = (ref: string, lines: L[], over: Record<string, unknown> = {}) => 
   payoutDate: new Date('2026-12-01T00:00:00Z'),
   currency: 'EGP',
   reportedNet: null,
-  contentHash: `h-${ref}-${JSON.stringify(lines)}`,
+  // the op caps contentHash at 128 chars (str(a.contentHash, 'contentHash')): a real reader sends a digest, so the fixture does too
+  contentHash: `h-${ref}-${JSON.stringify(lines)}`.slice(0, 128),
   format: 'test-made-up',
   formatVerified: false,
   confirmSeparate: [] as string[],
