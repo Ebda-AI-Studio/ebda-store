@@ -14,6 +14,7 @@ import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
 import { apiGet } from '../../lib/api';
+import { storeIsoDay } from '../../lib/store-time';
 import { useT } from '../../i18n/useT';
 
 const STEPS = [
@@ -54,7 +55,7 @@ interface FunnelRow {
   helpStores: number;
 }
 
-const day = (d: Date) => d.toISOString().slice(0, 10);
+const day = storeIsoDay;
 
 function Inner() {
   const t = useT('activation');

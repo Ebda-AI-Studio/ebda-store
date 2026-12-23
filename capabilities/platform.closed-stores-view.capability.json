@@ -1,0 +1,36 @@
+{
+  "id": "platform.closed-stores-view",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-22",
+  "titleAr": "المتاجر المقفولة (للفريق)",
+  "titleEn": "Closed stores view (staff)",
+  "screens": ["/closed-stores"],
+  "api": ["GET /admin/closed-stores"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "read only"
+  },
+  "operatorReason": {
+    "code": "platform-config",
+    "text": "platform-wide read-only list of stores their owners closed, with the owner contact and the earliest purge date, so the team can reach the owner before the data is erased; nothing a merchant of an open store could act on",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "فين المتاجر اللي أصحابها قفلوها؟",
+      "إمتى بيانات المتجر المقفول هتتمسح؟",
+      "أكلّم صاحب متجر مقفول إزاي؟"
+    ],
+    "en": ["Which stores were closed by their owners, and when can their data be purged?"]
+  },
+  "steps": ["Super admin: open Closed stores to see the owner contact and the earliest purge date"],
+  "edgeCases": ["Read-only: the view deletes and changes nothing"],
+  "gaps": []
+}

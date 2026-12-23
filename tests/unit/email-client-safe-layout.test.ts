@@ -103,6 +103,11 @@ import { chatMemberAddedTemplate } from '@api/services/email-templates/chat-memb
 import { mfaRecoveryCodeTemplate } from '@api/services/email-templates/mfa-recovery';
 import { legalNoticeTemplate } from '@api/services/email-templates/legal-notice';
 import { passkeyNoticeTemplate } from '@api/services/email-templates/passkey-notice';
+import {
+  onlineOnCashNotice,
+  onlineOnCashTemplate,
+  type OnlineOnCashKind,
+} from '@api/services/email-templates/online-on-cash';
 import { wholesaleNotice } from '@api/services/email-templates/wholesale';
 import { cartRecoveryTemplate } from '@api/services/email-templates/cart-recovery';
 import { customerSelfErasedTemplate } from '@api/services/email-templates/customer-self-erased';
@@ -305,6 +310,16 @@ const TEMPLATES: Record<string, Tpl> = {
     ar: () => mfaRecovery('ar'),
   },
   passkeyNotice: passkeyNoticeTemplate,
+  onlineOnCash: {
+    en: () =>
+      (Object.keys(onlineOnCashNotice) as OnlineOnCashKind[])
+        .map(k => onlineOnCashTemplate.content(k, 'en', 'ORD-1001', 'https://admin.test/orders/1'))
+        .join(''),
+    ar: () =>
+      (Object.keys(onlineOnCashNotice) as OnlineOnCashKind[])
+        .map(k => onlineOnCashTemplate.content(k, 'ar', 'ORD-1001', 'https://admin.test/orders/1'))
+        .join(''),
+  },
   // Recovery email takes a data object, not the (data, storeName, url) triple.
   cartRecovery: {
     en: () => cartRecoveryTemplate.en(CART_RECOVERY_SAMPLE),

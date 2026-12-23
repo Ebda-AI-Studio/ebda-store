@@ -396,8 +396,8 @@ export function analyticsImportFinishOp(
 /**
  * Wipe this store's five analytics tables and the copy ledger (including the done-marker) so the copy can start from a clean
  * slate. PRE-MARKER ONLY: before the D1 marker the DO's analytics tables hold nothing but copied rows (the API writes them to
- * Postgres until then), so nothing native is lost. The refusal after the marker is enforced where the D1 binding is: the
- * `__analytics` cutover route (apps/api/src/cf/cutover.ts) reads the marker and answers 409 before this op can run.
+ * Postgres until then), so nothing native is lost. The cutover is finished: the `__analytics` route (apps/api/src/cf/cutover.ts)
+ * no longer passes this op on (410).
  * `confirm` must equal the store id.
  */
 export function analyticsImportResetOp(

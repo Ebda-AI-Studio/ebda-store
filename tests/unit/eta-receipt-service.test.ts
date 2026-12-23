@@ -90,7 +90,10 @@ vi.mock('@api/services/alerts.service', () => ({
     h.alerts.push(a);
   },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: async () => undefined }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: async () => undefined,
+}));
 vi.mock('@api/lib/logger', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { EtaReceiptService } from '@api/services/eta-receipt.service';
@@ -357,6 +360,48 @@ describe('returns', () => {
     await EtaReceiptService.processReceipt(S, h.rec[0].id, now, undefined, okClient());
   };
 
+  // TAX-CODE-TRANSFER-1222: the authority's list has no bank transfer, so it goes as O (Others); cash stays C.
+  it.each([
+    ['bank transfer', [{ provider: 'cod', method: 'bank_transfer', status: 'completed' }], 'O'],
+    ['cash', [{ provider: 'cod', method: 'cash', status: 'completed' }], 'C'],
+    ['InstaPay', [{ provider: 'instapay', method: 'instapay', status: 'completed' }], 'O'],
+    ['cash on delivery', [{ provider: 'cod', method: 'cod', status: 'completed' }], 'C'],
+    [
+      'cash after a card attempt that failed',
+      [
+        { provider: 'paymob', method: 'card', status: 'cancelled' },
+        { provider: 'cod', method: 'cod', status: 'completed' },
+      ],
+      'C',
+    ],
+    [
+      'a bank transfer already refunded when the receipt is built',
+      [
+        { provider: 'paymob', method: 'card', status: 'failed' },
+        { provider: 'cod', method: 'bank_transfer', status: 'refunded' },
+      ],
+      'O',
+    ],
+  ])(
+    '%s: the sale, a part return and the full return carry one code',
+    async (_n, payments, code) => {
+      h.orders[0].payments = payments;
+      await issuedSale();
+      await EtaReceiptService.enqueueReturn(S, 'o1', {
+        items: [{ orderItemId: 'i1', quantity: 1 }],
+        refundKey: 'ret-1',
+        refundAmount: 5700,
+      });
+      const at = (ms: number) => new Date(now.getTime() + ms);
+      const part = h.rec.find(r => r.refundKey === 'ret-1');
+      await EtaReceiptService.processReceipt(S, part.id, at(60_000), undefined, okClient());
+      await EtaReceiptService.enqueueReturn(S, 'o1');
+      const full = h.rec.find(r => r.refundKey === 'full');
+      await EtaReceiptService.processReceipt(S, full.id, at(120_000), undefined, okClient());
+      expect(h.rec.map(r => r.document.paymentMethod)).toEqual([code, code, code]);
+    }
+  );
+
   it('a partial refund builds a partial return receipt from the event lines, once per refundKey', async () => {
     await issuedSale();
     const ev = {
@@ -405,6 +450,7 @@ describe('returns', () => {
       )
     ).toBe('failed');
     expect(row.errorCode).toBe('ETA_RETURN_TOTAL_MISMATCH');
+    expect(row.errorMessage).toMatch(/^return receipt EGP \d+\.\d\d != refund EGP 50\.00$/);
     expect((c as any).submitReceipts).not.toHaveBeenCalled();
   });
 

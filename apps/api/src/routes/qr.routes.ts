@@ -11,6 +11,8 @@ import { AppError } from '../middleware/error-handler';
 import { qrStats, readQrSettings } from '../services/qr.service';
 import { storeDb } from '../lib/repo-factory';
 
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router();
 
 // Mounted at the bare '/stores' prefix (see pwa.routes.ts): bind the RLS tenant context once
@@ -75,6 +77,7 @@ router.put(
 router.get(
   '/:storeId/qr/stats',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.barcode'), // BE:F-8: same gate as the /codes page

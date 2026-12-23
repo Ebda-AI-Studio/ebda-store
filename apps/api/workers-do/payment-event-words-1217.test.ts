@@ -676,8 +676,8 @@ const scenarios: Array<{
     never: [[2, /outside|برّه/]],
   },
   {
-    name: 'a card refund times out, then the return is completed as store credit (return completion)',
-    money: 'the open refund request is settled another way; the card refund outcome stays unknown',
+    name: 'a card refund times out, then the return is completed as record only (return completion)',
+    money: 'the open refund request is recorded by hand, 3 days after it went unanswered',
     run: async c => {
       await c.pay('w1');
       for (const status of ['confirmed', 'shipped', 'delivered'])
@@ -716,8 +716,18 @@ const scenarios: Array<{
         refundKey: `return:${returnId}`,
       });
       await c.do('refundIndeterminate', { claimId: b.claimId, error: 'timeout' });
-      await c.do('returnClaim', { returnId, refundMethod: 'store_credit' });
-      await c.do('returnFinish', { returnId, refundMethod: 'store_credit', userId: 'u' });
+      // any other way of paying is refused while the card refund is unrecorded (CARD-RETURNS-1782-1222), and recording an
+      // unanswered one waits 3 days
+      await runInDurableObject(c.stub, (_i, s) =>
+        s.storage.sql.exec(
+          // every event, so the history keeps its order
+          'UPDATE payment_events SET created_at = created_at - ?',
+          3 * 24 * 60 * 60 * 1000
+        )
+      );
+      const record = { returnId, refundMethod: 'manual', seenAtProvider: true };
+      await c.do('returnClaim', record);
+      await c.do('returnFinish', { ...record, recordingSent: true, userId: 'u' });
     },
     want: [
       'created:created',
@@ -728,7 +738,7 @@ const scenarios: Array<{
     ],
     says: [
       [4, 'An open refund request was settled another way'],
-      [4, 'Method: Store credit'],
+      [4, 'Method: Manual'],
       [4, 'Amount of the request: EGP 10.00'],
     ],
     never: [[4, /outside|Amount recorded|برّه/]],
@@ -879,6 +889,20 @@ const scenarios: Array<{
       await c.do('orderStatus', { orderId: c.orderId, status: 'delivered' });
     },
     want: ['created:created', 'status_change:cod_recorded'],
+  },
+  {
+    name: 'cash collected on delivery of a voided COD order',
+    money: 'the cash is recorded but the order is not paid',
+    provider: 'cod',
+    run: async c => {
+      await c.do('orderStatus', { orderId: c.orderId, status: 'confirmed' });
+      await c.do('orderStatus', { orderId: c.orderId, status: 'shipped' });
+      await runInDurableObject(c.stub, (_i, s) => {
+        s.storage.sql.exec("UPDATE payments SET status = 'expired' WHERE id = ?", c.paymentId);
+      });
+      await c.do('orderStatus', { orderId: c.orderId, status: 'delivered' });
+    },
+    want: ['created:created', 'cod_cash_on_voided_order:cod_cash_on_voided_order'],
   },
   {
     name: 'the store confirms an InstaPay transfer',

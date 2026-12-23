@@ -48,11 +48,12 @@ export async function pageAcrossStores<T>(args: {
   desc?: boolean;
   /** One store's window of rows and its total row count, inside that store's scope. */
   fetch: (window: number) => Promise<{ rows: T[]; total: number }>;
-}): Promise<{ rows: T[]; total: number }> {
+  /** `storesTruncated`: more stores exist than one request reads, so `rows` and `total` leave the older ones out. */
+}): Promise<{ rows: T[]; total: number; storesTruncated: boolean }> {
   const window = args.skip + args.take;
   // NEON-ZERO (Ruling NZ-C-4): no Postgres directory once the platform families are on D1 - the store list is D1's (capped).
-  const storeIds =
-    args.storeIds ?? ((await hubOnD1()) ? (await hubFanoutStoreIds(ALL_STORES)).ids : undefined);
+  const hub = !args.storeIds && (await hubOnD1()) ? await hubFanoutStoreIds(ALL_STORES) : undefined;
+  const storeIds = args.storeIds ?? hub?.ids;
   const parts = await acrossStores(() => args.fetch(window), { storeIds, abortOnError: true });
   const rows = dedupeById(parts.flatMap(p => p.value.rows));
   const key = (r: T): number => {
@@ -65,6 +66,7 @@ export async function pageAcrossStores<T>(args: {
     rows: rows.slice(args.skip, args.skip + args.take),
     // `total` is the sum of the per-store counts (each store counted inside its own scope)
     total: parts.reduce((n, p) => n + p.value.total, 0),
+    storesTruncated: hub?.truncated ?? false,
   };
 }
 

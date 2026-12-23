@@ -415,6 +415,12 @@ describe('operator status change (setStatus) and directory reads', () => {
     expect(p.ok && p.data.map(x => x.id).sort()).toEqual(['u1', 'u2']);
     expect(JSON.stringify(p)).not.toMatch(/H1|password/i);
     A.softDelete(db, { userId: 'u1' }, T0);
+    // the list asks for one past its 5,000 cap to know there are more: the op must not clamp that away
+    const asked: unknown[] = [];
+    A.newest({ all: (_sql: string, params: unknown[]) => (asked.push(...params), []) } as never, {
+      limit: 5001,
+    });
+    expect(asked).toEqual([5001]);
     const n = A.newest(db, { limit: 10 });
     expect(n.ok && n.data.map(x => x.id)).toEqual(['u2']);
     expect(A.expiredDeleted(db, { before: T0 + 10, limit: 10 })).toMatchObject({ data: ['u1'] });

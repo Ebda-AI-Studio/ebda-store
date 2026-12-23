@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
 import { BRAND } from '../../packages/shared/src/brand';
 import { middleware } from '../../apps/web/middleware';
+import { clearMissMemo, noteDefinitiveMiss } from '../../apps/web/resolve-miss-memo';
 
 /** Ruling DOMAINS-1: the middleware safety net for the legacy store host 301 (flag off by default). */
 const req = (host: string, path: string, method = 'GET') =>
@@ -33,6 +34,20 @@ describe('web middleware legacy store host', () => {
       }
       expect(middleware(req(legacyHost, '/cart', 'POST')).status).not.toBe(301);
     } finally {
+      delete process.env.LEGACY_STORE_HOST_REDIRECT;
+    }
+  });
+  it('lets a host the resolver just answered 404 for render its own not-found, with no hop (row 3735)', () => {
+    process.env.LEGACY_STORE_HOST_REDIRECT = 'true';
+    try {
+      noteDefinitiveMiss('ghost.ebda.app');
+      const res = middleware(req('ghost.ebda.app', '/ar'));
+      expect(res.status).not.toBe(301);
+      expect(res.headers.get('location')).toBeNull();
+      // another host is not touched by that answer
+      expect(middleware(req(legacyHost, '/ar')).status).toBe(301);
+    } finally {
+      clearMissMemo();
       delete process.env.LEGACY_STORE_HOST_REDIRECT;
     }
   });

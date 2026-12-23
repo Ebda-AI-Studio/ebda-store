@@ -1247,7 +1247,9 @@ export const AreaRateEditor = forwardRef<AreaRateEditorHandle, Props>(function A
                   <span className="font-medium text-foreground">{isAr ? gov.ar : gov.en}</span>
                   {count > 0 && (
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary-ink">
-                      {count} / {gov.areas.length}
+                      <bdi dir="ltr">
+                        {count} / {gov.areas.length}
+                      </bdi>
                     </span>
                   )}
                   {customAreas.length > 0 && (

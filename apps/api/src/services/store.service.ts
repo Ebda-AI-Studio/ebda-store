@@ -65,8 +65,10 @@ import { applyFamilyForLook, previewFamilyForLook } from './page-builder.service
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { redis } from './redis.service';
 import { invalidateCached, invalidateCachedPrefix } from '../lib/public-cache';
+import { allInvalidations } from '../lib/all-invalidations';
 import { layoutCacheKey } from '../lib/demo-layout-cache-key';
 import logger from '../lib/logger';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
 import {
   deleteStoreClients,
   eraseIdentityUser,
@@ -139,51 +141,64 @@ export async function bustStoreCaches(
   // payload caches are busted (so a refill cannot read a stale directory entry) and AGAIN at the end (a refill that raced
   // the first pass is dropped).
   await invalidateStoreDirectory(storeId, slug, domain, previous);
-  await invalidateCached(`public:store:${storeId}`);
-  if (slug) {
-    await invalidateCached(`public:store:${slug}`);
-    // `<slug>.ebda.app` resolves by slug and is cached under its HOST.
-    await invalidateCached(`public:store:resolve:${storeHost(slug)}`);
-  }
-  if (domain) await invalidateCached(`public:store:resolve:${domain}`);
-  // The credentialed-CORS trust for the domain depends on the store's status
-  // too (#1214), so it is busted on the same writes.
-  if (domain) bustCorsCache(domain);
-  if (slug) bustCorsCache(storeHost(slug));
-  await invalidateCached(`public:categories:${storeId}`);
-  await invalidateCachedPrefix(`public:products:${storeId}:`);
-  // The demo showroom's layout response cache (a no-op key for a real store): every publish / rollback / layout PUT /
-  // look apply ends here, so a published home shows at once (Ruling DEMO-LAYOUT-PURGE-1).
-  await invalidateCached(layoutCacheKey(storeId));
-  // Purge the storefront's Next data cache too (fire-and-forget, no-op if the
-  // STOREFRONT_REVALIDATE_URL / REVALIDATE_SECRET env pair isn't configured) so
-  // a merchant's edit shows on the live storefront within ~a second.
-  // `layout:<storeId>` is the tag on every storefront fetch of the page-builder
-  // layout (`GET /public/stores/:id/layout`); without it a layout save could not
-  // reach the Next data cache and stayed stale for the 60s revalidate window.
   // The OLD address must stop resolving at once too (domain ownership is NEVER-stale, Ruling RESOLVE-BULLETPROOF-1):
   // its API resolve key, its CORS trust and its storefront tags (the storefront resolve cache and edge HTML are
   // epoch-invalidated per host). Before this, a removed/changed domain was purged only by the 120s TTL.
   const oldSlug = previous.slug && previous.slug !== slug ? previous.slug : null;
   const oldDomain = previous.domain && previous.domain !== domain ? previous.domain : null;
+  // The credentialed-CORS trust for the domain depends on the store's status
+  // too (#1214), so it is busted on the same writes.
+  if (domain) bustCorsCache(domain);
+  if (slug) bustCorsCache(storeHost(slug));
   const previousTags: string[] = [];
   if (oldSlug) {
-    await invalidateCached(`public:store:${oldSlug}`);
-    await invalidateCached(`public:store:resolve:${storeHost(oldSlug)}`);
     bustCorsCache(storeHost(oldSlug));
     previousTags.push(`store-slug:${oldSlug}`, `store-domain:${storeHost(oldSlug)}`);
   }
   if (oldDomain) {
-    await invalidateCached(`public:store:resolve:${oldDomain}`);
     bustCorsCache(oldDomain);
     previousTags.push(`store-domain:${oldDomain.toLowerCase().replace(/^www\./, '')}`);
   }
-  revalidateStorefront({
-    slug,
-    domain,
-    tags: [`layout:${storeId}`, ...previousTags, ...extraTags],
-  });
-  await invalidateStoreDirectory(storeId, slug, domain, previous);
+  try {
+    // Disjoint entries, so all together: one after another the merchant's save waited for each (5 to 11 s).
+    // `<slug>.ebda.app` resolves by slug and is cached under its HOST.
+    await allInvalidations([
+      invalidateCached(`public:store:${storeId}`),
+      ...(slug
+        ? [
+            invalidateCached(`public:store:${slug}`),
+            invalidateCached(`public:store:resolve:${storeHost(slug)}`),
+          ]
+        : []),
+      ...(domain ? [invalidateCached(`public:store:resolve:${domain}`)] : []),
+      ...(oldSlug
+        ? [
+            invalidateCached(`public:store:${oldSlug}`),
+            invalidateCached(`public:store:resolve:${storeHost(oldSlug)}`),
+          ]
+        : []),
+      ...(oldDomain ? [invalidateCached(`public:store:resolve:${oldDomain}`)] : []),
+      invalidateCached(`public:categories:${storeId}`),
+      invalidateCachedPrefix(`public:products:${storeId}:`),
+      // The demo showroom's layout response cache (a no-op key for a real store): every publish / rollback / layout PUT /
+      // look apply ends here, so a published home shows at once (Ruling DEMO-LAYOUT-PURGE-1).
+      invalidateCached(layoutCacheKey(storeId)),
+    ]);
+  } finally {
+    // Also after a failed clear: the storefront purge and the second directory pass still run, then the error comes out.
+    // Purge the storefront's Next data cache too (fire-and-forget, no-op if the
+    // STOREFRONT_REVALIDATE_URL / REVALIDATE_SECRET env pair isn't configured) so
+    // a merchant's edit shows on the live storefront within ~a second.
+    // `layout:<storeId>` is the tag on every storefront fetch of the page-builder
+    // layout (`GET /public/stores/:id/layout`); without it a layout save could not
+    // reach the Next data cache and stayed stale for the 60s revalidate window.
+    revalidateStorefront({
+      slug,
+      domain,
+      tags: [`layout:${storeId}`, ...previousTags, ...extraTags],
+    });
+    await invalidateStoreDirectory(storeId, slug, domain, previous);
+  }
 }
 
 /**
@@ -1093,6 +1108,14 @@ export class StoreService {
      */
     opts?: { ownerRequest?: { requestId: string } }
   ) {
+    if (storeDeletionHeld()) {
+      logger.warn({ storeId, actorUserId }, '[STORE] delete refused: shop deletion is on hold');
+      throw new AppError(
+        409,
+        'STORE_DELETION_ON_HOLD',
+        'مسح المتاجر متوقف دلوقتي على المنصة، فمفيش أي حاجة اتمسحت.'
+      );
+    }
     // Decided BEFORE the Postgres delete (Ruling NZ-D14): the post-commit teardown must know whether the store lived on its DO.
     const wasOnDo = await storeWritesToDo(storeId);
     // N-18 (Ruling NZ-D14): a store created on D1 + its DO has NO Postgres row, so the Postgres phase (getById, the raw SQL deletes)
@@ -1144,7 +1167,7 @@ export class StoreService {
         throw new AppError(
           409,
           'STORE_IS_BILLING_PARENT',
-          'This is the main (billing) store and the owner has other stores. Move billing to another store first.'
+          'This is the main (billing) store and the owner has other stores. Delete the other stores first.'
         );
       }
     }

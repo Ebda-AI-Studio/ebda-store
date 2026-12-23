@@ -190,7 +190,7 @@ describe('MQ-WEB-DRYRUN-1: the merge group dry-runs web / admin from its own dif
     for (const app of ['web', 'admin'])
       expect(ci).toMatch(
         new RegExp(
-          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref origin/main`
+          `\\[ "\\$\\{\\{ github\\.event_name \\}\\}" = "merge_group" \\]; then\\n\\s+base="\\$\\(bash scripts/ci/startup-base\\.sh\\)"\\n\\s+node scripts/ci/worker-startup-budget\\.mjs --app ${app} --runs 5 --baseline-ref "\\$base"`
         )
       );
     // main push also measures both
@@ -296,8 +296,8 @@ describe('ci.yml wiring', () => {
       expect(j, id).toContain("needs.tested-tree.outputs.skip != 'true'");
     }
   });
-  it('CRITICAL-PATH-1: Integration, E2E, Builder E2E and Orphan tests do NOT need Build (they build what they use) and start with the unit shards', () => {
-    for (const id of ['test-integration', 'test-e2e', 'builder-e2e', 'orphan-tests']) {
+  it('CRITICAL-PATH-1: Integration, E2E and Builder E2E do NOT need Build (they build what they use) and start with the unit shards', () => {
+    for (const id of ['test-integration', 'test-e2e', 'builder-e2e']) {
       const j = job(id);
       expect(j, id).toMatch(/\n {4}needs: \[tested-tree(, changes)?\]/);
       expect(j, id).not.toMatch(/needs: \[[^\]]*\bbuild\b/);

@@ -6,6 +6,7 @@ import { runInStoreScope } from '@ebda/database';
 import { config } from '../../../config';
 import { assertAiQuota, isAiQuotaCapError } from '../../ai-quota';
 import logger from '../../logger';
+import { markProductEdited } from '../../mark-product-edited';
 import { callWithRetry } from '../ai-retry';
 import { inngest } from '../client';
 import { aiRunTotal, productScope } from '../../ai-run-estimate';
@@ -223,6 +224,8 @@ const bulkAiImageAltFn = inngest.createFunction(
                     `image-alt:${image.id}`
                   );
 
+                  // the merchant asked for this text: the draft is no longer untouched (lib/mark-product-edited.ts)
+                  await markProductEdited(storeId, product.id);
                   if (image.alt?.trim()) {
                     // replace run: the previous alt is backed up in the same atomic write
                     const out = await replaceTextWithBackup(

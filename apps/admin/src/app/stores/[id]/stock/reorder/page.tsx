@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -11,7 +12,7 @@ import { apiGet, apiPost } from '@/lib/api';
 import { useQueuedScan } from '@/hooks/useQueuedScan';
 import { ScanNotAvailable, type ScanState } from '../_components/ScanNotAvailable';
 import { VariantText, useToast } from '@ebda/ui';
-import { intlLocale, withNumerals } from '@ebda/shared';
+import { intlLocale, localizeVariantTitle, withNumerals } from '@ebda/shared';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ function SuggestionCard({
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const isAr = useLocale() === 'ar';
   const productName = (isAr && item.product.nameAr) || item.product.name;
-  const variantName = item.variant ? (isAr && item.variant.titleAr) || item.variant.title : null;
+  const variantName = localizeVariantTitle(item.variant?.title, item.variant?.titleAr, isAr);
   const sku = item.variant?.sku ?? item.product.sku;
 
   async function handleAccept() {
@@ -304,7 +305,11 @@ export default function ReorderPage() {
                 {t('lastScanned', {
                   time: new Intl.DateTimeFormat(
                     intlLocale(locale),
-                    withNumerals({ dateStyle: 'medium', timeStyle: 'short' })
+                    withNumerals({
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                      timeZone: storeTimeZone(),
+                    })
                   ).format(new Date(lastScanned)),
                 })}
               </p>
@@ -383,7 +388,9 @@ export default function ReorderPage() {
               <ArrowStart />
             </Button>
             <span className="text-muted-foreground">
-              {meta.page} / {meta.totalPages}
+              <bdi dir="ltr">
+                {meta.page} / {meta.totalPages}
+              </bdi>
             </span>
             <Button
               type="button"

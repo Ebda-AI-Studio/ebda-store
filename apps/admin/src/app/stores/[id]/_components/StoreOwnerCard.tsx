@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { initials, useAccountName } from '@/lib/people';
 import type { Store } from './types';
 
 interface StoreOwnerCardProps {
@@ -10,6 +11,7 @@ interface StoreOwnerCardProps {
 
 export function StoreOwnerCard({ owner }: StoreOwnerCardProps) {
   const t = useT('stores.dashboard.owner');
+  const accountName = useAccountName();
   if (!owner) return null;
   return (
     <div className="rounded-md border bg-card shadow-sm">
@@ -19,15 +21,10 @@ export function StoreOwnerCard({ owner }: StoreOwnerCardProps) {
       <div className="p-6">
         <div className="flex items-center gap-4">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary-ink">
-            <span className="text-lg font-bold">
-              {owner.firstName?.[0]}
-              {owner.lastName?.[0]}
-            </span>
+            <span className="text-lg font-bold">{initials(owner)}</span>
           </div>
           <div>
-            <p className="font-medium text-foreground">
-              {owner.firstName} {owner.lastName}
-            </p>
+            <p className="font-medium text-foreground">{accountName(owner)}</p>
             <p className="text-sm text-muted-foreground">{owner.email}</p>
           </div>
         </div>

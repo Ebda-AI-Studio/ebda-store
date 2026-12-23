@@ -43,6 +43,10 @@ vi.mock('../../../components/commerce/ReceiptPrinter', () => ({
     <div data-testid="receipt" data-loading={String(loading)} data-has-order={String(!!order)} />
   ),
 }));
+let signedIn = false;
+vi.mock('../../../contexts/AuthContext', () => ({
+  useOptionalAuth: () => ({ isAuthenticated: signedIn }),
+}));
 const getOrder = vi.fn();
 const verifyOrderPayment = vi.fn();
 vi.mock('@/lib/api', () => ({
@@ -66,6 +70,7 @@ const order = {
 };
 
 beforeEach(() => {
+  signedIn = false;
   params = new URLSearchParams('orderId=o1&cod=1');
   getOrder.mockReset();
   verifyOrderPayment.mockReset();
@@ -87,11 +92,11 @@ describe('the page says "payment confirmed" only after the provider said paid (P
     await waitFor(() => expect(screen.getByText(CONFIRMED)).toBeTruthy());
   });
 
-  it('opened without an order it claims nothing about the money', async () => {
+  it('opened without an order it claims nothing about the money, and sends a guest to the store', async () => {
     params = new URLSearchParams('');
     render(<SuccessClient />);
     await waitFor(() =>
-      expect(screen.getByText('تقدر تتابع حالة طلبك ودفعتك من حسابك.')).toBeTruthy()
+      expect(screen.getByText('عشان تطمّن على طلبك ودفعتك، كلّم المتجر.')).toBeTruthy()
     );
     expect(screen.queryByText(CONFIRMED)).toBeNull();
   });
@@ -125,7 +130,17 @@ describe('SuccessClient hero vs receipt', () => {
     expect(next.textContent).toContain('انسخ لينك الطلب');
   });
 
+  it('a guest with no status link is offered no link that ends at sign-in', async () => {
+    getOrder.mockResolvedValue({ success: true, data: { order } });
+    render(<SuccessClient />);
+    await waitFor(() =>
+      expect(screen.getByTestId('receipt').getAttribute('data-has-order')).toBe('true')
+    );
+    expect(screen.queryByText(/View order status|عرض حالة الطلب/)).toBeNull();
+  });
+
   it('a signed-in customer (no token) keeps /account/orders', async () => {
+    signedIn = true;
     getOrder.mockResolvedValue({ success: true, data: { order } });
     render(<SuccessClient />);
     await waitFor(() =>
@@ -151,7 +166,17 @@ describe('SuccessClient hero vs receipt', () => {
     await waitFor(() => expect(screen.getByTestId('success-hero-icon')).toBeTruthy());
     expect(screen.queryByTestId('receipt')).toBeNull();
     expect(screen.getByTestId('success-cod-banner')).toBeTruthy();
-    expect(screen.getByText('طلبك وصلنا. تقدر تتابع حالته في أي وقت من حسابك.')).toBeTruthy();
+    // a guest has no account to be sent to
+    expect(screen.getByText('طلبك وصلنا. لو عندك سؤال عنه، كلّم المتجر.')).toBeTruthy();
+  });
+
+  it('order fails to load: a signed-in shopper is still pointed at their account', async () => {
+    signedIn = true;
+    getOrder.mockRejectedValue(new Error('network'));
+    render(<SuccessClient />);
+    await waitFor(() =>
+      expect(screen.getByText('طلبك وصلنا. تقدر تتابع حالته في أي وقت من حسابك.')).toBeTruthy()
+    );
   });
 });
 
@@ -162,7 +187,11 @@ describe('success actions share one width (IA-14)', () => {
     const { join } = await import('node:path');
     const src = readFileSync(join(__dirname, 'SuccessClient.tsx'), 'utf8');
     const actions = src.slice(src.indexOf('data-success-actions'));
-    const links = [...actions.slice(0, actions.indexOf('</div>')).matchAll(/<Link\b[^>]*>/g)];
+    const links = [
+      ...actions
+        .slice(0, actions.indexOf('</div>'))
+        .matchAll(/<(?:Link|RetryPaymentButton)\b[^>]*>/g),
+    ];
     expect(links.length).toBe(3);
     for (const l of links) expect(l[0]).toMatch(/className="w-full sm:w-64"/);
     const buttons = [...actions.slice(0, actions.indexOf('</div>')).matchAll(/<Button\b[^>]*>/g)];

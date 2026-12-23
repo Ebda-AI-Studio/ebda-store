@@ -3,7 +3,14 @@
 import Link from 'next/link';
 import type { Order } from '@/lib/orders';
 import { StatusBadge } from './StatusBadge';
-import { formatMoney, formatDateTime, customerName } from '@/lib/format';
+import {
+  formatMoney,
+  formatDateTime,
+  deletedCustomer,
+  isErasedAddress,
+  personName,
+  shownEmail,
+} from '@/lib/format';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { ConfirmInstapayButton } from './ConfirmInstapayButton';
 
@@ -33,8 +40,13 @@ export function OrderCard({
   // entered in the shipping address (then their email) so the card always shows
   // a real name, not just the order ref.
   const addr = order.shippingAddress;
-  const guestName = addr ? `${addr.firstName ?? ''} ${addr.lastName ?? ''}`.trim() : '';
-  const name = customerName(order.customer, '') || guestName || addr?.email || '';
+  const guestName = isErasedAddress(addr)
+    ? deletedCustomer(locale)
+    : personName(addr?.firstName, addr?.lastName, locale);
+  const name =
+    personName(order.customer?.firstName, order.customer?.lastName, locale) ||
+    guestName ||
+    shownEmail(addr?.email);
   const primaryLine = name || orderRef;
   const secondaryRef = name ? orderRef : null;
 
@@ -46,7 +58,8 @@ export function OrderCard({
         href={`/orders/${order.id}?store=${storeId}`}
         className="block min-h-[56px] rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors active:bg-muted/50 active:scale-[0.99]"
       >
-        <div className="flex items-start justify-between gap-3">
+        {/* The list's tick box sits over this row's end corner: when one precedes the card, leave it room. */}
+        <div className="flex items-start justify-between gap-3 [button+div>a_&]:pe-9">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold leading-snug text-foreground">{primaryLine}</p>
             {secondaryRef && (

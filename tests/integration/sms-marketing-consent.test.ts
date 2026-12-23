@@ -57,6 +57,7 @@ import { OrderService } from '@api/services/order.service';
 import { verifySmsOptOutToken, SMS_OPT_OUT_TOKEN_V3_LENGTH } from '@api/lib/sms-consent';
 import { storefrontOrigin } from '@ebda/shared';
 import { cartSessionId } from '../helpers/bundle-fixtures';
+import { tamper } from '../helpers/tamper';
 
 const hasDb =
   !!process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost:5432/test_db');
@@ -229,7 +230,7 @@ describe.skipIf(!hasDb)('SMS-marketing consent (issue 206)', () => {
     expect(promoSentTo(local)).toHaveLength(0);
 
     const tampered = await request(app).post(
-      `/api/v1/public/sms-consent/unsubscribe?t=${m![1].slice(0, -2)}AA`
+      `/api/v1/public/sms-consent/unsubscribe?t=${tamper(m![1]!)}`
     );
     expect(tampered.status).toBe(400);
   });

@@ -30,6 +30,9 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
       return;
     }
 
+    // An answer for an earlier cart must never replace the one for the cart on screen.
+    let live = true;
+
     async function fetchRecommendations() {
       setIsLoading(true);
       try {
@@ -53,17 +56,20 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
         // this read `data.products`, which never existed, so the section had
         // never rendered on any store.
         const recs: RecommendedProduct[] | undefined = data.data?.recommendations;
-        if (data.success && recs?.length) {
+        if (live && data.success && recs?.length) {
           setProducts(recs.slice(0, 4));
         }
       } catch {
         // Non-critical.
       } finally {
-        setIsLoading(false);
+        if (live) setIsLoading(false);
       }
     }
 
     fetchRecommendations();
+    return () => {
+      live = false;
+    };
   }, [storeId, productIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLoading || products.length === 0 || !T || templateLoading) return null;

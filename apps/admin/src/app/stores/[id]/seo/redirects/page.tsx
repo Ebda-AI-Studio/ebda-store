@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -51,23 +51,37 @@ export default function SlugRedirectsPage() {
   useEffect(() => setAppliedQuery(liveQuery), [liveQuery]);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  // One request per search: a newer one aborts the older, so a slow old answer can never paint over the new list.
+  const request = useRef<AbortController | null>(null);
+
   const load = useCallback(() => {
     if (!storeId) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoadError(null);
     const qs = appliedQuery ? `?q=${encodeURIComponent(appliedQuery)}` : '';
-    apiGet<SlugRedirectList>(`/api/v1/stores/${storeId}/slug-redirects${qs}`)
+    apiGet<SlugRedirectList>(
+      `/api/v1/stores/${storeId}/slug-redirects${qs}`,
+      undefined,
+      controller.signal
+    )
       .then(({ data, error: apiError }) => {
+        if (controller.signal.aborted) return;
         if (apiError) {
           setLoadError(apiError.message || t('redirectsLoadError'));
         } else {
           setList(data ?? { rows: [], total: 0, limit: 0 });
         }
       })
-      .catch(() => setLoadError(t('redirectsLoadError')));
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError(t('redirectsLoadError'));
+      });
   }, [storeId, appliedQuery, t]);
 
   useEffect(() => {
     load();
+    return () => request.current?.abort();
   }, [load]);
 
   // Issue 2255: the list used to stop at the first 200 rows with no way to
@@ -78,10 +92,15 @@ export default function SlugRedirectsPage() {
     setLoadError(null);
     const params = new URLSearchParams({ cursor: list.nextCursor });
     if (appliedQuery) params.set('q', appliedQuery);
+    const signal = request.current?.signal;
     const { data, error: apiError } = await apiGet<SlugRedirectList>(
-      `/api/v1/stores/${storeId}/slug-redirects?${params.toString()}`
+      `/api/v1/stores/${storeId}/slug-redirects?${params.toString()}`,
+      undefined,
+      signal
     );
     setLoadingMore(false);
+    // The search changed while this page was in flight: these rows belong to the old list.
+    if (signal?.aborted) return;
     if (apiError || !data) {
       setLoadError(apiError?.message || t('redirectsLoadError'));
       return;

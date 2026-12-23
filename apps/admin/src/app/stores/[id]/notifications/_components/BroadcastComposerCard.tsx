@@ -13,8 +13,10 @@
  */
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
+import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '../../../../../lib/api';
@@ -60,6 +62,7 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
   const notConfigured = pushStatus.available === false;
   const [recent, setRecent] = useState<BroadcastSummary[]>([]);
   const [recentLoading, setRecentLoading] = useState(false);
+  const [recentError, setRecentError] = useState<string | null>(null);
 
   const fetchRecent = useCallback(async () => {
     setRecentLoading(true);
@@ -67,13 +70,11 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
       const { data, error } = await apiGet<{ broadcasts: BroadcastSummary[] }>(
         `/api/v1/admin/stores/${storeId}/push/broadcasts`
       );
-      if (error) {
-        setRecent([]);
-        return;
-      }
+      // The composer is still usable without its history, but a failed read is not "nothing sent yet".
+      setRecentError(error ? error.message : null);
       if (data?.broadcasts) setRecent(data.broadcasts);
     } catch {
-      // Non-fatal — the composer is still usable without history
+      setRecentError('');
     } finally {
       setRecentLoading(false);
     }
@@ -303,35 +304,40 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
             {recentLoading ? t('refreshing') : t('refresh')}
           </Button>
         </div>
-        {recent.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('recentEmpty')}</p>
-        ) : (
-          <ul className="space-y-2">
-            {recent.map(b => {
-              const heading = b.title || t('untitled');
-              const when = b.sentAt
-                ? new Date(b.sentAt).toLocaleString(intlLocaleForUi(), withNumerals())
-                : '';
-              return (
-                <li
-                  key={b.id}
-                  className="p-3 rounded-lg border border-border bg-background flex items-start justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground truncate">{heading}</p>
-                    {when && <p className="text-xs text-muted-foreground mt-0.5">{when}</p>}
-                  </div>
-                  <div className="text-xs text-muted-foreground whitespace-nowrap text-end">
-                    <div>
-                      {t('deliveredCount', { count: b.delivered })} / {b.recipients}
+        <LoadedList compact error={recentError} onRetry={fetchRecent} hasRows={recent.length > 0}>
+          {recent.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t('recentEmpty')}</p>
+          ) : (
+            <ul className="space-y-2">
+              {recent.map(b => {
+                const heading = b.title || t('untitled');
+                const when = b.sentAt
+                  ? new Date(b.sentAt).toLocaleString(
+                      intlLocaleForUi(),
+                      withNumerals({ timeZone: storeTimeZone() })
+                    )
+                  : '';
+                return (
+                  <li
+                    key={b.id}
+                    className="p-3 rounded-lg border border-border bg-background flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground truncate">{heading}</p>
+                      {when && <p className="text-xs text-muted-foreground mt-0.5">{when}</p>}
                     </div>
-                    {b.failed > 0 && <div>{t('failedCount', { count: b.failed })}</div>}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <div className="text-xs text-muted-foreground whitespace-nowrap text-end">
+                      <div>
+                        {t('deliveredCount', { count: b.delivered })} / {b.recipients}
+                      </div>
+                      {b.failed > 0 && <div>{t('failedCount', { count: b.failed })}</div>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </LoadedList>
       </div>
     </div>
   );

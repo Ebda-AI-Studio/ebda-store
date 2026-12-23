@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listedRepoWideGuards } from '../../scripts/ci/pr-unit-select.mjs';
+// @ts-expect-error - plain .mjs script, no type declarations
+import { markedGuards } from '../../scripts/ci/guard-marks.mjs';
 
 const ROOT = join(__dirname, '../..');
 
@@ -42,14 +44,15 @@ const found = neonZeroRatchetGuards(allTestFiles()).filter(
 );
 
 describe('every NEON-ZERO ratchet guard is on the preflight list', () => {
-  const listed = listedRepoWideGuards();
+  // the shared list plus the tests that carry their own marker (GUARD-MARKS-1222): preflight.sh runs both
+  const listed = [...listedRepoWideGuards(), ...markedGuards().fast];
   it('finds the known ones (the finder itself is not empty)', () => {
     expect(found).toContain('tests/unit/no-prisma-in-routes.test.ts');
     expect(found).toContain('packages/cf-migrate/test/decommission-guards.test.ts');
   });
-  it('each is in tests/repo-wide-guards.txt, which preflight.sh runs whatever changed', () => {
+  it('each is marked or listed, so preflight.sh runs it whatever changed', () => {
     const missing = found.filter(f => !listed.includes(f));
-    expect(missing, `add to tests/repo-wide-guards.txt: ${missing.join(', ')}`).toEqual([]);
+    expect(missing, `add the line "// @repo-wide-guard" to: ${missing.join(', ')}`).toEqual([]);
   });
   it('the finder flags a new guard that says NEON-ZERO and ratchet, or reads the residue file', () => {
     const fake: Record<string, string> = {

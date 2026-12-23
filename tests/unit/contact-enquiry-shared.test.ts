@@ -10,8 +10,9 @@ import {
 
 describe('contact enquiry contract', () => {
   it('topics are the two supports, the three BRAND services, the three company-site service lines and other, each with ar + en labels', () => {
-    // 2 supports + 3 services + 3 company-site lines + `products` (notify-me for the coming software) + `other`
-    expect(CONTACT_TOPIC_IDS).toHaveLength(2 + BRAND.services.length + 3 + 2);
+    // 2 to buy + 2 supports + 3 services + 3 company-site lines + `products` (notify-me for the coming software) + `other`
+    expect(CONTACT_TOPIC_IDS).toHaveLength(2 + 2 + BRAND.services.length + 3 + 2);
+    expect(CONTACT_TOPIC_IDS).toEqual(expect.arrayContaining(['open-store', 'want-chat']));
     expect(BRAND.services).toHaveLength(3);
     // the lines are the company site's (MKT-1130-SERVICES-1 removed them from ebda.app, not from the shared enquiry API)
     expect(CONTACT_TOPIC_IDS).toEqual(expect.arrayContaining(['marketing', 'design', 'events']));

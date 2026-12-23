@@ -7,6 +7,7 @@ import {
   RECEIPT_BARCODE_SHAPES,
   labelPresetById,
   layoutLabel,
+  localizeVariantTitle,
   shapePrintability,
   type ShapePrintability,
 } from '@ebda/shared';
@@ -28,6 +29,7 @@ import { Segmented } from '../_qr/_components/Segmented';
 import { ShapePicker } from './_components/ShapePicker';
 import { SheetPreview } from './_components/SheetPreview';
 import { labelQrScene, toLabelItem, useLabels } from './useLabels';
+import { LoadedList } from '@/components/LoadedList';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -209,14 +211,24 @@ export function LabelsTab({ storeId }: { storeId: string }) {
               className={FIELD_CLASSES}
             />
             {L.items.length === 0 && !L.itemsLoading ? (
-              <p className="text-sm text-muted-foreground">{ti('empty')}</p>
+              <LoadedList
+                compact
+                error={L.itemsError}
+                onRetry={() => void L.reloadItems()}
+                hasRows={false}
+              >
+                <p className="text-sm text-muted-foreground">{ti('empty')}</p>
+              </LoadedList>
             ) : (
               <ul className="max-h-72 divide-y divide-border overflow-auto rounded-lg border border-border">
                 {L.items.map(i => {
                   const pick = L.selected[i.id];
                   const name = locale === 'ar' && i.nameAr ? i.nameAr : i.name;
-                  const variant =
-                    locale === 'ar' && i.variantTitleAr ? i.variantTitleAr : i.variantTitle;
+                  const variant = localizeVariantTitle(
+                    i.variantTitle,
+                    i.variantTitleAr,
+                    locale === 'ar'
+                  );
                   return (
                     <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                       <input

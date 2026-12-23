@@ -103,7 +103,9 @@ vi.mock('@api/middleware/tenant-context', () => ({
   paymentSettingsRouteContext: (_req: any, _res: any, next: any) => next(),
 }));
 
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: mockAuditLog,
 }));
 

@@ -110,8 +110,10 @@ describe('qrScanRecord and viewRecord', () => {
     op('viewRecord', { dayMs: D0, productId: 'p1' });
     op('viewRecord', { dayMs: D0, productId: 'p1' });
     expect(all(raw, 'SELECT count FROM product_daily_views')).toEqual([{ count: 2 }]);
-    expect(() => op('viewRecord', { dayMs: D0, productId: 'p1' }, 's2')).toThrow();
-    expect(() => op('viewRecord', { dayMs: D0, productId: 'nope' })).toThrow();
+    expect(() => op('viewRecord', { dayMs: D0, productId: 'p1' }, 's2')).toThrow(
+      'product not found'
+    );
+    expect(() => op('viewRecord', { dayMs: D0, productId: 'nope' })).toThrow('product not found');
   });
 });
 
@@ -267,11 +269,21 @@ describe('the Postgres copy', () => {
         table: 'qr_scan_daily',
         rows: [{ ...row('qr_scan_daily', 0), store_id: 's2' }],
       })
-    ).toThrow();
-    expect(() => op('analyticsImport', { batchId: 'x2', table: 'orders', rows: [{}] })).toThrow();
+    ).toThrow(/^row store_id$/);
+    expect(() => op('analyticsImport', { batchId: 'x2', table: 'orders', rows: [{}] })).toThrow(
+      /^table$/
+    );
     const { count: _c, ...short } = row('qr_scan_daily', 0) as any;
     expect(() =>
       op('analyticsImport', { batchId: 'x3', table: 'qr_scan_daily', rows: [short] })
-    ).toThrow();
+    ).toThrow(/^row\.count$/);
+    // control: the same batch with a whole row of this store goes in
+    expect(
+      op('analyticsImport', {
+        batchId: 'x4',
+        table: 'qr_scan_daily',
+        rows: [row('qr_scan_daily', 0)],
+      })
+    ).toEqual({ applied: 1, replayed: false });
   });
 });

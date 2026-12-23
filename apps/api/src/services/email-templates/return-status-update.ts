@@ -11,22 +11,22 @@ export interface ReturnStatusUpdateData {
 
 const statusMessagesEn: Record<string, string> = {
   approved:
-    'The return on your order has been approved! Please ship the items back to us using the provided instructions.',
+    'The return on your order has been approved! Please contact the store to arrange sending the items back.',
   rejected: 'Unfortunately, we were unable to approve the return on your order.',
   shipped: 'We have noted that the items of the return on your order have been shipped.',
   received: 'We have received the returned items of your order and they are being inspected.',
   inspecting: 'The returned items of your order are currently being inspected by our team.',
-  completed: 'The return on your order has been completed and the refund has been processed.',
+  completed: 'The return on your order has been completed.',
   cancelled: 'The return on your order has been cancelled.',
 };
 
 const statusMessagesAr: Record<string, string> = {
-  approved: 'وافقنا على الإرجاع الخاص بطلبك! ابعت المنتجات تاني حسب التعليمات المرفقة.',
+  approved: 'وافقنا على الإرجاع الخاص بطلبك! كلّم المتجر عشان تتفقوا على رجوع المنتجات.',
   rejected: 'للأسف، معرفناش نوافق على الإرجاع الخاص بطلبك.',
   shipped: 'شفنا إن منتجات الإرجاع الخاص بطلبك اتشحنت.',
   received: 'استلمنا منتجات الإرجاع الخاص بطلبك وبنفحصها.',
   inspecting: 'فريقنا بيفحص منتجات الإرجاع الخاص بطلبك دلوقتي.',
-  completed: 'الإرجاع الخاص بطلبك خلص واتعمل الاسترداد.',
+  completed: 'خلّصنا الإرجاع الخاص بطلبك.',
   cancelled: 'الإرجاع الخاص بطلبك اتلغى.',
 };
 
@@ -49,7 +49,7 @@ export const returnStatusUpdateTemplate = {
     <p>${message}</p>
     ${d.notes ? `<p><strong>Note from our team:</strong> ${escapeHtml(d.notes)}</p>` : ''}
     <p style="font-size: 14px; color: #666; margin-top: 24px;">
-      If you have any questions, please contact our support team.
+      If you have any questions, please contact the store.
     </p>
     <p>Best regards,<br>${escapeHtml(d.storeName)} Team</p>
   `;
@@ -65,7 +65,7 @@ export const returnStatusUpdateTemplate = {
     <p>${message}</p>
     ${d.notes ? `<p><strong>ملاحظة من فريقنا:</strong> ${escapeHtml(d.notes)}</p>` : ''}
     <p style="font-size: 14px; color: #666; margin-top: 24px;">
-      لو عندك أي سؤال، كلّم فريق الدعم.
+      لو عندك أي سؤال، كلّم المتجر.
     </p>
     <p>تحياتنا،<br>فريق ${escapeHtml(d.storeName)}</p>
   `;

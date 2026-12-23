@@ -1,8 +1,8 @@
 import {
+  localizedName,
   orderAddressLines,
   orderLineVariantTitle,
   orderTaxPlacement,
-  shopperVariantTitle,
   taxInvoiceInfo,
   variantTitleSegments,
 } from '@ebda/shared';
@@ -18,7 +18,7 @@ import type { OrderEmailData } from '../email.service';
  */
 function itemDetail(item: OrderEmailData['items'][number], locale: 'en' | 'ar'): string {
   const ar = locale === 'ar';
-  const title = shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
+  const title = orderLineVariantTitle(item, ar);
   const variant = title
     ? `<br><span style="font-size: 12px; color: #64748b;">${variantTitleSegments(title)
         .map(v => `<bdi>${escapeHtml(v)}</bdi>`)
@@ -161,7 +161,7 @@ export const orderConfirmationTemplate = {
       .map(
         item => `
       <tr>
-        <td>${escapeHtml(item.name)}${itemDetail(item, 'en')}</td>
+        <td>${escapeHtml(localizedName(item.name, item.nameAr, false))}${itemDetail(item, 'en')}</td>
         <td style="text-align: center;">${item.quantity}</td>
         <td style="text-align: end;">${emailMoney(item.price, d.currency, 'en')}</td>
       </tr>`
@@ -204,7 +204,7 @@ export const orderConfirmationTemplate = {
       .map(
         item => `
       <tr>
-        <td>${escapeHtml(item.nameAr || item.name)}${itemDetail(item, 'ar')}</td>
+        <td>${escapeHtml(localizedName(item.name, item.nameAr, true))}${itemDetail(item, 'ar')}</td>
         <td style="text-align: center;">${item.quantity}</td>
         <td style="text-align: end;">${emailMoney(item.price, d.currency, 'ar')}</td>
       </tr>`

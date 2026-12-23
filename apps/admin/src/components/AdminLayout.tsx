@@ -139,6 +139,7 @@ export function AdminLayout({
     platformPlans: t('navPlatformPlans'),
     platformBillingEvents: t('navPlatformBillingEvents'),
     platformTaxVerification: t('navPlatformTaxVerification'),
+    platformClosedStores: t('navPlatformClosedStores'),
     platformProviderActivation: t('navPlatformProviderActivation'),
     platformTaxArchive: t('navPlatformTaxArchive'),
     platformPolicyUpdates: t('navPlatformPolicyUpdates'),

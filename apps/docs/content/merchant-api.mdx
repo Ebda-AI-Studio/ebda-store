@@ -12,7 +12,7 @@ The merchant dashboard is a client of the same API. Everything under `https://ap
 | Method | Path              | Notes                                                       |
 | ------ | ----------------- | ----------------------------------------------------------- |
 | `POST` | `/auth/register`  | Create an account (also used by the self-serve signup form) |
-| `POST` | `/auth/login`     | Sign in; sets the access and refresh cookies                |
+| `POST` | `/auth/login`     | Shoppers only; merchants use the account service            |
 | `POST` | `/auth/refresh`   | New access token from the refresh cookie                    |
 | `POST` | `/auth/logout`    | End the session                                             |
 | `GET`  | `/auth/me`        | Current user                                                |

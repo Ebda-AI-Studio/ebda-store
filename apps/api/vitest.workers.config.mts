@@ -149,6 +149,8 @@ export default defineConfig(async () => {
         miniflare: {
           compatibilityDate: '2026-08-01',
           compatibilityFlags: ['nodejs_compat'],
+          // Every Worker here goes out through `gateway-stub`, so what a TEST file fetches is blocked like what the API fetches.
+          outboundService: 'gateway-stub',
           bindings: {
             // No Postgres in the Worker (NEON-ZERO N-17): the DB-backed describes are permanently skipped.
             E2E_DB: '0',
@@ -199,6 +201,7 @@ export default defineConfig(async () => {
               name: 'mailbox',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: 'gateway-stub',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
                 const mails = [];
@@ -228,6 +231,7 @@ export default defineConfig(async () => {
               name: 'accounts-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: 'gateway-stub',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
                 // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
@@ -393,6 +397,9 @@ export default defineConfig(async () => {
                     // test reaches the internet (a real round trip took the CPU and the clock of the timing tests, 2026-12-08). Only OneSignal.
                     if (/(^|\\.)onesignal\\.com$/.test(u.hostname))
                       return Response.json({ errors: ["Access denied.  Please include an 'Authorization: ...' header with a valid API key (https://documentation.onesignal.com/docs/en/keys-and-ids#api-keys)."] }, { status: 401 });
+                    // The gold rate feeds (route-sweep.test.ts calls the operator probe): every source answers as an outage.
+                    if (['api.gold-api.com', 'open.er-api.com', 'cdn.jsdelivr.net', 'latest.currency-api.pages.dev'].includes(u.hostname))
+                      return Response.json({ message: 'gold feed stub: down' }, { status: 503 });
                     // The Worker's own API_URL (above): nothing listens there in a test run, so it is refused as a dead host is.
                     if (u.host === 'localhost:8787') throw new TypeError('nothing listens on ' + u.host);
                     if (!GATEWAYS.test(u.hostname)) {
@@ -407,6 +414,11 @@ export default defineConfig(async () => {
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
                     }
+                    // The pay check's status question (order search): "paid", only for the references money-path.test.ts marks
+                    // PC-; every other search stays the 503 outage below
+                    const asked = u.searchParams.get('search') || '';
+                    if (u.pathname === '/v3/payment/orders' && u.hostname.endsWith('kashier.io') && asked.startsWith('PC-'))
+                      return Response.json({ data: [{ merchantOrderId: asked, status: 'CAPTURED' }] });
                     // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
                     // "reject" is refused, any other pair is accepted
                     if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {

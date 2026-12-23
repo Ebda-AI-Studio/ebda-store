@@ -9,6 +9,8 @@ import { AdminLayout } from '../../../../components/AdminLayout';
 import { SearchInput } from '../../../../components/SearchInput';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
+import { useCustomerName } from '@/lib/people';
 import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 
 interface Review {
@@ -88,6 +90,7 @@ export default function ReviewsPage() {
   const params = useParams();
   const storeId = params?.id as string;
   const t = useT('reviews.page');
+  const customerName = useCustomerName();
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'pending' | 'published' | 'rejected' | 'spam'>(
@@ -129,23 +132,26 @@ export default function ReviewsPage() {
         review.product.name.toLowerCase().includes(q) ||
         review.body.toLowerCase().includes(q) ||
         (review.customer
-          ? `${review.customer.firstName} ${review.customer.lastName}`.toLowerCase().includes(q) ||
+          ? // the name as it is shown, so an erased account is found by its own words
+            customerName(review.customer).toLowerCase().includes(q) ||
             review.customer.email.toLowerCase().includes(q)
           : false)
     );
-  }, [reviews, search]);
+  }, [reviews, search, customerName]);
 
   // Latest-request-wins: a slower response for a previous filter/page must not repaint its rows.
   const beginRequest = useLatestRequest();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const fetchReviews = useCallback(async () => {
     if (!storeId) return;
     const isLatest = beginRequest();
     setIsLoading(true);
     try {
-      const { data } = await apiGet<{ reviews: Review[]; meta: typeof meta }>(
+      const { data, error } = await apiGet<{ reviews: Review[]; meta: typeof meta }>(
         `/api/v1/stores/${storeId}/reviews/admin?status=${filter}&page=${meta.page}&limit=${meta.limit}`
       );
       if (!isLatest()) return;
+      setLoadError(error ? error.message : null);
       if (data) {
         setReviews(data.reviews);
         setMeta(data.meta);
@@ -339,6 +345,8 @@ export default function ReviewsPage() {
       <div className="rounded-md border bg-card shadow-sm">
         {isLoading ? (
           <div className="p-8 text-center text-muted-foreground">{t('loading')}</div>
+        ) : loadError !== null ? (
+          <ErrorState message={loadError} onRetry={() => void fetchReviews()} />
         ) : filteredReviews.length === 0 ? (
           <EmptyState
             icon="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L4.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"
@@ -430,9 +438,7 @@ export default function ReviewsPage() {
                         <span>
                           {t('byLabel')}
                           <span className="font-medium text-foreground">
-                            {review.customer
-                              ? `${review.customer.firstName} ${review.customer.lastName}`
-                              : t('anonymous')}
+                            {review.customer ? customerName(review.customer) : t('anonymous')}
                           </span>
                         </span>
                         <span>{formatDate(review.createdAt)}</span>

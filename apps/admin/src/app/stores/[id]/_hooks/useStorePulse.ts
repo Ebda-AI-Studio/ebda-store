@@ -5,6 +5,7 @@ import { reportRangeQueryString } from '@ebda/shared';
 import { apiGet } from '../../../../lib/api';
 import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 import { resolveDateRange, type Period } from '../analytics/_components/types';
+import { storeTzOffset } from '../../../../lib/store-time';
 
 /** The four presets the dashboard offers; the full picker lives on the analytics page. */
 export const PULSE_PERIODS = [
@@ -109,7 +110,7 @@ export function useStorePulse(storeId: string, period: PulsePeriod) {
     const isLatest = beginRequest();
     const base = `/api/v1/stores/${storeId}/analytics`;
     const rangeQs = reportRangeQueryString(resolveDateRange(period));
-    const tzOffset = -new Date().getTimezoneOffset();
+    const tzOffset = storeTzOffset();
     const set = <K extends keyof StorePulse>(key: K, value: StorePulse[K]) => {
       if (isLatest()) setPulse(prev => ({ ...prev, [key]: value }));
     };

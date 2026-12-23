@@ -30,6 +30,7 @@ vi.mock('../../apps/admin/src/i18n/useT', () => ({
   useT: () => (key: string, vars?: Record<string, unknown>) =>
     vars ? `${key}:${JSON.stringify(vars)}` : key,
 }));
+vi.mock('../../apps/admin/src/lib/auth', () => ({ useAuth: () => ({ user: { role: 'owner' } }) }));
 vi.mock('../../apps/admin/src/components/AdminLayout', () => ({
   AdminLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));

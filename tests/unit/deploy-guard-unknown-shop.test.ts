@@ -1,7 +1,9 @@
 /**
  * Ruling OLD-SHOP-REDIRECT-1: the storefront deploy check for every setting of the store zone and of the old-address redirect. An unknown shop must
- * end in 404 in all of them, and switching the zone off (the documented way back) must get through the check.
- * The "good" answers come from the Worker's own redirect functions, so the check and the Worker cannot drift apart.
+ * end in 404 in all of them, a shop that exists must redirect, and switching the zone off (the documented way back) must get through the check.
+ * The redirect answers come from the Worker's own functions. That an unknown shop is never redirected is the Worker entry's rule
+ * (apps/web/sentry-worker-entry.ts, tested in web-store-legacy-redirect.test.ts); the model below repeats it. Until 2026-12-22 it did not:
+ * the check expected a redirect for the unknown shop, and every storefront deploy rolled back.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -17,6 +19,8 @@ import {
 type Res = { status: number; location?: string; body?: string };
 const OLD = 'ebda-deploy-probe.ebda.app';
 const NEW = `ebda-deploy-probe.${BRAND.hosts.storeZone}`;
+const REAL_OLD = 'storedemo.ebda.app';
+const REAL_NEW = `storedemo.${BRAND.hosts.storeZone}`;
 const MODES = ['false', 'temporary', 'true'];
 
 let before: string | undefined;
@@ -28,13 +32,15 @@ afterEach(() => {
   else process.env.EBDA_STORE_ZONE_ENABLED = before;
 });
 
-/** What an unknown shop gets from a Worker with these two values. `route`: does the store zone reach the Worker (cf-routes.cjs: only with the zone on). */
+/** What the unknown and the real shop get from a Worker with these two values. `route`: does the store zone reach the Worker (cf-routes.cjs: only with the zone on). */
 const worker =
   (mode: string, zone = 'true', route = zone === 'true') =>
   (url: string): Res => {
     process.env.EBDA_STORE_ZONE_ENABLED = zone;
     const u = new URL(url);
-    if (u.hostname === NEW && !route) throw new Error('nothing answers on the store zone');
+    if (u.hostname.endsWith(`.${BRAND.hosts.storeZone}`) && !route)
+      throw new Error('nothing answers on the store zone');
+    if (u.hostname === OLD || u.hostname === NEW) return { status: 404 };
     const status = legacyStoreRedirectStatus({ LEGACY_STORE_HOST_REDIRECT: mode });
     const location = legacyStoreRedirectTarget({
       host: u.hostname,
@@ -43,7 +49,7 @@ const worker =
       method: 'GET',
       enabled: status !== null,
     });
-    return location && status ? { status, location } : { status: 404 };
+    return location && status ? { status, location } : { status: 200 };
   };
 const allPass = async (probes: string[], serve: (url: string) => Res) => {
   const deps = { fetchProbe: async (url: string) => serve(url) };
@@ -52,22 +58,24 @@ const allPass = async (probes: string[], serve: (url: string) => Res) => {
 };
 const passes = (mode: string, serve: (url: string) => Res, zone = 'true') =>
   allPass(unknownShopProbes(mode, zone), serve);
-/** The right Worker, except for what `old` changes on the old address. */
-const onOld = (mode: string, old: (url: string) => Res) => (url: string) =>
-  new URL(url).hostname === OLD ? old(url) : worker(mode)(url);
+/** The right Worker, except for what `answer` changes on one host. */
+const except = (host: string, mode: string, answer: (url: string) => Res) => (url: string) =>
+  new URL(url).hostname === host ? answer(url) : worker(mode)(url);
 
 describe('what the check expects', () => {
   const at = (host: string, status: number, to = '') =>
     ['/', '/products?probe=1'].map(
       p => `https://${host}${p}|${status}${to && `|location=https://${to}${p}`}`
     );
+  const unknown = [...at(OLD, 404), ...at(NEW, 404)];
+  const zoneOff = [...at(OLD, 404), `https://${REAL_OLD}/ar|200`];
   it.each([
-    ['true', 'false', [...at(OLD, 404), ...at(NEW, 404)]],
-    ['true', 'temporary', [...at(OLD, 302, NEW), ...at(NEW, 404)]],
-    ['true', 'true', [...at(OLD, 301, NEW), ...at(NEW, 404)]],
-    ['false', 'false', at(OLD, 404)],
-    ['false', 'temporary', at(OLD, 404)],
-    ['false', 'true', at(OLD, 404)],
+    ['true', 'false', unknown],
+    ['true', 'temporary', [...unknown, ...at(REAL_OLD, 302, REAL_NEW)]],
+    ['true', 'true', [...unknown, ...at(REAL_OLD, 301, REAL_NEW)]],
+    ['false', 'false', zoneOff],
+    ['false', 'temporary', zoneOff],
+    ['false', 'true', zoneOff],
   ])('zone "%s", redirect "%s"', async (zone, mode, expected) => {
     expect(unknownShopProbes(mode, zone)).toEqual(expected);
     expect(await passes(mode, worker(mode, zone), zone)).toBe(true);
@@ -91,9 +99,8 @@ describe('the store zone switched off', () => {
 });
 
 describe('the store zone on', () => {
+  // Expected "false" is not in the list: with the redirect off the real shop is not asked.
   it.each([
-    ['false', 'temporary'],
-    ['false', 'true'],
     ['temporary', 'false'],
     ['temporary', 'true'],
     ['true', 'temporary'],
@@ -101,27 +108,27 @@ describe('the store zone on', () => {
   ])('expected "%s" but the Worker runs "%s": fails', async (want, live) =>
     expect(await passes(want, worker(live))).toBe(false)
   );
-  it.each(MODES)('mode "%s": a 200 fails on either zone', async mode => {
-    expect(
-      await passes(
-        mode,
-        onOld(mode, () => ({ status: 200 }))
-      )
-    ).toBe(false);
-    const newZone200 = (url: string) =>
-      new URL(url).hostname === OLD ? worker(mode)(url) : { status: 200 };
-    expect(await passes(mode, newZone200)).toBe(false);
+  it.each(MODES)('mode "%s": an unknown shop with a 200 fails on either zone', async mode => {
+    for (const host of [OLD, NEW]) {
+      const serve = except(host, mode, () => ({ status: 200 }));
+      expect(await passes(mode, serve)).toBe(false);
+    }
+  });
+  it.each(MODES)('mode "%s": an unknown shop that redirects first fails', async mode => {
+    const serve = except(OLD, mode, url => ({ status: 301, location: url.replace(OLD, NEW) }));
+    expect(await passes(mode, serve)).toBe(false);
   });
   it.each([
     ['another host', () => 'https://example.com/'],
     ['another shop', (u: URL) => `https://other.myebda.com${u.pathname}${u.search}`],
     ['the bare zone', (u: URL) => `https://myebda.com${u.pathname}${u.search}`],
-    ['the path dropped', () => 'https://ebda-deploy-probe.myebda.com/'],
-    ['the query dropped', (u: URL) => `https://ebda-deploy-probe.myebda.com${u.pathname}`],
-    ['plain http', (u: URL) => `http://ebda-deploy-probe.myebda.com${u.pathname}${u.search}`],
+    ['the path dropped', () => 'https://storedemo.myebda.com/'],
+    ['the query dropped', (u: URL) => `https://storedemo.myebda.com${u.pathname}`],
+    ['plain http', (u: URL) => `http://storedemo.myebda.com${u.pathname}${u.search}`],
     ['no location', () => ''],
   ])('a redirect with %s fails', async (_name, target) => {
-    const serve = onOld('temporary', url => ({ status: 302, location: target(new URL(url)) }));
+    const answer = (url: string) => ({ status: 302, location: target(new URL(url)) });
+    const serve = except(REAL_OLD, 'temporary', answer);
     expect(await passes('temporary', serve)).toBe(false);
   });
   it('a redirect probe must name its target, so it can never pass on the status alone', () => {

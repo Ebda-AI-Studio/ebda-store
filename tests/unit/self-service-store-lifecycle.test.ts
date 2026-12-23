@@ -4,6 +4,8 @@
  * super_admin `DELETE /stores/:id` stays (support / test stores).
  */
 import { describe, it, expect, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -40,6 +42,7 @@ function makeDeps(over: Partial<DeletionDeps> = {}, store?: Partial<DeletionStor
       name: 'Shop A',
       slug: 'shop-a',
       ownerId: OWNER,
+      heldByPlatform: false,
       deletionRequest: null,
       ...store,
     },
@@ -66,8 +69,12 @@ function makeDeps(over: Partial<DeletionDeps> = {}, store?: Partial<DeletionStor
       deleteCommitted: vi.fn(async () => deleted),
       resume: vi.fn(async () => undefined),
       complete: vi.fn(async (m: ErasureMarker) => {
-        markers.set(m.storeId, { ...m, state: 'complete' });
+        markers.set(m.storeId, { ...m, state: 'complete', at: new Date(now).toISOString() });
       }),
+      noteTail: vi.fn(async (m: ErasureMarker, tail: { recorded: boolean; told: boolean }) => {
+        markers.set(m.storeId, { ...markers.get(m.storeId)!, tail });
+      }),
+      hasRecord: vi.fn(async () => false),
     },
     loadStore: vi.fn(async (id: string) =>
       id === state.store.id && !deleted ? { ...state.store } : null
@@ -133,6 +140,28 @@ describe('preview (guards with named reasons)', () => {
     const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
     expect(p.ok).toBe(false);
     if (!p.ok) expect(p.reasons.map(r => r.code)).toEqual(['STORE_HAS_BILLED_SUBSCRIPTION']);
+  });
+  it('names the day a cancelled subscription stops blocking the deletion', async () => {
+    const { deps } = makeDeps({
+      hasBilledSubscription: vi.fn(async () => true),
+      billedUntil: vi.fn(async () => new Date('2099-03-15T10:00:00Z')),
+    });
+    const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
+    expect(p.ok).toBe(false);
+    if (p.ok) return;
+    expect(p.reasons[0].details).toEqual({ paidUntil: '2099-03-15T10:00:00.000Z' });
+    expect(p.reasons[0].message).toContain('2099');
+  });
+  it('still gives the reason when the date read fails', async () => {
+    const { deps } = makeDeps({
+      hasBilledSubscription: vi.fn(async () => true),
+      billedUntil: vi.fn(async () => Promise.reject(new Error('down'))),
+    });
+    const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
+    expect(p.ok).toBe(false);
+    if (p.ok) return;
+    expect(p.reasons.map(r => r.code)).toEqual(['STORE_HAS_BILLED_SUBSCRIPTION']);
+    expect(p.reasons[0].details).toBeUndefined();
   });
   it('refuses the billing parent while the owner has other stores', async () => {
     const { deps } = makeDeps({ isBillingParentWithSiblings: vi.fn(async () => true) });
@@ -366,6 +395,133 @@ describe('execute (after the cooling-off)', () => {
     expect(again.outcome).toBe('done');
     expect(deps.deleteStore).toHaveBeenCalledTimes(1);
   });
+  describe('a stop after the seal: the repeat finishes the record and the notice, each once', () => {
+    const due = async () => {
+      const h = await scheduled();
+      h.advance(COOLING_OFF_MS + 1);
+      const run = () => executeStoreDeletion({ storeId: 'store-a', requestId: h.r.id }, h.deps);
+      const records = () =>
+        (h.deps.audit.mock.calls as unknown as Array<[{ action: string; once?: unknown }]>)
+          .map(c => c[0])
+          .filter(a => a.action === 'STORE_DELETED_BY_OWNER');
+      const notices = () =>
+        (h.deps.notifyOwner.mock.calls as unknown as Array<[string]>).filter(
+          c => c[0] === 'executed'
+        );
+      return { ...h, run, records, notices };
+    };
+
+    it('stopped before the record: the repeat writes it and tells the owner; a third run does nothing', async () => {
+      const h = await due();
+      h.deps.audit.mockRejectedValueOnce(new Error('stopped'));
+      await expect(h.run()).rejects.toThrow('stopped');
+      expect(h.notices()).toHaveLength(0);
+      expect((await h.run()).outcome).toBe('done');
+      expect(h.notices()).toHaveLength(1);
+      // the failed write and the repeat carry the same key, so both can only ever be one row
+      expect(h.records().map(a => a.once)).toEqual([
+        expect.objectContaining({ key: h.r.id }),
+        expect.objectContaining({ key: h.r.id }),
+      ]);
+      expect((await h.run()).outcome).toBe('done');
+      expect(h.records()).toHaveLength(2);
+      expect(h.notices()).toHaveLength(1);
+      expect(h.deps.deleteStore).toHaveBeenCalledTimes(1);
+    });
+
+    it('the notice failed: the job is still done, and the repeat sends only the notice', async () => {
+      const h = await due();
+      h.deps.notifyOwner.mockRejectedValueOnce(new Error('mail down'));
+      expect((await h.run()).outcome).toBe('executed');
+      expect((await h.run()).outcome).toBe('done');
+      expect(h.records()).toHaveLength(1);
+      expect(h.notices()).toHaveLength(2); // the one that failed, and the one that went out
+      await h.run();
+      expect(h.notices()).toHaveLength(2);
+    });
+
+    /** A marker as the code before this change left it: sealed, with no notes about the steps after the seal. */
+    const sealedBefore = async (sealedAgoMs: number) => {
+      const h = await due();
+      await h.run();
+      const m = (await h.deps.erasure.read('store-a'))!;
+      delete m.tail;
+      m.at = new Date(h.deps.now() - sealedAgoMs).toISOString();
+      h.deps.audit.mockClear();
+      h.deps.notifyOwner.mockClear();
+      return { ...h, sealedAt: m.at };
+    };
+
+    it('sealed before this change, record missing: both are finished once, dated when it was sealed', async () => {
+      const h = await sealedBefore(86_400_000);
+      expect((await h.run()).outcome).toBe('done');
+      await h.run();
+      expect(h.records()).toHaveLength(1);
+      expect(h.records()[0]).toMatchObject({ once: { key: h.r.id, at: h.sealedAt } });
+      expect(h.notices()).toHaveLength(1);
+    });
+
+    it('sealed before this change and stopped again right after the record: the notice is not lost', async () => {
+      const h = await sealedBefore(86_400_000);
+      h.deps.erasure.noteTail.mockImplementationOnce(
+        h.deps.erasure.noteTail.getMockImplementation()!
+      );
+      h.deps.erasure.noteTail.mockRejectedValueOnce(new Error('stopped'));
+      await expect(h.run()).rejects.toThrow('stopped');
+      h.deps.erasure.hasRecord.mockResolvedValue(true);
+      await h.run();
+      expect(h.notices()).toHaveLength(1);
+    });
+
+    it('sealed before this change with its record there, or longer ago than the log is kept: nothing is written or sent', async () => {
+      const there = await sealedBefore(86_400_000);
+      there.deps.erasure.hasRecord.mockResolvedValue(true);
+      expect((await there.run()).outcome).toBe('done');
+      const old = await sealedBefore(91 * 86_400_000);
+      expect((await old.run()).outcome).toBe('done');
+      for (const h of [there, old]) {
+        expect(h.records()).toHaveLength(0);
+        expect(h.notices()).toHaveLength(0);
+      }
+    });
+
+    it('the job died for good after the seal: the recovery finishes the tail and has nothing else to recover', async () => {
+      const h = await due();
+      h.deps.audit.mockRejectedValueOnce(new Error('stopped'));
+      await expect(h.run()).rejects.toThrow('stopped');
+      const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+      expect(
+        await recoverFailedExecution(
+          { storeId: 'store-a', requestId: h.r.id, reason: 'stopped' },
+          h.deps
+        )
+      ).toMatchObject({ recovered: false, settled: true });
+      expect(h.notices()).toHaveLength(1);
+    });
+
+    it('the same while the deleted store still reads as a closed shell: finished, never put back to pending', async () => {
+      const h = await due();
+      h.deps.audit.mockRejectedValueOnce(new Error('stopped'));
+      await expect(h.run()).rejects.toThrow('stopped');
+      h.deps.loadStore.mockImplementation(async () => ({ ...h.state.store }));
+      expect(await h.deps.loadStore('store-a')).toMatchObject({
+        deletionRequest: { id: h.r.id, state: 'executing' },
+      });
+      h.deps.emit.mockClear();
+      h.deps.transition.mockClear();
+      const { recoverFailedExecution } = await import('@api/services/store-deletion.service');
+      expect(
+        await recoverFailedExecution(
+          { storeId: 'store-a', requestId: h.r.id, reason: 'stopped' },
+          h.deps
+        )
+      ).toEqual({ recovered: false, retryScheduled: false, exhausted: false, settled: true });
+      expect(h.deps.transition).not.toHaveBeenCalled();
+      expect(h.deps.emit).not.toHaveBeenCalled();
+      expect(h.records()).toHaveLength(2); // the write that failed, and the one that landed
+      expect(h.notices()).toHaveLength(1);
+    });
+  });
   it('a cancelled request is never executed', async () => {
     const { deps, advance, r } = await scheduled();
     await cancelStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
@@ -406,6 +562,48 @@ describe('execute (after the cooling-off)', () => {
     expect(
       (await executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, h.deps)).outcome
     ).toBe('executed');
+  });
+  it('ACCOUNT-CLOSE-2: a store we suspended is refused at the preview and at the request, and told to contact us', async () => {
+    const h = makeDeps();
+    const confirmToken = await mintToken(h.deps);
+    h.state.store.heldByPlatform = true;
+    const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, h.deps);
+    expect(p.ok).toBe(false);
+    if (!p.ok) expect(p.reasons[0].code).toBe('STORE_SUSPENDED_BY_PLATFORM');
+    await expect(
+      scheduleStoreDeletion(
+        { storeId: 'store-a', userId: OWNER, confirmToken, typedSlug: 'shop-a' },
+        h.deps
+      )
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'STORE_SUSPENDED_BY_PLATFORM',
+      message: expect.stringContaining('كلّم الدعم'),
+    });
+    expect(h.deps.saveRequest).not.toHaveBeenCalled();
+  });
+  it('ACCOUNT-CLOSE-2: a store we suspend DURING the 14 days is not deleted when they end', async () => {
+    const h = makeDeps();
+    const r = await scheduleStoreDeletion(
+      {
+        storeId: 'store-a',
+        userId: OWNER,
+        confirmToken: await mintToken(h.deps),
+        typedSlug: 'shop-a',
+      },
+      h.deps
+    );
+    h.advance(COOLING_OFF_MS + 1);
+    h.state.store.heldByPlatform = true;
+    const run = () => executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, h.deps);
+    expect((await run()).outcome).toBe('blocked');
+    expect(h.deps.deleteStore).not.toHaveBeenCalled();
+    expect(h.state.store.deletionRequest).toMatchObject({
+      state: 'pending',
+      lastBlock: { code: 'STORE_SUSPENDED_BY_PLATFORM' },
+    });
+    h.state.store.heldByPlatform = false; // we opened it again
+    expect((await run()).outcome).toBe('executed');
   });
   it('a delete that throws leaves the request executing (the retry resumes and converges)', async () => {
     const del = vi.fn(async () => {

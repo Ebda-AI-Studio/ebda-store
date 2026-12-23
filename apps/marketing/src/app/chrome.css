@@ -54,6 +54,7 @@
   display: none;
 }
 .menu-search form {
+  position: relative; /* the live suggestions hang under the box */
   display: flex;
   gap: 8px;
 }

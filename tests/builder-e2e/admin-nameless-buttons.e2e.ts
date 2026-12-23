@@ -154,6 +154,34 @@ test.beforeEach(() => {
   test.skip(test.info().project.name.endsWith('-820'), 'between the two measured widths');
 });
 
+test('product edit: the personalisation label and switch are tappable at 390 px', async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!test.info().project.name.endsWith('-390'), 'measured at 390 px once per language');
+  const lang = test.info().project.metadata.locale as string;
+  await open(page, `${S}/products/${PRODUCT}/edit`, lang, baseURL!);
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
+  const section = page.getByTestId('product-section-personalisation');
+  const trigger = section.locator('button[aria-expanded]');
+  if ((await trigger.getAttribute('aria-expanded')) === 'false') await trigger.click();
+  const name = lang === 'ar' ? 'اسمح للعميل يكتب تخصيص' : 'Allow personalisation';
+  const control = section.getByRole('switch', { name, exact: true });
+  const label = section.locator('label[for]').filter({ hasText: name });
+  for (const target of [label, control]) {
+    await expect(target).toBeVisible();
+    const rect = (await target.boundingBox())!;
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+    expect(rect.width).toBeGreaterThanOrEqual(44);
+  }
+  await expect(control).toHaveAttribute('aria-checked', 'false');
+  await label.click({ position: { x: 8, y: 4 } });
+  await expect(control).toHaveAttribute('aria-checked', 'true');
+  const rect = (await control.boundingBox())!;
+  await control.click({ position: { x: rect.width / 2, y: 4 } });
+  await expect(control).toHaveAttribute('aria-checked', 'false');
+});
+
 for (const p of PAGES)
   test(`${p.name}: no button without an accessible name`, async ({ page, baseURL }) => {
     const lang = test.info().project.metadata.locale as string;

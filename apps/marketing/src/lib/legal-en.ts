@@ -1,4 +1,4 @@
-import { BRAND } from '@ebda/shared/brand';
+import { BRAND, registerLine } from '@ebda/shared/brand';
 import { PRIVACY_STACK } from '@ebda/shared/legal';
 import { POST_CUTOVER } from './legal-privacy-stack';
 import { DELETION_EN } from './legal-deletion';
@@ -8,6 +8,8 @@ import { LEGAL_WA_EN } from './legal-wa-en';
 import type { LegalPages } from './legal-types';
 
 const OP = BRAND.company.shortNameEn;
+/** The company as a legal page states it (STORE-LEGAL-LINE-1222): legal name, legal form, trading name, seat. */
+const COMPANY = `${BRAND.company.legalFullNameEn}, trading as ${OP}, based in ${BRAND.company.seatCityEn}, Egypt`;
 
 /**
  * English legal text. Version, publish date and effective date of each document live in
@@ -28,10 +30,10 @@ export const LEGAL_EN: LegalPages = {
         h: 'Who we are',
         p: [
           '"Ebda Store" («ابدأ ستور»), available at ebda.app, is an online store builder for merchants in Egypt (the "Service"). The Service is a technology platform owned and operated by ' +
-            BRAND.company.legalNameEn +
-            ', trading as ' +
-            OP +
-            ' ("we", "us").',
+            COMPANY +
+            ' ("we", "us"). ' +
+            registerLine('en') +
+            '.',
         ],
       },
       {
@@ -73,9 +75,7 @@ export const LEGAL_EN: LegalPages = {
         h: '1. Acceptance',
         p: [
           'These terms are an agreement between you and ' +
-            BRAND.company.legalNameEn +
-            ', trading as ' +
-            OP +
+            COMPANY +
             ', which owns and operates Ebda Store (the "Service"). By creating an account, opening a store or using the website or the Service, you accept these terms, the Merchant Agreement, the Acceptable Use Policy and the Privacy Policy. If you do not accept them, do not use the Service. If you accept on behalf of a business, you confirm that you have authority to do so.',
         ],
       },
@@ -346,9 +346,7 @@ export const LEGAL_EN: LegalPages = {
         h: '1. Who this covers',
         p: [
           'This policy explains how Ebda Store (a product of ' +
-            BRAND.company.legalNameEn +
-            ', trading as ' +
-            OP +
+            COMPANY +
             ") handles personal data under Egypt's Personal Data Protection Law No. 151 of 2020. It covers: merchants and their staff who use Ebda Store; visitors to ebda.app; and shoppers who buy from a merchant's store. Questions and requests: privacy@ebda.app.",
         ],
       },
@@ -399,7 +397,7 @@ export const LEGAL_EN: LegalPages = {
       {
         h: '7. Retention',
         p: [
-          'We keep data for as long as the account is active and as needed for the purposes above. We keep a store and its data, including while it is suspended, until the merchant asks us to delete it or the account is closed; we then delete or anonymise them within 90 days, except records we must or reasonably need to keep (for example billing and tax records, audit and security logs, and material needed to prevent fraud or defend claims), which are kept only as long as necessary. Backups age out on their normal cycle (30 days).',
+          'We keep data for as long as the account is active and as needed for the purposes above. We keep a store and its data, including while it is suspended, until the merchant asks us to delete it or the account is closed; we then delete or anonymise them within 90 days, except records we must or reasonably need to keep (for example billing and tax records, audit and security logs, and material needed to prevent fraud or defend claims), which are kept only as long as necessary. Backups are copies taken before your request, kept only to recover from a failure. We do not edit them. Database backups on our servers expire within 93 days. Image backups and some separate safety copies do not expire automatically yet; write to us and we will remove your data from them.',
         ],
       },
       {

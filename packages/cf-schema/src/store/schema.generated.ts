@@ -1947,6 +1947,7 @@ export const productCategories = sqliteTable(
     productId: text('product_id').notNull(),
     categoryId: text('category_id').notNull(),
     position: integer('position').notNull().default(0),
+    source: text('source'),
   },
   t => [primaryKey({ columns: [t.productId, t.categoryId] })]
 );
@@ -2224,6 +2225,7 @@ export const products = sqliteTable('products', {
   citationCopyAr: text('citation_copy_ar'),
   aiFieldSources: text('ai_field_sources', { mode: 'json' }).$type<unknown>().notNull().default({}),
   aiBalanceBackup: text('ai_balance_backup', { mode: 'json' }).$type<unknown>().default({}),
+  aiOnlyUpdatedAt: integer('ai_only_updated_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),

@@ -923,7 +923,7 @@ export default function EditProductPage() {
       });
       if (!ok) return;
     }
-    router.push(returnTo);
+    router.push(returnToShowing(returnTo, product?.status));
   };
 
   // One line per closed section card: what is inside, so the form can stay short (B7.4).

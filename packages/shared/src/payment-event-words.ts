@@ -1,3 +1,5 @@
+import { COD_VOIDED_CASH_ALERT, COD_VOIDED_CASH_ALERT_AR } from './cod-voided';
+
 /**
  * The words for the payment events on a MERCHANT's order page. Design: docs/plans/2026-12-17-payment-event-words.md.
  *
@@ -172,6 +174,7 @@ export const PAYMENT_EVENT_ROWS: Record<string, Words> = {
     'العميل بعت إيصال التحويل. لسه ما اتراجعش'
   ),
   receipt_rejected: w('The store rejected the transfer receipt', 'المتجر رفض إيصال التحويل'),
+  cod_cash_on_voided_order: w(COD_VOIDED_CASH_ALERT, COD_VOIDED_CASH_ALERT_AR),
   cod_recorded: w('Cash on delivery recorded as collected', 'تحصيل الدفع عند الاستلام اتسجّل'),
   switched_to_cash: w(
     'The order moved to cash on delivery. The online payment was closed',
@@ -320,6 +323,7 @@ const TYPE_ROWS: Record<string, string> = {
   refund_reconciled: 'refund_request_settled',
   refund_webhook_absorbed: 'refund_absorbed',
   refund_reconcile_review: 'refund_review',
+  cod_cash_on_voided_order: 'cod_cash_on_voided_order',
   refund_exceeds_charge: 'refund_over',
   refund_over_reconciled: 'refund_over',
   created: 'created',
@@ -545,6 +549,7 @@ export function paymentEventTone(row: string): 'success' | 'warning' | 'neutral'
       'late_capture_held',
       'late_refund_no_amount',
       'paid_on_closed_order',
+      'cod_cash_on_voided_order',
       'captured_on_cancelled_order',
       'corrected_kind',
     ].includes(row)
@@ -591,6 +596,7 @@ const AMOUNT_KINDS: Array<{ key: string; label: Words; currencyKey?: string }> =
     label: w('Amount reported', 'المبلغ المبلّغ عنه'),
     currencyKey: 'paidCurrency',
   },
+  { key: 'receivedFils', label: w('Cash collected', 'الكاش اللي اتحصّل') },
   { key: 'reportedAmount', label: w('Amount reported', 'المبلغ المبلّغ عنه') },
   { key: 'eventMinor', label: w('Amount reported', 'المبلغ المبلّغ عنه') },
   {
@@ -945,6 +951,10 @@ export const PAYMENT_EVENT_ROW_PROOF: Record<
   receipt_submitted: { mode: 'driven', test: 'an InstaPay receipt is submitted' },
   receipt_rejected: { mode: 'driven', test: 'an InstaPay receipt is submitted' },
   cod_recorded: { mode: 'driven', test: 'cash collected on delivery' },
+  cod_cash_on_voided_order: {
+    mode: 'driven',
+    test: 'cash collected on delivery of a voided COD order',
+  },
   switched_to_cash: { mode: 'driven', test: 'a late payment after the order moved to cash' },
   refund_requested_full: { mode: 'driven', test: 'refund requested in full' },
   refund_requested_partial: { mode: 'driven', test: 'partial refund requested, refused' },

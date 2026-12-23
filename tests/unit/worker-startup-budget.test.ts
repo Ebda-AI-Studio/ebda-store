@@ -157,6 +157,32 @@ describe('banned bundle inputs (Ruling BUNDLE-BUDGET-9)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/barcode shape masks/);
   });
+  it('the barcode shape outlines module may not enter worker.js (row 3841)', () => {
+    const problems = bannedInputProblems(meta(['src/cf/modules/barcode-shapes.mjs']));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/barcode shape outlines/);
+  });
+  it('the MCP server SDK may not re-enter worker.js, as the package or as the generated module', () => {
+    for (const f of [
+      '../../node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js',
+      'src/cf/modules/mcp-sdk.mjs',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/MCP server SDK/);
+    }
+  });
+  it('the S3 SDK may not re-enter worker.js, as the packages or as the generated module', () => {
+    for (const f of [
+      '../../node_modules/@aws-sdk/client-s3/dist-es/S3Client.js',
+      '../../node_modules/@smithy/core/dist-es/index.js',
+      'src/cf/modules/aws-s3.mjs',
+    ]) {
+      const problems = bannedInputProblems(meta([f]));
+      expect(problems, f).toHaveLength(1);
+      expect(problems[0]).toMatch(/S3 SDK/);
+    }
+  });
   it('the invoice font may not enter worker.js', () => {
     const problems = bannedInputProblems(meta(['src/cf/modules/invoice-font.mjs']));
     expect(problems).toHaveLength(1);
@@ -373,7 +399,7 @@ describe('MQ-WEB-DRYRUN-1: admin startup CPU on a push to main is report-only (M
     expect(ci.match(/--cpu-report-only/g)).toHaveLength(1);
     expect(ci).toMatch(/--app admin --runs 5 --cpu-report-only --record/);
     expect(ci).not.toMatch(/--app (web|api) [^\n]*--cpu-report-only/);
-    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref origin\/main --record/);
+    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref "\$base" --record/);
   });
 });
 

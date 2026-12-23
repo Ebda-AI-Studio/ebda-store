@@ -34,6 +34,7 @@
  */
 import { invalidateStoreRevenueCaches, moneyOpMayChangeRevenue } from './revenue-cache';
 import { platformFamilyOnD1 } from '../services/platform/cutover';
+import { cfWaitUntil } from '../cf/bindings';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 import {
@@ -439,7 +440,17 @@ export interface StockClient {
     /** delivered COD orders whose statement amount did not match: left unpaid, flagged on the order timeline */
     flagged: Array<{
       orderId: string;
-      reason: 'amount_mismatch' | 'suspected_duplicate' | 'order_closed' | 'order_refunded';
+      orderNumber?: string;
+      orderStatus?: string;
+      paymentStatus?: string;
+      hasRefund?: boolean;
+      paidOtherwise?: boolean;
+      reason:
+        | 'amount_mismatch'
+        | 'suspected_duplicate'
+        | 'order_closed'
+        | 'order_refunded'
+        | 'order_voided';
     }>;
     /** the ONE balanced journal entry the import posted (plan shape B); `skipped` says why none was */
     journal: {
@@ -1100,10 +1111,15 @@ export interface MoneyClient {
   /** The payment-abandonment stamp: once, only while the order is unpaid and unstamped. */
   abandonStamp(a: { orderId: string }): Promise<{ stamped: boolean }>;
   /** COD mark-paid (single and bulk) in ONE section; skips paid / cancelled / refunded / non-COD orders (Ruling NZ-A-2). */
-  codMarkPaid(a: { orderIds: string[] }): Promise<{
+  codMarkPaid(a: {
+    orderIds: string[];
+    /** only for an order with no payment row: how the money came in */
+    method?: 'cash' | 'instapay' | 'bank_transfer';
+  }): Promise<{
     updated: Array<{ orderId: string; paymentId: string; fromStatus: string; orderNumber: string }>;
     /** The receipt outcome of every order it collected or completed: `pending` = recorded as paid, receipt not issued (COD-RECEIPT-ATOMIC-1). */
     receipts: CodReceiptResult[];
+    voided?: string[];
   }>;
   /** Paid COD orders older than the repair window that still hold no receipt (keyed per UTC day, COD-RECEIPT-ATOMIC-1). */
   codReceiptStaleCount(
@@ -1201,7 +1217,13 @@ export interface MoneyClient {
     walletFeature?: boolean;
     /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'); absent = each method's default. */
     deliveryFee?: 'returned' | 'kept';
-  }): Promise<import('@ebda-src/repo').RefundFigures>;
+  }): Promise<
+    import('@ebda-src/repo').RefundFigures & {
+      sentToCard?: number;
+      recordWallet?: number;
+      recordFrom?: number;
+    }
+  >;
   /** What these returns (or an order's completed ones) gave or will give back, and how much of it to the customer wallet. A read. */
   analyticsReturnMoney(a: { returnIds?: string[]; orderId?: string }): Promise<{
     returns: Record<string, import('@ebda-src/repo').ReturnMoney>;
@@ -1530,6 +1552,7 @@ export interface MoneyClient {
       status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered';
       /** An internal step of a bigger action: its fan-out is marked claimed + done at once and never sent (see OrderService.updateStatus). */
       silentFanout?: boolean;
+      carrierCodAmount?: number;
     },
     key?: string
   ): Promise<OrderStatusResult>;
@@ -1582,6 +1605,7 @@ export interface MoneyClient {
       userId: string;
       gatewayAmount?: number;
       gatewayRanFullEffects?: boolean;
+      recordingSent?: boolean;
     },
     key?: string
   ): Promise<{
@@ -1591,6 +1615,7 @@ export interface MoneyClient {
     tierCarryWaived: number;
     walletCredited: number;
     walletShareCredited: number;
+    alreadyReversed?: boolean;
   }>;
   returnRelease(a: { returnId: string }, key?: string): Promise<{ released: boolean }>;
   journalPartialReturn(
@@ -1614,6 +1639,8 @@ export interface ReturnCompleteArgs {
   walletFeature?: boolean;
   /** D8: 'returned' | 'kept' for a refund of every line paid outside the provider; absent = the method's default. */
   deliveryFee?: 'returned' | 'kept';
+  /** "record only" of a card refund already sent: the merchant saw it at the payment company. */
+  seenAtProvider?: boolean;
 }
 export interface DoReturnPlan {
   returnId: string;
@@ -1637,6 +1664,8 @@ export interface DoReturnPlan {
   skipProvider: boolean;
   items: Array<{ orderItemId: string; quantity: number }>;
   outstandingClaims: string[];
+  /** "record only" of money the card was already sent: the claim on the return is never released */
+  recordsSentCard?: boolean;
 }
 
 export interface OrderQuoteAnswer {
@@ -1769,6 +1798,8 @@ export interface CreateOrderArgs {
   smsOptIn?: boolean;
   source?: string;
   orderNotes?: string;
+  /** the shopper's own checkout note, written with the order row by the engine */
+  customerNotes?: string;
 }
 export interface PlacedOrderResult {
   orderId: string;
@@ -2430,7 +2461,16 @@ async function doClients(storeId: string): Promise<{
     const out = decodeRpc<unknown>(r.json);
     const alerts = (out as { moneyAlerts?: unknown } | null)?.moneyAlerts;
     if (Array.isArray(alerts) && alerts.length > 0)
-      void sendMoneyAlerts(storeId, op, alerts as Parameters<typeof sendMoneyAlerts>[2]);
+      cfWaitUntil(sendMoneyAlerts(storeId, op, alerts as Parameters<typeof sendMoneyAlerts>[2]));
+    // a payment webhook's own alerts: the ones the merchant must act on reach their bell and mail. Handed to waitUntil:
+    // the gateway's answer and the after-payment steps do not wait, and the Worker stays alive until the mail is queued.
+    const applied = (out as { alerts?: unknown } | null)?.alerts;
+    if (Array.isArray(applied) && applied.length > 0)
+      cfWaitUntil(
+        import('./online-on-cash-notify.js').then(m =>
+          m.tellMerchantOfOnlineOnCash(storeId, applied)
+        )
+      );
     return out;
   };
   const callSmartLayer: SmartLayerClient = async (op, args) => {
@@ -2597,9 +2637,12 @@ export async function sendMoneyAlerts(
             ? 'Collected cash-on-delivery order has no receipt number'
             : a.kind === 'instapay_receipt_pending'
               ? 'Confirmed InstaPay order has no receipt number'
-              : `Refund needs review: ${a.kind}`,
-        // one throttle bucket per ORDER: a second order's alert in the same store within the 5 minutes is not swallowed
-        throttleBy: a.orderId,
+              : a.kind === 'cod_cash_on_voided_order'
+                ? 'Cash collected on an order that no longer takes cash'
+                : `Refund needs review: ${a.kind}`,
+        // one throttle bucket per ORDER, and per return on it: neither a second order's nor a second return's alert within the
+        // 5 minutes is swallowed
+        throttleBy: a.context?.refundKey ? `${a.orderId}:${a.context.refundKey}` : a.orderId,
         body: a.body,
         context: { storeId, orderId: a.orderId, ...(a.context ?? {}) },
       }).catch(() => undefined);

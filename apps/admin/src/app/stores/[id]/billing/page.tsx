@@ -18,6 +18,7 @@
  */
 
 import Link from 'next/link';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
@@ -40,6 +41,7 @@ import { useAuth } from '../../../../lib/auth';
 import { useT } from '../../../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
 import { DataTable } from '@/components/mobile/DataTable';
+import { LoadedList } from '@/components/LoadedList';
 import { ProviderLogo } from '@/components/ProviderLogo';
 import { InstapayPanel } from '../../../../components/billing/InstapayPanel';
 import { AutoConfirmStatus } from '../../../../components/billing/AutoConfirmStatus';
@@ -197,6 +199,7 @@ export default function StoreBillingPage() {
   const [selectedPlan, setSelectedPlan] = useState('');
   const [assigning, setAssigning] = useState(false);
   const [charges, setCharges] = useState<Charge[]>([]);
+  const [chargesError, setChargesError] = useState<string | null>(null);
   const [interval, setInterval] = useState<'monthly' | 'yearly'>('monthly');
   const [busy, setBusy] = useState<string | null>(null);
   const [receiptFor, setReceiptFor] = useState<string | null>(null);
@@ -224,9 +227,10 @@ export default function StoreBillingPage() {
   }, [storeId]);
 
   const loadCharges = useCallback(async () => {
-    const { data: d } = await apiGet<{ charges: Charge[] }>(
+    const { data: d, error: e } = await apiGet<{ charges: Charge[] }>(
       `/api/v1/stores/${storeId}/billing/invoices`
     );
+    setChargesError(e ? e.message : null);
     if (d) setCharges(d.charges ?? []);
   }, [storeId]);
 
@@ -562,6 +566,7 @@ export default function StoreBillingPage() {
             day: 'numeric',
             month: 'long',
             year: 'numeric',
+            timeZone: storeTimeZone(),
           })
         )
       : null;
@@ -1482,7 +1487,14 @@ export default function StoreBillingPage() {
               ) : null;
             })()}
             {charges.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t('invoicesEmpty')}</p>
+              <LoadedList
+                compact
+                error={chargesError}
+                onRetry={() => void loadCharges()}
+                hasRows={false}
+              >
+                <p className="text-sm text-muted-foreground">{t('invoicesEmpty')}</p>
+              </LoadedList>
             ) : (
               <DataTable<Charge>
                 ariaLabel={t('invoicesTitle')}

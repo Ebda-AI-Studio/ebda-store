@@ -215,74 +215,78 @@ export function DataTable<T>({
       {/* Mobile cards */}
       {showMobileCards && (
         <div className="space-y-3">
-          {rows.map((row, i) => (
-            <div
-              key={rowKey(row, i)}
-              onClick={onRowClick ? () => onRowClick(row, i) : undefined}
-              className={`rounded-md border border-border bg-card p-4 shadow-sm ${
-                onRowClick ? 'cursor-pointer active:bg-muted/50 transition-colors' : ''
-              }`}
-            >
-              {/* Title row: primary cell on the left, badges on the right.
+          {rows.map((row, i) => {
+            const actions = actionsColumn?.cell(row, i);
+            return (
+              <div
+                key={rowKey(row, i)}
+                onClick={onRowClick ? () => onRowClick(row, i) : undefined}
+                className={`rounded-md border border-border bg-card p-4 shadow-sm ${
+                  onRowClick ? 'cursor-pointer active:bg-muted/50 transition-colors' : ''
+                }`}
+              >
+                {/* Title row: primary cell on the left, badges on the right.
                 Wraps if the title is long so badges don't get pushed
                 off-card. */}
-              {(primaryColumn || badgeColumns.length > 0) && (
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1 text-base font-semibold text-foreground">
-                    <bdi>{primaryColumn?.cell(row, i)}</bdi>
-                  </div>
-                  {badgeColumns.length > 0 && (
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                      {badgeColumns.map((c, ci) => (
-                        <div key={ci}>
-                          <bdi>{c.cell(row, i)}</bdi>
-                        </div>
-                      ))}
+                {(primaryColumn || badgeColumns.length > 0) && (
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 text-base font-semibold text-foreground">
+                      <bdi>{primaryColumn?.cell(row, i)}</bdi>
                     </div>
-                  )}
-                </div>
-              )}
+                    {badgeColumns.length > 0 && (
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                        {badgeColumns.map((c, ci) => (
+                          <div key={ci}>
+                            <bdi>{c.cell(row, i)}</bdi>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-              {/* Label/value rows. `gap-3` natural flow (label hugs left,
+                {/* Label/value rows. `gap-3` natural flow (label hugs left,
                 value hugs label) — no more `justify-between` blowing up
                 short values to the right edge of the card. */}
-              {labelColumns.length > 0 && (
-                <dl
-                  className={`space-y-1 text-sm ${
-                    primaryColumn || badgeColumns.length > 0 ? 'mt-3' : ''
-                  }`}
-                >
-                  {labelColumns.map((c, ci) => (
-                    <div key={ci} className="flex items-baseline gap-3">
-                      <dt className="w-24 shrink-0 text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                        {c.header}
-                      </dt>
-                      <dd
-                        className={`min-w-0 flex-1 text-foreground ${
-                          c.alignEnd ? 'text-end' : 'text-start'
-                        }`}
-                      >
-                        <bdi>{c.cell(row, i)}</bdi>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+                {labelColumns.length > 0 && (
+                  <dl
+                    className={`space-y-1 text-sm ${
+                      primaryColumn || badgeColumns.length > 0 ? 'mt-3' : ''
+                    }`}
+                  >
+                    {labelColumns.map((c, ci) => (
+                      <div key={ci} className="flex items-baseline gap-3">
+                        <dt className="w-24 shrink-0 text-sm font-medium uppercase tracking-wide text-muted-foreground">
+                          {c.header}
+                        </dt>
+                        <dd
+                          className={`min-w-0 flex-1 text-foreground ${
+                            c.alignEnd ? 'text-end' : 'text-start'
+                          }`}
+                        >
+                          <bdi>{c.cell(row, i)}</bdi>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
 
-              {/* Actions toolbar — full-width strip at the bottom of the
+                {/* Actions toolbar — full-width strip at the bottom of the
                 card, with overflow-x-auto so 4+ buttons can scroll
                 horizontally rather than wrap. The wrapped child (a
                 button/link) decides its own padding/sizing. */}
-              {actionsColumn && (
-                <div
-                  className="-mx-1 mt-3 flex items-center gap-2 overflow-x-auto px-1 pt-2 [&_*]:shrink-0 border-t border-border/40"
-                  onClick={e => e.stopPropagation()}
-                >
-                  {actionsColumn.cell(row, i)}
-                </div>
-              )}
-            </div>
-          ))}
+                {/* a row with nothing to do gets no strip and no divider */}
+                {actions != null && actions !== false && (
+                  <div
+                    className="-mx-1 mt-3 flex items-center gap-2 overflow-x-auto px-1 pt-2 [&_*]:shrink-0 border-t border-border/40"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    {actions}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </>

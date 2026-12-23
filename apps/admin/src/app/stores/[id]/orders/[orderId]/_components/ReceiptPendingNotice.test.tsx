@@ -63,7 +63,7 @@ describe('ReceiptPendingNotice', () => {
       `${ar.orders.detail.receiptPending.title}${ar.orders.detail.receiptPending.bodyDelivered}${ar.orders.detail.receiptPending.openList}`
     );
     expect(text()).toContain('اتسلّم وفلوسه اتحصّلت');
-    expect(text()).toContain('Ebda Store');
+    expect(text()).toContain('ابدأ ستور');
     expect(text()).not.toContain('MISSING');
     expect(text()).not.toMatch(/savepoint|serial|job|سيريال/i);
   });

@@ -60,7 +60,7 @@ vi.mock('@api/services/notification-config.service', () => ({
 }));
 vi.mock('@api/services/sms-queue.service', () => ({ smsQueue: { enqueue: h.enqueue } }));
 vi.mock('@api/services/push.service', () => ({ pushService: { sendToStore: h.sendToStore } }));
-vi.mock('@api/services/redis.service', () => ({ redis: { incrementRateLimit: async () => 1 } }));
+vi.mock('@api/services/redis.service', () => ({ redis: { incrementFixedWindow: async () => 1 } }));
 vi.mock('@api/services/sms-consent.service', () => ({ SmsConsentService: {} }));
 vi.mock('@api/lib/repo-factory', () => ({
   storeRepo: async () => ({
@@ -160,7 +160,7 @@ describe('dispatcher fails closed when the status lookup fails', () => {
     h.status.value = 'throw';
     await expect(
       notificationDispatcher.dispatch('s1', 'order_shipped', base)
-    ).resolves.toBeUndefined();
+    ).resolves.toMatchObject({ accepted: 0 });
     expect(h.enqueue).not.toHaveBeenCalled();
     expect(h.sendToStore).not.toHaveBeenCalled();
   });

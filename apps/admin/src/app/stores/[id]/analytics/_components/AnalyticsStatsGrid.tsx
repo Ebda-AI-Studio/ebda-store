@@ -194,6 +194,7 @@ export function AnalyticsStatsGrid({ stats }: AnalyticsStatsGridProps) {
       />
       <StatCard
         title={t('totalCustomers')}
+        note={stats?.buyersPartial ? t('buyersPartial') : undefined}
         value={stats ? stats.totalCustomers : null}
         change={stats?.customersChange}
         previous={stats?.previousCustomers}

@@ -15,23 +15,32 @@ import express from 'express';
 import { authenticate } from '@api/middleware/auth';
 import {
   isLimiter,
+  limitersBeforeSignIn,
   mountPrefix,
   unlimitedAuthenticatedGets,
   type Layer,
 } from '../helpers/rate-limit-walk';
 import { limitPlanOf } from '@api/middleware/limit-plan';
-import { adminReadLimiter, writeLimiter } from '@api/middleware/security';
+import {
+  adminPollLimiter,
+  adminReadLimiter,
+  exportLimiter,
+  writeLimiter,
+} from '@api/middleware/security';
 import lifecycleEmailsRoutes from '@api/routes/lifecycle-emails.routes';
 import setupGuideRoutes from '@api/routes/setup-guide.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
 import staffRoutes from '@api/routes/staff.routes';
+import aiRoutes from '@api/routes/ai.routes';
+import financeRoutes from '@api/routes/finance.routes';
+import smartLayerRoutes from '@api/routes/smart-layer.routes';
 
 const chainOf = (router: unknown, method: string, path: string) =>
   (router as { stack: Layer[] }).stack
     .find(l => l.route?.path === path && l.route.methods[method])
     ?.route?.stack.map(h => h.handle) ?? [];
 
-const ALLOW_LIST_CAP = 327;
+const ALLOW_LIST_CAP = 133;
 
 describe('rate-limit coverage invariant', () => {
   it('the global limiter is an app-level middleware ahead of the API router', async () => {
@@ -69,6 +78,17 @@ describe('rate-limit coverage invariant', () => {
     ).toEqual([]);
   }, 60_000);
 
+  it('a per-person limiter runs after the sign-in, so staff behind one address do not share it', async () => {
+    const api = await loadApiRoutes();
+    expect(
+      limitersBeforeSignIn((api as unknown as { stack: Layer[] }).stack, [
+        adminReadLimiter,
+        adminPollLimiter,
+        exportLimiter,
+      ])
+    ).toEqual([]);
+  }, 60_000);
+
   it('the GETs this fix closed run adminReadLimiter after the auth guards', () => {
     for (const [router, path] of [
       [lifecycleEmailsRoutes, '/'],
@@ -78,6 +98,36 @@ describe('rate-limit coverage invariant', () => {
       const at = chain.indexOf(adminReadLimiter);
       expect(at, path).toBeGreaterThan(chain.indexOf(authenticate));
       expect(chain.length - at).toBe(2); // limiter, then the handler: behind authenticate/authorize/requireStoreAccess
+    }
+  });
+
+  it('API-READS-1: the AI, bank-statement and anomaly reads run adminReadLimiter once, after authenticate where the route carries it', () => {
+    const batch = [
+      [aiRoutes, '/settings'],
+      [aiRoutes, '/results/seo'],
+      [aiRoutes, '/results/recommendations/overview'],
+      [aiRoutes, '/usage/log'],
+      [financeRoutes, '/:storeId/finance/bank-statements'],
+      [financeRoutes, '/:storeId/finance/bank-statements/:sid/transactions'],
+      [smartLayerRoutes, '/:storeId/finance/anomalies'],
+    ] as const;
+    for (const [router, path] of batch) {
+      const chain = chainOf(router, 'get', path);
+      expect(chain.length, path).toBeGreaterThan(0);
+      expect(
+        chain.filter(h => h === adminReadLimiter),
+        path
+      ).toHaveLength(1);
+      const auth = chain.indexOf(authenticate);
+      if (auth > -1) expect(chain.indexOf(adminReadLimiter), path).toBeGreaterThan(auth);
+    }
+  });
+
+  it('the 4 s AI job poll spends the poll counter, not the page-load one', () => {
+    for (const path of ['/bulk', '/bulk/:jobId']) {
+      const chain = chainOf(aiRoutes, 'get', path);
+      expect(chain, path).toContain(adminPollLimiter);
+      expect(chain, path).not.toContain(adminReadLimiter);
     }
   });
 

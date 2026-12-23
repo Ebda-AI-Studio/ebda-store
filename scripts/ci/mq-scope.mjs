@@ -20,7 +20,6 @@ export const LIGHT_WORKSPACES = ['apps/marketing', 'apps/docs', 'apps/help', 'ap
 /** Jobs a light merge group may skip (and the gate may accept as `skipped`). */
 export const HEAVY_ONLY_JOBS = [
   'build',
-  'orphan-tests',
   'test-integration',
   'test-e2e',
   'builder-e2e',

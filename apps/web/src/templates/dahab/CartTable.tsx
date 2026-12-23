@@ -5,7 +5,7 @@ import { localizeVariantTitle } from '@ebda/shared';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import type { CartTableProps } from '../types';
-import { CartLineUnavailableNotice } from '../shared/CartLineUnavailable';
+import { CartLineStockNotice, CartLineUnavailableNotice } from '../shared/CartLineUnavailable';
 import { CartLineNote } from '../../components/commerce/CartLineNote';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
@@ -51,10 +51,11 @@ export default function DahabCartTable({
                 <div className="min-w-0">
                   <Link
                     href={`${urlPrefix}/products/${item.slug}`}
-                    className="relative min-w-11 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] line-clamp-2 text-[15px] leading-snug text-foreground hover:text-primary"
+                    className="relative block min-w-11 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] text-[15px] leading-snug text-foreground hover:text-primary"
                     style={typography?.name}
                   >
-                    {name}
+                    {/* the clamp sits inside: its hidden overflow would cut the tap area above off */}
+                    <span className="line-clamp-2">{name}</span>
                   </Link>
                   {variant && (
                     <p className="mt-1 text-xs text-muted-foreground">
@@ -63,6 +64,7 @@ export default function DahabCartTable({
                   )}
                   <CartLineNote note={item.note} />
                   {item.unavailable && <CartLineUnavailableNotice />}
+                  {item.stockLeft !== undefined && <CartLineStockNotice left={item.stockLeft} />}
                   {/* Taste re-audit P2-2: at quantity 1 the line total already says it. */}
                   {item.quantity > 1 && (
                     <p

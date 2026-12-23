@@ -72,7 +72,9 @@ vi.mock('@api/middleware/store-access', () => ({
       ? next()
       : res.status(403).json({ success: false, error: { code: 'FORBIDDEN' } }),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn(async () => undefined),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
   assistantActionLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),

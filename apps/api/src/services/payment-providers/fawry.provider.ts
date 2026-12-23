@@ -288,7 +288,8 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
     if (!c.merchantId || !c.apiKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Fawry is not set up: add the merchant code and the secure key'
+        'Fawry is not set up: add the merchant code and the secure key',
+        true
       );
     }
     return { merchantCode: c.merchantId, secureKey: c.apiKey };
@@ -316,7 +317,8 @@ export function createFawryProvider(options: GatewayAdapterOptions = {}): Paymen
       case CODE_BAD_SIGNATURE:
         throw new PaymentProviderError(
           'PROVIDER_MISCONFIGURED',
-          `${op}: Fawry refused the merchant code or signature (${code})`
+          `${op}: Fawry refused the merchant code or signature (${code})`,
+          true
         );
       case CODE_REFUND_TOO_BIG:
         throw new PaymentProviderError('REFUND_EXCEEDS_CAPTURED', `${op}: ${code} ${text}`.trim());

@@ -21,6 +21,8 @@ export function instapayAutoReady(env: Record<string, string | undefined> = proc
 } {
   const missing: string[] = [];
   if (!getDuplicateIndex()) missing.push('INSTAPAY_DEDUPE_DB');
+  // set by cf-api-deploy.yml when this deploy could not migrate the dedupe database: bound, but the table is not proven
+  if (env.INSTAPAY_DEDUPE_MIGRATION === 'failed') missing.push('INSTAPAY_DEDUPE_SCHEMA');
   if (!instapayHandle(env)) missing.push('EBDA_INSTAPAY_HANDLE');
   if ((env.INSTAPAY_BRIDGE_SECRET ?? '').length < MIN_BRIDGE_SECRET)
     missing.push('INSTAPAY_BRIDGE_SECRET');

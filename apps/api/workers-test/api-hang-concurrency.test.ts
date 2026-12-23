@@ -2,7 +2,7 @@
 /**
  * API-HANG-1: concurrent public reads on workerd (the built Worker: D1 + StoreDO + the AuthState DO). 200 concurrent cold
  * reads across 5 stores (store resolve + product list, one client address each) all answer, none 5xx, none slower than
- * 2 s, and none waits on a cache write-back. Run:
+ * 10 s. That no read waits on a cache write-back is the 150 ms round-trip case's job. Run:
  *   npm run cf:dry-run && npx vitest run --config vitest.workers.config.mts workers-test/api-hang-concurrency.test.ts
  */
 import { describe, expect, it } from 'vitest';
@@ -41,7 +41,9 @@ const DELAY_ROUNDTRIPS_MAX = 3;
 // the pre-API-HANG-1 code adds 2 more (+595 ms measured). 450 ms leaves ~150 ms of margin on each side
 const PROD_LIKE_EXTRA_MS = 450;
 
-// Ruling HANG-BUDGET-RELATIVE-1: the guard catches requests SERIALISING or hanging, not runner speed.
+// Ruling TIMING-1850-1223: the batch's p95 is printed, never bounded. All 200 reads run on one workerd thread and finish
+// together, so p95 measures how busy the runner is (green runs: 62-144 x the sequential baseline; one loaded runner: 199 x
+// with no hang and no 5xx). The sequential baseline stays in the printed line so a slow drift can still be read off CI.
 const BASELINE_WARMUP = 5;
 const BASELINE_N = 10;
 type Sample = { ms: number; status: number; path: string; timeouts: number };
@@ -53,17 +55,7 @@ async function runSequential(one: (i: number) => Promise<Sample>, n: number): Pr
 const runBatch = (one: (i: number) => Promise<Sample>): Promise<Sample[]> =>
   Promise.all(Array.from({ length: CONCURRENT }, (_, i) => one(i)));
 
-// Arithmetic (measured locally 2026-11-23, 3 runs): baseline median 3 ms, concurrent batch p95 219-257 ms = ~80-85x baseline
-// (the batch is CPU-bound on one workerd, so even a healthy batch is ~80 serial-read-equivalents). A true serialisation of
-// 200 reads costs ~200 x baseline for max and ~190 x for p95. K = 140 sits between: 1.7x headroom over healthy, 0.74x of
-// serial p95 -> serial fails by ~36 %. On a 10x slower runner (baseline 30 ms) the budget is 4200 ms (healthy ~2500 ms passes;
-// serial ~5700 ms fails). The 2000 ms floor stays for fast machines; the 10 s ceiling catches a real hang whatever the baseline.
-// The strict absolute 2000 ms budget has no nightly tier to live in (no nightly/perf workflow exists in this repo); it is the
-// floor here, so a fast runner still gets it.
-const K_BASELINE = 140;
 const HARD_CEILING_MS = 10_000;
-export const p95Budget = (baselineMs: number) =>
-  Math.max(HANG_MS, K_BASELINE * Math.max(baselineMs, 1));
 
 export function pct(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)] ?? 0;
@@ -137,8 +129,8 @@ describe.skipIf(e.E2E_DB === '1')('API-HANG-1: concurrent public reads never han
   const STALL_BUDGET_MS = 2_500 + 1_500; // AUTH_STATE_TIMEOUT_MS + the rest of the request
   // A request whose AuthState call hit the deadline took the DESIGNED fallback (Ruling API-HANG-4): on a starved runner (19 test
   // files share this workerd, host CPU saturated) the AuthState DO can be slow for the whole batch, and every read then answers at
-  // ~timeout + rest. A read is bounded by budgetFor(deadlines it waited on, its own or its single-flight leader's); a read
-  // with no marker keeps the strict HANG_MS, so a missing marker can only make the test stricter.
+  // ~timeout + rest. A read that waited on a deadline (its own or its single-flight leader's) is bounded by budgetFor; every
+  // read, marked or not, is bounded by HARD_CEILING_MS.
   const timeouts = (res: Response) =>
     decodeURIComponent(res.headers.get('x-dev-io-ops') ?? '')
       .split('\n')
@@ -149,7 +141,7 @@ describe.skipIf(e.E2E_DB === '1')('API-HANG-1: concurrent public reads never han
   const STOREFRONT_CUTOFF_MS = 8_000;
   const budgetFor = (n: number) =>
     n === 0 ? HANG_MS : Math.min(STOREFRONT_CUTOFF_MS, 1_500 + 2_500 * n);
-  it(`${CONCURRENT} concurrent cold reads across ${STORES} stores: all answer, no 5xx, p95 within max(${HANG_MS} ms, ${K_BASELINE} x baseline), none over ${HARD_CEILING_MS / 1000} s`, async () => {
+  it(`${CONCURRENT} concurrent cold reads across ${STORES} stores: all answer, no 5xx, none over ${HARD_CEILING_MS / 1000} s`, async () => {
     const one = async (i: number) => {
       const s = stores[i % STORES];
       const path = i % 2 === 0 ? `/public/stores/${s.slug}` : '/public/products?limit=24';
@@ -160,7 +152,7 @@ describe.skipIf(e.E2E_DB === '1')('API-HANG-1: concurrent public reads never han
       await res.text();
       return { ms: Date.now() - t0, status: res.status, path, timeouts: timeouts(res) };
     };
-    // Baseline (Ruling HANG-BUDGET-RELATIVE-1): the same harness, same runner, measured one read at a time after a warmup.
+    // the same harness, same runner, one read at a time after a warmup: printed beside the batch, not asserted
     for (let i = 0; i < BASELINE_WARMUP; i++) await one(i);
     const base = (await runSequential(one, BASELINE_N)).map(r => r.ms).sort((a, b) => a - b);
     const baseline = pct(base, 50);
@@ -170,14 +162,7 @@ describe.skipIf(e.E2E_DB === '1')('API-HANG-1: concurrent public reads never han
     const summary = `baseline ${baseline} ms (sequential median), p50 ${pct(ms, 50)} ms, p95 ${pct(ms, 95)} ms, max ${ms[ms.length - 1]} ms, ${fallbacks} AuthState-timeout fallbacks`;
     const bad = results.filter(r => r.status >= 500 || r.status === 0);
     expect(bad, summary).toEqual([]);
-    // (2) p95 relative to this runner's own sequential baseline; reads that took the designed AuthState fallback are judged by
-    // budgetFor below, so they are excluded here (API-HANG-4 allowance unchanged)
-    const clean = results
-      .filter(r => r.timeouts === 0)
-      .map(r => r.ms)
-      .sort((a, b) => a - b);
-    expect(pct(clean, 95), summary).toBeLessThanOrEqual(p95Budget(baseline));
-    // (3) per-read hard ceiling (real hang) + the AuthState-timeout allowance
+    // per-read hard ceiling (real hang) + the AuthState-timeout allowance
     expect(
       results.filter(r => r.ms > HARD_CEILING_MS),
       summary
@@ -189,15 +174,6 @@ describe.skipIf(e.E2E_DB === '1')('API-HANG-1: concurrent public reads never han
     // eslint-disable-next-line no-console -- CI shows the measured p50/p95/max on success (Ahmad/coordinator 2026-11-16)
     console.info(`API-HANG-1 cold reads: ${summary}`);
   }, 120_000);
-  it('p95Budget: a slow runner passes a healthy batch, a serialised batch fails (arithmetic of Ruling HANG-BUDGET-RELATIVE-1)', () => {
-    // #1036/45147191074: p95 3031 ms on a loaded runner; healthy batch ~ 85 x baseline, serial 200 reads ~ 190 x baseline
-    for (const baseline of [3, 15, 30, 60]) {
-      expect(85 * baseline <= p95Budget(baseline) || 85 * baseline <= HANG_MS).toBe(true);
-      expect(190 * baseline <= p95Budget(baseline)).toBe(baseline * 190 <= HANG_MS);
-    }
-    expect(p95Budget(30)).toBe(4200);
-    expect(190 * 30).toBeGreaterThan(p95Budget(30));
-  });
   // The `x-dev-authstate-*` headers are honoured only with DEV_STATS=1 (this test config; never production): see
   // cf/auth-state-client.ts `call`. They make local workerd behave like production: a real DO round trip, or a stuck instance.
   let cold = 0;

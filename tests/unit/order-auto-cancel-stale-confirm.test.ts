@@ -293,10 +293,13 @@ describe('order-auto-cancel-unpaid: a hold that lands after the list read', () =
 });
 
 // A held payment the gateway says it gave back in full is no longer money we hold: the order is abandoned as any other
-// (main cancelled it). Anything less than the recorded amount, or no refunded figure, stays held for a person.
+// (main cancelled it). Anything less than the recorded amount, or no refunded figure, stays held for a person. Not Kashier:
+// there a finished refund cannot be told from a pending one, so it stays held (below).
 describe('order-auto-cancel-unpaid: a held payment refunded at the gateway', () => {
-  const heldOrder = (id: string) =>
-    gatewayOrder(id, { amountMismatch: true, paidAmount: 4000, paidCurrency: 'EGP' });
+  const heldOrder = (id: string) => {
+    const o = gatewayOrder(id, { amountMismatch: true, paidAmount: 4000, paidCurrency: 'EGP' });
+    return { ...o, payments: o.payments.map(p => ({ ...p, provider: 'paymob' })) };
+  };
 
   it('refunded in full (refunded >= the recorded paid amount): released and cancelled, with a trace on the payment', async () => {
     h.onDo.value = true;
@@ -342,6 +345,57 @@ describe('order-auto-cancel-unpaid: a held payment refunded at the gateway', () 
     const r = await h.handler!({ step });
     expect(h.updateStatus).not.toHaveBeenCalled();
     expect(r).toMatchObject({ held: 1, cancelled: 0 });
+  });
+});
+
+describe('order-auto-cancel-unpaid: an unpaid order Kashier shows as refunded', () => {
+  it.each([
+    ['a plain payment', {}],
+    ['a held payment', { amountMismatch: true, paidAmount: 1000, paidCurrency: 'EGP' }],
+  ])('refunded in full, %s: stays pending, not released', async (_n, metadata) => {
+    h.onDo.value = true;
+    h.findMany.mockResolvedValue([gatewayOrder('o1', metadata)]);
+    h.getPaymentStatus.mockResolvedValue({
+      status: 'refunded',
+      paidAmount: 1000,
+      refundedAmount: 1000,
+    });
+    const r = await h.handler!({ step });
+    expect(h.updateStatus).not.toHaveBeenCalled();
+    expect(h.recordPaymentEvent).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ held: 1, cancelled: 0 });
+  });
+});
+
+describe('order-auto-cancel-unpaid: an unpaid part-refunded order is named', () => {
+  it('holds it and names the order with what was captured and refunded', async () => {
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockResolvedValue({
+      status: 'partially_refunded',
+      paidAmount: 1000,
+      refundedAmount: 300,
+    });
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ held: 1, cancelled: 0 });
+    const alerts = h.sendAlert.mock.calls.map(c => c[0] as { source: string; body: string });
+    const named = alerts.find(a => a.source === 'order.auto_cancel.part_refunded');
+    expect(named?.body).toContain('o1 (captured 10.00 EGP, refunded 3.00 EGP)');
+    expect(alerts.find(a => a.source === 'order.auto_cancel.reconciliation')?.body).toContain(
+      'or shows as refunded'
+    );
+  });
+});
+
+describe('order-auto-cancel-unpaid: a skipped order is named', () => {
+  it('an unreadable answer is not cancelled and the summary names the order', async () => {
+    h.findMany.mockResolvedValue([gatewayOrder('o1')]);
+    h.getPaymentStatus.mockRejectedValue(new Error('unclear answer'));
+    const r = await h.handler!({ step });
+    expect(r).toMatchObject({ skipped: 1, cancelled: 0 });
+    const summary = h.sendAlert.mock.calls
+      .map(c => c[0] as { source: string; body: string })
+      .find(a => a.source === 'order.auto_cancel.reconciliation');
+    expect(summary?.body).toContain('unclear (o1)');
   });
 });
 

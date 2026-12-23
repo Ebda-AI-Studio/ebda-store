@@ -84,7 +84,9 @@ export const HOME = {
     storeLink: `تفاصيل ${STORE.nameAr}`,
     storeCap: 'صفحة منتج من المتجر التجريبي.',
     chatH: `${CHAT.nameAr}: واتساب شغلك في مكان واحد.`,
-    chatP: 'فريقك كله يرد من نفس الشاشة، بدل ما الموبايل يلف بينكم.',
+    // Ebda Chat is not open to merchants yet (CHAT-OPENS-SOON-1222): shared inbox plus order confirmation, said as coming
+    chatSoon: 'هيفتح قريب',
+    chatP: 'فريقك كله يرد من نفس الشاشة، وتأكيد الطلب يبقى في نفس المحادثة.',
     chatCap: 'مثال للتوضيح، مش محادثة حقيقية.',
     // every line names a function that exists in ebda-whatsapp (capability ids in the PR); nothing here says a merchant can start by himself.
     // The AI assistant for shoppers and offers on WhatsApp come back when they are seen working with a connected number.
@@ -95,7 +97,7 @@ export const HOME = {
       ],
       ['الطلب جنب الكلام', `لو متجرك على ${STORE.nameAr}، طلبات العميل تظهر وانت بترد عليه.`],
     ],
-    chatCta: `كلّمنا عن ${CHAT.nameAr}`,
+    chatCta: `قولولي لما ${CHAT.nameAr} يفتح`,
     chatLink: `تفاصيل ${CHAT.nameAr}`,
     film: { pause: 'وقّف الفيديو', play: 'شغّل الفيديو' },
     stepsH: 'هنمشي مع بعض إزاي',
@@ -187,7 +189,9 @@ export const HOME = {
     storeLink: `More about ${STORE.nameEn}`,
     storeCap: 'A product page from the demo shop.',
     chatH: `${CHAT.nameEn}: your WhatsApp, in one place.`,
-    chatP: 'Your whole team replies from the same screen, instead of passing one phone around.',
+    chatSoon: 'Opens soon',
+    chatP:
+      'Your whole team replies from the same screen, and order confirmation stays in the same conversation.',
     chatCap: 'An example, not a real conversation.',
     chat: [
       [
@@ -199,7 +203,7 @@ export const HOME = {
         `If your shop is on ${STORE.nameEn}, you see the customer’s orders while you reply.`,
       ],
     ],
-    chatCta: `Talk to us about ${CHAT.nameEn}`,
+    chatCta: `Tell me when ${CHAT.nameEn} opens`,
     chatLink: `More about ${CHAT.nameEn}`,
     film: { pause: 'Pause video', play: 'Play video' },
     stepsH: 'How we work together',

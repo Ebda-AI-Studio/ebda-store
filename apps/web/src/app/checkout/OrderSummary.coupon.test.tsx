@@ -5,13 +5,97 @@
  * the API's English message showed on the Arabic page. The error is an id'd role=alert the field
  * points at, focus returns to the field, Enter applies, and the copy comes from the error CODE.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
-import { render, cleanup, fireEvent } from '@testing-library/react';
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { ToastProvider } from '@ebda/ui';
 
-vi.mock('../../contexts/LanguageContext', () => ({
-  useLanguage: () => ({ language: 'ar', isRtl: true, t: (_en: string, ar: string) => ar }),
-  translations: new Proxy({}, { get: (_t, k) => String(k) }),
+const RAW_COUPON_ERROR = 'Coupon backend diagnostic: expiry check 7319';
+const h = vi.hoisted(() => ({
+  post: vi.fn(),
+  store: {
+    store: { id: 's1', slug: 'shop', name: 'Shop', currency: 'EGP', theme: {}, settings: {} },
+    layout: null,
+    isPlatform: false,
+    isLoading: false,
+  },
+  auth: { user: null, isAuthenticated: false, isLoading: false },
+  cart: {
+    items: [{ id: 'l1', productId: 'p1', name: 'Shirt', slug: 'shirt', price: 1000, quantity: 1 }],
+    bundles: [],
+    itemCount: 1,
+    subtotal: 1000,
+    total: 1000,
+    isLoading: false,
+    isReady: true,
+    priceChanged: false,
+    refetchCart: () => {},
+    clearCart: () => {},
+  },
+  language: {
+    language: 'ar',
+    isRtl: true,
+    direction: 'rtl',
+    setLanguage: () => {},
+    t: (en: string, ar?: string) => ar ?? en,
+  },
+}));
+
+vi.mock('../../contexts/LanguageContext', async original => ({
+  ...(await original<Record<string, unknown>>()),
+  useLanguage: () => h.language,
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {}, prefetch: () => {}, back: () => {} }),
+  usePathname: () => '/checkout',
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('next/link', () => ({
+  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
+  ),
+}));
+vi.mock('next/dynamic', () => ({ default: () => () => null }));
+vi.mock('../../components', () => ({
+  MinimalChrome: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ShopChrome: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('../../components/MarketingPixels', () => ({ trackInitiateCheckout: () => {} }));
+vi.mock('../../hooks/useWallet', () => ({
+  useWallet: () => ({ wallet: null, isLoading: false, refresh: () => {} }),
+}));
+vi.mock('../../hooks/useLastListing', () => ({ useLastListing: () => '/products' }));
+vi.mock('../../hooks/useTemplateComponents', () => ({
+  useTemplateComponents: () => ({ components: null }),
+}));
+vi.mock('../../hooks/useDeliverySummary', () => ({
+  useDeliverySummary: () => ({ summary: null }),
+}));
+vi.mock('../../hooks/useAutoPromotionPreview', () => ({ useAutoPromotionPreview: () => null }));
+vi.mock('../../builder/render/PageDocument', () => ({
+  PageMark: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  itemNodes: () => null,
+  pageSectionsAround: () => ({ before: [], after: [] }),
+  usePageDocument: () => null,
+  withPageSettings: (_doc: unknown, layout: unknown) => layout,
+}));
+vi.mock('../../contexts/StoreContext', () => ({
+  useStore: () => h.store,
+  useStoreUrl: () => (path: string) => path,
+  useStoreTemplate: () => null,
+}));
+vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => h.auth }));
+vi.mock('../../contexts/CartContext', () => ({ useCart: () => h.cart }));
+vi.mock('../../contexts/FeatureContext', () => ({
+  useFeatures: () => ({ isEnabled: (feature: string) => feature === 'coupons' }),
+}));
+vi.mock('../../lib/api', () => ({
+  api: {
+    get: async () => ({ success: false }),
+    quoteOrder: async () => ({ success: false }),
+    createOrder: async () => ({ success: false }),
+    post: h.post,
+  },
 }));
 vi.mock('../../hooks/useNumerals', () => ({
   useNumerals: () => ({ localize: (v: string | number) => String(v) }),
@@ -25,6 +109,8 @@ vi.mock('next/image', () => ({
 
 import { OrderSummary } from './OrderSummary';
 import { couponErrorCopy } from '../../lib/coupon-errors';
+import CartClient from '../cart/CartClient';
+import CheckoutClient from './CheckoutClient';
 
 afterEach(cleanup);
 
@@ -74,13 +160,67 @@ describe('failed coupon (P1-N1)', () => {
     expect(couponErrorCopy('COUPON_EXPIRED', t)).toMatch(/انتهى/);
     expect(couponErrorCopy(undefined, (en: string) => en)).toBe("This code isn't valid.");
   });
-  it('checkout and cart never show the API message', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { join } = await import('node:path');
-    for (const f of ['CheckoutClient.tsx', '../cart/CartClient.tsx']) {
-      expect(readFileSync(join(__dirname, f), 'utf8')).not.toMatch(/result\.error\?\.message/);
-    }
+});
+
+describe('coupon refusal in the Arabic shopper UI', () => {
+  const validatePath = '/stores/public/s1/coupons/validate';
+
+  beforeEach(() => {
+    h.post
+      .mockReset()
+      .mockImplementation(async (path: string) =>
+        path === validatePath
+          ? { success: false, error: { code: 'COUPON_EXPIRED', message: RAW_COUPON_ERROR } }
+          : { success: false }
+      );
+    const storage = () => {
+      const values = new Map<string, string>();
+      return {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => void values.set(key, value),
+        removeItem: (key: string) => void values.delete(key),
+      };
+    };
+    vi.stubGlobal('localStorage', storage());
+    vi.stubGlobal('sessionStorage', storage());
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
   });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The cart announces this via an info toast (status); checkout uses an inline alert.
+  it.each([
+    { name: 'cart', Page: CartClient, role: 'status' },
+    { name: 'checkout', Page: CheckoutClient, role: 'alert' },
+  ])(
+    '$name announces the expiry copy without displaying the raw API message',
+    async ({ Page, role }) => {
+      const view = render(
+        <ToastProvider>
+          <Page />
+        </ToastProvider>
+      );
+      const field = await view.findByLabelText('كود الخصم');
+      expect(view.queryByText('الكود ده انتهى.')).toBeNull();
+      fireEvent.change(field, { target: { value: 'SAVE10' } });
+      fireEvent.click(view.getByRole('button', { name: 'تطبيق' }));
+
+      await waitFor(() => {
+        const message = view.getByText('الكود ده انتهى.');
+        expect(view.getAllByRole(role).some(notice => notice.contains(message))).toBe(true);
+      });
+      const validations = h.post.mock.calls.filter(([path]) => path === validatePath);
+      expect(validations).toEqual([[validatePath, expect.objectContaining({ code: 'SAVE10' })]]);
+      expect(view.baseElement.textContent).not.toContain(RAW_COUPON_ERROR);
+    }
+  );
 });
 
 describe('removing an applied coupon', () => {

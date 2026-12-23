@@ -162,7 +162,8 @@ describe('decided date (G19)', () => {
       error: null,
     }));
     render(<TrustRequestsPage />);
-    await waitFor(() => expect(screen.getByText('2026-11-15 12:30')).toBeTruthy());
+    // 12:30Z is 14:30 in Cairo, the clock the platform screens use
+    await waitFor(() => expect(screen.getByText('2026-11-15 14:30')).toBeTruthy());
     expect(screen.getByText('col.decided')).toBeTruthy();
   });
 });

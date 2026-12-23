@@ -902,6 +902,23 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(paid?.id).toBe(rows[0]!.id);
     }, 120_000);
 
+    // PAY-CHECK-BEFORE-RETRY-1222: the gateway stub answers a Kashier status question "paid"
+    it('a second payment for an order the gateway already took: the order is paid and nothing new opens', async () => {
+      const o = await placeOrder('kashier');
+      const ref = `PC-${o.id.slice(0, 8)}`;
+      await gatewayPayment(o.id, 'kashier', ref, o.total);
+      const res = await api('/payments/create', {
+        method: 'POST',
+        headers: shopperHeaders(),
+        body: JSON.stringify({ orderId: o.id, provider: 'kashier' }),
+      });
+      const j = (await res.json()) as { error?: { code?: string } };
+      expect(res.status, JSON.stringify(j)).toBe(409);
+      expect(j.error?.code).toBe('ORDER_ALREADY_PAID');
+      expect((await payments(storeId, o.id)).map(p => p.status)).toEqual(['completed']);
+      expect((await orderRow(storeId, o.id)).paymentStatus).toBe('paid');
+    }, 60_000);
+
     it('refund and retry entry points resolve and read the payment on the DO (no Postgres reach)', async () => {
       const o = await placeOrder('paymob');
       const ref = `RF-${o.id.slice(0, 8)}`;
@@ -909,7 +926,7 @@ describe.skipIf(e.E2E_DB === '1')(
       await pgReaches(true);
       const refund = await api('/payments/refund', {
         method: 'POST',
-        headers: suHeaders(),
+        headers: { ...suHeaders(), 'idempotency-key': `rf-${o.id}` },
         body: JSON.stringify({ transactionId: ref, provider: 'paymob', amount: 100 }),
       });
       const rj = (await refund.json()) as { error?: { code?: string } };
@@ -917,7 +934,7 @@ describe.skipIf(e.E2E_DB === '1')(
       expect(rj.error?.code).not.toBe('NOT_FOUND');
       const unknown = await api('/payments/refund', {
         method: 'POST',
-        headers: suHeaders(),
+        headers: { ...suHeaders(), 'idempotency-key': `rf-none-${o.id}` },
         body: JSON.stringify({ transactionId: 'no-such-ref', provider: 'paymob' }),
       });
       expect(unknown.status).toBe(404);

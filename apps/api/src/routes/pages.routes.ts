@@ -176,6 +176,17 @@ router.put(
       const { storeId, slug } = req.params;
       const payload = upsertSchema.parse(req.body);
       const page = await PagesService.upsert(storeId, slug, payload);
+      // PUT adds or edits a page; use one truthful verb for both outcomes.
+      // Like page.deleted, this goes to the platform feed with the authoritative route store in details.
+      await auditLog({
+        action: 'page.saved',
+        userId: req.user!.userId,
+        resourceType: 'page',
+        resourceId: page.slug,
+        details: { storeId, slug: page.slug },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
       // Showing or editing a page (e.g. an imported hidden one) is visible at once, not after the TTL.
       purgePagesAfterCommit(storeId);
       res.json({ success: true, data: { page } });

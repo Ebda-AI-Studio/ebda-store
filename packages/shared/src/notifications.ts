@@ -1,5 +1,6 @@
 // Communication Hub — Notification Types and Templates
 
+import { localizedName } from './localized-name';
 import { moneyInMessage } from './region';
 import { countText, ITEMS } from './utils/plural';
 
@@ -49,11 +50,14 @@ export interface NotificationData {
   amount?: MessageMoney;
   storeId: string;
   storeName: string;
+  storeNameAr?: string | null;
   cartUrl?: string;
   cartTotal?: MessageMoney;
   cartItemCount?: number;
   couponCode?: string;
   productName?: string;
+  /** The product's Arabic name; an Arabic message prefers it (`localizedName`). */
+  productNameAr?: string | null;
   productUrl?: string;
   /**
    * Per-recipient idempotency suffix for events with no order number
@@ -122,6 +126,11 @@ export const SMS_TEMPLATES: Record<NotificationEvent, SmsTemplate> = {
   },
 };
 
+/** Drops the sentence that names a fact the sender does not have ("Reason: ."). */
+function withoutEmptySentence(template: string, key: 'tracking' | 'reason', value?: string) {
+  return value?.trim() ? template : template.replace(new RegExp(` [^.]*\\{${key}\\}\\.?`), '');
+}
+
 /**
  * Fills a template. `{cartItems}` is the counted noun in the template's language (never
  * "1 عناصر"); `locale` picks it (default ar, the Egyptian region default).
@@ -133,12 +142,17 @@ export function renderSmsTemplate(
 ): string {
   const money = (m: MessageMoney | undefined) =>
     m ? moneyInMessage(m.minor, m.currency, locale) : '';
-  return template
+  const known = withoutEmptySentence(
+    withoutEmptySentence(template, 'tracking', data.trackingNumber),
+    'reason',
+    data.reason
+  );
+  return known
     .replace(
       '{cartItems}',
       data.cartItemCount !== undefined ? countText(locale, data.cartItemCount, ITEMS) : ''
     )
-    .replace('{name}', data.customerName)
+    .replace('{name}', data.customerName || (locale === 'ar' ? 'عميلنا العزيز' : 'Valued Customer'))
     .replace('{number}', data.orderNumber)
     .replace('{total}', money(data.total))
     .replace('{tracking}', data.trackingNumber ?? '')
@@ -148,8 +162,8 @@ export function renderSmsTemplate(
     .replace('{cartTotal}', money(data.cartTotal))
     .replace('{cartItemCount}', data.cartItemCount !== undefined ? String(data.cartItemCount) : '')
     .replace('{couponCode}', data.couponCode ? `${data.couponCode}` : '')
-    .replace('{storeName}', data.storeName)
-    .replace('{productName}', data.productName ?? '')
+    .replace('{storeName}', localizedName(data.storeName, data.storeNameAr, locale === 'ar'))
+    .replace('{productName}', localizedName(data.productName, data.productNameAr, locale === 'ar'))
     .replace('{productUrl}', data.productUrl ?? '');
 }
 

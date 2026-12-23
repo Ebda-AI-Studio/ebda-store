@@ -20,6 +20,7 @@
  * failed seat check never burns the invitation.
  */
 import { prisma, withStore, type StoreStatus } from '@ebda/database';
+import { resolveStoreTimeZone } from '@ebda/shared';
 import { cfBindings } from '../../cf/bindings';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../../lib/logger';
@@ -138,7 +139,7 @@ export async function liveStoreIdsD1(ids: string[]): Promise<Set<string>> {
   return out;
 }
 
-/** Directory facts of live stores for a staff member's store list (name, Arabic name, logo, slug, status), id order. */
+/** Directory facts of live stores for a staff member's store list (name, Arabic name, logo, slug, status, time zone), id order. */
 export async function storeBriefsD1(ids: string[]): Promise<
   Array<{
     id: string;
@@ -147,6 +148,7 @@ export async function storeBriefsD1(ids: string[]): Promise<
     logo: string | null;
     slug: string;
     status: string;
+    timezone: string;
   }>
 > {
   const out: Array<{
@@ -156,13 +158,14 @@ export async function storeBriefsD1(ids: string[]): Promise<
     logo: string | null;
     slug: string;
     status: string;
+    timezone: string;
   }> = [];
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     const marks = chunk.map((_, j) => `?${j + 1}`).join(', ');
     const r = await raw()
       .prepare(
-        `SELECT id, name, name_ar, logo, slug, status FROM stores WHERE deleted_at IS NULL AND id IN (${marks}) ORDER BY id`
+        `SELECT id, name, name_ar, logo, slug, status, timezone FROM stores WHERE deleted_at IS NULL AND id IN (${marks}) ORDER BY id`
       )
       .bind(...chunk)
       .all<{
@@ -172,6 +175,7 @@ export async function storeBriefsD1(ids: string[]): Promise<
         logo: string | null;
         slug: string;
         status: string;
+        timezone: string | null;
       }>();
     for (const x of r.results ?? [])
       out.push({
@@ -181,6 +185,7 @@ export async function storeBriefsD1(ids: string[]): Promise<
         logo: x.logo,
         slug: x.slug,
         status: x.status,
+        timezone: resolveStoreTimeZone(x.timezone),
       });
   }
   return out;

@@ -58,6 +58,17 @@ describe('return completion refusals are all translated (issue 2033)', () => {
     expect(missing).toEqual([]);
   });
 
+  it('staff without refund rights are told it needs the store owner, not to try again', () => {
+    const route = readFileSync(resolve(API, '../routes/return.routes.ts'), 'utf8');
+    expect(route).toContain("code: 'REFUND_PERMISSION_REQUIRED'");
+    expect(COMPLETE_ERROR_CODES.has('REFUND_PERMISSION_REQUIRED')).toBe(true);
+    type Cat = { returns: { messages: { completeErrors: Record<string, string> } } };
+    const text = (cat: unknown) =>
+      (cat as Cat).returns.messages.completeErrors.REFUND_PERMISSION_REQUIRED;
+    expect(text(en)).toBe('This step needs the store owner. Ask them to complete the return.');
+    expect(text(ar)).toBe('الخطوة دي محتاجة صاحب المتجر. اطلب منه يكمّل الإرجاع.');
+  });
+
   it('every mapped code has copy in both locales', () => {
     type Cat = { returns: { messages: { completeErrors: Record<string, string> } } };
     for (const cat of [en, ar] as unknown as Cat[])

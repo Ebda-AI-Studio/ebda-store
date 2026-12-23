@@ -28,7 +28,9 @@ vi.mock('@api/middleware/feature-gate', () => ({
 vi.mock('@api/middleware/rbac', () => ({
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn().mockResolvedValue(undefined),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));

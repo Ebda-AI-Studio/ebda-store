@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
+import { ErrorState } from '@/components/ErrorState';
 import { useT } from '@/i18n/useT';
 import { useToast, SignedNumber } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -76,7 +77,8 @@ const major = minorToMajor;
 
 function fmt(iso: string | null): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString(intlLocaleForUi('en-GB'));
+  // Statement period and line dates are calendar days stored as UTC midnight.
+  return new Date(iso).toLocaleDateString(intlLocaleForUi('en-GB'), { timeZone: 'UTC' });
 }
 
 const MATCH_BADGE: Record<MatchStatus, string> = {
@@ -156,6 +158,8 @@ export default function StatementDetailPage() {
   const [txPage, setTxPage] = useState(1);
   const [filter, setFilter] = useState<FilterOption>('all');
   const [error, setError] = useState<string | null>(null);
+  // Its own error: the statement's banner says nothing about the lines, and a good statement read must not clear it.
+  const [txError, setTxError] = useState<string | null>(null);
   const [autoMatchLoading, setAutoMatchLoading] = useState(false);
   const [autoMatchMsg, setAutoMatchMsg] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -206,10 +210,8 @@ export default function StatementDetailPage() {
       `/api/v1/stores/${storeId}/finance/bank-statements/${statementId}/transactions?perPage=200&page=${txPage}${qs}`
     );
     if (!isLatest()) return;
-    if (err) {
-      setError(err.message ?? t('errors.loadTransactions'));
-      return;
-    }
+    setTxError(err ? (err.message ?? t('errors.loadTransactions')) : null);
+    // On a failure the old rows go too: they belong to the previous filter or page.
     setTxs(data ?? []);
     setTxMeta(meta);
   }, [storeId, statementId, filter, txPage, beginTxRequest]);
@@ -486,19 +488,25 @@ export default function StatementDetailPage() {
               {opt.label}
             </Button>
           ))}
-          <span className="ml-auto text-xs text-muted-foreground self-center">
-            {tx_t('totalCount', {
-              total: (txMeta?.total ?? txs.length).toLocaleString(
-                intlLocaleForUi(),
-                withNumerals()
-              ),
-            })}
-          </span>
+          {txError === null && (
+            <span className="ml-auto text-xs text-muted-foreground self-center">
+              {tx_t('totalCount', {
+                total: (txMeta?.total ?? txs.length).toLocaleString(
+                  intlLocaleForUi(),
+                  withNumerals()
+                ),
+              })}
+            </span>
+          )}
         </div>
 
         {/* Transactions table */}
         <div className="overflow-x-auto rounded-md border border-border bg-card shadow-sm">
-          {txs.length === 0 ? (
+          {txError !== null ? (
+            <div className="px-4">
+              <ErrorState compact message={txError} onRetry={() => void fetchTxs()} />
+            </div>
+          ) : txs.length === 0 ? (
             <div className="py-12 text-center text-sm text-muted-foreground">
               {t('noTransactionsMatch')}
             </div>

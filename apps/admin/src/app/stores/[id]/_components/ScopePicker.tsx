@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { apiGet } from '../../../../lib/api';
+import { ErrorState } from '@/components/ErrorState';
 import { SearchPicker } from '@/components/SearchPicker';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
@@ -49,6 +50,8 @@ export function ScopePicker({
   const locale = useLocale();
   const [query, setQuery] = useState('');
   const [categoryList, setCategoryList] = useState<ScopeEntity[]>([]);
+  // Categories that could not be read are not "no category matches".
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [selectedDetails, setSelectedDetails] = useState<Record<string, ScopeEntity>>({});
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -57,21 +60,23 @@ export function ScopePicker({
 
   // Categories: fetch the full list once per store — used both for the
   // dropdown and to hydrate labels for already-selected ids.
+  const loadCategories = useCallback(async () => {
+    const { data, error } = await apiGet<{ categories: ScopeEntity[] }>(
+      `/api/v1/stores/${storeId}/categories`
+    );
+    setCategoriesError(error ? error.message : null);
+    const list = data?.categories ?? [];
+    setCategoryList(list);
+    setSelectedDetails(prev => {
+      const next = { ...prev };
+      for (const c of list) next[c.id] = c;
+      return next;
+    });
+  }, [storeId]);
+
   useEffect(() => {
-    if (kind !== 'categories') return;
-    (async () => {
-      const { data } = await apiGet<{ categories: ScopeEntity[] }>(
-        `/api/v1/stores/${storeId}/categories`
-      );
-      const list = data?.categories ?? [];
-      setCategoryList(list);
-      setSelectedDetails(prev => {
-        const next = { ...prev };
-        for (const c of list) next[c.id] = c;
-        return next;
-      });
-    })();
-  }, [kind, storeId]);
+    if (kind === 'categories') void loadCategories();
+  }, [kind, loadCategories]);
 
   // Products: hydrate labels for already-selected ids not yet known (e.g.
   // when editing an existing promotion/coupon).
@@ -160,6 +165,8 @@ export function ScopePicker({
           placeholder={searchPlaceholder}
           renderOption={(o, hl) => hl(labelFor(o))}
         />
+      ) : categoriesError !== null ? (
+        <ErrorState compact message={categoriesError} onRetry={() => void loadCategories()} />
       ) : (
         <>
           <input

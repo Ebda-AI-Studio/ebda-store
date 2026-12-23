@@ -25,7 +25,9 @@ export function StickyCta({
     if (!hero || typeof IntersectionObserver === 'undefined') return;
     let heroOut = false;
     let endIn = false;
-    const apply = () => setShow(heroOut && !endIn);
+    // the price cards carry their own button per plan: this one would cover it and drop the chosen plan
+    let pricesIn = false;
+    const apply = () => setShow(heroOut && !endIn && !pricesIn);
     const a = new IntersectionObserver(([e]) => {
       heroOut = !e.isIntersecting;
       apply();
@@ -34,11 +36,18 @@ export function StickyCta({
       endIn = e.isIntersecting;
       apply();
     });
+    const prices = document.getElementById('pricing');
+    const p = new IntersectionObserver(([e]) => {
+      pricesIn = e.isIntersecting;
+      apply();
+    });
     a.observe(hero);
     if (end) b.observe(end);
+    if (prices) p.observe(prices);
     return () => {
       a.disconnect();
       b.disconnect();
+      p.disconnect();
     };
   }, []);
   return (

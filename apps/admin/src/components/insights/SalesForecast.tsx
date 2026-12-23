@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '@/lib/api';
 import { formatPrice, intlLocaleForUi } from '@/lib/format';
-import { withNumerals } from '@ebda/shared';
+import { orderLineVariantTitle, withNumerals } from '@ebda/shared';
 
 // The numbers come from the API (statistics in code). This card only words them, and says "not enough sales yet"
 // when the store or the product has too little history. Unknown is never shown as zero.
@@ -144,8 +144,7 @@ export function SalesForecast({ storeId }: { storeId: string }) {
               <ul className="divide-y divide-border">
                 {data.stockout.rows.map(r => {
                   const name = (locale === 'ar' && r.nameAr ? r.nameAr : r.name) as string;
-                  const variant =
-                    locale === 'ar' && r.variantNameAr ? r.variantNameAr : r.variantName;
+                  const variant = orderLineVariantTitle(r, locale === 'ar');
                   return (
                     <li
                       key={`${r.productId}:${r.variantId ?? ''}`}

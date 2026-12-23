@@ -4,6 +4,8 @@
  * The key is normalised once here and looked up in `audit.actionLabels.<key>` / `audit.entityLabels.<type>`;
  * an unknown key renders the generic "other" label (the raw key stays in the expandable details only).
  */
+import { isErasedPerson } from '@ebda/shared';
+
 function auditKey(raw: string | null | undefined): string {
   return String(raw ?? '')
     .toLowerCase()
@@ -55,9 +57,11 @@ export function auditEntityLabel(raw: string | null | undefined, t: Lookup): str
 
 /** Actor shown on a row: full name, else email, else null (the caller prints "System"). */
 export function auditActorName(
-  user: { firstName?: string | null; lastName?: string | null; email?: string | null } | null
+  user: { firstName?: string | null; lastName?: string | null; email?: string | null } | null,
+  erasedLabel = ''
 ): string | null {
   if (!user) return null;
+  if (isErasedPerson(user)) return erasedLabel || null;
   const name = `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim();
   return name || user.email || null;
 }

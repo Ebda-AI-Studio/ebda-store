@@ -23,7 +23,7 @@ describe('admin dates follow the UI language', () => {
       )
     );
     // Whole-number formatting with a pinned 'en'/'en-US' is a Latin-digit choice, not a date (billing, pulse).
-    // The store's own HH:MM clock is pinned on purpose (Cairo time, 24 h, western digits, one rule for every language).
+    // The store's own HH:MM clock is pinned on purpose (store zone, 24 h, western digits, one rule for every language).
     const PINNED_CLOCKS = ['stores/[id]/_components/GoldExpiryWarning.tsx'];
     const dateOffenders = bad
       .filter(f => !PINNED_CLOCKS.some(c => f.endsWith(c)))

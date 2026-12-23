@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { orderAddressParts } from '@ebda/shared';
+import { localizedName, orderAddressParts, orderLineVariantTitle } from '@ebda/shared';
 import logger from '../lib/logger';
 import { verifyOrderStatusLinkToken } from '../lib/order-status-link-token';
 import { orderStatusLimiter } from '../middleware/order-status-limiter';
@@ -42,7 +42,13 @@ export function orderStatusPublicRouter(limiter = orderStatusLimiter()): Router 
           locale: true,
           shippingAddress: true,
           items: {
-            select: { productName: true, variantName: true, variantNameAr: true, quantity: true },
+            select: {
+              productName: true,
+              variantName: true,
+              variantNameAr: true,
+              quantity: true,
+              product: { select: { nameAr: true } },
+            },
           },
           // G54: an InstaPay order still waiting for its transfer can be paid from this page (the link opens its flow)
           payments: { where: { provider: 'instapay' }, select: { id: true }, take: 1 },
@@ -69,8 +75,8 @@ export function orderStatusPublicRouter(limiter = orderStatusLimiter()): Router 
           instapayPayable:
             order.status === 'awaiting_payment_confirmation' && (order.payments?.length ?? 0) > 0,
           items: order.items.map(i => ({
-            name: i.productName,
-            variant: (ar ? i.variantNameAr : null) ?? i.variantName ?? null,
+            name: localizedName(i.productName, i.product?.nameAr, ar),
+            variant: orderLineVariantTitle(i, ar),
             quantity: i.quantity,
           })),
         },

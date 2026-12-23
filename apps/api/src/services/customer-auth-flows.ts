@@ -62,19 +62,19 @@ export const GENERIC_RESEND_VERIFICATION_RESULT = {
 
 /**
  * Ruling NZ-N9-1: TOTP is not ported to the StoreDO, so an account with it ON is refused everywhere a second factor would
- * be needed (login, passkey step-up / enrol / sign-in). A password reset does NOT clear MFA (by design), so the copy says to ask
- * the store, whose owner clears it, rather than to reset the password.
+ * be needed (login, passkey step-up / enrol / sign-in). A password reset does NOT clear MFA (by design), and no route lets
+ * the store or its owner clear it either, so the copy promises no way back in.
  */
 export const mfaUnavailable = () =>
   new AppError(
     409,
     'MFA_UNAVAILABLE',
-    'Two-factor sign-in is not available for this account on this store yet. Ask the store to turn it off for you, then sign in again.',
+    'Two-step sign-in is not available on this store yet, so this account cannot sign in. If you need help with an order, contact the store.',
     {
       messageEn:
-        'Two-factor sign-in is not available for this account on this store yet. Ask the store to turn it off for you, then sign in again.',
+        'Two-step sign-in is not available on this store yet, so this account cannot sign in. If you need help with an order, contact the store.',
       messageAr:
-        'التحقق بخطوتين لسه مش متاح لحسابك في المتجر ده. اطلب من المتجر يقفله ليك وبعدها سجّل دخولك تاني.',
+        'التحقق بخطوتين لسه مش متاح في المتجر ده، فالحساب ده مش هيقدر يسجّل دخول. لو محتاج مساعدة في طلب، كلّم المتجر.',
     }
   );
 

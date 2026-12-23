@@ -11,6 +11,7 @@ import { RowActions } from '../../../../components/RowActions';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { useT } from '@/i18n/useT';
 import { Button, buttonVariants } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 
 interface BlogPost {
   id: string;
@@ -55,6 +56,9 @@ export default function BlogListPage({ params }: { params: Promise<{ id: string 
   const { success: toastSuccess, error: toastError } = useToast();
   const [togglingBlog, setTogglingBlog] = useState(false);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -67,6 +71,9 @@ export default function BlogListPage({ params }: { params: Promise<{ id: string 
       // Tolerate 404 on posts list (route exists but returns BLOG_DISABLED
       // when toggle is off) — list stays empty, header callout drives
       // merchant to enable it.
+      // Any other failure is not an empty blog.
+      const failed = postsRes.error && postsRes.error.code !== 'BLOG_DISABLED';
+      setLoadError(failed && postsRes.error ? postsRes.error.message : null);
       if (postsRes.data?.posts) setPosts(postsRes.data.posts);
       if (storeRes.data?.store) setStore(storeRes.data.store);
       setIsLoading(false);
@@ -74,7 +81,7 @@ export default function BlogListPage({ params }: { params: Promise<{ id: string 
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, reload]);
 
   // Client-side filter: match EN or AR title (case-insensitive).
   const filteredPosts = useMemo(() => {
@@ -199,6 +206,8 @@ export default function BlogListPage({ params }: { params: Promise<{ id: string 
                 </li>
               ))}
             </ul>
+          ) : loadError !== null ? (
+            <ErrorState message={loadError} onRetry={() => setReload(n => n + 1)} />
           ) : filteredPosts.length === 0 ? (
             <div className="p-10 text-center">
               <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary-ink">

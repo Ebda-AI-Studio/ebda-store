@@ -7,6 +7,7 @@ import { useLocale } from 'next-intl';
 import { BRAND, PROVIDER_CATALOG, providerRequestMailto } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
 import { selfActivateProvider } from '../../../../lib/provider-self-activation';
 import { useConfirm } from '@/hooks/useConfirm';
@@ -55,6 +56,8 @@ export default function StorePaymentSettingsPage() {
   const [configs, setConfigs] = useState<AnyConfig[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Until one load has worked, the cards would show every method as never set up, and a save would overwrite it.
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const [forms, setForms] = useState<Record<string, StorePaymentConfig>>({});
   const [saving, setSaving] = useState<string | null>(null);
@@ -90,6 +93,7 @@ export default function StorePaymentSettingsPage() {
         initialForms[p.id] = existing ? { ...existing } : emptyConfig(p.id);
       });
       setForms(initialForms);
+      setHasLoaded(true);
     } catch {
       setError(t('errors.connectionError'));
     } finally {
@@ -260,7 +264,15 @@ export default function StorePaymentSettingsPage() {
     }),
   ];
 
-  if (isLoading) {
+  if (!isLoading && !hasLoaded && error) {
+    return (
+      <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
+        <ErrorState message={error} onRetry={fetchConfigs} />
+      </AdminLayout>
+    );
+  }
+
+  if (isLoading || !hasLoaded) {
     return (
       <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
         <div className="space-y-4">

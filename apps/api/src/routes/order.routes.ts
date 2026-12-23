@@ -71,6 +71,13 @@ import { orderContact } from '../lib/order-contact';
 import { orderStatusUrl } from '../lib/order-status-url';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
+import {
+  checkEarlierAttempts,
+  claimPayLock,
+  paymentNotConfirmed,
+  sameLink,
+  type PayLock,
+} from '../services/payment-pay-check';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
@@ -85,7 +92,12 @@ import { shopperShipmentHistory } from '../lib/customer-shipment';
 import { InstapayService } from '../services/payment-providers/instapay.service';
 import { InstapayReceiptService } from '../services/payment-providers/instapay-receipt.service';
 import multer from 'multer';
-import { INSTAPAY_RECEIPT_MAX_BYTES, instapayRefundRecordSchema } from '@ebda/shared';
+import {
+  codVoidedMessage,
+  INSTAPAY_RECEIPT_MAX_BYTES,
+  instapayRefundRecordSchema,
+  voidedCodPayment,
+} from '@ebda/shared';
 import { confirmPaymentFromProviderStatus } from '../services/payment-confirm.service';
 
 import { config } from '../config';
@@ -438,7 +450,7 @@ router.get(
       // Append truncation notice row on the Orders sheet when cap was hit
       if (truncated) {
         const noteRow = ordersSheet.addRow({
-          storeName: `NOTE: export truncated — only the most recent ${orders.length.toLocaleString('en-US')} orders were exported. Contact support for a full export of larger stores.`,
+          storeName: `NOTE: export truncated — only the most recent ${orders.length.toLocaleString('en-US')} orders were exported. For older orders, choose an earlier date range and export again.`,
         });
         noteRow.font = { bold: true, color: { argb: 'FFB91C1C' } };
       }
@@ -552,6 +564,7 @@ const createOrderSchema = z.object({
   billingAddress: addressSchema.optional(),
   paymentMethod: z.string(),
   notes: z.string().max(2000).optional(),
+  customerNotes: z.string().max(2000).optional(),
   couponCode: z.string().trim().min(1).max(50).optional(),
   // Loyalty points requested for redemption — re-resolved server-side
   // against the customer's balance + store caps (never a trusted discount).
@@ -992,7 +1005,16 @@ router.post(
       const { storeId, orderId } = req.params;
       const user = getAuthUser(req);
       // The logic lives in OrderService.markCodPaid so the merchant assistant calls the same path.
-      const { orderNumber, amount } = await OrderService.markCodPaid(storeId, orderId, user.userId);
+      // sent only for an order with no payment row, where the merchant says how the money came in
+      const { paymentMethod } = z
+        .object({ paymentMethod: z.enum(['cash', 'instapay', 'bank_transfer']).optional() })
+        .parse(req.body ?? {});
+      const { orderNumber, amount } = await OrderService.markCodPaid(
+        storeId,
+        orderId,
+        user.userId,
+        paymentMethod
+      );
 
       await auditLog({
         action: 'order.cod_marked_paid',
@@ -1278,7 +1300,6 @@ router.post(
         where: {
           id: { in: orderIds },
           storeId,
-          status: { notIn: ['cancelled', 'refunded'] },
         },
         include: {
           payments: { where: { provider: 'cod' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
@@ -1286,7 +1307,11 @@ router.post(
       });
 
       // Filter to only COD orders
-      const codOrders = orders.filter(o => o.payments.length > 0);
+      const codOrders = orders.filter(
+        o =>
+          o.payments.length > 0 &&
+          (!['cancelled', 'refunded'].includes(o.status) || voidedCodPayment(o.payments))
+      );
 
       if (codOrders.length === 0) {
         res.status(400).json({
@@ -1304,14 +1329,22 @@ router.post(
       // requested list.
       let flipped: Array<{ orderId: string; paymentId: string; fromStatus: string }>;
       let receipts: CodReceiptOutcome[];
+      let voided: string[];
       if (money) {
         // Durable Object store (Ruling NZ-A-2): the whole batch in ONE section there, each order's flip and receipt in it.
         const done = await money.codMarkPaid({ orderIds: codOrders.map(o => o.id) });
         flipped = done.updated;
         receipts = done.receipts;
+        voided = done.voided ?? [];
       } else {
         // Postgres store: every flip and receipt in ONE transaction (the request's), see the service.
-        ({ flipped, receipts } = await bulkCollectCodPostgres(storeId, codOrders));
+        const payable = codOrders.filter(o => !voidedCodPayment(o.payments));
+        voided = codOrders.filter(o => voidedCodPayment(o.payments)).map(o => o.id);
+        if (voided.length && !payable.length) {
+          const words = codVoidedMessage(codOrders.map(o => o.status));
+          throw new AppError(409, 'COD_ORDER_VOIDED', words.messageEn, { ...words });
+        }
+        ({ flipped, receipts } = await bulkCollectCodPostgres(storeId, payable));
       }
       const byOrder = new Map(codOrders.map(o => [o.id, o]));
       const flippedOrders = flipped.flatMap(f => {
@@ -1382,6 +1415,15 @@ router.post(
         data: {
           message: `${flippedOrders.length} order(s) marked as paid`,
           updated: flippedOrders.length,
+          updatedOrderIds: flippedOrders.map(f => f.order.id),
+          ...(voided.length
+            ? {
+                voided,
+                voidedMessage: codVoidedMessage(
+                  codOrders.filter(o => voided.includes(o.id)).map(o => o.status)
+                ),
+              }
+            : {}),
           skipped: orderIds.length - flippedOrders.length,
           // COD-RECEIPT-ATOMIC-1: the truth per order. `receiptsPending` lists the orders recorded as paid whose receipt
           // number is not issued yet; sending them again completes it.
@@ -2310,6 +2352,8 @@ const adminOrderItemSchema = z.object({
   productId: z.string().uuid(),
   variantId: z.string().uuid().optional(),
   quantity: z.number().int().min(1).max(999),
+  // the buyer's own text for a product that takes one; the product's own limit is checked when the order is written
+  note: z.string().max(500).optional(),
 });
 const adminOrderSchema = z
   .object({
@@ -2465,6 +2509,7 @@ router.post(
   requireStoreAccess,
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
+    let payLock: PayLock | null = null;
     try {
       const { storeId, orderId } = req.params;
       const db = await storeDb(storeId);
@@ -2540,6 +2585,27 @@ router.post(
       const customerEmail = contact.email;
       const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
+      // PAY-CHECK-BEFORE-RETRY-1222: a merchant's new link is a second payment too.
+      payLock = await claimPayLock(storeId, orderId);
+      const earlier = await checkEarlierAttempts(storeId, orderId, payLock);
+      if (earlier.waiting.length > 0) {
+        const link = sameLink(earlier, providerName);
+        if (!link) throw paymentNotConfirmed();
+        // freed before the answer (as in POST /payments/create): the Worker may drop work left after it
+        await payLock.release();
+        res.json({
+          success: true,
+          data: {
+            paymentUrl: link.data.paymentUrl,
+            instruction: link.data.instruction,
+            provider: providerName,
+            notifyVia,
+            reused: true, // the merchant is told this is the link they already have
+          },
+        });
+        return;
+      }
+
       const result = await PaymentService.createPayment(
         {
           orderId: order.id,
@@ -2585,6 +2651,7 @@ router.post(
         '[Payment-Link] issued by merchant'
       );
 
+      await payLock.release();
       res.json({
         success: true,
         data: {
@@ -2597,7 +2664,10 @@ router.post(
         },
       });
     } catch (error) {
+      await payLock?.release();
       next(error);
+    } finally {
+      await payLock?.release();
     }
   }
 );
@@ -2743,6 +2813,30 @@ router.get(
 
       rows.push(...statusTimeline.rows);
       const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
+
+      // 1c. A return completed on the returns screen writes its audit under the return, not the order (row 4149). The
+      // order page's own refund already has its row here, naming the return: that one is not shown twice.
+      if (isStoreViewer) {
+        const shownByOrder = new Set(
+          audits
+            .filter(a => a.action === 'order.partial_refund')
+            .map(a => (a.details as { returnId?: unknown } | null)?.returnId)
+        );
+        try {
+          const done = await db.return.findMany({
+            where: { orderId, storeId, status: 'completed' },
+            select: { id: true, type: true, refundedAt: true, updatedAt: true },
+          });
+          for (const r of done.filter(x => !shownByOrder.has(x.id)))
+            rows.push({
+              at: (r.refundedAt ?? r.updatedAt).toISOString(),
+              source: 'order',
+              kind: r.type === 'exchange' ? 'return.exchange_completed' : 'return.completed',
+            });
+        } catch (err) {
+          logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] returns unreadable');
+        }
+      }
 
       // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
       // `db` reads on a Durable Object store are thenables, not Promises (no `.catch`): try/await, never a chained `.catch`.

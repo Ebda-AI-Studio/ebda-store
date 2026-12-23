@@ -260,7 +260,7 @@ describe('the CI step runs the API comparison with 15 pairs', () => {
   const ci = readFileSync(path.join(__dirname, '../../.github/workflows/ci.yml'), 'utf8');
   it('pull requests profile 15 interleaved pairs against main; the absolute (main, nightly) arm keeps 5 runs', () => {
     expect(ci).toMatch(
-      /node scripts\/ci\/worker-startup-budget\.mjs --runs 15 --baseline-ref origin\/main --record "\$RUNNER_TEMP\/worker-startup-budget\.json"/
+      /node scripts\/ci\/worker-startup-budget\.mjs --runs 15 --baseline-ref "\$base" --record "\$RUNNER_TEMP\/worker-startup-budget\.json"/
     );
     expect(ci).toMatch(
       /node scripts\/ci\/worker-startup-budget\.mjs --runs 5 --record "\$RUNNER_TEMP\/worker-startup-budget\.json"/

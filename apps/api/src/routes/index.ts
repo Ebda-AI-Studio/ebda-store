@@ -32,6 +32,7 @@ import uploadRoutes from './upload.routes';
 import adminRoutes from './admin.routes';
 import adminAnswerEngineRoutes from './admin-answer-engine.routes';
 import platformTaxRoutes from './platform-tax.routes';
+import adminClosedStoresRoutes from './admin-closed-stores.routes';
 import providerActivationRoutes, {
   adminProviderActivationRoutes,
 } from './provider-activation.routes';
@@ -42,6 +43,7 @@ import etaRoutes from './eta.routes';
 import { fiscalArchiveRoutes, fiscalDocumentRoutes } from './fiscal-document.routes';
 import { adminDoColoRoutes } from './admin-do-colo.routes';
 import { adminDoMetricsRoutes } from './admin-do-metrics.routes';
+import { adminGoldFeedProbeRoutes } from './admin-gold-feed-probe.routes';
 import customerGroupRoutes from './customer-groups.routes';
 import priceTierRoutes from './price-tier.routes';
 import { publicWholesaleRouter, merchantWholesaleRouter } from './wholesale.routes';
@@ -211,11 +213,15 @@ router.use('/admin', tenantContext, adminAnswerEngineRoutes);
 // Mounted BEFORE adminRoutes for reachability past its catch-all MFA gate; it
 // carries its own authenticate → requireMfaEnrolled → authorize('super_admin').
 router.use('/admin', platformTaxRoutes);
+// Super-admin closed-stores view + owner contact: own authenticate → MFA → authorize('super_admin') chain.
+router.use('/admin', adminClosedStoresRoutes);
 router.use('/admin', fiscalArchiveRoutes);
 // Super-admin placement echo (Ruling PERF-AUTHSTATE-1, off unless DO_COLO_ECHO=on): own auth chain, BEFORE adminRoutes' catch-all gate.
 router.use('/admin', adminDoColoRoutes);
 // Super-admin DO metrics (Ruling DO-METRICS-1, off unless DO_METRICS_ENABLED=true): own auth chain, BEFORE adminRoutes' catch-all gate.
 router.use('/admin', adminDoMetricsRoutes);
+// Super-admin gold feed probe (PROD-READONLY-DRILL-1221): read-only, never pages; own auth chain, BEFORE adminRoutes' catch-all gate.
+router.use('/admin', adminGoldFeedProbeRoutes);
 // Super-admin re-apply of parked audit rows (dry run by default): own auth chain, BEFORE adminRoutes' catch-all gate.
 // Rarely used, so it loads on its first request, not at Worker boot (LAZY-LOAD-COST-STANDARD-1221).
 router.use(

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useT } from '@/i18n/useT';
@@ -243,7 +244,11 @@ export default function DeadstockPage() {
                 {t('lastScanned', {
                   time: new Intl.DateTimeFormat(
                     intlLocale(locale),
-                    withNumerals({ dateStyle: 'medium', timeStyle: 'short' })
+                    withNumerals({
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                      timeZone: storeTimeZone(),
+                    })
                   ).format(new Date(lastScanned)),
                 })}
               </p>
@@ -316,7 +321,9 @@ export default function DeadstockPage() {
               <ArrowStart />
             </Button>
             <span className="text-muted-foreground">
-              {meta.page} / {meta.totalPages}
+              <bdi dir="ltr">
+                {meta.page} / {meta.totalPages}
+              </bdi>
             </span>
             <Button
               type="button"

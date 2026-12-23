@@ -1,3 +1,4 @@
+import { voidedCodPayment } from './cod-voided';
 import { orderPaymentState } from './order-payment-summary';
 
 /**
@@ -104,7 +105,8 @@ export function orderActionVisibility(order: OrderActionInput): OrderActionVisib
     showMarkPaid,
     showPaymentLink: showMarkPaid && !closed,
     hasProviderPayment,
-    showManualMarkPaid: showMarkPaid && !hasProviderPayment && !closed,
+    showManualMarkPaid:
+      showMarkPaid && !hasProviderPayment && !closed && !voidedCodPayment(payments),
     showConfirmInstapay: awaitingInstapay,
     showRefundViaProvider:
       order.paymentStatus === 'paid' && refundableOnlinePayment && order.status !== 'refunded',

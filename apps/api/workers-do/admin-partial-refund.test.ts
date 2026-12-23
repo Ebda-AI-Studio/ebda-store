@@ -193,6 +193,19 @@ async function partialRefund(
 }
 
 describe('STORE-QA-76 merchant partial refund / return on the StoreDO', () => {
+  it('a quote line carries the product Arabic name for the Arabic dialog, null when it has none', async () => {
+    const store = 'qa76-name-ar';
+    const stub = await seed(store);
+    await runInDurableObject(stub, (_o, s) =>
+      s.storage.sql.exec(`UPDATE products SET name_ar = 'تيشيرت' WHERE id = 'p1'`)
+    );
+    const quote = val(await op(stub, store, 'analyticsRefundQuote', { orderId: 'o1' }));
+    expect(quote.lines.map((l: any) => [l.orderItemId, l.name, l.nameAr])).toEqual([
+      ['i1', 'Tee', 'تيشيرت'],
+      ['i2', 'Cap', null],
+    ]);
+  });
+
   it('two partial refunds sum to exactly what was paid, the third is refused, the revenue and the ledger agree', async () => {
     const store = 'qa76-sum';
     const stub = await seed(store);

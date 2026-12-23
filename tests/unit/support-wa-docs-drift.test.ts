@@ -11,10 +11,10 @@ import path from 'node:path';
  */
 const DOCS = path.resolve(__dirname, '../../apps/docs');
 const PINNED_SHA256: Record<string, string> = {
-  'ar/api.mdx': '3d36f3f490b5588858702b5fd3b69261aa2d6dc38dd1f2edac0f73cee8c399de',
-  'ar/connect-your-number.mdx': '08ae3ec6abf3b5a60cfb44cc02b4cfbc718ec243a483fb9404fd5a2b65ed15ec',
-  'ar/overview.mdx': '8b56c065ec55fabdf5e7a7eb58f301f5bdefcbd70ada336374ae1863fc7bd38f',
-  'ar/webhooks.mdx': 'd002b89f7a7b019b70ddca09e3ee20159b9b0018e5587ff5890037594eb485e4',
+  'ar/api.mdx': '1664654527107a7acc0bb4b9f01875440985d6f1999609e95d3c4a0c505da3d3',
+  'ar/connect-your-number.mdx': 'f1ff68b7089ec7ae295e5f1a43ea26443e142cd8ebea35b6388959a6eecf7f1e',
+  'ar/overview.mdx': '4704d189a3dab0bbfd262db4336ce34b91f71148129c5959caf775b08358edd0',
+  'ar/webhooks.mdx': '2062fdf8e8c6765f57eb6bdfa8a49e0b2fad1f82838a5ce35d6b06dd3e0066a1',
   'en/api.mdx': '0c04d84a8f6256b9f53d1a83a01d96de796afe6498c353e9198c89c801677396',
   'en/connect-your-number.mdx': '94ae67eb9e43bf8cd4fe482604460b5a129c63cead2096b525557b3a0029d9e2',
   'en/overview.mdx': 'af31b0a9bc02396aad4d1afc3f77016ad086ce4fb94c4fd6a9001bfaa99d1e93',

@@ -248,7 +248,6 @@ describe('a changed store is never served from a remembered lookup', () => {
       'services/plan.service.ts',
       'services/billing/account.service.ts',
       'services/billing/subscription-billing.service.ts',
-      'lib/store-directory-reconcile.ts',
     ])
       expect([...seen], 'the scan is not empty').toContain(known);
     expect(missing).toEqual([]);

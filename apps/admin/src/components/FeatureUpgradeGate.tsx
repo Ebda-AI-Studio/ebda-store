@@ -27,6 +27,7 @@ import { planLabel as planLabelOf } from '../lib/plan-labels';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from './AdminLayout';
 import { useCurrentStore } from '../hooks/useCurrentStore';
+import { useAuth } from '../lib/auth';
 import { featureAddHref } from '../lib/feature-add-link';
 import {
   FEATURE_REGISTRY,
@@ -42,13 +43,11 @@ import { apiGet } from '../lib/api';
 // ─── Contact constant ─────────────────────────────────────────────────────────
 
 /**
- * Upgrade requests go to the Ebda support mailbox (BRAND.supportEmail).
- * The message is pre-filled with the store ID and feature name.
+ * Requests go to the Ebda support mailbox (BRAND.supportEmail), pre-filled in the page's language with the
+ * store ID and feature name.
  */
-
-function buildUpgradeMailto(storeId: string, featureName: string): string {
-  const message = `I'd like to upgrade my store (${storeId}) to unlock "${featureName}".`;
-  return `mailto:${BRAND.supportEmail}?subject=${encodeURIComponent('Upgrade request')}&body=${encodeURIComponent(message)}`;
+function supportMailto(subject: string, body: string): string {
+  return `mailto:${BRAND.supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -65,6 +64,9 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
   const locale = useLocale();
   const isAr = locale === 'ar';
   const { store } = useCurrentStore(storeId);
+  // billing is the owner's: the API refuses a staff member, so no price or buy button for one
+  const { user } = useAuth();
+  const isStaff = user?.role === 'staff';
   const onBusiness = store?.plan === 'enterprise';
 
   // Resolve the feature definition from the registry. Fall back gracefully
@@ -83,7 +85,13 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
     publicLabel ? `?plan=${encodeURIComponent(publicLabel.code)}` : ''
   }#plans`;
 
-  const upgradeLink = buildUpgradeMailto(storeId, featureName);
+  // A Business store already has the plan, and a feature no sold plan has cannot be upgraded to: both ask for it to be
+  // switched on, never for an upgrade.
+  const mailKind = onBusiness || !publicLabel ? 'mailOn' : 'mailUpgrade';
+  const upgradeLink = supportMailto(
+    t(`${mailKind}Subject`),
+    t(`${mailKind}Body`, { feature: featureName, storeId })
+  );
   // A feature the owner can buy outside the plan: the primary path is the Add-ons page, never "contact support".
   const addonSku = addonSkuForFeature(featureKey);
   const [addonPrice, setAddonPrice] = useState<number | null>(null);
@@ -219,7 +227,17 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
                 </p>
               )}
 
-              {addonLink && addonPrice !== null && (
+              {isStaff && (
+                <p
+                  className="text-sm font-medium text-foreground/80 mb-6"
+                  dir={isAr ? 'rtl' : 'ltr'}
+                  data-testid="ask-owner"
+                >
+                  {t('askOwner')}
+                </p>
+              )}
+
+              {!isStaff && addonLink && addonPrice !== null && (
                 <p
                   className="text-sm text-foreground/80 mb-6"
                   dir={isAr ? 'rtl' : 'ltr'}
@@ -243,7 +261,7 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
                 </p>
               )}
               <div className="flex flex-col sm:flex-row gap-3">
-                {addonLink && (
+                {!isStaff && addonLink && (
                   <Link href={addonLink} className="flex-1" data-testid="get-addon-cta">
                     <Button
                       type="button"
@@ -254,7 +272,7 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
                   </Link>
                 )}
                 {/* Upgrade: the billing page plan picker (card + InstaPay). Only when a sold plan unlocks the feature (STORE-QA-25). */}
-                {planLabel && (
+                {!isStaff && planLabel && (
                   <Link href={billingLink} className="flex-1">
                     <Button
                       type="button"

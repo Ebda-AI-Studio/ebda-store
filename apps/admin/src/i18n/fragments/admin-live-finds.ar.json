@@ -1,0 +1,41 @@
+{
+  "products": {
+    "recommendations": {
+      "counts": "\u2066{count} / {max}\u2069"
+    }
+  },
+  "components": {
+    "imageUpload": {
+      "browseMulti": "اسحب الملفات وسيبها هنا، أو دوس عشان تتصفح (\u2066{count}/{max}\u2069)"
+    },
+    "adminLayout": {
+      "security": "الأمان والتحقق بخطوتين"
+    },
+    "aiTranslateButton": {
+      "translating": "جاري الترجمة \u2066{done}/{total}\u2069…"
+    }
+  },
+  "insights": {
+    "cohorts": {
+      "cellTitle": "\u2066{active} / {total}\u2069 عميل نشط"
+    }
+  },
+  "providerVerification": {
+    "counts": "\u2066{stores}/{needed}\u2069 متجر فعلي · {ok} ناجحة · {failed} فاشلة"
+  },
+  "account": {
+    "security": {
+      "subtitle": "إدارة التحقق بخطوتين لحسابك",
+      "mfaBannerCta": "إعداد التحقق بخطوتين",
+      "statusEnabled": "التحقق بخطوتين مفعّل",
+      "statusDisabled": "التحقق بخطوتين غير مفعّل",
+      "enableTitle": "تفعيل التحقق بخطوتين",
+      "beginButton": "إعداد التحقق بخطوتين",
+      "disableTitle": "تعطيل التحقق بخطوتين",
+      "disableDescription": "هتحتاج تكتب كود التحقق الحالي عشان توقّف التحقق بخطوتين.",
+      "disableButton": "تعطيل التحقق بخطوتين",
+      "disableConfirmTitle": "تعطيل التحقق بخطوتين؟",
+      "qrCodeAlt": "رمز QR للتحقق بخطوتين"
+    }
+  }
+}

@@ -34,6 +34,8 @@ import {
 import { refundedMinorByOrder } from '../lib/order-refunds';
 import { PriceResolver } from './price-resolver.service';
 import { buyerFromCartOwner } from '../lib/buyer-identity';
+import { canSeeWholesaleOnly } from '../lib/audience';
+import { lineCannotBeSold } from '../lib/cart-line-sellable';
 import { redis } from './redis.service';
 import { notificationDispatcher } from './notification-dispatcher.service';
 import { resolveBundle } from './bundle.service';
@@ -58,6 +60,9 @@ import type { NotificationData, NotificationEvent } from '@ebda/shared';
 
 const LOCK_KEY = 'abandoned-cart:processing';
 const LOCK_TTL_SECONDS = 60;
+/** A reminder that failed to send is due again after this; a step is given up after the window below. */
+const REMINDER_RETRY_MS = 30 * 60 * 1000;
+const REMINDER_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 const ABANDONMENT_THRESHOLD_MS = 60 * 60 * 1000; // 1 hour
 const PRIME_CHUNK = 20; // stores per batched customer-auth marker read
 // SWEEP-BOUND-1: one tick never loads a whole platform. Per-store caps, newest abandonment first (an old cart is not worth a
@@ -107,6 +112,7 @@ const DEFAULT_CONFIG: AbandonedCartConfigDefaults = {
 
 interface CartItemSnapshot {
   productName: string;
+  productNameAr: string | null;
   productImage: string | null;
   price: number;
   quantity: number;
@@ -281,9 +287,12 @@ class AbandonedCartService {
           try {
             // Price the cart as its OWNER would see it (their session-written customer id, else anonymous), through the one
             // resolver: tiers, group price and MOQ included, so the recovery email shows what checkout will charge.
-            // Soft-deleted lines are not orderable and are priced out everywhere else (cart.service), so they neither
-            // reach the resolver nor the snapshot / total (design review M-6).
-            const liveItems = cart.items.filter(item => !item.product.deletedAt);
+            // Lines checkout would refuse are priced out in the cart (lib/cart-line-sellable.ts), so they neither reach
+            // the resolver nor the snapshot / total here (design review M-6).
+            const member =
+              cart.items.some(item => item.product.audience === 'wholesale_only') &&
+              (await canSeeWholesaleOnly(storeId, buyerFromCartOwner(cart.customerId)));
+            const liveItems = cart.items.filter(item => !lineCannotBeSold(item, member));
             const resolver = await PriceResolver.forBuyer(
               storeId,
               buyerFromCartOwner(cart.customerId)
@@ -302,6 +311,7 @@ class AbandonedCartService {
             // Build a snapshot of cart items at abandonment time
             const itemSnapshot: CartItemSnapshot[] = liveItems.map(item => ({
               productName: item.product.name,
+              productNameAr: item.product.nameAr,
               productImage: item.product.images[0]?.url ?? null,
               price: unitOf(item),
               quantity: item.quantity,
@@ -325,8 +335,11 @@ class AbandonedCartService {
                       storeId,
                       cb.bundleId
                     );
+                    // A box checkout would refuse is not offered back to the shopper.
+                    if (!resolved.isPurchasable) return null;
                     return {
                       productName: resolved.name,
+                      productNameAr: resolved.nameAr,
                       productImage: resolved.image,
                       price: resolved.price,
                       quantity: cb.quantity,
@@ -352,6 +365,9 @@ class AbandonedCartService {
               bundleSnapshot.reduce((sum, b) => sum + b.price * b.quantity, 0);
 
             const cartItemCount = liveItems.length + bundleSnapshot.length;
+            // Every line is one checkout would refuse: there is nothing to remind the shopper of, and a 0-item record would be
+            // counted among the merchant's abandoned carts. No record, so the cart is looked at again if a line comes back.
+            if (cartItemCount === 0 && cart.items.length + cart.bundles.length > 0) continue;
 
             // Push/SMS steps need a customer (a phone, an account); a guest cart has neither, so it
             // gets no push/SMS sequence and only the email channel serves it.
@@ -426,7 +442,7 @@ class AbandonedCartService {
         return prisma.abandonedCart.findMany({
           where,
           include: {
-            store: { select: { id: true, name: true, domain: true, slug: true } },
+            store: { select: { id: true, name: true, nameAr: true, domain: true, slug: true } },
             customer: { select: { firstName: true, lastName: true, email: true, phone: true } },
           },
           orderBy: { nextStepAt: 'asc' },
@@ -442,7 +458,7 @@ class AbandonedCartService {
       const store = await withStore(storeId, tx =>
         tx.store.findUnique({
           where: { id: storeId },
-          select: { id: true, name: true, domain: true, slug: true },
+          select: { id: true, name: true, nameAr: true, domain: true, slug: true },
         })
       );
       return (await withCustomers(storeId, rows)).map(r => ({ ...r, store: store! }));
@@ -543,7 +559,7 @@ class AbandonedCartService {
     // Build notification data
     const customerName = abandonedCart.customer
       ? `${abandonedCart.customer.firstName} ${abandonedCart.customer.lastName}`.trim()
-      : 'Customer';
+      : '';
 
     const notificationData: NotificationData = {
       customerName,
@@ -552,6 +568,7 @@ class AbandonedCartService {
       orderNumber: abandonedCart.id, // no order number at abandonment stage; use record ID
       storeId,
       storeName: abandonedCart.store?.name ?? '',
+      storeNameAr: abandonedCart.store?.nameAr,
       cartUrl,
       cartTotal: { minor: abandonedCart.cartTotal },
       cartItemCount: abandonedCart.cartItemCount,
@@ -560,39 +577,73 @@ class AbandonedCartService {
 
     const event: NotificationEvent = `cart_abandoned_step${stepNumber}` as NotificationEvent;
 
-    // Dispatch (fire-and-forget; dispatcher never throws)
-    await notificationDispatcher.dispatch(storeId, event, notificationData);
-
-    logger.info(
-      { abandonedCartId: abandonedCart.id, storeId, stepNumber },
-      '[AbandonedCart] Reminder dispatched'
-    );
-
     // Compute next step timing
     const nextStep = this.findNextEnabledStep(storeConfig, (stepNumber + 1) as 2 | 3 | 4);
     const nextStepAt =
       nextStep !== null
         ? new Date(Date.now() + this.getStepDelayMinutes(storeConfig, nextStep) * 60 * 1000)
         : null;
-
+    // also for the last step while it is being sent: an order placed just then still marks the cart recovered
     const newStatus = `step${stepNumber}_sent`;
+    const sentAtField = `step${stepNumber}SentAt`;
+    const carts = (await storeWriter(storeId)).abandonedCart;
 
-    const updateData: Record<string, any> = {
-      status: nextStep !== null ? newStatus : 'expired',
-      nextStepAt,
-    };
-    updateData[`step${stepNumber}SentAt`] = new Date();
+    // Stamp BEFORE the send: a second sweep over this row loses the claim, and a sweep that dies after the send cannot
+    // send it again. A send that is known to have failed takes the stamp back below.
+    const claim = await carts.updateMany({
+      where: {
+        id: abandonedCart.id,
+        storeId,
+        status: abandonedCart.status,
+        nextStepAt: { lte: new Date() },
+      },
+      data: { status: newStatus, nextStepAt, [sentAtField]: new Date() },
+    });
+    if (claim.count === 0) return;
 
-    if (couponCode && stepNumber === 3) {
-      // couponId is updated inside generateRecoveryCoupon via separate update
+    // Dispatch (never throws; says what each channel did)
+    const outcome = await notificationDispatcher.dispatch(storeId, event, notificationData);
+
+    // Some channel accepted it: the step stands and is never run again, so nobody gets it twice. Where every channel that
+    // was tried failed, it is due again shortly, until its window is over.
+    const sent = outcome.accepted > 0;
+    const retry =
+      !sent && outcome.failed > 0 && !this.retryWindowOver(abandonedCart, storeConfig, stepNumber);
+    const settle = retry
+      ? {
+          status: abandonedCart.status,
+          nextStepAt: new Date(Date.now() + REMINDER_RETRY_MS),
+          [sentAtField]: null,
+        }
+      : {
+          ...(sent ? {} : { [sentAtField]: null }),
+          ...(nextStep === null ? { status: 'expired' } : {}),
+        };
+    if (Object.keys(settle).length > 0) {
+      await carts.updateMany({
+        where: { id: abandonedCart.id, storeId, status: newStatus },
+        data: settle,
+      });
+    }
+    if (!sent) {
+      logger.warn(
+        {
+          abandonedCartId: abandonedCart.id,
+          storeId,
+          stepNumber,
+          retry,
+          accepted: outcome.accepted,
+          failed: outcome.failed,
+        },
+        '[AbandonedCart] Reminder not sent'
+      );
+      return;
     }
 
-    await (
-      await storeWriter(storeId)
-    ).abandonedCart.update({
-      where: { id: abandonedCart.id, storeId },
-      data: updateData,
-    });
+    logger.info(
+      { abandonedCartId: abandonedCart.id, storeId, stepNumber },
+      '[AbandonedCart] Reminder dispatched'
+    );
 
     // CI-13: the reminder went out (the dispatcher routes push/SMS/WhatsApp per store). Never fails the sweep.
     await sendEventAfterCommit(
@@ -965,6 +1016,20 @@ class AbandonedCartService {
     return null;
   }
 
+  /** A failing step is retried for a day past its due time (each earlier step may have used a day too), then dropped. */
+  private retryWindowOver(
+    abandonedCart: { createdAt?: Date | string },
+    storeConfig: AbandonedCartConfigDefaults,
+    stepNumber: number
+  ): boolean {
+    if (!abandonedCart.createdAt) return false;
+    let allowed = 0;
+    for (let step = 1; step <= stepNumber; step++) {
+      allowed += this.getStepDelayMinutes(storeConfig, step) * 60 * 1000 + REMINDER_RETRY_WINDOW_MS;
+    }
+    return Date.now() - new Date(abandonedCart.createdAt).getTime() > allowed;
+  }
+
   private getStepDelayMinutes(storeConfig: AbandonedCartConfigDefaults, step: number): number {
     switch (step) {
       case 1:
@@ -1039,8 +1104,13 @@ async function withCustomers<T extends { customerId: string | null }>(storeId: s
 const CANDIDATE_INCLUDE = {
   items: {
     include: {
-      product: { include: { images: { take: 1, orderBy: { position: 'asc' } } } },
-      variant: { select: { price: true } },
+      product: {
+        include: {
+          images: { take: 1, orderBy: { position: 'asc' } },
+          _count: { select: { variants: true } },
+        },
+      },
+      variant: { select: { price: true, isActive: true } },
     },
   },
   // Raw rows only - display fields (name/image) and price come from `resolveBundle`, recomputed live.

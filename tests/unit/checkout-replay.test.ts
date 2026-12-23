@@ -31,8 +31,11 @@ const WISHES: Record<string, Partial<CheckoutIntent>> = {
   pointsToRedeem: { pointsToRedeem: 100 },
   useWallet: { useWallet: true },
 };
-/** Not a wish: the total is a guard (Ruling P07-1), language and SMS consent do not change the order. */
-const NOT_WISHES = ['expectedTotal', 'locale', 'smsOptIn'];
+/**
+ * Not a wish: the total is a guard (Ruling P07-1), language and SMS consent do not change the order, and `customerNotes` repeats
+ * the shopper's text that `notes` already carries, so a changed note is still another request.
+ */
+const NOT_WISHES = ['expectedTotal', 'locale', 'smsOptIn', 'customerNotes'];
 
 describe('checkoutIntentText', () => {
   it('knows every field of the order request: a new one must be put on one of the two lists', () => {

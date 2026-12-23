@@ -1,9 +1,5 @@
-import { orderLineVariantTitle, shopperVariantTitle } from '@ebda/shared';
+import { orderLineVariantTitle as titleFor } from '@ebda/shared';
 import { describe, expect, it } from 'vitest';
-
-function titleFor(item: Parameters<typeof orderLineVariantTitle>[0], ar: boolean) {
-  return shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
-}
 
 describe('shopper order variant labels (row 3303)', () => {
   it.each([

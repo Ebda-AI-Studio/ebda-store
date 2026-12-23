@@ -207,7 +207,7 @@ async function fetchProducts(storeId: string): Promise<PublicProduct[] | null> {
   for (let page = 1; page <= maxPages; page++) {
     try {
       const res = await fetchWithDeadline(
-        `${API_URL}/public/products?limit=${perPage}&page=${page}&status=active`,
+        `${API_URL}/public/products?limit=${perPage}&page=${page}&status=active&facets=0`,
         {
           // Tagged like the product feed so a gold-rate write (which revalidates `products:<store>`) drops this
           // copy at once instead of leaving yesterday's rate in the data cache for 10 minutes (Ruling B5-21).

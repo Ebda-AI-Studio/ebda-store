@@ -83,6 +83,7 @@ import { docWithThemePatch } from './theme-panel-model';
 import { flushThenPublish, useCoalescedSave } from '../_lib/useCoalescedSave';
 import { useSingleFlight } from '../_lib/useSingleFlight';
 import { RevisionsPanel } from './RevisionsPanel';
+import { SaveStatusLine } from './SaveStatusLine';
 import { AiPatchPane, type AiPatchProposal } from './AiPatchPane';
 import { PageSwitcher, type PreviewProduct } from './PageSwitcher';
 import { PageSettingsPanel } from './PageSettingsPanel';
@@ -139,6 +140,7 @@ export function BuilderEditor({
   const b = useBuilderDocument(storeId, pageKey);
   // One-click theme choices: one draft write after the last one (the document takes each at once).
   const theme = useCoalescedSave(b.saveDraftNow, 400);
+  const themePanelFlush = useRef<() => void>(() => {});
   const isHome = pageKey === 'home';
   const [store, setStore] = useState<StoreInfo | null>(null);
   // The LIVE typography (fonts + zones); the draft's patch is applied over it for the theme pane.
@@ -200,6 +202,7 @@ export function BuilderEditor({
   const aiBusy = useRef(false);
   const aiSeq = useRef(0);
   const [tab, setTab] = useState<StartTab>('sections');
+  const [themePending, setThemePending] = useState(false);
   const [drawer, setDrawer] = useState<'start' | 'end' | null>(null);
   const [reloadKey, setReloadKey] = useState(1);
   // Changing the look (Task 9): the pane is open, a proposal is being shown in the canvas, a call is in flight.
@@ -272,13 +275,16 @@ export function BuilderEditor({
   const switchPage = useCallback(
     async (next: PageKind) => {
       if (next === pageKey) return;
-      if (b.dirty && !(await b.saveDraftNow())) {
+      // a typed theme edit still in the panel goes into the document first: on unmount the editor's saver is torn down
+      // before the panel's, so it would never be written
+      themePanelFlush.current();
+      if (!(await theme.flush()) || (b.dirty && !(await b.saveDraftNow()))) {
         toastError(t('pages.saveFirst'));
         return;
       }
       onPageChange?.(next);
     },
-    [b, pageKey, onPageChange, toastError, t]
+    [b, pageKey, onPageChange, theme, toastError, t]
   );
 
   // The deep link (⌘K, a pasted URL) is applied ONCE, when the document first arrives: it selects
@@ -511,18 +517,20 @@ export function BuilderEditor({
   }, [b]);
 
   // Never lose an unsaved edit: tab close, in-app links and Back all ask first.
-  useUnsavedChangesGuard(b.dirty);
+  useUnsavedChangesGuard(b.dirty || themePending);
 
   // Issues that stop a publish but not a draft save (placeholder text, an
   // imageless hero slide). The API already localizes each message; the banner
   // lists them all so the merchant sees every section to fix, not only the
   // selected one.
-  const publishBlockers = b.errors.filter(
-    e => e.code === 'PLACEHOLDER_COPY' || e.code === 'MISSING_IMAGE'
-  );
+  // After a refused publish every reason the server gave is listed, not only these two codes.
+  const publishBlockers = b.publishRefused
+    ? b.errors
+    : b.errors.filter(e => e.code === 'PLACEHOLDER_COPY' || e.code === 'MISSING_IMAGE');
 
   const publish = async () => {
-    // a one-click theme choice still waiting for its write goes out before the publish
+    // a typed theme edit still in the panel, and a one-click choice still waiting for its write, go out before the publish
+    themePanelFlush.current();
     const r = await flushThenPublish(theme, b.publish);
     if (r === 'ok') {
       toastSuccess(t(publishedMessageKey(store?.status)));
@@ -531,7 +539,10 @@ export function BuilderEditor({
       // The header/footer and typography patches are live now; re-open the page so the next edit
       // starts from the live values instead of re-sending a stale patch.
       if (b.doc?.chrome || b.doc?.typography) void b.reload();
-    } else if (r === 'failed') toastError(t('publishFailed'));
+    } else if (r === 'unsaved') toastError(t('publishNotSaved'));
+    // 'blocked' has no toast: the banner lists what to fix, and «try again» cannot work until it is fixed
+    else if (r === 'failed') toastError(t('publishFailed'));
+    else if (r === 'nothing') addToast({ type: 'info', title: t('nothingToPublish') });
   };
   // disabled from the CLICK (the flush before the publish can be slow), so a second click cannot queue a second publish
   const publishFlight = useSingleFlight(publish);
@@ -539,6 +550,8 @@ export function BuilderEditor({
   /** Save this page's pending edits so the server previews and applies from the same draft. */
   const settleDraft = async (): Promise<boolean> => {
     if (b.saveState === 'conflict') return false;
+    themePanelFlush.current();
+    if (!(await theme.flush())) return false;
     if (b.dirty && !(await b.saveDraftNow())) return false;
     return true;
   };
@@ -708,6 +721,8 @@ export function BuilderEditor({
     );
 
   const storeName = locale === 'ar' && store.nameAr ? store.nameAr : store.name;
+  // A value still waiting in the theme panel is not in the document yet, so the document alone would read «Draft saved».
+  const shownSaveState = b.saveState === 'saved' && themePending ? 'dirty' : b.saveState;
   const statusText: Record<string, string> = {
     loading: t('status.loading'),
     saved: t('status.saved'),
@@ -807,6 +822,8 @@ export function BuilderEditor({
         )}
         {isHome && tab === 'theme' && (
           <ThemeSettingsPanel
+            panelFlush={themePanelFlush}
+            onPendingChange={setThemePending}
             storeId={storeId}
             look={getLook(store.look) ?? null}
             storeTemplate={store.template ? normalizeLegacyTemplate(store.template) : undefined}
@@ -1082,14 +1099,11 @@ export function BuilderEditor({
         >
           <Redo2 className="h-4 w-4 rtl:-scale-x-100" strokeWidth={1.75} aria-hidden="true" />
         </Button>
-        <span
-          role="status"
-          className="hidden w-24 text-xs text-muted-foreground md:inline"
-          data-testid="save-status"
-          data-state={b.saveState}
-        >
-          {statusText[b.saveState]}
-        </span>
+        <SaveStatusLine
+          state={shownSaveState}
+          text={b.publishRefused ? t('status.notPublished') : statusText[shownSaveState]!}
+          hint={b.draftAhead ? t('status.savedHint') : undefined}
+        />
         {isHome && (
           <Button
             variant="outline"

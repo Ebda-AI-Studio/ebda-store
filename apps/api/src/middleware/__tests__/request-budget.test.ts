@@ -59,8 +59,8 @@ describe('requestBudget (FOLD-COUNTERS)', () => {
     await request(app).get('/with');
     await request(app).get('/without');
     await settle();
-    expect((points[0]!.doubles as number[]).slice(3)).toEqual([3, 2, 5, 1]);
-    expect((points[1]!.doubles as number[]).slice(3)).toEqual([0, 0, 0, 0]);
+    expect((points[0]!.doubles as number[]).slice(3, 7)).toEqual([3, 2, 5, 1]);
+    expect((points[1]!.doubles as number[]).slice(3, 7)).toEqual([0, 0, 0, 0]);
     expect(JSON.stringify(points)).not.toMatch(/store-do:|ops/); // counts only, no op labels
   });
 
@@ -85,7 +85,7 @@ describe('requestBudget (FOLD-COUNTERS)', () => {
     await request(app).get('/calls');
     await settle();
     expect(points).toHaveLength(1);
-    expect((points[0]!.doubles as number[]).slice(3)).toEqual([2, 1, 4, 3]);
+    expect((points[0]!.doubles as number[]).slice(3, 7)).toEqual([2, 1, 4, 3]);
   });
 
   it('the edge path writes its own sampled point: `edge:<state>`, the auth-state calls of the generation read, and nothing else', () => {
@@ -100,8 +100,8 @@ describe('requestBudget (FOLD-COUNTERS)', () => {
     recordEdgePoint({ state: null, status: 200, ms: 1, io }, sink, () => 0); // not a public-edge answer
     recordEdgePoint({ state: 'weird', status: 200, ms: 1, io }, sink, () => 0);
     expect(points.map(p => p.indexes)).toEqual([['edge:HIT'], ['edge:HIT'], ['edge:MISS']]);
-    expect(points[0]!.doubles).toEqual([20, 12, 200, 0, 1, 0, 0]);
-    expect((points[1]!.doubles as number[]).slice(3)).toEqual([0, 0, 0, 0]);
+    expect(points[0]!.doubles).toEqual([20, 12, 200, 0, 1, 0, 0, 0, 0, 0]);
+    expect((points[1]!.doubles as number[]).slice(3, 7)).toEqual([0, 0, 0, 0]);
     expect(JSON.stringify(points)).not.toMatch(/http|\/api|store-/); // no path, no id
   });
 

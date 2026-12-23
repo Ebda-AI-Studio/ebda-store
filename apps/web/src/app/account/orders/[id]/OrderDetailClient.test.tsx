@@ -5,7 +5,10 @@ import OrderDetailClient from './OrderDetailClient';
 
 const { getOrder } = vi.hoisted(() => ({ getOrder: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { getOrder }, API_URL: '' }));
-vi.mock('next/navigation', () => ({ useParams: () => ({ id: 'o1' }) }));
+vi.mock('next/navigation', async () => {
+  const params = { id: 'o1' };
+  return (await import('../../test-navigation')).navigationMock({ useParams: () => params });
+});
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('../../../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'ar', t: (_en: string, ar: string) => ar }),
@@ -46,6 +49,39 @@ const order = {
   payments: [],
 };
 
+const deliveryPick = async (over: Record<string, unknown>) => {
+  getOrder.mockResolvedValue({ success: true, data: { order: { ...order, ...over } } });
+  render(<OrderDetailClient />);
+  await screen.findByRole('heading', { name: 'عنوان الشحن' });
+  return screen.queryByTestId('order-delivery-pick')?.textContent ?? null;
+};
+
+it.each([
+  // a store with delivery dates: the line already carries its date
+  ['الجمعة 25 ديسمبر، مسا (6:00 م–8:00 م)', 'الجمعة 25 ديسمبر، مسا (6:00 م–8:00 م)'],
+  // today / tomorrow windows: the word becomes the day it stood for when the order was placed (Monday 21 December in Cairo)
+  ['غدًا, مسا (6:00 م–8:00 م)', 'الثلاثاء 22 ديسمبر, مسا (6:00 م–8:00 م)'],
+  ['Today, Evening (6:00 PM–8:00 PM)', 'Mon 21 Dec, Evening (6:00 PM–8:00 PM)'],
+])('shows the delivery pick %s', async (deliveryLine, shown) => {
+  expect(await deliveryPick({ deliveryLine })).toBe(`معاد التوصيل: ${shown}`);
+});
+
+it('counts the day on the shop clock, not in UTC', async () => {
+  // 23:30 UTC is already the 22nd in Cairo
+  const shown = await deliveryPick({
+    createdAt: '2026-12-21T23:30:00Z',
+    deliveryLine: 'Tomorrow, Evening (6:00 PM–8:00 PM)',
+  });
+  expect(shown).toContain('Wed 23 Dec');
+});
+
+it('shows no delivery line when there was no pick, or on a cancelled order', async () => {
+  expect(await deliveryPick({ deliveryLine: null })).toBeNull();
+  cleanup();
+  const deliveryLine = 'الجمعة 25 ديسمبر';
+  expect(await deliveryPick({ deliveryLine, status: 'cancelled' })).toBeNull();
+});
+
 it('shows the COD method once while keeping pending status and distinct gateway details', async () => {
   getOrder.mockResolvedValue({
     success: true,
@@ -67,6 +103,30 @@ it('shows the COD method once while keeping pending status and distinct gateway 
   expect(text).toContain('باي موب');
   expect(text).toContain('بطاقة');
   expect(text).toContain('فشل');
+});
+
+// A phone order the merchant marked paid by hand: provider `cod`, and the method says how the money really came in.
+it.each([
+  ['bank_transfer', 'تحويل بنكي'],
+  ['cash', 'كاش'],
+])('names a payment recorded by hand as %s, never as cash on delivery', async (method, word) => {
+  getOrder.mockResolvedValue({
+    success: true,
+    data: {
+      order: {
+        ...order,
+        status: 'confirmed',
+        paymentStatus: 'paid',
+        payments: [{ id: 'p1', provider: 'cod', method, status: 'completed', amount: 173 }],
+      },
+    },
+  });
+  render(<OrderDetailClient />);
+  const heading = await screen.findByRole('heading', { name: 'معلومات الدفع' });
+  const text = heading.parentElement?.parentElement?.textContent ?? '';
+  expect(text.split(word)).toHaveLength(2);
+  expect(text).not.toContain('الدفع عند الاستلام');
+  expect(text).not.toContain('وسيلة أخرى');
 });
 
 it('uses the Arabic catalog name or the purchased name in both layouts without repricing', async () => {

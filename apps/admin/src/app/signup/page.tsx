@@ -47,7 +47,7 @@ export default function SignupPage() {
   const tPlan = useT('onboarding.signup.plan');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [fields, setFields] = useState<SignupFields>({
     name: '',
     email: '',
@@ -104,8 +104,8 @@ export default function SignupPage() {
 
   // Someone already signed in has no use for this page.
   useEffect(() => {
-    if (!authLoading && isAuthenticated) router.replace('/onboarding');
-  }, [authLoading, isAuthenticated, router]);
+    if (!authLoading && isAuthenticated) router.replace(user?.platformAdmin ? '/' : '/onboarding');
+  }, [authLoading, isAuthenticated, user?.platformAdmin, router]);
 
   function set<K extends keyof SignupFields>(key: K, value: string) {
     setFields(prev => ({ ...prev, [key]: value }));

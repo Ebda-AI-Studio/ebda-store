@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   listTransactions: vi.fn(),
   adminAdjust: vi.fn(),
   auditLog: vi.fn(),
+  storeAudit: vi.fn(),
   role: { current: 'store_admin' as string },
 }));
 
@@ -48,7 +49,10 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   auditLog: h.auditLog,
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));
@@ -69,6 +73,9 @@ vi.mock('@api/services/wallet.service', () => ({
     listTransactions: h.listTransactions,
     adminAdjust: h.adminAdjust,
   },
+}));
+vi.mock('@api/lib/repo-factory', () => ({
+  storeDb: async () => ({ auditLog: { findMany: h.storeAudit } }),
 }));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -101,12 +108,14 @@ beforeEach(() => {
     nextCursor: null,
     summary: { outstandingTotal: 0, walletsWithBalance: 0 },
   });
-  h.adminAdjust.mockResolvedValue({
-    entry: { id: 'e1', amount: 500 },
+  h.adminAdjust.mockImplementation(async (a: { note: string; actorId: string }) => ({
+    entry: { ...ENTRY, note: a.note, actorId: a.actorId, createdAt: new Date() },
     balance: 2000,
     replayed: false,
-  });
+  }));
+  h.storeAudit.mockResolvedValue([]);
 });
+const ENTRY = { id: 'e1', storeId: STORE, customerId: CUST, amount: 500, balanceAfter: 2000 };
 
 const ADMIN_ROUTES: Array<[string, 'get' | 'post', object | undefined]> = [
   [`/api/v1/stores/${STORE}/wallets`, 'get', undefined],
@@ -185,12 +194,61 @@ describe('admin adjust', () => {
     );
   });
 
-  it('a replayed submit (same idempotency key) is a 200 and is NOT audited twice', async () => {
-    h.adminAdjust.mockResolvedValue({ entry: { id: 'e1' }, balance: 2000, replayed: true });
-    const res = await request(app).post(path).send({ amount: 500, note: 'x', idempotencyKey: KEY });
-    expect(res.status).toBe(200);
-    expect(res.body.data.replayed).toBe(true);
-    expect(h.auditLog).not.toHaveBeenCalled();
+  describe('a replayed submit (same idempotency key)', () => {
+    const MOVED_AT = new Date(Date.now() - 3_600_000);
+    const replay = (over: object = {}) =>
+      h.adminAdjust.mockResolvedValue({
+        entry: { ...ENTRY, note: 'first note', actorId: 'admin-7', createdAt: MOVED_AT, ...over },
+        balance: 9000, // other movements came after this one
+        replayed: true,
+      });
+    const send = () =>
+      request(app).post(path).send({ amount: 500, note: 'x', idempotencyKey: KEY });
+
+    it('is a 200 and is NOT audited twice when its record is there, also one written before the id was fixed', async () => {
+      replay();
+      h.storeAudit.mockResolvedValue([{ details: { entryId: 'e1' } }]);
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(res.body.data.replayed).toBe(true);
+      expect(h.auditLog).not.toHaveBeenCalled();
+    });
+
+    it('writes the record the first request never reached: the money as it moved, by the person who moved it', async () => {
+      replay();
+      h.storeAudit.mockResolvedValue([{ details: { entryId: 'another' } }]);
+      expect((await send()).status).toBe(200);
+      expect(h.auditLog).toHaveBeenCalledTimes(1);
+      expect(h.auditLog.mock.calls[0]![0]).toEqual({
+        id: expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
+        createdAt: MOVED_AT.getTime(),
+        action: 'customer.wallet.adjusted',
+        userId: 'admin-7',
+        storeId: STORE,
+        resourceType: 'customer_wallet',
+        resourceId: CUST,
+        details: { entryId: 'e1', amount: 500, note: 'first note', balanceAfter: 2000 },
+      });
+    });
+
+    it('two repeats at once, or a first request that is only slow, carry the same record id', async () => {
+      await send(); // the first request itself
+      replay();
+      await Promise.all([send(), send()]);
+      const ids = h.auditLog.mock.calls.map(c => (c[0] as { id: string }).id);
+      expect(ids).toHaveLength(3);
+      expect(new Set(ids).size).toBe(1);
+    });
+
+    it('a record that cannot be looked up is written; one past the retention is not', async () => {
+      replay();
+      h.storeAudit.mockRejectedValue(new Error('store busy'));
+      expect((await send()).status).toBe(200);
+      expect(h.auditLog).toHaveBeenCalledTimes(1);
+      replay({ createdAt: new Date(Date.now() - 91 * 86_400_000) });
+      expect((await send()).status).toBe(200);
+      expect(h.auditLog).toHaveBeenCalledTimes(1);
+    });
   });
 
   it.each([

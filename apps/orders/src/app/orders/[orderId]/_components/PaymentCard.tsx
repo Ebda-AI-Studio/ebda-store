@@ -1,6 +1,6 @@
 'use client';
 
-import { orderPaymentSummary, paymentLine } from '@ebda/shared';
+import { gatewayTransactionId, orderPaymentSummary, paymentLine } from '@ebda/shared';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { formatMoney, fmt } from '@/lib/format';
 import type { OrderDetail } from '@/lib/orders';
@@ -30,6 +30,8 @@ export function PaymentCard({ order }: PaymentCardProps) {
       (a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime()
     )[0] ??
     null;
+
+  const transactionId = gatewayTransactionId(detailPayment?.transactionId);
 
   // words, never the stored code: the same rule as the receipt and the invoice
   const providerLabel = detailPayment?.provider?.trim()
@@ -99,11 +101,11 @@ export function PaymentCard({ order }: PaymentCardProps) {
                 <dt className="text-muted-foreground">{t.detail.paymentMethod}</dt>
                 <dd className="font-medium text-foreground">{providerLabel}</dd>
               </div>
-              {detailPayment?.transactionId && (
+              {transactionId && (
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <dt className="text-muted-foreground">{t.detail.paymentTransactionId}</dt>
                   <dd className="break-all text-end font-mono text-xs text-foreground">
-                    {detailPayment.transactionId}
+                    {transactionId}
                   </dd>
                 </div>
               )}

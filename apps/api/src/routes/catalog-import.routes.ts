@@ -13,6 +13,8 @@ import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
 import {
+  adminPollLimiter,
+  exportLimiter,
   uploadLimiter,
   dailyUploadLimiter,
   writeLimiter,
@@ -71,6 +73,7 @@ router.post(
 router.get(
   '/:storeId/catalog-import',
   ...admin,
+  adminPollLimiter,
   wrap(async (req, res) => {
     res.json({ success: true, data: await svc.listJobs(req.params.storeId) });
   })
@@ -79,6 +82,7 @@ router.get(
 router.get(
   '/:storeId/catalog-import/:jobId',
   ...admin,
+  adminPollLimiter,
   wrap(async (req, res) => {
     res.json({ success: true, data: await svc.getJob(req.params.storeId, req.params.jobId) });
   })
@@ -87,6 +91,7 @@ router.get(
 router.get(
   '/:storeId/catalog-import/:jobId/items',
   ...admin,
+  adminPollLimiter,
   wrap(async (req, res) => {
     const q = z
       .object({
@@ -167,6 +172,7 @@ router.post(
 router.get(
   '/:storeId/catalog-import/:jobId/files/:fileId/source',
   ...admin,
+  exportLimiter,
   wrap(async (req, res) => {
     const f = await svc.getSourceFile(req.params.storeId, req.params.jobId, req.params.fileId);
     res

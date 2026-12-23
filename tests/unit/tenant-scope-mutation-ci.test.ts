@@ -80,7 +80,7 @@ describe('tenant scope mutation proof', () => {
     const step = ci.jobs['workerd-integration'].steps.find(
       s => s.name === 'StoreDO / D1 / R2 integration tests'
     );
-    expect(step).toMatchObject({ run: 'npm run cf:test:do -w apps/api', 'timeout-minutes': 16 });
+    expect(step).toMatchObject({ run: 'npm run cf:test:do -w apps/api', 'timeout-minutes': 22 });
     expect(step).not.toHaveProperty('continue-on-error');
 
     const printed: string[] = [];

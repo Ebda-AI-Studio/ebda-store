@@ -29,12 +29,14 @@ import { computeOrderTaxFields } from './tax';
 import { codFeeForCheckout } from './cod-fee';
 import { assertGoldLinesPriceable, type GoldGateLine } from './gold';
 import {
+  getRedeemableContext,
   quoteRedemption,
   redeemPoints,
   whyRedemptionRefused,
   type RedemptionRefusal,
 } from './loyalty';
 import { indexEntity } from './payments';
+import { resolvePersonalisation } from './personalisation';
 
 export interface CheckoutLine {
   productId: string;
@@ -206,7 +208,8 @@ export const sameContactParams = (phone: string | null, email: string | null) =>
 // its units: the order stays payable for a retry and nothing else closes it; Ruling INV-AUDIT-2).
 const OPEN =
   "status IN ('pending', 'awaiting_payment_confirmation') AND payment_status IN ('unpaid', 'failed') AND deleted_at IS NULL";
-const LIVE = "status NOT IN ('cancelled', 'refunded')";
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/hot-path-index-plans.test.ts
+export const LIVE = "status NOT IN ('cancelled', 'refunded')";
 
 interface OrderLine {
   productId: string;
@@ -457,6 +460,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       bundles: input.bundles ?? [],
       now,
     });
+    resolvePersonalisation(db, input.storeId, [
+      ...input.lines,
+      ...bundles.boxes.flatMap(box =>
+        box.components.map(c => ({ productId: c.productId, inBox: true }))
+      ),
+    ]);
 
     // ---- 2. gold-rate lines: re-derive from the CURRENT rate, refuse a stale quote ------------------------------------
     const goldLines: GoldGateLine[] = [];
@@ -863,6 +872,23 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         0,
         subtotal - (priced.looseSubtotal - priced.couponBasisSubtotal) - primaryDiscount
       );
+      // DOUBLE-REDEEM-REFUSE-1222 (Ahmad): the shopper saw a total WITH this redemption. If the points are no longer there
+      // (another order spent them) the order is REFUSED so they refresh the total; it is never placed at full price behind
+      // their back. A quote (dryRun) is how they refresh, so it still answers with the reason. A programme that is off, a cap
+      // or a minimum are not "already used": those keep the reported-outcome behaviour.
+      if (!input.dryRun) {
+        const ctx = getRedeemableContext(db, {
+          storeId: input.storeId,
+          customerId: input.customerId,
+          featureEnabled: input.loyaltyFeatureEnabled === true,
+        });
+        if (ctx && ctx.availablePoints < input.pointsToRedeem)
+          throw new MoneyError(
+            'LOYALTY_POINTS_ALREADY_USED',
+            'These loyalty points were already used. Refresh the total and try again.',
+            409
+          );
+      }
       const q = quoteRedemption(db, {
         storeId: input.storeId,
         customerId: input.customerId,

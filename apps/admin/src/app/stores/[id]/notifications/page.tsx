@@ -57,6 +57,7 @@ export default function NotificationsPage() {
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus>({ kind: 'loading' });
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [logsTotal, setLogsTotal] = useState(0);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [logsPage, setLogsPage] = useState(1);
   const logsLimit = 10;
   const [logsChannelFilter, setLogsChannelFilter] = useState('all');
@@ -137,7 +138,12 @@ export default function NotificationsPage() {
     if (logsChannelFilter !== 'all') qs.set('channel', logsChannelFilter);
     if (logsStatusFilter !== 'all') qs.set('status', logsStatusFilter);
 
-    const { data } = await apiGet<LogsData>(`/api/v1/stores/${storeId}/notifications/logs?${qs}`);
+    const { data, error } = await apiGet<LogsData>(
+      `/api/v1/stores/${storeId}/notifications/logs?${qs}`
+    );
+    setLogsError(error ? error.message : null);
+    // The rows on screen belong to the previous page or filter.
+    if (error) setLogs([]);
     if (data) {
       setLogs(data.logs || []);
       setLogsTotal(data.total || 0);
@@ -306,15 +312,18 @@ export default function NotificationsPage() {
         </h2>
         <p className="mt-0.5 mb-4 text-sm text-muted-foreground">{tPage('yoursHint')}</p>
         <EnableOrderAlertsButton />
-        <p className="mt-3 text-sm text-muted-foreground">
-          {tPage('newOrderEmailHint')}{' '}
-          <Link
-            href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
-            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
-          >
-            {tPage('newOrderEmailLink')}
-          </Link>
-        </p>
+        {/* staff cannot save that setting (the API refuses), so they are not sent to it */}
+        {user?.role !== 'staff' && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            {tPage('newOrderEmailHint')}{' '}
+            <Link
+              href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
+              className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
+            >
+              {tPage('newOrderEmailLink')}
+            </Link>
+          </p>
+        )}
       </section>
       <div className="mb-3" data-testid="messages-to-customers">
         <h2 className="text-lg font-semibold text-foreground">{tPage('customersTitle')}</h2>
@@ -398,6 +407,8 @@ export default function NotificationsPage() {
 
           <NotificationsLog
             logs={logs}
+            error={logsError}
+            onRetry={() => void fetchLogs()}
             total={logsTotal}
             page={logsPage}
             limit={logsLimit}

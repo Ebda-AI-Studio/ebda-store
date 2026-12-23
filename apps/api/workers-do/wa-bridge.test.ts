@@ -53,6 +53,7 @@ import { CartService } from '../src/services/cart.service';
 import { restoreCartIntoSession } from '../src/services/cart-email-optin.service';
 import { signCartRestoreToken } from '../src/lib/cart-restore-token';
 import { createDoPort, refusalOf } from '../src/lib/wa/bridge/do-port';
+import { tamper } from '../../../tests/helpers/tamper';
 
 const e = env as unknown as {
   PLATFORM_DB: D1Database;
@@ -384,7 +385,7 @@ describe('WhatsAppBridge on a real StoreDO', () => {
       redeemed: false,
       reason: 'invalid',
     });
-    expect(await run(() => redeemWaCheckout(B, token.slice(0, -3) + 'AAA', 'sess-3'))).toEqual({
+    expect(await run(() => redeemWaCheckout(B, tamper(token), 'sess-3'))).toEqual({
       redeemed: false,
       reason: 'invalid',
     });
@@ -679,6 +680,28 @@ describe('WA-RPC-8: replay completes the order (#616) and refusals are typed (#6
     await b.createOrderFromChat(C, cod('example-idem-r616a'));
     expect(await num(C, 'SELECT count(*) AS n FROM orders')).toBe(1);
     expect(await num(C, 'SELECT count(*) AS n FROM payments')).toBe(1);
+  });
+
+  it('row 3837: a chat order of a product that needs its own text is refused and writes nothing', async () => {
+    await sql(
+      C,
+      `INSERT INTO products (id, store_id, name, slug, price, inventory, status, personalisation) VALUES ('shop-c-text', ?, 'Named', 'named', 5000, 5, 'active', '{"enabled":true,"required":true,"label":"Name","labelAr":"الاسم","maxLength":12}')`,
+      C
+    );
+    const before = await num(C, 'SELECT count(*) AS n FROM orders');
+    const two = cod('example-idem-r3837', 'shop-c-text');
+    two.items.unshift({ variantId: 'shop-c-p1', quantity: 1 });
+    // two lines: only the one that lacks its text is named
+    expect(await bridge().createOrderFromChat(C, two)).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+      code: 'PERSONALISATION_REQUIRED',
+      needsText: ['shop-c-text'],
+    });
+    expect(await num(C, 'SELECT count(*) AS n FROM orders')).toBe(before);
+    expect(await num(C, "SELECT inventory AS n FROM products WHERE id = 'shop-c-text'")).toBe(5);
+    // the shop is shared: later tests list its active products
+    await sql(C, "UPDATE products SET status = 'archived' WHERE id = 'shop-c-text'");
   });
 
   it('#616: a failed order/created send is not swallowed: it throws, and the retry sends it', async () => {

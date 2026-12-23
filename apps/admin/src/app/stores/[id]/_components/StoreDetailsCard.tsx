@@ -68,6 +68,16 @@ export function StoreDetailsCard({
         )}
       </div>
       <div className="p-6 space-y-4">
+        {formErrors.form && (
+          <p role="alert" className="text-sm text-destructive-ink">
+            {formErrors.form}
+          </p>
+        )}
+        {formErrors.savedSlug && (
+          <p role="status" className="text-sm text-warning-ink">
+            {t('slugSavedAs', { slug: formErrors.savedSlug })}
+          </p>
+        )}
         {isEditing ? (
           <>
             <div>

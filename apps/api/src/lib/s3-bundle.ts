@@ -1,6 +1,7 @@
-// The S3 surface the API uses, in ONE module so `lazy-modules.ts` can load it with a dynamic
-// import. Naming the commands here (instead of `import('@aws-sdk/client-s3')`) keeps esbuild's
-// tree-shaking: a dynamically imported package is bundled whole, all ~100 commands (+540 KiB).
+// The S3 surface the API uses, in ONE module: the entry scripts/ci/gen-s3-module.mjs builds into
+// apps/api/src/cf/modules/aws-s3.mjs, which `loadS3` (lazy-modules.ts) loads on the Worker. Naming the
+// commands here keeps esbuild's tree-shaking: a whole package is all ~100 commands (+540 KiB).
+// Nothing in the Worker may import this file as a value. After a change: run the generator.
 export {
   S3Client,
   PutObjectCommand,

@@ -16,6 +16,7 @@
 import logger from './logger';
 import { sendAlert } from '../services/alerts.service';
 import { cfBindings, type KVNamespaceLike } from '../cf/bindings';
+import { deployExclusionSql } from './deploy-window';
 
 const P95_BUDGET_MS = 1500;
 const ERROR_RATE_MAX = 0.05;
@@ -28,11 +29,11 @@ interface RouteStat {
   errors5xx: number;
 }
 
-const BUDGET_SQL = `SELECT index1 AS route,
+const budgetSql = (leftOut: string) => `SELECT index1 AS route,
   sum(double1 * _sample_interval) AS requests,
   quantileWeighted(0.95)(double2, toUInt32(double1 * _sample_interval)) AS p95_ms,
   sumIf(double1 * _sample_interval, blob3 = '5xx') AS errors_5xx
-FROM ebda_request_budget WHERE timestamp > NOW() - INTERVAL '1' HOUR AND index1 NOT LIKE 'edge:%' GROUP BY route HAVING requests >= ${MIN_REQUESTS} FORMAT JSON`;
+FROM ebda_request_budget WHERE timestamp > NOW() - INTERVAL '1' HOUR AND index1 NOT LIKE 'edge:%'${leftOut} GROUP BY route HAVING requests >= ${MIN_REQUESTS} FORMAT JSON`;
 
 export function breaches(stats: RouteStat[]): Array<{ route: string; reason: string }> {
   const out: Array<{ route: string; reason: string }> = [];
@@ -52,25 +53,26 @@ export function breaches(stats: RouteStat[]): Array<{ route: string; reason: str
 const ALERTED_KEY = 'request-budget-alerted';
 const ALERTED_TTL_S = 3 * 86_400;
 
-interface AlertedStore {
+export interface AlertedStore {
   get(): Promise<string[]>;
   put(routes: string[]): Promise<void>;
 }
 
-function kvAlertedStore(
-  kv: Pick<KVNamespaceLike, 'get' | 'put'> | undefined = cfBindings()?.KV_CACHE
+export function kvAlertedStore(
+  kv: Pick<KVNamespaceLike, 'get' | 'put'> | undefined = cfBindings()?.KV_CACHE,
+  key: string = ALERTED_KEY
 ): AlertedStore | undefined {
   if (!kv) return undefined;
   return {
     async get() {
       try {
-        const v = JSON.parse((await kv.get(ALERTED_KEY)) ?? '[]');
+        const v = JSON.parse((await kv.get(key)) ?? '[]');
         return Array.isArray(v) ? v.filter((r): r is string => typeof r === 'string') : [];
       } catch {
         return [];
       }
     },
-    put: routes => kv.put(ALERTED_KEY, JSON.stringify(routes), { expirationTtl: ALERTED_TTL_S }),
+    put: routes => kv.put(key, JSON.stringify(routes), { expirationTtl: ALERTED_TTL_S }),
   };
 }
 
@@ -81,24 +83,33 @@ export async function runRequestBudgetAlert(
   },
   fetchImpl: typeof fetch = fetch,
   send: typeof sendAlert = sendAlert,
-  state: AlertedStore | undefined = kvAlertedStore()
+  state: AlertedStore | undefined = kvAlertedStore(),
+  exclusion: () => Promise<string> = deployExclusionSql
 ): Promise<{ skipped: boolean; alerted: number }> {
   if (!env.accountId || !env.token) return { skipped: true, alerted: 0 };
-  const res = await fetchImpl(
-    `https://api.cloudflare.com/client/v4/accounts/${env.accountId}/analytics_engine/sql`,
-    { method: 'POST', headers: { authorization: `Bearer ${env.token}` }, body: BUDGET_SQL }
-  );
-  if (!res.ok) throw new Error(`analytics engine sql ${res.status}`);
-  const body = (await res.json()) as { data?: Array<Record<string, unknown>> };
-  const stats: RouteStat[] = (body.data ?? []).map(r => ({
+  const read = async (sql: string): Promise<Array<Record<string, unknown>>> => {
+    const res = await fetchImpl(
+      `https://api.cloudflare.com/client/v4/accounts/${env.accountId}/analytics_engine/sql`,
+      { method: 'POST', headers: { authorization: `Bearer ${env.token}` }, body: sql }
+    );
+    if (!res.ok) throw new Error(`analytics engine sql ${res.status}`);
+    return ((await res.json()) as { data?: Array<Record<string, unknown>> }).data ?? [];
+  };
+  // The minutes right after a deploy are left out of the SPEED figure only: errors always count every minute.
+  const leftOut = await exclusion();
+  const whole = await read(budgetSql(''));
+  const settled = leftOut ? await read(budgetSql(leftOut)) : whole;
+  const p95 = new Map(settled.map(r => [String(r.route), Number(r.p95_ms)]));
+  const stats: RouteStat[] = whole.map(r => ({
     route: String(r.route),
     requests: Number(r.requests),
-    p95Ms: Number(r.p95_ms),
+    // NaN = no speed figure for this route outside the left-out minutes: it breaches nothing and proves nothing
+    p95Ms: p95.get(String(r.route)) ?? NaN,
     errors5xx: Number(r.errors_5xx),
   }));
   const hits = breaches(stats);
   const breaching = new Set(hits.map(h => h.route));
-  const seen = new Set(stats.map(s => s.route));
+  const seen = new Set(stats.filter(s => !Number.isNaN(s.p95Ms)).map(s => s.route));
   const prev = new Set(state ? await state.get() : []);
   // Next state: still breaching + recorded earlier and not seen healthy (no data keeps its state).
   const next = new Set<string>([...prev].filter(r => breaching.has(r) || !seen.has(r)));

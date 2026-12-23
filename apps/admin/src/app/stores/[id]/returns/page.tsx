@@ -13,7 +13,12 @@ import {
 /** The method alone, or the method plus the merchant's per-item refund overrides (B2B 8b) and/or delivery fee choice (D8). */
 type RefundChoice =
   | string
-  | { refundMethod: string; refundOverrides?: RefundOverrides; deliveryFee?: DeliveryFeeChoice };
+  | {
+      refundMethod: string;
+      refundOverrides?: RefundOverrides;
+      deliveryFee?: DeliveryFeeChoice;
+      seenAtProvider?: boolean;
+    };
 import { RejectReasonModal } from './_components/RejectReasonModal';
 import { NewReturnModal } from './_components/NewReturnModal';
 import { ReturnDetailsDrawer } from './_components/ReturnDetailsDrawer';
@@ -58,6 +63,8 @@ export default function ReturnsPage() {
   const requestRejectReason = useCallback((kind: 'reject' | 'cancel' = 'reject') => {
     setReasonKind(kind);
     setRejectOpen(true);
+    // A question this one replaces is answered "no", so its return is not left waiting.
+    rejectResolverRef.current?.(null);
     return new Promise<string | null>(resolve => {
       rejectResolverRef.current = resolve;
     });
@@ -66,6 +73,7 @@ export default function ReturnsPage() {
   const requestRefundMethod = useCallback((returnId: string) => {
     setRefundReturnId(returnId);
     setRefundOpen(true);
+    refundResolverRef.current?.(null);
     return new Promise<RefundChoice | null>(resolve => {
       refundResolverRef.current = resolve;
     });
@@ -86,15 +94,17 @@ export default function ReturnsPage() {
   const handleRefundConfirm = (
     method: string,
     refundOverrides?: RefundOverrides,
-    deliveryFee?: DeliveryFeeChoice
+    deliveryFee?: DeliveryFeeChoice,
+    seenAtProvider?: boolean
   ) => {
     setRefundOpen(false);
     refundResolverRef.current?.(
-      refundOverrides || deliveryFee
+      refundOverrides || deliveryFee || seenAtProvider
         ? {
             refundMethod: method,
             ...(refundOverrides ? { refundOverrides } : {}),
             ...(deliveryFee ? { deliveryFee } : {}),
+            ...(seenAtProvider ? { seenAtProvider } : {}),
           }
         : method
     );

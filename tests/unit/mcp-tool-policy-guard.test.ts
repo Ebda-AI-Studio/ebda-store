@@ -22,6 +22,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod/v3';
 import { buildStoreMcpServer } from '@api/mcp/store-mcp-server';
 import { buildMerchantMcpServer } from '@api/mcp/merchant-mcp-server';
+import { mcpSdk } from '../helpers/mcp-sdk';
 import {
   AMOUNT_NOTE,
   TOOL_POLICY,
@@ -40,8 +41,8 @@ type Registered = {
 const toolsOf = (s: McpServer) =>
   (s as unknown as { _registeredTools: Record<string, Registered> })._registeredTools;
 const all = () => ({
-  ...toolsOf(buildStoreMcpServer(store)),
-  ...toolsOf(buildMerchantMcpServer(store)),
+  ...toolsOf(buildStoreMcpServer(mcpSdk, store)),
+  ...toolsOf(buildMerchantMcpServer(mcpSdk, store)),
 });
 
 describe('MCP tool policy == the real tool lists', () => {

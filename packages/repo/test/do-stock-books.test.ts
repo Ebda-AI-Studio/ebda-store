@@ -1,5 +1,6 @@
 // INFRA-CF-1 R7 (Ruling CF-R7-1): the accounting and scan stock flows on the real DO schema (node:sqlite).
 import { describe, expect, it } from 'vitest';
+import { codVoidedStatementLine } from '@ebda/shared';
 import { openSqlite } from './diff-harness';
 import { nodeSyncSql } from './node-sync-sql';
 import { ensureStockOpsSchema, runStockOp, STOCK_OP_NAMES } from '../src/do/stock-ops';
@@ -672,7 +673,7 @@ describe('COD statement marks the order paid (S3-O7)', () => {
         ('sh11','s1','o11','bosta','T11','delivered',1500,'{}','{}');
     `);
     const out = r.op('importCodRemittances', { carrier: 'bosta', rows: [row('T11', 'L11', 1500)] });
-    expect(out.flagged).toEqual([{ orderId: 'o11', reason: 'order_closed' }]);
+    expect(out.flagged).toMatchObject([{ orderId: 'o11', reason: 'order_closed' }]);
     expect(JSON.parse(r.events('o11')[0].metadata).alreadyRefunded).toBe(false);
   });
 
@@ -695,8 +696,8 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     });
     expect(out.flagged).toEqual(
       expect.arrayContaining([
-        { orderId: 'o12', reason: 'order_closed' },
-        { orderId: 'o13', reason: 'order_closed' },
+        expect.objectContaining({ orderId: 'o12', reason: 'order_closed' }),
+        expect.objectContaining({ orderId: 'o13', reason: 'order_closed' }),
       ])
     );
   });
@@ -719,13 +720,48 @@ describe('COD statement marks the order paid (S3-O7)', () => {
     });
     expect(out.flagged).toEqual(
       expect.arrayContaining([
-        { orderId: 'o14', reason: 'order_refunded' },
-        { orderId: 'o15', reason: 'order_closed' },
+        expect.objectContaining({ orderId: 'o14', reason: 'order_refunded' }),
+        expect.objectContaining({ orderId: 'o15', reason: 'order_closed' }),
       ])
     );
-    expect(out.flagged.filter((f: any) => f.orderId === 'o14')).toEqual([
+    expect(out.flagged.filter((f: any) => f.orderId === 'o14')).toMatchObject([
       { orderId: 'o14', reason: 'order_refunded' },
     ]);
+  });
+
+  it('a bank transfer marked by hand is not the courier cash: refunded, it still asks about the cash; not refunded, it is not "paid twice"', () => {
+    const r = rigCod();
+    r.raw.exec(`
+      INSERT INTO orders (id, store_id, order_number, status, payment_status, subtotal, total, shipping_address, billing_address) VALUES
+        ('o16','s1','16','refunded','paid',2000,2000,'{}','{}'), ('o17','s1','17','cancelled','paid',2000,2000,'{}','{}'),
+        ('o18','s1','18','refunded','paid',2000,2000,'{}','{}'), ('o19','s1','19','cancelled','paid',2000,2000,'{}','{}');
+      INSERT INTO payments (id, order_id, provider, method, status, amount, refunded_amount) VALUES
+        ('p16','o16','cod','bank_transfer','refunded',2000,2000), ('p17','o17','cod','bank_transfer','completed',2000,0),
+        ('p18','o18','cod','cash','refunded',2000,2000), ('p19','o19','instapay','instapay','completed',2000,0);
+      INSERT INTO shipments (id, store_id, order_id, carrier, tracking_number, status, cod_amount, pickup_address, delivery_address) VALUES
+        ('sh16','s1','o16','bosta','T16','delivered',2000,'{}','{}'), ('sh17','s1','o17','bosta','T17','delivered',2000,'{}','{}'),
+        ('sh18','s1','o18','bosta','T18','delivered',2000,'{}','{}'), ('sh19','s1','o19','bosta','T19','delivered',2000,'{}','{}');
+    `);
+    const out = r.op('importCodRemittances', {
+      carrier: 'bosta',
+      rows: ['16', '17', '18', '19'].map(n => row(`T${n}`, `L${n}`, 2000)),
+    });
+    const flag = (id: string) => out.flagged.find((f: any) => f.orderId === id);
+    // the transfer went back to the customer, the courier's cash did not
+    expect(flag('o16').reason).not.toBe('order_refunded');
+    expect(codVoidedStatementLine('16', false, flag('o16'))).toContain('Compare what the customer');
+    // the transfer may be the courier's own payout of this cash: a check, never "give it back"
+    expect(flag('o17')).toMatchObject({ reason: 'order_closed', paidOtherwise: false });
+    expect(codVoidedStatementLine('17', false, flag('o17'))).toContain(
+      'Check whether the customer'
+    );
+    // InstaPay is confirmed by the merchant only, so it may be that payout too
+    expect(flag('o19')).toMatchObject({ reason: 'order_closed', paidOtherwise: false });
+    expect(codVoidedStatementLine('19', false, flag('o19'))).toContain(
+      'Check whether the customer'
+    );
+    // cash marked by hand is the courier's cash
+    expect(flag('o18').reason).toBe('order_refunded');
   });
 
   it('a fee-only line (gross 0) on a cancelled or refunded order is booked but never flagged', () => {

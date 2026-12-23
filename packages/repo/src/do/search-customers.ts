@@ -79,6 +79,28 @@ export function indexGuestOrder(db: SyncSql, id: string): void {
   );
 }
 
+/**
+ * Re-derive the index of exactly these rows, inside the caller's section (an erasure refreshes what it changed at once). The rest
+ * of the dirty queue is left to the next search. A store without the index has nothing to refresh.
+ */
+export function refreshCustomerIndex(
+  db: SyncSql,
+  rows: { customerIds?: Iterable<string>; orderIds?: Iterable<string> }
+): void {
+  if (
+    db.all("SELECT 1 AS x FROM sqlite_master WHERE name = 'customer_search_fts'", []).length === 0
+  )
+    return;
+  for (const id of rows.customerIds ?? []) {
+    indexCustomer(db, id);
+    db.run("DELETE FROM search_dirty WHERE kind = 'customer' AND id = ?", [id]);
+  }
+  for (const id of rows.orderIds ?? []) {
+    indexGuestOrder(db, id);
+    db.run("DELETE FROM search_dirty WHERE kind = 'order' AND id = ?", [id]);
+  }
+}
+
 export interface CustomerMatches {
   userIds: string[];
   guestOrderIds: string[];

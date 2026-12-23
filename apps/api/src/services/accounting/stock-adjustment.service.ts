@@ -424,7 +424,8 @@ export async function listAdjustments(
       items: {
         include: {
           product: { select: { name: true, nameAr: true } },
-          variant: { select: { sku: true } },
+          // the list row says which size a draft changes before it is approved
+          variant: { select: { sku: true, title: true, titleAr: true } },
         },
       },
     },

@@ -29,6 +29,31 @@ afterEach(() => {
 });
 
 describe('audit log page', () => {
+  it('renders a dedicated store field for named, unresolved, and platform events', async () => {
+    const entry = {
+      action: 'page.deleted',
+      resourceType: 'page',
+      resourceId: 'sample-page',
+      createdAt: '2026-12-21T00:00:00Z',
+    };
+    h.apiGet.mockResolvedValueOnce({
+      data: {
+        logs: [
+          { ...entry, id: 'a1', storeId: 's1', store: { id: 's1', name: 'Example Shop' } },
+          { ...entry, id: 'a2', storeId: 's2' },
+          { ...entry, id: 'a3', storeId: null, action: 'audit.platform_viewed' },
+        ],
+        meta: {},
+      },
+      error: null,
+    });
+    render(<AuditLogsPage />);
+    const shop = await screen.findByRole('link', { name: 'Example Shop' });
+    expect(shop.getAttribute('href')).toBe('/stores/s1');
+    expect(shop.closest('dl')?.querySelector('dt')?.textContent).toBe('storeLabel');
+    expect(screen.getByText('storeUnavailable')).toBeTruthy();
+    expect(screen.getByText('noStore')).toBeTruthy();
+  });
   it('shows an error and a retry when the log cannot be read', async () => {
     h.apiGet.mockResolvedValueOnce({ data: null, error: { code: 'X', message: 'x' } });
     render(<AuditLogsPage />);
