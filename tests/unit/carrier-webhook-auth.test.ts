@@ -39,7 +39,10 @@ vi.mock('@api/lib/logger', () => ({
 vi.mock('@api/services/notification-dispatcher.service', () => ({
   notificationDispatcher: { dispatch: vi.fn() },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 
 import { shippingCarrierService } from '@api/services/shipping-carrier.service';
 import { encryptCarrierBlob } from '@api/services/carriers/carrier-credentials';

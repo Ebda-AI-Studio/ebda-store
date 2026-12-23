@@ -39,7 +39,10 @@ vi.mock('@api/lib/logger', () => ({
 // the read tools import the order lookup, which pulls the whole order service graph; this file never looks an order up
 vi.mock('@api/smart-layer/order-lookup', () => ({ resolveOrderRef: vi.fn() }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled, getStoreFeatures: m.features },
 }));

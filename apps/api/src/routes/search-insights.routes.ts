@@ -29,6 +29,8 @@ import { semanticSearchEnabled } from '../lib/search/embedding-provider';
 import { withSavepoint } from '../lib/savepoint';
 import logger from '../lib/logger';
 
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router({ mergeParams: true });
 
 const query = z.object({
@@ -39,6 +41,7 @@ const query = z.object({
 router.get(
   '/:storeId/search-insights',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   requirePermission('analytics:read'),
   requireStoreAccess,

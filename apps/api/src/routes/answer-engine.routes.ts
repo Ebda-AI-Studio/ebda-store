@@ -24,12 +24,15 @@ import { getGscDashboard } from '../services/answer-engine/gsc-dashboard.service
  * this codebase doesn't otherwise use).
  */
 
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router({ mergeParams: true });
 
 // GET /stores/:storeId/answer-engine/summary
 router.get(
   '/summary',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   requireFeature('answer_engine_insights'),
@@ -53,6 +56,7 @@ router.get(
 router.get(
   '/gsc',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   requireFeature('answer_engine_insights'),

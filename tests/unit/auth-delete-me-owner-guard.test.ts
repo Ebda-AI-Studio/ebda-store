@@ -84,9 +84,11 @@ vi.mock('@api/services/auth.service', () => ({
   eraseNeedsCrmReview: () => false,
   GENERIC_RESEND_VERIFICATION_RESULT: { success: true, message: '' },
 }));
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = (_q: any, _s: any, n: any) => n();
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     exportLimiter: pass,
     adminReadLimiter: pass,
     authLimiter: pass,

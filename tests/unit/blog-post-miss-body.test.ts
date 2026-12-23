@@ -80,7 +80,10 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   writeLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 vi.mock('@api/services/r2-cleanup.service', () => ({ deleteR2ObjectIfOrphan: vi.fn() }));

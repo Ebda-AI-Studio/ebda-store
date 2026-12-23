@@ -49,7 +49,10 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   auditLog: h.auditLog,
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));

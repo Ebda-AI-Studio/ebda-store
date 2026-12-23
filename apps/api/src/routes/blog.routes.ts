@@ -3,7 +3,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { BlogService } from '../services/blog.service';
-import { writeLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter } from '../middleware/security';
 import { tenantContext } from '../middleware/tenant-context';
 import { catalogueMissRoute } from '../middleware/catalogue-miss';
 import { storeDb } from '../lib/repo-factory';
@@ -121,6 +121,7 @@ router.get(
 router.get(
   '/stores/:storeId/blog',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -140,6 +141,7 @@ router.get(
 router.get(
   '/stores/:storeId/blog/:postId',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {

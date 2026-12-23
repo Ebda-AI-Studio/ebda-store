@@ -21,7 +21,9 @@ vi.mock('../../middleware/require-mfa', () => ({
   requireMfaEnrolled: pass,
   requireRecentLogin: () => pass,
 }));
-vi.mock('../../middleware/security', () => ({
+vi.mock('../../middleware/security', async () => ({
+  ...(await import('../../middleware/__tests__/open-limiters.js')).openLimiters,
+
   exportLimiter: pass,
   adminReadLimiter: pass,
   writeLimiter: pass,

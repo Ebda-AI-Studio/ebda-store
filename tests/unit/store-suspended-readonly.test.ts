@@ -18,7 +18,10 @@ vi.mock('@ebda/database', async importOriginal => {
       fn({ store: { findUnique: db.store }, storeStaff: { findUnique: db.staff } }),
   };
 });
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/platform/access-d1', () => ({
   onAccessD1: async () => d1.on,
   gateRead: (...a: unknown[]) => d1.gate(...a),

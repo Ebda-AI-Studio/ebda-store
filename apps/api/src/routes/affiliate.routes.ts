@@ -13,6 +13,7 @@ import { idempotencyKeyOf } from '../lib/money-idempotency';
 import { affiliateReferralEventKind } from '../lib/affiliate-event-kind';
 import { tenantContext } from '../middleware/tenant-context';
 import { requireRecentLogin } from '../middleware/require-mfa';
+import { adminReadLimiter } from '../middleware/security';
 import { affiliateApplyLimiter } from '../middleware/public-form-limiter';
 
 // TWO routers, deliberately (#1993): the admin half is mounted ONLY at the
@@ -106,6 +107,7 @@ const adminMiddleware = [
 router.get(
   '/:storeId/affiliates/config',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const config = await affiliateService.getConfig(req.params.storeId);
@@ -139,6 +141,7 @@ router.put(
 router.get(
   '/:storeId/affiliates/stats',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const stats = await affiliateService.getStats(req.params.storeId);
@@ -157,6 +160,7 @@ router.get(
 router.get(
   '/:storeId/affiliates',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -180,6 +184,7 @@ router.get(
 router.get(
   '/:storeId/affiliates/:id',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const affiliate = await affiliateService.getById(req.params.storeId, req.params.id);
@@ -300,6 +305,7 @@ router.patch(
 router.get(
   '/:storeId/affiliates/:id/events',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id: affiliateId } = req.params;
@@ -390,6 +396,7 @@ router.get(
 router.get(
   '/:storeId/affiliates/:id/referrals',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page, limit } = paginationSchema.parse(req.query);
@@ -412,6 +419,7 @@ router.get(
 router.get(
   '/:storeId/affiliates/:id/payouts',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page, limit } = paginationSchema.parse(req.query);
@@ -458,6 +466,7 @@ router.post(
 router.get(
   '/:storeId/affiliates/:id/audit-trail',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       // Verify the affiliate exists and belongs to this store before returning events.

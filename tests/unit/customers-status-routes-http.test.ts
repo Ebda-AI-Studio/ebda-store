@@ -65,7 +65,9 @@ vi.mock('@api/services/auth.service', async importOriginal => {
     },
   };
 });
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: h.auditLog,
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));

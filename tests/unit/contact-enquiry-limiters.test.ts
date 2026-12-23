@@ -7,6 +7,8 @@ import request from 'supertest';
 vi.mock('@api/middleware/security', async () => {
   const { rateLimit } = await import('express-rate-limit');
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     plannedRateLimit: (_name: string, opts: Record<string, unknown>) => {
       const { keyReadsBody: _body, ...options } = opts;
       void _body;
