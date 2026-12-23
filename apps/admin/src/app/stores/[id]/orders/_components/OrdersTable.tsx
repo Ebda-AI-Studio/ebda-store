@@ -195,17 +195,30 @@ export function OrdersTable({
             family="orderSource"
           />
         );
+        const fullBadge = order.returnedInFull && (
+          <OrderStatusBadge
+            status="returned_in_full"
+            family="orderReturn"
+            label={t('returnedInFull')}
+          />
+        );
+        // a phone card gives this cell no width limit, so three items would run over the order number
+        const statusCell = fullBadge
+          ? 'flex max-w-64 flex-wrap items-center justify-end gap-2 md:max-w-none md:justify-start'
+          : 'flex items-center gap-2';
         if (transitions.length === 0) {
           return (
-            <div className="flex items-center gap-2">
+            <div className={statusCell}>
               <OrderStatusBadge status={order.status} />
+              {fullBadge}
               {agentBadge}
             </div>
           );
         }
         return (
-          <div className="flex items-center gap-2">
+          <div className={statusCell}>
             <OrderStatusBadge status={order.status} />
+            {fullBadge}
             {agentBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}

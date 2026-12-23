@@ -1614,6 +1614,7 @@
         "invoiceLoadHttp": "The server returned error {status}. Try again.",
         "searchTooBroad": "That search matches too many orders. Type more of the name, order number or phone."
       },
+      "returnedInFull": "Returned in full",
       "agentBadge": "Agent",
       "newOrder": "New phone order",
       "moreMenu": "More order options"
@@ -1776,6 +1777,7 @@
       "web": "Web",
       "mobile": "Mobile",
       "pos": "POS",
+      "returnedInFull": "Returned in full",
       "agent": "Agent",
       "customer": "Customer",
       "phone": "Phone",
