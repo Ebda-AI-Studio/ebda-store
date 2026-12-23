@@ -55,10 +55,7 @@ function openingWrites(src: string): Array<{ call: string; before: string; after
  */
 const HOLDS = 'services/store-holds.ts';
 /** Raw SQL that sets a status: a deleted store's directory row, and the drift repair, which never loosens one. Nothing else may. */
-const SQL_STATUS_WRITERS = [
-  'lib/store-directory-sync.ts (sql)',
-  'lib/store-tombstone.ts (sql)',
-];
+const SQL_STATUS_WRITERS = ['lib/store-directory-sync.ts (sql)', 'lib/store-tombstone.ts (sql)'];
 /** POST /__dev/create-store answers only with DEV_STATS=1 (workerd tests): it makes a store as one opened before the rule. */
 const TEST_SEAM = 'worker.ts';
 
