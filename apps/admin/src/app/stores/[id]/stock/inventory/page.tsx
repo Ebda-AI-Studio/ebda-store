@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { SearchInput } from '@/components/SearchInput';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { SkuText } from '@/components/SkuText';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { productLabel } from '@/lib/product-label';
@@ -63,6 +64,7 @@ interface ProductRow {
   /** Variant-aware stock total from the API (variant sum for variant products, else `inventory`). */
   totalInventory?: number;
   hasVariants?: boolean;
+  variantCount?: number;
   lowStockThreshold: number;
   allowBackorder: boolean;
   status: string;
@@ -455,9 +457,12 @@ export default function StockInventoryPage() {
                 },
                 {
                   header: t('sku'),
-                  className: 'w-28',
+                  className: 'w-28 whitespace-nowrap',
                   cell: p => (
-                    <span className="font-mono text-xs text-muted-foreground">{p.sku ?? '—'}</span>
+                    <SkuText
+                      text={p.sku ?? '—'}
+                      className="font-mono text-xs text-muted-foreground md:max-w-28 2xl:max-w-48"
+                    />
                   ),
                 },
                 {
@@ -468,7 +473,13 @@ export default function StockInventoryPage() {
                     const hasDead = deadSet.has(p.id);
                     return (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate max-w-40">{productLabel(p, locale)}</span>
+                        {/* The whole name, on two lines when it must; the SKU gives way, and the action stays pinned. */}
+                        <span className="md:min-w-40">{productLabel(p, locale)}</span>
+                        {!!p.variantCount && (
+                          <span className="text-xs text-info-ink shrink-0">
+                            {t('variantCount', { count: p.variantCount })}
+                          </span>
+                        )}
                         {hasReorder && (
                           <span className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium bg-destructive/10 text-destructive-ink shrink-0">
                             {t('badgeReorder')}
@@ -515,7 +526,7 @@ export default function StockInventoryPage() {
                 {
                   header: t('cost'),
                   alignEnd: true,
-                  className: 'w-24',
+                  className: 'w-24 whitespace-nowrap',
                   cell: p => (
                     <span className="font-mono text-xs text-muted-foreground">
                       {p.costPrice == null ? '—' : formatPrice(p.costPrice)}
@@ -525,7 +536,7 @@ export default function StockInventoryPage() {
                 {
                   header: t('price'),
                   alignEnd: true,
-                  className: 'w-24',
+                  className: 'w-24 whitespace-nowrap',
                   cell: p => <span className="font-mono text-xs">{formatPrice(p.price)}</span>,
                 },
                 {
@@ -548,6 +559,7 @@ export default function StockInventoryPage() {
                   header: '',
                   alignEnd: true,
                   mobileActions: true,
+                  pinEnd: true,
                   className: 'w-28',
                   cell: p =>
                     adjust === 'hidden' ? null : (
@@ -560,6 +572,7 @@ export default function StockInventoryPage() {
                         }
                         variant="link"
                         size="sm"
+                        className="whitespace-nowrap"
                       >
                         {t('quickAdjust')}
                         {adjust === 'locked' && <LockBadge />}
@@ -581,6 +594,7 @@ export default function StockInventoryPage() {
                     />
                   </div>
                   <DataTable<ProductRow>
+                    dense
                     ariaLabel={t('title')}
                     columns={inventoryColumns}
                     rows={visibleProducts}

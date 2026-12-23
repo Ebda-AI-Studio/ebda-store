@@ -10,6 +10,7 @@ import { useT } from '@/i18n/useT';
 import { productLabel } from '@/lib/product-label';
 import { useLocale } from 'next-intl';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { SkuText } from '@/components/SkuText';
 import { StatusBadge } from './StatusBadge';
 import { EmptyProductsState } from './EmptyProductsState';
 import type { Product } from './types';
@@ -134,9 +135,14 @@ export function ProductsTable({
           <div className="flex items-center gap-3">
             {productThumb(product)}
             <div className="min-w-0">
-              <p className="font-medium text-foreground truncate">{displayName}</p>
+              {/* The whole name, on two lines when it must; the SKU gives way, and the actions stay pinned. */}
+              <p className="font-medium text-foreground md:min-w-40">{displayName}</p>
               {product.hasVariants && (
-                <span className="text-xs text-info-ink">{t('table.hasVariants')}</span>
+                <span className="text-xs text-info-ink">
+                  {product.variantCount
+                    ? t('table.variantCount', { count: product.variantCount })
+                    : t('table.hasVariants')}
+                </span>
               )}
             </div>
           </div>
@@ -145,12 +151,17 @@ export function ProductsTable({
     },
     {
       header: t('table.sku'),
+      className: 'whitespace-nowrap',
       cell: product => (
-        <span className="text-sm text-muted-foreground font-mono">{product.sku || '-'}</span>
+        <SkuText
+          text={product.sku || '-'}
+          className="text-sm text-muted-foreground font-mono md:max-w-28 2xl:max-w-48"
+        />
       ),
     },
     {
       header: t('table.price'),
+      className: 'whitespace-nowrap',
       // For variant products the listed price is the cheapest variant
       // (set by scripts/backfill-variant-parent-prices.mjs). Surface
       // a "from" prefix so the merchant doesn't read a single price
@@ -196,12 +207,17 @@ export function ProductsTable({
         // a variant product with stock isn't shown as a red zero.
         // The server resolves it from the variant ROWS (not the drifting column).
         const resolvedInventory = product.totalInventory ?? product.inventory;
+        // "Low" is the merchant's own number for this product, as on the stock screen.
+        const isLow =
+          product.lowStockThreshold == null
+            ? resolvedInventory < 10
+            : resolvedInventory <= product.lowStockThreshold;
         return (
           <span
             className={`text-sm font-medium ${
               resolvedInventory === 0
                 ? 'text-destructive-ink'
-                : resolvedInventory < 10
+                : isLow
                   ? 'text-warning-ink'
                   : 'text-success-ink'
             }`}
@@ -220,6 +236,7 @@ export function ProductsTable({
       header: t('table.actions'),
       alignEnd: true,
       mobileActions: true,
+      pinEnd: true,
       cell: product => (
         <div className="flex items-center gap-2 md:justify-end">
           <RowActions
@@ -277,6 +294,7 @@ export function ProductsTable({
         />
       </div>
       <DataTable<Product>
+        dense
         ariaLabel={t('table.label')}
         columns={columns}
         rows={products}

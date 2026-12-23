@@ -742,7 +742,8 @@ export function BuilderEditor({
           role="tablist"
           aria-label={t('panes.start')}
           onKeyDown={e => rovingKeyDown(e, 'tab')}
-          className="flex min-w-0 flex-1 overflow-x-auto px-1"
+          // Wraps instead of scrolling: in the narrow panel the last tab was cut mid-word at 1280.
+          className="flex min-w-0 flex-1 flex-wrap px-1"
         >
           {(isHome
             ? (['sections', 'theme', 'ai', 'history'] as const)
@@ -760,7 +761,8 @@ export function BuilderEditor({
               className={navItemClasses({
                 kind: 'tab',
                 active: tab === k,
-                className: 'my-1 flex-1',
+                // less padding than a page tab: with px-3 four Arabic labels are a few pixels too wide for the panel
+                className: 'my-1 flex-1 !px-1.5',
               })}
             >
               {t(`tabs.${k}`)}
