@@ -87,6 +87,8 @@ export function cartView(cartId: string, cart: any, currency: string) {
       quantity: b.quantity,
       unitPrice: b.unitPrice,
       total: b.total,
+      // Checkout refuses this box: excluded from `subtotal`, as an unavailable item is.
+      ...(b.unavailable ? { unavailable: true } : {}),
     })),
     subtotal: cart.subtotal,
     currency,

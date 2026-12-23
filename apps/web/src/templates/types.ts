@@ -951,6 +951,8 @@ export interface CartTableItem {
    * remove enabled, disable the quantity steppers; the line is not in the total.
    */
   unavailable?: boolean;
+  /** Set when the line asks for more than is left: render `CartLineStockNotice`. The line is still in the total. */
+  stockLeft?: number;
 }
 
 /**
