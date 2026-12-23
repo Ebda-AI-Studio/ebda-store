@@ -39,11 +39,7 @@ import type { ScanFailure } from '../../../services/answer-engine/scan-failure';
 // This file is evaluated at Worker boot to register the jobs. The scan itself (engines, prompts, failure notes) is only
 // needed by a run, so it loads then: see lib/lazy-modules.ts.
 const loadScanFailure = () => import('../../../services/answer-engine/scan-failure.js');
-const runScan = async (storeId: string, opts: RunCitationScanOptions) => {
-  const { runCitationScan } =
-    await import('../../../services/answer-engine/citation-scan.service.js');
-  return runInStoreScope(storeId, () => runCitationScan(storeId, opts));
-};
+const loadScan = () => import('../../../services/answer-engine/citation-scan.service.js');
 const resetGroundingWarning = async () => {
   const { resetGeminiGroundingWarnOnce } =
     await import('../../../services/answer-engine/gemini.provider.js');
@@ -134,7 +130,8 @@ export async function scanStoreCitations(
     // In a store scope each query is its own short scoped transaction: the
     // provider calls run outside any transaction and each check row commits
     // as it is written, which is what makes the resume real.
-    const engineResults = await runScan(storeId, opts);
+    const { runCitationScan } = await loadScan();
+    const engineResults = await runInStoreScope(storeId, () => runCitationScan(storeId, opts));
     const checks = engineResults.reduce((sum, r) => sum + r.checks, 0);
     const ungroundedChecks = engineResults.reduce((sum, r) => sum + (r.ungrounded ?? 0), 0);
     const failure = scanFailureOf(engineResults);
@@ -150,6 +147,12 @@ export async function scanStoreCitations(
     return { storeId, skipped: 'error', checks: 0, ungroundedChecks: 0, failure };
   }
 }
+
+/** Store scope, not one transaction: see `scanStoreCitations` (issue 2076). */
+const scanInStoreScope = async (storeId: string, runStartedAt: Date) => {
+  const { runCitationScan } = await loadScan();
+  return runInStoreScope(storeId, () => runCitationScan(storeId, { runStartedAt }));
+};
 
 /** One per run, however many stores failed. */
 function alertNoAnswer(stores: number, reasons: Record<string, number>) {
@@ -378,7 +381,7 @@ export const answerEngineScanOnDemand: JobDef = inngest.createFunction(
       const { describeFailure, noteScanOutcome, scanFailureOf } = await loadScanFailure();
       try {
         await resetGroundingWarning();
-        const results = await runScan(storeId, { runStartedAt });
+        const results = await scanInStoreScope(storeId, runStartedAt);
         const why = scanFailureOf(results);
         if (why || results.some(r => r.checks > 0)) await noteScanOutcome(storeId, why);
         return { engineResults: results, failure: why };
