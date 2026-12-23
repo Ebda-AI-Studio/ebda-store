@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useState, useEffect, useCallback } from 'react';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../components/AdminLayout';
@@ -116,6 +117,7 @@ export default function DevicesPage() {
                           year: 'numeric',
                           month: 'short',
                           day: 'numeric',
+                          timeZone: storeTimeZone(),
                           numberingSystem: 'latn', // Latin digits in both locales (issue 1971)
                         }),
                       })}

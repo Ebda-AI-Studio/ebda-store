@@ -1,6 +1,7 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
@@ -82,7 +83,11 @@ export default function StoreActivityPage() {
   }, [load, allowed]);
 
   const when = (iso: string) =>
-    new Date(iso).toLocaleString(intlLocaleForUi(), { dateStyle: 'medium', timeStyle: 'short' });
+    new Date(iso).toLocaleString(intlLocaleForUi(), {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: storeTimeZone(),
+    });
 
   return (
     <AdminLayout title={t('title')} subtitle={t('subtitle')}>

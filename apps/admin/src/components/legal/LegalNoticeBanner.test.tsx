@@ -218,6 +218,9 @@ describe('store layout mounts the banner (M13)', () => {
     vi.doMock('../billing/BillingStatusBanner', () => ({
       BillingStatusBanner: ({ storeId }: { storeId: string }) => <div>billing:{storeId}</div>,
     }));
+    vi.doMock('../StoreClock', () => ({
+      StoreClock: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+    }));
     apiGet.mockResolvedValue({ data: { notices: [notice('terms', 'أ')] }, error: null });
     const { default: StoreLayout } = await import('../../app/stores/[id]/layout');
     render(

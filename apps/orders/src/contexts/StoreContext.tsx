@@ -1,12 +1,15 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { resolveStoreTimeZone } from '@ebda/shared';
 import { useAuth } from '@/lib/auth';
 import { apiGet } from '@/lib/api';
+import { setStoreTimeZone } from '@/lib/store-time';
 
 export interface Store {
   id: string;
   name: string;
+  timezone?: string;
 }
 
 interface StoreContextType {
@@ -86,12 +89,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const selectedStoreId = own?.selectedStoreId ?? null;
   const isLoading = own === null;
   const selectedStore = stores.find(s => s.id === selectedStoreId);
+  const zone = resolveStoreTimeZone(selectedStore?.timezone);
+  // Set before the pages below render; keyed on it, so a store in another zone re-reads "today".
+  setStoreTimeZone(zone);
 
   return (
     <StoreContext.Provider
       value={{ stores, selectedStoreId, setSelectedStoreId, selectedStore, isLoading }}
     >
-      {children}
+      <Fragment key={zone}>{children}</Fragment>
     </StoreContext.Provider>
   );
 }

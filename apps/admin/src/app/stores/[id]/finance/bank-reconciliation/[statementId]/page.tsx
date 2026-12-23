@@ -76,7 +76,8 @@ const major = minorToMajor;
 
 function fmt(iso: string | null): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString(intlLocaleForUi('en-GB'));
+  // Statement period and line dates are calendar days stored as UTC midnight.
+  return new Date(iso).toLocaleDateString(intlLocaleForUi('en-GB'), { timeZone: 'UTC' });
 }
 
 const MATCH_BADGE: Record<MatchStatus, string> = {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -194,6 +195,7 @@ export function ShipmentCard({ storeId, orderId, onChanged, courierHints }: Ship
       dateStyle: 'medium',
       timeStyle: 'short',
       numberingSystem: 'latn',
+      timeZone: storeTimeZone(),
     });
 
   const run = async (

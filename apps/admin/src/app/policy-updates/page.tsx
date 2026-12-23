@@ -17,6 +17,7 @@
  * Route guard: super_admin only (RequireSuperAdmin + the API's MFA + super_admin chain).
  */
 import { useCallback, useEffect, useState } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { formatLegalDate, type LegalDocKey, type LegalVersion } from '@ebda/shared';
@@ -176,7 +177,9 @@ function PolicyUpdatesInner() {
               )}
               {row.send && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {t('sentAt', { date: formatLegalDate(row.send.sentAt.slice(0, 10), locale) })}{' '}
+                  {t('sentAt', {
+                    date: formatLegalDate(storeIsoDay(new Date(row.send.sentAt)), locale),
+                  })}{' '}
                   {row.send.recipientCount !== null &&
                     t('deliveries', {
                       total: String(row.send.recipientCount),

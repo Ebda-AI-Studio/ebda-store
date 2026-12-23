@@ -1,6 +1,7 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -301,7 +302,10 @@ export default function AiToolsPage() {
       primaryOnMobile: true,
       cell: j => (
         <span className="text-muted-foreground">
-          {new Date(j.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(j.createdAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },

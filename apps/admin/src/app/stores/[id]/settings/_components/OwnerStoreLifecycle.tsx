@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { Input, Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
@@ -128,7 +129,9 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
     }
     toastSuccess(
       t('scheduledToast'),
-      t('scheduledToastBody', { date: (data?.executeAfter ?? '').slice(0, 10) })
+      t('scheduledToastBody', {
+        date: data?.executeAfter ? storeIsoDay(new Date(data.executeAfter)) : '',
+      })
     );
     markClean(); // the typed address is spent: the dialog closes without a prompt
     setOpen(false);
@@ -206,7 +209,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {request ? (
           <>
             <p className="mt-1 text-sm text-foreground">
-              {t('pendingBody', { date: request.executeAfter.slice(0, 10) })}
+              {t('pendingBody', { date: storeIsoDay(new Date(request.executeAfter)) })}
             </p>
             {request.lastBlock && (
               <p role="status" className="mt-2 text-sm text-destructive-ink">

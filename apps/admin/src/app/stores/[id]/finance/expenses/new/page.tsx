@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { requestsOfThisPage } from '@ebda/ui/session-watch';
 import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -64,7 +65,7 @@ function flattenTree(nodes: AccountNode[]): AccountNode[] {
 }
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return storeIsoDay(new Date());
 }
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];

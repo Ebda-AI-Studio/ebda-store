@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useLocale } from 'next-intl';
 import {
@@ -143,7 +144,10 @@ export function TaxVerificationCard({ storeId, onStatusChange }: Props) {
   const status = profile.status;
   const dateFmt = (iso: string | null) =>
     iso
-      ? new Date(iso).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', withNumerals())
+      ? new Date(iso).toLocaleDateString(
+          locale === 'ar' ? 'ar-EG' : 'en-GB',
+          withNumerals({ timeZone: storeTimeZone() })
+        )
       : '';
 
   const banner = t(`banner.${status}`, {

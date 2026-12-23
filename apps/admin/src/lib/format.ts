@@ -7,6 +7,7 @@ import {
   REGION,
 } from '@ebda/shared';
 import { defaultLocale } from '../i18n/config';
+import { storeTimeZone } from './store-time';
 
 /**
  * The admin UI language, read where the UI declares it (`<html lang>`). Money, dates and counts follow it (audit G-5:
@@ -75,12 +76,16 @@ export function formatPrice(
   });
 }
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/;
+
 export function formatDate(date: string | null | undefined): string {
   if (!date) return '—';
   return new Date(date).toLocaleDateString(intlLocaleForUi(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    // A calendar date (no time, or stored as UTC midnight) must not move a day west of UTC.
+    timeZone: CALENDAR_DATE.test(date) ? 'UTC' : storeTimeZone(),
   });
 }
 
@@ -94,6 +99,8 @@ export function formatDateTime(date: string | null | undefined): string {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
+    // The store's clock, not the browser's: the printed receipt uses it too (register 3812).
+    timeZone: storeTimeZone(),
   });
 }
 

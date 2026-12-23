@@ -1,6 +1,7 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import type { AbandonmentRecord, ListMeta } from '../_hooks/usePaymentAbandonments';
@@ -21,6 +22,7 @@ function formatDate(iso: string): string {
     withNumerals({
       dateStyle: 'short',
       timeStyle: 'short',
+      timeZone: storeTimeZone(),
     })
   );
 }

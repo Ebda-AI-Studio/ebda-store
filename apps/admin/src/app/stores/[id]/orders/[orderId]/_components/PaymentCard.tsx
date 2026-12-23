@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale } from 'next-intl';
+import { storeTimeZone } from '@/lib/store-time';
 import { orderPaymentSummary } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { gatewayTransactionId } from '@/lib/people';
@@ -148,6 +149,7 @@ export function PaymentCard({ order, onEdit, userRole }: PaymentCardProps) {
                           dateStyle: 'medium',
                           timeStyle: 'short',
                           numberingSystem: 'latn',
+                          timeZone: storeTimeZone(),
                         }),
                       })}
                 </p>

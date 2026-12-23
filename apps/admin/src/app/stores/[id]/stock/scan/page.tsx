@@ -15,6 +15,7 @@
  */
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -971,8 +972,11 @@ function CountMode({ storeId }: { storeId: string }) {
               >
                 <p className="text-sm font-medium">{s.note || t('countSession')}</p>
                 <p className="text-xs text-muted-foreground">
-                  {new Date(s.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())} ·{' '}
-                  {s.lineCount} {t('linesSuffix')}
+                  {new Date(s.createdAt).toLocaleString(
+                    intlLocaleForUi(),
+                    withNumerals({ timeZone: storeTimeZone() })
+                  )}{' '}
+                  · {s.lineCount} {t('linesSuffix')}
                 </p>
                 {s.status === 'closed' && (
                   <p className="text-sm font-medium text-warning-ink">
@@ -1205,7 +1209,7 @@ function CountMode({ storeId }: { storeId: string }) {
             date: activeSession.reconciledAt
               ? new Date(activeSession.reconciledAt).toLocaleString(
                   intlLocaleForUi(),
-                  withNumerals()
+                  withNumerals({ timeZone: storeTimeZone() })
                 )
               : '—',
           })}

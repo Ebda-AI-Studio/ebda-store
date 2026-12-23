@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { formatDateTime } from './_components/format';
 import { isOrderId } from '@/lib/order-id';
 import { notFound, useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -318,11 +319,7 @@ export default function OrderDetailPage() {
                 )}
               </div>
               <span className="text-xs text-muted-foreground">
-                {new Date(order.createdAt).toLocaleString(locale, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                  numberingSystem: 'latn', // Latin digits in both locales (issue 1971)
-                })}
+                {formatDateTime(order.createdAt, locale)}
               </span>
             </div>
 

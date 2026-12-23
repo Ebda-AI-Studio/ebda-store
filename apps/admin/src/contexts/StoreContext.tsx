@@ -7,6 +7,7 @@ import { apiGet } from '@/lib/api';
 interface Store {
   id: string;
   name: string;
+  timezone?: string;
 }
 
 interface StoreContextType {

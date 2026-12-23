@@ -14,6 +14,8 @@
  */
 
 import { formatDate, intlLocaleForUi } from '@/lib/format';
+import { storeIsoDay } from '@/lib/store-time';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -40,7 +42,7 @@ interface FxRateEntry {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return storeIsoDay(new Date());
 }
 
 const NON_BASE_CURRENCIES = ALLOWED_CURRENCIES.filter(c => c !== 'EGP');
@@ -158,7 +160,10 @@ export default function FxRatesPage() {
       header: t('colRecorded'),
       cell: r => (
         <span className="text-muted-foreground text-xs">
-          {new Date(r.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(r.createdAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },

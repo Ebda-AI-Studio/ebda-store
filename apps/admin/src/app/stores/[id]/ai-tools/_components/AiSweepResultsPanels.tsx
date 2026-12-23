@@ -8,6 +8,7 @@
  */
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { apiGet } from '../../../../../lib/api';
@@ -188,7 +189,10 @@ export function AiSweepResultsPanels({ storeId }: { storeId: string }) {
       {lastFetched && (
         <p className="mb-3 text-xs text-muted-foreground">
           {t('lastFetched', {
-            time: lastFetched.toLocaleTimeString(intlLocaleForUi(), withNumerals()),
+            time: lastFetched.toLocaleTimeString(
+              intlLocaleForUi(),
+              withNumerals({ timeZone: storeTimeZone() })
+            ),
           })}
         </p>
       )}

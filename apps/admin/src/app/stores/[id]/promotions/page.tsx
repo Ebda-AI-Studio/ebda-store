@@ -20,7 +20,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
-import { dateTimeLocalValue } from '@/lib/form-text';
+import { dateFieldValue, dateTimeLocalValue } from '@/lib/form-text';
 import { ScopePicker } from '../_components/ScopePicker';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
@@ -205,8 +205,8 @@ export default function PromotionsPage() {
         maxDiscount: form.maxDiscount ? roundToMinor(parseFloat(form.maxDiscount)) : null,
         priority: form.priority ? parseInt(form.priority, 10) : 0,
         isActive: form.isActive,
-        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
-        expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        startsAt: dateFieldValue(form.startsAt, 'update'),
+        expiresAt: dateFieldValue(form.expiresAt, 'update'),
         customerGroupId: form.customerGroupId || null,
         firstOrderOnly: form.firstOrderOnly,
         minOrderAmount: form.minOrderAmount ? roundToMinor(parseFloat(form.minOrderAmount)) : null,

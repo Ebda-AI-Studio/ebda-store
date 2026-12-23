@@ -149,7 +149,8 @@ export default function CodReconciliationPage() {
 
   const s = report?.summary;
   const fmtDate = (iso: string) =>
-    new Date(iso).toLocaleDateString(locale, { numberingSystem: 'latn' });
+    // The remittance day from the carrier's file (a date-only value is stored as UTC midnight).
+    new Date(iso).toLocaleDateString(locale, { numberingSystem: 'latn', timeZone: 'UTC' });
   const carrierName = (row: { carrier: string; carrierName?: string | null }) =>
     row.carrier === 'manual' && row.carrierName
       ? row.carrierName
