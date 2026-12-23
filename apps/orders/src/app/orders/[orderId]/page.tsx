@@ -289,6 +289,14 @@ export default function OrderDetailPage() {
       />
       <ManualRefundDialog
         open={confirmRefundOpen}
+        storeId={storeId}
+        orderId={orderId}
+        currency={order?.currency}
+        cancelled={order?.status === 'cancelled'}
+        onPartRecorded={() => {
+          notify(t.detail.statusUpdated, 'success');
+          void fetchOrder();
+        }}
         onConfirm={handleManualRefund}
         onClose={() => setConfirmRefundOpen(false)}
       />

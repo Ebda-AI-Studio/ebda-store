@@ -907,9 +907,22 @@ export interface MoneyClient {
       external?: boolean;
       keepPaymentStatus?: boolean;
       refuseIfNothingLeft?: boolean;
+      /** REFUND-LIKE-SHOPIFY-1221: the delivery-fee part, the method (for the books) and the amount the loyalty clawback follows */
+      shipping?: number;
+      method?: string;
+      loyaltyAmount?: number;
+      claimItems?: Array<{ orderItemId: string; quantity: number }>;
     },
     key?: string
-  ): Promise<CancelResult & { walletCredited: number; review?: string }>;
+  ): Promise<CancelResult & { walletCredited: number; review?: string; replayed?: boolean }>;
+  refundFeeHold(a: {
+    orderId: string;
+    refundKey: string;
+    shipping: number;
+    items?: Array<{ orderItemId: string; quantity: number }>;
+    attemptKey?: string;
+  }): Promise<{ held: boolean }>;
+  refundFeeRelease(a: { orderId: string; refundKey: string }): Promise<{ released: boolean }>;
   journalSale(
     a: { orderId: string; deferCodApply?: boolean },
     key?: string
@@ -1206,6 +1219,7 @@ export interface MoneyClient {
     orderId: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
+    refundKey?: string;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
   /** BOOKS 759: completed refunds with no journal entry yet (older than the 1 h grace). A read. */
   booksRefundNotBooked(): Promise<{ returns: number; sample: string[] }>;
@@ -1454,6 +1468,18 @@ export interface MoneyClient {
    * Finance admin (Ruling NZ-FEAT-1): a manual adjusting entry (balanced, active store accounts, one section), the ledger side of a
    * bank reconciliation difference, and the on-hand / disabled-variant stock value of the finance dashboard.
    */
+  /** Cancelled lines of a paid order still to be paid back by hand (REFUND-FIXES-1222). */
+  backorderPaybacks(a: {
+    orderId: string;
+  }): Promise<{ lines: import('@ebda-src/repo').BackorderPayback[]; closed: boolean }>;
+  /** "I paid this back": once per line; `alreadyRecorded` answers the figure on the record. */
+  backorderPaidBack(a: {
+    orderId: string;
+    lineId: string;
+    amount: number;
+    method: string;
+    reference: string | null;
+  }): Promise<{ amount: number; alreadyRecorded: boolean; refundKey: string }>;
   /** cancelBackorder on the DO (Ruling NZ-FEAT-1): claim + flag + stock heal + marker in ONE section; a re-cancel is a replay. */
   backorderCancel(
     a: { backorderLineId: string; reason: string; userId?: string | null },
@@ -2058,6 +2084,8 @@ export function makeMoneyClient(
     manualRefundRecord: a => call('manualRefundRecord', a),
     refundIndeterminate: (a, key) => call('refundIndeterminate', a, key),
     refundBook: (a, key) => call('refundBook', a, key),
+    refundFeeHold: a => call('refundFeeHold', a),
+    refundFeeRelease: a => call('refundFeeRelease', a),
     journalSale: (a, key) => call('journalSale', a, key),
     journalRefund: (a, key) => call('journalRefund', a, key),
     goldApplyRates: (a, key) => call('goldApplyRates', a, key),
@@ -2132,6 +2160,8 @@ export function makeMoneyClient(
     journalReverseManual: a => call('journalReverseManual', a),
     taxInputTotal: a => call('taxInputTotal', a),
     backorderCancel: (a, key) => call('backorderCancel', a, key),
+    backorderPaybacks: a => call('backorderPaybacks', a),
+    backorderPaidBack: a => call('backorderPaidBack', a),
     bankLedgerSide: a => call('bankLedgerSide', a),
     stockValue: () => call('stockValue', {}),
     orderNotifyClaim: a => call('orderNotifyClaim', a),

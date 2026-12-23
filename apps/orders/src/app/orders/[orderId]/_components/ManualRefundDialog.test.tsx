@@ -7,10 +7,49 @@ vi.mock('@/contexts/LanguageContext', () => ({
   useLanguage: () => ({ t: MESSAGES.en, locale: 'en' }),
 }));
 
-import { ManualRefundDialog } from './ManualRefundDialog';
+const { apiGet, apiRequest } = vi.hoisted(() => ({
+  apiGet: vi.fn().mockResolvedValue({ data: null }),
+  apiRequest: vi.fn(),
+}));
+vi.mock('@/lib/api', () => ({ apiGet, apiRequest }));
+
+import { ManualRefundDialog as Dialog } from './ManualRefundDialog';
+
+const ManualRefundDialog = (props: {
+  open: boolean;
+  onConfirm: Parameters<typeof Dialog>[0]['onConfirm'];
+  onClose: () => void;
+}) => <Dialog storeId="s" orderId="o" {...props} />;
 
 afterEach(cleanup);
 const ta = MESSAGES.en.detail.actions;
+
+describe('ManualRefundDialog amount (REFUND-FIXES-1222)', () => {
+  it('a lowered figure records only that and leaves the status alone', async () => {
+    apiGet.mockResolvedValueOnce({ data: { quote: { refundable: 12000 } } });
+    apiRequest.mockResolvedValue({ data: { refundAmount: 2000 }, error: null });
+    const onConfirm = vi.fn().mockResolvedValue(null);
+    render(<ManualRefundDialog open onConfirm={onConfirm} onClose={() => {}} />);
+    fireEvent.change(await screen.findByTestId('refund-amount'), { target: { value: '20' } });
+    // a part refund: the window must not say it marks the order refunded
+    expect(screen.queryByText(ta.manualRefundTitle)).toBeNull();
+    // nothing is recorded before the figure is ticked
+    fireEvent.click(screen.getByRole('button', { name: ta.amountDefaultReason }));
+    expect(apiRequest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('refund-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: ta.amountDefaultReason }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalled());
+    const [url, init] = apiRequest.mock.calls[0]!;
+    expect(url).toContain('/partial-refund');
+    expect(JSON.parse(init.body)).toMatchObject({
+      items: [],
+      amount: 2000,
+      confirmAmount: 2000,
+      refundMethod: 'cash',
+    });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
 
 describe('ManualRefundDialog', () => {
   it('says the money must already be returned, none is sent, and the customer is told', () => {

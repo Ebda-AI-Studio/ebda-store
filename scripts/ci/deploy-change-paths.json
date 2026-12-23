@@ -37,6 +37,7 @@
     "^apps/api/src/routes/(auth|mfa|passkey)\\.routes\\.ts$",
     "^apps/api/src/middleware/(auth|rbac|require-mfa)\\.ts$",
     "^packages/repo/src/do/customer-auth\\.ts$",
+    "^packages/repo/src/do/backorder-payback\\.ts$",
     "^apps/api/src/mcp/[^/]*-auth\\.ts$",
     "^apps/api/src/cf/auth-state"
   ],

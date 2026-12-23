@@ -348,7 +348,8 @@ export function registerAdminReadTools(server: McpServer, store: McpStore): void
             select: SHIPMENT_SUMMARY_SELECT,
           }),
           (await storeDb(store.id)).orderEvent.findMany({
-            where: { storeId: store.id, orderId: o.id },
+            // the delivery fee held for a card refund is bookkeeping, not a status change
+            where: { storeId: store.id, orderId: o.id, toStatus: { not: 'refund_fee_held' } },
             select: { fromStatus: true, toStatus: true, createdAt: true },
             orderBy: { createdAt: 'asc' },
             take: 100,

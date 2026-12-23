@@ -42,7 +42,7 @@ vi.mock('../../lib/money-idempotency', () => ({
 }));
 vi.mock('../../services/return.service', async () => ({
   ...(await vi.importActual<object>('../../lib/refund-methods')),
-  ReturnService: { adminPartialRefund: m.adminPartialRefund },
+  ReturnService: { adminPartialRefund: m.adminPartialRefund, resumeAmountRefund: async () => null },
 }));
 vi.mock('../../services/order.service', () => ({
   OrderService: {},

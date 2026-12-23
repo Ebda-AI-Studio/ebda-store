@@ -19,7 +19,7 @@ import {
   reverseRedeemedPointsFromOrder,
 } from './loyalty';
 import { placeOrder, quoteOrder, type CheckoutInput } from './checkout';
-import { cancelOrder, refundOrder } from './refund';
+import { cancelOrder, refundOrder, holdRefundFee, releaseRefundFee } from './refund';
 import { takeMoneyAlerts } from './refundable';
 import {
   applyPaymentEventSync,
@@ -79,6 +79,7 @@ import {
 } from './erase-shopper';
 import { matchingCustomers } from './search-customers';
 import {
+  backorderBooksWait,
   claimReturn,
   createReturn,
   finishReturn,
@@ -195,6 +196,7 @@ import {
   taxInputTotalOp,
 } from './finance-ops';
 import { backorderCancelOp } from './backorder-cancel';
+import { backorderPaybacks, recordBackorderPayback } from './backorder-payback';
 import { MoneyError, type SyncSql } from './sync-sql';
 
 /**
@@ -244,6 +246,8 @@ export type MoneyOpName =
   | 'manualRefundRecord'
   | 'refundIndeterminate'
   | 'refundBook'
+  | 'refundFeeHold'
+  | 'refundFeeRelease'
   | 'journalSale'
   | 'journalRefund'
   | 'journalRepairSales'
@@ -288,6 +292,8 @@ export type MoneyOpName =
   | 'journalReverseManual'
   | 'taxInputTotal'
   | 'backorderCancel'
+  | 'backorderPaybacks'
+  | 'backorderPaidBack'
   | 'bankLedgerSide'
   | 'stockValue'
   | 'reorderExpire'
@@ -407,6 +413,8 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'manualRefundRecord',
   'refundIndeterminate',
   'refundBook',
+  'refundFeeHold',
+  'refundFeeRelease',
   'journalSale',
   'journalRefund',
   'journalRepairSales',
@@ -451,6 +459,8 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'journalReverseManual',
   'taxInputTotal',
   'backorderCancel',
+  'backorderPaybacks',
+  'backorderPaidBack',
   'bankLedgerSide',
   'stockValue',
   'reorderExpire',
@@ -944,6 +954,30 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       external: a.external === true,
       keepPaymentStatus: a.keepPaymentStatus === true,
       refuseIfNothingLeft: a.refuseIfNothingLeft === true,
+      shipping: typeof a.shipping === 'number' ? a.shipping : undefined,
+      method: typeof a.method === 'string' ? a.method : undefined,
+      loyaltyAmount: typeof a.loyaltyAmount === 'number' ? a.loyaltyAmount : undefined,
+      claimItems: Array.isArray(a.claimItems)
+        ? (a.claimItems as { orderItemId: string; quantity: number }[])
+        : undefined,
+    }),
+  /** The delivery fee a card refund holds before the provider call, and its release when nothing went out: see `holdRefundFee`. */
+  refundFeeHold: (db, storeId, a) =>
+    holdRefundFee(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      refundKey: id(a.refundKey, 'refundKey'),
+      shipping: typeof a.shipping === 'number' ? a.shipping : NaN,
+      ...(Array.isArray(a.items)
+        ? { items: a.items as { orderItemId: string; quantity: number }[] }
+        : {}),
+      ...(typeof a.attemptKey === 'string' ? { attemptKey: a.attemptKey } : {}),
+    }),
+  refundFeeRelease: (db, storeId, a) =>
+    releaseRefundFee(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      refundKey: id(a.refundKey, 'refundKey'),
     }),
   /** WalletService.applyEntry for a DO store (WALLET-GL-1): the ledger row, the balance and its GL half in one section. */
   walletEntry: (db, storeId, a) => {
@@ -1196,6 +1230,7 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       items: Array.isArray(a.items)
         ? (a.items as { orderItemId: string; quantity: number }[])
         : undefined,
+      refundKey: typeof a.refundKey === 'string' ? a.refundKey : undefined,
     }),
   /**
    * BOOKS 759: refunds the merchant gave that have no journal entry yet (the same count as the daily reconcile's `refundMissing`,
@@ -1256,6 +1291,16 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   taxInputTotal: (db, storeId, a) => taxInputTotalOp(db, storeId, a),
   /** cancelBackorder (Ruling NZ-FEAT-1): claim, deferred-cost flag, stock-debt heal and marker in one section. */
   backorderCancel: (db, storeId, a) => backorderCancelOp(db, storeId, a),
+  backorderPaybacks: (db, storeId, a) => backorderPaybacks(db, storeId, id(a.orderId, 'orderId')),
+  backorderPaidBack: (db, storeId, a) =>
+    recordBackorderPayback(db, {
+      storeId,
+      orderId: id(a.orderId, 'orderId'),
+      lineId: id(a.lineId, 'lineId'),
+      amount: typeof a.amount === 'number' ? a.amount : 0,
+      method: typeof a.method === 'string' ? a.method : '',
+      reference: typeof a.reference === 'string' ? a.reference.slice(0, 100) : null,
+    }),
   bankLedgerSide: (db, storeId, a) => bankLedgerSideOp(db, storeId, a),
   stockValue: (db, storeId) => stockValueOp(db, storeId),
   orderNotifyClaim: (db, storeId, a) => orderNotifyClaimOp(db, storeId, a),
@@ -1310,6 +1355,9 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
   /** The credit note / refund receipt of a refund event (order-refunded fanout), keyed per refund: see `issueRefundDocument`. */
   fiscalRefund: (db, storeId, a) => {
     let refundWithoutDocument: { orderId: string; error: string } | null = null;
+    // a cancelled line whose money is not sent yet gets no refund document; the real refund issues it
+    if (backorderBooksWait(db, storeId, id(a.orderId, 'orderId'), id(a.refundRef, 'refundRef')))
+      return { document: null, refundWithoutDocument };
     const document = issueRefundDocument(db, {
       storeId,
       orderId: id(a.orderId, 'orderId'),
