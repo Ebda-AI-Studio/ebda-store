@@ -216,8 +216,9 @@ const MESSAGES = {
     recNeedsPassword:
       'عشان تقفل التحقق بخطوتين بالطريقة دي، ادخل بكلمة السر مش بالكود اللي على الإيميل.',
     recNeedsPasswordFrom:
-      'ادخل بكلمة السر مش بالكود اللي على الإيميل. كلمة السر اتغيّرت من قريب، فتقدر تبدأ من',
-    recPasswordNew: 'كلمة السر اتغيّرت من قريب، فمش هينفع تبدأ دلوقتي. تقدر تبدأ من',
+      'ادخل بكلمة السر مش بالكود اللي على الإيميل. ولسه مش قادرين نتأكد إن كلمة السر بقالها مدة كفاية من غير تغيير. أقرب معاد تقدر تبدأ فيه:',
+    recPasswordNew:
+      'لسه مش قادرين نتأكد إن كلمة السر بقالها مدة كفاية من غير تغيير. أقرب معاد تقدر تبدأ فيه:',
     recSending: 'بنبعت الكود…',
     signInAgain: 'وقت تسجيل الدخول خلص. من فضلك سجّل دخولك تاني.',
     signingIn: 'بندخّلك…',
@@ -239,8 +240,9 @@ const MESSAGES = {
     recNeedsPassword:
       'To turn off two-step sign-in this way, sign in with your password, not an emailed code.',
     recNeedsPasswordFrom:
-      'Sign in with your password, not an emailed code. Your password was changed recently, so you can start this from',
-    recPasswordNew: 'Your password was changed recently. You can start this from',
+      'Sign in with your password, not an emailed code. We also cannot yet confirm that your password has been unchanged for long enough. The earliest you can start is',
+    recPasswordNew:
+      'We cannot yet confirm that your password has been unchanged for long enough. The earliest you can start is',
     recSending: 'Sending the code…',
     signInAgain: 'Your sign-in has expired. Please sign in again.',
     signingIn: 'Signing you in…',

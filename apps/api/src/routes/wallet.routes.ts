@@ -7,13 +7,14 @@ import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { writeLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import {
   WalletService,
   WALLET_MAX_ENTRY_FILS,
   storeCustomerWhere,
 } from '../services/wallet.service';
+import { recordWalletAdjustment } from '../services/wallet-adjust-audit';
 
 /**
  * Customer wallet (store credit) routes. Every route is behind
@@ -140,23 +141,12 @@ router.post(
         requestKey: body.idempotencyKey,
       });
 
-      if (!result.replayed) {
-        await auditLog({
-          action: 'customer.wallet.adjusted',
-          userId: actorId,
-          storeId,
-          resourceType: 'customer_wallet',
-          resourceId: customerId,
-          details: {
-            entryId: result.entry.id,
-            amount: body.amount,
-            note: body.note,
-            balanceAfter: result.balance,
-          },
-          ip: req.ip,
-          userAgent: req.headers['user-agent'],
-        });
-      }
+      // on a repeat too: the first request may have stopped between the money and its record
+      await recordWalletAdjustment(result, {
+        userId: actorId,
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
 
       res.status(result.replayed ? 200 : 201).json({
         success: true,

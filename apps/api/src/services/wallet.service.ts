@@ -227,7 +227,8 @@ export class WalletService {
             orderId: e.order_id ?? null,
             returnId: e.return_id ?? null,
             idempotencyKey: e.idempotency_key,
-            actorId: input.actorId ?? e.actor_id ?? null,
+            // the stored row first: on a replay the caller can be somebody else than the person who moved the money
+            actorId: e.actor_id ?? input.actorId ?? null,
             note: e.note ?? null,
             createdAt: new Date(e.created_at),
           } as WalletEntry,

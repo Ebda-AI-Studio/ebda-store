@@ -79,6 +79,8 @@ export interface ErasureMarker {
   wasOnDo: boolean;
   state: 'pending' | 'complete';
   at: string;
+  /** What is done of the two steps after the seal. Absent on a marker sealed before these steps were tracked. */
+  tail?: { recorded: boolean; told: boolean };
 }
 
 export interface DeletionDeps {
@@ -97,6 +99,10 @@ export interface DeletionDeps {
     deleteCommitted(storeId: string): Promise<boolean>;
     resume(marker: ErasureMarker): Promise<void>;
     complete(marker: ErasureMarker): Promise<void>;
+    /** Notes on the sealed marker what is done of the steps after the seal. */
+    noteTail(marker: ErasureMarker, tail: { recorded: boolean; told: boolean }): Promise<void>;
+    /** Whether the audit log already holds this deletion's record (asked only for a marker without `tail`). */
+    hasRecord(marker: ErasureMarker): Promise<boolean>;
   };
   loadStore(storeId: string): Promise<DeletionStore | null>;
   /** First write of a request (nothing pending exists, so nothing to race). */
@@ -131,6 +137,8 @@ export interface DeletionDeps {
     /** The store row is already deleted: the audit row cannot point at it (no FK), the id travels as the resource id. */
     storeGone?: boolean;
     details?: Record<string, unknown>;
+    /** The same action and key is one row, however often it is written. `at`: when it happened, if that is not now. */
+    once?: { key: string; at?: string };
   }): Promise<void>;
   /** `id` makes the send idempotent: a second send with the same id is dropped by the queue (used where a handler can run twice). */
   emit(name: string, data: Record<string, unknown>, opts?: { id?: string }): Promise<void>;
@@ -406,7 +414,10 @@ export async function executeStoreDeletion(
   // throws so the job retries again), and only then seal the marker, audit and tell the owner.
   const marker = await deps.erasure.read(input.storeId);
   if (marker && marker.requestId === input.requestId) {
-    if (marker.state === 'complete') return { outcome: 'done' };
+    if (marker.state === 'complete') {
+      await finishTail(deps, marker, marker.at); // a run that stopped after the seal left the record or the notice undone
+      return { outcome: 'done' };
+    }
     if (await deps.erasure.deleteCommitted(input.storeId)) {
       await deps.erasure.resume(marker);
       await finishExecution(deps, marker);
@@ -535,21 +546,58 @@ export async function executeStoreDeletion(
  * nothing is left to mark on the request; the notice is best effort (a mail failure must not fail and retry a finished job).
  */
 async function finishExecution(deps: DeletionDeps, marker: ErasureMarker): Promise<void> {
-  await deps.erasure.complete(marker);
-  await deps.audit({
-    action: 'STORE_DELETED_BY_OWNER',
-    userId: marker.requestedBy,
-    storeId: marker.storeId,
-    storeGone: true,
-    details: { requestId: marker.requestId, slug: marker.slug, storeName: marker.storeName },
-  });
-  await deps
-    .notifyOwner('executed', {
-      to: await deps.ownerEmail(marker.requestedBy).catch(() => null),
+  const sealed: ErasureMarker = { ...marker, tail: { recorded: false, told: false } };
+  await deps.erasure.complete(sealed);
+  await finishTail(deps, sealed);
+}
+
+/**
+ * The two steps after the seal, each done once: the audit row (its id is fixed by the request, so a repeat lands on the same row) and
+ * the owner's notice. Each is noted on the marker when done, and a repeat does only what is missing. The provider has no duplicate
+ * check, so a stop between a sent mail and its note is the one case that can send it twice.
+ * A marker sealed before the notes existed: the record came before the notice, so a missing record means neither was done; with the
+ * record there nobody can tell whether the notice went out, and it is not sent again. One sealed longer ago than the audit log is
+ * kept is left alone: its record may be archived, which looks the same as missing.
+ */
+const AUDIT_KEPT_MS = 90 * 86_400_000;
+async function finishTail(
+  deps: DeletionDeps,
+  marker: ErasureMarker,
+  sealedAt?: string
+): Promise<void> {
+  let tail = marker.tail;
+  if (!tail) {
+    // an unreadable date counts as old: nothing is written or sent on a guess
+    if (!(deps.now() - Date.parse(marker.at) < AUDIT_KEPT_MS)) return;
+    if (await deps.erasure.hasRecord(marker)) return;
+    // noted BEFORE the record is written: a stop right after it would otherwise look like "record there, notice unknown"
+    tail = { recorded: false, told: false };
+    await deps.erasure.noteTail(marker, tail);
+  }
+  if (!tail.recorded) {
+    await deps.audit({
+      action: 'STORE_DELETED_BY_OWNER',
+      userId: marker.requestedBy,
+      storeId: marker.storeId,
+      storeGone: true,
+      details: { requestId: marker.requestId, slug: marker.slug, storeName: marker.storeName },
+      once: { key: marker.requestId, at: sealedAt },
+    });
+    tail = { ...tail, recorded: true };
+    await deps.erasure.noteTail(marker, tail);
+  }
+  if (tail.told) return;
+  try {
+    await deps.notifyOwner('executed', {
+      to: await deps.ownerEmail(marker.requestedBy),
       storeName: marker.storeName,
       slug: marker.slug,
-    })
-    .catch(() => undefined);
+    });
+    await deps.erasure.noteTail(marker, { ...tail, told: true });
+  } catch {
+    // Best effort, on purpose: the deletion is done and the job ends, so nothing repeats a failed notice by itself. The marker keeps it
+    // as missing, and any later run of the same request sends it.
+  }
 }
 
 /** Failed executions that are retried automatically, one day apart; the next failure needs a person. */
@@ -614,10 +662,16 @@ export async function recoverFailedExecution(
       return false;
     }
   };
+  // The marker decides first, as in `executeStoreDeletion`: a deleted Durable-Object store may still read as a closed shell, and a
+  // sealed deletion must never be written back to `pending`. Only what is missing after the seal is finished.
+  const marker = await deps.erasure.read(input.storeId);
+  if (marker?.requestId === input.requestId && marker.state === 'complete') {
+    await finishTail(deps, marker, marker.at);
+    return settled;
+  }
   const store = await deps.loadStore(input.storeId);
   if (!store) {
-    const marker = await deps.erasure.read(input.storeId);
-    // no marker for this request, or a sealed one: deleted another way, or this deletion already finished
+    // no marker for this request: deleted another way
     if (!marker || marker.requestId !== input.requestId || marker.state !== 'pending')
       return settled;
     if (!(await deps.erasure.deleteCommitted(input.storeId))) return none;
