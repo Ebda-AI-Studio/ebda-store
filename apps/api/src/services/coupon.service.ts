@@ -5,7 +5,7 @@ import type { Prisma } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
 import { computeDiscount, TargetingCtx } from './promotion-targeting';
 
-import { couponCartDiscount, fromMinor, REGION, minorToDecimalString } from '@ebda/shared';
+import { couponCartDiscount, REGION, minorToDecimalString } from '@ebda/shared';
 /** One coupon rule an admin order broke. `code` is the checkout error code. */
 export interface CouponRuleViolation {
   code:

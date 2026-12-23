@@ -1310,6 +1310,36 @@ interface Ctx {
 
 const LIVE_PAYMENT = new Set(['completed', 'refunded', 'partially_refunded', 'disputed']);
 
+/** A booked parcel that still asks the customer for cash. A failed read answers no: it must not fail the capture. */
+function parcelStillCollects(db: SyncSql, orderId: string): boolean {
+  try {
+    return (
+      db.all(
+        `SELECT 1 FROM shipments WHERE order_id = ? AND cod_amount > 0
+           AND status NOT IN ('delivered', 'cancelled', 'returned', 'creation_failed') LIMIT 1`,
+        [orderId]
+      ).length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The order is waiting to be collected in cash: an open cash row. A failed read answers no, as above. */
+function cashStillOpen(db: SyncSql, orderId: string): boolean {
+  try {
+    return (
+      db.all(
+        `SELECT 1 FROM payments WHERE order_id = ? AND provider = 'cod'
+           AND status NOT IN ('failed', 'cancelled', 'expired') LIMIT 1`,
+        [orderId]
+      ).length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
 function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyResult {
   const { db, input, p, o, now, alerts, postCommit, finish, status } = c;
   const meta = parse(p.metadata);
@@ -1414,7 +1444,7 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
       paymentId: p.id,
       orderId: p.order_id,
       body: `Order ${o.order_number}: ${input.provider} captured ${paid ?? 'an unknown amount'} ${input.currency ?? ''} through an old payment link after the order was switched to cash on delivery. The capture is recorded; the order was NOT marked paid twice. Give the customer the money back or cancel the cash collection.`,
-      context: { reason: 'late_capture_after_cash', paid },
+      context: { reason: 'late_capture_after_cash', paid, orderNumber: o.order_number },
     });
     return finish('held', 'late_capture_after_cash');
   }
@@ -1637,8 +1667,9 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
     p.id,
   ]);
   if (status === 'completed') {
+    // money of the other payment is still held while it is completed, partly refunded or disputed
     const dup = db.all(
-      "SELECT count(*) AS n FROM payments WHERE order_id = ? AND status = 'completed' AND id <> ?",
+      "SELECT count(*) AS n FROM payments WHERE order_id = ? AND status IN ('completed', 'partially_refunded', 'disputed') AND id <> ?",
       [p.order_id, p.id]
     )[0].n as number;
     if (dup > 0)
@@ -1647,7 +1678,23 @@ function applyPaymentWebhook(c: Ctx & { status: WebhookPaymentStatus }): ApplyRe
         paymentId: p.id,
         orderId: p.order_id,
         body: `Order ${o.order_number}: a second payment was captured for this order (customer paid twice).`,
+        context: { orderNumber: o.order_number },
       });
+    // PAY-CHECK-BEFORE-RETRY-1222: online money on an order meant to be collected in cash. The money is recorded and the
+    // order goes to paid; the merchant is told every time, urgently when a booked parcel still asks for the cash.
+    else if (p.provider !== 'cod') {
+      const booked = parcelStillCollects(db, p.order_id);
+      if (booked || cashStillOpen(db, p.order_id))
+        alerts.push({
+          kind: booked ? 'paid_online_on_cash_order' : 'paid_online_cash_chosen',
+          paymentId: p.id,
+          orderId: p.order_id,
+          body: booked
+            ? `Order ${o.order_number}: paid online after the parcel was booked to collect cash. Stop the courier collecting it.`
+            : `Order ${o.order_number}: paid online although cash was chosen. Do not collect cash for it.`,
+          context: { orderNumber: o.order_number },
+        });
+    }
   }
   addPaymentEvent(db, {
     storeId: input.storeId,

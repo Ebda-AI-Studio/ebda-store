@@ -25,7 +25,7 @@
  * tiers use the VARIANT total. The caller passes only orderable, loose (non-bundle) lines (review I4).
  * Memoisation: per instance (= per request) only. Never cache a resolved price across requests.
  */
-import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-directory';
+import { customerRow, isLiveCustomer } from '../lib/customer-directory';
 import { prisma } from '@ebda/database';
 import {
   isOverrideExpired,

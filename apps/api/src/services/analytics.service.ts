@@ -17,7 +17,6 @@ import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
-  NON_REVENUE_PAYMENT_STATUSES,
   orderNetRevenueSql,
   refundJoinsSql,
   revenueOrderPredicateSql,

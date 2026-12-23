@@ -235,6 +235,9 @@ export interface Messages {
       paymentUrl: string;
       done: string;
       issueLinkFailed: string;
+      linkNotConfirmed: string;
+      linkInProgress: string;
+      sameLink: string;
       refreshPayment: string;
       refreshChecking: string;
       refreshFailed: string;
@@ -572,6 +575,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'Payment URL',
         done: 'Done',
         issueLinkFailed: 'Failed to issue payment link',
+        linkNotConfirmed:
+          "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+        sameLink: 'This is the link you already have. No new one was made.',
+        linkInProgress: 'This order is being processed. Wait a moment and try again.',
         refreshPayment: 'Refresh payment',
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
@@ -916,6 +923,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'رابط الدفع',
         done: 'تم',
         issueLinkFailed: 'فشل إصدار رابط الدفع',
+        linkNotConfirmed:
+          'دفع العميل اللي فات لسه متأكدش، عشان كده معملناش رابط جديد. جرّب تاني بعد كام دقيقة. لو العميل قال إنه دفع، راجع لوحة مزوّد الدفع الأول.',
+        sameLink: 'ده نفس الرابط اللي عندك، ومعملناش رابط جديد.',
+        linkInProgress: 'الطلب ده بيتعالج دلوقتي. استنى لحظة وجرّب تاني.',
         refreshPayment: 'تحديث الدفع',
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',

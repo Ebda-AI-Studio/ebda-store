@@ -71,6 +71,13 @@ import { orderContact } from '../lib/order-contact';
 import { orderStatusUrl } from '../lib/order-status-url';
 import logger from '../lib/logger';
 import { PaymentService } from '../services/payment-providers/payment.factory';
+import {
+  checkEarlierAttempts,
+  claimPayLock,
+  paymentNotConfirmed,
+  sameLink,
+  type PayLock,
+} from '../services/payment-pay-check';
 import { settleRefundEvent, matchRefundToClaim } from '../services/payment-providers/refund-settle';
 import { recordPaymentEvent, recordPaymentEventForStore } from '../services/payment-event.service';
 import { storeDb, storeMoney } from '../lib/repo-factory';
@@ -2502,6 +2509,7 @@ router.post(
   requireStoreAccess,
   writeLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
+    let payLock: PayLock | null = null;
     try {
       const { storeId, orderId } = req.params;
       const db = await storeDb(storeId);
@@ -2577,6 +2585,27 @@ router.post(
       const customerEmail = contact.email;
       const customerPhone = contact.phone || undefined; // the phone typed at checkout wins over the profile's
 
+      // PAY-CHECK-BEFORE-RETRY-1222: a merchant's new link is a second payment too.
+      payLock = await claimPayLock(storeId, orderId);
+      const earlier = await checkEarlierAttempts(storeId, orderId, payLock);
+      if (earlier.waiting.length > 0) {
+        const link = sameLink(earlier, providerName);
+        if (!link) throw paymentNotConfirmed();
+        // freed before the answer (as in POST /payments/create): the Worker may drop work left after it
+        await payLock.release();
+        res.json({
+          success: true,
+          data: {
+            paymentUrl: link.data.paymentUrl,
+            instruction: link.data.instruction,
+            provider: providerName,
+            notifyVia,
+            reused: true, // the merchant is told this is the link they already have
+          },
+        });
+        return;
+      }
+
       const result = await PaymentService.createPayment(
         {
           orderId: order.id,
@@ -2622,6 +2651,7 @@ router.post(
         '[Payment-Link] issued by merchant'
       );
 
+      await payLock.release();
       res.json({
         success: true,
         data: {
@@ -2634,7 +2664,10 @@ router.post(
         },
       });
     } catch (error) {
+      await payLock?.release();
       next(error);
+    } finally {
+      await payLock?.release();
     }
   }
 );

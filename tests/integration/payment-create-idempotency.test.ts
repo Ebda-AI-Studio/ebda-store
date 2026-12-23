@@ -30,14 +30,26 @@ import express from 'express';
 import request from 'supertest';
 import { prisma, runInTenantContext, withRlsBypass } from '@ebda/database';
 import paymentRoutes from '@api/routes/payment.routes';
+import { errorHandler } from '@api/middleware/error-handler';
+import { redis } from '@api/services/redis.service';
 import { alertIfDuplicateCapture } from '@api/services/payment-providers/payment.factory';
 
 const hasDb =
   !!process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost:5432/test_db');
 
+// POST /payments/* is limited to 10 per minute per IP, counted in the shared Redis; the API's own load-test bypass
+// skips it, so a retried test is not answered 429.
+const BYPASS = `pci-bypass-${Math.random().toString(36).slice(2, 10)}`;
+process.env.LOAD_TEST_BYPASS_TOKEN = BYPASS;
+
 const app = express();
 app.use(express.json());
+app.use((req, _res, next) => {
+  req.headers['x-load-test-token'] = BYPASS;
+  next();
+});
 app.use('/api/v1/payments', paymentRoutes);
+app.use(errorHandler);
 
 describe.skipIf(!hasDb)('POST /payments/create idempotency', () => {
   const suffix = `${Date.now()}-${process.pid}-${Math.random().toString(36).substring(7)}`;
@@ -50,6 +62,8 @@ describe.skipIf(!hasDb)('POST /payments/create idempotency', () => {
   const ORDER_TOTAL = 10000;
 
   beforeAll(async () => {
+    // the pay lock lives in Redis; without it an order with an earlier attempt is refused
+    await redis.connect();
     await withRlsBypass(async tx => {
       const owner = await tx.user.create({
         data: {
@@ -140,6 +154,7 @@ describe.skipIf(!hasDb)('POST /payments/create idempotency', () => {
       await tx.store.deleteMany({ where: { id: storeId } }).catch(() => {});
       await tx.user.deleteMany({ where: { email: { contains: suffix } } }).catch(() => {});
     });
+    await redis.disconnect();
   });
 
   it('a COD create on an order NOT priced for COD is refused while the store charges a fee (MONEYB-3)', async () => {
@@ -193,13 +208,15 @@ describe.skipIf(!hasDb)('POST /payments/create idempotency', () => {
   });
 
   it.each(['cod', 'instapay'])(
-    'refuses a gateway order switching to %s without manual admission',
+    'opens nothing when a gateway order with a waiting online payment switches to %s',
     async provider => {
       const res = await request(app)
         .post('/api/v1/payments/create')
         .send({ orderId: onlineOrderId, provider });
       expect(res.status).toBe(409);
-      expect(res.body.error.code).toBe('MANUAL_HOLD_NOT_ADMITTED');
+      // PAY-CHECK-BEFORE-RETRY-1222 runs before the manual-hold rule: with money maybe on the way, the shopper must
+      // not be told to place a new order. An order with no attempt still gets MANUAL_HOLD_NOT_ADMITTED (money-path).
+      expect(res.body.error.code).toBe('PAYMENT_NOT_CONFIRMED');
       const payments = await withRlsBypass(tx =>
         tx.payment.findMany({ where: { orderId: onlineOrderId } })
       );

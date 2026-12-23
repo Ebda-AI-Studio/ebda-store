@@ -8,6 +8,8 @@ import { api } from '@/lib/api';
 import { MinimalChrome } from '../../../components';
 import { useStoreUrl } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
+import { OrderToPay } from '../_components/OrderToPay';
+import { RetryPaymentButton } from '../_components/RetryPaymentButton';
 
 export default function ErrorClient() {
   const router = useRouter();
@@ -15,14 +17,9 @@ export default function ErrorClient() {
   const { t } = useLanguage();
   const [isRetrying, setIsRetrying] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
-  const [paymentId, setPaymentId] = useState<string | null>(null);
-  // Start in the "verifying" state whenever the URL carries an orderId — we
-  // must NOT show a Retry button (which mints a brand-new order + charge)
-  // until we've confirmed the original payment did NOT actually capture. A
-  // gateway can redirect here on a 3DS timeout / slow-settling capture even
-  // though the charge went through; showing Retry then = double charge →
-  // chargeback (the classic untested-flow money bug).
-  const [isVerifying, setIsVerifying] = useState(false);
+  // With an order, pay is offered ONLY once the payment company said it failed. A gateway can send the shopper here on
+  // a 3DS timeout or a slow capture, and "not answered yet" followed by a second payment takes the money twice.
+  const [answer, setAnswer] = useState<'asking' | 'failed' | 'unanswered'>('failed');
 
   // Read URL params + verify the original payment before rendering anything.
   useEffect(() => {
@@ -30,51 +27,71 @@ export default function ErrorClient() {
     const oid = params.get('orderId');
     const pid = params.get('paymentId');
     setOrderId(oid);
-    setPaymentId(pid);
 
     if (!oid) return; // no order to verify — show the generic error state
 
     let cancelled = false;
-    setIsVerifying(true);
-    (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setAnswer('asking');
+    const ask = async ([wait, ...rest]: number[]) => {
+      let status: string | undefined;
       try {
         const verify = await api.verifyOrderPayment(oid, pid ?? undefined);
-        if (!cancelled && verify.success && verify.data?.paymentStatus === 'paid') {
-          // The payment actually captured — do NOT offer a retry. Send the
-          // customer to the success page (which re-verifies + shows the order).
-          const q = new URLSearchParams({ orderId: oid });
-          if (pid) q.set('paymentId', pid);
-          router.replace(storeUrl(`/checkout/success?${q.toString()}`));
-          return; // leave isVerifying true so the error UI never flashes
-        }
+        if (verify.success) status = verify.data?.paymentStatus;
       } catch {
-        // Verification failed (network) — fall through to the error UI. The
-        // webhook backstop still reconciles server-side; worst case the
-        // customer retries a genuinely-unpaid order, which is correct.
+        // No answer is not a refusal: ask again.
       }
-      if (!cancelled) setIsVerifying(false);
-    })();
+      if (cancelled) return;
+      if (status === 'paid') {
+        // The payment actually captured: the success page shows the order. Stay "asking" so no error UI flashes.
+        const q = new URLSearchParams({ orderId: oid });
+        if (pid) q.set('paymentId', pid);
+        router.replace(storeUrl(`/checkout/success?${q.toString()}`));
+      } else if (status === 'failed') setAnswer('failed');
+      else {
+        setAnswer('unanswered');
+        if (wait !== undefined) timer = setTimeout(() => void ask(rest), wait);
+      }
+    };
+    void ask([5_000, 10_000, 20_000, 40_000]);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [router, storeUrl]);
 
   function handleRetryPayment() {
     setIsRetrying(true);
-
-    // Build the checkout URL, attaching orderId and paymentId if available so
-    // the checkout page can pre-populate or resume the correct order.
-    const query = new URLSearchParams();
-    if (orderId) query.set('orderId', orderId);
-    if (paymentId) query.set('paymentId', paymentId);
-
-    const destination = query.toString() ? `/checkout?${query.toString()}` : '/checkout';
-
-    router.push(storeUrl(destination));
+    router.push(storeUrl('/checkout'));
   }
 
-  if (isVerifying) {
+  if (answer === 'unanswered') {
+    return (
+      <MinimalChrome>
+        <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-12">
+          <div className="w-full max-w-md rounded-xl border bg-card p-8 text-center shadow-sm">
+            <h1 className="text-2xl font-bold text-foreground">
+              {t('Payment not confirmed yet', 'الدفع لسه متأكدش')}
+            </h1>
+            <p role="status" className="mt-2 text-muted-foreground">
+              {t(
+                "We are still waiting for the payment company. Please don't pay again for now. If this doesn't change, contact the store.",
+                'لسه مستنيين رد شركة الدفع. متدفعش تاني دلوقتي. لو مفيش جديد، كلّم المتجر.'
+              )}
+            </p>
+            <Link href={storeUrl('/products')} className="mt-6 block">
+              <Button className="w-full" size="lg" variant="outline">
+                {t('Continue shopping', 'متابعة التسوق')}
+              </Button>
+            </Link>
+          </div>
+        </div>
+      </MinimalChrome>
+    );
+  }
+
+  if (answer === 'asking') {
     return (
       <MinimalChrome>
         <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-background px-4 py-12">
@@ -123,16 +140,24 @@ export default function ErrorClient() {
             </p>
 
             <div className="mt-8 flex flex-col gap-3">
-              {/* Retry Payment -- redirects back to checkout with orderId/paymentId so the
-                checkout page can resume the same order rather than creating a duplicate. */}
-              <Button
-                className="w-full"
-                size="lg"
-                onClick={handleRetryPayment}
-                isLoading={isRetrying}
-              >
-                {t('Retry Payment', 'إعادة محاولة الدفع')}
-              </Button>
+              {/* With an order: pay THAT order again. Without one there is nothing to resume: back to checkout. */}
+              {orderId ? (
+                <OrderToPay orderId={orderId}>
+                  <RetryPaymentButton
+                    orderId={orderId}
+                    label={t('Retry Payment', 'إعادة محاولة الدفع')}
+                  />
+                </OrderToPay>
+              ) : (
+                <Button
+                  className="w-full"
+                  size="lg"
+                  onClick={handleRetryPayment}
+                  isLoading={isRetrying}
+                >
+                  {t('Retry Payment', 'إعادة محاولة الدفع')}
+                </Button>
+              )}
 
               <Link href={storeUrl('/cart')} className="inline-block">
                 <Button className="w-full" size="lg" variant="outline">

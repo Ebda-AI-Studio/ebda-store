@@ -6,6 +6,7 @@
  *
  * Key format: `force:checkout:<storeId>`
  */
+import { forgetPendingOrders } from './pendingOrder';
 
 export interface SavedCheckout {
   firstName: string;
@@ -78,6 +79,7 @@ export function clearCheckoutInfo(storeId: string): void {
  */
 export function forgetCheckoutOnSignOut(storeId: string): void {
   clearCheckoutInfo(storeId);
+  forgetPendingOrders(storeId);
   try {
     window.sessionStorage.removeItem(`force-checkout-form-${storeId}`);
   } catch {
