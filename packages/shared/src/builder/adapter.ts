@@ -291,6 +291,29 @@ function isEmptyNode(n: SectionNode): boolean {
   );
 }
 
+/**
+ * The home page always SHOWS a header and a footer in the editor. A store that never saved `header` or `footer` settings got
+ * no node for them, so its menu, logo and footer links could not be reached. The added node is empty and listed in
+ * `legacy.absentSections`, so it projects to nothing until the merchant sets something on it. Same object back when both
+ * are there already.
+ */
+export function withChromeSections(def: PageDefinition): PageDefinition {
+  if (def.pageKey !== 'home') return def;
+  const { header, footer } = def.sectionGroups;
+  const missing = (['header', 'footer'] as const).filter(
+    key => ![...header, ...footer].some(n => n.type === key)
+  );
+  if (missing.length === 0) return def;
+  const add = (list: SectionNode[], key: 'header' | 'footer') =>
+    missing.includes(key) ? [...list, legacyToSection(legacySectionId(key), key, key, {})] : list;
+  const absent = new Set([...(def.legacy?.absentSections ?? []), ...missing]);
+  return {
+    ...def,
+    sectionGroups: { header: add(header, 'header'), footer: add(footer, 'footer') },
+    legacy: { ...def.legacy, absentSections: [...absent] },
+  };
+}
+
 /** Every section of a document: header group, template, footer group (render order). */
 export function allSections(def: PageDefinition): SectionNode[] {
   return [...def.sectionGroups.header, ...def.sections, ...def.sectionGroups.footer];
