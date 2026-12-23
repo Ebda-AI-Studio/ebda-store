@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   broken: new Set<string>(),
   /** fails once, then answers */
   hiccup: new Set<string>(),
+  /** answers, fails once when asked for the accounts that failed before, then answers */
+  secondReadFails: new Set<string>(),
   failing: new Set<string>(),
   alerts: [] as Array<{ level: string; body: string; context?: Record<string, unknown> }>,
   warned: [] as string[],
@@ -40,7 +42,12 @@ vi.mock('@api/lib/customer-auth', () => ({
     client: {
       // through the store's own call table, so an operation that is not exposed there fails here too
       call: async (op: string, a: unknown) => {
-        if (h.hiccup.delete(storeId) || h.broken.has(storeId))
+        const secondRead = (a as { failedBefore?: boolean }).failedBefore === true;
+        if (
+          h.hiccup.delete(storeId) ||
+          h.broken.has(storeId) ||
+          (secondRead && h.secondReadFails.delete(storeId))
+        )
           throw new Error('store does not answer');
         const r = await answerAuthOp(h.stores.get(storeId) as Db, op, encodeRpc(a));
         if (!r.ok) throw new Error(r.code);
@@ -137,6 +144,7 @@ beforeEach(() => {
   h.stores.clear();
   h.broken.clear();
   h.hiccup.clear();
+  h.secondReadFails.clear();
   h.failing.clear();
   h.alerts.length = 0;
   h.warned.length = 0;
@@ -182,6 +190,16 @@ describe('monthly erasure past 200 accounts, setting off (the default)', () => {
     ]);
     expect(left(b)).toEqual([]);
     expect(left(a)).toHaveLength(10);
+  });
+
+  it('a store that answers and then fails once never gets an account queued twice', async () => {
+    const a = store('a', 3);
+    h.secondReadFails.add('a');
+    expect(await runToTheEnd()).toMatchObject([
+      { anonymized: 3, failed: 0, unreadStores: 0, done: true },
+    ]);
+    expect(left(a)).toEqual([]);
+    expect(h.alerts).toEqual([]);
   });
 
   it('a follow-up run that finds the setting switched off erases nobody', async () => {

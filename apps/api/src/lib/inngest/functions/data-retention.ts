@@ -344,16 +344,20 @@ export const softDeletedUserAnonymize: JobDef = inngest.createFunction(
         if (room <= 0) break;
         try {
           const route = await customerAuthRoute(storeId, { write: false });
+          // a store can answer once and fail on a later read: what it already gave is not queued twice
+          const have = new Set(found.filter(f => f.storeId === storeId).map(f => f.id));
+          const limit = room + have.size;
           const ids =
             route.kind === 'do'
               ? await route.client.call<string[]>('expiredDeleted', {
                   before: cutoff.getTime(),
-                  limit: room,
+                  limit,
                   after: after?.store === storeId ? after.user : '',
                 })
               : [];
-          for (const id of ids) found.push({ id, storeId });
-          if (ids.length < room) unreadStores.delete(storeId);
+          const fresh = ids.filter(id => !have.has(id));
+          for (const id of fresh.slice(0, room)) found.push({ id, storeId });
+          if (ids.length < limit && fresh.length <= room) unreadStores.delete(storeId);
           else if (!whole) {
             // the limit is reached: the rest of this store is in the count of those who wait
             unreadStores.delete(storeId);
