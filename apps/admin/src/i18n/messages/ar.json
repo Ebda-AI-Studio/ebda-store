@@ -7237,10 +7237,10 @@
       }
     },
     "detailLabels": {
-    "confirmSeparate": "اتأكد لوحده",
-    "payouts": "التحصيلات",
-    "reversedEntry": "قيد معكوس",
-    "payoutId": "التحصيل",
+      "confirmSeparate": "اتأكد لوحده",
+      "payouts": "التحصيلات",
+      "reversedEntry": "قيد معكوس",
+      "payoutId": "التحصيل",
       "shown": "المتاجر المعروضة",
       "mode": "الوضع",
       "topic": "الموضوع",
@@ -7513,8 +7513,8 @@
       "false": "لا"
     },
     "entityLabels": {
-    "gateway_payout": "تحصيل من شركة البطاقات",
-    "gateway_payout_line": "بند التحصيل",
+      "gateway_payout": "تحصيل من شركة البطاقات",
+      "gateway_payout_line": "بند التحصيل",
       "shopify_import_item": "حاجة جاية من شوبيفاي",
       "store": "متجر",
       "user": "مستخدم",

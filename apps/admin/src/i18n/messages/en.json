@@ -7237,10 +7237,10 @@
       }
     },
     "detailLabels": {
-    "confirmSeparate": "Confirmed separately",
-    "payouts": "Payouts",
-    "reversedEntry": "Reversed entry",
-    "payoutId": "Payout",
+      "confirmSeparate": "Confirmed separately",
+      "payouts": "Payouts",
+      "reversedEntry": "Reversed entry",
+      "payoutId": "Payout",
       "shown": "Stores shown",
       "mode": "Mode",
       "topic": "Topic",
@@ -7513,8 +7513,8 @@
       "false": "No"
     },
     "entityLabels": {
-    "gateway_payout": "Card payout",
-    "gateway_payout_line": "Payout line",
+      "gateway_payout": "Card payout",
+      "gateway_payout_line": "Payout line",
       "shopify_import_item": "Item imported from Shopify",
       "store": "Store",
       "user": "User",
