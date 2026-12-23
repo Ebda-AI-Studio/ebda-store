@@ -566,7 +566,10 @@ export const EtaReceiptService = {
             },
             orderBy: [{ id: 'asc' }],
           },
-          payments: { select: { provider: true }, take: 1 },
+          payments: {
+            select: { provider: true, method: true, status: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          },
         },
       })
     );
@@ -725,6 +728,14 @@ export const EtaReceiptService = {
     }
     const addr = (order.shippingAddress ?? {}) as Record<string, unknown>;
     const str = (k: string) => (typeof addr[k] === 'string' ? (addr[k] as string) : '');
+    // The payment that settled the order (refunded since or not), else one still open, else the first: a card attempt that
+    // failed before the cash or the transfer must not name the way it was paid.
+    const pay =
+      order.payments.find(p =>
+        ['completed', 'refunded', 'partially_refunded'].includes(p.status as string)
+      ) ??
+      order.payments.find(p => !['failed', 'cancelled', 'expired'].includes(p.status as string)) ??
+      order.payments[0];
     const input: EtaOrderInput = {
       orderNumber: order.orderNumber,
       createdAt: order.createdAt,
@@ -737,7 +748,8 @@ export const EtaReceiptService = {
       total: order.total,
       taxableAmount: order.taxableAmount,
       taxRateBps: order.taxRateBps,
-      paymentProvider: order.payments[0]?.provider ?? null,
+      paymentProvider: pay?.provider ?? null,
+      paymentMethod: pay?.method ?? null,
       buyer: {
         name: `${str('firstName')} ${str('lastName')}`.trim(),
         mobile: str('phone') || null,

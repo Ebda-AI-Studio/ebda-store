@@ -1,6 +1,8 @@
 'use client';
 
+import { useState } from 'react';
 import { orderActionVisibility, refundViaProviderRemaining } from '@ebda/shared';
+import { MarkPaidChoice, type HandPaymentMethod } from './MarkPaidChoice';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { statusOptionsForRole, type OrderDetail } from '@/lib/orders';
 import { PaymentLinkButton } from './PaymentLinkButton';
@@ -19,7 +21,8 @@ interface ActionFooterProps {
   /** True for a platform super-admin: the API refuses marking a store's order paid. */
   hideMarkPaid?: boolean;
   onStatusChange: (newStatus: string) => void;
-  onMarkPaid: () => void;
+  /** `method` is sent only for an order with no payment row */
+  onMarkPaid: (method?: HandPaymentMethod) => void;
   onRefetch: () => void;
 }
 
@@ -45,6 +48,8 @@ export function ActionFooter({
 }: ActionFooterProps) {
   const { t } = useLanguage();
   const ta = t.detail.actions;
+  const [asking, setAsking] = useState(false);
+  const noPaymentRow = !order.payments?.length;
 
   // Same options the admin offers (#1936): a PAID cancelled order's only
   // option is `refunded`, so `cancelled` is not final here. The page confirms
@@ -164,10 +169,30 @@ export function ActionFooter({
           />
         )}
 
-        {showManualMarkPaid && (
+        {showManualMarkPaid && asking && (
+          <MarkPaidChoice
+            labels={{
+              howPaid: ta.howPaid,
+              description: ta.howPaidDescription,
+              cash: ta.paidCash,
+              instapay: ta.paidInstapay,
+              bankTransfer: ta.paidBankTransfer,
+              confirm: ta.markPaid,
+              cancel: ta.back,
+            }}
+            disabled={isUpdating}
+            onConfirm={method => {
+              setAsking(false);
+              onMarkPaid(method);
+            }}
+            onCancel={() => setAsking(false)}
+          />
+        )}
+
+        {showManualMarkPaid && !asking && (
           <button
             type="button"
-            onClick={onMarkPaid}
+            onClick={() => (noPaymentRow ? setAsking(true) : onMarkPaid())}
             disabled={isUpdating}
             className="inline-flex h-11 min-w-0 flex-1 basis-[8rem] items-center justify-center gap-2 rounded-xl border-2 border-primary bg-primary/5 px-3 text-center text-xs font-semibold leading-tight text-primary-ink active:bg-primary/10 disabled:opacity-60"
           >

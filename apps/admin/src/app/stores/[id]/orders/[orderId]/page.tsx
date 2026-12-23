@@ -63,6 +63,9 @@ export default function OrderDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [confirmMarkPaidOpen, setConfirmMarkPaidOpen] = useState(false);
+  // only asked for an order with no payment row; never preselected
+  const [handMethod, setHandMethod] = useState<'cash' | 'instapay' | 'bank_transfer' | null>(null);
+  const askHowPaid = !order?.payments?.length;
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
   const [confirmInstapayOpen, setConfirmInstapayOpen] = useState(false);
 
@@ -199,7 +202,7 @@ export default function OrderDetailPage() {
     try {
       const { error: apiError } = await apiPost(
         `/api/v1/stores/${storeId}/orders/${order.id}/mark-paid`,
-        {}
+        askHowPaid ? { paymentMethod: handMethod } : {}
       );
       if (apiError) {
         toastError(
@@ -223,6 +226,7 @@ export default function OrderDetailPage() {
     } finally {
       setIsUpdating(false);
       setConfirmMarkPaidOpen(false);
+      setHandMethod(null);
     }
   };
 
@@ -384,12 +388,42 @@ export default function OrderDetailPage() {
         <ConfirmActionModal
           open={confirmMarkPaidOpen}
           title={tList('confirm.markPaidTitle')}
-          description={tList('confirm.markPaidDescription')}
+          description={tList(
+            askHowPaid ? 'confirm.howPaidDescription' : 'confirm.markPaidDescription'
+          )}
           confirmLabel={tList('confirm.markPaidLabel')}
           cancelLabel={tList('confirm.cancel')}
+          confirmDisabled={askHowPaid && !handMethod}
           onConfirm={handleMarkPaid}
-          onClose={() => setConfirmMarkPaidOpen(false)}
-        />
+          onClose={() => {
+            setConfirmMarkPaidOpen(false);
+            setHandMethod(null);
+          }}
+        >
+          {askHowPaid && (
+            <fieldset className="mt-4">
+              <legend className="text-sm font-semibold">{tList('confirm.howPaid')}</legend>
+              {(
+                [
+                  ['cash', 'confirm.paidCash'],
+                  ['instapay', 'confirm.paidInstapay'],
+                  ['bank_transfer', 'confirm.paidBankTransfer'],
+                ] as const
+              ).map(([value, key]) => (
+                <label key={value} className="flex min-h-11 items-center gap-3 text-sm">
+                  <input
+                    type="radio"
+                    name="hand-payment-method"
+                    value={value}
+                    checked={handMethod === value}
+                    onChange={() => setHandMethod(value)}
+                  />
+                  {tList(key)}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </ConfirmActionModal>
 
         <ConfirmActionModal
           open={confirmInstapayOpen}

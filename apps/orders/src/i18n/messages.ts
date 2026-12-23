@@ -215,6 +215,12 @@ export interface Messages {
       processed: string;
       cancel: string;
       markPaid: string;
+      howPaid: string;
+      howPaidDescription: string;
+      back: string;
+      paidCash: string;
+      paidInstapay: string;
+      paidBankTransfer: string;
       paymentLink: string;
       paymentLinkExisting: string;
       issueNewLink: string;
@@ -546,6 +552,12 @@ export const MESSAGES: Record<Locale, Messages> = {
         processed: 'Mark processed',
         cancel: 'Cancel',
         markPaid: 'Mark as paid',
+        howPaid: 'How did the money come in?',
+        howPaidDescription: 'We will record this order as paid. This action cannot be undone.',
+        back: 'Back',
+        paidCash: 'Cash',
+        paidInstapay: 'InstaPay',
+        paidBankTransfer: 'Bank transfer',
         paymentLink: 'Payment link',
         paymentLinkExisting: 'Payment link',
         issueNewLink: 'Issue a new link',
@@ -884,6 +896,12 @@ export const MESSAGES: Record<Locale, Messages> = {
         processed: 'تعليم كمُجهَّز',
         cancel: 'إلغاء',
         markPaid: 'تعليم كمدفوع',
+        howPaid: 'الفلوس وصلت إزاي؟',
+        howPaidDescription: 'هنسجّل إن الطلب ده اتدفع، ومش هتقدر ترجّع الخطوة دي.',
+        back: 'رجوع',
+        paidCash: 'كاش',
+        paidInstapay: 'إنستاباي',
+        paidBankTransfer: 'تحويل بنكي',
         paymentLink: 'رابط الدفع',
         paymentLinkExisting: 'رابط الدفع',
         issueNewLink: 'إصدار رابط جديد',

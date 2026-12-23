@@ -7,6 +7,7 @@
  * store scope (the admin routes' tenant context).
  */
 import { prisma } from '@ebda/database';
+import { COD_VOIDED_CASH_ALERT } from '@ebda/shared';
 import { storeDb, storeStock } from '../lib/repo-factory';
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { inngest } from '../lib/inngest/client';
@@ -180,7 +181,17 @@ export class CodReconciliationService {
           store,
           source: 'cod.remittance.order_closed',
           title: 'A courier collected cash for a cancelled or unrefunded closed order',
-          body: `${closed.length} statement line(s) from ${carrier} are for orders that are cancelled, or refunded without the customer being fully paid back. The cash is booked as a courier receipt and NOT applied to the order. Decide for each: refund the customer, or keep the cash if the parcel was not returned. Each order's timeline has the line.`,
+          body: `${closed.length} statement line(s) from ${carrier} are for orders that are cancelled, or refunded without the customer being fully paid back. The cash is booked as a courier receipt and NOT applied to the order. The right step differs per order: the statement result says it for each one.`,
+        });
+      const voided = r.flagged.filter(f => f.reason === 'order_voided');
+      if (voided.length > 0)
+        void sendAlert({
+          level: 'p1',
+          scope: 'store',
+          store,
+          source: 'cod.remittance.order_voided',
+          title: COD_VOIDED_CASH_ALERT,
+          body: `${voided.length} statement line(s) from ${carrier} were booked as courier receipts and not applied to the orders. ${COD_VOIDED_CASH_ALERT}. The right step differs per order: the statement result says it for each one.`,
         });
       const alreadyRefunded = r.flagged.filter(f => f.reason === 'order_refunded');
       if (alreadyRefunded.length > 0)

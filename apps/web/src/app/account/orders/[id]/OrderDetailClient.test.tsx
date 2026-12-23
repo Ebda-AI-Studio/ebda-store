@@ -105,6 +105,30 @@ it('shows the COD method once while keeping pending status and distinct gateway 
   expect(text).toContain('فشل');
 });
 
+// A phone order the merchant marked paid by hand: provider `cod`, and the method says how the money really came in.
+it.each([
+  ['bank_transfer', 'تحويل بنكي'],
+  ['cash', 'كاش'],
+])('names a payment recorded by hand as %s, never as cash on delivery', async (method, word) => {
+  getOrder.mockResolvedValue({
+    success: true,
+    data: {
+      order: {
+        ...order,
+        status: 'confirmed',
+        paymentStatus: 'paid',
+        payments: [{ id: 'p1', provider: 'cod', method, status: 'completed', amount: 173 }],
+      },
+    },
+  });
+  render(<OrderDetailClient />);
+  const heading = await screen.findByRole('heading', { name: 'معلومات الدفع' });
+  const text = heading.parentElement?.parentElement?.textContent ?? '';
+  expect(text.split(word)).toHaveLength(2);
+  expect(text).not.toContain('الدفع عند الاستلام');
+  expect(text).not.toContain('وسيلة أخرى');
+});
+
 it('uses the Arabic catalog name or the purchased name in both layouts without repricing', async () => {
   getOrder.mockResolvedValue({
     success: true,

@@ -67,6 +67,20 @@ describe('renderFiscalDocumentHtml', () => {
     expect(html).toMatch(/<tr><td colspan="3">الشحن<\/td><td class="n">/);
     expect(html).not.toMatch(/<td>الشحن/);
   });
+  it.each([
+    ['bank_transfer', 'تحويل بنكي', 'Bank transfer'],
+    ['cash', 'كاش', 'Cash'],
+    ['cod', 'الدفع عند الاستلام', 'Cash on delivery'],
+  ])('names the payment %s in words (WORDS-HAND-PAID-1222)', (paymentMethod, ar, en) => {
+    for (const docType of ['receipt', 'refund_receipt'] as const) {
+      const d = doc({
+        docType,
+        payload: { ...(doc().payload as object), version: 2, paymentMethod, paymentStatus: 'paid' },
+      });
+      expect(renderFiscalDocumentHtml(d, 'ar')).toContain(`${ar} · مدفوع`);
+      expect(renderFiscalDocumentHtml(d, 'en')).toContain(`${en} · Paid`);
+    }
+  });
   it('English keeps EGP', () => {
     expect(renderFiscalDocumentHtml(doc(), 'en')).toContain('EGP');
   });

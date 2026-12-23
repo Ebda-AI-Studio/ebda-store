@@ -189,7 +189,8 @@ export const orderCreated: JobDef = inngest.createFunction(
       total: order.total,
       deliveryLine: deliveryLineFromNotes(order.notes),
       shippingAddress: shippingAddress as OrderEmailData['shippingAddress'],
-      isCod: (paymentMethod || '').toLowerCase() === 'cod',
+      // asks the shopper to confirm a cash order: pointless once the money is in (a phone order marked paid by hand)
+      isCod: (paymentMethod || '').toLowerCase() === 'cod' && order.paymentStatus !== 'paid',
     };
 
     const store = await step.run('load-store', () =>

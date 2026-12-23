@@ -1,3 +1,5 @@
+import { COD_VOIDED_CASH_ALERT } from '../../../shared/src/cod-voided';
+import { voidedCodForOrder } from './cod-voided';
 import { ORDER_STATUS_TRANSITIONS } from '../../../shared/src/order-status-transitions';
 import { issueCodReceiptTolerant } from './fiscal';
 import { addOrderEvent, addPaymentEvent } from './payments';
@@ -33,7 +35,14 @@ export interface OrderStatusResult {
 
 export function changeOrderStatus(
   db: SyncSql,
-  a: { storeId: string; orderId: string; status: string; now?: number; silentFanout?: boolean }
+  a: {
+    storeId: string;
+    orderId: string;
+    status: string;
+    now?: number;
+    silentFanout?: boolean;
+    carrierCodAmount?: number;
+  }
 ): OrderStatusResult {
   if (!PLAIN_STATUSES.includes(a.status))
     throw new MoneyError('BAD_ARGS', `status ${a.status}`, 400);
@@ -45,7 +54,25 @@ export function changeOrderStatus(
     )[0];
     if (!o) throw new MoneyError('ORDER_NOT_FOUND', 'order not found', 404);
     const from = o.status as string;
-    if (from !== a.status && !ORDER_STATUS_TRANSITIONS[from]?.includes(a.status))
+    const delivered = a.status === 'delivered';
+    const unpaid = o.payment_status === 'unpaid' || o.payment_status === 'failed';
+    const voided =
+      delivered && (unpaid || (a.carrierCodAmount ?? 0) > 0)
+        ? voidedCodForOrder(db, a.orderId)
+        : undefined;
+    const statusResult = (status: string, codSettled: string | null): OrderStatusResult => ({
+      orderId: a.orderId,
+      from,
+      status,
+      requestedAt: now,
+      codSettled,
+      orderNumber: o.order_number as string,
+      customerId: (o.customer_id as string | null) ?? null,
+    });
+    const valid = from === a.status || ORDER_STATUS_TRANSITIONS[from]?.includes(a.status);
+    // A carrier booked to take cash can deliver after cancellation. Record its cash without reopening fulfillment.
+    const factOnly = !valid && voided && (a.carrierCodAmount ?? 0) > 0;
+    if (!valid && !factOnly)
       throw new MoneyError(
         'INVALID_STATUS_TRANSITION',
         `Cannot transition from ${from} to ${a.status}`,
@@ -57,9 +84,40 @@ export function changeOrderStatus(
         'Confirm the InstaPay payment to confirm this order',
         409
       );
+    if (voided) {
+      // Carrier delivery uses the cash amount actually booked with the shipment. Manual order delivery
+      // has only the stored COD amount (the existing paid-on-delivery convention). Neither is a sale/receipt.
+      const receivedFils = a.carrierCodAmount ?? voided.amount;
+      const kind = 'cod_cash_on_voided_order';
+      if (
+        receivedFils > 0 &&
+        !db.all(
+          'SELECT 1 FROM payment_events WHERE store_id = ? AND order_id = ? AND payment_id = ? AND event_type = ? LIMIT 1',
+          [a.storeId, a.orderId, voided.id, kind]
+        ).length
+      ) {
+        addPaymentEvent(db, {
+          storeId: a.storeId,
+          orderId: a.orderId,
+          paymentId: voided.id,
+          provider: 'cod',
+          eventType: kind,
+          details: { receivedFils },
+          now,
+        });
+        queueMoneyAlert({
+          kind,
+          orderId: a.orderId,
+          body: COD_VOIDED_CASH_ALERT,
+          context: { receivedFils },
+        });
+      }
+    }
+    if (factOnly || (a.carrierCodAmount !== undefined && from === a.status))
+      return statusResult(from, null);
     // Paid on delivery (MONEYB-7): a COD parcel handed over IS the cash collected.
     const cod =
-      a.status === 'delivered' && (o.payment_status === 'unpaid' || o.payment_status === 'failed')
+      delivered && unpaid && !voided
         ? db.all(
             "SELECT id FROM payments WHERE order_id = ? AND provider = 'cod' AND status = 'cod_pending' ORDER BY created_at, id LIMIT 1",
             [a.orderId]
@@ -103,14 +161,6 @@ export function changeOrderStatus(
         });
     }
     addOrderEvent(db, a.storeId, a.orderId, from, a.status, {}, now);
-    return {
-      orderId: a.orderId,
-      from,
-      status: a.status,
-      requestedAt: now,
-      codSettled: (cod?.id as string | undefined) ?? null,
-      orderNumber: o.order_number as string,
-      customerId: (o.customer_id as string | null) ?? null,
-    };
+    return statusResult(a.status, (cod?.id as string | undefined) ?? null);
   });
 }

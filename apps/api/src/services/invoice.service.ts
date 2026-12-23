@@ -7,12 +7,13 @@ import {
   intlLocale,
   orderAddressLines,
   orderTaxPlacement,
+  paymentLine,
   REGION,
   taxInvoiceInfo,
   localizeVariantTitle,
   gatewayTransactionId,
 } from '@ebda/shared';
-import { emailMoney } from './email-templates/_util';
+import { emailMoney, moneyHtml } from './email-templates/_util';
 import { orderBarcodeBlock } from './order-barcode';
 import {
   EMAIL_COLORS,
@@ -125,7 +126,7 @@ const INVOICE_LABELS = {
       rate === null ? 'شامل ضريبة القيمة المضافة' : `شامل ضريبة القيمة المضافة (${rate}%)`,
     billTo: 'فاتورة إلى',
     shipTo: 'شحن إلى',
-    payment: 'الدفع',
+    payment: 'طريقة الدفع',
     num: '#',
     item: 'المنتج',
     qty: 'الكمية',
@@ -288,7 +289,14 @@ function documentHeading(
   docs: InvoiceDocs | undefined,
   labels: InvoiceLabels,
   isTax: boolean
-): { title: string; number: string; issuedAt: Date; cancelled: boolean } {
+): {
+  title: string;
+  /** the word before `number` when it is the order's own number, else '' */
+  prefix: string;
+  number: string;
+  issuedAt: Date;
+  cancelled: boolean;
+} {
   const sale = docs?.sale;
   // money was received (or has been refunded since): the one list both headings below read
   const moneyReceived = ['paid', 'refunded', 'partially_refunded'].includes(
@@ -305,6 +313,7 @@ function documentHeading(
           : moneyReceived
             ? labels.receipt
             : labels.orderConfirmation,
+      prefix: '',
       number: sale.number,
       issuedAt: new Date(sale.issuedAt),
       cancelled: sale.status === 'cancelled',
@@ -318,7 +327,8 @@ function documentHeading(
       : moneyReceived
         ? labels.orderSummary
         : labels.orderConfirmation,
-    number: `${labels.orderNo} ${order.orderNumber}`,
+    prefix: `${labels.orderNo} `,
+    number: order.orderNumber,
     issuedAt: new Date(order.createdAt),
     cancelled: false,
   };
@@ -363,7 +373,11 @@ export class InvoiceService {
     const taxInfo = taxInvoiceInfo(order);
     const heading = documentHeading(order, docs, labels, !!taxInfo);
     const docTitle = heading.title;
-    const formatPrice = (minor: number) => emailMoney(minor, currency, lang);
+    // Arabic: only the figure and its minus are left to right, the currency follows the figure in the direction of the page.
+    const formatPrice = (minor: number, sign?: '−') =>
+      ar
+        ? moneyHtml(minor, currency, 'ar', sign)
+        : `${sign ?? ''}${emailMoney(minor, currency, lang)}`;
     const shippingAddr = order.shippingAddress as Record<string, string> | null;
     // Bill To should reflect the buyer info entered in checkout, not the
     // authenticated account (a logged-in admin testing checkout would otherwise
@@ -397,7 +411,7 @@ export class InvoiceService {
       order.discount - couponPortion - promotionPortion - loyaltyPortion
     );
     const discountRow = (label: string, amount: number) =>
-      `<div class="row discount"><span class="label">${label}</span><span class="val">−${formatPrice(amount)}</span></div>`;
+      `<div class="row discount"><span class="label">${label}</span><span class="val">${formatPrice(amount, '−')}</span></div>`;
     const discountRowsHtml = [
       couponPortion > 0
         ? discountRow(
@@ -487,7 +501,10 @@ export class InvoiceService {
                   ${item.personalisation ? `<div class="item-note">&#9998; <bdi>${escapeHtml(item.personalisation)}</bdi></div>` : ''}
                   ${(() => {
                     // Gold-rate line: karat, weight and the per-gram rate it was priced at (B5).
-                    const note = goldLineNote(item.goldSnapshot, ar ? 'ar' : 'en', formatPrice);
+                    // The note is escaped below, so its amount is plain text (`formatPrice` answers HTML in Arabic).
+                    const note = goldLineNote(item.goldSnapshot, lang, minor =>
+                      emailMoney(minor, currency, lang)
+                    );
                     return note
                       ? `<div class="item-note" data-gold-line="1">${escapeHtml(note)}</div>`
                       : '';
@@ -532,6 +549,7 @@ export class InvoiceService {
     thead th.col-qty, thead th.col-price, thead th.col-total { text-align: start; }
     .totals-wrap { justify-content: flex-start; }
     .totals .row { direction: rtl; }
+    .totals .row .val { direction: rtl; }
     .totals .grand { border-left: none; border-right: 3px solid var(--brand); }
     .footer-contact { text-align: start; }
     @media (max-width: 640px) {
@@ -544,7 +562,7 @@ export class InvoiceService {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${escapeHtml(docTitle)} ${escapeHtml(heading.number)} &middot; ${escapeHtml(order.store.name)}</title>
+  <title>${escapeHtml(docTitle)} ${escapeHtml(heading.prefix + heading.number)} &middot; ${escapeHtml(order.store.name)}</title>
   <style>
     ${arabicFontFaces}
     :root {
@@ -675,8 +693,6 @@ export class InvoiceService {
     .totals { width: 320px; }
     .totals .row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; font-size: 14px; }
     .totals .row .label { color: var(--ink-soft); }
-    /* Amounts are an LTR run even on the Arabic invoice, so a leading minus
-       stays in front of the figure instead of flipping to the far end. */
     .totals .row .val { color: var(--ink); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
     .totals .discount .val { color: var(--success); }
     .totals .tax-included { font-size: 12px; padding: 6px 0 0; }
@@ -770,7 +786,7 @@ export class InvoiceService {
         </div>
         <div class="invoice-side">
           <div class="invoice-eyebrow">${escapeHtml(docTitle)}</div>
-          <div class="invoice-number" dir="ltr">${escapeHtml(heading.number)}</div>
+          <div class="invoice-number">${escapeHtml(heading.prefix)}<span dir="ltr">${escapeHtml(heading.number)}</span></div>
           ${docs.sale?.number ? `<div class="invoice-date">${escapeHtml(labels.orderNo)} <span dir="ltr">${escapeHtml(order.orderNumber)}</span></div>` : ''}
           <div class="invoice-date">${escapeHtml(dateText)}</div>
           <span class="badge ${statusClass}">${escapeHtml(statusLabel)}</span>
@@ -809,23 +825,12 @@ export class InvoiceService {
 
       ${
         payment
-          ? // Render "Payment: <provider>" or "Payment: <provider> (<method>)"
-            // — drop the parens entirely when provider === method to avoid
-            // the "cod (cod)" duplicate that Cash-on-Delivery used to show.
-            (() => {
-              const provider = (payment.provider || '').trim();
-              const method = (payment.method || '').trim();
-              const showMethod = method && method.toLowerCase() !== provider.toLowerCase();
-              const label = showMethod
-                ? `${escapeHtml(provider)} (${escapeHtml(method)})`
-                : escapeHtml(provider) || 'N/A';
-              return `
+          ? `
       <div class="payment-row">
         <strong>${escapeHtml(labels.payment)}:</strong>
-        ${label}
+        ${escapeHtml(paymentLine(payment, ar ? 'ar' : 'en'))}
         ${gatewayTransactionId(payment.transactionId) ? ` &middot; ${escapeHtml(payment.transactionId!)}` : ''}
-      </div>`;
-            })()
+      </div>`
           : ''
       }
 
@@ -882,7 +887,7 @@ export class InvoiceService {
         ${docs.refunds
           .map(
             r =>
-              `<div class="body"><span dir="ltr">${escapeHtml(r.number)}</span> · ${escapeHtml(r.docType === 'credit_note' ? labels.creditNote : labels.refundReceipt)} · ${escapeHtml(new Date(r.issuedAt).toLocaleDateString(dateLocale, { numberingSystem: 'latn', year: 'numeric', month: 'short', day: 'numeric', timeZone: order.store.timezone || 'Africa/Cairo' }))} · −${formatPrice(r.totalAmount)}${r.vatAmount > 0 ? ` (${escapeHtml(labels.vat(null))} ${formatPrice(r.vatAmount)})` : ''}</div>`
+              `<div class="body"><span dir="ltr">${escapeHtml(r.number)}</span> · ${escapeHtml(r.docType === 'credit_note' ? labels.creditNote : labels.refundReceipt)} · ${escapeHtml(new Date(r.issuedAt).toLocaleDateString(dateLocale, { numberingSystem: 'latn', year: 'numeric', month: 'short', day: 'numeric', timeZone: order.store.timezone || 'Africa/Cairo' }))} · ${formatPrice(r.totalAmount, '−')}${r.vatAmount > 0 ? ` (${escapeHtml(labels.vat(null))} ${formatPrice(r.vatAmount)})` : ''}</div>`
           )
           .join('')}
       </section>`
@@ -990,10 +995,11 @@ export function renderInvoiceEmailContent(
     typeof brandTheme?.primaryColor === 'string' ? brandTheme.primaryColor : null
   );
   const currency = order.currency || order.store.currency || REGION.currency;
-  // Amounts stay an LTR run on the Arabic invoice so a leading minus stays in
-  // front of the figure (same rule as the printable page).
-  const money = (minor: number) =>
-    `<span dir="ltr" style="unicode-bidi:embed;white-space:nowrap;">${emailMoney(minor, currency, ar ? 'ar' : 'en')}</span>`;
+  // Same rule as the printable page: on the Arabic invoice only the figure and its minus are left to right.
+  const money = (minor: number, sign?: '−') =>
+    ar
+      ? moneyHtml(minor, currency, 'ar', sign)
+      : `${sign ?? ''}<span dir="ltr" style="unicode-bidi:embed;white-space:nowrap;">${emailMoney(minor, currency, 'en')}</span>`;
   const taxPlacement = orderTaxPlacement(order);
   const taxInfo = taxInvoiceInfo(order);
   const heading = documentHeading(order, docs, labels, !!taxInfo);
@@ -1030,7 +1036,7 @@ export function renderInvoiceEmailContent(
     `<tr>
       <td align="${start}" style="text-align:${start};vertical-align:top;padding:0 0 16px;">
         <div style="font-size:11px;line-height:16px;font-weight:700;text-transform:uppercase;letter-spacing:0.16em;color:${brand};">${escapeHtml(docTitle)}</div>
-        <div dir="ltr" style="font-size:18px;line-height:24px;font-weight:800;color:${c.ink};text-align:${start};">${escapeHtml(heading.number)}</div>${
+        <div style="font-size:18px;line-height:24px;font-weight:800;color:${c.ink};text-align:${start};">${escapeHtml(heading.prefix)}<span dir="ltr">${escapeHtml(heading.number)}</span></div>${
           docs?.sale?.number
             ? `<div style="font-size:12px;line-height:18px;color:${c.inkSoft};">${escapeHtml(labels.orderNo)} <span dir="ltr">${escapeHtml(order.orderNumber)}</span></div>`
             : ''
@@ -1072,12 +1078,7 @@ export function renderInvoiceEmailContent(
 
   let paymentHtml = '';
   if (payment) {
-    const provider = (payment.provider || '').trim();
-    const method = (payment.method || '').trim();
-    const showMethod = method && method.toLowerCase() !== provider.toLowerCase();
-    const text = showMethod
-      ? `${escapeHtml(provider)} (${escapeHtml(method)})`
-      : escapeHtml(provider) || 'N/A';
+    const text = escapeHtml(paymentLine(payment, ar ? 'ar' : 'en'));
     paymentHtml = `<p style="margin:6px 0 0;padding:10px 14px;background-color:#e0f2fe;color:#075985;border-radius:10px;font-size:13px;line-height:20px;text-align:${start};"><strong>${escapeHtml(labels.payment)}:</strong> ${text}${gatewayTransactionId(payment.transactionId) ? ` &middot; ${escapeHtml(payment.transactionId!)}` : ''}</p>`;
   }
 
@@ -1143,7 +1144,7 @@ export function renderInvoiceEmailContent(
   const other = Math.max(0, order.discount - coupon - promotion - loyalty);
   const totalRow = (l: string, v: string, color: string = c.ink) =>
     `<tr><td style="padding:5px 0;text-align:${start};font-size:14px;line-height:20px;color:${c.inkSoft};">${l}</td><td align="${end}" style="padding:5px 0;text-align:${end};font-size:14px;line-height:20px;color:${color};">${v}</td></tr>`;
-  const minus = (n: number) => `−${money(n)}`;
+  const minus = (n: number) => money(n, '−');
   const totalsRows = [
     totalRow(escapeHtml(labels.subtotal), money(order.subtotal)),
     coupon > 0
