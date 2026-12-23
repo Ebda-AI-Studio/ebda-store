@@ -1,7 +1,7 @@
 import pino, { type TransportTargetOptions } from 'pino';
 import { config } from '../config';
 import { isWorkers } from './runtime';
-import { createConsoleLogger } from './console-logger';
+import { createConsoleLogger, SECRET_HEADERS } from './console-logger';
 
 function pinoLogger(): pino.Logger {
   // Axiom log drain — replaces the earlier BetterStack/@logtail/pino transport.
@@ -40,10 +40,8 @@ function pinoLogger(): pino.Logger {
       level: config.nodeEnv === 'production' ? 'info' : 'debug',
       base: { env: config.nodeEnv },
       redact: [
-        'req.headers.authorization',
-        'req.headers.cookie',
-        'req.headers["x-csrf-token"]',
-        'req.headers["x-ebda-ssr-auth"]',
+        ...SECRET_HEADERS.map(h => `req.headers["${h}"]`),
+        'res.headers["set-cookie"]',
         'req.body.password',
         'req.body.currentPassword',
         'req.body.newPassword',
