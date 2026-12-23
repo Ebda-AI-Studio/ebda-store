@@ -1,7 +1,7 @@
 {
   "name": "@ebda/foundation",
-  "version": "0.4.25",
-  "foundationCommit": "536289d0a29f021ac505362325772a077af46e61",
+  "version": "0.4.28",
+  "foundationCommit": "91f6e1b771435188291ae0988499233720394be7",
   "private": true,
   "license": "UNLICENSED",
   "exports": {
@@ -44,6 +44,7 @@
     "./snowfall": "./snowfall.ts",
     "./social-icons": "./social-icons.ts",
     "./studio-pages": "./studio-pages.ts",
+    "./table": "./table.ts",
     "./tech": "./tech.ts",
     "./tech.css": "./tech.css",
     "./text": "./text.ts",
