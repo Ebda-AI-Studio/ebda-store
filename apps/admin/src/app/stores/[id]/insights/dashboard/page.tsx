@@ -202,6 +202,7 @@ export default function InsightsDashboardPage() {
                 {formatSignedPercent(aovChange)}
               </p>
             )}
+            <p className="text-xs text-muted-foreground">{t('aovBasis')}</p>
           </div>
 
           {/* MRR / 30d revenue */}
