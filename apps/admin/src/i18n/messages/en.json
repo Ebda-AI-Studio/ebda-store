@@ -6856,6 +6856,7 @@
     "storeUnavailable": "Store unavailable",
     "noStore": "No store",
     "actionLabels": {
+      "billing_pause_ended_store_held": "Bill settled, store still held",
       "platform_closed_stores_viewed": "Opened the closed stores list",
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",

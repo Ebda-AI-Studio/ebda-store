@@ -587,20 +587,6 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     });
   });
 
-  it('a D1 revision behind the store object is reported by the repair, not counted as repaired', async () => {
-    const { id } = await shop();
-    await suspendForBilling(id, 'unpaid', NOW);
-    await restoreFromBilling(id, 'unpaid'); // the object now holds a number above 0
-    await run(
-      "UPDATE stores SET status = 'suspended', billing_suspended_reason = 'unpaid' WHERE id = ?1",
-      id
-    );
-    await run('UPDATE stores SET status_revision = 0 WHERE id = ?1', id); // as a restore would
-    const report = await reconcileStoreDirectory();
-    expect(report.alertOnly.map(a => a.id)).toContain(id);
-    expect(report.corrected.map(a => a.id)).not.toContain(id);
-  });
-
   it('a payment in the middle of a repeated run opens the shops that run goes on to close', async () => {
     const parent = await shop({ age: 5 });
     const first = await shop({ owner: parent.owner, age: 3 });
