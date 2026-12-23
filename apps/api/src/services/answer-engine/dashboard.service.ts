@@ -59,6 +59,7 @@
 import { prisma, Prisma } from '@ebda/database';
 import { storeDb } from '../../lib/repo-factory';
 import { getCachedAnalytics } from '../analytics.service';
+import { readScanFailure } from './scan-failure';
 
 export interface AnswerEngineSummary {
   engines: AnswerEngineSummaryEngine[];
@@ -269,8 +270,13 @@ async function computeAnswerEngineSummary(storeId: string): Promise<AnswerEngine
  * data only changes once a week (the citation-scan cron), so a 300s TTL is
  * comfortably fresh without hammering Neon on every dashboard load.
  */
-export async function getAnswerEngineSummary(storeId: string): Promise<AnswerEngineSummary> {
-  return getCachedAnalytics(`answer-engine:summary:${storeId}`, 300, () =>
+export async function getAnswerEngineSummary(
+  storeId: string
+): Promise<AnswerEngineSummary & { lastFailure: { at: string } | null }> {
+  const summary = await getCachedAnalytics(`answer-engine:summary:${storeId}`, 300, () =>
     computeAnswerEngineSummary(storeId)
   );
+  // Read outside the cache. The merchant gets when, not why: the reason is for the operator.
+  const failure = await readScanFailure(storeId);
+  return { ...summary, lastFailure: failure ? { at: failure.at } : null };
 }

@@ -157,7 +157,9 @@ export class GeminiAnswerEngineProvider implements AnswerEngineProvider {
           throw new AppError(
             502,
             'GEMINI_API_ERROR',
-            fallback.errorMessage ?? `Gemini API returned HTTP ${fallback.status}`
+            fallback.errorMessage ?? `Gemini API returned HTTP ${fallback.status}`,
+            undefined,
+            { cause: { status: fallback.status } }
           );
         }
         response = fallback.body;
@@ -166,7 +168,9 @@ export class GeminiAnswerEngineProvider implements AnswerEngineProvider {
         throw new AppError(
           502,
           'GEMINI_API_ERROR',
-          groundedCall.errorMessage ?? `Gemini API returned HTTP ${groundedCall.status}`
+          groundedCall.errorMessage ?? `Gemini API returned HTTP ${groundedCall.status}`,
+          undefined,
+          { cause: { status: groundedCall.status } }
         );
       }
 

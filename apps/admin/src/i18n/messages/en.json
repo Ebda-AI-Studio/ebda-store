@@ -9817,6 +9817,7 @@
       "lastRunAt": "Last checked {date}",
       "checkNow": "Check now",
       "checkQueued": "The check is running in the background. Come back in a few minutes.",
+      "lastCheckFailed": "The last check on {date} got no answer. You can try again later.",
       "checkFailed": "Could not start the check",
       "aiOff": "AI features are turned off for this store. Turn them on in AI tools, then check again.",
       "aiBillingPaused": "AI tools are paused until the subscription is paid. Pay from the Billing page, then check again.",

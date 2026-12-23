@@ -38,6 +38,13 @@ import {
   runCitationScan,
   type RunCitationScanOptions,
 } from '../../../services/answer-engine/citation-scan.service';
+import {
+  describeFailure,
+  formatFailure,
+  noteScanOutcome,
+  scanFailureOf,
+  type ScanFailure,
+} from '../../../services/answer-engine/scan-failure';
 
 // ---------------------------------------------------------------------------
 // Per-store scan body — isolated so ONE store can never abort the cron
@@ -51,6 +58,8 @@ export interface ScanStoreResult {
   checks: number;
   /** Checks written from an ungrounded fallback — see issue 2119. */
   ungroundedChecks: number;
+  /** Set when the scan got no answer at all: not a scanned store (row 486). */
+  failure?: ScanFailure;
 }
 
 /**
@@ -123,14 +132,36 @@ export async function scanStoreCitations(
     const engineResults = await runInStoreScope(storeId, () => runCitationScan(storeId, opts));
     const checks = engineResults.reduce((sum, r) => sum + r.checks, 0);
     const ungroundedChecks = engineResults.reduce((sum, r) => sum + (r.ungrounded ?? 0), 0);
-    return { storeId, skipped: false, checks, ungroundedChecks };
+    const failure = scanFailureOf(engineResults);
+    if (failure || checks > 0) await noteScanOutcome(storeId, failure);
+    return { storeId, skipped: false, checks, ungroundedChecks, ...(failure ? { failure } : {}) };
   } catch (err) {
     logger.error(
       { storeId, err: err instanceof Error ? err.message : String(err) },
       'answer-engine-citation-scan: per-store scan threw, isolating this store and continuing the cron'
     );
-    return { storeId, skipped: 'error', checks: 0, ungroundedChecks: 0 };
+    const failure = describeFailure('scan_error', err);
+    await noteScanOutcome(storeId, failure);
+    return { storeId, skipped: 'error', checks: 0, ungroundedChecks: 0, failure };
   }
+}
+
+/** Store scope, not one transaction: see `scanStoreCitations` (issue 2076). */
+const scanInStoreScope = (storeId: string, runStartedAt: Date) =>
+  runInStoreScope(storeId, () => runCitationScan(storeId, { runStartedAt }));
+
+/** One per run, however many stores failed. */
+function alertNoAnswer(stores: number, reasons: Record<string, number>) {
+  const summary = Object.entries(reasons)
+    .map(([reason, n]) => `${reason} x${n}`)
+    .join(', ');
+  return sendAlert({
+    level: 'p1',
+    source: 'cron.answer-engine-citation-scan',
+    title: 'Answer-engine citation scan got no answer',
+    body: `${stores} store(s) got no answer this run: ${summary}`,
+    context: { stores, ...reasons },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +223,9 @@ const answerEngineCitationScanCronFn = inngest.createFunction(
     let totalChecks = 0;
     let ungroundedChecks = 0;
     let ungroundedStores = 0;
+    let failedStores = 0;
+    // Reason → number of stores, for the run's one alert.
+    const reasons: Record<string, number> = {};
 
     for (const batch of batches) {
       for (const store of batch) {
@@ -208,11 +242,20 @@ const answerEngineCitationScanCronFn = inngest.createFunction(
           scanStoreCitations(store.id, { runStartedAt })
         );
 
+        if (result.failure) {
+          const reason = formatFailure(result.failure);
+          reasons[reason] = (reasons[reason] ?? 0) + 1;
+        }
         if (result.skipped === 'error') {
           erroredStores += 1;
           continue;
         }
-        if (result.skipped) {
+        if (result.failure) {
+          failedStores += 1;
+          continue;
+        }
+        // No answer and no failure = there was nothing to ask: not scanned either.
+        if (result.skipped || result.checks === 0) {
           skippedStores += 1;
           continue;
         }
@@ -229,6 +272,7 @@ const answerEngineCitationScanCronFn = inngest.createFunction(
         scannedStores,
         skippedStores,
         erroredStores,
+        failedStores,
         totalChecks,
         ungroundedChecks,
       },
@@ -254,11 +298,16 @@ const answerEngineCitationScanCronFn = inngest.createFunction(
       );
     }
 
+    if (failedStores + erroredStores > 0) {
+      await step.run('alert-no-answer', () => alertNoAnswer(failedStores + erroredStores, reasons));
+    }
+
     return {
       stores: stores.length,
       scannedStores,
       skippedStores,
       erroredStores,
+      failedStores,
       totalChecks,
       ungroundedChecks,
     };
@@ -323,9 +372,34 @@ export const answerEngineScanOnDemand: JobDef = inngest.createFunction(
     // sees the correct GUC.
     // See the cron: memoized so a retried `scan` step resumes (#910).
     const runStartedAt = new Date(await step.run('run-started-at', () => dbNowIso()));
-    const engineResults = await step.run('scan', () =>
-      runInStoreScope(storeId, () => runCitationScan(storeId, { runStartedAt }))
-    );
+    const { engineResults, failure } = await step.run('scan', async () => {
+      resetGeminiGroundingWarnOnce();
+      try {
+        const results = await scanInStoreScope(storeId, runStartedAt);
+        const why = scanFailureOf(results);
+        if (why || results.some(r => r.checks > 0)) await noteScanOutcome(storeId, why);
+        return { engineResults: results, failure: why };
+      } catch (err) {
+        logger.error(
+          { storeId, err: err instanceof Error ? err.message : String(err) },
+          'answer-engine-scan-on-demand: the scan threw'
+        );
+        const why = describeFailure('scan_error', err);
+        await noteScanOutcome(storeId, why);
+        return { engineResults: [], failure: why };
+      }
+    });
+
+    if (failure) {
+      await step.run('after-no-answer', async () => {
+        // "Check now" can be pressed again, unless the run bought its calls (empty answer, failed write).
+        if (['provider_error', 'quota_cap_reached', 'scan_error'].includes(failure.kind)) {
+          const { releaseScanHour } = await import('../../../middleware/answer-engine-run-now.js');
+          await releaseScanHour(storeId);
+        }
+        await alertNoAnswer(1, { [formatFailure(failure)]: 1 });
+      });
+    }
 
     logger.info({ storeId, engineResults }, 'answer-engine-scan-on-demand completed');
     return { skipped: false, engineResults };
