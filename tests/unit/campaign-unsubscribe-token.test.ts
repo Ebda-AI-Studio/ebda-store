@@ -12,6 +12,7 @@ const cfg = vi.hoisted(() => ({
 vi.mock('@api/config', () => ({ config: cfg }));
 
 import { signUnsubscribeToken, verifyUnsubscribeToken } from '@api/lib/campaign-unsubscribe-token';
+import { tamper } from '../helpers/tamper';
 
 const STORE = '11111111-1111-4111-8111-111111111111';
 const OTHER_STORE = '22222222-2222-4222-8222-222222222222';
@@ -54,9 +55,7 @@ describe('campaign unsubscribe token', () => {
 
   it('rejects a flipped signature character', () => {
     const token = signUnsubscribeToken(STORE, RECIPIENT);
-    const last = token.slice(-1);
-    const flipped = token.slice(0, -1) + (last === 'A' ? 'B' : 'A');
-    expect(verifyUnsubscribeToken(flipped)).toBeNull();
+    expect(verifyUnsubscribeToken(tamper(token))).toBeNull();
   });
 
   it('rejects a token signed with a different secret', () => {

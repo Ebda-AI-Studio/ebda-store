@@ -110,12 +110,9 @@ import {
 import { SmsConsentService } from '@api/services/sms-consent.service';
 import { SMS_OPT_OUT_TOKEN_V3_LENGTH, verifySmsOptOutToken } from '@api/lib/sms-consent';
 import { storefrontOrigin } from '@ebda/shared';
+import { tamper } from '../helpers/tamper';
 
 let n = 0;
-// Flip the last 12 bits of the MAC so the token ALWAYS differs. `slice(0, -2) + 'AA'` is the original token 1 time in 256 (the consent id is a
-// random uuid, so a MAC ending in `AA` verifies) and made the mutation lane's initial run flaky (issue 1427).
-const tamper = (t: string) =>
-  `${t.slice(0, -2)}${t.slice(-2, -1) === 'B' ? 'C' : 'B'}${t.slice(-1) === 'A' ? 'Q' : 'A'}`;
 const egMobile = () => `010${String(20_000_000 + ++n).padStart(8, '0')}`;
 const spaced = (l: string) => `+20 ${l.slice(1, 4)} ${l.slice(4, 8)} ${l.slice(8)}`;
 const cart = (phone: string, storeId: string) => ({

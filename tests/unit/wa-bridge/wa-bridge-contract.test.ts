@@ -21,6 +21,7 @@ import {
 } from '../../../apps/api/src/lib/wa/bridge/checkout-token';
 import { makeFakePort, S, BK, BUYER } from './fake-port';
 import { CASES } from './cases';
+import { tamper } from '../../helpers/tamper';
 
 // The secret behind the pinned vector key BK (tests/vectors/ebda-wa/buyer-key.json); the bridge recomputes it (WA-2).
 const SECRET = 'ebda-suite-buyer-key-test-v1';
@@ -110,7 +111,7 @@ describe('WhatsAppBridge behaviour', () => {
     });
     expect(JSON.stringify(p)).not.toMatch(/price|total/i);
     expect(verifyCheckoutToken(token, 1_762_800_000_000 + 31 * 60_000)).toBeNull();
-    expect(verifyCheckoutToken(token.slice(0, -2) + 'AA')).toBeNull();
+    expect(verifyCheckoutToken(tamper(token))).toBeNull();
   });
   it('a token minted for another store payload does not verify', () => {
     const t = signCheckoutToken(
