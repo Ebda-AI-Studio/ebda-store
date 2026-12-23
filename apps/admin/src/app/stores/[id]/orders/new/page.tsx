@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { SearchPicker } from '@/components/SearchPicker';
 import { useLocale } from 'next-intl';
 import {
@@ -162,6 +163,11 @@ export default function NewOrderPage() {
     null
   );
   const [loadingVariants, setLoadingVariants] = useState(false);
+  // A product whose variants could not be read: an error with a retry, never a chooser with nothing in it.
+  const [variantsFailed, setVariantsFailed] = useState<{
+    product: ProductSearchResult;
+    message: string;
+  } | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -241,6 +247,7 @@ export default function NewOrderPage() {
     isRtl ? nameAr || name : name || nameAr || name;
 
   const addProduct = async (p: ProductSearchResult) => {
+    setVariantsFailed(null);
     // If the product has variants, fetch them and show the variant picker.
     // The API's rule (any variant row), not the column (W1a re-review minor 4).
     const hasVariants = isVariantProduct(p) || (p.variants?.length ?? 0) > 0;
@@ -251,19 +258,20 @@ export default function NewOrderPage() {
       } else {
         // Need to fetch variants from the dedicated variant endpoint.
         setLoadingVariants(true);
+        setPendingVariantProduct(null);
         try {
           // The endpoint returns `{ product, options, variants }` with the
           // variants at the TOP level (same shape the variants page reads).
           // Reading `product.variants` always gave [] and an empty picker.
-          const { data } = await apiGet<{
+          const { data, error } = await apiGet<{
             variants: ProductVariant[];
           }>(`/api/v1/stores/${storeId}/products/${p.id}/variants`);
-          const variants = data?.variants ?? [];
-          setPendingVariantProduct({ ...p, variants });
-        } catch {
           // No bare-parent fallback: a product with variants is ordered as one
           // of them (C-01) and the API refuses it without one (VARIANT_REQUIRED).
-          toastError(t('errors.variantsLoadFailed'));
+          if (error) setVariantsFailed({ product: p, message: error.message });
+          else setPendingVariantProduct({ ...p, variants: data?.variants ?? [] });
+        } catch {
+          setVariantsFailed({ product: p, message: t('errors.variantsLoadFailed') });
         } finally {
           setLoadingVariants(false);
         }
@@ -765,6 +773,13 @@ export default function NewOrderPage() {
               <p className="mt-2 text-xs text-muted-foreground">
                 {t('productsSection.loadingVariants')}
               </p>
+            )}
+            {variantsFailed && (
+              <ErrorState
+                compact
+                message={variantsFailed.message}
+                onRetry={() => void addProduct(variantsFailed.product)}
+              />
             )}
             {/* Variant picker — shown inline after merchant picks a variant product */}
             {pendingVariantProduct && (

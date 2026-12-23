@@ -129,6 +129,28 @@ describe('Send on a stopped campaign', () => {
 });
 
 describe('the list of recipients', () => {
+  it('a refused request is an error with a retry, never "no recipients yet"', async () => {
+    campaign.status = 'sent';
+    campaign.lastError = null;
+    let refused = true;
+    api.apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('/audience')) return { data: audience, error: null };
+      if (url.includes('/recipients'))
+        return refused
+          ? { data: null, error: { status: 429, code: 'RATE_LIMITED', message: 'slow down' } }
+          : { data: { recipients: [], nextCursor: null }, error: null };
+      return { data: { campaign, statusCounts: null, hasSendHistory: true }, error: null };
+    });
+    show('ar');
+    expect(await screen.findByText('slow down')).toBeTruthy();
+    expect(screen.queryByText(ar.campaigns.detail.noRecipients)).toBeNull();
+
+    refused = false;
+    fireEvent.click(screen.getByRole('button', { name: ar.components.errorState.defaultRetry }));
+    expect(await screen.findByText(ar.campaigns.detail.noRecipients)).toBeTruthy();
+    expect(screen.queryByText('slow down')).toBeNull();
+  });
+
   it.each([
     ['en', en],
     ['ar', ar],

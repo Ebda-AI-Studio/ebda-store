@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { instalmentsSchema, minorToDecimalString } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { ErrorState } from '../../../../../components/ErrorState';
 import { apiGet, apiPut } from '../../../../../lib/api';
 import { buildInstalmentsPayload } from '../../../../../lib/instalments-payload';
 
@@ -38,16 +39,19 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     if (cleanTick > 0) markClean();
   }, [cleanTick, markClean]);
 
+  // A failed read: the empty card must not be saved (or "removed") over the real estimate.
+  const [loadFailed, setLoadFailed] = useState(false);
+
   const load = useCallback(async () => {
-    const { data, error } = await apiGet<{ settings?: Record<string, unknown> }>(
+    setLoadFailed(false);
+    const { data, error } = await apiGet<{ store?: { settings?: Record<string, unknown> } }>(
       `/api/v1/stores/${storeId}`
     );
     if (error) {
-      setMsg({ ok: false, text: t('loadFailed') });
-      setLoaded(true);
+      setLoadFailed(true);
       return;
     }
-    const parsed = instalmentsSchema.safeParse(data?.settings?.instalments);
+    const parsed = instalmentsSchema.safeParse(data?.store?.settings?.instalments);
     if (!parsed.success) {
       setLoaded(true);
       return;
@@ -60,7 +64,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
     setProviderAr(s.providerAr ?? '');
     setMinPrice(s.minPrice ? minorToDecimalString(s.minPrice) : '');
     setLoaded(true);
-  }, [storeId, t]);
+  }, [storeId]);
 
   useEffect(() => {
     void load();
@@ -96,6 +100,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
   // w-full min-w-0: a number input has a width of its own and would push the card past a 360 px phone. min-h-11: 44 px to tap.
   const input =
     'block min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm';
+  if (loadFailed) return <ErrorState message={t('loadFailed')} onRetry={load} />;
   return (
     <section
       className="space-y-3 rounded-md border border-border bg-card p-4 shadow-sm"
@@ -174,7 +179,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" onClick={() => save(false)} disabled={busy}>
+        <Button type="button" onClick={() => save(false)} disabled={busy || !loaded}>
           {t('save')}
         </Button>
         <Button
@@ -183,7 +188,7 @@ export function InstalmentsCard({ storeId }: { storeId: string }) {
           className="text-muted-foreground"
           type="button"
           onClick={() => save(true)}
-          disabled={busy}
+          disabled={busy || !loaded}
         >
           {t('remove')}
         </Button>

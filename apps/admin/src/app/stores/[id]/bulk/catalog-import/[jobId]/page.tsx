@@ -1,8 +1,9 @@
 'use client';
 
 import { codeKey } from '../../shopify-import/_lib/codes';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
@@ -35,6 +36,8 @@ export default function CatalogImportReviewPage() {
 
   const [job, setJob] = useState<JobDetail | null>(null);
   const [items, setItems] = useState<ReviewItem[]>([]);
+  const [itemsError, setItemsError] = useState<string | null>(null);
+  const itemsTab = useRef<Tab | null>(null);
   const [tab, setTab] = useState<Tab>('pending');
   const [categories, setCategories] = useState<
     Array<{ id: string; name: string; nameAr: string | null }>
@@ -47,7 +50,14 @@ export default function CatalogImportReviewPage() {
     const j = await getJob(storeId, jobId);
     if (j.data) setJob(j.data);
     const l = await listItems(storeId, jobId, tab);
-    if (l.data) setItems(l.data.items);
+    setItemsError(l.error ? l.error.message : null);
+    if (l.data) {
+      itemsTab.current = tab;
+      setItems(l.data.items);
+    } else if (itemsTab.current !== tab) {
+      // The rows on screen belong to the previous tab.
+      setItems([]);
+    }
   }, [storeId, jobId, tab]);
 
   useEffect(() => {
@@ -205,9 +215,11 @@ export default function CatalogImportReviewPage() {
       )}
 
       {items.length === 0 ? (
-        <p className="rounded-md border bg-card p-6 text-sm text-muted-foreground">
-          {running ? t('review.waiting') : t('review.empty')}
-        </p>
+        <LoadedList error={itemsError} onRetry={() => void load()} hasRows={false}>
+          <p className="rounded-md border bg-card p-6 text-sm text-muted-foreground">
+            {running ? t('review.waiting') : t('review.empty')}
+          </p>
+        </LoadedList>
       ) : (
         <ul className="space-y-3">
           {items.map(item => (

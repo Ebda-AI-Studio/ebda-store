@@ -43,6 +43,7 @@ import {
 } from '../_components/campaignErrorKeys';
 import { ConfirmDialog } from '../_components/ConfirmDialog';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
@@ -171,6 +172,7 @@ export default function CampaignDetailPage() {
   // Recipients (detail mode only)
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [recipientsCursor, setRecipientsCursor] = useState<string | null>(null);
+  const [recipientsError, setRecipientsError] = useState<string | null>(null);
   const [recipientsLoading, setRecipientsLoading] = useState(false);
   const [recipientsLoadingMore, setRecipientsLoadingMore] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'' | CampaignRecipientStatusValue>('');
@@ -233,9 +235,16 @@ export default function CampaignDetailPage() {
       const qs = new URLSearchParams();
       if (opts.status) qs.set('status', opts.status);
       if (!opts.reset && opts.cursor) qs.set('cursor', opts.cursor);
-      const { data } = await apiGet<{ recipients: Recipient[]; nextCursor: string | null }>(
-        `/api/v1/stores/${storeId}/campaigns/${campaignId}/recipients?${qs.toString()}`
-      );
+      const { data, error: err } = await apiGet<{
+        recipients: Recipient[];
+        nextCursor: string | null;
+      }>(`/api/v1/stores/${storeId}/campaigns/${campaignId}/recipients?${qs.toString()}`);
+      setRecipientsError(err ? err.message : null);
+      if (err && opts.reset) {
+        // The rows on screen belong to the previous filter.
+        setRecipients([]);
+        setRecipientsCursor(null);
+      }
       if (data) {
         setRecipients(prev => (opts.reset ? data.recipients : [...prev, ...data.recipients]));
         setRecipientsCursor(data.nextCursor);
@@ -925,17 +934,31 @@ export default function CampaignDetailPage() {
 
               {recipientsLoading ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">{tc('loading')}</p>
-              ) : recipients.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  {tD('noRecipients')}
-                </p>
               ) : (
-                <DataTable<Recipient>
-                  ariaLabel={tD('recipientsHeading')}
-                  columns={recipientColumns}
-                  rows={recipients}
-                  rowKey={r => r.id}
-                />
+                <LoadedList
+                  error={recipientsError}
+                  onRetry={() =>
+                    void fetchRecipients({
+                      reset: recipients.length === 0,
+                      cursor: recipientsCursor,
+                      status: statusFilter,
+                    })
+                  }
+                  hasRows={recipients.length > 0}
+                >
+                  {recipients.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      {tD('noRecipients')}
+                    </p>
+                  ) : (
+                    <DataTable<Recipient>
+                      ariaLabel={tD('recipientsHeading')}
+                      columns={recipientColumns}
+                      rows={recipients}
+                      rowKey={r => r.id}
+                    />
+                  )}
+                </LoadedList>
               )}
 
               {recipientsCursor && (

@@ -10,6 +10,7 @@ import { AdminLayout } from '../../../../components/AdminLayout';
 import { PlanLimitNotice } from '@/components/billing/PlanLimitNotice';
 import { apiGet, apiPost, apiDelete, fieldErrorsFrom } from '../../../../lib/api';
 import { FieldError } from '../../../../components/FieldError';
+import { LoadedList } from '@/components/LoadedList';
 import { useAuth } from '../../../../lib/auth';
 import { useRouter } from 'next/navigation';
 import { useT } from '@/i18n/useT';
@@ -286,12 +287,6 @@ export default function StoreStaffPage() {
     >
       <PlanLimitNotice storeId={storeId} keys={['maxStaff']} />
 
-      {error && !isLoading && (
-        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive-ink">
-          {error}
-        </div>
-      )}
-
       {isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -307,33 +302,35 @@ export default function StoreStaffPage() {
           ))}
         </div>
       ) : (
-        <DataTable<StaffMember>
-          ariaLabel={t('table.ariaLabel')}
-          columns={columns}
-          rows={staff}
-          rowKey={member => member.membershipId}
-          emptyState={
-            <div className="rounded-md border bg-card shadow-sm px-6 py-12 text-center">
-              <div className="flex flex-col items-center">
-                <svg
-                  className="h-12 w-12 text-muted-foreground"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={1}
-                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
-                  />
-                </svg>
-                <p className="mt-4 text-muted-foreground">{t('empty.title')}</p>
-                <p className="text-sm text-muted-foreground mt-1">{t('empty.description')}</p>
+        <LoadedList error={error} onRetry={() => void fetchStaff()} hasRows={staff.length > 0}>
+          <DataTable<StaffMember>
+            ariaLabel={t('table.ariaLabel')}
+            columns={columns}
+            rows={staff}
+            rowKey={member => member.membershipId}
+            emptyState={
+              <div className="rounded-md border bg-card shadow-sm px-6 py-12 text-center">
+                <div className="flex flex-col items-center">
+                  <svg
+                    className="h-12 w-12 text-muted-foreground"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={1}
+                      d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+                    />
+                  </svg>
+                  <p className="mt-4 text-muted-foreground">{t('empty.title')}</p>
+                  <p className="text-sm text-muted-foreground mt-1">{t('empty.description')}</p>
+                </div>
               </div>
-            </div>
-          }
-        />
+            }
+          />
+        </LoadedList>
       )}
 
       {invites.length > 0 && (
