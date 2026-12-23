@@ -1158,7 +1158,9 @@ export function createApp() {
       // Without TOTP the challenge signs nobody in (/login/mfa refuses it): it only opens the slow way back for a lost passkey.
       return c.json({
         success: true,
-        data: hasTotp ? { mfaRequired: true, challenge } : { secondFactorRequired: true, challenge },
+        data: hasTotp
+          ? { mfaRequired: true, challenge }
+          : { secondFactorRequired: true, challenge },
       });
     }
     return c.json({ success: true, data: await sessionResponse(c, user, 'pwd', aud) });
