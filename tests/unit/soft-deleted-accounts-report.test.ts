@@ -42,7 +42,10 @@ vi.mock('@api/services/alerts.service', () => ({
   sendAlert: async (a: never) => void h.alerts.push(a),
 }));
 vi.mock('@api/lib/repo-factory', () => ({ storeRepo: vi.fn(), storeMoney: vi.fn() }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
