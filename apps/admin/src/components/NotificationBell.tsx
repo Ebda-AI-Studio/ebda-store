@@ -9,6 +9,7 @@ import { useLocale } from 'next-intl';
 import { useAttention } from '../hooks/useAttention';
 import { useNotifications } from '@/contexts/NotificationContext';
 import { formatDistanceToNow } from 'date-fns';
+import { ar as arLocale } from 'date-fns/locale';
 import { useT } from '@/i18n/useT';
 import { TONE_CLASSES, getStatusEntry } from '@/lib/status-tones';
 
@@ -270,7 +271,10 @@ export function NotificationBell() {
                             {notification.message}
                           </p>
                           <p className="text-xs text-muted-foreground dark:text-muted-foreground mt-1">
-                            {formatDistanceToNow(notification.createdAt, { addSuffix: true })}
+                            {formatDistanceToNow(notification.createdAt, {
+                              addSuffix: true,
+                              ...(lang === 'ar' ? { locale: arLocale } : {}),
+                            })}
                           </p>
                         </div>
                       </div>

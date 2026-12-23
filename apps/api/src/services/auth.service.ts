@@ -12,6 +12,7 @@ import {
   revokeIdentityIfManaged,
   updateIdentityProfile,
 } from '../lib/identity-client';
+import { platformAdminCannotClose } from './account-closure-operator';
 import { isDemoOwnerEmail } from './demo-owner-guard';
 import { postgresRemovedOnThisWorker } from '../lib/postgres-present';
 import { hubOnD1, hubOwnedStores } from '../lib/platform-hub';
@@ -2978,12 +2979,7 @@ export class AuthService {
   private static async eraseHubUser(userId: string): Promise<EraseOutcome> {
     const acct = (await getAccountsBrief([userId]))[0];
     if (!acct) throw new AppError(404, 'NOT_FOUND', 'User not found');
-    if (acct.role === 'super_admin')
-      throw new AppError(
-        409,
-        'OPERATOR_ONLY',
-        'Platform administrators are removed by the platform operator.'
-      );
+    if (acct.role === 'super_admin') throw platformAdminCannotClose();
     const owned = (await hubOwnedStores([userId])).get(userId) ?? [];
     if (owned.length > 0)
       throw new AppError(

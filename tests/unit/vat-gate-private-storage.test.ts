@@ -41,7 +41,10 @@ vi.mock('@api/lib/lazy-modules', () => {
     loadS3Presigner: async () => ({}),
   };
 });
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/store.service', () => ({ bustStoreCachesById: vi.fn() }));
 vi.mock('@api/lib/after-tenant-commit', () => ({
   deferAfterTenantCommit: (_n: string, run: () => Promise<unknown>) => run(),

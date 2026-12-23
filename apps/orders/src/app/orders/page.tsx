@@ -71,7 +71,12 @@ function interpolate(template: string, vars: Record<string, string | number>): s
 }
 
 export default function OrdersListPage() {
-  const { selectedStoreId, isLoading: storeLoading } = useStore();
+  const {
+    selectedStoreId,
+    isLoading: storeLoading,
+    loadFailed: storesFailed,
+    reload: reloadStores,
+  } = useStore();
   const { isLoading: authLoading, isAuthenticated, user } = useAuth();
   const { t, dir, locale } = useLanguage();
   const { notify } = useToast();
@@ -604,6 +609,22 @@ export default function OrdersListPage() {
           </div>
         )}
 
+        {storesFailed && !blocked && (
+          <div
+            role="alert"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink"
+          >
+            <span className="min-w-0">{t.orders.error}</span>
+            <button
+              type="button"
+              onClick={reloadStores}
+              className="inline-flex h-11 min-w-[44px] shrink-0 items-center rounded-full border border-destructive/30 px-4 text-sm font-semibold text-destructive-ink active:bg-destructive/10"
+            >
+              {t.orders.retry}
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink">
             <span className="min-w-0">{error}</span>
@@ -626,7 +647,7 @@ export default function OrdersListPage() {
           </div>
         )}
 
-        {(isLoading || blocked) && (
+        {(isLoading || blocked) && !(storesFailed && !blocked) && (
           <div className="space-y-3">
             {[0, 1, 2, 3].map(i => (
               <div

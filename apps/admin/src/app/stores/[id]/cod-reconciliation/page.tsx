@@ -13,6 +13,7 @@ import { useT } from '@/i18n/useT';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { ShippingTabs } from '../shipping/_components/ShippingTabs';
 import { formatMoney } from '../orders/[orderId]/_components/format';
+import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
@@ -109,6 +110,7 @@ export default function CodReconciliationPage() {
 
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const [carrierFilter, setCarrierFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -121,8 +123,12 @@ export default function CodReconciliationPage() {
     const qs = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
     if (status) qs.set('status', status);
     if (carrierFilter) qs.set('carrier', carrierFilter);
-    const { data } = await apiGet<Report>(`/api/v1/stores/${storeId}/cod-reconciliation?${qs}`);
-    if (data) setReport(data);
+    const { data, error } = await apiGet<Report>(
+      `/api/v1/stores/${storeId}/cod-reconciliation?${qs}`
+    );
+    setLoadError(error ? error.message : null);
+    // On a failure nothing stays: the figures on screen belong to the previous page or filter.
+    setReport(data ?? null);
     setLoading(false);
   }, [storeId, page, status, carrierFilter]);
 
@@ -326,76 +332,78 @@ export default function CodReconciliationPage() {
               </select>
             </div>
 
-            <div className="overflow-x-auto rounded-md border border-border bg-card">
-              <table className="w-full text-sm">
-                <caption className="sr-only">{t('tableLabel')}</caption>
-                <thead className="text-xs text-muted-foreground">
-                  <tr className="text-start">
-                    {[
-                      'order',
-                      'carrier',
-                      'tracking',
-                      'owed',
-                      'collected',
-                      'fees',
-                      'net',
-                      'open',
-                      'status',
-                    ].map(h => (
-                      <th key={h} scope="col" className="px-3 py-2 text-start font-medium">
-                        {t(`columns.${h}`)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {report?.rows.length === 0 && (
-                    <tr>
-                      <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
-                        {t('empty')}
-                      </td>
+            <LoadedList error={loadError} onRetry={() => void load()} hasRows={false}>
+              <div className="overflow-x-auto rounded-md border border-border bg-card">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">{t('tableLabel')}</caption>
+                  <thead className="text-xs text-muted-foreground">
+                    <tr className="text-start">
+                      {[
+                        'order',
+                        'carrier',
+                        'tracking',
+                        'owed',
+                        'collected',
+                        'fees',
+                        'net',
+                        'open',
+                        'status',
+                      ].map(h => (
+                        <th key={h} scope="col" className="px-3 py-2 text-start font-medium">
+                          {t(`columns.${h}`)}
+                        </th>
+                      ))}
                     </tr>
-                  )}
-                  {report?.rows.map(r => (
-                    <tr key={r.shipmentId} className="border-t border-border align-top">
-                      <td className="px-3 py-2 font-medium">{r.orderNumber}</td>
-                      <td className="px-3 py-2">
-                        <span className="inline-flex items-center gap-2">
-                          <ProviderLogo code={r.carrier} name={carrierName(r)} size="sm" />
-                          {carrierName(r)}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 font-mono text-sm">{r.trackingNumber ?? '—'}</td>
-                      <td className="px-3 py-2">{formatMoney(r.result.owed)}</td>
-                      <td className="px-3 py-2">
-                        {formatMoney(r.result.gross)}
-                        {r.lines.length > 1 && (
-                          <span className="block text-xs text-muted-foreground">
-                            {t('lines', { count: r.lines.length })}
+                  </thead>
+                  <tbody>
+                    {report?.rows.length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
+                          {t('empty')}
+                        </td>
+                      </tr>
+                    )}
+                    {report?.rows.map(r => (
+                      <tr key={r.shipmentId} className="border-t border-border align-top">
+                        <td className="px-3 py-2 font-medium">{r.orderNumber}</td>
+                        <td className="px-3 py-2">
+                          <span className="inline-flex items-center gap-2">
+                            <ProviderLogo code={r.carrier} name={carrierName(r)} size="sm" />
+                            {carrierName(r)}
                           </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">{formatMoney(r.result.fees)}</td>
-                      <td className="px-3 py-2">{formatMoney(r.result.net)}</td>
-                      <td className="px-3 py-2">
-                        {r.result.over > 0 ? (
-                          <SignedNumber
-                            value={r.result.over}
-                            plus
-                            format={abs => formatMoney(abs)}
-                          />
-                        ) : (
-                          formatMoney(r.result.outstanding)
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <OrderStatusBadge status={r.result.status} family="codReconciliation" />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-sm">{r.trackingNumber ?? '—'}</td>
+                        <td className="px-3 py-2">{formatMoney(r.result.owed)}</td>
+                        <td className="px-3 py-2">
+                          {formatMoney(r.result.gross)}
+                          {r.lines.length > 1 && (
+                            <span className="block text-xs text-muted-foreground">
+                              {t('lines', { count: r.lines.length })}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">{formatMoney(r.result.fees)}</td>
+                        <td className="px-3 py-2">{formatMoney(r.result.net)}</td>
+                        <td className="px-3 py-2">
+                          {r.result.over > 0 ? (
+                            <SignedNumber
+                              value={r.result.over}
+                              plus
+                              format={abs => formatMoney(abs)}
+                            />
+                          ) : (
+                            formatMoney(r.result.outstanding)
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <OrderStatusBadge status={r.result.status} family="codReconciliation" />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </LoadedList>
 
             {pages > 1 && (
               <div className="mt-3 flex items-center justify-between text-sm">

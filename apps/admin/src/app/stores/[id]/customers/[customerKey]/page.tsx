@@ -10,6 +10,7 @@ import { apiGet, apiPut, apiPost, apiFetch } from '../../../../../lib/api';
 import { useAuth } from '../../../../../lib/auth';
 import { EraseCustomerModal } from './_components/EraseCustomerModal';
 import { CustomerWalletCard } from './_components/CustomerWalletCard';
+import { CustomerSignInCard } from './_components/CustomerSignInCard';
 import { useFeatures } from '../../../../../hooks/useFeatures';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
@@ -41,6 +42,8 @@ interface CustomerDetail {
   country: string;
   postalCode: string;
   accountCreatedAt: string | null;
+  /** Registered customers only: `active`, `inactive` or `suspended`. */
+  accountStatus?: string | null;
   // Null for a registered shopper who has never placed an order (#1882) —
   // the aggregation is otherwise entirely order-derived.
   firstOrderDate: string | null;
@@ -763,6 +766,18 @@ export default function CustomerDetailPage() {
                   onBalance={setWalletBalance}
                 />
               )}
+
+              {/* Sign-in: block or unblock a registered customer (owner only, row 3807). */}
+              {!customer.isGuest &&
+                canManagePrivacy &&
+                (customer.accountStatus === 'active' || customer.accountStatus === 'suspended') && (
+                  <CustomerSignInCard
+                    storeId={storeId}
+                    customerId={customer.id}
+                    status={customer.accountStatus}
+                    onChanged={accountStatus => setCustomer(c => (c ? { ...c, accountStatus } : c))}
+                  />
+                )}
 
               {/* Privacy & data — merchant-initiated erasure/export.
                   Registered customers only: a guest has no User row for

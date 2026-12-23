@@ -174,6 +174,8 @@ export default function AffiliateAuditTrailPage() {
         ),
         apiGet<{ affiliate: AffiliateInfo }>(`/api/v1/stores/${storeId}/affiliates/${affiliateId}`),
       ]);
+      // apiGet answers a failure in `error`, it does not throw: unread, a refusal looked like "no events".
+      if (eventsRes.error) setError(eventsRes.error.message || t('loadError'));
       if (eventsRes.data) setEvents(eventsRes.data.events ?? []);
       if (affiliateRes.data) setAffiliate(affiliateRes.data.affiliate ?? null);
     } catch {

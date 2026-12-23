@@ -28,7 +28,6 @@ import {
   FREE_PLAN_CODE,
   INSTAPAY_GRACE_DAYS,
   addDays,
-  addInterval,
   isGrantedPlan,
   isInterval,
   intervalOfPeriod,

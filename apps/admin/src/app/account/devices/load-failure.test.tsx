@@ -51,6 +51,7 @@ describe('a failed load', () => {
     'delivery',
   ])('%s draws the error state', page => {
     const src = readFileSync(join(__dirname, '../../stores/[id]', page, 'page.tsx'), 'utf8');
-    expect(src).toContain('<ErrorState message={loadError}');
+    // the affiliates page shows either of its two reads in the one block, so the expression may go on
+    expect(src).toMatch(/<ErrorState message=\{loadError\b/);
   });
 });

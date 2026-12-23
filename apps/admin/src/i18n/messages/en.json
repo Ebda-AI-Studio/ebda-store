@@ -1624,6 +1624,7 @@
         "invoiceLoadHttp": "The server returned error {status}. Try again.",
         "searchTooBroad": "That search matches too many orders. Type more of the name, order number or phone."
       },
+      "returnedInFull": "Returned in full",
       "agentBadge": "Agent",
       "newOrder": "New phone order",
       "moreMenu": "More order options"
@@ -1786,6 +1787,7 @@
       "web": "Web",
       "mobile": "Mobile",
       "pos": "POS",
+      "returnedInFull": "Returned in full",
       "agent": "Agent",
       "customer": "Customer",
       "phone": "Phone",
@@ -2196,6 +2198,9 @@
       "linkCopied": "Link copied to clipboard",
       "clipboardError": "Could not access clipboard — copy the link manually",
       "issueFailed": "Failed to issue payment link",
+      "notConfirmed": "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+      "sameLink": "This is the link you already have. No new one was made.",
+      "inProgress": "This order is being processed. Wait a moment and try again.",
       "copyAria": "Copy payment link",
       "openAria": "Open payment link",
       "issueNewLink": "Issue a new link",
@@ -2212,7 +2217,7 @@
       "successGenerated": "✓ Payment link generated",
       "paymentUrlLabel": "Payment URL",
       "copyButton": "Copy",
-      "paidAutoUpdateNote": "The customer can pay anytime from this link. Once paid, the order's payment status updates automatically via webhook.",
+      "paidAutoUpdateNote": "The link works for a limited time (with Paymob and Kashier: 60 minutes from when it was made). Once the customer pays, the order's payment status updates by itself.",
       "doneButton": "Done"
     }
   },
@@ -2336,6 +2341,20 @@
       "statusRefunded": "Refunded",
       "refundedOn": "on",
       "refundedReason": "reason:",
+      "signIn": {
+        "title": "Sign-in",
+        "open": "This customer can sign in to their account.",
+        "blocked": "Blocked: this customer cannot sign in.",
+        "block": "Block sign-in",
+        "unblock": "Unblock",
+        "confirmTitle": "Block this customer's sign-in?",
+        "confirmStops": "They are signed out now and cannot sign in, so they cannot see their account or old orders there, or use any store credit.",
+        "confirmStill": "They can still browse your shop and order as a guest.",
+        "confirmUndo": "You can unblock them here at any time.",
+        "confirmBlock": "Yes, block",
+        "cancel": "Cancel",
+        "failed": "The change was not saved. Try again."
+      },
       "privacy": {
         "sectionTitle": "Privacy & data",
         "sectionSubtitle": "Merchant-initiated data-subject request handling",

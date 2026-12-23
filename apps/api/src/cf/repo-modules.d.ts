@@ -585,4 +585,12 @@ declare module '@ebda-src/repo' {
       opts?: { idempotencyKey?: string }
     ): Promise<unknown[]>;
   };
+  /** The mark of an unfinished backup restore (do/restore-marker.ts). */
+  interface MarkerSql {
+    exec(query: string, ...bindings: unknown[]): { toArray(): Array<Record<string, unknown>> };
+  }
+  export function unfinishedRestore(sql: MarkerSql): { withAuth: boolean } | undefined;
+  export function markRestoreUnfinished(sql: MarkerSql, withAuth: boolean): void;
+  export function clearUnfinishedRestore(sql: MarkerSql): void;
+  export function lowerGoldReprice(sql: MarkerSql): void;
 }

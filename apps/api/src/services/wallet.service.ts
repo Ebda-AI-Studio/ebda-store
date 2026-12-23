@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { customerRow, customerRows, isLiveCustomer } from '../lib/customer-directory';
+import { customerRow, customerRows } from '../lib/customer-directory';
 import { storeCustomerWhere } from '../lib/store-customer';
 import {
   currentStoreId,

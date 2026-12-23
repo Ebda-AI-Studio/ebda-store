@@ -28,7 +28,9 @@ vi.mock('../../middleware/store-access', () => ({
 vi.mock('../../middleware/tenant-context', () => ({
   tenantContext: (_q: express.Request, _r: express.Response, n: express.NextFunction) => n(),
 }));
-vi.mock('../../middleware/security', () => ({
+vi.mock('../../middleware/security', async () => ({
+  ...(await import('../../middleware/__tests__/open-limiters.js')).openLimiters,
+
   auditLog: (...a: unknown[]) => audit(...a),
   publicLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),
   writeLimiter: (_q: unknown, _r: unknown, n: () => void) => n(),

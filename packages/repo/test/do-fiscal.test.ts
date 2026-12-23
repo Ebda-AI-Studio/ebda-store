@@ -520,7 +520,10 @@ describe('COD-RECEIPT-ATOMIC-1: every DO path that turns a COD order paid issues
       },
       confirmed: null,
     });
-    expect(out.alerts ?? []).toEqual([]);
+    // the one alert is the merchant's "paid online, do not collect cash" (LOOK-PAY-CHECK-1222): the order was a cash order
+    expect(out.alerts.map((a: { kind: string; orderId: string }) => [a.kind, a.orderId])).toEqual([
+      ['paid_online_cash_chosen', o],
+    ]);
     expect(r.docs().map(d => [d.order_id, d.number])).toEqual([[o, 'RCT-000001']]);
     // a replayed webhook issues nothing more
     op(r, 'paymentWebhook', {

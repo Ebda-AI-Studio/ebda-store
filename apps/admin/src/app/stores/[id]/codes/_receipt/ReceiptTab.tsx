@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../../lib/api';
 import { ReceiptBarcodePicker } from '../../../../../components/ReceiptBarcodePicker';
+import { ErrorState } from '../../../../../components/ErrorState';
 
 /** The order barcode on receipts, packing slips and invoices (moved here from the delivery page). */
 export function ReceiptTab({ storeId }: { storeId: string }) {
@@ -13,19 +14,27 @@ export function ReceiptTab({ storeId }: { storeId: string }) {
     shape: undefined,
   });
 
+  // A failed read: the picker would choose "plain", and Save would write it over the shop's own shape.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let alive = true;
+    setLoadError(null);
     apiGet<{ store: { settings?: { receiptBarcodeShape?: string } } }>(
       `/api/v1/stores/${storeId}`
-    ).then(
-      ({ data }) =>
-        alive && setState({ loaded: true, shape: data?.store?.settings?.receiptBarcodeShape })
-    );
+    ).then(({ data, error }) => {
+      if (!alive) return;
+      if (error) setLoadError(error.message);
+      else setState({ loaded: true, shape: data?.store?.settings?.receiptBarcodeShape });
+    });
     return () => {
       alive = false;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
+  if (loadError !== null)
+    return <ErrorState message={loadError} onRetry={() => setAttempt(n => n + 1)} />;
   if (!state.loaded)
     return (
       <div className="flex h-40 items-center justify-center">

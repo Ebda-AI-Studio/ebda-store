@@ -35,7 +35,10 @@ vi.mock('@ebda/database', async importOriginal => {
 });
 vi.mock('@api/services/ai.service', () => ({ AIService: { proposeStoreCategories: m.propose } }));
 vi.mock('@api/lib/public-cache', () => ({ invalidateStoreProductCaches: m.invalidate }));
-vi.mock('@api/middleware/security', () => ({ auditLog: m.audit }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: m.audit,
+}));
 
 import {
   proposeStoreCategories,

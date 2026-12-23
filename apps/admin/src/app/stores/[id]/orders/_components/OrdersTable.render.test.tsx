@@ -262,3 +262,22 @@ describe('mark paid in the bulk bar (row 3882)', () => {
     expect(screen.queryByText('markPaid')).toBeNull();
   });
 });
+
+describe('OrdersTable returned-in-full label (row 4240)', () => {
+  const table = (returnedInFull?: boolean) =>
+    renderTable(
+      [baseOrder({ id: 'o1', status: 'delivered', paymentStatus: 'paid', returnedInFull })],
+      false
+    );
+
+  it('shows the label beside the unchanged status', () => {
+    table(true);
+    expect(screen.getByText('returnedInFull')).toBeTruthy();
+    expect(screen.getByText('delivered')).toBeTruthy();
+  });
+
+  it('shows no label otherwise', () => {
+    table();
+    expect(screen.queryByText('returnedInFull')).toBeNull();
+  });
+});

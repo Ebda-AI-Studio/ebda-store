@@ -8,6 +8,7 @@ import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
 import { FormFooter } from '@/components/FormFooter';
+import { ErrorState } from '@/components/ErrorState';
 import { PageState } from '@/components/PageState';
 import { apiGet, apiPost } from '@/lib/api';
 import { isVariantProduct } from '@/lib/variant-product';
@@ -84,6 +85,8 @@ export default function NewPurchaseOrderPage() {
   const [products, setProducts] = useState<ProductOption[]>([]);
   // Variants per product id, fetched when a variant product is picked.
   const [variantsByProduct, setVariantsByProduct] = useState<Record<string, VariantOption[]>>({});
+  // Products whose variants could not be read, with the reason: an error with a retry, never an empty chooser.
+  const [variantsFailed, setVariantsFailed] = useState<Record<string, string | undefined>>({});
   const isAr = useLocale() === 'ar';
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState('');
@@ -129,12 +132,18 @@ export default function NewPurchaseOrderPage() {
 
   function selectProduct(i: number, productId: string) {
     updateLine(i, { productId, variantId: '' });
+    loadVariants(productId);
+  }
+
+  function loadVariants(productId: string) {
     if (!productId || !productHasVariants(productId) || variantsByProduct[productId]) return;
     // The endpoint returns `{ product, options, variants }` with the variants
     // at the TOP level (same shape the orders/new picker reads).
     apiGet<{ variants: VariantOption[] }>(
       `/api/v1/stores/${storeId}/products/${productId}/variants`
-    ).then(({ data }) => {
+    ).then(({ data, error: readError }) => {
+      setVariantsFailed(cur => ({ ...cur, [productId]: readError?.message }));
+      if (readError) return;
       setVariantsByProduct(cur => ({
         ...cur,
         // A disabled variant is not stock (inventory-model.md) — not orderable here.
@@ -180,6 +189,16 @@ export default function NewPurchaseOrderPage() {
         // Only a product WITH variants gets a picker; a plain product's line
         // has no variant to name.
         if (!line.productId || !productHasVariants(line.productId)) return null;
+        const readFailure = variantsFailed[line.productId];
+        if (readFailure !== undefined) {
+          return (
+            <ErrorState
+              compact
+              message={readFailure}
+              onRetry={() => loadVariants(line.productId)}
+            />
+          );
+        }
         return (
           <select
             value={line.variantId}

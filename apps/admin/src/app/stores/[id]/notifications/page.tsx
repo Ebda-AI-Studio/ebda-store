@@ -57,6 +57,7 @@ export default function NotificationsPage() {
   const [whatsapp, setWhatsapp] = useState<WhatsAppStatus>({ kind: 'loading' });
   const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [logsTotal, setLogsTotal] = useState(0);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [logsPage, setLogsPage] = useState(1);
   const logsLimit = 10;
   const [logsChannelFilter, setLogsChannelFilter] = useState('all');
@@ -137,7 +138,12 @@ export default function NotificationsPage() {
     if (logsChannelFilter !== 'all') qs.set('channel', logsChannelFilter);
     if (logsStatusFilter !== 'all') qs.set('status', logsStatusFilter);
 
-    const { data } = await apiGet<LogsData>(`/api/v1/stores/${storeId}/notifications/logs?${qs}`);
+    const { data, error } = await apiGet<LogsData>(
+      `/api/v1/stores/${storeId}/notifications/logs?${qs}`
+    );
+    setLogsError(error ? error.message : null);
+    // The rows on screen belong to the previous page or filter.
+    if (error) setLogs([]);
     if (data) {
       setLogs(data.logs || []);
       setLogsTotal(data.total || 0);
@@ -401,6 +407,8 @@ export default function NotificationsPage() {
 
           <NotificationsLog
             logs={logs}
+            error={logsError}
+            onRetry={() => void fetchLogs()}
             total={logsTotal}
             page={logsPage}
             limit={logsLimit}

@@ -687,7 +687,9 @@ describe('routes: owner only, tenant from the path, key required', () => {
       requireStoreAccess: (req: any, res: any, next: any) =>
         req.params.storeId === 'store-a' ? next() : res.status(404).json({ success: false }),
     }));
-    vi.doMock('@api/middleware/security', () => ({
+    vi.doMock('@api/middleware/security', async () => ({
+      ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
       auditLog: vi.fn(),
       adminReadLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),
     }));

@@ -21,6 +21,8 @@ interface PaymentLinkResult {
   instruction?: { kind: string; code?: string };
   invoiceId?: string;
   notifyVia: 'link';
+  /** The earlier link was handed back: nothing new was made. */
+  reused?: boolean;
 }
 
 /**
@@ -61,7 +63,14 @@ export function PaymentLinkButton({
         { notifyVia: 'link' }
       );
       if (apiError || !data) {
-        notify(apiError?.message || ta.issueLinkFailed, 'error');
+        notify(
+          apiError?.code === 'PAYMENT_NOT_CONFIRMED'
+            ? ta.linkNotConfirmed
+            : apiError?.code === 'PAYMENT_IN_PROGRESS'
+              ? ta.linkInProgress
+              : apiError?.message || ta.issueLinkFailed,
+          'error'
+        );
         return;
       }
       setResult(data);
@@ -217,7 +226,9 @@ export function PaymentLinkButton({
             ) : (
               <div className="space-y-4">
                 <div className="rounded-xl border border-success/20 bg-success/10 p-4">
-                  <p className="text-sm font-semibold text-success-ink">{ta.linkGenerated}</p>
+                  <p className="text-sm font-semibold text-success-ink">
+                    {result.reused ? ta.sameLink : ta.linkGenerated}
+                  </p>
                 </div>
                 <div>
                   <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">

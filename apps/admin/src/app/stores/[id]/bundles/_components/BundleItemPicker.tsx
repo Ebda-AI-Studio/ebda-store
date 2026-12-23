@@ -33,6 +33,7 @@ import { apiGet } from '../../../../../lib/api';
 import { isVariantProduct } from '../../../../../lib/variant-product';
 import { formatPrice } from '@/lib/format';
 import { extractVariantOptions } from '../bundlePricing';
+import { ErrorState } from '@/components/ErrorState';
 import { SearchPicker } from '@/components/SearchPicker';
 
 import { Button } from '@/components/ui/Button';
@@ -93,6 +94,11 @@ export function BundleItemPicker({ storeId, value, onChange }: BundleItemPickerP
   );
   const [variantOptions, setVariantOptions] = useState<ProductVariantResult[]>([]);
   const [loadingVariants, setLoadingVariants] = useState(false);
+  // A product whose variants could not be read: an error with a retry, never a chooser with nothing in it.
+  const [variantsFailed, setVariantsFailed] = useState<{
+    product: ProductSearchResult;
+    message: string;
+  } | null>(null);
 
   const atLimit = value.length >= MAX_BUNDLE_ITEMS;
 
@@ -142,10 +148,16 @@ export function BundleItemPicker({ storeId, value, onChange }: BundleItemPickerP
     }
 
     setLoadingVariants(true);
+    setVariantsFailed(null);
+    setPendingVariantProduct(null);
     try {
-      const { data } = await apiGet<{ variants: ProductVariantResult[] }>(
+      const { data, error } = await apiGet<{ variants: ProductVariantResult[] }>(
         `/api/v1/stores/${storeId}/products/${p.id}/variants`
       );
+      if (error) {
+        setVariantsFailed({ product: p, message: error.message });
+        return;
+      }
       setVariantOptions(extractVariantOptions(data));
       setPendingVariantProduct(p);
     } finally {
@@ -209,6 +221,13 @@ export function BundleItemPicker({ storeId, value, onChange }: BundleItemPickerP
           />
           {loadingVariants && (
             <p className="mt-2 text-xs text-muted-foreground">{t('loadingVariants')}</p>
+          )}
+          {variantsFailed && (
+            <ErrorState
+              compact
+              message={variantsFailed.message}
+              onRetry={() => void selectProduct(variantsFailed.product)}
+            />
           )}
           {pendingVariantProduct && (
             <div className="mt-3 rounded-md border border-border bg-muted/30 p-3">

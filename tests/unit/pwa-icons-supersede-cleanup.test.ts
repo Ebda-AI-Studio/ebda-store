@@ -32,7 +32,9 @@ vi.mock('@api/middleware/auth', () => ({
 }));
 vi.mock('@api/middleware/store-access', () => ({ requireStoreAccess: h.pass }));
 vi.mock('@api/middleware/feature-gate', () => ({ requireFeature: () => h.pass }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   uploadLimiter: h.pass,
   dailyUploadLimiter: h.pass,
   auditLog: vi.fn().mockResolvedValue(undefined),

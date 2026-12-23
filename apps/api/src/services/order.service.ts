@@ -31,7 +31,6 @@ import {
   allocateBundlePrice,
   codFeeForOrder,
   computeOrderAmounts,
-  fromMinor,
   minorToDecimalString,
   normalizePhoneForStorage,
   normalizeArabicSearch,
@@ -101,6 +100,7 @@ import { affiliateService } from './affiliate.service';
 import { auditLog } from '../middleware/security';
 import { hasCapturedPayment, shouldApplyRefundEffects } from './order-refund-gating';
 import { refundedTotal, WALLET_REFUND_TYPES } from './order-refunded-total';
+import { returnedInFullIds } from '../lib/order-refunds';
 import logger from '../lib/logger';
 import { lineAllowsBackorder } from '../lib/effective-inventory';
 import { frozenTaxInvoiceFields, resolveActiveTaxRate } from '../lib/order-tax';
@@ -721,6 +721,14 @@ export class OrderService {
       : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
+    // Row 4240: a label for orders that came back in full. Display only: the list must still load.
+    const full = await returnedInFullIds(
+      storeId,
+      pageRows as unknown as Parameters<typeof returnedInFullIds>[1]
+    ).catch(err => {
+      logger.warn({ err, storeId }, '[order.list] returned-in-full label unavailable');
+      return new Set<string>();
+    });
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
     // method is the provider of the completed payment, else of the newest one (same rule as the detail card).
     const orders = pageRows.map(o => {
@@ -730,7 +738,12 @@ export class OrderService {
       const items = (
         (o as { items?: Array<{ product?: { nameAr?: string | null } | null }> }).items ?? []
       ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
-      return { ...o, items, paymentMethod: chosen?.provider ?? null };
+      return {
+        ...o,
+        items,
+        paymentMethod: chosen?.provider ?? null,
+        ...(full.has(o.id) ? { returnedInFull: true } : {}),
+      };
     });
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;

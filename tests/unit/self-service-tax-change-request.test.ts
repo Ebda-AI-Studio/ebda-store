@@ -48,7 +48,9 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/tenant-context', () => ({
   tenantContext: (_q: any, _s: any, n: any) => n(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   exportLimiter: (_q: any, _s: any, n: any) => n(),
   uploadLimiter: (_q: any, _s: any, n: any) => n(),
   dailyUploadLimiter: (_q: any, _s: any, n: any) => n(),

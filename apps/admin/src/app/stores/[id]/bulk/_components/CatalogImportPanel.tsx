@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { listJobs, uploadFiles, type Allowance, type JobSummary } from '../catalog-import/_lib/api';
@@ -17,9 +18,12 @@ export function CatalogImportPanel({ storeId }: { storeId: string }) {
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed load is not "no imports yet"; `error` above is for an upload.
+  const [jobsError, setJobsError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const { data } = await listJobs(storeId);
+    const { data, error: err } = await listJobs(storeId);
+    setJobsError(err ? err.message : null);
     if (data) {
       setJobs(data.jobs);
       setAllowance(data.allowance);
@@ -103,9 +107,11 @@ export function CatalogImportPanel({ storeId }: { storeId: string }) {
       <section>
         <h3 className="mb-2 text-sm font-semibold text-foreground">{t('jobsTitle')}</h3>
         {loaded && jobs.length === 0 ? (
-          <p className="rounded-md border bg-card p-4 text-sm text-muted-foreground">
-            {t('noJobs')}
-          </p>
+          <LoadedList compact error={jobsError} onRetry={() => void refresh()} hasRows={false}>
+            <p className="rounded-md border bg-card p-4 text-sm text-muted-foreground">
+              {t('noJobs')}
+            </p>
+          </LoadedList>
         ) : (
           <ul className="divide-y rounded-md border bg-card">
             {jobs.map(j => (

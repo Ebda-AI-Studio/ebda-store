@@ -258,7 +258,8 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     if (!c.merchantId || !c.secretKey || !c.apiKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Kashier is not set up: add the merchant id, Payment API key and Secret key'
+        'Kashier is not set up: add the merchant id, Payment API key and Secret key',
+        true
       );
     }
     return { merchantId: c.merchantId, secretKey: c.secretKey, apiKey: c.apiKey };
@@ -269,7 +270,8 @@ export function createKashierProvider(options: GatewayAdapterOptions = {}): Paym
     if (!c.secretKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Kashier is not set up: add the Secret key'
+        'Kashier is not set up: add the Secret key',
+        true
       );
     }
     return { Authorization: c.secretKey, 'Content-Type': 'application/json' };

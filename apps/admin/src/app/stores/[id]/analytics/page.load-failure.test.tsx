@@ -11,8 +11,8 @@ vi.mock('../../../../components/AdminLayout', () => ({
 }));
 vi.mock('../../../../components/DateRangePicker', () => ({ DateRangePicker: () => null }));
 vi.mock('./_components/AnalyticsStatsGrid', () => ({ AnalyticsStatsGrid: () => null }));
-vi.mock('./_components/RevenueChart', () => ({ RevenueChart: () => null }));
-vi.mock('./_components/RecentOrdersCard', () => ({ RecentOrdersCard: () => null }));
+vi.mock('./_components/RevenueChart', () => ({ RevenueChart: () => <p>sales</p> }));
+vi.mock('./_components/RecentOrdersCard', () => ({ RecentOrdersCard: () => <p>recent</p> }));
 vi.mock('./_components/PriceSourceCard', () => ({ PriceSourceCard: () => null }));
 vi.mock('./_components/ZeroResultSearchesCard', () => ({ ZeroResultSearchesCard: () => null }));
 vi.mock('./_components/TopProductsTable', () => ({ TopProductsTable: () => <p>top</p> }));
@@ -41,14 +41,18 @@ describe('analytics: a failed request', () => {
     render(<AnalyticsPage />);
     expect(screen.getByText('boom')).toBeTruthy();
     expect(screen.getByText('analytics.errors.retry')).toBeTruthy();
+    expect(screen.queryByText('sales')).toBeNull();
     expect(screen.queryByText('top')).toBeNull();
     expect(screen.queryByText('low')).toBeNull();
+    expect(screen.queryByText('recent')).toBeNull();
   });
 
   it('shows the cards when the load worked', () => {
     state(null);
     render(<AnalyticsPage />);
+    expect(screen.getByText('sales')).toBeTruthy();
     expect(screen.getByText('top')).toBeTruthy();
     expect(screen.getByText('low')).toBeTruthy();
+    expect(screen.getByText('recent')).toBeTruthy();
   });
 });

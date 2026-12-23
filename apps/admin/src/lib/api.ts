@@ -30,6 +30,7 @@ import {
   isPlanGateError,
 } from './route-feature-gates';
 import { registerPlanGate } from './plan-gate-registry';
+import { linkRefusal } from './link-refusal';
 import {
   isAccountRefused,
   isClearSessionRefusal,
@@ -1166,6 +1167,8 @@ export function fieldErrorsFrom(
 function bilingualOrRaw(message: string, details: Record<string, unknown> | undefined): string {
   // Any code whose details carry both-language text is localized (plan limits,
   // subscription gates, go-live gates, ...). apiRequest applies its own gates + the map after this.
+  const link = linkRefusal(details, adminUiLocale());
+  if (link) return link;
   const text = adminUiLocale() === 'ar' ? details?.messageAr : details?.messageEn;
   return typeof text === 'string' && text ? text : message;
 }

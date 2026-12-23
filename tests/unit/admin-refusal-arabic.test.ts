@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   codeForStatus,
   ERROR_AR,
+  NAMES_THE_CLASH,
   resolveErrorMessage,
 } from '../../apps/admin/src/lib/error-messages';
 import { refusalArabic, REFUSAL_AR } from '../../apps/admin/src/lib/refusal-ar';
@@ -160,7 +161,9 @@ function refusals(): Site[] {
   return out;
 }
 
-const judged = refusals().filter(
+/** Read once: each call also fills `unread`. */
+const all = refusals();
+const judged = all.filter(
   s =>
     s.status >= 400 &&
     s.status < 500 &&
@@ -181,6 +184,27 @@ describe('every admin refusal has Arabic', () => {
   it('a code written at the site has a sentence for this message', () => {
     const missing = judged
       .filter(s => s.literalCode && !refusalArabic(s.code, sample(s.message)))
+      .map(s => `${s.file}: ${s.code} "${s.message}"`);
+    expect(missing).toEqual([]);
+  });
+
+  // Row 4278: the reader shows these 409s' own sentence, so each needs one. DUPLICATE_VALUE's message is computed and is
+  // asked wording by wording in apps/admin/src/lib/__tests__/refusal-names.test.ts.
+  it('a 409 that names a clash has a sentence for this message', () => {
+    const clashes = all.filter(
+      s =>
+        s.status === 409 &&
+        s.literalCode &&
+        NAMES_THE_CLASH.test(s.code) &&
+        s.code !== 'DUPLICATE_VALUE' &&
+        !s.arabic &&
+        !ERROR_AR[s.code] &&
+        !SHOPPER.test(s.file) &&
+        !MACHINE.test(s.file)
+    );
+    expect(clashes.length).toBeGreaterThan(5);
+    const missing = clashes
+      .filter(s => !refusalArabic(s.code, sample(s.message)))
       .map(s => `${s.file}: ${s.code} "${s.message}"`);
     expect(missing).toEqual([]);
   });

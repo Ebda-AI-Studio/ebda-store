@@ -30,7 +30,10 @@ vi.mock('@api/services/billing/billing-notify', () => ({
     return true;
   },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/lib/repo-factory', () => ({ storeUpdate: vi.fn() }));
 
 const tx = {

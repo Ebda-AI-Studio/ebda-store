@@ -71,6 +71,7 @@ import { assertNotDemoStore } from '../services/plan-limit.service';
 import { WalletService } from '../services/wallet.service';
 import { assertOwnsNoStore, closeNonCustomerAccount } from '../services/account-closure.service';
 import { closureDeps } from '../services/account-closure.wiring';
+import { refusePlatformAdmin } from '../services/account-closure-operator';
 
 import {
   JWT_AUDIENCES_ACCEPTED,
@@ -1028,6 +1029,9 @@ router.delete(
     try {
       const userId = req.user!.userId;
 
+      // Before anything is read: a platform admin's account is not closed here.
+      if (req.user!.role !== 'customer') await refusePlatformAdmin(userId);
+
       // OFFBOARD-1 + ACCOUNT-CLOSE-2: an owner of any store cannot end the account: the sign-in would go while the store stays
       // open (or keeps billing), with nobody left who can run, pay or delete it. Same refusal as POST /me/close-account: each
       // store named, with the way on. Checked before anything is deactivated. Customers own no store.
@@ -1147,6 +1151,9 @@ router.post(
     try {
       const userId = req.user!.userId;
 
+      // A platform admin's account is not closed by this route either (row 4189).
+      if (req.user!.role !== 'customer') await refusePlatformAdmin(userId);
+
       // ACCOUNT-CLOSE-2: a merchant or staff account that owns a store is refused here too, with each store named.
       if (req.user!.role !== 'customer') await assertOwnsNoStore(userId, closureDeps(req));
 
@@ -1207,6 +1214,7 @@ router.post(
         );
       }
       const userId = req.user!.userId;
+      await refusePlatformAdmin(userId);
       const outcome = await closeNonCustomerAccount(
         { userId, requestId: `close:${userId}` },
         closureDeps(req)

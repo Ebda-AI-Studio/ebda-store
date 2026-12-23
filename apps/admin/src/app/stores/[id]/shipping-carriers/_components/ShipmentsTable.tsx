@@ -4,12 +4,16 @@ import { formatDate } from '@/lib/format';
 import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
+import { LoadedList } from '@/components/LoadedList';
 import type { Shipment } from './types';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 interface ShipmentsTableProps {
   shipments: Shipment[];
+  /** The failed read's message: it replaces the "no shipments" block and the count. */
+  error: string | null;
+  onRetry: () => void;
   total: number;
   page: number;
   pages: number;
@@ -34,6 +38,8 @@ const CARRIER_LABEL_KEYS: Record<string, string> = {
  */
 export function ShipmentsTable({
   shipments,
+  error,
+  onRetry,
   total,
   page,
   pages,
@@ -123,7 +129,11 @@ export function ShipmentsTable({
           <div>
             <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
             <p className="text-sm text-muted-foreground mt-0.5">
-              {total === 1 ? t('totalOne', { total }) : t('totalOther', { total })}
+              {error !== null
+                ? null
+                : total === 1
+                  ? t('totalOne', { total })
+                  : t('totalOther', { total })}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -161,13 +171,15 @@ export function ShipmentsTable({
         </div>
       </div>
 
-      <DataTable<Shipment>
-        ariaLabel={t('tableLabel')}
-        columns={columns}
-        rows={shipments}
-        rowKey={shipment => shipment.id}
-        emptyState={emptyState}
-      />
+      <LoadedList error={error} onRetry={onRetry} hasRows={shipments.length > 0}>
+        <DataTable<Shipment>
+          ariaLabel={t('tableLabel')}
+          columns={columns}
+          rows={shipments}
+          rowKey={shipment => shipment.id}
+          emptyState={emptyState}
+        />
+      </LoadedList>
 
       {shipments.length > 0 && pages > 1 && (
         <div className="flex items-center justify-between px-6 py-4 rounded-md border border-border bg-card">

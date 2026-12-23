@@ -18,6 +18,7 @@ import { prisma, withUser } from '@ebda/database';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { adminReadLimiter, exportLimiter } from '../middleware/security';
 import { FiscalDocumentService } from '../services/fiscal-document.service';
 import { renderFiscalDocumentHtml } from '../services/fiscal-document-render';
 import { fiscalArchive, fiscalArchiveStores } from '../lib/definer';
@@ -129,6 +130,7 @@ export const fiscalDocumentRoutes = Router();
 fiscalDocumentRoutes.get(
   '/:storeId/fiscal-documents',
   ...merchant,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -144,6 +146,7 @@ fiscalDocumentRoutes.get(
 fiscalDocumentRoutes.get(
   '/:storeId/fiscal-documents/:docId/html',
   ...merchant,
+  exportLimiter, // a document download: the heavy-read counter, not the page-load one
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -179,6 +182,7 @@ fiscalDocumentRoutes.get(
 fiscalDocumentRoutes.get(
   '/:storeId/orders/:orderId/fiscal-documents',
   ...merchant,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -221,6 +225,7 @@ async function archiveDocument(userId: string, storeId: string, docId: string) {
 fiscalArchiveRoutes.get(
   '/fiscal-archive',
   ...superAdmin,
+  exportLimiter, // a cross-store listing
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = parseInput(periodQuery, req.query);
@@ -296,6 +301,7 @@ fiscalArchiveRoutes.get(
 fiscalArchiveRoutes.get(
   '/fiscal-archive/:storeId',
   ...superAdmin,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -361,6 +367,7 @@ fiscalArchiveRoutes.get(
 fiscalArchiveRoutes.get(
   '/fiscal-archive/:storeId/:docId/html',
   ...superAdmin,
+  exportLimiter, // a document download
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
