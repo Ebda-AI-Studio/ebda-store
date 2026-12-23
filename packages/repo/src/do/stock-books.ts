@@ -553,6 +553,7 @@ export function cancelPurchaseOrder(db: SyncSql, storeId: string, a: Args) {
 }
 
 interface Cleared {
+  fillId: string;
   backorderLineId: string;
   orderItemId: string;
   qty: number;
@@ -681,8 +682,17 @@ export function receivePurchaseOrder(db: SyncSql, storeId: string, a: Args) {
         reason: `PO receive ${po.po_number} — backorder fulfilled, stock debt healed to 0`,
         userId: receivedBy,
       });
-      const estimate = (bo.estimate as number | null) ?? 0;
+      // the same test as the sale's cost entry (ledger.ts): no cost, or one that is not positive, booked nothing
+      const estimate = Math.max((bo.estimate as number | null) ?? 0, 0);
+      // row 3903: kept in the same transaction as the fill, so the books can still be posted when the event is lost
+      const fillId = crypto.randomUUID();
+      db.run(
+        `INSERT INTO backorder_fills (id, store_id, backorder_line_id, po_id, po_item_id, qty, unit_cost, estimate_unit_cost, received_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [fillId, storeId, bo.id, poId, item.id, fulfilQty, unitCost, estimate, now]
+      );
       cleared.push({
+        fillId,
         backorderLineId: bo.id as string,
         orderItemId: bo.order_item_id as string,
         qty: fulfilQty,

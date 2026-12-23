@@ -75,6 +75,9 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
       user_agent: null,
     },
   },
+  backorder_fills: {
+    kind: 'no-pii',
+  },
   backorder_lines: {
     kind: 'no-pii',
   },
