@@ -79,18 +79,12 @@ Related plan: `docs/superpowers/plans/2026-06-08-mfa-and-token-revocation.md`
 - [ ] Complete enrollment with a fresh code.
 - [ ] Confirm the old secret no longer works and only the new authenticator does.
 
-### 9. Lost authenticator — recovery via reset CLI
+### 9. Lost authenticator
 
 - [ ] Simulate a locked-out admin by deleting their TOTP app entry.
-- [ ] Confirm login fails at the TOTP challenge (no valid code available).
-- [ ] Run the recovery script against the local DB:
-  ```bash
-  npx tsx scripts/mfa-reset.ts <email>
-  ```
-- [ ] Confirm output: `MFA reset for <email>: 1 row(s)`.
-- [ ] Log in again with email + password — confirm no TOTP challenge.
-- [ ] Confirm any tokens issued before the reset are now rejected (tokenVersion bumped).
-  - To verify: take a copy of an access token issued before the reset, use it on `/auth/me` after the reset → expect `401 TOKEN_REVOKED`.
+- [ ] Sign in with a passkey if one was added: no code is asked for.
+- [ ] Without a passkey, sign in with a recovery code, then add a passkey within 10 minutes (`docs/runbooks/mfa-recovery.md`).
+- [ ] With neither (store admin or staff, password at least 7 days old): sign in with the password, choose **Lost your device?**, enter the emailed code, wait 24 hours, enter the same code. Two-step is off and every session is signed out. A platform super admin has no way back today.
 
 ### 10. Redis-down fail-open behavior (revocation bypassed during outage)
 

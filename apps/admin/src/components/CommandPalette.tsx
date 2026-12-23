@@ -357,7 +357,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate font-medium">{item.title}</span>
                     {item.sub && (
-                      <span className="truncate text-xs text-muted-foreground">{item.sub}</span>
+                      <span className="break-words text-xs text-muted-foreground">{item.sub}</span>
                     )}
                   </span>
                 </button>

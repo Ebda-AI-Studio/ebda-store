@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ReadyForm, ReadySubmit } from '@ebda/ui/ready-form';
 import { API_URL } from '../../../../lib/api';
 import { countText, STARS } from '../../../../lib/plural';
 
@@ -166,7 +167,7 @@ export function ReviewForm({ orderId, productId, token, hostStoreId, product, st
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <ReadyForm onSubmit={handleSubmit} className="space-y-5">
         {/* Star rating */}
         <div>
           <label className="block text-sm font-medium mb-2">
@@ -242,8 +243,7 @@ export function ReviewForm({ orderId, productId, token, hostStoreId, product, st
           </p>
         )}
 
-        <button
-          type="submit"
+        <ReadySubmit
           disabled={submitting}
           className="w-full bg-primary text-primary-foreground py-3 rounded-lg font-semibold text-sm disabled:opacity-60 hover:opacity-90 transition-opacity"
         >
@@ -254,8 +254,8 @@ export function ReviewForm({ orderId, productId, token, hostStoreId, product, st
             : isAr
               ? 'إرسال التقييم'
               : 'Submit review'}
-        </button>
-      </form>
+        </ReadySubmit>
+      </ReadyForm>
     </main>
   );
 }

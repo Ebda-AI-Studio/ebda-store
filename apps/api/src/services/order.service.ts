@@ -3656,8 +3656,10 @@ export class OrderService {
       return await run();
     } catch (err) {
       const hit = err instanceof AppError ? MAP[err.code] : undefined;
-      if (err instanceof AppError && hit) throw new AppError(hit[0], hit[1], err.message);
-      throw err;
+      if (!(err instanceof AppError) || !hit) throw err;
+      // Only the refused product ids travel on (the checkout names them); the other refusals answer as they did.
+      const details = err.code === 'PRODUCT_UNAVAILABLE' ? err.details : undefined;
+      throw new AppError(hit[0], hit[1], err.message, details);
     }
   }
 

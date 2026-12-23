@@ -68,8 +68,9 @@ const obj = (v: unknown): Record<string, unknown> =>
 export interface StorefrontNavInput {
   /** `store.settings.navMenu` (or the draft's). */
   navMenu?: unknown;
-  /** `store.settings.footerLinks` / `utilityBar`: only read to see whether a Locations link is already placed. */
+  /** `store.settings.footerLinks`: only read to see whether a Locations link is already placed. */
   footerLinks?: unknown;
+  /** `store.settings.utilityBar`: a Locations link counts as placed only when the bar draws it (`drawnUtilityLinks`). */
   utilityBar?: unknown;
   locationsEnabled?: boolean | null;
   enabledFeatures?: string[] | null;
@@ -86,6 +87,36 @@ const DEFAULT_MENU: ReadonlyArray<Omit<StorefrontNavItem, 'href'> & { path: stri
   { label: 'About', labelAr: 'من نحن', path: '/about' },
   { label: 'Contact', labelAr: 'تواصل معنا', path: '/contact' },
 ];
+
+export interface DrawnUtilityLink {
+  label: string;
+  labelAr?: string;
+  href: string;
+}
+
+/**
+ * The links the top utility bar actually draws, from `store.settings.utilityBar` (hrefs as saved): the bar is on, the link
+ * is on, and it has a name in either language and a safe path. Empty = the shop draws no bar.
+ */
+export function drawnUtilityLinks(utilityBar: unknown): DrawnUtilityLink[] {
+  const bar = obj(utilityBar);
+  if (bar.enabled === false || !Array.isArray(bar.links)) return [];
+  return bar.links.flatMap(item => {
+    const { label, labelAr, href, enabled } = obj(item);
+    const en = typeof label === 'string' ? label : '';
+    const ar = typeof labelAr === 'string' ? labelAr : undefined;
+    if (enabled === false || (!en.trim() && !ar?.trim())) return [];
+    if (typeof href !== 'string' || !href.trim() || sanitizeUrl(href.trim(), '#') === '#')
+      return [];
+    return [
+      {
+        label: en,
+        labelAr: ar,
+        href: href.trim(),
+      },
+    ];
+  });
+}
 
 /** The main menu exactly as the storefront renders it: the store's menu or the default four, Locations and Bundles auto-added, a hidden About dropped. */
 export function resolveStorefrontNavigation(input: StorefrontNavInput): StorefrontNavItem[] {
@@ -119,14 +150,10 @@ export function resolveStorefrontNavigation(input: StorefrontNavInput): Storefro
       )
     );
   });
-  const barLinks = obj(input.utilityBar).links;
-  const placedInBar =
-    Array.isArray(barLinks) &&
-    barLinks.some(
-      item => typeof obj(item).href === 'string' && isLocationsHref(obj(item).href as string)
-    );
   const hasExplicitLocations =
-    navigation.some(n => isLocationsHref(n.href)) || placedInFooter || placedInBar;
+    navigation.some(n => isLocationsHref(n.href)) ||
+    placedInFooter ||
+    drawnUtilityLinks(input.utilityBar).some(link => isLocationsHref(link.href));
 
   const baseNavigation = input.locationsEnabled
     ? navigation

@@ -34,6 +34,8 @@ import {
 import { refundedMinorByOrder } from '../lib/order-refunds';
 import { PriceResolver } from './price-resolver.service';
 import { buyerFromCartOwner } from '../lib/buyer-identity';
+import { canSeeWholesaleOnly } from '../lib/audience';
+import { lineCannotBeSold } from '../lib/cart-line-sellable';
 import { redis } from './redis.service';
 import { notificationDispatcher } from './notification-dispatcher.service';
 import { resolveBundle } from './bundle.service';
@@ -285,9 +287,12 @@ class AbandonedCartService {
           try {
             // Price the cart as its OWNER would see it (their session-written customer id, else anonymous), through the one
             // resolver: tiers, group price and MOQ included, so the recovery email shows what checkout will charge.
-            // Soft-deleted lines are not orderable and are priced out everywhere else (cart.service), so they neither
-            // reach the resolver nor the snapshot / total (design review M-6).
-            const liveItems = cart.items.filter(item => !item.product.deletedAt);
+            // Lines checkout would refuse are priced out in the cart (lib/cart-line-sellable.ts), so they neither reach
+            // the resolver nor the snapshot / total here (design review M-6).
+            const member =
+              cart.items.some(item => item.product.audience === 'wholesale_only') &&
+              (await canSeeWholesaleOnly(storeId, buyerFromCartOwner(cart.customerId)));
+            const liveItems = cart.items.filter(item => !lineCannotBeSold(item, member));
             const resolver = await PriceResolver.forBuyer(
               storeId,
               buyerFromCartOwner(cart.customerId)
@@ -330,6 +335,8 @@ class AbandonedCartService {
                       storeId,
                       cb.bundleId
                     );
+                    // A box checkout would refuse is not offered back to the shopper.
+                    if (!resolved.isPurchasable) return null;
                     return {
                       productName: resolved.name,
                       productNameAr: resolved.nameAr,
@@ -358,6 +365,9 @@ class AbandonedCartService {
               bundleSnapshot.reduce((sum, b) => sum + b.price * b.quantity, 0);
 
             const cartItemCount = liveItems.length + bundleSnapshot.length;
+            // Every line is one checkout would refuse: there is nothing to remind the shopper of, and a 0-item record would be
+            // counted among the merchant's abandoned carts. No record, so the cart is looked at again if a line comes back.
+            if (cartItemCount === 0 && cart.items.length + cart.bundles.length > 0) continue;
 
             // Push/SMS steps need a customer (a phone, an account); a guest cart has neither, so it
             // gets no push/SMS sequence and only the email channel serves it.
@@ -1094,8 +1104,13 @@ async function withCustomers<T extends { customerId: string | null }>(storeId: s
 const CANDIDATE_INCLUDE = {
   items: {
     include: {
-      product: { include: { images: { take: 1, orderBy: { position: 'asc' } } } },
-      variant: { select: { price: true } },
+      product: {
+        include: {
+          images: { take: 1, orderBy: { position: 'asc' } },
+          _count: { select: { variants: true } },
+        },
+      },
+      variant: { select: { price: true, isActive: true } },
     },
   },
   // Raw rows only - display fields (name/image) and price come from `resolveBundle`, recomputed live.

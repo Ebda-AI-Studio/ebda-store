@@ -13,6 +13,8 @@
  */
 import crypto from 'node:crypto';
 import { describe, it, expect, afterAll, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import pg from 'pg';
 import { prisma, createPrismaClient, runWithRequestDb } from '@ebda/database';
 import { hasDb } from '../helpers/bundle-fixtures';

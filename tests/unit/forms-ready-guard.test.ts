@@ -18,17 +18,16 @@ import {
 const root = path.resolve(__dirname, '../..');
 const PLAIN_FORMS: Record<'searchOrFilter' | 'noNamedField' | 'signedInAdmin', RegExp[]> = {
   searchOrFilter: [
-    /^apps\/web\/src\/app\/products\/ProductsFilterSidebar\.tsx$/,
-    /^apps\/web\/src\/app\/search\/SearchClient\.tsx$/,
-    /^apps\/web\/src\/components\/(StoreNotFoundBody|ui\/Sheet)\.tsx$/,
+    /^apps\/web\/src\/components\/ui\/Sheet\.tsx$/,
     /^apps\/web\/src\/templates\/(base|dahab)\/Header\.tsx$/,
   ],
-  // Their fields have no `name`, so a browser has nothing to send. The second test keeps it that way.
+  // Their fields have no `name`, so a browser has nothing to send. The second test keeps it that way. None is in the server's
+  // HTML: the account pages show a loading state first, the returns form needs a signed-in shopper, the product review form
+  // opens on a tap, and the password confirm and passkeys boxes sit inside the account pages. A form that IS in the server's
+  // HTML must be a ReadyForm, or an early send reloads the page, loses what was typed and drops the link's own token.
   noNamedField: [
     /^apps\/web\/src\/app\/account\/(addresses\/AddressesClient|profile\/ProfileClient|settings\/SettingsClient|wholesale\/WholesaleClient)\.tsx$/,
-    /^apps\/web\/src\/app\/returns\/(GuestReturnForm|ReturnsClient)\.tsx$/,
-    /^apps\/web\/src\/app\/review\/\[orderId\]\/\[productId\]\/ReviewForm\.tsx$/,
-    /^apps\/web\/src\/builder\/sections\/NewsletterSection\.tsx$/,
+    /^apps\/web\/src\/app\/returns\/ReturnsClient\.tsx$/,
     /^apps\/web\/src\/components\/(ConfirmPassword|PasskeysCard|ReviewSection)\.tsx$/,
   ],
   // Drawn by the script after the session is known (tests/builder-e2e/forms-ready.e2e.ts checks the server's HTML).
@@ -69,6 +68,17 @@ describe('forms wait for the page to be ready', () => {
   it('uses ReadyForm outside the listed files', () => {
     const allowed = Object.values(PLAIN_FORMS).flat();
     expect(forms.map(f => f.file).filter(f => !allowed.some(re => re.test(f)))).toEqual([]);
+  });
+
+  // Enter in a form with one box and no send button sends it anyway; a disabled send button, seen or not, stops that.
+  it('gives the search boxes without a visible button a hidden one that waits', () => {
+    for (const f of [
+      'apps/web/src/app/products/ProductsFilterSidebar.tsx',
+      'apps/web/src/components/StoreNotFoundBody.tsx',
+    ]) {
+      expect(code(f), f).toMatch(/<ReadySubmit hidden\b/);
+      expect(code(f), f).toMatch(/<ReadyForm searchOnly\b/);
+    }
   });
 
   it('has no private named field in a plain form of the shop', () => {

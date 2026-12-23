@@ -85,5 +85,43 @@ self.addEventListener('notificationclick', event => {
 // No fetch handler — all network requests go straight to the browser.
 `;
 
+/** A shop's name as a string literal of the worker script, safe to put in the notice's HTML. */
+const inScript = (text: string): string =>
+  JSON.stringify(text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`));
+
+/**
+ * Added to REAL_SW unless the shop switched "works offline" off (question 125, GROUP-A-1222): a page that cannot be
+ * reached shows a short notice. NOTHING is cached, and only a failed GET navigation is answered, so every page that loads
+ * is the network's own answer.
+ */
+export const offlineNoticeSw = (
+  name: string,
+  nameAr?: string | null,
+  defaultLanguage: 'ar' | 'en' = 'ar'
+): string => `
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.mode !== 'navigate' || request.method !== 'GET') return;
+  event.respondWith(
+    fetch(request).catch(() => {
+      // the installed app opens "/", which names no language: the shop's default answers
+      const first = new URL(request.url).pathname.split('/')[1];
+      const en = (first === 'en' || first === 'ar' ? first : '${defaultLanguage}') === 'en';
+      const shop = en ? ${inScript(name)} : ${inScript(nameAr || name)};
+      const text = en ? 'You have no internet connection right now.' : 'مفيش اتصال بالإنترنت دلوقتي.';
+      const again = en ? 'Try again' : 'جرّب تاني';
+      return new Response(
+        '<!doctype html><html lang="' + (en ? 'en' : 'ar') + '" dir="' + (en ? 'ltr' : 'rtl') + '"><meta charset="utf-8">' +
+          '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + shop + '</title>' +
+          '<body style="margin:0;font-family:system-ui,sans-serif;text-align:center;padding:30vh 24px 0;color:#111;background:#fff">' +
+          '<h1 style="margin:0 0 12px;font-size:24px">' + shop + '</h1><p style="margin:0 0 24px;color:#555">' + text + '</p>' +
+          '<a href="" style="display:inline-block;min-height:44px;line-height:44px;padding:0 24px;border-radius:8px;background:#111;color:#fff;font-size:14px;text-decoration:none">' + again + '</a>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
+      );
+    })
+  );
+});
+`;
+
 export const KILL_SW =
   "// Kill-switch worker: this store's phone app (PWA) is off. A browser that registered the real worker earlier\n// fetches this at /sw.js, takes over, deletes every cache and unregisters itself, so no stale page or\n// offline copy outlives the merchant's switch. Served only while the switch is off (PW1).\nself.addEventListener('install', () => {\n  self.skipWaiting();\n});\n\nself.addEventListener('activate', event => {\n  event.waitUntil(\n    (async () => {\n      const keys = await caches.keys();\n      await Promise.all(keys.map(key => caches.delete(key)));\n      await self.clients.claim();\n      await self.registration.unregister();\n    })()\n  );\n});\n";

@@ -360,6 +360,8 @@ export interface StockClient {
     poId: string;
     status: string;
     clearedBackorders: Array<{
+      /** the `backorder_fills` row; the receive journal needs it, a caller does not */
+      fillId?: string;
       backorderLineId: string;
       orderItemId: string;
       qty: number;

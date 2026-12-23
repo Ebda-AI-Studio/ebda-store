@@ -1,6 +1,6 @@
 /**
  * Register row "authenticated GET routes have no rate limiter": `adminReadLimiter` is ONE counter per signed-in user across
- * every page-load read (120 a minute); reads a screen repeats on a timer use `adminPollLimiter`, a counter of their own, so a
+ * every page-load read (600 a minute); reads a screen repeats on a timer use `adminPollLimiter`, a counter of their own, so a
  * job poll never spends the page-load budget. Both key on the user, never the address (a store's staff share one office
  * address), and can only do that when they run AFTER the auth guard.
  */
@@ -71,13 +71,23 @@ describe('admin read and poll limiters', () => {
       expect(res.status).toBe(200);
     }
     const a = await request(app).get('/read').set('x-test-user', 'budget-user-a');
-    expect(a.headers['ratelimit-limit']).toBe('120');
-    expect(a.headers['ratelimit-remaining']).toBe('119');
+    expect(a.headers['ratelimit-limit']).toBe('600');
+    expect(a.headers['ratelimit-remaining']).toBe('599');
     const poll = await request(app).get('/poll').set('x-test-user', 'budget-user-a');
     expect(poll.headers['ratelimit-limit']).toBe('240');
     expect(poll.headers['ratelimit-remaining']).toBe('59');
     const b = await request(app).get('/poll').set('x-test-user', 'budget-user-b');
     expect(b.headers['ratelimit-remaining']).toBe('239');
+  }, 60_000);
+
+  it('lets an owner open 60 pages in a minute and still stops a script', async () => {
+    const app = appFor();
+    const read = () => request(app).get('/read').set('x-test-user', 'budget-owner');
+    // 60 of the heaviest pages, at about 10 counted reads each
+    for (let i = 0; i < 60 * 10; i++) expect((await read()).status).toBe(200);
+    const refused = await read();
+    expect(refused.status).toBe(429);
+    expect(refused.body.error.code).toBe('RATE_LIMITED');
   }, 60_000);
 
   it('the order check reports a limiter ahead of auth, and an auth guard on another mount does not excuse it', () => {

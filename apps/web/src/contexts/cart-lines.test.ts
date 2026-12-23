@@ -4,7 +4,7 @@
  * the cart page and the checkout summary all agree with the server subtotal.
  */
 import { describe, it, expect } from 'vitest';
-import { cartTotals, mapServerItem, sameLine } from './cart-lines';
+import { cartTotals, hasShortStock, mapServerItem, sameLine } from './cart-lines';
 import { toSyncPayload } from './cart-hydration';
 
 const server = (extra: Record<string, unknown> = {}) => ({
@@ -20,6 +20,29 @@ describe('mapServerItem', () => {
     expect(mapServerItem(server({ unavailable: true })).unavailable).toBe(true);
     expect(mapServerItem(server()).unavailable).toBeUndefined();
     expect(mapServerItem(server({ unavailable: false })).unavailable).toBeUndefined();
+  });
+});
+
+describe('a box checkout would refuse', () => {
+  it('is left out of the count and the total, as the server subtotal leaves it out', () => {
+    const line = mapServerItem(server());
+    const gone = { quantity: 1, total: 9000, unavailable: true };
+    const live = { quantity: 1, total: 4000 };
+    expect(cartTotals([line], [gone, live])).toEqual({ itemCount: 3, total: 14000 });
+  });
+});
+
+describe('short of stock', () => {
+  it('carries the number left, including none', () => {
+    expect(mapServerItem(server({ stockLeft: 0 })).stockLeft).toBe(0);
+    expect(mapServerItem(server()).stockLeft).toBeUndefined();
+  });
+  it('is true for a line with stockLeft and for a box asking for more than is left, not for a gone one', () => {
+    const box = { quantity: 2, available: 2 };
+    expect(hasShortStock([{}], [box])).toBe(false);
+    expect(hasShortStock([{ stockLeft: 0 }], [])).toBe(true);
+    expect(hasShortStock([], [{ quantity: 2, available: 1 }])).toBe(true);
+    expect(hasShortStock([], [{ quantity: 1, available: 0, unavailable: true }])).toBe(false);
   });
 });
 

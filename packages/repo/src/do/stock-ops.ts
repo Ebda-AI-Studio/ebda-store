@@ -263,10 +263,28 @@ export function reconcileToAggregate(
       : 'SELECT COALESCE(SUM(quantity), 0) AS s FROM warehouse_stock WHERE store_id = ? AND product_id = ? AND variant_id IS NULL',
     variantId ? [storeId, productId, variantId] : [storeId, productId]
   )[0].s as number;
+  // A product with sizes holds no stock of its own (inventory-model.md): a row left on it from before goes to 0.
+  // Only with one active warehouse, where its sizes' rows are filled in; with more, nothing is moved.
+  const staleParentRow =
+    !variantId && variantCount(db, productId) > 0 && activeWarehouses(db, storeId).length === 1;
+  const stock = staleParentRow ? 0 : (authoritative as number);
   // A negative aggregate is BACKORDER state (a product without variants sold past zero), not a shortfall: the shadow floors at 0
   // and nothing is alerted (the deficit is a real order debt that no warehouse row can cover). Ruling WAREHOUSE-ROUTE-2.
-  const diff = Math.max(0, authoritative as number) - sum;
+  const diff = Math.max(0, stock) - sum;
   if (diff === 0) return false;
+  // the leftover number would be lost: keep it in the stock history. Quantity 0, the sellable stock did not change.
+  if (staleParentRow && sum > 0)
+    history(db, {
+      storeId,
+      productId,
+      type: 'adjustment',
+      quantity: 0,
+      previousStock: sum,
+      newStock: sum,
+      reason: `Warehouse count of ${sum} cleared: left on a product that has sizes`,
+      reference: 'warehouse-leftover',
+      createdBy: null,
+    });
   if (diff > 0) {
     upsertWarehouseStock(db, {
       storeId,
@@ -703,16 +721,28 @@ function reconcileWarehouseSku(db: SyncSql, storeId: string, a: Record<string, u
 
 /**
  * `WarehouseService.backfillReconcileAll` (the daily and on-demand sweeps): every SKU that has a warehouse row, reconciled
- * to its aggregate. One section per CALL, bounded by `limit` (default 500) so a huge store is finished by the next tick
- * rather than holding the DO; `more` says whether SKUs remain after the cursor. A SKU that fails is counted, not fatal.
+ * to its aggregate. With exactly ONE active warehouse also every stocked product or active size that has no row yet (row
+ * 437); with two or more it is not known where those units are, so none is added. One section per CALL, bounded by `limit`
+ * (default 500) so a huge store is finished by the next tick rather than holding the DO; `more` says whether SKUs remain
+ * after the cursor. A SKU that fails is counted, not fatal.
  */
 function reconcileWarehouseAll(db: SyncSql, storeId: string, a: Record<string, unknown>) {
   const limit = a.limit === undefined ? 500 : int(a.limit, 'limit');
   const after = typeof a.afterKey === 'string' ? a.afterKey : '';
+  const rowless =
+    activeWarehouses(db, storeId).length === 1
+      ? `UNION
+         SELECT id, NULL FROM products p WHERE store_id = ?1 AND deleted_at IS NULL AND inventory > 0
+            AND NOT EXISTS (SELECT 1 FROM product_variants x WHERE x.product_id = p.id)
+         UNION
+         SELECT v.product_id, v.id FROM product_variants v JOIN products p ON p.id = v.product_id
+          WHERE p.store_id = ?1 AND p.deleted_at IS NULL AND v.is_active = 1 AND v.inventory > 0`
+      : '';
   const skus = db.all(
-    `SELECT DISTINCT product_id AS p, variant_id AS v, product_id || '|' || COALESCE(variant_id, '') AS k
-       FROM warehouse_stock WHERE store_id = ? AND (product_id || '|' || COALESCE(variant_id, '')) > ?
-      ORDER BY k ASC LIMIT ?`,
+    `SELECT p, v, p || '|' || COALESCE(v, '') AS k FROM (
+       SELECT product_id AS p, variant_id AS v FROM warehouse_stock WHERE store_id = ?1 ${rowless}
+     ) WHERE p || '|' || COALESCE(v, '') > ?2
+      GROUP BY p, v ORDER BY k ASC LIMIT ?3`,
     [storeId, after, limit + 1]
   );
   const page = skus.slice(0, limit);

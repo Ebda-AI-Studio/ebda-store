@@ -1135,6 +1135,14 @@
     "subjectKeys": [],
     "note": ""
   },
+  "store-do:backorder_fills": {
+    "db": "store-do",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "ids, quantities and unit costs of a delivery that filled a backorder; no personal data"
+  },
   "d1:staff_invites": {
     "db": "d1",
     "class": "merchant-pii",

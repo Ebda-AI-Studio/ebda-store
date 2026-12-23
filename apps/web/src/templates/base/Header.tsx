@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useRef, useId, type CSSProperties } from 'react';
-import Link from '../../components/StoreLink';
+import { useState, useEffect, useLayoutEffect, useRef, useId, type CSSProperties } from 'react';
+import Link, { StoreAnchor } from '../../components/StoreLink';
 import { CartIcon } from '@ebda/ui';
+import { usePageReady } from '@ebda/ui/ready-form';
 import { StoreLogo } from '../shared/StoreLogo';
 import { StoreLockup } from '../shared/StoreLockup';
 import { WORDMARK_NAV_LINK_CLASS, wordmarkClass } from '../shared/wordmark';
@@ -15,6 +16,8 @@ import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { LanguageSwitcher } from '../../components/LanguageSwitcher';
 import { SearchAutocomplete } from '../../components/SearchAutocomplete';
 import { countText, ITEMS } from '../../lib/plural';
+
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 export default function MinimalHeader({
   branding,
@@ -40,7 +43,15 @@ export default function MinimalHeader({
   const lastScrollY = useRef(0);
   const headerRef = useRef<HTMLElement>(null);
   const searchId = useId();
+  // Before the script the search icon cannot open anything: it is a link to the search page until then (row 3901).
+  const pageReady = usePageReady();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // A word typed before the script started is in the box and not in state: take it before the start-up render
+  // (usePageReady above) empties the box (row 3901).
+  useIsoLayoutEffect(() => {
+    const typed = searchInputRef.current?.value;
+    if (typed) setSearchQuery(typed);
+  }, []);
   // The dropdown field is always mounted (only collapsed), so `autoFocus` never fires on opening: focus it when it opens (QA 2026-12-14).
   const dropdownSearchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -331,35 +342,49 @@ export default function MinimalHeader({
           >
             {/* Desktop-only search toggle — mobile has a persistent search
                 bar below the logo row so a toggle here would be redundant. */}
-            {!isProminent && (
-              <button
-                type="button"
-                onClick={() => setIsSearchOpen(!isSearchOpen)}
+            {!isProminent &&
+              (() => {
                 // P2-12: from md (the tab bar's search is gone there), not only lg.
-                className="hidden md:inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                aria-label={t('Search', 'بحث')}
-                aria-expanded={isSearchOpen}
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  strokeWidth={1}
-                  aria-hidden="true"
-                >
-                  {isSearchOpen ? (
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  ) : (
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                    />
-                  )}
-                </svg>
-              </button>
-            )}
+                const look = {
+                  className:
+                    'hidden md:inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
+                  'aria-label': t('Search', 'بحث'),
+                };
+                const icon = (
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    strokeWidth={1}
+                    aria-hidden="true"
+                  >
+                    {isSearchOpen ? (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    ) : (
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                      />
+                    )}
+                  </svg>
+                );
+                return pageReady ? (
+                  <button
+                    type="button"
+                    {...look}
+                    onClick={() => setIsSearchOpen(!isSearchOpen)}
+                    aria-expanded={isSearchOpen}
+                  >
+                    {icon}
+                  </button>
+                ) : (
+                  <StoreAnchor href={`${urlPrefix}/search`} {...look}>
+                    {icon}
+                  </StoreAnchor>
+                );
+              })()}
 
             {/* Language toggle */}
             <LanguageSwitcher variant="compact" />

@@ -19,6 +19,7 @@ import { BottomSheet } from '@/components/mobile/BottomSheet';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ErrorState } from '../../../../components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { dateFieldValue, dateTimeLocalValue } from '@/lib/form-text';
 import { ScopePicker } from '../_components/ScopePicker';
@@ -135,17 +136,14 @@ export default function PromotionsPage() {
     }
   }, [storeId, t]);
 
-  const fetchGroups = useCallback(async () => {
-    const { data } = await apiGet<{ groups: CustomerGroup[] }>(
-      `/api/v1/stores/${storeId}/customer-groups`
-    );
-    setGroups(data?.groups ?? []);
-  }, [storeId]);
+  const groupsLoad = useLoad<{ groups: CustomerGroup[] }>(
+    `/api/v1/stores/${storeId}/customer-groups`,
+    data => setGroups(data?.groups ?? [])
+  );
 
   useEffect(() => {
     void fetchPromotions();
-    void fetchGroups();
-  }, [fetchPromotions, fetchGroups]);
+  }, [fetchPromotions]);
 
   const groupName = (groupId: string | null) => {
     if (!groupId) return null;
@@ -551,6 +549,9 @@ export default function PromotionsPage() {
                       </option>
                     ))}
                   </select>
+                  {groupsLoad.loadError && (
+                    <ErrorState compact message={groupsLoad.loadError} onRetry={groupsLoad.retry} />
+                  )}
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium">{t('minOrderAmount')}</span>

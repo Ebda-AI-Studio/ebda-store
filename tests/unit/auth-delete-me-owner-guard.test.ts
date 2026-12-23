@@ -5,6 +5,9 @@
  *
  * The real closing service runs here; the reads and the erasing steps are doubles. Mutation: drop `assertOwnsNoStore` from
  * DELETE /me or POST /me/erase, or the owned-store check from closeNonCustomerAccount -> that route's refusals redden.
+ *
+ * Row 4189: a platform admin's own account is refused on the same three routes, decided by the account's role and not the
+ * token's. Mutation: drop `refusePlatformAdmin` from a route -> that route's admin cases redden.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import express, { type Express } from 'express';
@@ -18,10 +21,13 @@ const h = vi.hoisted(() => ({
   erase: vi.fn(),
   run: vi.fn(),
   setStatus: vi.fn(),
+  accounts: vi.fn(async (..._ids: unknown[]): Promise<Array<{ role: string }>> => []),
   withUser: vi.fn(),
   caller: { userId: 'owner-1', role: 'store_admin' },
 }));
 
+// LEGAL-STOP-1223: these assert the dated words, which come back when the hold is lifted.
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 vi.mock('@ebda/database', () => ({
   prisma: {},
   withUser: (...a: unknown[]) => h.withUser(...a),
@@ -71,6 +77,7 @@ vi.mock('@api/lib/identity-client', async importOriginal => {
   const actual = await importOriginal<typeof import('@api/lib/identity-client')>();
   return {
     ...actual,
+    getAccountsBrief: (...a: unknown[]) => h.accounts(...a),
     isIdentityManagedUser: vi.fn(async () => true),
     setAccountStatus: (...a: unknown[]) => h.setStatus(...a),
   };
@@ -127,6 +134,7 @@ beforeEach(() => {
   h.billed.mockResolvedValue([]);
   h.erase.mockResolvedValue({});
   h.run.mockResolvedValue({ status: 'done', surfaces: [], errors: [] });
+  h.accounts.mockResolvedValue([]);
 });
 
 const ROUTES = [
@@ -184,6 +192,35 @@ describe.each(ROUTES)('%s /auth%s', (method, path, act) => {
   });
 });
 
+describe.each(ROUTES)('platform admin: %s /auth%s', (method, path) => {
+  const send = () => request(app)[method](`/api/v1/auth${path}`);
+  const untouched = () => {
+    for (const f of [h.owned, h.billed, h.run, h.erase, h.setStatus, h.withUser, h.auditLog])
+      expect(f).not.toHaveBeenCalled();
+  };
+
+  it.each(['super_admin', 'store_admin', 'staff'])(
+    'is refused when the token reads %s, and nothing is touched',
+    async role => {
+      h.accounts.mockResolvedValue([{ role: 'super_admin' }]);
+      h.caller = { userId: 'admin-1', role };
+      const res = await send();
+      expect(res.status).toBe(409);
+      expect(res.body.error.code).toBe('OPERATOR_ONLY');
+      expect(res.body.error.message).toContain('أدمن المنصة');
+      expect(res.body.error.message).toContain('platform admin');
+      expect(h.accounts).toHaveBeenCalledWith(['admin-1']);
+      untouched();
+    }
+  );
+
+  it('closes nothing when the account role cannot be read', async () => {
+    h.accounts.mockRejectedValue(new Error('identity unreachable'));
+    expect((await send()).status).toBeGreaterThanOrEqual(500);
+    untouched();
+  });
+});
+
 describe('a customer is never checked (owns no store)', () => {
   it.each([
     ['post', '/me/erase'],
@@ -193,5 +230,6 @@ describe('a customer is never checked (owns no store)', () => {
     await request(app)[method](`/api/v1/auth${path}`);
     expect(h.owned).not.toHaveBeenCalled();
     expect(h.billed).not.toHaveBeenCalled();
+    expect(h.accounts).not.toHaveBeenCalled();
   });
 });

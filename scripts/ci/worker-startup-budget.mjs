@@ -257,6 +257,14 @@ export const BANNED_BUNDLE_INPUTS = [
     why: 'the MCP server SDK bundled into worker.js; it ships as apps/api/src/cf/modules/mcp-sdk.mjs, loaded on the first MCP call through loadMcpSdk (apps/api/src/lib/lazy-modules.ts)',
   },
   {
+    re: /(node_modules\/@(aws-sdk|smithy)\/|\/cf\/modules\/aws-s3\.mjs$)/,
+    why: 'the S3 SDK (about 89 KB gzip) bundled into worker.js; it ships as apps/api/src/cf/modules/aws-s3.mjs, loaded on the first upload, signed link or bucket sweep through loadS3 (apps/api/src/lib/lazy-modules.ts)',
+  },
+  {
+    re: /\/cf\/modules\/barcode-shapes\.mjs$/,
+    why: 'the barcode shape outlines (about 30 KB gzip) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shapes.mjs, loaded on the first shaped barcode through ensureBarcodeShapes (apps/api/src/lib/barcode-shapes.ts)',
+  },
+  {
     re: /\/cf\/modules\/barcode-shape-masks\.mjs$/,
     why: 'the barcode shape masks (94 KB of base64) bundled into worker.js; they ship as apps/api/src/cf/modules/barcode-shape-masks.mjs, loaded on first use (design note docs/design/api-bundle-barcode-masks-lazy-module.md)',
   },

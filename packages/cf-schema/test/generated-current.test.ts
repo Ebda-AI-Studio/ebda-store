@@ -65,6 +65,7 @@ describe('generated schema is current', () => {
       'cf-0019_ai_write_marks',
       'cf-0020_order_events_refund_index',
       'cf-0021_hot_path_indexes',
+      'cf-0022_backorder_fills',
     ]);
     expect(STORE_MIGRATIONS[16].sql).toBe(
       read('migrations/store/0020_order_events_refund_index.sql')
