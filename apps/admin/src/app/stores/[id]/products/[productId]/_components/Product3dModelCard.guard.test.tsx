@@ -103,3 +103,21 @@ describe('Product3dModelCard unsaved-changes guard', () => {
     expect(hasUnsavedChanges()).toBe(true);
   });
 });
+
+describe('Product3dModelCard kept original', () => {
+  // It ran straight on from "1 materials", with nothing between the two, in both languages.
+  it('says the original is kept on its own line', async () => {
+    api.apiGet.mockResolvedValue({
+      data: { model: { ...MODEL, stats: { vertices: 10, originalBytes: 2000 } }, options: [] },
+      error: null,
+    });
+    render(
+      <ToastProvider>
+        <Product3dModelCard storeId="s1" productId="p1" />
+      </ToastProvider>
+    );
+    const line = await screen.findByText('originalKept');
+    expect(line.textContent).toBe('originalKept');
+    expect(line.className.split(/\s+/)).toContain('block');
+  });
+});

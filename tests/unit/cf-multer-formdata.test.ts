@@ -57,6 +57,26 @@ describe('multer on Request.formData()', () => {
     expect(req.body).toEqual({ alt: 'a logo' });
   });
 
+  // the 3D model route takes the served copy and the merchant's original (401); without this every upload was a 500
+  it('.fields(): req.files is keyed by field name; a second file on one field is refused', async () => {
+    const fields = upload.fields([
+      { name: 'file', maxCount: 1 },
+      { name: 'original', maxCount: 1 },
+    ]);
+    const form = new FormData();
+    form.set('file', file('small.png', 'image/png', 10));
+    form.set('original', file('big.png', 'image/png', 900));
+    const { req, err } = await run(fields, form);
+    expect(err).toBeUndefined();
+    expect(req.files.file.map((f: { size: number }) => f.size)).toEqual([10]);
+    expect(req.files.original.map((f: { size: number }) => f.size)).toEqual([900]);
+
+    const twice = new FormData();
+    twice.append('file', file('a.png', 'image/png', 10));
+    twice.append('file', file('b.png', 'image/png', 10));
+    expect(((await run(fields, twice)).err as MulterError).code).toBe('LIMIT_UNEXPECTED_FILE');
+  });
+
   it('.array(): collects req.files up to the max', async () => {
     const form = new FormData();
     form.append('files', file('a.png', 'image/png', 10));

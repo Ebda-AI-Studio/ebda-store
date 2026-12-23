@@ -25,6 +25,7 @@ export const PUBLIC_MODEL3D_SELECT = {
   altText: true,
   altTextAr: true,
   arEnabled: true,
+  stats: true,
   bindings: {
     orderBy: { createdAt: 'asc' },
     select: {
@@ -56,11 +57,18 @@ export function withHas3d<T extends { model3d?: unknown }>(
 
 type PublicModelRow = Prisma.ProductModelGetPayload<{ select: typeof PUBLIC_MODEL3D_SELECT }>;
 
+/** The kept original file of a row whose served model is the smaller copy. */
+export function originalModelUrl(stats: unknown): string | null {
+  const url = (stats as Model3dStats | null)?.originalUrl;
+  return typeof url === 'string' ? url : null;
+}
+
 /** Storefront shape: bindings keyed by option NAME + value (what the pills know). */
 export function toPublicModel3d(row: PublicModelRow | null | undefined): PublicModel3d | null {
   if (!row) return null;
   return {
     modelUrl: row.modelUrl,
+    arModelUrl: originalModelUrl(row.stats),
     usdzUrl: row.usdzUrl,
     posterUrl: row.posterUrl,
     altText: row.altText,
@@ -173,13 +181,17 @@ export async function upsertModel(
     gltfVariants: string[];
     stats: Model3dStats;
   }
-): Promise<{ previousModelUrl: string | null; droppedBindings: number }> {
+): Promise<{
+  previousModelUrl: string | null;
+  previousOriginalUrl: string | null;
+  droppedBindings: number;
+}> {
   await assertProductInStore(storeId, productId);
   const existing = await (
     await storeDb(storeId)
   ).productModel.findFirst({
     where: { storeId, productId },
-    select: { id: true, modelUrl: true },
+    select: { id: true, modelUrl: true, stats: true },
   });
   const data = {
     modelUrl: input.modelUrl,
@@ -195,7 +207,7 @@ export async function upsertModel(
     try {
       const w = await storeWriter(storeId);
       await withSavepoint(() => w.productModel.create({ data: { storeId, productId, ...data } }));
-      return { previousModelUrl: null, droppedBindings: 0 };
+      return { previousModelUrl: null, previousOriginalUrl: null, droppedBindings: 0 };
     } catch (err) {
       if ((err as { code?: string }).code !== 'P2002') throw err;
       return upsertModel(storeId, productId, input);
@@ -217,7 +229,11 @@ export async function upsertModel(
       },
     }),
   ]);
-  return { previousModelUrl: existing.modelUrl, droppedBindings: dropped.count };
+  return {
+    previousModelUrl: existing.modelUrl,
+    previousOriginalUrl: originalModelUrl(existing.stats),
+    droppedBindings: dropped.count,
+  };
 }
 
 export async function setUsdz(
@@ -254,6 +270,7 @@ export async function getModelRow(storeId: string, productId: string) {
       posterUrl: true,
       materials: true,
       gltfVariants: true,
+      stats: true,
     },
   });
   if (!model) throw new AppError(404, 'NO_MODEL', 'This product has no 3D model');
