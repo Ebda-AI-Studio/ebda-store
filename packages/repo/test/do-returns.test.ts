@@ -587,3 +587,110 @@ describe('delivery fee on a return (RETURN-FEE-PRESELECT-1216)', () => {
     expect(kept.original).toEqual(returned.original);
   });
 });
+
+describe('an order that came back in parts gives back its coupon use and spent points', () => {
+  // the order exists already, bought with a coupon (3 uses taken so far) and 50 loyalty points
+  function bought(over: { guest?: boolean; perCustomer?: number } = {}) {
+    const f = fixture();
+    f.x(
+      `INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit, usage_limit_per_user, usage_count, scope_product_ids, scope_category_ids)
+       VALUES ('c', 's1', 'SAVE', 'x', 'fixed', 2500, 3, ?, 3, '[]', '[]')`,
+      over.perCustomer ?? null
+    );
+    f.x(`UPDATE orders SET coupon_code = 'SAVE' WHERE id = 'o1'`);
+    if (over.guest) f.x(`UPDATE orders SET customer_id = NULL WHERE id = 'o1'`);
+    else {
+      f.x(
+        `INSERT INTO loyalty_points (id, store_id, customer_id, points, total_earned, total_redeemed) VALUES ('lp', 's1', 'cust', 100, 150, 50)`
+      );
+      f.x(
+        `INSERT INTO loyalty_transactions (id, store_id, customer_id, order_id, type, points, description, created_at)
+         VALUES ('rd', 's1', 'cust', 'o1', 'redeem_discount', -50, 'spent', ?)`,
+        Date.now()
+      );
+    }
+    const make = (items: Parameters<typeof f.create>[0], extra: Record<string, unknown> = {}) => {
+      const id = f.create(
+        items,
+        over.guest ? { customerId: undefined, guest: true, ...extra } : extra
+      );
+      f.toReceived(id);
+      return id;
+    };
+    const finish = (returnId: string) => {
+      f.op('returnClaim', { returnId, refundMethod: 'manual' });
+      return f.op('returnFinish', { returnId, refundMethod: 'manual', userId: 'u1' });
+    };
+    const uses = () => f.one(`SELECT usage_count n FROM coupons WHERE id = 'c'`).n;
+    const points = () => f.one(`SELECT points n FROM loyalty_points WHERE id = 'lp'`)?.n;
+    const released = () =>
+      f.one(`SELECT count(*) n FROM order_events WHERE to_status = 'coupon_reversed'`).n;
+    return { f, make, finish, uses, points, released };
+  }
+  const tee = line('i1', 'p1', 1);
+  const cap = line('i2', 'p2', 1);
+
+  it('two parts: nothing after the first, both once after the last, and nothing more when it is sent again', () => {
+    // the first part leaves exactly what an order returned in part before this change holds: no coupon mark, no re-credit
+    const { make, finish, uses, points, released } = bought();
+    finish(make([line('i1', 'p1', 2)]));
+    expect([uses(), points(), released()]).toEqual([3, 100, 0]);
+    const last = make([cap]);
+    finish(last);
+    expect([uses(), points(), released()]).toEqual([2, 150, 1]);
+  });
+
+  it('the last part sent twice releases once', () => {
+    const { f, make, finish, uses, points, released } = bought();
+    finish(make([line('i1', 'p1', 2)]));
+    const last = make([cap]);
+    finish(last);
+    expect(
+      f.op('returnFinish', { returnId: last, refundMethod: 'manual', userId: 'u1' }).replayed
+    ).toBe(true);
+    expect([uses(), points(), released()]).toEqual([2, 150, 1]);
+    // a whole refund recorded afterwards finds the marks and gives nothing back again
+    f.op('refundBook', { orderId: 'o1' });
+    expect([uses(), points(), released()]).toEqual([2, 150, 1]);
+  });
+
+  it('three parts release on the third only', () => {
+    const { make, finish, uses, points } = bought();
+    finish(make([tee]));
+    finish(make([tee]));
+    expect([uses(), points()]).toEqual([3, 100]);
+    finish(make([cap]));
+    expect([uses(), points()]).toEqual([2, 150]);
+  });
+
+  it.each(['first', 'last'])(
+    'an exchange %s: that unit never came back, so nothing is released',
+    when => {
+      const { make, finish, uses, points } = bought();
+      const exchange = () => finish(make([cap], { type: 'exchange' }));
+      if (when === 'first') exchange();
+      finish(make([line('i1', 'p1', 2)]));
+      if (when === 'last') exchange();
+      expect([uses(), points()]).toEqual([3, 100]);
+    }
+  );
+
+  it('a once-per-shopper coupon frees its total limit; the order still counts for the shopper', () => {
+    const { f, make, finish, uses } = bought({ perCustomer: 1 });
+    finish(make([line('i1', 'p1', 2)]));
+    finish(make([cap]));
+    expect(uses()).toBe(2);
+    expect(
+      f.one(
+        `SELECT count(*) n FROM orders WHERE coupon_code = 'SAVE' AND status NOT IN ('cancelled', 'refunded')`
+      ).n
+    ).toBe(1);
+  });
+
+  it('a guest order releases the coupon', () => {
+    const { make, finish, uses } = bought({ guest: true });
+    finish(make([line('i1', 'p1', 2)]));
+    finish(make([cap]));
+    expect(uses()).toBe(2);
+  });
+});

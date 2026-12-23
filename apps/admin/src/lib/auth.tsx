@@ -60,6 +60,8 @@ interface User {
   firstName: string;
   lastName: string;
   role: 'super_admin' | 'store_admin' | 'staff' | 'customer';
+  /** This session holds the platform admin's second-step grant (the API says so; `role` is the profile's). Routing only. */
+  platformAdmin?: boolean;
 }
 
 export interface MfaChallenge {

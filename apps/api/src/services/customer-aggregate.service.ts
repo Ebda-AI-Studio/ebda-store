@@ -293,6 +293,7 @@ const MAX_ORDERS_SCANNED = 20000;
  * such user into the aggregation — and the whole result into one Redis value —
  * on each cache miss. Overflow sets `truncated`.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/customers-list-summary-segment.test.ts
 export const MAX_ZERO_ORDER_CUSTOMERS = 5000;
 
 /**
@@ -618,6 +619,8 @@ async function aggregateCustomersUncached(
   // reads, never silently dropped.
   // N-9: a DO-served store's registered customers are its DO's. "Never ordered" is decided against the store's own orders
   // (also the DO's), in bounded batches over the newest sign-ups, so the cap and the truncation flag keep their meaning.
+  // the Durable Object answers the newest sign-ups only: one past the cap says there are more than were looked at
+  let doSignupsCut = false;
   const zeroOrderViaDo = async () => {
     const route = await customerAuthRoute(storeId, { write: false });
     if (route.kind !== 'do') return null;
@@ -636,7 +639,11 @@ async function aggregateCustomersUncached(
         lastName: string;
         phone: string | null;
       }>
-    >('newest', { limit: 5000, ...(scope ? { ids: scope.zeroOrderUserIds.slice(0, 500) } : {}) });
+    >('newest', {
+      limit: MAX_ZERO_ORDER_CUSTOMERS + 1,
+      ...(scope ? { ids: scope.zeroOrderUserIds.slice(0, 500) } : {}),
+    });
+    doSignupsCut = batch.length > MAX_ZERO_ORDER_CUSTOMERS;
     const odb = await storeDb(storeId);
     for (let i = 0; i < batch.length && out.length <= MAX_ZERO_ORDER_CUSTOMERS; i += 200) {
       const chunk = batch.slice(i, i + 200);
@@ -666,8 +673,9 @@ async function aggregateCustomersUncached(
       orderBy: { createdAt: 'desc' },
       take: MAX_ZERO_ORDER_CUSTOMERS + 1,
     }));
-  const zeroOrderTruncated = zeroOrderFetched.length > MAX_ZERO_ORDER_CUSTOMERS;
-  const zeroOrderUsers = zeroOrderTruncated
+  const zeroOrderOverflow = zeroOrderFetched.length > MAX_ZERO_ORDER_CUSTOMERS;
+  const zeroOrderTruncated = doSignupsCut || zeroOrderOverflow;
+  const zeroOrderUsers = zeroOrderOverflow
     ? zeroOrderFetched.slice(0, MAX_ZERO_ORDER_CUSTOMERS)
     : zeroOrderFetched;
   for (const user of zeroOrderUsers) {

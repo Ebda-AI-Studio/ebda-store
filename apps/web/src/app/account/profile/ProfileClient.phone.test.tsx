@@ -26,10 +26,7 @@ vi.mock('../../../contexts/LanguageContext', () => ({
 }));
 vi.mock('../../../contexts/StoreContext', () => ({ useStoreUrl: () => (p: string) => p }));
 vi.mock('../../../components/PasswordChecklist', () => ({ PasswordChecklist: () => null }));
-vi.mock('next/navigation', () => {
-  const router = { push: vi.fn() }; // stable: it is an effect dependency
-  return { useRouter: () => router };
-});
+vi.mock('next/navigation', async () => (await import('../test-navigation')).navigationMock());
 vi.mock('@ebda/ui', () => ({
   Button: ({
     isLoading: _l,

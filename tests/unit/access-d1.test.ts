@@ -24,6 +24,7 @@ import {
   resetCutoverCache,
 } from '../../apps/api/src/services/platform/cutover';
 import { sendAlert } from '../../apps/api/src/services/alerts.service';
+import logger from '../../apps/api/src/lib/logger';
 import { checkStoreAccess } from '../../apps/api/src/middleware/store-access';
 import {
   platformRouter,
@@ -399,6 +400,23 @@ describe('review fixes', () => {
     await eraseUserAccess(U1, 'Gone@x.test'); // again: nothing left, no error
   });
 
+  it('a failed erasure logs its cause without naming the person, and answers as before', async () => {
+    const r = rig();
+    r.d1.batch = async () => {
+      throw new Error(`D1_ERROR: refused by a guard (${U1}, gone@x.test)`);
+    };
+    setCfBindings({ PLATFORM_DB: r.d1 } as never);
+    const logged = vi.spyOn(logger, 'error');
+    await expect(eraseUserAccess(U1, 'Gone@x.test')).rejects.toMatchObject({
+      code: 'ERASURE_ACCESS_INCOMPLETE',
+    });
+    const line = JSON.stringify(logged.mock.calls);
+    expect(line).toContain('refused by a guard');
+    expect(line).not.toContain(U1);
+    expect(line.toLowerCase()).not.toContain('gone@x.test');
+    logged.mockRestore();
+  });
+
   it('storeBriefsD1 lists live stores only', async () => {
     const r = rig();
     r.store(S1, 's1');
@@ -406,6 +424,20 @@ describe('review fixes', () => {
     r.db.prepare('UPDATE stores SET deleted_at = ? WHERE id = ?').run(Date.now(), S2);
     setCfBindings({ PLATFORM_DB: r.d1 } as never);
     expect((await storeBriefsD1([S1, S2])).map(x => x.id)).toEqual([S1]);
+  });
+
+  // Register 3812: staff cannot read the store itself, so this list carries its time zone.
+  it('storeBriefsD1 gives the asked store its own time zone, Cairo for a bad one', async () => {
+    const r = rig();
+    r.store(S1, 's1');
+    r.store(S2, 's2');
+    const zone = r.db.prepare('UPDATE stores SET timezone = ? WHERE id = ?');
+    zone.run('Asia/Riyadh', S1);
+    zone.run('UTC', S2);
+    setCfBindings({ PLATFORM_DB: r.d1 } as never);
+    expect((await storeBriefsD1([S1])).map(x => [x.id, x.timezone])).toEqual([[S1, 'Asia/Riyadh']]);
+    zone.run('Mars/Olympus', S1);
+    expect((await storeBriefsD1([S1]))[0].timezone).toBe('Africa/Cairo');
   });
 
   it('the copy script never asks Postgres for storage_backend (D1-only column) and lists the access tables', async () => {
@@ -444,6 +476,7 @@ describe('raw-transaction guard', () => {
       'apps/api/src/routes/admin.routes.ts',
       'apps/api/src/routes/staff-invite.routes.ts',
       'apps/api/src/routes/staff.routes.ts',
+      'apps/api/src/services/order-alert-audience.ts',
       'apps/api/src/services/page-builder.service.ts',
       'apps/api/src/services/plan-limit.service.ts',
       'apps/api/src/services/staff-invite.service.ts',

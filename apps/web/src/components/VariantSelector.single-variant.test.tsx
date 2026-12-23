@@ -77,10 +77,22 @@ describe.each(['en', 'ar'] as const)('VariantSelector — single variant (%s)', 
     if (locale === 'ar') expect(container.firstElementChild?.getAttribute('dir')).toBe('rtl');
   });
 
-  it('keeps the markup a tap would produce: tapping again still deselects', () => {
+  it('a tap on the only size keeps it chosen (SIZE-TAP-1222)', () => {
     lang = locale;
     const only = variant('v1', '380 Gram', 7);
     const { pills, onVariantSelect } = renderSelector([only], [sizeOption(['380 Gram'])]);
+    fireEvent.click(pills[0]);
+    expect(pills[0].getAttribute('aria-pressed')).toBe('true');
+    expect(onVariantSelect).toHaveBeenLastCalledWith(only);
+  });
+
+  it('with several sizes a second tap still clears', () => {
+    lang = locale;
+    const { pills, onVariantSelect } = renderSelector(
+      [variant('v1', '380 Gram', 7), variant('v2', '1 Kg', 7)],
+      [sizeOption(['380 Gram', '1 Kg'])]
+    );
+    fireEvent.click(pills[0]);
     fireEvent.click(pills[0]);
     expect(pills[0].getAttribute('aria-pressed')).toBe('false');
     expect(onVariantSelect).toHaveBeenLastCalledWith(null);

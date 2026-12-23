@@ -269,6 +269,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // No check that is still running, and no retry, may bring the session back.
     leaveEarlierSession();
     setIsLoading(false);
+    // This phone stops getting order alerts. Not awaited (a blocked push SDK must not hold up sign-out), and imported
+    // lazily to keep react-onesignal out of the login bundle.
+    void import('./push').then(m => m.disableOrderPush()).catch(() => undefined);
     // iOS-gated like every other refresh-token read (#1945): elsewhere the
     // token rides the httpOnly cookie, which the server revokes when the body
     // carries none — a leftover localStorage value would be revoked instead.

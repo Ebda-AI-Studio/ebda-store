@@ -24,6 +24,7 @@ vi.mock('@api/lib/logger', () => ({
 import { buildStoreMcpServer } from '@api/mcp/store-mcp-server';
 import { buildMerchantMcpServer } from '@api/mcp/merchant-mcp-server';
 import { renderStoreMcpSkills } from '@ebda/shared';
+import { mcpSdk } from '../helpers/mcp-sdk';
 
 const store = { id: 's1', name: 'Store A', slug: 'store-a', currency: 'EGP', domain: null };
 const RETIRED = /\bforce[-_ ]?(store|merchant|ai|mcp)\b/i;
@@ -39,13 +40,13 @@ async function announcedName(server: ReturnType<typeof buildStoreMcpServer>) {
 
 describe('public MCP answers carry the Ebda name, never the retired one', () => {
   it('the shopper server answers initialize with ebda-store-<slug>', async () => {
-    const name = await announcedName(buildStoreMcpServer(store));
+    const name = await announcedName(buildStoreMcpServer(mcpSdk, store));
     expect(name).toBe('ebda-store-store-a');
     expect(name).not.toMatch(RETIRED);
   });
 
   it('the merchant server answers initialize with ebda-merchant-<slug>', async () => {
-    const name = await announcedName(buildMerchantMcpServer(store));
+    const name = await announcedName(buildMerchantMcpServer(mcpSdk, store));
     expect(name).toBe('ebda-merchant-store-a');
     expect(name).not.toMatch(RETIRED);
   });

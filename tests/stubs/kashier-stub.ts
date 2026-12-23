@@ -66,7 +66,7 @@ export class KashierStub {
     headers: Record<string, string>;
   }> = [];
   readonly faults = new FaultGate();
-  /** Order search carries `amount` / `capturedAmount` / `refundedAmount` (UNVERIFIED: not documented). */
+  /** Order search carries `order.amount` / `totalCapturedAmount` / `totalRefundedAmount`, as Kashier's reconciliation guide shows. */
   emitAmounts = true;
   /** Kashier's own record of each transaction (what transaction details report). */
   readonly transactions = new Map<string, { order: string; operation: string; status: string }>();
@@ -222,9 +222,9 @@ export class KashierStub {
           : [],
       ...(this.emitAmounts
         ? {
-            amount: s.amount,
-            capturedAmount: s.state === 'PAID' ? s.amount : '0.00',
-            refundedAmount: minorToDecimalString(this.refundedMinor(s)),
+            order: { amount: s.amount, currency: 'EGP' },
+            totalCapturedAmount: s.state === 'PAID' ? s.amount : '0.00',
+            totalRefundedAmount: minorToDecimalString(this.refundedMinor(s)),
             method: 'card',
           }
         : {}),

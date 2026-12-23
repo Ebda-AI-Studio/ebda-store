@@ -11,7 +11,7 @@ vi.mock('next/font/google', () => {
   const font = () => ({ className: '', variable: '', style: {} });
   return { Geist: font, Geist_Mono: font, IBM_Plex_Sans_Arabic: font, IBM_Plex_Mono: font };
 });
-import { pageJsonLd } from '../../apps/marketing/src/lib/seo';
+import { homeJsonLd, pageJsonLd } from '../../apps/marketing/src/lib/seo';
 import { publicPageFiles } from './helpers/marketing-public-pages';
 
 const APP = path.resolve(__dirname, '../../apps/marketing/src/app');
@@ -95,6 +95,19 @@ describe('pageJsonLd', () => {
       expect(
         org(pageJsonLd(locale, 'contact', 'a', 'b', { type: 'ContactPage' }))
       ).not.toHaveProperty('knowsAbout');
+    }
+  });
+
+  it('the home names its three services without their long descriptions (HTML budget)', () => {
+    for (const locale of ['ar', 'en'] as const) {
+      const org = nodesOf(homeJsonLd(locale)).find(n => n['@type'] === 'Organization')!;
+      const offers = org.makesOffer as { itemOffered: Record<string, unknown> }[];
+      expect(offers).toHaveLength(3);
+      for (const { itemOffered } of offers) {
+        expect(itemOffered['@type']).toBe('Service');
+        expect(itemOffered.name).toBeTruthy();
+        expect(itemOffered).not.toHaveProperty('description');
+      }
     }
   });
 

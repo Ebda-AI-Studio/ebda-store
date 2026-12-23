@@ -37,6 +37,8 @@ vi.mock('@ebda/database', () => ({
     order: { findFirst: (...a: unknown[]) => h.orderFindFirst(...a), update: vi.fn() },
     payment: {
       findFirst: (...a: unknown[]) => h.paymentFindFirst(...a),
+      // the pay check reads every earlier attempt before a new one; here the order has none
+      findMany: async () => [],
       create: (...a: unknown[]) => h.paymentCreate(...a),
     },
     paymentConfig: { findFirst: (...a: unknown[]) => h.paymentConfigFindFirst(...a) },
@@ -58,7 +60,10 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/rbac', () => ({
   requirePermission: () => (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   paymentLimiter: (_req: any, _res: any, next: any) => next(),
   instapayReadLimiter: (_req: any, _res: any, next: any) => next(),
   // payment.routes mounts the InstaPay receipt upload behind both (#51).

@@ -207,11 +207,12 @@ describe('dry run (the default for the first 30 days)', () => {
     const h = harness({ ledger: READY, readBack: () => ({ rows: 1, sha256: 'x' }) });
     expect((await run(h, NOW, false)).outcome).toBe('aborted');
   });
-  it('live needs the flag AND a date on or after the dry-run end', () => {
+  it('the live flag and the date together do not turn it on', () => {
     expect(purgeIsLive({}, NOW)).toBe(false);
     expect(purgeIsLive({ CLOSED_STORE_PURGE_LIVE: 'true' }, PURGE_DRY_RUN_UNTIL - 1)).toBe(false);
     expect(purgeIsLive({ CLOSED_STORE_PURGE_LIVE: 'yes' }, NOW)).toBe(false);
-    expect(purgeIsLive({ CLOSED_STORE_PURGE_LIVE: 'true' }, PURGE_DRY_RUN_UNTIL)).toBe(true);
+    expect(purgeIsLive({ CLOSED_STORE_PURGE_LIVE: 'true' }, PURGE_DRY_RUN_UNTIL)).toBe(false);
+    expect(purgeIsLive({ CLOSED_STORE_PURGE_LIVE: 'true' }, NOW)).toBe(false);
   });
 });
 

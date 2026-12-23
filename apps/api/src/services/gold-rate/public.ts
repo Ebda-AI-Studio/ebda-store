@@ -132,6 +132,8 @@ export function redactOrderForCustomer<T extends { items?: unknown }>(input: T):
     !('buyerKey' in input) &&
     !('areaKey' in input) &&
     !('warehouseAllocations' in input) &&
+    !('checkoutRequestHash' in input) &&
+    !('notes' in input) &&
     !Array.isArray(input.items)
   )
     return input;
@@ -139,12 +141,18 @@ export function redactOrderForCustomer<T extends { items?: unknown }>(input: T):
     buyerKey: _buyerKey,
     areaKey: _areaKey,
     warehouseAllocations: _warehouseAllocations,
+    checkoutRequestHash: _checkoutRequestHash,
+    notes: _notes,
     ...order
   } = input as T & {
     buyerKey?: unknown;
     areaKey?: unknown;
     warehouseAllocations?: unknown;
+    checkoutRequestHash?: unknown;
+    notes?: unknown;
   };
+  void _notes; // the merchant's and the system's internal lines; a shopper gets `deliveryLine` where it is shown
+  void _checkoutRequestHash; // the fingerprint of the checkout request (Ruling P07-1 b) serves the server only
   void _buyerKey;
   void _areaKey;
   // Warehouse ids, codes and per-warehouse quantities are merchant-only (defence in depth: getById also loads them for store viewers only).

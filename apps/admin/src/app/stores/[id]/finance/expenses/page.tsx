@@ -1,6 +1,7 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeIsoDay } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
@@ -94,13 +95,6 @@ export default function ExpensesPage() {
   // filters/page instead of the ones captured when the row's button rendered (issue 2443).
   const [refreshKey, setRefreshKey] = useState(0);
 
-  function toDateStr(d: Date): string {
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-  }
-
   // Latest-request-wins: a slower response for the previous filter must not
   // repaint its rows under the new one.
   const beginRequest = useLatestRequest();
@@ -113,8 +107,8 @@ export default function ExpensesPage() {
     } else {
       const resolved = resolveDateRange(period, customRange);
       // Calendar days: `expenseDate` is a date, not an instant (see the route).
-      qs.set('from', toDateStr(resolved.startDate));
-      qs.set('to', toDateStr(resolved.endDate));
+      qs.set('from', storeIsoDay(resolved.startDate));
+      qs.set('to', storeIsoDay(resolved.endDate));
     }
     if (statusFilter !== 'all') qs.set('status', statusFilter);
     setError(null);

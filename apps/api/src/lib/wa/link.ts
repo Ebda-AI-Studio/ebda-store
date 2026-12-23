@@ -1,6 +1,7 @@
 import { readStoreDb, runInStoreCtx } from '../jobs/store-db';
 import { storeWriter } from '../repo-factory';
 import { getAutomationFlags } from '../../services/plan-entitlements';
+import { purgeShopAfterWrite } from '../shop-purge';
 
 /**
  * Is Ebda Chat linked AND entitled for this store? Both must hold; anything unknown fails closed.
@@ -118,6 +119,7 @@ export const WhatsAppLinkService = {
         },
       })
     );
+    await purgeShopAfterWrite(storeId); // the checkout's WhatsApp opt-in box follows the link
   },
 
   /**
@@ -135,7 +137,7 @@ export const WhatsAppLinkService = {
       version: number;
     }
   ): Promise<boolean> {
-    return runInStoreCtx(storeId, async () => {
+    const applied = await runInStoreCtx(storeId, async () => {
       const w = await storeWriter(storeId);
       const data = {
         entitlementVersion: e.version,
@@ -158,5 +160,7 @@ export const WhatsAppLinkService = {
       await w.storeWhatsAppLink.create({ data: { storeId, linked: false, ...data } });
       return true;
     });
+    if (applied) await purgeShopAfterWrite(storeId);
+    return applied;
   },
 };

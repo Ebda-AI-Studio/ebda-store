@@ -66,6 +66,30 @@ describe('owner low-stock mail', () => {
     expect(html).not.toContain('mailto:owner@shop.test');
   });
 
+  // the admin has no page at /inventory or /gold-rates: both live under the store
+  it('the button opens this store’s inventory page', async () => {
+    const { StoreMailer } = await import('@api/services/store-mailer.service');
+    await EmailService.sendLowStockAlert(
+      's1',
+      { to: 'owner@shop.test', items, storeName: 'Shop', adminUrl: 'https://admin.test' },
+      'en'
+    );
+    const html: string = vi.mocked(StoreMailer.sendBrandedEmail).mock.calls[0][1].html;
+    expect(html).toContain('href="https://admin.test/stores/s1/inventory"');
+  });
+
+  it('the gold-rate button opens this store’s gold rates page', async () => {
+    const { StoreMailer } = await import('@api/services/store-mailer.service');
+    await EmailService.sendGoldRateNotice(
+      's1',
+      'warning',
+      { to: 'owner@shop.test', storeName: 'Shop', adminUrl: 'https://admin.test' },
+      'en'
+    );
+    const html: string = vi.mocked(StoreMailer.sendBrandedEmail).mock.calls[0][1].html;
+    expect(html).toContain('href="https://admin.test/stores/s1/gold-rates"');
+  });
+
   it('a customer mail keeps the contact line', () => {
     const html = renderBrandedShell('<p>x</p>', {
       name: 'Shop',

@@ -17,7 +17,7 @@ import { BRAND, BRAND_EMAIL_LOGO_URL, productName, resolveDefaultLanguage } from
 import { config } from '../config';
 import logger from '../lib/logger';
 import { maskEmail } from '../lib/pii-mask';
-import { isMailTransportConfigured } from './mail-transport';
+import { isMailTransportConfigured, SKIPPED_UNDELIVERABLE_ID } from './mail-transport';
 import { EmailService, byLang, renderBrandedShell } from './email.service';
 import { emailVerificationTemplate } from './email-templates/email-verification';
 import { passwordResetTemplate } from './email-templates/password-reset';
@@ -43,6 +43,7 @@ import {
   type FactorEnrolCodeData,
 } from './email-templates/factor-enrol-code';
 import { loginCodeTemplate, type LoginCodeData } from './email-templates/login-code';
+import { mfaRecoveryCodeTemplate, type MfaRecoveryCodeData } from './email-templates/mfa-recovery';
 import { legalNoticeTemplate, type LegalNoticeEmailData } from './email-templates/legal-notice';
 import { passkeyNoticeTemplate, type PasskeyNoticeData } from './email-templates/passkey-notice';
 import { escapeHtml } from './email-templates/_util';
@@ -92,16 +93,18 @@ function shouldReallySend(): boolean {
 }
 
 /**
- * The captured link with its `token` query param masked, for the dev log line.
- * A password-reset token is a bearer credential for the whole account, so it
- * never reaches a log sink, even in development (the outbox keeps the real
- * link for tests).
+ * The captured link with every secret and the address masked, for the dev log line.
+ * A token or code in an account mail is a credential, so it never reaches a log sink,
+ * even in development (the outbox keeps the real link for tests). Secrets ride in the
+ * query or in the fragment (`#token=`, `#code=`, `#cancel=`).
  */
-function redactTokenParam(link: string | null): string | null {
+function redactLink(link: string | null): string | null {
   if (!link) return link;
   try {
     const u = new URL(link);
-    if (u.searchParams.has('token')) u.searchParams.set('token', '[redacted]');
+    for (const name of ['token', 'code', 'email'])
+      if (u.searchParams.has(name)) u.searchParams.set(name, '[redacted]');
+    if (u.hash) u.hash = u.hash.replace(/(token|code|cancel)=[^&]*/g, '$1=[redacted]');
     return u.toString();
   } catch {
     return '[unparseable link]';
@@ -110,10 +113,14 @@ function redactTokenParam(link: string | null): string | null {
 
 async function deliver(
   msg: { to: string; subject: string; html: string; replyTo?: string; fromName?: string },
-  opts: { redactLinkInLog?: boolean } = {}
+  opts: {
+    /** The caller acts on "it was sent": reject when nothing left the process (no transport, or an undeliverable address). */
+    mustSend?: boolean;
+  } = {}
 ): Promise<void> {
+  if (opts.mustSend && !shouldReallySend()) throw new Error('mail not sent: no mail transport');
   if (shouldReallySend()) {
-    await EmailService.sendPlatformRaw({
+    const sent = await EmailService.sendPlatformRaw({
       // Account mail comes from the studio (accounts.ebda.app), not the store product (BRAND-NAME-1).
       fromName: BRAND.name,
       to: msg.to,
@@ -122,6 +129,8 @@ async function deliver(
       ...(msg.replyTo ? { replyTo: msg.replyTo } : {}),
       ...(msg.fromName ? { fromName: msg.fromName } : {}),
     });
+    if (opts.mustSend && sent.id === SKIPPED_UNDELIVERABLE_ID)
+      throw new Error('mail not sent: undeliverable address');
     return;
   }
   const link = /href="(https?:\/\/[^"]+)"/.exec(msg.html)?.[1]?.replace(/&amp;/g, '&') ?? null;
@@ -138,7 +147,7 @@ async function deliver(
       {
         to: maskEmail(msg.to),
         subject: msg.subject,
-        link: opts.redactLinkInLog ? redactTokenParam(link) : link,
+        link: redactLink(link),
       },
       '[PLATFORM-MAIL] captured (not sent outside production)'
     );
@@ -247,16 +256,13 @@ export async function sendMerchantPasswordResetEmail(
     // the sender already is the master brand: no "Powered by <product>" footer
     hidePoweredBy: studio,
   });
-  await deliver(
-    {
-      to: data.email,
-      subject: passwordResetTemplate.subject[lang](data, ''),
-      html,
-      ...(studio ? { fromName: BRAND.name } : {}),
-      replyTo: BRAND.supportEmail,
-    },
-    { redactLinkInLog: true }
-  );
+  await deliver({
+    to: data.email,
+    subject: passwordResetTemplate.subject[lang](data, ''),
+    html,
+    ...(studio ? { fromName: BRAND.name } : {}),
+    replyTo: BRAND.supportEmail,
+  });
 }
 
 /**
@@ -288,16 +294,13 @@ export async function sendStaffInviteEmail(
     // the sender already is the master brand: no "Powered by <product>" footer
     hidePoweredBy: studio,
   });
-  await deliver(
-    {
-      to: data.email,
-      subject: staffInviteTemplate.subject[lang](data, ''),
-      html,
-      ...(studio ? { fromName: BRAND.name } : {}),
-      replyTo: BRAND.supportEmail,
-    },
-    { redactLinkInLog: true }
-  );
+  await deliver({
+    to: data.email,
+    subject: staffInviteTemplate.subject[lang](data, ''),
+    html,
+    ...(studio ? { fromName: BRAND.name } : {}),
+    replyTo: BRAND.supportEmail,
+  });
 }
 
 /** A sign-in method was added to the account (Ruling ID-15). */
@@ -422,15 +425,42 @@ export async function sendLoginCodeEmail(data: LoginCodeData, language?: Lang): 
     defaultLanguage: lang,
     hidePoweredBy: true,
   });
+  await deliver({
+    to: data.email,
+    subject: loginCodeTemplate.subject[lang](data),
+    html,
+    fromName: BRAND.name,
+    replyTo: BRAND.supportEmail,
+  });
+}
+
+/** MFA lost-device recovery (MFA-RECOVERY-24H-1222): the mailbox code, and the "reset in 24 h, cancel with this button" notice. Master brand. */
+export async function sendMfaRecoveryEmail(
+  data: MfaRecoveryCodeData,
+  language?: Lang
+): Promise<void> {
+  const lang: Lang = language ?? resolveDefaultLanguage(undefined);
+  const html = renderBrandedShell(mfaRecoveryCodeTemplate[lang](data), {
+    name: BRAND.name,
+    nameAr: BRAND.nameAr,
+    logo: BRAND_EMAIL_LOGO_URL,
+    theme: null,
+    email: null,
+    phone: null,
+    address: null,
+    defaultLanguage: lang,
+    hidePoweredBy: true,
+  });
   await deliver(
     {
       to: data.email,
-      subject: loginCodeTemplate.subject[lang](data),
+      subject: mfaRecoveryCodeTemplate.subject[lang](data),
       html,
       fromName: BRAND.name,
       replyTo: BRAND.supportEmail,
     },
-    { redactLinkInLog: true }
+    // The identity service starts the 24 h clock only when the cancel mail went out.
+    { mustSend: data.purpose === 'cancel' }
   );
 }
 
@@ -454,16 +484,13 @@ export async function sendFactorEnrolCodeEmail(
     // the sender already is the master brand: no "Powered by <product>" footer
     hidePoweredBy: studio,
   });
-  await deliver(
-    {
-      to: data.email,
-      subject: factorEnrolCodeTemplate.subject[lang](data),
-      html,
-      ...(studio ? { fromName: BRAND.name } : {}),
-      replyTo: BRAND.supportEmail,
-    },
-    { redactLinkInLog: true }
-  );
+  await deliver({
+    to: data.email,
+    subject: factorEnrolCodeTemplate.subject[lang](data),
+    html,
+    ...(studio ? { fromName: BRAND.name } : {}),
+    replyTo: BRAND.supportEmail,
+  });
 }
 
 /**

@@ -233,6 +233,9 @@ export const PAGES: PageEntry[] = [
   page('/stock/inventory', 'stock.inventory.title', 'staff', {
     syn: { en: 'stock quantity count', ar: 'مخزون كمية جرد' },
   }),
+  page('/stock/history', 'stock.history.title', 'staff', {
+    syn: { en: 'stock movements changes log', ar: 'حركة المخزون سجل التغييرات' },
+  }),
   page('/stock/warehouses', 'stock.warehouses.title', 'staff', {
     syn: { en: 'locations depot branches', ar: 'مخازن مواقع فروع' },
   }),

@@ -3,6 +3,7 @@
 import type { FormEvent } from 'react';
 import { useT } from '@/i18n/useT';
 import { BottomSheet } from '@/components/mobile/BottomSheet';
+import { ErrorState } from '@/components/ErrorState';
 import { ScopePicker } from '../../_components/ScopePicker';
 import type { CouponFormData, CouponType } from './types';
 import { Button } from '@/components/ui/Button';
@@ -22,6 +23,9 @@ interface CouponFormModalProps {
   onClose: () => void;
   storeId: string;
   customerGroups: CustomerGroupOption[];
+  /** Why the groups could not be read: said under the picker, which otherwise offers only "all customers". */
+  groupsError?: string | null;
+  onRetryGroups?: () => void;
   /** Why the server refused the save (already in the admin language). */
   saveError?: string | null;
   onDismissError?: () => void;
@@ -45,6 +49,8 @@ export function CouponFormModal({
   onClose,
   storeId,
   customerGroups,
+  groupsError,
+  onRetryGroups,
   saveError,
   onDismissError,
   valueError,
@@ -348,6 +354,7 @@ export function CouponFormModal({
                   </option>
                 ))}
               </select>
+              {groupsError && <ErrorState compact message={groupsError} onRetry={onRetryGroups} />}
             </div>
             <div>
               <label className="block text-sm font-medium text-foreground mb-1">

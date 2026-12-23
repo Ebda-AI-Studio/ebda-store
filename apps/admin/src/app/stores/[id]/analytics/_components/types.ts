@@ -1,5 +1,6 @@
 import type { AnalyticsPeriod, SalesGranularity } from '@ebda/shared';
 import { formatPrice, intlLocaleForUi } from '@/lib/format';
+import { storeEndOfDay, storeStartOfDay, storeWallDate } from '@/lib/store-time';
 
 export type { SalesGranularity };
 
@@ -7,6 +8,7 @@ export interface DashboardStats {
   totalRevenue: number;
   totalOrders: number;
   totalCustomers: number;
+  buyersPartial?: boolean;
   totalProducts: number;
   averageOrderValue: number;
   revenueChange: number;
@@ -125,16 +127,14 @@ export interface ResolvedDateRange {
  * Custom periods require the optional dateRange argument; if missing,
  * falls back to 'this_month'.
  *
- * Day boundaries use 00:00:00 / 23:59:59 in the user's local timezone
- * (the admin runs in the merchant's browser). Server-side analytics
- * queries accept any timezone — the comparison is `created_at >= start
+ * Days are the STORE's calendar days (`@/lib/store-time`), the same clock the
+ * times are shown on. The comparison on the server is `created_at >= start
  * AND created_at <= end`.
  */
 export function resolveDateRange(period: Period, custom?: ResolvedDateRange): ResolvedDateRange {
-  const now = new Date();
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-  const endOfDay = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+  const now = storeWallDate();
+  const startOfDay = storeStartOfDay;
+  const endOfDay = storeEndOfDay;
 
   switch (period) {
     case 'today':
@@ -163,18 +163,18 @@ export function resolveDateRange(period: Period, custom?: ResolvedDateRange): Re
     case 'this_month':
     case 'month':
       return {
-        startDate: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0),
+        startDate: startOfDay(new Date(now.getFullYear(), now.getMonth(), 1)),
         endDate: endOfDay(now),
       };
     case 'last_month': {
-      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
-      const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+      const start = startOfDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      const end = endOfDay(new Date(now.getFullYear(), now.getMonth(), 0));
       return { startDate: start, endDate: end };
     }
     case 'this_year':
     case 'year':
       return {
-        startDate: new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0),
+        startDate: startOfDay(new Date(now.getFullYear(), 0, 1)),
         endDate: endOfDay(now),
       };
     case 'custom':

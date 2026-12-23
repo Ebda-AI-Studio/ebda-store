@@ -87,9 +87,9 @@ await sharp(Buffer.from(build(true)))
   .toFile(path.join(dir, 'og.png'));
 console.log('wrote og.svg og.png');
 
-// ---- og-whatsapp.png: the Ebda Chat page. The approved WhatsApp product lockup (04b), a gold rule and the outlined
+// ---- og-whatsapp.png: the Ebda Chat page. The approved Chat product lockup (04b), a gold rule and the outlined
 // ebda.app line on the same light canvas; no tagline (the outlined tagline above is the Store's), no phones.
-const waSvg = readFileSync(path.join(brand, 'svg', '04b-product-whatsapp.svg'), 'utf8');
+const waSvg = readFileSync(path.join(brand, 'svg', '04b-product-chat.svg'), 'utf8');
 const waInner = waSvg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
 const [, , waW, waH] = waSvg
   .match(/viewBox="([^"]+)"/)[1]

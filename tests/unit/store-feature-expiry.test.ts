@@ -68,7 +68,10 @@ vi.mock('@api/middleware/require-mfa', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/redis.service', () => ({
   redis: { get: vi.fn(), set: vi.fn(), delete: vi.fn() },
 }));

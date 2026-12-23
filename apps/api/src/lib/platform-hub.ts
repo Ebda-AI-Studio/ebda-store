@@ -16,6 +16,7 @@ import { getAccountsBrief } from './identity-client';
 import type { AccountBrief } from '../cf/bindings';
 import { searchCustomerRows } from './customer-directory';
 import { backendMemoKey, seedRequestMemo } from './request-memo';
+import { ALL_STORES, ownerFilter, type StoreOwner } from './store-owner';
 
 export const HUB_FANOUT_CAP = 500;
 export const HUB_FANOUT_CONCURRENCY = 8;
@@ -78,17 +79,18 @@ const toStore = (r: StoreRow): HubStore => {
 export async function hubStorePage(f: {
   search?: string;
   status?: string;
-  ownerId?: string;
+  ownerId: StoreOwner;
   ids?: string[];
   skip: number;
   take: number;
 }): Promise<{ rows: HubStore[]; total: number }> {
+  const ownerId = ownerFilter(f.ownerId);
   const where: string[] = ['deleted_at IS NULL'];
   const p: unknown[] = [];
   const add = (sql: string, ...v: unknown[]) => {
     where.push(sql.replace(/\?/g, () => `?${p.push(v.shift())}`));
   };
-  if (f.ownerId) add('owner_id = ?', f.ownerId);
+  if (ownerId) add('owner_id = ?', ownerId);
   if (f.status) add('status = ?', f.status);
   if (f.ids) {
     if (f.ids.length === 0) return { rows: [], total: 0 };
@@ -137,17 +139,44 @@ export async function hubStoresById(ids: string[]): Promise<HubStore[]> {
  * `truncated` is true when more stores exist than the cap (the caller must say the view is partial).
  */
 export async function hubFanoutStoreIds(
-  owner?: string,
-  only?: string[]
+  storeOwner: StoreOwner,
+  only?: string[],
+  /** Skip the newest `offset` stores, for a caller that reads on to the older ones. */
+  offset = 0
 ): Promise<{ ids: string[]; truncated: boolean }> {
+  const owner = ownerFilter(storeOwner);
   if (only) return { ids: only.slice(0, HUB_FANOUT_CAP), truncated: only.length > HUB_FANOUT_CAP };
   const rows = await d1All<{ id: string }>(
-    `SELECT id FROM stores WHERE deleted_at IS NULL ${owner ? 'AND owner_id = ?1' : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}`,
+    `SELECT id FROM stores WHERE deleted_at IS NULL ${owner ? 'AND owner_id = ?1' : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}${offset ? ` OFFSET ${Math.trunc(offset)}` : ''}`,
     ...(owner ? [owner] : [])
   );
   return {
     ids: rows.slice(0, HUB_FANOUT_CAP).map(r => r.id),
     truncated: rows.length > HUB_FANOUT_CAP,
+  };
+}
+
+/**
+ * The same ids, but all of them: one page of at most `HUB_FANOUT_CAP` after `cursor` (`<created_at>_<id>`), so one request stays
+ * bounded and a caller that must not miss a store asks again until `nextCursor` is null.
+ */
+export async function hubStoreIdsAfter(
+  storeOwner: StoreOwner,
+  cursor?: string
+): Promise<{ ids: string[]; nextCursor: string | null }> {
+  const owner = ownerFilter(storeOwner);
+  const cut = cursor?.indexOf('_') ?? -1;
+  const after = cursor ? [Number(cursor.slice(0, cut)), cursor.slice(cut + 1)] : [];
+  const rows = await d1All<{ id: string; created_at: number }>(
+    `SELECT id, created_at FROM stores WHERE deleted_at IS NULL ${after.length ? 'AND (created_at < ?1 OR (created_at = ?1 AND id > ?2))' : ''} ${owner ? `AND owner_id = ?${after.length + 1}` : ''} ORDER BY created_at DESC, id LIMIT ${HUB_FANOUT_CAP + 1}`,
+    ...after,
+    ...(owner ? [owner] : [])
+  );
+  const page = rows.slice(0, HUB_FANOUT_CAP);
+  const last = page[page.length - 1];
+  return {
+    ids: page.map(r => r.id),
+    nextCursor: last && rows.length > HUB_FANOUT_CAP ? `${last.created_at}_${last.id}` : null,
   };
 }
 
@@ -281,7 +310,7 @@ export async function hubSearchCustomers(
 ): Promise<{ hits: HubCustomerHit[]; truncated: boolean }> {
   const needle = q.trim();
   if (needle.length < 3) return { hits: [], truncated: false };
-  const { ids, truncated } = await hubFanoutStoreIds();
+  const { ids, truncated } = await hubFanoutStoreIds(ALL_STORES);
   const names = new Map((await hubStoresById(ids)).map(s => [s.id, s.name]));
   const parts = await hubFanout(
     ids,

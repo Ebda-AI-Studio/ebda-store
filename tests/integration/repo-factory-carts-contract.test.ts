@@ -39,6 +39,7 @@ import { nodeSqlRunner } from '../../packages/repo/test/node-sql';
 import { nodeSyncSql } from '../../packages/repo/test/node-sync-sql';
 import { cartSessionId, hasDb } from '../helpers/bundle-fixtures';
 import { withPgStoreDelegate } from '../helpers/do-store-delegate';
+import { tamper } from '../helpers/tamper';
 
 const sfx = Date.now().toString(36);
 let STORE = '';
@@ -680,7 +681,7 @@ describe.skipIf(!hasDb)('newsletter consent and abandoned-cart jobs on Postgres 
       out.info2 = info2.body?.data?.alreadyUnsubscribed;
       const forged = await request(app)
         .post('/api/v1/public/campaigns/unsubscribe')
-        .send({ token: token.slice(0, -3) + 'abc' });
+        .send({ token: tamper(token) });
       out.forged = forged.status;
       out.afterUnsub = (await row('reader.one@example.test')).map((r: any) => ({
         active: r.isActive,
@@ -799,10 +800,17 @@ describe.skipIf(!hasDb)('newsletter consent and abandoned-cart jobs on Postgres 
       await import('../../apps/api/src/services/notification-dispatcher.service');
     const sent = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] } as never);
     const dispatched: string[] = [];
+    let sendFails = false;
+    let failedSends = 0;
     vi.spyOn(notificationDispatcher, 'dispatch').mockImplementation(async (_s, ev, data) => {
+      if (sendFails) {
+        failedSends++;
+        return { accepted: 0, failed: 1 };
+      }
       dispatched.push(
         `${ev}|${(data as any).customerName}|${(data as any).cartItemCount}|${!!(data as any).couponCode}`
       );
+      return { accepted: 1, failed: 0 };
     });
     // the sweep runs for every store with the feature: only this one is under test
     vi.spyOn(featureService, 'isFeatureEnabled').mockImplementation(
@@ -888,6 +896,17 @@ describe.skipIf(!hasDb)('newsletter consent and abandoned-cart jobs on Postgres 
           .sort((a: any, b: any) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
       await abandonedCartService.detectNewAbandonments();
       const afterDetect = await abandoned();
+      // a send that fails first: the claim is taken back on the real writer (old status, no sent time, due again)
+      await w3.abandonedCart.updateMany({
+        where: { storeId: STORE, nextStepAt: { not: null } },
+        data: { nextStepAt: new Date(Date.now() - 1000) },
+      });
+      failedSends = 0;
+      sendFails = true;
+      await abandonedCartService.processReminders();
+      sendFails = false;
+      const triedAndFailed = failedSends;
+      const afterFailure = await abandoned();
       // make every step due, run the reminders three times (steps 1, 2, 3 with the recovery coupon)
       for (let i = 0; i < 3; i++) {
         await w3.abandonedCart.updateMany({
@@ -915,6 +934,8 @@ describe.skipIf(!hasDb)('newsletter consent and abandoned-cart jobs on Postgres 
       void onDoRun;
       return {
         afterDetect,
+        triedAndFailed,
+        afterFailure,
         afterReminders,
         dispatched: [...dispatched].sort(),
         swept,
@@ -926,6 +947,8 @@ describe.skipIf(!hasDb)('newsletter consent and abandoned-cart jobs on Postgres 
     const o = t.out.ok;
     expect(o.afterDetect).toHaveLength(2); // the unreachable guest cart is not recorded
     expect(o.afterDetect.some((a: any) => a.customer === 'user' && a.next)).toBe(true);
+    expect(o.triedAndFailed).toBeGreaterThan(0);
+    expect(o.afterFailure).toEqual(o.afterDetect);
     expect(o.coupons).toHaveLength(1);
     expect(o.dispatched.length).toBe(3);
     expect(o.swept.claimed).toBeGreaterThan(0);

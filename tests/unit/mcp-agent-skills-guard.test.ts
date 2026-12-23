@@ -11,7 +11,10 @@ vi.mock('@ebda/database', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   prisma: new Proxy({}, { get: () => new Proxy({}, { get: () => vi.fn() }) }),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -24,11 +27,12 @@ import {
   STORE_MCP_TOOL_SKILLS,
   STORE_SHOPPING_SKILL_NAME,
 } from '@ebda/shared';
+import { mcpSdk } from '../helpers/mcp-sdk';
 
 const store = { id: 's1', name: 'Store A', slug: 'store-a', currency: 'EGP', domain: null };
 const registered = () =>
   Object.keys(
-    (buildStoreMcpServer(store) as unknown as { _registeredTools: Record<string, unknown> })
+    (buildStoreMcpServer(mcpSdk, store) as unknown as { _registeredTools: Record<string, unknown> })
       ._registeredTools
   ).sort();
 const ctx = { storeName: 'Store A', storeNameAr: 'متجر أ', mcpUrl: 'https://api.test/mcp/store-a' };

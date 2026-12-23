@@ -19,12 +19,14 @@ const h = vi.hoisted(() => ({
   failApplyFor: new Set<string>(),
   failEmail: 0,
   sentinels: new Set<string>(),
+  values: new Map<string, string>(),
 }));
 vi.mock('../../apps/api/src/services/redis.service', () => ({
   redis: {
     getClient: () => ({
-      get: async (k: string) => (h.sentinels.has(k) ? '1' : null),
-      set: async (k: string) => {
+      get: async (k: string) => h.values.get(k) ?? (h.sentinels.has(k) ? '1' : null),
+      set: async (k: string, v?: string) => {
+        if (v !== undefined && v !== '1') h.values.set(k, v);
         h.sentinels.add(k);
         return 'OK';
       },
@@ -148,6 +150,7 @@ beforeEach(() => {
   h.failApplyFor.clear();
   h.failEmail = 0;
   h.sentinels.clear();
+  h.values.clear();
   steps = 0;
 });
 
@@ -170,6 +173,39 @@ describe('gold-rate feed cron', () => {
     expect(h.applied).toEqual([]);
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({ level: 'p1', source: 'cron.gold-rate-feed' });
+  });
+
+  describe('the down alert pages only when the rate is more than 12 h old (GOLD-FEED-PAGE-12H-1221)', () => {
+    const HOUR = 3_600_000;
+    const run = async () => {
+      h.stores = [{ storeId: 'a', premiumBps: 0 }];
+      await handleGoldRateFeedFetch({ step }, adapter({ kind: 'down' }));
+      return h.alerts[0];
+    };
+
+    it('the feed answered 6 h ago: one failed run is information, not a page', async () => {
+      h.values.set('gold:feed:last-ok', String(Date.now() - 6 * HOUR));
+      expect(await run()).toMatchObject({ level: 'info', source: 'cron.gold-rate-feed' });
+      expect(h.alerts).toHaveLength(1);
+    });
+
+    it('the feed last answered 13 h ago: P1', async () => {
+      h.values.set('gold:feed:last-ok', String(Date.now() - 13 * HOUR));
+      expect(await run()).toMatchObject({ level: 'p1' });
+    });
+
+    it('the last good fetch is unknown: P1 (fail loud)', async () => {
+      expect(await run()).toMatchObject({ level: 'p1' });
+    });
+
+    it('an answered run (ok) records the time that the next down run reads', async () => {
+      h.stores = [{ storeId: 'a', premiumBps: 0 }];
+      await handleGoldRateFeedFetch({ step }, adapter({ kind: 'ok', quote: quote(720_000) }));
+      expect(Number(h.values.get('gold:feed:last-ok'))).toBeGreaterThan(Date.now() - 60_000);
+      h.alerts.length = 0;
+      await handleGoldRateFeedFetch({ step }, adapter({ kind: 'down' }));
+      expect(h.alerts[0]).toMatchObject({ level: 'info' });
+    });
   });
 
   it('reports each failed source without leaking provider URLs, bodies or thrown messages', async () => {

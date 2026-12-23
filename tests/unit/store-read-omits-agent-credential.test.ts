@@ -83,6 +83,7 @@ vi.mock('../../apps/api/src/services/accounting/account.service', () => ({
   seedCoaForStore: vi.fn(),
 }));
 
+import { ALL_STORES } from '../../apps/api/src/lib/store-owner';
 import { StoreService } from '../../apps/api/src/services/store.service';
 
 const STORE_ID = '11111111-1111-1111-1111-111111111111';
@@ -113,7 +114,7 @@ describe('StoreService never selects the StoreCredential row at a wide read', ()
   });
 
   it('list does not ask Prisma for the credential row', async () => {
-    await StoreService.list({});
+    await StoreService.list({ ownerId: ALL_STORES });
     noCredentials(findManyMock.mock.calls[0]);
   });
 

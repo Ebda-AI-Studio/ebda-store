@@ -69,6 +69,11 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
     )
       .bind('wh-feat-1', storeId, 'b2b.wholesale')
       .run();
+    await e.PLATFORM_DB.prepare(
+      'INSERT INTO store_features (id, store_id, feature_key, enabled, enabled_at) VALUES (?1, ?2, ?3, 1, 1)'
+    )
+      .bind('wh-feat-2', storeId, 'bundles')
+      .run();
     await authState('user:tv:owner-wh', [['set', 'user:tv:owner-wh', '0', {}]]);
     const owner = await accessToken({
       userId: 'owner-wh',
@@ -220,6 +225,56 @@ describe.skipIf(e.E2E_DB === '1')('wholesale approve / revoke on a DO store, Pos
         .prices;
       return p;
     };
+    // A member's wholesale line stays priced when a box is added and removed (both answers carry the whole cart),
+    // and neither call writes the member onto the cart.
+    const piece = async (body: object) => {
+      const d = await merchant('', { price: 1_000, status: 'active', inventory: 5, ...body });
+      return (d.product ?? d).id;
+    };
+    const trade = await piece({ name: 'Trade only', audience: 'wholesale_only' });
+    const boxed = await piece({ name: 'Boxed' });
+    const box = await e.API.fetch(`${BASE}/stores/${storeId}/bundles`, {
+      method: 'POST',
+      headers: adm(),
+      body: JSON.stringify({
+        name: 'Box',
+        slug: 'box',
+        pricingType: 'fixed',
+        pricingValue: 0,
+        items: [{ productId: boxed, quantity: 1 }],
+      }),
+    });
+    expect(box.status, await box.clone().text()).toBe(201);
+    const bundleId = ((await box.json()) as { data: { bundle: { id: string } } }).data.bundle.id;
+    const session = { ...shopper(buyer), 'x-session-id': 'sess-wh-box' };
+    const cartOf = async (path: string, method: string, body?: object) => {
+      const r = await e.API.fetch(`${BASE}/public/cart${path}`, {
+        method,
+        headers: session,
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      expect(r.status, await r.clone().text()).toBeLessThan(300);
+      return (
+        (await r.json()) as {
+          data: {
+            cart: {
+              customerId: string | null;
+              items: Array<{ unavailable: boolean }>;
+              bundles: Array<{ id: string }>;
+            };
+          };
+        }
+      ).data.cart;
+    };
+    await cartOf('/items', 'POST', { productId: trade, quantity: 1 });
+    const withBox = await cartOf('/bundles', 'POST', { bundleId, quantity: 1 });
+    expect(withBox.items).toMatchObject([{ unavailable: false }]);
+    // signed in for the prices, and the cart is still nobody's
+    expect(withBox.customerId).toBeNull();
+    const without = await cartOf(`/bundles/${withBox.bundles[0]!.id}`, 'DELETE');
+    expect(without.items).toMatchObject([{ unavailable: false }]);
+    expect(without.customerId).toBeNull();
+
     expect(await ask(buyer)).toMatchObject({
       variantId: cheapest.id,
       unitPrice: 436_500,

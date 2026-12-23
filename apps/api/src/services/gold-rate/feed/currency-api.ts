@@ -30,9 +30,12 @@ export async function fetchEgpPerXau(
   fetchImpl: FetchLike,
   signal: AbortSignal,
   nowMs: number = Date.now(),
-  report: (mirror: 'currency-cdn' | 'currency-mirror', reason: FeedFailure) => void = () => {}
+  report: (mirror: 'currency-cdn' | 'currency-mirror', reason: FeedFailure) => void = () => {},
+  /** The operator probe: read ONLY this mirror (0 = the CDN, 1 = the pages mirror). */
+  onlyMirror?: 0 | 1
 ): Promise<{ egpMicro: number; xauFrac: number; atMs: number } | null> {
   for (const [i, url] of FALLBACK_URLS.entries()) {
+    if (onlyMirror !== undefined && i !== onlyMirror) continue;
     const mirror = i === 0 ? 'currency-cdn' : 'currency-mirror';
     let readingBody = false;
     try {

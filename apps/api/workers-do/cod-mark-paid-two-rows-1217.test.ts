@@ -6,6 +6,7 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 // PROOF-TESTS-1217 row 748 (first half): an order that holds TWO cash-on-delivery payment rows (a failed first attempt, then a
 // fresh one) is settled on the row that is still waiting for its cash (`cod_pending`), whichever of the two is older. Before
 // #1356 mark-paid took the oldest row, completed a dead one and left the live one pending. Real StoreDO on workerd.
+// Row 892 covers voiding a sole cancelled/expired COD row in cod-void-settlement.test.ts.
 // (The second half of the row, an order whose COD rows are all dead, is the COD-MARKPAID-1221 block at the end of this file.)
 const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
 

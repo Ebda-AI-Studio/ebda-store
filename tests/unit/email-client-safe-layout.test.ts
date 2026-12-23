@@ -82,6 +82,14 @@ const WEEKLY_SUMMARY_SAMPLE = {
   unsubscribeUrl: 'https://api.example/unsub/s1.sig',
 };
 import { ownerNewOrderTemplate } from '@api/services/email-templates/owner-new-order';
+import { storeContactMessageTemplate } from '@api/services/email-templates/store-contact-message';
+
+const CONTACT_MESSAGE_SAMPLE = {
+  name: 'منى',
+  email: 'mona@example.test',
+  subject: 'Size M',
+  message: 'Is it in M?',
+};
 import { contactEnquiryReceipt } from '@api/services/email-templates/contact-enquiry';
 import { webhookDisabledTemplate } from '@api/services/email-templates/webhook-disabled';
 import { subscriptionBillingTemplate } from '@api/services/email-templates/subscription-billing';
@@ -92,10 +100,17 @@ import { credentialChangeNoticeTemplate } from '@api/services/email-templates/cr
 import { factorAddedNoticeTemplate } from '@api/services/email-templates/factor-added-notice';
 import { recoveryCodesChangedNoticeTemplate } from '@api/services/email-templates/recovery-codes-changed-notice';
 import { chatMemberAddedTemplate } from '@api/services/email-templates/chat-member-added';
+import { mfaRecoveryCodeTemplate } from '@api/services/email-templates/mfa-recovery';
 import { legalNoticeTemplate } from '@api/services/email-templates/legal-notice';
 import { passkeyNoticeTemplate } from '@api/services/email-templates/passkey-notice';
+import {
+  onlineOnCashNotice,
+  onlineOnCashTemplate,
+  type OnlineOnCashKind,
+} from '@api/services/email-templates/online-on-cash';
 import { wholesaleNotice } from '@api/services/email-templates/wholesale';
 import { cartRecoveryTemplate } from '@api/services/email-templates/cart-recovery';
+import { customerSelfErasedTemplate } from '@api/services/email-templates/customer-self-erased';
 
 type Locale = 'en' | 'ar';
 
@@ -219,6 +234,18 @@ const OWNER_NEW_ORDER_SAMPLE = {
 };
 
 type Tpl = Record<Locale, (...a: never[]) => string>;
+const mfaRecovery = (locale: Locale) =>
+  (['mailbox', 'cancel'] as const)
+    .map(purpose =>
+      mfaRecoveryCodeTemplate[locale]({
+        email: 'owner@example.com',
+        name: 'Mona',
+        code: purpose === 'cancel' ? 'x'.repeat(43) : '123456',
+        purpose,
+        expiresInMinutes: 30,
+      })
+    )
+    .join('');
 const TEMPLATES: Record<string, Tpl> = {
   welcome: welcomeTemplate,
   passwordReset: passwordResetTemplate,
@@ -266,6 +293,7 @@ const TEMPLATES: Record<string, Tpl> = {
         )
         .join(''),
   },
+  customerSelfErased: customerSelfErasedTemplate,
   planLimitReached: planLimitReachedTemplate,
   webhookDisabled: webhookDisabledTemplate,
   subscriptionBilling: subscriptionBillingTemplate,
@@ -276,7 +304,22 @@ const TEMPLATES: Record<string, Tpl> = {
   credentialChangeNotice: credentialChangeNoticeTemplate,
   recoveryCodesChangedNotice: recoveryCodesChangedNoticeTemplate,
   chatMemberAdded: chatMemberAddedTemplate,
+  // the lost-device mails share one file: the mailbox code and the cancel notice with its button
+  mfaRecovery: {
+    en: () => mfaRecovery('en'),
+    ar: () => mfaRecovery('ar'),
+  },
   passkeyNotice: passkeyNoticeTemplate,
+  onlineOnCash: {
+    en: () =>
+      (Object.keys(onlineOnCashNotice) as OnlineOnCashKind[])
+        .map(k => onlineOnCashTemplate.content(k, 'en', 'ORD-1001', 'https://admin.test/orders/1'))
+        .join(''),
+    ar: () =>
+      (Object.keys(onlineOnCashNotice) as OnlineOnCashKind[])
+        .map(k => onlineOnCashTemplate.content(k, 'ar', 'ORD-1001', 'https://admin.test/orders/1'))
+        .join(''),
+  },
   // Recovery email takes a data object, not the (data, storeName, url) triple.
   cartRecovery: {
     en: () => cartRecoveryTemplate.en(CART_RECOVERY_SAMPLE),
@@ -294,6 +337,10 @@ const TEMPLATES: Record<string, Tpl> = {
   ownerNewOrder: {
     en: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'en'),
     ar: () => ownerNewOrderTemplate.content(OWNER_NEW_ORDER_SAMPLE, 'ar'),
+  },
+  storeContactMessage: {
+    en: () => storeContactMessageTemplate.content(CONTACT_MESSAGE_SAMPLE, 'en'),
+    ar: () => storeContactMessageTemplate.content(CONTACT_MESSAGE_SAMPLE, 'ar'),
   },
   // One bilingual body for every recipient (Ruling LEGAL-6), so both locale keys render the same.
   // One entry covers wholesale.ts (received / approved / rejected share a single layout).
@@ -434,6 +481,13 @@ describe('transactional emails are safe in clients that strip <style>', () => {
     for (const m of r.html.matchAll(/\swidth="(\d+)"|[;"]width:(\d+)px/g)) {
       expect(Number(m[1] ?? m[2])).toBeLessThanOrEqual(EMAIL_MAX_WIDTH);
     }
+  });
+
+  // Store mail names us once, in "Powered by". Our own mail: tests/unit/mail-footer-one-brand.test.ts (row 3291).
+  it.each(cases)('%s: the footer names Ebda exactly once', (_n, r) => {
+    const footer = r.html.slice(r.html.indexOf('class="footer"')).replace(/<[^>]*>/g, ' ');
+    expect(footer).toContain('Demo Store');
+    expect(footer.match(/Ebda|ابدأ/g)).toHaveLength(1);
   });
 
   it.each(cases)('%s: viewport + light-only colour scheme meta', (_n, r) => {

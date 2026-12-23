@@ -1,10 +1,15 @@
 {
   "_doc": "The ONE list behind the `deploy-change` label (Decision 7 / D07-008, Ruling DEPLOY-LABEL-1): a PR needs the label only when it touches money, auth, a destructive migration or deletes infrastructure. Every other change auto-deploys on green. Entries are JS regular expressions matched against repo-relative paths; test files never count. A deleted or renamed-away money/auth file counts too (the old path is reported as D).",
   "testFile": "(^|/)(__tests__|test|tests)/|\\.(test|spec)\\.[cm]?[jt]sx?$",
+  "notMoney": [
+    "^apps/api/src/lib/inngest/functions/gold-rate-staleness-watch\\.ts$",
+    "^apps/api/src/services/gold-rate/feed/(gold-api|er-api|currency-api|failure|probe)\\.ts$"
+  ],
+  "_notMoney": "Carve-outs from `money` (Ahmad's ruling GOLD-FEED-NOT-MONEY-1222, \"Feed fetch is not money\"; retro 2026-12-22 item 2): these files only fetch a rate source or watch its age. Anything that applies the rate to a price stays money, so gold-rate-feed-fetch.ts (calls applyRates) and feed/adapter.ts (calculates the price per gram) are NOT here. Pinned by tests/unit/deploy-change-feed-not-money.test.ts.",
   "money": [
     "^apps/api/src/services/billing/",
     "^apps/api/src/services/(order-provider-refund|order-refund-gating|order-refunded-total|payment-confirm|invoice|onboarding-instapay)\\.service\\.ts$|^apps/api/src/services/(order-refund-gating|order-refunded-total|payment-confirm|onboarding-instapay)\\.ts$",
-    "^apps/api/src/lib/(order-refunds|refund-methods|money-idempotency|payment-line-items|instapay-[a-z-]+)\\.ts$",
+    "^apps/api/src/lib/(order-refunds|refund-methods|money-idempotency|payment-line-items|paid-mail|instapay-[a-z-]+)\\.ts$",
     "^apps/api/src/routes/(payment|payment-settings|payment-abandonments|billing-webhook|wallet|webhook)\\.routes\\.ts$",
     "^packages/shared/src/(money|tax)[a-z-]*\\.ts$",
     "^packages/repo/src/do/(payments|refund|money-ops|checkout|ledger|refundable)[^/]*\\.ts$",
@@ -12,7 +17,7 @@
     "^apps/api/src/services/payment-event\\.service\\.ts$",
     "^apps/api/src/services/accounting/posting/",
     "^packages/repo/src/do/(job-ops|job-ops-b|returns|return-[a-z-]+|stock-books|payouts-journals|books-journals|fiscal[a-z-]*|cod-[a-z-]+|finance-ops|backorder-cancel|order-status|admin-order|delivery-fee|loyalty|closure|erase-shopper|premium-ai-budget)\\.ts$",
-    "^apps/api/src/services/(order|return|cod-collection|cod-reconciliation|wallet|eta-receipt|fiscal-document|loyalty|affiliate|provider-activation|store-closure|account-closure|card-testing-guard)\\.service\\.ts$|^apps/api/src/services/(order-cash-on-delivery|order-status-machine|payment-state-claims|fiscal-document-[a-z]+)\\.ts$",
+    "^apps/api/src/services/(order|return|cod-collection|cod-reconciliation|wallet|eta-receipt|fiscal-document|loyalty|affiliate|provider-activation|store-closure|account-closure|card-testing-guard)\\.service\\.ts$|^apps/api/src/services/(order-cash-on-delivery|store-suspender|order-status-machine|payment-state-claims|fiscal-document-[a-z]+)\\.ts$",
     "^apps/api/src/services/(accounting|carriers|billing|payment-providers|gold-rate)/",
     "^apps/api/src/lib/(accounting|eta|shopify)/",
     "^apps/api/src/lib/wa/",

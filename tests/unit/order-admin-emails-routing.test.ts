@@ -39,9 +39,12 @@ describe('order alert emails never go to the platform inbox (FU46-1a)', () => {
       orderNumber: 'ORD-9',
       amount: 1000,
       currency: 'EGP',
+      storeId: 's1',
     });
     expect(spy).toHaveBeenCalledTimes(1);
-    const [msg] = spy.mock.calls[0] as [{ to: string }];
+    const [msg] = spy.mock.calls[0] as [{ to: string; content: string }];
+    // the button opens that store's orders: `/orders` alone is no admin page
+    expect(msg.content).toContain(`${config.adminUrl}/stores/s1/orders"`);
     expect(msg.to).toBe('orders@store.test');
     expect(msg.to).not.toBe(config.smtpFromEmail);
     spy.mockRestore();

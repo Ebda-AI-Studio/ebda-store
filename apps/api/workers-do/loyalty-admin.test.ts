@@ -69,6 +69,38 @@ describe('StoreDO loyalty admin ops (L-1)', () => {
     expect(stats).toMatchObject({ totalPointsIssued: 250, outstandingPoints: 250 });
   });
 
+  it('a deduction larger than the balance is refused and changes nothing', async () => {
+    const stub = await seed('loy-floor');
+    await op(stub, 'loy-floor', 'loyaltyEarn', {
+      customerId: 'c1',
+      orderId: 'o1',
+      featureEnabled: true,
+    });
+    const deduct = (points: number) =>
+      op(stub, 'loy-floor', 'loyaltyAward', {
+        customerId: 'c1',
+        points,
+        type: 'earn_manual',
+        featureEnabled: true,
+      });
+    const held = async () =>
+      runInDurableObject(stub, (_i, state) =>
+        state.storage.sql
+          .exec(
+            'SELECT points, (SELECT COUNT(*) FROM loyalty_transactions) AS entries FROM loyalty_points'
+          )
+          .one()
+      );
+
+    expect(await deduct(-101)).toMatchObject({
+      ok: false,
+      code: 'INSUFFICIENT_POINTS',
+      status: 409,
+    });
+    expect(await held()).toEqual({ points: 100, entries: 1 });
+    expect(data<{ newBalance: number }>(await deduct(-100)).newBalance).toBe(0);
+  });
+
   it('a refusal is an answer: awards are off when the platform flag is off', async () => {
     const stub = await seed('loy-off');
     const r = await op(stub, 'loy-off', 'loyaltyAward', {

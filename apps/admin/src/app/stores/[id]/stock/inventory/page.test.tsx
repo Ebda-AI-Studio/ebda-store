@@ -16,7 +16,14 @@ const { apiGet, apiPost, calls } = vi.hoisted(() => ({
   calls: [] as Array<{ url: string; resolve: (v: unknown) => void }>,
 }));
 
+const plan = vi.hoisted(() => ({ adjustments: true }));
 vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+vi.mock('@/hooks/useFeatures', () => ({
+  useFeatures: () => ({
+    isEnabled: (key: string) => key !== 'inventory.bulk_adjustments' || plan.adjustments,
+    isLoading: false,
+  }),
+}));
 vi.mock('@/lib/api', () => ({ apiGet, apiPost }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'store-1' }),
@@ -146,5 +153,24 @@ describe('inventory — one request per change, latest wins (issues 2441, 2443)'
 
     expect(screen.getByText('PROD-mug-1')).toBeTruthy();
     expect(screen.queryByText('PROD-all-1')).toBeNull();
+  });
+});
+
+describe('quick adjust opens a page that the plan may not include', () => {
+  async function row() {
+    render(<StockInventoryPage />);
+    await waitFor(() => expect(productCalls()).toHaveLength(1));
+    await act(async () => respond(productCalls()[0]));
+    return screen.findByRole('button', { name: /quickAdjust/ });
+  }
+
+  it('carries the lock sign when it does not', async () => {
+    plan.adjustments = false;
+    expect((await row()).querySelector('[aria-label="lockedAria"]')).toBeTruthy();
+  });
+
+  it('carries none when it does', async () => {
+    plan.adjustments = true;
+    expect((await row()).querySelector('[aria-label="lockedAria"]')).toBeNull();
   });
 });

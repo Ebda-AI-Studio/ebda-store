@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import { ADMIN, ar, mailTo } from '../first-shop-e2e/helpers';
 import {
   address,
+  COUPON,
   DELIVERY,
   installNotice,
   open,
@@ -11,6 +12,7 @@ import {
   refuseCookies,
   SHOP,
   test,
+  VARIANT_PRODUCT,
 } from './phone';
 
 test('a merchant signs up, confirms the address and opens a shop', async ({ page }) => {
@@ -58,7 +60,7 @@ test('a merchant signs up, confirms the address and opens a shop', async ({ page
     await press('onboarding.flow.next');
     await expect(page.getByText(ar('onboarding.flow.template.title')).first()).toBeVisible();
     await press('onboarding.flow.next');
-    for (const p of PRODUCTS) {
+    for (const p of [...PRODUCTS, VARIANT_PRODUCT]) {
       await page.locator('#product-name').fill(p.name);
       await page.locator('#product-price').fill(String(p.price));
       await page.locator('#product-stock').fill('9');
@@ -86,5 +88,46 @@ test('a merchant signs up, confirms the address and opens a shop', async ({ page
     await press('onboarding.flow.next');
     await press('onboarding.flow.live.publish');
     await expect(page.getByText(ar('onboarding.flow.live.doneTitle'))).toBeVisible();
+  });
+
+  const dashboard = page.getByRole('link', { name: ar('onboarding.flow.live.dashboard') });
+  const dashboardPath = await dashboard.getAttribute('href');
+  expect(dashboardPath).toMatch(/^\/stores\/[^/]+$/);
+  const storeAdmin = new URL(dashboardPath!, ADMIN).href;
+
+  await test.step('the shirt gets two sizes with different prices', async () => {
+    await page.goto(`${storeAdmin}/products`);
+    await page
+      .getByText(VARIANT_PRODUCT.name, { exact: true })
+      .locator('xpath=ancestor::*[self::div or self::tr][.//a[contains(@href,"/edit")]][1]')
+      .getByRole('link', { name: ar('products.list.actions.edit'), exact: true })
+      .tap();
+    await expect(page).toHaveURL(/\/products\/[^/]+\/edit/);
+    await page.goto(page.url().replace(/\/edit(?:\?.*)?$/, '/variants'));
+    const field = (key: string) =>
+      page.getByLabel(ar(`products.variants.simpleForm.${key}`), { exact: true });
+    await expect(field('colName')).toHaveCount(2);
+    for (const [index, size] of VARIANT_PRODUCT.sizes.entries()) {
+      await field('colName').nth(index).fill(size.name);
+      await field('colNameAr').nth(index).fill(size.nameAr);
+      await field('colPrice').nth(index).fill(String(size.price));
+      await field('colStock').nth(index).fill('4');
+    }
+    await press('products.variants.simpleForm.save');
+    await expect(page.getByText(ar('products.variants.simpleForm.savedTitle'))).toBeVisible();
+  });
+
+  await test.step('a coupon takes ten percent off the products', async () => {
+    await page.goto(`${storeAdmin}/coupons`);
+    await page
+      .getByRole('button', { name: ar('coupons.actions.create'), exact: true })
+      .first()
+      .tap();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByPlaceholder(ar('coupons.form.codePlaceholder')).fill(COUPON.code);
+    await dialog.getByPlaceholder(ar('coupons.form.namePlaceholder')).first().fill('خصم تجربة');
+    await dialog.locator('#coupon-value').fill(String(COUPON.percent));
+    await dialog.getByRole('button', { name: ar('coupons.actions.create'), exact: true }).tap();
+    await expect(page.getByText(COUPON.code, { exact: true }).first()).toBeVisible();
   });
 });

@@ -31,10 +31,13 @@ import { lookupStoreCached } from '../lib/store-directory';
  * `/public` mount.
  */
 const PAGING_KEYS = new Set(['page', 'limit', 'sort', 'cursor']);
-const ALLOWED: Array<{ path: RegExp; query: ReadonlySet<string> }> = [
+// `featured` is the home page's product row: a yes/no filter of the same KV-cached list, so it can make at most two more cache keys.
+// Only those two values count; anything else stays on the exact limiters.
+const FLAG_VALUES = new Set(['true', 'false']);
+const ALLOWED: Array<{ path: RegExp; query: ReadonlySet<string>; flags?: ReadonlySet<string> }> = [
   { path: /^\/categories\/?$/, query: new Set() },
   { path: /^\/tags\/?$/, query: new Set() },
-  { path: /^\/products\/?$/, query: PAGING_KEYS },
+  { path: /^\/products\/?$/, query: PAGING_KEYS, flags: new Set(['featured']) },
   { path: /^\/products\/[A-Za-z0-9_-]{1,120}\/?$/, query: new Set() },
   { path: /^\/size-charts\/?$/, query: new Set() },
   // DO-CALLS-ALL-1221: the committed layout is an anonymous read answered from the KV cache. A draft preview (`_layoutDraft`) carries a
@@ -49,7 +52,10 @@ export function isCachedCatalogueRead(req: Request): boolean {
   if (!rule) return false;
   if (req.headers['x-search-query'] !== undefined) return false;
   const q = (req.query ?? {}) as Record<string, unknown>;
-  return Object.keys(q).every(k => rule.query.has(k) && typeof q[k] === 'string');
+  return Object.entries(q).every(
+    ([k, v]) =>
+      typeof v === 'string' && (rule.query.has(k) || (!!rule.flags?.has(k) && FLAG_VALUES.has(v)))
+  );
 }
 
 export function isAnonymousPublicRead(req: Request): boolean {

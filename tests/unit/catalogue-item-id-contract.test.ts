@@ -43,8 +43,12 @@ describe('catalogue item id contract', () => {
     expect(bridge).toMatch(
       /retailerId: catalogueItemId\(\{ productId: p\.id, variantId: v\.id \}\)/
     );
-    expect(src('apps/web/src/app/products/[slug]/ProductDetailClient.tsx')).toMatch(
-      /contentId: catalogueItemId\(\{ productId: product\.id, variantId: selectedVariant\?\.id \}\)/
+    // the AddToCart pixel has ONE call site (YUPA-PIXEL-1221): the cart's helper, which builds the id with catalogueItemId
+    expect(src('apps/web/src/lib/track-cart-add.ts')).toMatch(
+      /contentId: catalogueItemId\(\{ productId: p\.productId, variantId: p\.variantId \}\)/
+    );
+    expect(src('apps/web/src/app/products/[slug]/ProductDetailClient.tsx')).not.toMatch(
+      /trackAddToCart/
     );
     expect(src('apps/web/src/app/checkout/success/SuccessClient.tsx')).toMatch(
       /catalogueItemId\(\{ productId: item\.productId, variantId: item\.variantId \}\)/

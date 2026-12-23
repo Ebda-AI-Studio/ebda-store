@@ -42,8 +42,15 @@ vi.mock('@api/middleware/tenant-context', () => ({
   tenantContext: (_q: any, _s: any, n: any) => n(),
 }));
 vi.mock('@api/lib/repo-factory', () => ({
-  storeWriter: vi.fn(async () => ({ address: { findUnique: h.addrFind, update: h.addrUpdate } })),
+  storeWriter: vi.fn(async () => ({ address: { findUnique: h.addrFind } })),
   storeDb: vi.fn(),
+}));
+// The write itself is one operation of the store's own database (workers-do/address-one-default.test.ts); here only what it is given.
+vi.mock('@api/lib/address-book', () => ({
+  createAddress: vi.fn(),
+  removeAddress: vi.fn(),
+  updateAddress: (_store: string, _user: string, _id: string, data: unknown) =>
+    h.addrUpdate({ data }),
 }));
 vi.mock('@api/lib/customer-auth', () => ({
   customerAuthRoute: vi.fn(async () => ({ kind: 'pg' })),

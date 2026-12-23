@@ -5,6 +5,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from '../../components/StoreLink';
 import { useRouter } from 'next/navigation';
 import { api, hasSessionHint } from '@/lib/api';
+import { trackConfirmedAdd } from '@/lib/track-cart-add';
+import { recordSaved, savedListMark } from '@/lib/saved-products';
 import { ShopChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
@@ -12,6 +14,7 @@ import { useCart } from '../../contexts/CartContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTemplateComponents } from '../../hooks/useTemplateComponents';
 import { useCurrentUrl } from '../../hooks/useCurrentUrl';
+import { GUEST_CODES } from '@/lib/guest-codes';
 import type { TemplateProduct } from '../../templates/types';
 import { wishlistToTemplateProduct, type WishlistCardProduct } from '../../templates/adapters';
 
@@ -19,15 +22,6 @@ interface WishlistItem {
   id: string;
   product: WishlistCardProduct;
 }
-
-const GUEST_CODES = new Set([
-  'UNAUTHORIZED',
-  'UNAUTHENTICATED',
-  'AUTH_REQUIRED',
-  'TOKEN_EXPIRED',
-  'INVALID_TOKEN',
-  'NO_REFRESH_TOKEN',
-]);
 
 export default function WishlistClient() {
   const router = useRouter();
@@ -152,13 +146,17 @@ export default function WishlistClient() {
     setActionError(null);
     // Optimistic remove — drop from state immediately, roll back on failure.
     const previousItems = items;
+    const mark = savedListMark();
     setItems(prev => prev.filter(item => item.id !== itemId));
     try {
       const response = await api.delete(`/wishlist/${itemId}`);
       if (!response.success) {
         setItems(previousItems);
         setActionError('Failed to remove item from wishlist');
+        return;
       }
+      const removed = previousItems.find(item => item.id === itemId);
+      if (removed) recordSaved(removed.product.id, false, mark);
     } catch (err) {
       console.error('Failed to remove item:', err);
       setItems(previousItems);
@@ -166,12 +164,16 @@ export default function WishlistClient() {
     }
   }
 
-  async function addToCart(productId: string) {
+  /** Answers whether the product went into the cart: the card button says "added" only then. */
+  async function addToCart(productId: string): Promise<boolean> {
     setActionError(null);
     try {
       const response = await api.addToCart(productId, 1);
       if (response.success) {
+        const p = items.find(i => i.product.id === productId)?.product;
+        if (p) trackConfirmedAdd({ productId, name: p.name, priceMinor: p.price, quantity: 1 });
         router.push(storeUrl('/cart'));
+        return true;
       } else if (
         response.error?.code === 'PERSONALISATION_REQUIRED' ||
         response.error?.code === 'VARIANT_REQUIRED'
@@ -186,6 +188,7 @@ export default function WishlistClient() {
       console.error('Failed to add to cart:', err);
       setActionError('Failed to add to cart. Please try again.');
     }
+    return false;
   }
 
   if (isLoading) {
@@ -228,9 +231,7 @@ export default function WishlistClient() {
     wishlistToTemplateProduct(item.id, item.product)
   );
 
-  const handleAddFromWishlist = async (productId: string) => {
-    await addToCart(productId);
-  };
+  const handleAddFromWishlist = (productId: string) => addToCart(productId);
 
   const handleRemoveByProductId = async (productId: string) => {
     const item = items.find(i => i.product.id === productId);

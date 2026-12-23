@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
@@ -173,6 +174,8 @@ export default function AffiliateAuditTrailPage() {
         ),
         apiGet<{ affiliate: AffiliateInfo }>(`/api/v1/stores/${storeId}/affiliates/${affiliateId}`),
       ]);
+      // apiGet answers a failure in `error`, it does not throw: unread, a refusal looked like "no events".
+      if (eventsRes.error) setError(eventsRes.error.message || t('loadError'));
       if (eventsRes.data) setEvents(eventsRes.data.events ?? []);
       if (affiliateRes.data) setAffiliate(affiliateRes.data.affiliate ?? null);
     } catch {
@@ -329,11 +332,13 @@ export default function AffiliateAuditTrailPage() {
                         title={new Date(event.occurredAt).toLocaleString(intlLocaleForUi('en-GB'), {
                           dateStyle: 'medium',
                           timeStyle: 'short',
+                          timeZone: storeTimeZone(),
                         })}
                       >
                         {new Date(event.occurredAt).toLocaleString(intlLocaleForUi('en-GB'), {
                           dateStyle: 'medium',
                           timeStyle: 'short',
+                          timeZone: storeTimeZone(),
                         })}
                       </time>
                     </div>

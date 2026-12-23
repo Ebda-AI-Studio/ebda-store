@@ -1,4 +1,5 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpSdk } from '../lib/lazy-modules';
 import type { McpStore } from './resolve-store';
 import { merchantMcpServerName } from './server-name';
 import { registerAdminReadTools } from './tools/admin-read.tools';
@@ -30,10 +31,11 @@ import { applyToolPolicy } from './tool-policy';
  * so it must not also be told that the amounts are minor units.
  */
 export function buildMerchantMcpServer(
+  sdk: McpSdk,
   store: McpStore,
   opts: { amountsAsText?: boolean } = {}
 ): McpServer {
-  const server = new McpServer({ name: merchantMcpServerName(store.slug), version: '1.0.0' });
+  const server = new sdk.McpServer({ name: merchantMcpServerName(store.slug), version: '1.0.0' });
   applyToolPolicy(server, store, opts);
   registerAdminReadTools(server, store);
   registerAdminCustomerMarketingReadTools(server, store);

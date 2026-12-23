@@ -6,6 +6,7 @@ export interface ReturnItem {
   condition?: string;
   product?: {
     name: string;
+    nameAr?: string | null;
     images?: { url: string }[];
   };
   /**

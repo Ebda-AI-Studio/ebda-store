@@ -113,7 +113,9 @@ export async function gatewayRequest<T = Record<string, unknown>>(
       if (res.status === 401 || res.status === 403) {
         throw new PaymentProviderError(
           'PROVIDER_MISCONFIGURED',
-          `${op}: the gateway refused the merchant credentials (HTTP ${res.status})`
+          `${op}: the gateway refused the merchant credentials (HTTP ${res.status})`,
+          // a 403 can be a firewall block on our server, so it proves nothing about the key
+          res.status === 401
         );
       }
       if (res.status >= 500 || res.status === 429 || res.status === 408) {

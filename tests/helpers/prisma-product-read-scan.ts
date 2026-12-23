@@ -25,7 +25,7 @@ const READ_METHODS = new Set([
   'aggregate',
 ]);
 const HYDRATING_KEYS = new Set(['targetProduct', 'product1', 'product2']);
-const AUD = /\baudience\b|visibleProductWhere/;
+const AUD = /\baudience\b|visibleProductWhere|liveProductWhere/;
 
 function symbolOf(node: ts.Node): string {
   for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {

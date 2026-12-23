@@ -16,6 +16,21 @@
   if (want && sel)
     for (var i = 0; i < sel.options.length; i++)
       if (sel.options[i].value === want && !sel.options[i].disabled) sel.value = want;
+  // the other language opens on the same topic (only a value the list really has)
+  var others = document.querySelectorAll('a.lang');
+  var bases = Array.prototype.map.call(others, function (a) {
+    return a.getAttribute('href');
+  });
+  function keepTopic() {
+    others.forEach(function (a, n) {
+      a.setAttribute(
+        'href',
+        sel.value ? bases[n] + '?topic=' + encodeURIComponent(sel.value) + '#form' : bases[n]
+      );
+    });
+  }
+  sel.addEventListener('change', keepTopic);
+  keepTopic();
   form.noValidate = true;
 
   function clear() {

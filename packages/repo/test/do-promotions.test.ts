@@ -272,6 +272,24 @@ describe('DO promotions: customer context (group + first order)', () => {
     ).toBeNull();
   });
 
+  it('a paused group gives its members no group offer (question 169)', () => {
+    const f = fixture();
+    f.group('vip');
+    f.customer('c1', 'u1', 'vip');
+    f.promo('vip10', { value: 10, group: 'vip' });
+    f.x(`UPDATE customer_groups SET is_active = 0 WHERE id = 'vip'`);
+    const buyer: Buyer = { kind: 'session', userId: 'u1' };
+    expect(resolveCustomerContext(f.db, 's1', {}, buyer).customerGroupId).toBeNull();
+    expect(
+      resolvePromotions(f.db, {
+        storeId: 's1',
+        cartItems: f.items(['p', 1, 1000]),
+        now: NOW,
+        buyer,
+      }).appliedPromotionId
+    ).toBeNull();
+  });
+
   it('first order: by customer id (cancelled and deleted orders do not count), by session user, by guest phone/email', () => {
     const f = fixture();
     f.customer('c1', 'u1', null);

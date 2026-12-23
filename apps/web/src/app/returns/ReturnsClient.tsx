@@ -8,11 +8,13 @@ import { CmsPageContent, ShopChrome } from '../../components';
 import { useStoreContact, useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { api, API_URL, type Order } from '../../lib/api';
+import { api, type Order } from '../../lib/api';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../account/AccountLoadError';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { returnPolicyCopy, returnPolicyKind } from '../../lib/return-policy-text';
 import { useNumerals } from '../../hooks/useNumerals';
 import GuestReturnForm from './GuestReturnForm';
+import { FINAL_RETURN_REFUSALS, isUnanswered } from './return-refusals';
 
 const RETURN_REASONS = [
   {
@@ -40,22 +42,8 @@ const RETURN_REASONS = [
 
 type ReturnReason = (typeof RETURN_REASONS)[number]['value'];
 
-/**
- * Fetch with auth cookie attached. READ-ONLY use only — it sends no
- * X-Session-ID / X-CSRF-Token, so any state-changing call must go through the
- * ApiClient (`api.post` etc.) instead or csrfProtection 403s it on every
- * merchant custom domain (only the platform origin is CSRF-exempt).
- */
-async function authFetch(url: string, options: RequestInit = {}) {
-  return fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers as Record<string, string>),
-    },
-  });
-}
+/** A thousand orders: enough for any shopper, and an end to the loop whatever the server answers. */
+const MAX_ORDER_PAGES = 20;
 
 function ReturnRequestForm({ storeId }: { storeId: string }) {
   const storeUrl = useStoreUrl();
@@ -82,27 +70,44 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
     returnNumber?: string;
   } | null>(null);
 
+  const [loadError, setLoadError] = useState<LoadFailure | null>(null);
+  const [reads, setReads] = useState(0);
+
   useEffect(() => {
     if (!isLoggedIn) return;
+    let cancelled = false;
     setIsLoadingOrders(true);
+    setLoadError(null);
 
-    authFetch(`${API_URL}/public/orders`)
-      .then(res => res.json())
-      .then(json => {
-        if (json.success && json.data?.orders) {
-          // Only delivered orders are eligible for returns — matches the API's
-          // ReturnService.create guard (order status must be exactly
-          // 'delivered'). 'completed' is not a valid OrderStatus, so it never
-          // matched and only made the eligibility look broader than it is.
-          const eligible = (json.data.orders as Order[]).filter(o => o.status === 'delivered');
-          setOrders(eligible);
+    (async () => {
+      // Every page: the delivered order to return may be older than the newest few.
+      const all: Order[] = [];
+      for (let page = 1; ; page += 1) {
+        const result = await api.getOrders({ page, limit: 50 });
+        if (cancelled) return;
+        if (!result.success || !result.data) {
+          setLoadError(loadFailure(result.error?.code));
+          return;
         }
-      })
+        all.push(...result.data.orders);
+        if (page >= (result.data.meta?.totalPages ?? 1) || page >= MAX_ORDER_PAGES) break;
+      }
+      // Only delivered orders are eligible for returns — matches the API's
+      // ReturnService.create guard (order status must be exactly
+      // 'delivered'). 'completed' is not a valid OrderStatus, so it never
+      // matched and only made the eligibility look broader than it is.
+      setOrders(all.filter(o => o.status === 'delivered'));
+    })()
       .catch(() => {
-        // silently ignore -- user sees empty dropdown
+        if (!cancelled) setLoadError('offline');
       })
-      .finally(() => setIsLoadingOrders(false));
-  }, [isLoggedIn]);
+      .finally(() => {
+        if (!cancelled) setIsLoadingOrders(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, reads]);
 
   const selectedOrder = orders.find(o => o.id === selectedOrderId);
   // Collapses every component line of a bundle box into ONE selectable
@@ -156,14 +161,6 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
       });
       return;
     }
-    if (!reason) {
-      setSubmitResult({
-        type: 'error',
-        text: t('Please select a return reason.', 'اختار سبب الإرجاع.'),
-      });
-      return;
-    }
-
     // Build the full item objects the API's createReturnSchema requires
     // (orderItemId + productId + productName + quantity) from the selected
     // order's line items. Sending only { orderItemId } — as this form used to —
@@ -198,7 +195,7 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
 
     setIsSubmitting(true);
     try {
-      // Must go through the ApiClient, not authFetch: this is a state-changing
+      // Must go through the ApiClient, not a raw fetch: this is a state-changing
       // request on a non-/public/ path, so csrfProtection requires X-Session-ID
       // + X-CSRF-Token. A raw fetch 403s CSRF_MISSING_SESSION on every merchant
       // custom domain (the platform origin is exempt, so it looks fine there).
@@ -234,8 +231,7 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
       } else {
         // The ApiClient turns transport failures into a result rather than a
         // throw, so keep the localized connection copy for those codes.
-        const transportFailure =
-          json.error?.code === 'NETWORK_ERROR' || json.error?.code === 'TIMEOUT';
+        const transportFailure = isUnanswered(json.error?.code);
         // A merchant is completing another return on this order right now.
         const orderBusy = json.error?.code === 'RETURN_ORDER_BUSY';
         // Outside the store's published return window (or returns switched off).
@@ -254,22 +250,32 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
                 )
               : transportFailure
                 ? t(
-                    'Failed to submit return request. Please check your connection.',
-                    'طلب الإرجاع متبعتش. اتأكد من اتصالك.'
+                    'We could not confirm that your return request arrived. Check your connection and try again.',
+                    'معرفناش نتأكد إن طلب الإرجاع وصل. اتأكد من اتصالك وجرّب تاني.'
                   )
-                : json.error?.message ||
-                  t(
-                    'Failed to submit return request. Please try again.',
-                    'طلب الإرجاع متبعتش. جرّب تاني.'
-                  ),
+                : // The server's own words are English and written for developers: never shown.
+                  json.error?.code === 'INVALID_QUANTITY'
+                  ? t(
+                      'One of these items may already have a return request. Contact the store.',
+                      'ممكن يكون فيه طلب إرجاع لمنتج من اللي اخترتهم قبل كده. كلّم المتجر.'
+                    )
+                  : FINAL_RETURN_REFUSALS.includes(json.error?.code ?? '')
+                    ? t(
+                        'This order is not eligible for a return request.',
+                        'الطلب ده مينفعش يتقدم له طلب إرجاع.'
+                      )
+                    : t(
+                        'Failed to submit return request. Please try again.',
+                        'طلب الإرجاع متبعتش. جرّب تاني.'
+                      ),
         });
       }
     } catch {
       setSubmitResult({
         type: 'error',
         text: t(
-          'Failed to submit return request. Please check your connection.',
-          'طلب الإرجاع متبعتش. اتأكد من اتصالك.'
+          'We could not confirm that your return request arrived. Check your connection and try again.',
+          'معرفناش نتأكد إن طلب الإرجاع وصل. اتأكد من اتصالك وجرّب تاني.'
         ),
       });
     } finally {
@@ -406,7 +412,10 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
               className="w-full rounded-lg border border-input px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
             />
           )}
-          {!isLoadingOrders && orders.length === 0 && (
+          {loadError && (
+            <AccountLoadError failure={loadError} onRetry={() => setReads(n => n + 1)} />
+          )}
+          {!isLoadingOrders && !loadError && orders.length === 0 && (
             <p className="mt-1 text-sm text-muted-foreground">
               {t(
                 'No eligible orders found. Only delivered orders can be returned.',
@@ -481,10 +490,9 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
         <div>
           <Select
             id="return-reason"
-            label={`${t('Reason for Return', 'سبب الإرجاع')} *`}
+            label={t('Reason for Return (optional)', 'سبب الإرجاع (اختياري)')}
             value={reason}
             onChange={e => setReason(e.target.value as ReturnReason)}
-            required
             options={[
               {
                 value: '',

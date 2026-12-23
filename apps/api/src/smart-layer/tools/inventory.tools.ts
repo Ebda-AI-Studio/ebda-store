@@ -48,7 +48,8 @@ const adjust = change<AdjustArgs>({
   capabilityId: 'inventory.overview-adjust',
   description:
     'Change the stock of ONE simple product: `delta` is a signed whole number (+10 adds, -3 removes) or `setTo` is the counted total. Exactly one of them. ' +
-    'Products with variants keep stock on the variants and are refused. Always give a short reason.',
+    'Products with variants keep stock on the variants and are refused. Always give a short reason. ' +
+    'Say: "raise the stock by 1", "increase stock", "reduce stock", "stock quantity to 10", "زوّد المخزون", "نقّص المخزون", "كمية المخزون 10".',
   schema: shape<AdjustArgs>(
     {
       productId: f.id(

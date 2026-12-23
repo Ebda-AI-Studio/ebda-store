@@ -19,6 +19,7 @@ import {
   sendChatMemberAddedEmail,
   sendMerchantVerificationEmail,
   sendLoginCodeEmail,
+  sendMfaRecoveryEmail,
 } from '../services/platform-mailer';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -91,17 +92,25 @@ export interface CodeMail {
     | 'staff_invite'
     | 'factor_enrol'
     | 'chat_invite'
-    | 'login_code';
+    | 'login_code'
+    | 'mfa_recovery'
+    | 'mfa_recovery_cancel';
   code: string;
   language: 'en' | 'ar';
   firstName: string;
   ttlMinutes: number;
   storeName?: string;
+  /** Lost-device mails only: the account has a passkey and no authenticator app. */
+  passkeyOnly?: boolean;
 }
 
 /** The code travels in the link the existing branded templates already render, so no new template is needed. */
 export async function sendCodeMail(m: CodeMail): Promise<void> {
-  if (!/^\d{6}$/.test(m.code)) throw new Error('sendCodeMail: code must be 6 digits');
+  // The lost-device cancel mail carries a long secret for its button, never a code to type (MFA-CANCEL-LINK-1222).
+  if (m.kind === 'mfa_recovery_cancel') {
+    if (!/^[A-Za-z0-9_-]{43,}$/.test(m.code))
+      throw new Error('sendCodeMail: the cancel secret is missing or too short');
+  } else if (!/^\d{6}$/.test(m.code)) throw new Error('sendCodeMail: code must be 6 digits');
   // The code rides in the URL FRAGMENT: it is never sent to a server, a Referer header, analytics or an access log.
   const q = `email=${encodeURIComponent(m.to)}#code=${m.code}`;
   if (m.kind === 'email_verify') {
@@ -122,6 +131,18 @@ export async function sendCodeMail(m: CodeMail): Promise<void> {
       { email: m.to, name: m.firstName, code: m.code, expiresInMinutes: m.ttlMinutes },
       m.language,
       true
+    );
+  } else if (m.kind === 'mfa_recovery' || m.kind === 'mfa_recovery_cancel') {
+    await sendMfaRecoveryEmail(
+      {
+        email: m.to,
+        name: m.firstName,
+        code: m.code,
+        purpose: m.kind === 'mfa_recovery' ? 'mailbox' : 'cancel',
+        expiresInMinutes: m.ttlMinutes,
+        ...(m.passkeyOnly ? { passkeyOnly: true } : {}),
+      },
+      m.language
     );
   } else if (m.kind === 'login_code') {
     // a sign-in code is NEVER sent as a reset link: this branch must exist before the fall-through below
@@ -182,7 +203,10 @@ export type NoticeMail = {
   | { kind: 'factor_added'; factor: 'totp' | 'passkey' }
   | { kind: 'chat_member_added'; workspaceName: string }
   /** ID-06: MFA disabled, passkey removed or phone changed (other sessions were signed out). */
-  | { kind: 'credential_changed'; change: 'mfa_disabled' | 'passkey_removed' | 'phone_changed' }
+  | {
+      kind: 'credential_changed';
+      change: 'mfa_disabled' | 'passkey_removed' | 'all_passkeys_removed' | 'phone_changed';
+    }
   | { kind: 'recovery_codes_changed' }
 );
 

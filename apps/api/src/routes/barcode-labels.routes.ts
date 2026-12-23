@@ -10,6 +10,8 @@ import { AppError } from '../middleware/error-handler';
 import { StoreService } from '../services/store.service';
 import { generateMissingBarcodes } from '../services/barcode.service';
 
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router();
 
 // Mounted at the bare '/stores' prefix: bind the RLS tenant context once :storeId is resolved.
@@ -110,6 +112,7 @@ const itemsQuery = z.object({
 router.get(
   '/:storeId/barcodes/items',
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

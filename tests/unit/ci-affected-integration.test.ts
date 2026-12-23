@@ -41,6 +41,35 @@ function fixtureRoot(extraTests = 0) {
   return root;
 }
 
+describe('integrationPlan: a test that mounts the real router table (CI-SPEED-1)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ia-rt-'));
+  const put = (rel: string, body: string) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), body);
+  };
+  put('apps/api/src/routes/index.ts', 'export default 1;\n');
+  put('apps/api/src/routes/payment.routes.ts', 'export default 1;\n');
+  put('apps/api/src/middleware/auth.ts', 'export const a = 1;\n');
+  put('apps/api/src/services/other.service.ts', 'export const o = 1;\n');
+  put('tests/integration/lifecycle.test.ts', "import apiRoutes from '@api/routes';\n");
+  put('tests/integration/plain.test.ts', "import { describe } from 'vitest';\n");
+
+  it('a changed route or middleware file runs it, though no import names that file', () => {
+    expect(integrationPlan(['apps/api/src/routes/payment.routes.ts'], root).paths).toEqual([
+      'tests/integration/lifecycle.test.ts',
+    ]);
+    expect(integrationPlan(['apps/api/src/middleware/auth.ts'], root).paths).toEqual([
+      'tests/integration/lifecycle.test.ts',
+    ]);
+  });
+
+  it('a service nothing imports still does not trigger it', () => {
+    expect(integrationPlan(['apps/api/src/services/other.service.ts'], root).integration).toBe(
+      false
+    );
+  });
+});
+
 describe('integrationPlan', () => {
   const root = fixtureRoot();
 

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { storeTimeZone } from '@/lib/store-time';
 import { intlLocaleForUi } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
@@ -186,7 +187,9 @@ function Bar({ totals, label }: { totals: Totals; label: string }) {
     <div className="mb-3">
       <div className="mb-1 flex items-center justify-between text-xs">
         <span className="font-medium tabular-nums">
-          {fmt(totals.processed)} / {fmt(totals.total)}
+          <bdi dir="ltr">
+            {fmt(totals.processed)} / {fmt(totals.total)}
+          </bdi>
         </span>
         <span className="tabular-nums text-muted-foreground">{fmt(pct)}%</span>
       </div>
@@ -244,12 +247,18 @@ export function ActiveJobCard({
   const dateText = done
     ? job.completedAt
       ? t('activeJob.statusCompletedAt', {
-          date: new Date(job.completedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
+          date: new Date(job.completedAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          ),
         })
       : null
     : job.startedAt
       ? t('activeJob.statusStartedAt', {
-          date: new Date(job.startedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
+          date: new Date(job.startedAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          ),
         })
       : t('activeJob.statusQueued');
   return (

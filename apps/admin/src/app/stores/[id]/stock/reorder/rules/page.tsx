@@ -4,10 +4,12 @@ import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { localizeVariantTitle } from '@ebda/shared';
 import { productLabel } from '@/lib/product-label';
 import { Modal } from '@ebda/ui';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DataTable } from '@/components/mobile/DataTable';
+import { ErrorState } from '@/components/ErrorState';
 import { PageState } from '@/components/PageState';
 import { RowActions } from '@/components/RowActions';
 import { Button } from '@/components/ui/Button';
@@ -88,6 +90,11 @@ export default function ReorderRulesPage() {
   const [products, setProducts] = useState<ProductOption[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [variants, setVariants] = useState<VariantOption[]>([]);
+  // A failed read is said in the form: unread variants would save a rule for the whole product, unread suppliers
+  // would read as "no supplier".
+  const [pickersError, setPickersError] = useState<string | null>(null);
+  const [variantsError, setVariantsError] = useState<string | null>(null);
+  const [variantsAttempt, setVariantsAttempt] = useState(0);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
@@ -110,20 +117,26 @@ export default function ReorderRulesPage() {
     load();
   }, [load]);
 
-  // Pickers load once, when the form is first opened.
+  const loadPickers = useCallback(async () => {
+    const [prod, sup] = await Promise.all([
+      apiGet<{ products: ProductOption[] }>(`/api/v1/stores/${storeId}/products?limit=200`),
+      apiGet<SupplierOption[]>(`/api/v1/stores/${storeId}/suppliers`),
+    ]);
+    setPickersError((prod.error ?? sup.error)?.message ?? null);
+    if (prod.data) setProducts(prod.data.products ?? []);
+    if (sup.data) setSuppliers(sup.data);
+  }, [storeId]);
+
+  // Pickers load once, when the form is first opened (again on the next opening if that failed).
   useEffect(() => {
-    if (!open || !storeId || products.length > 0) return;
-    apiGet<{ products: ProductOption[] }>(`/api/v1/stores/${storeId}/products?limit=200`).then(
-      ({ data }) => setProducts(data?.products ?? [])
-    );
-    apiGet<SupplierOption[]>(`/api/v1/stores/${storeId}/suppliers`).then(({ data }) =>
-      setSuppliers(data ?? [])
-    );
+    if (!open || !storeId || (products.length > 0 && pickersError === null)) return;
+    void loadPickers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, storeId]);
 
   // Variants of the chosen product (a create picks product + optional variant; an edit cannot change them).
   useEffect(() => {
+    setVariantsError(null);
     if (!open || editing || !draft.productId) {
       setVariants([]);
       return;
@@ -131,13 +144,15 @@ export default function ReorderRulesPage() {
     let live = true;
     apiGet<{ variants?: VariantOption[] }>(
       `/api/v1/stores/${storeId}/products/${draft.productId}/variants`
-    ).then(({ data }) => {
-      if (live) setVariants(data?.variants ?? []);
+    ).then(({ data, error: readError }) => {
+      if (!live) return;
+      setVariantsError(readError ? readError.message : null);
+      setVariants(data?.variants ?? []);
     });
     return () => {
       live = false;
     };
-  }, [open, editing, draft.productId, storeId]);
+  }, [open, editing, draft.productId, storeId, variantsAttempt]);
 
   function openCreate() {
     setEditing(null);
@@ -223,7 +238,7 @@ export default function ReorderRulesPage() {
 
   function ruleName(r: Rule): string {
     const p = (isAr && r.product.nameAr) || r.product.name;
-    const v = r.variant ? (isAr && r.variant.titleAr) || r.variant.title : null;
+    const v = localizeVariantTitle(r.variant?.title, r.variant?.titleAr, isAr);
     return v ? `${p} / ${v}` : p;
   }
 
@@ -313,6 +328,9 @@ export default function ReorderRulesPage() {
         size="md"
       >
         <div className="space-y-3">
+          {pickersError !== null && (
+            <ErrorState compact message={pickersError} onRetry={() => void loadPickers()} />
+          )}
           {editing ? (
             <p className="text-sm font-medium">{ruleName(editing)}</p>
           ) : (
@@ -336,6 +354,13 @@ export default function ReorderRulesPage() {
                 </select>
                 <FieldError message={fieldErrors.productId} />
               </label>
+              {variantsError !== null && (
+                <ErrorState
+                  compact
+                  message={variantsError}
+                  onRetry={() => setVariantsAttempt(n => n + 1)}
+                />
+              )}
               {variants.length > 0 && (
                 <label className="block space-y-1 text-sm">
                   <span className="text-muted-foreground">{t('form.variant')}</span>
@@ -395,7 +420,7 @@ export default function ReorderRulesPage() {
             <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>
               {tc('cancel')}
             </Button>
-            <Button onClick={save} disabled={saving} isLoading={saving}>
+            <Button onClick={save} disabled={saving || variantsError !== null} isLoading={saving}>
               {tc('save')}
             </Button>
           </div>

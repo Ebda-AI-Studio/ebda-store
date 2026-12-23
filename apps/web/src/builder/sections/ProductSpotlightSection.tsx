@@ -58,7 +58,7 @@ export function ProductSpotlightSection({
   products: TemplateProduct[];
   editorMode?: boolean;
   /** The stage's add control (the same handler every card path gets). Absent = view link only. */
-  onAddToCart?: (productId: string) => Promise<void>;
+  onAddToCart?: (productId: string) => Promise<boolean | void>;
   /** Only the FIRST stage on a page is the LCP candidate; later ones load lazily. */
   priority?: boolean;
   /** The store's card-price switch (`showPriceOnCards` / `showCardPrice`): false hides every price. */
@@ -105,7 +105,7 @@ function SpotlightStage({
   settings: ProductSpotlightSettings;
   product: TemplateProduct | undefined;
   editorMode: boolean;
-  onAddToCart?: (productId: string) => Promise<void>;
+  onAddToCart?: (productId: string) => Promise<boolean | void>;
   priority: boolean;
   showPrice: boolean;
 }) {

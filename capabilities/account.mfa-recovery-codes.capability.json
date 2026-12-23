@@ -34,7 +34,7 @@
     "Needs password AND a live authenticator code; a recovery code is refused as the step-up",
     "Regenerating retires every old code in one statement",
     "An account without 2FA enabled gets 409",
-    "Lost authenticator and codes: staff reset via scripts/mfa-reset.ts (last resort, docs/runbooks/mfa-recovery.md)"
+    "Lost authenticator and codes, and no passkey: store admin or staff reset it themselves after a 24 h wait; platform super admins have no way back (docs/runbooks/mfa-recovery.md)"
   ],
   "gaps": []
 }

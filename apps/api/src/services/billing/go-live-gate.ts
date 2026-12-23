@@ -15,6 +15,7 @@
  *    that allows more than one store (Business) — that plan pays for it.
  * AND the store is within the owner's store allowance (oldest stores first).
  */
+import { upgradePlanFor } from '@ebda/shared';
 import { withStore } from '@ebda/database';
 import { AppError } from '../../middleware/error-handler';
 import { goLiveVerdict, type GateVerdict } from './go-live-verdict';
@@ -37,18 +38,27 @@ const MESSAGES_AR: Record<keyof typeof MESSAGES, string> = {
   STORE_LIMIT_REACHED: 'باقتك مفيهاش متجر منشور زيادة؛ اعمل ترقية لباقة الأعمال',
 };
 
-function gateError(code: keyof typeof MESSAGES): AppError {
-  return new AppError(402, code, MESSAGES[code], {
-    messageEn: MESSAGES[code],
-    messageAr: MESSAGES_AR[code],
-    upgradeTo: code === 'STORE_LIMIT_REACHED' ? 'business' : null,
+/** `noBiggerPlan`: no plan on sale allows more live stores, so never say "upgrade". */
+function gateError(code: keyof typeof MESSAGES, noBiggerPlan = false): AppError {
+  const messageEn = noBiggerPlan
+    ? 'Your plan does not include another live store; contact Ebda Store if you need more'
+    : MESSAGES[code];
+  const messageAr = noBiggerPlan
+    ? 'باقتك مفيهاش متجر منشور زيادة؛ لو محتاج أكتر كلّم ابدأ ستور'
+    : MESSAGES_AR[code];
+  return new AppError(402, code, messageEn, {
+    messageEn,
+    messageAr,
+    upgradeTo: code === 'STORE_LIMIT_REACHED' && !noBiggerPlan ? 'business' : null,
   });
 }
 
 export async function assertStoreMayGoLive(storeId: string, now: Date = new Date()) {
   // Store allowance first: a store beyond the owner's plan never goes live.
   const { rank, allowance } = await storeRank(storeId);
-  if (rank >= allowance) throw gateError('STORE_LIMIT_REACHED');
+  if (rank >= allowance) {
+    throw gateError('STORE_LIMIT_REACHED', !upgradePlanFor('maxStores', allowance + 1));
+  }
   if (rank > 0) {
     // A CHILD store is decided ONLY by its billing parent (billing-parent.ts, fail closed):
     // its own subscription row is never consulted, so a stale row cannot keep it live after

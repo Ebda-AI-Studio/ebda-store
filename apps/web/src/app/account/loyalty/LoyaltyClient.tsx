@@ -505,7 +505,7 @@ export default function LoyaltyClient() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm max-sm:[&_td:first-child]:whitespace-normal max-sm:[&_td]:px-2 max-sm:[&_th]:px-2">
               <thead>
                 <tr className="border-b bg-muted text-left">
                   <th className="px-6 py-3 font-medium text-muted-foreground">

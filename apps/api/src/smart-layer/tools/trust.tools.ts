@@ -50,7 +50,7 @@ const contactSupport = change<{ topic: SupportTopic; message: string }>({
   state: async () => ({ channel: 'support' }),
   describe: (_ctx, a) => ({
     summary: pair(
-      `ابعت رسالة لفريق Ebda Store (${a.topic}). الرد هيجيلك على الإيميل.`,
+      `ابعت رسالة لفريق ابدأ ستور (${a.topic}). الرد هيجيلك على الإيميل.`,
       `Send a message to the Ebda Store team (${a.topic}). They reply by e-mail.`
     ),
     rows: [row('الموضوع', 'Topic', null, a.topic), row('الرسالة', 'Message', null, a.message)],
@@ -100,7 +100,7 @@ const suspensionAppeal = change<{ message: string }>({
     const st = state as { reason: string | null };
     return {
       summary: pair(
-        'ابعت اعتراض على إيقاف المتجر لفريق Ebda Store. هم اللي بيقرروا، ومفيش حاجة بتتفعّل لوحدها.',
+        'ابعت اعتراض على إيقاف المتجر لفريق ابدأ ستور. هم اللي بيقرروا، ومفيش حاجة بتتفعّل لوحدها.',
         'Send an appeal against the store suspension to the Ebda Store team. They decide; nothing is lifted automatically.'
       ),
       rows: [
@@ -146,7 +146,7 @@ const storeLimitRequest = change<{ message: string }>({
   state: async () => ({ channel: 'store_cap' }),
   describe: (_ctx, a) => ({
     summary: pair(
-      'اطلب من فريق Ebda Store يزوّد عدد المتاجر المسموح بيها ليك. هم اللي بيقرروا.',
+      'اطلب من فريق ابدأ ستور يزوّد عدد المتاجر المسموح بيها ليك. هم اللي بيقرروا.',
       'Ask the Ebda Store team to raise how many stores you may own. They decide.'
     ),
     rows: [row('السبب', 'Reason', null, a.message)],

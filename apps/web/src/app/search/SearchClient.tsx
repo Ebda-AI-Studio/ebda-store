@@ -26,10 +26,8 @@ import {
 
 /** Pause before the one second ask after an empty degraded answer: the model has been woken by the first. */
 const DEGRADED_RETRY_MS = 600;
-/** First answer, pause and second ask TOGETHER: not longer than one slow answer of the search API may take (2 s). */
-const DEGRADED_TOTAL_MS = 2000;
-/** A first answer slower than this already spent the waiting time: no second ask. */
-const DEGRADED_SLOW_MS = 900;
+/** The second ask's own limit. Public searches measured 1.9-3.3 s end to end (5 live requests, 2026-12-22). */
+const DEGRADED_SECOND_ASK_MS = 8000;
 
 // Layout effect so a legacy `?q=` address is rewritten before any ad pixel can read it.
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -51,8 +49,8 @@ function SearchContent() {
 
   const handleAddToCart = async (productId: string) => {
     const product = allProducts.find(p => p.id === productId);
-    if (!product) return;
-    await addItem(
+    if (!product) return false;
+    return addItem(
       {
         id: product.id,
         name: product.name,
@@ -132,33 +130,36 @@ function SearchContent() {
     trackSearch({ searchString: term });
 
     try {
-      const params: Record<string, string> = { search: term };
+      // No filter sidebar here, so the api need not read the shop's product options.
+      const params: Record<string, string> = { search: term, facets: '0' };
       if (category) params.category = category;
-      const startedAt = Date.now();
       let response = await api.getProducts(params);
       // The meaning half of the search did not answer (a cold start) and the keyword half found nothing: that is not "no
       // results". The server never caches such a list; one more ask a moment later is warm (audit 2026-12-07, Ruling SEARCH-DEGRADED-1).
       if (
         response.success &&
         response.data?.meta?.degraded === true &&
-        (response.data.products?.length ?? 0) === 0 &&
-        Date.now() - startedAt < DEGRADED_SLOW_MS
+        (response.data.products?.length ?? 0) === 0
       ) {
         await new Promise(r => setTimeout(r, DEGRADED_RETRY_MS));
         if (!isCurrent()) return; // a newer search started while waiting: its answer is the one to show
-        const left = Math.max(0, DEGRADED_TOTAL_MS - (Date.now() - startedAt));
+        // Only an answer counts: a second ask that fails or takes too long is an error with "Retry", never "no results"
+        // (row 3827). Until then the page stays "searching".
         let timer: ReturnType<typeof setTimeout> | undefined;
         const second = await Promise.race([
           api.getProducts(params),
           new Promise<null>(r => {
-            timer = setTimeout(() => r(null), left);
+            timer = setTimeout(() => r(null), DEGRADED_SECOND_ASK_MS);
           }),
         ]).finally(() => clearTimeout(timer));
-        // too slow or failed: the first answer stands
-        if (second?.success) response = second;
+        if (!second?.success) throw new Error('second search ask failed or timed out');
+        response = second;
       }
       if (!isCurrent()) return;
-      if (response.success && response.data) {
+      // Still half a search and nothing found (both asks): that is not "no results" either.
+      const unanswered =
+        response.data?.meta?.degraded === true && (response.data.products?.length ?? 0) === 0;
+      if (response.success && response.data && !unanswered) {
         setAllProducts(response.data.products || []);
         setRanked(response.data.meta?.ranked === true);
       } else {

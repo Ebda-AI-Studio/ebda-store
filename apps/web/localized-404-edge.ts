@@ -104,8 +104,27 @@ export async function withLocalized404(
   const peeked = await peek(res);
   if (!peeked.text.startsWith(`<!DOCTYPE html>${SHELL}`) && !peeked.text.startsWith(SHELL))
     return peeked.response();
-  const passthrough = peeked.response;
+  return renderMarker(request, origin, peeked.response);
+}
 
+/** A shop address is definitively unassigned. A failed fallback render cannot turn that back into a 200. */
+export function missingStoreDocument(request: Request, origin: (r: Request) => Promise<Response>) {
+  return renderMarker(
+    request,
+    origin,
+    () =>
+      new Response(null, {
+        status: 404,
+        headers: { 'cache-control': 'private, no-store' },
+      })
+  );
+}
+
+async function renderMarker(
+  request: Request,
+  origin: (r: Request) => Promise<Response>,
+  passthrough: () => Response
+): Promise<Response> {
   try {
     const page = await origin(markerRequest(request));
     if (page.status !== 404 || !isHtml(page)) {

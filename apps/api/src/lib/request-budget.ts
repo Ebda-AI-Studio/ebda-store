@@ -59,11 +59,23 @@ function requestStoreId(req: Pick<Request, 'baseUrl' | 'params'>): string | unde
 }
 
 /**
- * Calls this request made to each remote binding (COST-LIMITS-1216 step 0): doubles 4..7 = store-do, auth-state, d1, kv. Zeros
- * when the request opened no tally. Counts only (no op labels, ids or args), so the point stays free of anything user-supplied.
+ * Calls this request made to each remote binding (COST-LIMITS-1216 step 0): doubles 4..7 = store-do, auth-state, d1, kv; and, for the
+ * request cost standard (LAZY-LOAD-COST-STANDARD-1221), doubles 8..10 = D1 rows read, D1 rows written, calls to the other Durable Objects.
+ * DO calls per request = double4 + double5 + double10. Zeros when the request opened no tally. Counts only (no op labels, ids or args),
+ * so the point stays free of anything user-supplied; still ONE data point per request, nothing awaited.
  */
-function ioCounts(t: IoTally | undefined): [number, number, number, number] {
-  return [t?.n['store-do'] ?? 0, t?.n['auth-state'] ?? 0, t?.n.d1 ?? 0, t?.n.kv ?? 0];
+function ioCounts(
+  t: IoTally | undefined
+): [number, number, number, number, number, number, number] {
+  return [
+    t?.n['store-do'] ?? 0,
+    t?.n['auth-state'] ?? 0,
+    t?.n.d1 ?? 0,
+    t?.n.kv ?? 0,
+    t?.rowsRead ?? 0,
+    t?.rowsWritten ?? 0,
+    t?.n['do-other'] ?? 0,
+  ];
 }
 
 /** 0 = drop; otherwise the weight of the point (requests it represents). Errors and slow requests are always kept at weight 1. */

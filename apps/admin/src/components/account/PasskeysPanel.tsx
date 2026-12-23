@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useLocale } from 'next-intl';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -102,7 +103,7 @@ export function PasskeysPanel({
   const fmt = (iso: string) =>
     new Date(iso).toLocaleDateString(
       locale,
-      withNumerals({ year: 'numeric', month: 'short', day: 'numeric' })
+      withNumerals({ year: 'numeric', month: 'short', day: 'numeric', timeZone: storeTimeZone() })
     );
 
   const load = useCallback(async () => {

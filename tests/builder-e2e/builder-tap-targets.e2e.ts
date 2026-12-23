@@ -16,8 +16,10 @@ test.beforeEach(() => {
   test.skip(!test.info().project.name.endsWith('-390'), 'sets its own widths: once per language');
 });
 
-for (const width of [390, 500]) {
-  test(`builder: every control is at least ${MIN_TAP} px at ${width}`, async ({ page }) => {
+for (const width of [390, 500, 820]) {
+  test(`builder: ${width === 820 ? 'zoom controls' : 'all controls'} are at least ${MIN_TAP} px at ${width}`, async ({
+    page,
+  }) => {
     const lang = test.info().project.name.startsWith('ar') ? 'ar' : 'en';
     await page.setViewportSize({ width, height: 844 });
     await page.request.post(`${API}/__test/reset`);
@@ -32,11 +34,24 @@ for (const width of [390, 500]) {
     await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1500);
     await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
-    expect(await countTapTargets(page), 'the builder rendered controls').toBeGreaterThan(3);
-    const found = (await measureTapTargets(page, MIN_TAP)).filter(x => !x.exempt);
-    expect(
-      found.map(x => `${x.label} ${x.hitWidth}x${x.hitHeight} | ${x.path}`),
-      `controls under ${MIN_TAP} px in the builder at ${width}`
-    ).toEqual([]);
+    if (width !== 820) {
+      expect(await countTapTargets(page), 'the builder rendered controls').toBeGreaterThan(3);
+      const found = (await measureTapTargets(page, MIN_TAP)).filter(x => !x.exempt);
+      expect(
+        found.map(x => `${x.label} ${x.hitWidth}x${x.hitHeight} | ${x.path}`),
+        `controls under ${MIN_TAP} px in the builder at ${width}`
+      ).toEqual([]);
+    }
+
+    for (const zoom of ['100', 'fit']) {
+      const button = page.getByTestId(`zoom-${zoom}`);
+      await expect(button).toBeVisible();
+      const box = (await button.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(MIN_TAP);
+      expect(box.width).toBeGreaterThanOrEqual(MIN_TAP);
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      await button.click({ position: { x: box.width / 2, y: 4 } });
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
   });
 }

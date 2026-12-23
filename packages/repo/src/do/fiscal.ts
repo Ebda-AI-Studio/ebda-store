@@ -192,7 +192,8 @@ interface SaleOrder {
   appliedPromotion: { name: string; nameAr: string | null } | null;
   items: SaleItem[];
   paymentStatus: string;
-  paymentProvider: string | null;
+  /** what the document prints: the provider, or for a payment recorded by hand the way it came in (`cash`, `bank_transfer`) */
+  paymentMethod: string | null;
   /** any payment row of the order is cash on delivery (not only the first) */
   hasCodPayment: boolean;
   /** any payment row of the order is an InstaPay transfer (INSTAPAY-RECEIPT-AT-PAYMENT-1: its receipt waits for the confirmation) */
@@ -362,7 +363,7 @@ function loadSaleOrder(db: SyncSql, storeId: string, orderId: string): SaleOrder
   // The payment that actually settled the order (a completed one, oldest first), else the first row (placement, before any
   // settlement): a COD order paid through a gateway payment link must not print `cod` on its immutable receipt.
   const pay = db.all(
-    "SELECT provider FROM payments WHERE order_id = ? ORDER BY (status = 'completed') DESC, rowid LIMIT 1",
+    "SELECT provider, method FROM payments WHERE order_id = ? ORDER BY (status = 'completed') DESC, rowid LIMIT 1",
     [orderId]
   )[0];
   return {
@@ -393,7 +394,11 @@ function loadSaleOrder(db: SyncSql, storeId: string, orderId: string): SaleOrder
       ? { name: promo.name as string, nameAr: (promo.name_ar as string | null) ?? null }
       : null,
     items,
-    paymentProvider: (pay?.provider as string | undefined) ?? null,
+    // WORDS-HAND-PAID-1222: a payment recorded by hand is stored under `cod`; its method says how the money really came in
+    paymentMethod:
+      pay?.provider === 'cod' && (pay.method === 'cash' || pay.method === 'bank_transfer')
+        ? pay.method
+        : ((pay?.provider as string | undefined) ?? null),
     hasCodPayment:
       db.all("SELECT 1 AS x FROM payments WHERE order_id = ? AND provider = 'cod' LIMIT 1", [
         orderId,
@@ -587,7 +592,7 @@ export function issueSaleDocument(
       taxIncludedInPrice: order.taxIncludedInPrice,
       total: order.total,
     },
-    paymentMethod: order.paymentProvider,
+    paymentMethod: order.paymentMethod,
     paymentStatus: order.paymentStatus,
   };
   const id = crypto.randomUUID();

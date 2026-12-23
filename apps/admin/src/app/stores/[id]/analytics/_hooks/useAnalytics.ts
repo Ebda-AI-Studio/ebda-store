@@ -5,6 +5,7 @@ import { reportRangeQueryString } from '@ebda/shared';
 import { apiGet } from '../../../../../lib/api';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
 import { isPlanGateError } from '../../../../../lib/route-feature-gates';
+import { storeTzOffset } from '../../../../../lib/store-time';
 import type {
   CashflowPoint,
   DashboardStats,
@@ -80,7 +81,7 @@ export function useAnalytics({ storeId, period, customRange }: UseAnalyticsArgs)
       const rangeQs = reportRangeQueryString(range);
       // Viewer's UTC offset (east-positive minutes) so the sales buckets are
       // the same calendar days the preset was resolved in.
-      const tzOffset = -new Date().getTimezoneOffset();
+      const tzOffset = storeTzOffset();
 
       const [
         dashboardResult,

@@ -47,7 +47,15 @@ const markers = async () =>
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   call(path, { method: 'POST', body, headers });
 
-async function order(shop: Merchant, productId: string, token?: string) {
+async function order(
+  shop: Merchant,
+  productId: string,
+  token?: string,
+  {
+    phone = ADDRESS.phone,
+    ...notes
+  }: { phone?: string; notes?: string; customerNotes?: string } = {}
+) {
   const headers = {
     'x-store-id': shop.storeId,
     'x-session-id': `sess-${crypto.randomUUID()}`,
@@ -55,7 +63,11 @@ async function order(shop: Merchant, productId: string, token?: string) {
   };
   const add = await post('/public/cart/items', { productId, quantity: 1 }, headers);
   expect(add.status, add.text).toBeLessThan(300);
-  return post('/public/orders', { paymentMethod: 'cod', shippingAddress: ADDRESS }, headers);
+  return post(
+    '/public/orders',
+    { paymentMethod: 'cod', shippingAddress: { ...ADDRESS, phone }, ...notes },
+    headers
+  );
 }
 const orderIdOf = (r: Res): string => r.json.data.order?.id ?? r.json.data.id;
 
@@ -146,6 +158,36 @@ describe('shoppers of a newly created shop', () => {
     expect(guest.status, guest.text).toBeLessThan(300);
     const signedIn = await order(shop, productId, token);
     expect(signedIn.status, signedIn.text).toBeLessThan(300);
+  });
+
+  it("the shopper's data export: their own note and the delivery day, never the internal notes", async () => {
+    const pick = 'Today, Lunch (12:00 PM–2:00 PM)';
+    // their own account and number: a contact may hold two open cash orders
+    const { token } = await newShopper(shop.storeId, 'noted@exit-test.invalid', PW, 'e');
+    const phone = '+201012345699';
+    const own = await order(shop, productId, token, {
+      phone,
+      notes: `Delivery: ${pick}\nring twice`,
+      customerNotes: 'ring twice',
+    });
+    // as stored before the two were kept apart: nobody can tell this text from a staff note, so it stays hidden
+    const old = await order(shop, productId, token, {
+      phone,
+      notes: `Delivery: ${pick}\nold text`,
+    });
+    for (const placed of [own, old]) expect(placed.status, placed.text).toBeLessThan(300);
+
+    const res = await call('/auth/me/export', { token });
+    expect(res.status, res.text).toBe(200);
+    const rows = JSON.parse(res.text).store.orders as Array<Record<string, unknown>>;
+    const row = (r: Res) => rows.find(o => o.id === orderIdOf(r));
+    expect(row(own)).toMatchObject({
+      notes: null,
+      delivery_line: pick,
+      customer_notes: 'ring twice',
+    });
+    expect(row(old)).toMatchObject({ notes: null, delivery_line: pick, customer_notes: null });
+    expect(res.text).not.toContain('old text');
   });
 
   it('password reset: the new password signs in, the old one does not', async () => {

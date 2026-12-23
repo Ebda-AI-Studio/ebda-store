@@ -12,7 +12,8 @@ import {
   type ContactFieldError,
   type ContactTopicId,
 } from '@ebda/shared/contact-enquiry';
-import { CONTACT_FORM_COPY } from '../lib/contact-form-copy';
+import { errorLine } from '../lib/contact-error-line';
+import type { ContactFormCopy } from '../lib/contact-form-copy';
 import { pagePath, type Locale } from '../lib/site';
 import { SiteLink } from './SiteLink';
 
@@ -51,8 +52,7 @@ function validate(v: Record<Field, string | boolean>): Errors {
  * API redirects back to `/contact/#sent` or `#send-failed` (static panels shown with `:target`). With JavaScript it
  * validates, posts JSON, and shows the result in place (role=status), moving focus to the first error or the result.
  */
-export function ContactForm({ locale }: { locale: Locale }) {
-  const f = CONTACT_FORM_COPY[locale];
+export function ContactForm({ locale, f }: { locale: Locale; f: ContactFormCopy }) {
   const uid = useId();
   const id = (k: string) => `${uid}-${k}`;
   const formRef = useRef<HTMLFormElement>(null);
@@ -206,7 +206,7 @@ export function ContactForm({ locale }: { locale: Locale }) {
               <ul>
                 {errKeys.map(k => (
                   <li key={k}>
-                    <a href={`#${id(k)}`}>{f.errors[errors[k]!]}</a>
+                    <a href={`#${id(k)}`}>{errorLine(f, k, errors[k]!)}</a>
                   </li>
                 ))}
               </ul>
@@ -274,6 +274,8 @@ export function ContactForm({ locale }: { locale: Locale }) {
               <option value="" disabled>
                 {f.topicPlaceholder}
               </option>
+              <option value="open-store">{label('open-store')}</option>
+              <option value="want-chat">{label('want-chat')}</option>
               <optgroup label={f.topicSupport}>
                 {support.map(t => (
                   <option key={t} value={t}>

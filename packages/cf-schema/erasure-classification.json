@@ -1852,6 +1852,15 @@
       "created_at"
     ]
   },
+  "d1:billing_cycle_runs": {
+    "db": "d1",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "BILLING-SWEEPS-1221: per day and mode, the pass counts of the daily billing sweeps; counts only, no store data and no person",
+    "reviewedNotPii": ["day", "mode", "started_at", "finished_at", "summary_json"]
+  },
   "d1:ai_call_meter_daily": {
     "db": "d1",
     "class": "no-pii",

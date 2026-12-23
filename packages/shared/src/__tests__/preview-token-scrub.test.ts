@@ -5,7 +5,7 @@
  * names, recorded headers), PostHog, or an ad pixel (Meta / Google / TikTok read the page URL themselves, so they stay off).
  * `_layoutDraft` (the layout-draft token, same shape) gets the same treatment.
  *
- * Mutation-proof: drop `_builder` from PREVIEW_CREDENTIAL_PARAMS, or the header branch in the walk -> a test reddens.
+ * Mutation-proof: drop `_builder` or the header from the foundation `url-scrub` lists -> a test reddens.
  */
 import { describe, it, expect } from 'vitest';
 import {

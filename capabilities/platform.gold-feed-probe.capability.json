@@ -1,0 +1,39 @@
+{
+  "id": "platform.gold-feed-probe",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-22",
+  "titleAr": "فحص مصادر سعر الدهب",
+  "titleEn": "Gold price sources check (read only)",
+  "screens": ["(none)"],
+  "api": ["GET /admin/gold-feed-probe"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "platform-config",
+    "text": "platform-wide read-only check of the gold rate sources: each is asked once and reports answered or a safe reason code; it stores no rate, sends no alert and changes nothing",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "مصادر سعر الدهب شغالة دلوقتي؟",
+      "ليه سعر الدهب التلقائي مابيتحدثش؟",
+      "إزاي أتأكد إن مصدر سعر الدهب بيرد؟"
+    ],
+    "en": ["Are the gold price sources answering right now?"]
+  },
+  "steps": ["Super-admin console only."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Read-only: the check stores no rate and sends no alert"
+  ],
+  "gaps": []
+}

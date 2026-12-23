@@ -6,6 +6,7 @@
  * Rotation: (1) MFA_KEY_PREV <- the old key, MFA_KEY <- the new key, (2) wait for the job (hourly cron, or `Accounts.reencryptMfa`)
  * to report `remaining: 0`, (3) remove MFA_KEY_PREV.
  */
+import { errorClass } from './audit-log';
 import { needsReseal, sealCurrent, unsealAny, keyId, type MfaKeyring } from './totp';
 
 export interface ReencryptReport {
@@ -50,7 +51,7 @@ export async function reencryptMfaSecrets(
       } catch (e) {
         report.failed++;
         console.error(
-          JSON.stringify({ msg: 'mfa reseal failed', userId: row.id, error: (e as Error).message })
+          JSON.stringify({ msg: 'mfa reseal failed', userId: row.id, error: errorClass(e) })
         );
       }
     }

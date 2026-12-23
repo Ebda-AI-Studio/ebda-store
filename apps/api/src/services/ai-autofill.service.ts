@@ -1,5 +1,6 @@
 import { isArabicText, isLatinText, isNamePlaceholder } from '../lib/product-name-pair';
 import { AI_AUTOFILL_FIELD_NAMES, fieldsNeedingRefresh, type AiFieldSources } from '@ebda/shared';
+import { AI_CATEGORY_LINK, PRODUCT_MAKING_MS } from '../lib/product-ai-marks';
 import { storeDb, storeCompareAndSet, storeRepo, storeWriter } from '../lib/repo-factory';
 import { prisma, hasTenantContext, runInTenantContext } from '@ebda/database';
 import { AIService } from './ai.service';
@@ -417,6 +418,11 @@ type GuardedOpts = {
    * `name === nameAr` placeholder of an Arabic-only product). Ruling NEVER-OVERWRITE-1.
    */
   overwrite?: boolean;
+  /**
+   * Nobody asked for this run (the autopilot on a saved product). Only then is the write marked as "only the AI", which the undo
+   * of an import does not count as an edit. A run the merchant started is the merchant's work: the draft is kept.
+   */
+  unasked?: boolean;
 };
 
 /** Fill-only guard shared by both writers: may the AI write `field` over this row's stored value? */
@@ -511,6 +517,7 @@ async function guardedAiWriteOnDo(
       writes,
       extra: opts.extraData ?? {},
       fillOnly: !opts.overwrite,
+      makingMs: opts.unasked ? PRODUCT_MAKING_MS : undefined,
     }),
   ] as never)) as unknown as [
     { found: boolean; written: string[]; stale: string[]; categoryCount: number },
@@ -659,17 +666,26 @@ export async function writeBulkStoreFields(
 }
 
 /** Phase 3 — WRITE (short transaction, guarded per field). Idempotent: a retry re-checks. */
-export async function applyFill(plan: FillPlan, gen: FillGeneration): Promise<{ filled: number }> {
+export async function applyFill(
+  plan: FillPlan,
+  gen: FillGeneration,
+  unasked = false
+): Promise<{ filled: number }> {
   const { storeId, productId } = plan;
   const { written } = await writeAiFieldsGuarded(storeId, productId, plan.values, gen.writes, {
     overwrite: plan.mayOverwrite,
+    unasked,
     extra: async ({ categoryCount }) => {
       // Only a product that STILL has no category gets the AI's picks.
       if (gen.pickedCategoryIds.length === 0 || categoryCount > 0) return;
       const w = await storeWriter(storeId);
       await withSavepoint(() =>
         w.productCategory.createMany({
-          data: gen.pickedCategoryIds.map(categoryId => ({ productId, categoryId })),
+          data: gen.pickedCategoryIds.map(categoryId => ({
+            productId,
+            categoryId,
+            ...(unasked ? { source: AI_CATEGORY_LINK } : {}),
+          })),
           skipDuplicates: true,
         })
       );

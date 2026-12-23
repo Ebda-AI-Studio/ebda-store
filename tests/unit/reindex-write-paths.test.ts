@@ -47,8 +47,13 @@ const REVIEWED: Record<string, { sites: number; via: Via[] }> = {
   'apps/api/src/services/ai-autofill.service.ts': { sites: 2, via: ['requestStoreReindex'] },
   // AI hand-back clears one field by computed key before regenerating it.
   'apps/api/src/routes/ai.routes.ts': { sites: 1, via: ['requestStoreReindex'] },
-  // CSV/XLSX import create + update (`...productFields`), soft bulk delete, bulk status.
-  'apps/api/src/services/bulk.service.ts': { sites: 4, via: ['requestStoreReindex'] },
+  // CSV/XLSX import create + update (`...productFields`), soft bulk delete (and its one-statement-per-row form), bulk status.
+  'apps/api/src/services/bulk.service.ts': { sites: 5, via: ['requestStoreReindex'] },
+  // the import undo brings back a draft a coupon or a promotion now names.
+  'apps/api/src/services/shopify-import-extras.service.ts': {
+    sites: 1,
+    via: ['requestStoreReindex'],
+  },
   // AITOOLS-4: replace-with-backup (the translate sweep reindexes once per batch) and undo (reindexes once after restoring).
   'apps/api/src/services/catalogue-replace-backup.service.ts': {
     sites: 2,

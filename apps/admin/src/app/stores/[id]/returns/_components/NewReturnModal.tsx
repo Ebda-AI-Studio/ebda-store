@@ -8,6 +8,7 @@ import { minorToDecimalString, moveSearchToHeader } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiRequest } from '../../../../../lib/api';
+import { currencyLabel } from '../../../../../lib/format';
 import { RefundLinesPicker } from '../../../../../components/refund/RefundLinesPicker';
 import {
   emptySelection,
@@ -236,7 +237,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
               <RefundLinesPicker
                 idPrefix="new-return"
                 quote={quote}
-                currency={quote.currency}
+                currency={currencyLabel(quote.currency)}
                 value={sel}
                 onChange={setSel}
                 disabled={busy}
@@ -253,7 +254,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                   ? t('estimating')
                   : t('estimate', {
                       amount: minorToDecimalString(quote.estimate),
-                      currency: quote.currency,
+                      currency: currencyLabel(quote.currency),
                     })}
               {items.length > 0 &&
                 !loading &&
@@ -265,7 +266,7 @@ export function NewReturnModal({ open, storeId, onClose, onCreated }: Props) {
                   >
                     {t(quote.coversWholeOrder ? 'deliveryDependsOnMethod' : 'deliveryKept', {
                       amount: minorToDecimalString(quote.shipping ?? 0),
-                      currency: quote.currency,
+                      currency: currencyLabel(quote.currency),
                     })}
                   </span>
                 )}

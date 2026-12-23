@@ -70,10 +70,13 @@ export async function buildFanoutEvents(
       if (!o) throw new SourceNotReadyError('order missing');
       // The row, not the event, is the truth: a rolled-back or superseded status is never announced.
       if (o.row.status !== status) throw new SourceNotReadyError('order status differs from event');
+      // When the order entered this status, not only the status: an order shipped, set back to processing and shipped again is
+      // two events; a re-send (the stuck sweep) or the same status saved twice is one.
+      const entered = o.row.statusEnteredAt ?? data.requestedAt;
       return [
         {
           type: 'order.status_changed',
-          dedupeKey: `order.status_changed:${o.row.id}:${status}`,
+          dedupeKey: `order.status_changed:${o.row.id}:${status}${entered ? `:${String(entered)}` : ''}`,
           data: { ...o.data, status },
           customer: o.customer,
         },

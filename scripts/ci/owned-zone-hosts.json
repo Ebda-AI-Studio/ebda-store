@@ -1,0 +1,7 @@
+{
+  "_note": "The two zones outside BRAND.domains that the product trusts: the store zone and the company home. scripts/foundation/zone-probe.mjs reads `domains` of this file next to BRAND.domains. tests/unit/zone-probe-adoption.test.ts pins it to BRAND.hosts, so it cannot drift.",
+  "domains": {
+    "storeZone": "myebda.com",
+    "company": "ebdaaistudio.com"
+  }
+}

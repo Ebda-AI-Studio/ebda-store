@@ -11,6 +11,8 @@ interface OrdersBulkBarProps {
   selectedIds?: string[];
   selectedCount: number;
   isProcessing: boolean;
+  /** True for a platform super-admin: the API refuses marking a store's orders paid. */
+  hideMarkPaid?: boolean;
   onMarkPaid: () => void;
   onClearSelection: () => void;
 }
@@ -20,6 +22,7 @@ export function OrdersBulkBar({
   selectedIds = [],
   selectedCount,
   isProcessing,
+  hideMarkPaid,
   onMarkPaid,
   onClearSelection,
 }: OrdersBulkBarProps) {
@@ -29,20 +32,22 @@ export function OrdersBulkBar({
   if (selectedCount === 0) return null;
 
   return (
-    <div className="mb-4 flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
       <span className="text-sm font-medium text-foreground">
         {t('selected', { count: selectedCount })}
       </span>
-      <Button
-        type="button"
-        onClick={onMarkPaid}
-        disabled={isProcessing}
-        variant="default"
-        size="sm"
-        className="gap-1.5"
-      >
-        {isProcessing ? t('processing') : t('markPaid')}
-      </Button>
+      {!hideMarkPaid && (
+        <Button
+          type="button"
+          onClick={onMarkPaid}
+          disabled={isProcessing}
+          variant="default"
+          size="sm"
+          className="gap-1.5"
+        >
+          {isProcessing ? t('processing') : t('markPaid')}
+        </Button>
+      )}
       {storeId && selectedIds.length > 0 && (
         <span className="inline-flex items-center gap-2">
           {selectedIds.length > PACKING_SLIP_MAX ? (

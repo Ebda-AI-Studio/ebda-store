@@ -69,10 +69,16 @@ import {
   planLimitReachedTemplate,
   type PlanLimitReachedData,
 } from './email-templates/plan-limit-reached';
+import { customerSelfErasedTemplate } from './email-templates/customer-self-erased';
+import { onlineOnCashTemplate, type OnlineOnCashKind } from './email-templates/online-on-cash';
 import { oneClickUnsubscribeHeaders } from '../lib/lifecycle-unsubscribe-token';
 import { lifecycleTemplate, type LifecycleEmailData } from './email-templates/lifecycle';
 import { weeklySummaryTemplate, type WeeklySummaryData } from './email-templates/weekly-summary';
 import { ownerNewOrderTemplate, type OwnerNewOrderData } from './email-templates/owner-new-order';
+import {
+  storeContactMessageTemplate,
+  type StoreContactMessageData,
+} from './email-templates/store-contact-message';
 import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
@@ -137,7 +143,7 @@ export interface EmailStoreContext {
   phone?: string | null;
   address?: string | null;
   defaultLanguage?: 'en' | 'ar';
-  /** Omit the "Powered by Ebda" footer line (plan `brandingRemoval` -> `remove_branding`). */
+  /** Omit the "Powered by Ebda" footer line (plan `brandingRemoval` -> `remove_branding`). Mail with the platform logo never has it. */
   hidePoweredBy?: boolean;
   /**
    * The inbox preview line (hidden preheader). Without one a mail client builds the preview from the first body text, which
@@ -208,6 +214,9 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
   // A relative / non-https logo cannot load in a mail client (it paints as an empty square): fall back to the wordmark.
   const logoSrc = store.logo && /^https:\/\//i.test(store.logo.trim()) ? store.logo.trim() : null;
   const platformMark = logoSrc === BRAND_EMAIL_LOGO_URL;
+  // Our own mail already says who we are in the header and the copyright line: "Powered by <us>" under it names us twice
+  // (register row 3291). Decided here, not per sender, so a new platform mail cannot forget it.
+  const hidePowered = store.hidePoweredBy || platformMark;
   // Merchant logos retain their own identity. The platform mark is abbreviated,
   // so it also displays the full localized product name.
   const header = logoSrc
@@ -281,7 +290,7 @@ export function renderBrandedShell(content: string, store: EmailStoreContext): s
               ${contactBlock}
               <p class="copyright" style="${footerP}color:${c.inkSoft};font-weight:500;">© ${year} ${storeName}</p>
               ${footerLines.map(l => `<p style="${footerP}">${l}</p>`).join('\n              ')}
-              ${store.hidePoweredBy ? '' : `<p class="powered" style="margin:14px 0 0;font-size:11px;color:${c.inkMute};">${poweredByBrand(isArabic ? 'ar' : 'en')}</p>`}
+              ${hidePowered ? '' : `<p class="powered" style="margin:14px 0 0;font-size:11px;color:${c.inkMute};">${poweredByBrand(isArabic ? 'ar' : 'en')}</p>`}
             </td>
           </tr>
         </table>
@@ -1248,7 +1257,8 @@ export class EmailService {
     const alertData = {
       items: data.items,
       storeName: data.storeName,
-      adminUrl: data.adminUrl,
+      // every admin page lives under the store: a bare `/inventory` is no page at all
+      adminUrl: `${data.adminUrl}/stores/${storeId}`,
     };
     const subject = lowStockAlertTemplate.subject[lang](alertData);
     const content = lowStockAlertTemplate[lang](alertData);
@@ -1283,7 +1293,7 @@ export class EmailService {
     await this.sendMerchantNotice(storeId, {
       to: data.to,
       subject: tpl.subject[lang](),
-      content: tpl[lang](data),
+      content: tpl[lang]({ ...data, adminUrl: `${data.adminUrl}/stores/${storeId}` }),
       language: lang,
     });
   }
@@ -1304,6 +1314,62 @@ export class EmailService {
       content: planLimitReachedTemplate[lang](data),
       language: lang,
     });
+  }
+
+  /** Merchant notice: a shopper erased their own account (ERASE-NOTICE-1221). Says nothing about who it was. */
+  static async sendCustomerSelfErased(
+    storeId: string,
+    data: { to: string; storeName: string; language: 'en' | 'ar' }
+  ): Promise<void> {
+    await this.sendMerchantNotice(
+      storeId,
+      {
+        to: data.to,
+        subject: customerSelfErasedTemplate.subject[data.language](data.storeName),
+        content: customerSelfErasedTemplate[data.language](),
+        language: data.language,
+      },
+      { queue: true }
+    );
+  }
+
+  /** Merchant warning: online money arrived on a cash order (PAY-CHECK-BEFORE-RETRY-1222). */
+  static async sendOnlineOnCash(
+    storeId: string,
+    data: {
+      to: string;
+      kind: OnlineOnCashKind;
+      storeName: string;
+      orderNumber: string;
+      orderId: string;
+      language: 'en' | 'ar';
+      /** The payment company's own reference, where the text asks the merchant to look it up. */
+      reference?: string;
+    }
+  ): Promise<void> {
+    await this.sendMerchantNotice(
+      storeId,
+      {
+        to: data.to,
+        subject: onlineOnCashTemplate.subject(
+          data.kind,
+          data.language,
+          data.storeName,
+          data.orderNumber
+        ),
+        content: onlineOnCashTemplate.content(
+          data.kind,
+          data.language,
+          data.orderNumber,
+          `${config.adminUrl}/stores/${storeId}/orders/${data.orderId}`,
+          data.reference
+        ),
+        language: data.language,
+        // the shop's own contact block is left out: the owner is the reader
+        ownerMail: true,
+      },
+      { queue: true }
+    );
   }
 
   /** Merchant notice: a webhook endpoint was switched off after repeated failures. */
@@ -1443,6 +1509,7 @@ export class EmailService {
     amount: number;
     reason?: string;
     currency?: string;
+    storeId?: string;
   }): Promise<void> {
     const content = this.adminRefundTemplate(data);
     await this.sendPlatform(
@@ -1462,12 +1529,19 @@ export class EmailService {
   static async sendStoreContactMessage(
     storeId: string,
     to: string,
-    data: { name: string; email: string; subject: string; message: string }
+    data: StoreContactMessageData
   ): Promise<void> {
+    const store = await withStore(storeId, tx =>
+      tx.store.findUnique({ where: { id: storeId }, select: { settings: true } })
+    );
+    const lang = resolveDefaultLanguage(
+      (store?.settings as { defaultLanguage?: string } | null)?.defaultLanguage
+    );
     await this.sendForStore(storeId, {
       to,
-      subject: `Contact Form: ${oneLine(data.subject)}`,
-      content: this.contactFormTemplate(data),
+      subject: storeContactMessageTemplate.subject(oneLine(data.subject), lang),
+      content: storeContactMessageTemplate.content(data, lang),
+      language: lang,
       replyTo: data.email,
     });
   }
@@ -1515,46 +1589,18 @@ export class EmailService {
     amount: number;
     reason?: string;
     currency?: string;
+    storeId?: string;
   }): string {
+    // there is no admin page at `/orders`: orders live under the store
+    const link = d.storeId ? `${config.adminUrl}/stores/${d.storeId}/orders` : config.adminUrl;
     return `
       <h2>Refund Processed</h2>
       <p><strong>Order #${escapeHtml(d.orderNumber)}</strong></p>
       <p><strong>Amount:</strong> ${emailMoney(d.amount, d.currency, 'en')}</p>
       ${d.reason ? `<p><strong>Reason:</strong> ${escapeHtml(d.reason)}</p>` : ''}
       <p style="text-align: center; margin: 24px 0;">
-        <a href="${config.adminUrl}/orders" class="button">View Details</a>
+        <a href="${link}" class="button">View Details</a>
       </p>
     `;
-  }
-
-  /**
-   * Contact Form Template
-   */
-  private static contactFormTemplate(d: {
-    name: string;
-    email: string;
-    subject: string;
-    message: string;
-  }): string {
-    return `
-      <h2>New Contact Form Submission</h2>
-      <p><strong>From:</strong> ${escapeHtml(d.name)} (${escapeHtml(d.email)})</p>
-      <p><strong>Subject:</strong> ${escapeHtml(d.subject)}</p>
-      <div style="background: #f9f9f9; padding: 16px; border-radius: 4px; margin: 16px 0; white-space: pre-wrap;">${escapeHtml(
-        d.message
-      )}</div>
-      <p style="font-size: 14px; color: #666;">You can reply directly to this email to respond to the sender.</p>
-    `;
-  }
-
-  /**
-   * Convert HTML to plain text
-   */
-  private static htmlToText(html: string): string {
-    return html
-      .replace(/<style[^>]*>.*?<\/style>/gs, '')
-      .replace(/<[^>]+>/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
   }
 }

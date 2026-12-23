@@ -5,10 +5,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 
 const { getOrder } = vi.hoisted(() => ({ getOrder: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: { getOrder }, API_URL: '' }));
-vi.mock('next/navigation', () => ({
-  usePathname: () => '/account/orders/o1',
-  useParams: () => ({ id: 'o1' }),
-}));
+vi.mock('next/navigation', async () => {
+  const params = { id: 'o1' };
+  return (await import('../test-navigation')).navigationMock({
+    usePathname: () => '/account/orders/o1',
+    useParams: () => params,
+  });
+});
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('../../../contexts/LanguageContext', () => ({
   useLanguage: () => ({ language: 'en', t: (en: string) => en }),

@@ -30,6 +30,7 @@ vi.mock('@api/lib/repo-factory', () => ({
   }),
 }));
 
+import { guestGroupsArePartial } from '@api/lib/customer-groups';
 import { loadCustomerGroups } from '@api/lib/customer-groups-store';
 
 const row = (n: number): O => ({
@@ -63,6 +64,15 @@ describe('loadCustomerGroups', () => {
       expect(g.groupOfMemberKey(`g${i}@x.test`), `g${i}`).not.toBeNull();
     expect(h.usedSkip).toBe(false);
     expect(h.scans).toBe(3);
+  });
+
+  it.each([
+    [20_000, false],
+    [20_001, true],
+  ])('with %i guest orders, says older guests were left out: %s', async (count, partial) => {
+    h.rows = Array.from({ length: count }, (_, i) => row(i + 1));
+    await loadCustomerGroups(`store-${count}`);
+    expect(guestGroupsArePartial(`store-${count}`)).toBe(partial);
   });
 
   it('is shared within a request: concurrent and repeated loads scan the store once', async () => {

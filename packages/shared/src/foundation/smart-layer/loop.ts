@@ -12,14 +12,14 @@
 import { MAX_STORED_CHARS, buildAudit, maskText } from './audit';
 import { canExecute } from './controls';
 import { issueApproval } from './exec/approval';
-import { cardOf, createPreviewRecord } from './exec/journal';
+import { ToolForbidden, cardOf, createPreviewRecord } from './exec/journal';
 import { validateCall } from './exec/validate';
 import { handoffReason } from './handoff';
 import { groundingVerdict } from './help';
 import { BUDGET, BudgetExceeded, TurnBudget, checkRate, type BudgetKey } from './plan/budget';
 import { asksForChange } from './plan/change-verbs';
 import { selectTools } from './plan/select-tools';
-import { LlmError, WorkersAiProvider, type ChatTurn, type LlmProvider, type ToolDef } from './provider';
+import { LlmError, WorkersAiProvider, safeToolName, type ChatTurn, type LlmProvider, type ToolDef } from './provider';
 import { checkBindingClaims } from './rails/binding-claims';
 import { fence, type FenceKind } from './rails/fence';
 import { allowLinks } from './rails/links';
@@ -44,6 +44,9 @@ export const MSG = {
   refusedOff: { ar: 'أنا هنا عشان أساعدك في متجرك بس. اسألني عن المنتجات أو الطلبات أو الإعدادات.', en: 'I am here to help with your store only. Ask me about products, orders or settings.' } as L,
   refusedAbuse: { ar: 'مش هقدر أساعد في الطلب ده. لو عندك سؤال عن متجرك أنا معاك.', en: 'I cannot help with that request. If you have a question about your store I am here.' } as L,
   refusedAdmin: { ar: 'ده خارج صلاحياتي. أقدر أساعدك في متجرك أنت بس.', en: 'That is outside what I can do. I can only help with your own store.' } as L,
+  forbidden: { ar: 'صلاحيتك مش بتسمح بالتغيير ده. اطلبه من المالك.', en: 'Your role does not allow this change. Ask the owner for it.' } as L,
+  // Exactly two changes asked, one refused and one shown as a card.
+  forbiddenOne: { ar: 'صلاحيتك مش بتسمح بواحد من التغييرين. اطلبه من المالك. التغيير التاني ظاهر تحت ومحتاج تأكيدك.', en: 'Your role does not allow one of the two changes. Ask the owner for it. The other change is shown below and needs your confirmation.' } as L,
   handoff: { ar: 'هوصّل سؤالك لفريق الدعم وهيردوا عليك على إيميل أو واتساب حسابك.', en: 'I will pass your question to the support team and they will reply on your account email or WhatsApp.' } as L,
   secrets: { ar: 'ماتكتبش كلمات سر أو مفاتيح أو أكواد تحقق هنا، أنا مش بستقبلها. أدخلها من الشاشة الآمنة:', en: 'Please do not type passwords, keys or verification codes here, I never accept them. Enter them on the secure screen:' } as L,
   nothingChanged: { ar: 'لسه مفيش حاجة اتغيرت.', en: 'Nothing has been changed yet.' } as L,
@@ -63,6 +66,17 @@ const MAX_UNTRUSTED_CHARS = 8000;
 const TOOL_RESULT_MAX = 4000;
 const REFUSAL: Record<Exclude<ScopeVerdict, 'ok'>, L> = { off_topic: MSG.refusedOff, injection: MSG.refusedOff, abuse: MSG.refusedAbuse, super_admin: MSG.refusedAdmin };
 
+/** What the host may log or capture about a tool call. Never carries text from the merchant, the model or the store. */
+export type ToolEvent =
+  | { kind: 'offered'; storeId: string; tools: string[] }
+  | { kind: 'not_available'; storeId: string; tool: string }
+  | { kind: 'failed'; storeId: string; tool: string; stage: 'read' | 'preview'; code: string };
+/** A short code for a thrown value: its own `code` when it has one, else its class name. Never the message (it may hold store data). */
+const codeOf = (e: unknown): string => {
+  const c = (e as { code?: unknown } | null)?.code;
+  return typeof c === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(c) ? c : e instanceof Error ? e.name.slice(0, 64) : 'unknown';
+};
+
 export interface TurnInput { text: string; untrusted?: Array<{ kind: FenceKind; text: string }> }
 export interface TurnDeps {
   provider?: LlmProvider;
@@ -71,6 +85,8 @@ export interface TurnDeps {
   /** The ONLY exit for a confirm token. Persist nothing from it; hand it to the HTTP response that renders the confirm card. */
   onApprovalToken?: (t: { approvalId: string; previewId: string; token: string }) => void;
   stageHook?: (name: string) => void;
+  /** Tool outcomes the turn used to swallow: an error a tool threw, a call to a tool that was not offered, and the offered names per turn. NAMES, CODES AND THE STORE ID ONLY (no prompt text, no tool arguments or results, no customer data): the host sends it to its reporter (D09-087). */
+  onToolEvent?: (e: ToolEvent) => void | Promise<void>;
 }
 
 const flatten = (segs: Segment[]): string => segs.map((s) => (s.kind === 'text' ? s.text : s.kind === 'cap' ? s.label : s.kind === 'cite' ? s.title : s.text)).join('');
@@ -110,6 +126,13 @@ function makeClassifier(provider: LlmProvider, model: string, onUsage: (i: numbe
 
 export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInput, deps: TurnDeps = {}): Promise<TurnResult> {
   const stage = (n: string) => deps.stageHook?.(n);
+  // a host callback must never break a turn
+  const emit = (e: ToolEvent): void => {
+    try {
+      const r = deps.onToolEvent?.(e);
+      if (r && typeof r.catch === 'function') r.catch(() => undefined); // an async reporter that rejects must not become an unhandled rejection
+    } catch { /* a throwing reporter never breaks a turn */ }
+  };
   const turnId = crypto.randomUUID();
   const usage = { inputTokens: 0, outputTokens: 0, modelCalls: 0 };
   const provider = deps.provider ?? new WorkersAiProvider(a.ai, a.models.answer);
@@ -252,6 +275,7 @@ export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInp
   const select = () => pick(untrustedInContext, cleanTurn ? [] : context);
   let offered = select();
   toolsOffered = offered.map((t) => t.name);
+  emit({ kind: 'offered', storeId: ctx.storeId, tools: [...toolsOffered] });
   const relevant = offered.filter((t) => !ALWAYS.has(t.name)).length;
   if (grounding === 'not_covered' && relevant === 0) {
     const streak = (() => { let n = 0; for (let i = history.length - 1; i >= 0 && history[i]!.role === 'assistant'; i -= 2) { if (history[i]!.maskedText.startsWith(NOT_COVERED_REPLY[ctx.locale])) n++; else break; } return n; })();
@@ -288,15 +312,18 @@ export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInp
   let limited = false;
   let providerFailed = false;
   let failedTools = 0;
+  let forbidden = false;
+  let changesAsked = 0; // preview-class calls in the model's replies, including any a refusal left unrun
   let text = '';
   let partial = '';
   const model = offered.some((t) => t.policy !== 'free') ? a.models.plan : a.models.answer;
   firstModel = model;
 
   const execTool = async (tc: { name: string; arguments: unknown }): Promise<string> => {
-    toolCallNames.push(tc.name);
-    const tool = offered.find((t) => t.name === tc.name);
-    if (!tool) { failedTools++; return JSON.stringify({ error: 'tool_not_available' }); }
+    const name = safeToolName(tc.name); // untrusted text from the model: a non-identifier becomes `invalid_name` in the audit, the reporter and the tool message
+    toolCallNames.push(name);
+    const tool = offered.find((t) => t.name === name);
+    if (!tool) { failedTools++; emit({ kind: 'not_available', storeId: ctx.storeId, tool: name }); return JSON.stringify({ error: 'tool_not_available' }); }
     const v = await validateCall(a, ctx, tool, tc.arguments);
     if (!v.ok) { failedTools++; return JSON.stringify({ error: v.error, detail: v.detail }); }
     if (tool.policy === 'free') {
@@ -304,7 +331,8 @@ export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInp
       let raw: string;
       try {
         raw = (JSON.stringify(await tool.read(ctx, v.args)) ?? 'null').slice(0, TOOL_RESULT_MAX);
-      } catch {
+      } catch (err) {
+        emit({ kind: 'failed', storeId: ctx.storeId, tool: name, stage: 'read', code: codeOf(err) });
         failedTools++;
         return JSON.stringify({ error: 'tool_failed' });
       }
@@ -330,7 +358,9 @@ export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInp
       }
       previews.push(finalCard);
       return JSON.stringify({ status: 'preview_ready', previewId: record.id, needsMerchantConfirmation: record.policy === 'confirm', instruction: 'A preview card is now shown to the merchant. Nothing has been changed. Tell them to review it; do not say it was done.' });
-    } catch {
+    } catch (err) {
+      emit({ kind: 'failed', storeId: ctx.storeId, tool: name, stage: 'preview', code: codeOf(err) });
+      if (err instanceof ToolForbidden) forbidden = true; // a refusal is the answer, not a fault for the model to talk around
       failedTools++;
       return JSON.stringify({ error: 'tool_failed' });
     }
@@ -357,6 +387,7 @@ export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInp
     if (resp.toolCalls?.length) {
       if (resp.text) partial = resp.text;
       messages.push({ role: 'assistant', content: resp.text ?? '', toolCalls: resp.toolCalls });
+      changesAsked += resp.toolCalls.filter((tc) => offered.some((t) => t.name === safeToolName(tc.name) && t.policy !== 'free')).length;
       for (const tc of resp.toolCalls) {
         try {
           budget.spendTool();
@@ -364,14 +395,21 @@ export async function runTurn(a: SmartLayerAdapter, ctx: TurnCtx, input: TurnInp
           if (e instanceof BudgetExceeded) limited = true;
           break;
         }
-        messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: await execTool(tc) });
+        messages.push({ role: 'tool', toolCallId: tc.id, name: safeToolName(tc.name), content: await execTool(tc) });
+        if (forbidden) break;
       }
-      if (limited) break;
+      if (limited || forbidden) break;
       if (untrustedInContext) offered = select();
       continue;
     }
     text = resp.text ?? '';
     break;
+  }
+  // Nothing the model wrote is kept: its text before the call may announce a change that will not happen.
+  if (forbidden) {
+    rails.forbidden = 1;
+    const refusal = changesAsked === 2 && previews.length === 1 ? MSG.forbiddenOne : MSG.forbidden;
+    return finalize('refused', [...one(refusal, ctx.locale), ...secretNote()], previews);
   }
   if (providerFailed && !text && !partial) return finalize('limited', one(MSG.providerFail, ctx.locale), previews);
   if (!text) text = partial;

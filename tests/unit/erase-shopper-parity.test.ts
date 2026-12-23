@@ -8,7 +8,8 @@ import { STORE_DO_REGISTRY } from '../../apps/api/src/cf/erasure/registry';
 import { eraseShopper } from '../../packages/repo/src/do/erase-shopper';
 
 type Verdict =
-  | { how: 'handled'; pg: string; do: string }
+  // `by`: the engine is eraseShopper unless the row is removed by eraseCustomer (customer-auth.ts), the sign-in half.
+  | { how: 'handled'; pg: string; do: string; by?: 'eraseCustomer' }
   | { how: 'kept'; reason: string }
   | { how: 'not-shopper'; reason: string };
 
@@ -81,19 +82,26 @@ const PARITY: Record<string, Verdict> = {
     pg: 'n/a (DO-only table, Ruling NZ-AN-1)',
     do: 'delete by the shopper buyer keys (recipient_phone_hash)',
   },
+  erasure_retry: {
+    how: 'handled',
+    by: 'eraseCustomer',
+    pg: 'n/a (DO-only table): Postgres has no such table. It holds the retry backoff for a closure whose store half is erased while the sign-in record is not, a split that the StoreDO sweep repairs',
+    do: 'delete (eraseCustomer, where every erasure path ends; a successful retry deletes it too)',
+  },
   customer_wallets: {
     how: 'kept',
     reason:
       'the wallet row stays with balance 0 (the ledger is a financial record); the registry deletes it, Postgres does not',
   },
   returns: {
-    how: 'kept',
-    reason: 'money history; Postgres eraseAccount does not touch returns, the PDPL job scrubs them',
+    how: 'handled',
+    pg: 'not touched (retired path)',
+    do: 'row kept as money history, the text the shopper typed goes',
   },
   shipments: {
-    how: 'kept',
-    reason:
-      'tracking and outcome; Postgres eraseAccount does not touch shipments, the PDPL job overwrites the address JSON',
+    how: 'handled',
+    pg: 'not touched (retired path)',
+    do: 'row kept (tracking, outcome), the delivery address is overwritten',
   },
   audit_logs: {
     how: 'kept',
@@ -122,12 +130,18 @@ describe('shopper erasure parity (registry vs Postgres eraseAccount)', () => {
   });
 
   it('every table marked handled is really touched by the engine, and every kept table is not deleted from', () => {
-    const src = fs.readFileSync(
-      path.resolve(__dirname, '../../packages/repo/src/do/erase-shopper.ts'),
-      'utf8'
-    );
+    const read = (file: string) =>
+      fs.readFileSync(path.resolve(__dirname, '../../packages/repo/src/do', file), 'utf8');
+    const src = read('erase-shopper.ts');
+    // only the body of eraseCustomer: another function deleting the row would not prove that an erasure does
+    const eraseCustomerSrc = read('customer-auth.ts')
+      .split('export function eraseCustomer(')[1]
+      .split('\nexport ')[0];
     for (const [t, v] of Object.entries(PARITY)) {
-      const touched = new RegExp(`(UPDATE|FROM|INTO)\\s+${t}\\b`).test(src);
+      const touched =
+        v.how === 'handled' && v.by === 'eraseCustomer'
+          ? new RegExp(`DELETE FROM ${t}\\b`).test(eraseCustomerSrc)
+          : new RegExp(`(UPDATE|FROM|INTO)\\s+${t}\\b`).test(src);
       if (v.how === 'handled' && !/cascade/.test(v.pg))
         expect(touched, `${t} is marked handled but the engine never touches it`).toBe(true);
       if (v.how === 'kept' && t !== 'audit_logs')

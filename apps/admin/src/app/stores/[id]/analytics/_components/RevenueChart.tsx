@@ -10,6 +10,8 @@ import {
   type SalesGranularity,
 } from './types';
 import { Button } from '@/components/ui/Button';
+import { ChartAxis } from '@/components/ChartAxis';
+import { chartGapClass } from '@/components/chart-columns';
 
 interface SimpleBarChartProps {
   data: SalesData[];
@@ -50,14 +52,14 @@ export function SimpleBarChart({
           {maxLabel}: {dataKey === 'revenue' ? formatCurrency(maxValue) : maxValue}
         </span>
       </div>
-      <div className="flex items-end gap-1 h-40">
+      <div className={`flex items-end h-40 ${chartGapClass(data.length)}`}>
         {data.map((item, i) => {
           const height = maxValue > 0 ? (item[dataKey] / maxValue) * 100 : 0;
           return (
             <div
               key={i}
               data-chart-column
-              className="flex-1 h-full flex flex-col justify-end items-center gap-1 group"
+              className="min-w-0 flex-1 h-full flex flex-col justify-end group"
             >
               <div
                 data-chart-bar
@@ -65,15 +67,11 @@ export function SimpleBarChart({
                 style={{ height: `${Math.max(height, 2)}%` }}
                 title={`${formatDate(item.date, granularity)}: ${dataKey === 'revenue' ? formatCurrency(item[dataKey]) : item[dataKey]}`}
               />
-              {i % Math.ceil(data.length / 7) === 0 && (
-                <span className="text-xs text-muted-foreground -rotate-45 origin-top-left rtl:origin-top-right whitespace-nowrap">
-                  {formatDate(item.date, granularity)}
-                </span>
-              )}
             </div>
           );
         })}
       </div>
+      <ChartAxis labels={data.map(d => formatDate(d.date, granularity))} />
     </div>
   );
 }

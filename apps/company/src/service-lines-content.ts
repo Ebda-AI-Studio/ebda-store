@@ -37,7 +37,7 @@ export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
       summary: 'خطة تسويق، ومحتوى، وإعلانات، وردّ على العملاء.',
       hero: {
         h1: 'تسويق تعرف هو جاب إيه.',
-        lead: 'خطة، ومحتوى، وإعلانات، وردّ على كل عميل بيسأل. كله عند فريق واحد.',
+        lead: 'خطة، ومحتوى، وإعلانات، وردّ على كل عميل بيسأل. كله من مكان واحد.',
       },
       items: [
         {
@@ -90,7 +90,7 @@ export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
         },
         {
           q: 'الذكاء الاصطناعي هو اللي بيعمل المحتوى؟',
-          a: 'بيساعدنا نسرّع الأفكار والمسودات والمونتاج. لكن الكتابة النهائية والتصوير والمراجعة بيعملهم فريقنا، ومفيش حاجة بتنزل من غير ما انت توافق عليها.',
+          a: 'بيساعدنا نسرّع الأفكار والمسودات والمونتاج. لكن الكتابة النهائية والتصوير والمراجعة بيعملهم ناس مش أدوات، ومفيش حاجة بتنزل من غير ما انت توافق عليها.',
         },
       ],
       closer: {
@@ -103,7 +103,7 @@ export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
       summary: 'A marketing plan, content, ads, and replies to customers.',
       hero: {
         h1: 'Marketing where you can see what it brought in.',
-        lead: 'A plan, content, ads, and a reply for every customer who asks. One team does all of it.',
+        lead: 'A plan, content, ads, and a reply for every customer who asks. All from one place.',
       },
       items: [
         {
@@ -159,7 +159,7 @@ export const SERVICE_LINE_CONTENT: Record<LineId, LineContent> = {
         },
         {
           q: 'Does AI make the content?',
-          a: 'It helps us speed up ideas, drafts and editing. The final writing, shooting and checking are done by our team, and nothing goes out until you approve it.',
+          a: 'It helps us speed up ideas, drafts and editing. The final writing, shooting and checking are done by people, not tools, and nothing goes out until you approve it.',
         },
       ],
       closer: {

@@ -1,5 +1,5 @@
 name: load-test
-# Reusable k6 load test on GitHub-hosted runners (never the Mac); runs-on follows the repo-wide EBDA_RUNS_ON switch (CI-UMBRA-1). Ruling SCALE-READY-1 #7 / NEON-FOLD-1.
+# Reusable k6 load test on GitHub-hosted runners (never the Mac); runs-on follows the repo-wide EBDA_RUNS_ON switch. Ruling SCALE-READY-1 #7 / NEON-FOLD-1.
 # Docs: docs/load-testing.md. Checkout scenarios stop BEFORE payment and never place an order.
 on:
   workflow_dispatch:

@@ -6,6 +6,7 @@
  * Every data has a UI: this is the surface for `store_page_revisions`.
  */
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { useFormatter } from 'next-intl';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -124,6 +125,7 @@ export function RevisionsPanel({
               {format.dateTime(new Date(r.publishedAt ?? r.createdAt), {
                 dateStyle: 'medium',
                 timeStyle: 'short',
+                timeZone: storeTimeZone(),
               })}
             </p>
             {r.publishedBy && (

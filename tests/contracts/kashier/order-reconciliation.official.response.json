@@ -1,0 +1,51 @@
+{
+  "status": "SUCCESS",
+  "message": "Orders retrieved successfully",
+  "data": [
+    {
+      "order": {
+        "amount": 11179.51,
+        "currency": "EGP"
+      },
+      "status": "CAPTURED",
+      "merchantId": "MID-XXXXX-XXX",
+      "date": "2025-05-13T14:24:07.190Z",
+      "orderReference": "ORD-XXXXXXXXXX",
+      "merchantOrderId": "your-order-reference",
+      "totalRefundedAmount": 0,
+      "totalCapturedAmount": 11179.51,
+      "totalAuthorizedAmount": 11179.51,
+      "method": "card",
+      "sourceOfFunds": {
+        "cardInfo": {
+          "maskedCard": "512345******2346",
+          "cardBrand": "Mastercard"
+        }
+      },
+      "transactions": [
+        {
+          "reconcilation": "OK",
+          "merchantWebhookReconciliation": "OK",
+          "operation": "pay",
+          "transactionId": "TX-XXXXXXXXXX",
+          "status": "SUCCESS",
+          "amount": 11179.51,
+          "currency": "EGP",
+          "requestDate": "2025-05-13T14:24:10.283Z",
+          "responseDate": "2025-05-13T14:24:11.267Z",
+          "transactionResponseCode": "00",
+          "transactionResponseMessage": {
+            "en": "Approved",
+            "ar": "تمت الموافقة"
+          }
+        }
+      ]
+    }
+  ],
+  "pagination": {
+    "total": 1,
+    "page": 1,
+    "limit": 20,
+    "pages": 1
+  }
+}

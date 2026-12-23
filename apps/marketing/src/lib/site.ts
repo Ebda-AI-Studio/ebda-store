@@ -114,11 +114,11 @@ export const absoluteUrl = (p: string) =>
   `${SITE_URL}${p === '/' ? '/' : p + '/'}`.replace(/\/\/$/, '/');
 
 /** Section ids of the home (the Ebda Store page, Ruling HOME-IS-STORE-1), in page order (approved audit S3, 2026-11-30): hero + fact strip are rendered by
- *  Home itself, then how it works (the story: the Dahab store assembling in an iPhone, Ruling STORE-IPHONE-1), the templates, everything to sell
- *  (features + capabilities), the AI band, pricing, FAQ, close. The 3D product page lives on /features only (book audit 2026-12-08, row 13). */
+ *  Home itself, then how it works (the boxless v2.2 system journey, DESIGN-V22-1), everything to sell (features + capabilities), the AI band,
+ *  pricing, FAQ, close. HOME-SHORTER-1221 (Ahmad): the Dahab-store story (STORE-IPHONE-1) and the template + look picker moved to /features
+ *  with the 3D product page (book audit 2026-12-08, row 13); the home was 10,743 px tall at 390. */
 export const SECTION_ORDER = [
-  'story',
-  'looks',
+  'journey',
   'features',
   'ainative',
   'pricing',

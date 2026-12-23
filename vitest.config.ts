@@ -1,5 +1,15 @@
 import { defineConfig } from 'vitest/config';
 import { perAppAtAlias, workspaceAliases } from './vitest.shared';
+// @ts-expect-error - plain .mjs script, no type declarations
+import { quarantinedFiles } from './scripts/ci/flake-quarantine.mjs';
+
+// FLAKE-QUARANTINE-SKIP-1222: flaky test files with an owner and an expiry (scripts/ci/flake-quarantine.json) are skipped on pull request and
+// merge-queue runs only; main, the nightly and local runs still run them. An expired entry is not skipped, and its own test fails.
+const QUARANTINED: string[] = ['pull_request', 'merge_group'].includes(
+  process.env.GITHUB_EVENT_NAME ?? ''
+)
+  ? quarantinedFiles()
+  : [];
 
 export default defineConfig({
   // Defence in depth with the per-runner TMPDIR (ci.yml "Private TMPDIR per runner"): on CI the Vite/Vitest
@@ -47,6 +57,7 @@ export default defineConfig({
       'tests/{dahab,jasmine,lamma,marketing-layout,qamar,souq}/**',
       // spikes/* are self-contained packages with their own vitest config (workerd pool: `cloudflare:test`).
       'spikes/**',
+      ...QUARANTINED,
     ],
     coverage: {
       provider: 'v8',

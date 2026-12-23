@@ -18,6 +18,7 @@
  */
 
 import { formatDate, intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Badge, SignedNumber } from '@ebda/ui';
@@ -177,7 +178,10 @@ function LedgerPanel({
       header: t('columns.date'),
       cell: r => (
         <span className="text-muted-foreground">
-          {new Date(r.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(r.createdAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },

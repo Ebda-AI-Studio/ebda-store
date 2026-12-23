@@ -11,14 +11,14 @@ The merchant dashboard is a client of the same API. Store-management routes unde
 
 Merchants create an account with the sign-up form in the dashboard, sign in through the Ebda AI Studio account service, and confirm their email before onboarding (the confirmation is valid for 24 hours). The routes below are on the Store API:
 
-| Method | Path              | Notes                                              |
-| ------ | ----------------- | -------------------------------------------------- |
-| `POST` | `/auth/register`  | Create a shopper account                           |
-| `POST` | `/auth/login`     | Shopper sign-in; sets the access and refresh cookies |
-| `POST` | `/auth/refresh`   | New access token from the refresh cookie           |
-| `POST` | `/auth/logout`    | End the session                                    |
-| `GET`  | `/auth/me`        | Current user                                       |
-| `GET`  | `/auth/me/export` | Export your own data                               |
+| Method | Path              | Notes                                                       |
+| ------ | ----------------- | ----------------------------------------------------------- |
+| `POST` | `/auth/register`  | Create a shopper account                                    |
+| `POST` | `/auth/login`     | Shoppers only; merchants use the account service            |
+| `POST` | `/auth/refresh`   | New access token from the refresh cookie                    |
+| `POST` | `/auth/logout`    | End the session                                             |
+| `GET`  | `/auth/me`        | Current user                                                |
+| `GET`  | `/auth/me/export` | Export your own data                                        |
 
 ## Two-step sign-in
 

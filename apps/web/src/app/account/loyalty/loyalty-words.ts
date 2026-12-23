@@ -21,6 +21,9 @@ const TYPES: Record<string, { en: string; ar: string }> = {
   redeem_discount: { en: 'Used for a discount', ar: 'استبدال بخصم' },
   expire: { en: 'Expired', ar: 'انتهت صلاحيتها' },
   adjust: { en: 'Adjustment', ar: 'تعديل' },
+  earn_referral: { en: 'Earned for a referral', ar: 'نقط على دعوة صديق' },
+  earn_manual: { en: 'Added by the store', ar: 'نقط من المتجر' },
+  redeem_product: { en: 'Used for a free product', ar: 'استبدال بمنتج' },
   tier_changed: { en: 'Tier changed', ar: 'المستوى اتغيّر' },
 };
 

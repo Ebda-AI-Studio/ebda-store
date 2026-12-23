@@ -15,6 +15,19 @@ describe('platform Recent Stores skips showroom (demo) stores', () => {
 });
 
 describe('audit log names the target store', () => {
+  it.each(['page.deleted', 'page.saved'])('resolves %s from the route’s recorded store', action => {
+    const pageEvent = {
+      action,
+      resourceType: 'page',
+      resourceId: 'sample-page',
+      storeId: null,
+      details: { storeId: 's1' },
+    };
+    expect(auditTargetStoreId(pageEvent)).toBe('s1');
+    expect(auditTargetStoreId({ ...pageEvent, storeId: 's2' })).toBe('s2');
+    expect(auditTargetStoreId({ ...pageEvent, action: 'unrelated.action' })).toBeNull();
+    expect(auditTargetStoreId({ ...pageEvent, details: { storeId: { id: 's1' } } })).toBeNull();
+  });
   it('uses storeId, else the resourceId of a store resource, else nothing', () => {
     expect(auditTargetStoreId({ storeId: 's1', resourceType: 'product', resourceId: 'p' })).toBe(
       's1'

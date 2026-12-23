@@ -1778,7 +1778,11 @@ export const receiptReadLimiter = withoutLimitPlan(
 
 // Owner/admin GETs that read one small record (the CodeQL js/missing-rate-limiting class: GETs skip the global limiter).
 // Per USER (a store's staff share one office IP), generous for normal page loads and polling, a hard stop for a script.
-const ADMIN_READ_LIMIT_PER_MINUTE = 120;
+// The number: a full admin page load makes 3 counted reads in the shell (billing banner, attention, setup guide) plus the
+// page's own: 2 on Promotions, about 7 on the heaviest (Insights). 600 is 60 of the heaviest pages a minute across all of a
+// user's tabs (120 Promotions pages), and still stops a looping script at 10 a second. 120 refused an owner within a minute
+// of quick browsing.
+const ADMIN_READ_LIMIT_PER_MINUTE = 600;
 export const adminReadLimiter = withoutLimitPlan(
   rateLimit({
     store: makeRateLimitStore(rateLimitRedisClient, 'admin-read'),
@@ -1794,6 +1798,31 @@ export const adminReadLimiter = withoutLimitPlan(
     passOnStoreError: true,
     skip: skipForLoadTest,
     keyGenerator: req => `admin-read-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
+  }),
+  'keyed on req.user (set by authenticate, after the request-level prefetch)'
+);
+
+// Reads a screen repeats on a timer while a job runs. Its OWN counter (`admin-poll`), so a poll never spends the page-load
+// budget above. Intervals in apps/admin: the catalogue import job screen reads two routes every 3 s (40 a minute a tab), its
+// job list one every 4 s (15), the payment receipt check one every 2 s for at most 15 tries (30), and the AI tools screen the
+// job list plus each running job every 4 s (up to about 90), and the bulk import screen one every 1.5 s (40). 240 is two AI
+// tool tabs, or six import tabs.
+const ADMIN_POLL_LIMIT_PER_MINUTE = 240;
+export const adminPollLimiter = withoutLimitPlan(
+  rateLimit({
+    store: makeRateLimitStore(rateLimitRedisClient, 'admin-poll'),
+    validate: NO_CREATION_STACK,
+    windowMs: 60 * 1000,
+    max: ADMIN_POLL_LIMIT_PER_MINUTE,
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests, please slow down.' },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+    passOnStoreError: true,
+    skip: skipForLoadTest,
+    keyGenerator: req => `admin-poll-${req.user?.userId ?? ipKeyGenerator(req.ip ?? '')}`,
   }),
   'keyed on req.user (set by authenticate, after the request-level prefetch)'
 );
@@ -1821,7 +1850,7 @@ export const assistantActionLimiter = withoutLimitPlan(
 );
 
 // Bulk exports, personal-data dumps, cross-store listings and document downloads (a GET skips the global limiter). Its OWN counter
-// (`export`): adminReadLimiter is one shared 120/min bucket for page-load reads, and an export must neither spend it nor hide
+// (`export`): adminReadLimiter is one shared 600/min bucket for page-load reads, and an export must neither spend it nor hide
 // behind it. The number is uploadLimiter's (20/min), the existing "heavy file" class: a person downloading a few files never meets
 // it, a looping script or a held key does. Per USER and per STORE (route `storeId` / `id`; platform-admin routes have none), so a
 // store's staff do not share a bucket across stores and one user cannot drain another's.
@@ -2414,6 +2443,9 @@ export interface AuditLogEntry {
    * impersonation scope (lib/impersonation-context.ts) and stores it in `details.impersonatedBy` (BE:S-2).
    */
   impersonatedBy?: string;
+  /** A fact that can be written twice carries its own row id (`fixedAuditId`, lib/fixed-audit-id.ts) and the time it happened. */
+  id?: string;
+  createdAt?: number;
 }
 
 function withImpersonator(entry: AuditLogEntry): Record<string, unknown> {
@@ -2450,6 +2482,8 @@ export async function auditLogStrict(entry: AuditLogEntry): Promise<void> {
       details: withImpersonator(entry),
       ip: entry.ip,
       userAgent: entry.userAgent,
+      ...(entry.id ? { id: entry.id } : {}),
+      ...(entry.createdAt ? { createdAt: entry.createdAt } : {}),
     })
   );
 }

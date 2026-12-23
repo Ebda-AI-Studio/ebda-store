@@ -114,7 +114,8 @@ That is about 8 MB off the boot heap. The bundle grew 480 KiB raw (54 KiB gzip) 
 dynamically imported module: the S3 client is re-exported through `lib/s3-bundle.ts` so only the six commands in use come
 along (a bare `import('@aws-sdk/client-s3')` was +540 KiB). Headroom against the paid 10 MB gzip limit is unchanged in
 substance (3.1 of 10 MB). The peak under load is not lower because it is dominated by request garbage that a local
-workerd never has to collect; whether 4 engines plus a 50 MB floor fit the real 128 MB is the first thing to measure on the
+workerd never has to collect (the S3 client has since left the main script: `cf/modules/aws-s3.mjs`, built from
+`lib/s3-bundle.ts` by `scripts/ci/gen-s3-module.mjs`, row 3841); whether 4 engines plus a 50 MB floor fit the real 128 MB is the first thing to measure on the
 edge. `react-dom` / `prettier` from email rendering (about 1 MB) were not moved.
 
 ## Tests

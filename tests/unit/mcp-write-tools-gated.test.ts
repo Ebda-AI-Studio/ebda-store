@@ -30,19 +30,24 @@ vi.mock('@ebda/database', async importOriginal => {
     withTenantContext: (_storeId: string, fn: () => unknown) => fn(),
   };
 });
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
 import { buildStoreMcpServer } from '@api/mcp/store-mcp-server';
 import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from '@api/mcp/agent-auth';
+import { mcpSdk } from '../helpers/mcp-sdk';
 
 const store = { id: 'store-a', name: 'Store A', slug: 'store-a', currency: 'EGP', domain: null };
 
 type Registered = Record<string, { handler: (args: unknown, extra: unknown) => Promise<unknown> }>;
 const registered = () =>
-  (buildStoreMcpServer(store) as unknown as { _registeredTools: Registered })._registeredTools;
+  (buildStoreMcpServer(mcpSdk, store) as unknown as { _registeredTools: Registered })
+    ._registeredTools;
 
 describe('#1643 every registered MCP tool is classified', () => {
   it('registered tools == MCP_READ_TOOLS ∪ MCP_WRITE_TOOLS', () => {

@@ -13,6 +13,7 @@ const CUST_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CUST_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const STAFF = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const RANDOM = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const STORE_STAFF = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 
 type U = { id: string; storeId: string | null; role: string };
 type LP = {
@@ -119,13 +120,15 @@ vi.mock('@api/lib/logger', () => ({
 }));
 
 import { LoyaltyService } from '@api/services/loyalty.service';
-import { assertStoreCustomer } from '@api/lib/store-customer';
+import { assertStoreCustomer, storeCustomerWhere } from '@api/lib/store-customer';
 
 beforeEach(() => {
   db.users = [
     { id: CUST_A, storeId: STORE_A, role: 'customer' },
     { id: CUST_B, storeId: STORE_B, role: 'customer' },
     { id: STAFF, storeId: null, role: 'store_admin' },
+    // inside the store's scope, so only the role filter can refuse this one
+    { id: STORE_STAFF, storeId: STORE_A, role: 'store_admin' },
   ];
   db.lp = [];
   db.tx = [];
@@ -143,9 +146,17 @@ describe('assertStoreCustomer', () => {
   it('passes for a customer of the store', async () => {
     await expect(assertStoreCustomer(STORE_A, CUST_A)).resolves.toBeUndefined();
   });
+  it('names the store and the customer role in the query itself (the fake also scopes, so a result cannot show this)', () => {
+    expect(storeCustomerWhere(STORE_A, CUST_A)).toEqual({
+      id: CUST_A,
+      storeId: STORE_A,
+      role: 'customer',
+    });
+  });
   it.each([
     ['another store customer', CUST_B],
     ['an admin/staff account', STAFF],
+    ['an admin/staff account in the same store', STORE_STAFF],
     ['a random uuid', RANDOM],
   ])('404 CUSTOMER_NOT_FOUND for %s', async (_n, id) => {
     await expect(assertStoreCustomer(STORE_A, id)).rejects.toMatchObject({
@@ -165,6 +176,7 @@ describe('LoyaltyService.awardBonusPoints', () => {
   it.each([
     ['a customer of store B', CUST_B],
     ['a staff account', STAFF],
+    ['a staff account of the same store', STORE_STAFF],
     ['a random user uuid', RANDOM],
   ])('store A admin awarding %s gets 404 and NO row is created', async (_n, id) => {
     await expect(

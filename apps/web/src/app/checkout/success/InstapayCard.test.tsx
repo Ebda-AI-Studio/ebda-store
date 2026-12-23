@@ -142,6 +142,31 @@ describe('InstapayCard receipt flow', () => {
     expect(document.getElementById('instapay-receipt-file')).toBeNull();
   });
 
+  it('a receipt the store refuses right after it was sent asks for another, not "nothing to do"', async () => {
+    api.get.mockResolvedValue(orderView());
+    api.postForm.mockResolvedValue({ success: true, data: { receipt: receipt() } });
+    api.post.mockImplementation(async () => {
+      api.get.mockResolvedValue(
+        orderView({
+          receiptId: 'r1',
+          status: 'rejected',
+          reviewNote: 'Wrong amount',
+          submittedAt: 'x',
+          reviewedAt: 'y',
+        })
+      );
+      return { success: true, data: { receipt: receipt({ status: 'submitted' }) } };
+    });
+    render(<InstapayCard orderId="o1" />);
+    await screen.findByTestId('instapay-card');
+    pickFile(png());
+    await screen.findByTestId('instapay-receipt-form');
+    fireEvent.click(screen.getByText('Send receipt'));
+    await screen.findByTestId('instapay-proof-rejected');
+    expect(screen.queryByTestId('instapay-review-notice')).toBeNull();
+    expect(document.getElementById('instapay-receipt-file')).not.toBeNull();
+  });
+
   it('rejected proof shows the reason and allows uploading again', async () => {
     api.get.mockResolvedValue(
       orderView({

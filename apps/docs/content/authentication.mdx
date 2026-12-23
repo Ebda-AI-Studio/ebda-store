@@ -15,7 +15,11 @@ Ebda Store has three ways of identifying a caller. Which one applies depends on 
 
 ## Access tokens
 
-Merchants, staff and platform accounts sign in through the Ebda AI Studio account service (`accounts.ebda.app`), not through `POST /api/v1/auth/login`, which answers them `409 USE_IDENTITY_SERVICE`. That endpoint signs in a **shopper** account of one store (name the store as described below). The shopper's access token is a short-lived JWT set as an HTTP-only cookie; send it back either way:
+Merchants, their staff and platform admins sign in at the Ebda AI Studio account service (`accounts.ebda.app`), in a browser. The admin app gets a short-lived access token there and exchanges it with `POST /api/v1/auth/session` for the API's HTTP-only cookie. For these users `POST /api/v1/auth/login` answers `409` with `code: "USE_IDENTITY_SERVICE"`.
+
+There is no supported way today for a script to get a dashboard access token. A script acting for one store uses a [merchant API key](#merchant-api-keys), which reaches the admin MCP endpoint only.
+
+`POST /api/v1/auth/login` signs in a store's shoppers. Their access token is a short-lived JWT set as an HTTP-only cookie; send it back either way:
 
 ```text
 Authorization: Bearer <access-token>
@@ -54,7 +58,7 @@ A merchant API key authenticates **one store's admin MCP endpoint**, `POST /api/
 
 ### Managing keys
 
-Keys are managed by a signed-in store admin (or platform admin) with access to the store, normally from the dashboard. Creating and revoking a key needs a recent sign-in.
+Keys are managed by a signed-in store admin (or platform admin) with access to the store. Creating or revoking a key needs a recent sign-in. Create them in the admin app, on the store's merchant keys page under Settings; the calls behind that page are:
 
 | Method   | Path                                                   | Purpose                                                                                      |
 | -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |

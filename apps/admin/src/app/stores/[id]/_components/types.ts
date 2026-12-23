@@ -60,6 +60,10 @@ export interface StoreEditForm {
 export interface StoreFormErrors {
   name?: string;
   slug?: string;
+  /** A refused save that is about neither field. */
+  form?: string;
+  /** Set after a save that stored another address than the one typed. */
+  savedSlug?: string;
 }
 
 export const statusColors = {

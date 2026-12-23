@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tamper } from '../helpers/tamper';
 
 beforeAll(() => {
   process.env.ORDER_VIEW_SECRET = 'test-order-view-secret';
@@ -369,7 +370,7 @@ describe('TEN-5: InstaPay receipt upload + submit need the order view token', ()
         expect((await call(A, signOrderStatusLinkToken(STORE, B), STORE)).status).toBe(403);
         expect((await call(A, signOrderStatusLinkToken(OTHER_STORE, A), STORE)).status).toBe(403);
         const t = signOrderStatusLinkToken(STORE, A);
-        expect((await call(A, t.slice(0, -2) + 'xx', STORE)).status).toBe(403);
+        expect((await call(A, tamper(t), STORE)).status).toBe(403);
         expect((await call(A, undefined, STORE)).status).toBe(403);
       }));
     it('a route that does not opt in ignores the link (the plain guard is unchanged)', () =>

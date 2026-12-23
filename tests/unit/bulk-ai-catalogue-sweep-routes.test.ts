@@ -39,9 +39,12 @@ vi.mock('../../apps/api/src/middleware/auth', () => ({
 vi.mock('../../apps/api/src/middleware/store-access', () => ({
   requireStoreAccess: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   writeLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+  adminPollLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 vi.mock('../../apps/api/src/middleware/feature-gate', () => ({
   requireFeature: () => (_req: unknown, _res: unknown, next: () => void) => next(),

@@ -67,7 +67,7 @@ describe('sparkBars', () => {
   });
 });
 
-describe('toDelta: -100% with an unknown base (register 2026-12-15)', () => {
+describe('STORE-QA-4 toDelta: -100% with an unknown base (register 2026-12-15)', () => {
   it('shows no percentage when the previous order count is unknown', () => {
     expect(toDelta(-100, { previous: undefined, current: 0, currentCount: 0 })).toBeNull();
   });

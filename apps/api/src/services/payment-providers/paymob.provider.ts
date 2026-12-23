@@ -72,6 +72,8 @@ export const PAYMOB_HMAC_HEADER = 'x-paymob-hmac';
 
 /** Docs (create-intention `expiration`): maximum and default, 36 days. */
 export const PAYMOB_MAX_EXPIRATION_SECONDS = 3_110_400;
+/** PAY-LINK-60-MIN-1222: how long a new link lives when the caller names no end. Late callbacks are still accepted. */
+const PAYMOB_LINK_SECONDS = 60 * 60;
 
 export const PAYMOB_BASE_URLS = {
   // Docs: "Test and live use the same regional base URL ... The mode is controlled by the keys
@@ -253,7 +255,8 @@ export function createPaymobProvider(options: PaymobAdapterOptions = {}): Paymob
     if (!creds.apiKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Paymob is not set up: add the Secret key'
+        'Paymob is not set up: add the Secret key',
+        true
       );
     }
     return creds.apiKey;
@@ -311,7 +314,8 @@ export function createPaymobProvider(options: PaymobAdapterOptions = {}): Paymob
     if (!creds.secretKey) {
       throw new PaymentProviderError(
         'PROVIDER_MISCONFIGURED',
-        'Paymob is not set up: add the API key'
+        'Paymob is not set up: add the API key',
+        true
       );
     }
     const res = await authTokens<{ token?: string }>('paymob.authToken', creds, creds.secretKey);
@@ -616,6 +620,12 @@ export function createPaymobProvider(options: PaymobAdapterOptions = {}): Paymob
                 },
               ];
         const [first = '', ...rest] = req.customer.name.trim().split(/\s+/);
+        const expiration = req.expiresAt
+          ? Math.min(
+              PAYMOB_MAX_EXPIRATION_SECONDS,
+              Math.max(1, Math.ceil((req.expiresAt.getTime() - Date.now()) / 1000))
+            )
+          : PAYMOB_LINK_SECONDS;
         const body = {
           amount: req.amountMinor,
           currency: 'EGP',
@@ -646,14 +656,7 @@ export function createPaymobProvider(options: PaymobAdapterOptions = {}): Paymob
           extras: { order_id: req.orderId },
           // Docs: `expiration` is in seconds.
           // Docs: maximum (and default) 3110400 seconds.
-          ...(req.expiresAt
-            ? {
-                expiration: Math.min(
-                  PAYMOB_MAX_EXPIRATION_SECONDS,
-                  Math.max(1, Math.ceil((req.expiresAt.getTime() - Date.now()) / 1000))
-                ),
-              }
-            : {}),
+          expiration,
         };
         const res = await post<{
           id?: string;
@@ -678,7 +681,11 @@ export function createPaymobProvider(options: PaymobAdapterOptions = {}): Paymob
           providerRef: String(res.intention_order_id),
           invoiceId: specialReference,
           // Docs: unified checkout redirection (publicKey + clientSecret query).
-          instruction: { kind: 'redirect', url },
+          instruction: {
+            kind: 'redirect',
+            url,
+            expiresAt: new Date(Date.now() + expiration * 1000),
+          },
           status: 'pending',
           amountMinor: recorded,
           currency: 'EGP',

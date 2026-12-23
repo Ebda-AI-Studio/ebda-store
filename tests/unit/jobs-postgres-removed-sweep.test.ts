@@ -42,8 +42,8 @@ vi.mock('../../apps/api/src/config', async importActual => {
     ...actual,
     config: {
       ...actual.config,
-      vapidPublicKey: 'pub',
-      vapidPrivateKey: 'priv',
+      vapidPublicKey: 'B'.repeat(87),
+      vapidPrivateKey: 'A'.repeat(43),
       vapidSubject: 'mailto:ops@example.test',
     },
   };

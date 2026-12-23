@@ -19,7 +19,14 @@ import {
   type GoldFeedQuote,
   type GoldFeedResult,
 } from '../../../services/gold-rate/feed/adapter';
-import { clearSent, markSent, wasSent } from '../../../services/gold-rate/sentinel';
+import {
+  FEED_PAGE_AFTER_MS,
+  clearSent,
+  lastFeedOkAt,
+  markFeedOk,
+  markSent,
+  wasSent,
+} from '../../../services/gold-rate/sentinel';
 import { config } from '../../../config';
 
 /**
@@ -69,18 +76,28 @@ export async function handleGoldRateFeedFetch(
     if (result.kind === 'down') {
       // Fail LOUD, never a silent stub (Ruling B5-15): nothing is written; the last stored rate keeps
       // serving inside each store's max age, then the manual rate, then the block.
-      await step.run('alert-down', () =>
-        sendAlert({
-          level: 'p1',
+      // One bad run is information: the rate in use is at most one interval old. It pages only when the feed has not
+      // answered for more than 12 h, or when that is unknown (GOLD-FEED-PAGE-12H-1221).
+      await step.run('alert-down', async () => {
+        const lastOk = await lastFeedOkAt();
+        const staleMs = lastOk === null ? null : Date.now() - lastOk;
+        const page = staleMs === null || staleMs > FEED_PAGE_AFTER_MS;
+        return sendAlert({
+          level: page ? 'p1' : 'info',
           scope: 'platform',
           source: 'cron.gold-rate-feed',
           title: 'Gold rate feed: every source is down',
-          body: `${stores.length} store(s) use the automatic rate and none was updated this run.`,
+          body: `${stores.length} store(s) use the automatic rate and none was updated this run.${
+            staleMs === null
+              ? ' The last good fetch is unknown.'
+              : ` The last good fetch was ${Math.round(staleMs / 3_600_000)} h ago.`
+          }`,
           context: { stores: stores.length, failures: result.failures ?? {} },
-        })
-      );
+        });
+      });
       return { stores: stores.length, outcome: 'down' };
     }
+    await step.run('mark-feed-ok', () => markFeedOk(Date.now()));
 
     const disagree = result.kind === 'disagree';
     const quote: GoldFeedQuote = disagree ? result.primary : result.quote;

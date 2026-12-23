@@ -17,6 +17,7 @@ vi.mock('@ebda/database', () => ({
   prisma: {
     productVariant: { findFirst: h.findFirst, update: h.update },
     inventoryHistory: { create: h.historyCreate },
+    product: { updateMany: vi.fn() }, // the edit moves the product's time (mark-product-edited.ts)
   },
   Prisma: {},
 }));

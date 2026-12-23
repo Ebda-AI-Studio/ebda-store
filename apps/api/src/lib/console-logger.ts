@@ -20,12 +20,41 @@ const ORDER: Record<Level, number> = {
   fatal: 60,
 };
 
-/** Same list as the pino logger's `redact` (path form collapses to the key name). */
-const REDACT_KEYS = new Set([
+/**
+ * Headers whose value is a credential (a key, token, session, signature or shared secret). Both loggers redact them; a new one
+ * the API names fails tests/unit/log-redacts-secret-headers.test.ts until it is here. The test finds them by name, so it cannot
+ * find a credential like the order status link, the hop timing token or the SSR signature: add such a header here by hand.
+ */
+export const SECRET_HEADERS = [
   'authorization',
   'cookie',
+  'set-cookie',
+  'x-agent-key',
+  'x-alerts-token',
+  'x-bridge-sig',
+  'x-builder-preview-token',
   'x-csrf-token',
+  'x-ebda-relay-sig',
+  'x-ebda-signature',
   'x-ebda-ssr-auth',
+  'x-ebda-ssr-v2',
+  'x-ebda-webhook-secret',
+  'x-goog-api-key',
+  'x-hop-timing',
+  'x-kashier-signature',
+  'x-load-test-token',
+  'x-merchant-key',
+  'x-order-status-link',
+  'x-order-view-token',
+  'x-paymob-hmac',
+  'x-sentry-auth',
+  'x-session-id',
+  'x-stub-signature',
+];
+
+/** Same list as the pino logger's `redact` (path form collapses to the key name). */
+const REDACT_KEYS = new Set([
+  ...SECRET_HEADERS,
   'password',
   'currentPassword',
   'newPassword',

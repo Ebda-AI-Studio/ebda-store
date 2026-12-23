@@ -9,7 +9,7 @@ import { fmt, formatDateTime, formatMoney } from '@/lib/format';
 
 interface MissingReceiptsData {
   retryWindowDays: number;
-  /** Absent when the API could not read the state: then nothing is shown, never a 0. */
+  /** Absent when the API could not read the state: the block then says it could not check, never a 0. */
   total?: number;
   retryable?: number;
   orders?: Array<{
@@ -22,8 +22,8 @@ interface MissingReceiptsData {
 }
 
 /**
- * The paid orders that have no receipt yet, and a retry (row 713), the admin list's twin. Nothing renders when there are none
- * or when the state is unknown. Which orders the retry can still reach comes from the API per order.
+ * The paid orders that have no receipt yet, and a retry (row 713), the admin list's twin. Nothing renders when there are none;
+ * an unknown state says it could not check (row 4067). Which orders the retry can still reach comes from the API per order.
  */
 export function MissingReceipts({
   storeId,
@@ -42,9 +42,11 @@ export function MissingReceipts({
   const t = messages.missingReceipts;
   const { notify } = useToast();
   const listId = useId();
-  const [data, setData] = useState<MissingReceiptsData | null>(null);
+  // null until the first answer; 'unknown' when the read failed or carried no count, which is not "none missing"
+  const [data, setData] = useState<MissingReceiptsData | 'unknown' | null>(null);
   const [open, setOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [reading, setReading] = useState(false);
   const seq = useRef(0);
 
   const load = useCallback(async () => {
@@ -52,7 +54,8 @@ export function MissingReceipts({
     const res = await apiGet<MissingReceiptsData>(
       `/api/v1/stores/${storeId}/orders/receipts/pending`
     ).catch(() => null);
-    if (mine === seq.current) setData(res && !res.error ? (res.data ?? null) : null);
+    const read = res && !res.error && typeof res.data?.total === 'number' ? res.data : 'unknown';
+    if (mine === seq.current) setData(read);
   }, [storeId]);
 
   // Stays on once the page was ready: a filter or page change of the order list does not read this list again.
@@ -81,6 +84,24 @@ export function MissingReceipts({
     }
   };
 
+  if (data === 'unknown')
+    return (
+      <section className="mb-4 rounded-2xl border border-border bg-card p-4" role="status">
+        <p className="text-sm text-muted-foreground">{t.loadFailed}</p>
+        <button
+          type="button"
+          disabled={reading}
+          aria-busy={reading || undefined}
+          onClick={() => {
+            setReading(true);
+            void load().finally(() => setReading(false));
+          }}
+          className="mt-3 inline-flex h-12 w-full items-center justify-center rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground active:bg-muted/60 disabled:opacity-50"
+        >
+          {messages.orders.retry}
+        </button>
+      </section>
+    );
   if (!data?.total) return null;
   const orders = data.orders ?? [];
   const retryable = data.retryable ?? 0;

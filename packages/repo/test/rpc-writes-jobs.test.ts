@@ -441,6 +441,36 @@ describe('guardedAiWrite: the in-DO twin of the guarded AI product write', () =>
     });
   });
 
+  it('marks the row as written only by the AI, until anybody else writes it (the undo of an import reads the mark)', async () => {
+    const r = rig();
+    const HOUR = 3_600_000;
+    const made = Date.now() - HOUR;
+    r.db
+      .prepare(
+        "INSERT INTO products (id, store_id, name, slug, price, ai_field_sources, created_at, updated_at) VALUES ('p1', ?, 'P', 'p', 1, '{}', ?, ?)"
+      )
+      .run(STORE, made, made + 200);
+    const write = (field: string, makingMs?: number) =>
+      call(r, { productId: 'p1', baseline: {}, writes: { [field]: 'x' }, extra: {}, makingMs });
+    const row = () => r.q('SELECT updated_at u, ai_only_updated_at a FROM products')[0];
+
+    await write('description', 10_000);
+    expect(row().u).toBeGreaterThan(made + HOUR / 2);
+    expect(row().a).toBe(row().u);
+    await write('excerpt', 10_000); // the AI again: still only the AI
+    expect(row().a).toBe(row().u);
+
+    // the merchant saves: the mark no longer equals updated_at, and a later AI write does not bring it back
+    r.db.prepare('UPDATE products SET price = 2, updated_at = updated_at - 1000').run();
+    expect(row().a).not.toBe(row().u);
+    await write('metaTitle', 10_000);
+    expect(row().a).toBeNull();
+    // a caller that does not say how long the making takes marks nothing
+    r.db.prepare('UPDATE products SET updated_at = created_at').run();
+    await write('metaDescription');
+    expect(row().a).toBeNull();
+  });
+
   it('is fill-only by default: a stored value is never replaced, an empty one is filled (NEVER-OVERWRITE-1)', async () => {
     const r = rig();
     r.db

@@ -118,15 +118,38 @@ describe('an empty degraded search answer is asked again once', () => {
     expect(listCalls).toBe(1);
   });
 
-  it('still degraded on the second answer: shown as is, no endless loop', async () => {
+  it('still degraded and empty on the second answer: "try again", not "no results", no third ask', async () => {
     answers = [{ products: [], meta: { total: 0, degraded: true } }];
-    render(<SearchClient />);
+    const view = render(<SearchClient />);
     await flush(8000);
     expect(listCalls).toBe(2);
+    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(view.container.textContent).not.toContain('No results');
+  });
+
+  it('a real empty second answer is shown as "no results", without an error', async () => {
+    answers = [
+      { products: [], meta: { total: 0, degraded: true } },
+      { products: [], meta: { total: 0, ranked: true } },
+    ];
+    const view = render(<SearchClient />);
+    await flush(8000);
+    expect(view.container.textContent).toContain('No results');
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('a first answer with results is kept: it is not asked again, so nothing can replace it', async () => {
+    const item = { id: 'a', name: 'a', nameAr: 'a', slug: 'a', price: 1, images: [] };
+    answers = [{ products: [{ ...item, categories: [] }], meta: { total: 1, degraded: true } }];
+    const view = render(<SearchClient />);
+    await flush(30_000);
+    expect(listCalls).toBe(1);
+    expect(view.container.textContent).toContain('1 result');
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
   });
 });
 
-describe('the second ask never makes the shopper wait longer than one slow answer (R3)', () => {
+describe('an empty degraded answer is never shown as "no results" before the second ask answers (row 3827)', () => {
   /** The list answers after `delays[n]` ms, always empty and degraded: the AI service is down. */
   const down = (delays: number[]) => {
     const list = vi.fn();
@@ -155,25 +178,66 @@ describe('the second ask never makes the shopper wait longer than one slow answe
   };
   const isBusy = (c: HTMLElement) => c.querySelector('.animate-pulse, [aria-busy="true"]') !== null;
 
-  it('a slow first answer is final: no second ask, the page is done with it', async () => {
-    const list = down([2000]);
+  it.each([
+    ['a quick', 400],
+    ['a slow', 2000],
+  ])('%s first answer: still searching until the second one is in', async (_, first) => {
+    const list = down([first, 6000]);
     const view = render(<SearchClient />);
-    await flush(1900);
+    await flush(first + 1000);
+    expect(list).toHaveBeenCalledTimes(2);
+    await flush(4000);
     expect(isBusy(view.container)).toBe(true);
-    await flush(200);
+    expect(view.container.textContent).not.toContain('No results');
+    await flush(3000);
     expect(isBusy(view.container)).toBe(false);
-    await flush(8000);
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(2); // never a third
   });
 
-  it('a quick first answer: the second ask gets the rest of 2 seconds, not more', async () => {
-    const list = down([400, 2000]);
+  const alertOf = (c: HTMLElement) => c.querySelector('[role="alert"]');
+
+  it('a second ask that never answers ends at 8 seconds with "try again", not "no results"', async () => {
+    down([400, 60_000]);
     const view = render(<SearchClient />);
-    await flush(1900);
-    expect(list).toHaveBeenCalledTimes(2);
+    await flush(8500);
     expect(isBusy(view.container)).toBe(true);
-    await flush(200);
+    await flush(800);
     expect(isBusy(view.container)).toBe(false);
+    expect(alertOf(view.container)).not.toBeNull();
+    expect(view.container.textContent).not.toContain('No results');
+  });
+
+  /** List ask `n` (from 1) fails when `fails(n)`; the others answer empty and degraded. */
+  const failing = (fails: (n: number) => boolean) => {
+    let asks = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const isList = String(url).includes('/public/products');
+        if (isList && fails(++asks)) throw new TypeError('Failed to fetch');
+        const data = { products: [], facets: [], suggestions: [], categories: [] };
+        const meta = isList ? { total: 0, degraded: true } : {};
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: { ...data, meta } }),
+          clone() {
+            return this;
+          },
+        };
+      })
+    );
+  };
+
+  it.each([
+    ['second', (n: number) => n > 1],
+    ['first', () => true],
+  ])('a %s ask that fails shows "try again", not "no results"', async (_, fails) => {
+    failing(fails);
+    const view = render(<SearchClient />);
+    await flush(30_000);
+    expect(alertOf(view.container)).not.toBeNull();
+    expect(view.container.textContent).not.toContain('No results');
   });
 });
 

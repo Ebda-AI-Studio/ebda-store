@@ -298,7 +298,10 @@ vi.mock('@ebda/database', async importOriginal => {
       fn({ store: { findUnique: db.store } }),
   };
 });
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 
 const OVER_LIMIT_STORE_ID = '11111111-1111-4111-8111-111111111111';
 describe('requireStoreAccess: over_store_limit store', () => {

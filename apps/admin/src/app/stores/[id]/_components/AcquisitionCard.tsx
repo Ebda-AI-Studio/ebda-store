@@ -1,4 +1,5 @@
 import { useT } from '@/i18n/useT';
+import { storeIsoDay } from '@/lib/store-time';
 import type { Store } from './types';
 
 interface AcquisitionCardProps {
@@ -23,7 +24,7 @@ export function AcquisitionCard({ acquisition }: AcquisitionCardProps) {
         [t('fbclid'), a.fbclid ? t('present') : undefined],
         [t('landing'), a.landing],
         [t('referrer'), a.referrer],
-        [t('firstSeen'), new Date(a.first_seen).toISOString().slice(0, 10)],
+        [t('firstSeen'), storeIsoDay(new Date(a.first_seen))],
       ]
     : [];
   const shown = rows.filter(([, v]) => !!v);

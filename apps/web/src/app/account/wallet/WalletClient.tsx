@@ -6,6 +6,7 @@ import { useStore } from '../../../contexts/StoreContext';
 import { useLanguage } from '../../../contexts/LanguageContext';
 import { useLocalePrice } from '../../../hooks/useLocalePrice';
 import { useWallet } from '../../../hooks/useWallet';
+import { AccountLoadError, loadFailure, type LoadFailure } from '../AccountLoadError';
 import { api } from '../../../lib/api';
 import { formatDate as formatStoreDate } from '../../../lib/format-date';
 import { SignedNumber } from '@ebda/ui';
@@ -31,14 +32,16 @@ export default function WalletClient() {
   const { store } = useStore();
   const { t, language } = useLanguage();
   const money = useLocalePrice();
-  const { wallet, isLoading: walletLoading } = useWallet();
+  const { wallet, isLoading: walletLoading, errorCode, refresh } = useWallet();
   const storeId = store.id;
 
   const [rows, setRows] = useState<WalletEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
-  const [historyError, setHistoryError] = useState(false);
+  const [historyError, setHistoryError] = useState<LoadFailure | null>(null);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<LoadFailure | null>(null);
 
   const formatDate = (iso: string) =>
     formatStoreDate(iso, {
@@ -55,7 +58,7 @@ export default function WalletClient() {
     }
     let cancelled = false;
     setHistoryLoading(true);
-    setHistoryError(false);
+    setHistoryError(null);
     api
       .getWalletTransactions(storeId)
       .then(res => {
@@ -64,23 +67,30 @@ export default function WalletClient() {
           setRows(res.data.transactions);
           setNextCursor(res.data.nextCursor);
         } else {
-          setHistoryError(true);
+          setHistoryError(loadFailure(res.error?.code));
         }
       })
-      .catch(() => !cancelled && setHistoryError(true))
+      .catch(() => !cancelled && setHistoryError('offline'))
       .finally(() => !cancelled && setHistoryLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [wallet, storeId]);
+  }, [wallet, storeId, historyAttempt]);
 
   async function loadMore() {
     if (!nextCursor || !storeId) return;
     setLoadingMore(true);
-    const res = await api.getWalletTransactions(storeId, nextCursor);
-    if (res.success && res.data) {
-      setRows(prev => [...prev, ...res.data!.transactions]);
-      setNextCursor(res.data.nextCursor);
+    setMoreError(null);
+    try {
+      const res = await api.getWalletTransactions(storeId, nextCursor);
+      if (res.success && res.data) {
+        setRows(prev => [...prev, ...res.data!.transactions]);
+        setNextCursor(res.data.nextCursor);
+      } else {
+        setMoreError(loadFailure(res.error?.code));
+      }
+    } catch {
+      setMoreError('offline');
     }
     setLoadingMore(false);
   }
@@ -129,6 +139,16 @@ export default function WalletClient() {
     );
   }
 
+  // A wallet that could not be read is not a store without a wallet.
+  if (!wallet && errorCode) {
+    return (
+      <div className="space-y-6">
+        {header}
+        <AccountLoadError failure={loadFailure(errorCode)} onRetry={refresh} />
+      </div>
+    );
+  }
+
   if (!wallet) {
     return (
       <div className="space-y-6">
@@ -173,12 +193,13 @@ export default function WalletClient() {
             <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
           </div>
         ) : historyError ? (
-          <p className="px-5 py-6 text-sm text-destructive-ink">
-            {t(
-              'Could not load your wallet history. Please try again.',
-              'معرفناش نحمّل سجل المحفظة. جرّب تاني.'
-            )}
-          </p>
+          <div className="p-3">
+            <AccountLoadError
+              part
+              failure={historyError}
+              onRetry={() => setHistoryAttempt(n => n + 1)}
+            />
+          </div>
         ) : rows.length === 0 ? (
           <p className="px-5 py-6 text-sm text-muted-foreground">
             {t('No wallet activity yet.', 'مفيش حركات في المحفظة لسه.')}
@@ -225,14 +246,21 @@ export default function WalletClient() {
         )}
         {nextCursor && !historyLoading && (
           <div className="border-t p-3 text-center">
-            <button
-              type="button"
-              onClick={loadMore}
-              disabled={loadingMore}
-              className="rounded-lg border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
-            >
-              {loadingMore ? t('Loading…', 'بنحمّل…') : t('Load more', 'تحميل المزيد')}
-            </button>
+            {moreError ? (
+              // Retry (or sign in) takes the button's place: both would ask for the same page.
+              <div className="text-start">
+                <AccountLoadError part failure={moreError} onRetry={() => void loadMore()} />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="rounded-lg border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                {loadingMore ? t('Loading…', 'بنحمّل…') : t('Load more', 'تحميل المزيد')}
+              </button>
+            )}
           </div>
         )}
       </div>

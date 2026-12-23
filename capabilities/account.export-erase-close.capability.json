@@ -41,9 +41,8 @@
     "One export per store per hour (429 after that)",
     "Above 20000 rows in total the export is refused with 413 EXPORT_TOO_LARGE and a plain message (an async job for bigger stores is not built)",
     "Owner only; another store answers 404; the bundle holds only that store's rows and no API key hashes or provider credentials",
-    "Closing the account is refused while the owner has a live billed store or money in flight; the erasure job is flag-gated (PDPL_CF_ERASURE_ENABLED), flag off records the request"
+    "Closing a merchant account is refused while the owner still owns any store, and the answer names each one: delete the store first (Settings, 14 days, can be cancelled), the oldest store last, then close the account (Ruling ACCOUNT-CLOSE-2)",
+    "The erasure job is flag-gated (PDPL_CF_ERASURE_ENABLED); flag off records the request"
   ],
-  "gaps": [
-    "Account closure from the admin app is not built (it lives in the web account settings only)"
-  ]
+  "gaps": []
 }

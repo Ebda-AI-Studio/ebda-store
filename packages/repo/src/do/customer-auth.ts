@@ -73,6 +73,8 @@ const DDL = [
 
 export function ensureCustomerAuthSchema(db: SyncSql): void {
   for (const s of DDL) db.run(s, []);
+  // Backed up like any table, so a fresh store must have it before anything is restored into it (the import refuses unknown tables).
+  db.run(ERASURE_RETRY_DDL, []);
 }
 
 // ---- constants (parity with apps/api/src/services/auth.service.ts) ------------------------------------------------------
@@ -629,7 +631,7 @@ export function search(db: SyncSql, a: { q: string; limit?: number }): Res<Custo
 
 /** Newest registered, not-deleted customers (the admin "registered but never ordered" union), optionally within `ids`. */
 export function newest(db: SyncSql, a: { limit: number; ids?: string[] }): Res<CustomerPublic[]> {
-  const limit = Math.min(Math.max(1, a.limit | 0), 5000);
+  const limit = Math.min(Math.max(1, a.limit | 0), 5001); // one past the list's cap of 5,000
   if (a.ids) {
     const ids = a.ids.slice(0, 500);
     if (ids.length === 0) return ok([]);

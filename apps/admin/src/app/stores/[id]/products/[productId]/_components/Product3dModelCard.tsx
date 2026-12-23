@@ -10,6 +10,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import type { ProductModelViewerHandle } from '@ebda/ui/model3d';
@@ -197,6 +198,9 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   const askConfirm = useConfirm();
 
   const [loading, setLoading] = useState(true);
+  // A model that could not be read is not "no model yet": an upload here would replace it with its colours unlinked.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [model, setModel] = useState<AdminModel | null>(null);
   const [options, setOptions] = useState<OptionRow[]>([]);
   const [rows, setRows] = useState<Record<string, RowState>>({});
@@ -233,8 +237,11 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data } = await apiGet<{ model: AdminModel | null; options: OptionRow[] }>(base);
+      const { data, error } = await apiGet<{ model: AdminModel | null; options: OptionRow[] }>(
+        base
+      );
       if (cancelled) return;
+      setLoadError(error ? error.message : null);
       if (data) {
         setOptions(data.options);
         adopt(data.model, data.options);
@@ -244,7 +251,7 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
     return () => {
       cancelled = true;
     };
-  }, [base, adopt]);
+  }, [base, adopt, attempt]);
 
   useEffect(
     () => () => {
@@ -404,6 +411,15 @@ export function Product3dModelCard({ storeId, productId }: { storeId: string; pr
       <div className="rounded-md border bg-card p-6">
         <div className="h-6 w-40 animate-pulse rounded-md bg-muted" />
       </div>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <section className="rounded-md border bg-card p-6">
+        <h2 className="text-lg font-semibold text-foreground">{t('title')}</h2>
+        <ErrorState compact message={loadError} onRetry={() => setAttempt(n => n + 1)} />
+      </section>
     );
   }
 

@@ -52,8 +52,10 @@ const cases: { name: string; file: string; marker: string; box: number }[] = [
   {
     name: 'related-product title link',
     file: 'apps/web/src/templates/dahab/ProductCard.tsx',
-    marker: '-my-3 line-clamp-2',
-    box: 27,
+    marker: 'text-[15px] leading-normal text-foreground',
+    // one 15px line, the link a block with the two-line clamp inside it. Measured at 360 px: 24.4 px in
+    // Arabic, 22.5 in English; the smaller one.
+    box: 22.5,
   },
 ];
 

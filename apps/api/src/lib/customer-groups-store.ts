@@ -1,5 +1,5 @@
 import { storeDb } from './repo-factory';
-import { CustomerGroups, type GuestIdentity } from './customer-groups';
+import { CustomerGroups, partialGroupStores, type GuestIdentity } from './customer-groups';
 import logger from './logger';
 import { SharedFlight } from './shared-flight';
 
@@ -46,15 +46,28 @@ async function scanGroups(storeId: string): Promise<CustomerGroups> {
     }
     scanned += page.length;
     if (page.length < PAGE) break;
-    if (scanned >= MAX_ORDERS_SCANNED) {
-      logger.warn(
-        { storeId, scanned },
-        '[customer-groups] guest scan hit its cap: older guest orders are not grouped'
-      );
-      break;
-    }
     cursor = page[page.length - 1].id;
+    if (scanned >= MAX_ORDERS_SCANNED) {
+      // one row past the cap tells "more were left out" from "exactly this many"
+      const more = await odb.order.findMany({
+        where: { storeId, deletedAt: null, customerId: null },
+        select: { id: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+        cursor: { id: cursor },
+        skip: 1,
+      });
+      if (more.length > 0) {
+        partialGroupStores.add(storeId);
+        logger.warn(
+          { storeId, scanned },
+          '[customer-groups] guest scan hit its cap: older guest orders are not grouped'
+        );
+      }
+      return new CustomerGroups(seen.values());
+    }
   }
+  partialGroupStores.delete(storeId);
   return new CustomerGroups(seen.values());
 }
 

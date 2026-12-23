@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Modal, ModalBody, ModalFooter, Input, Label } from '@ebda/ui';
@@ -15,6 +16,7 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useLatestRequest } from '../../hooks/useLatestRequest';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useT } from '@/i18n/useT';
+import { initials, useAccountName } from '@/lib/people';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { intlLocaleForUi } from '@/lib/format';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -53,6 +55,7 @@ const statusColors = {
 export default function UsersPage() {
   const t = useT('users');
   const tc = useT('common');
+  const accountName = useAccountName();
   const router = useRouter();
   const { user: currentUser } = useAuth();
 
@@ -114,6 +117,7 @@ export default function UsersPage() {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
+      timeZone: storeTimeZone(),
     });
   }
 
@@ -196,15 +200,10 @@ export default function UsersPage() {
       cell: user => (
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary-ink">
-            <span className="text-sm font-bold">
-              {user.firstName[0]}
-              {user.lastName[0]}
-            </span>
+            <span className="text-sm font-bold">{initials(user)}</span>
           </div>
           <div>
-            <p className="font-medium text-foreground">
-              {user.firstName} {user.lastName}
-            </p>
+            <p className="font-medium text-foreground">{accountName(user)}</p>
             <p className="text-sm text-muted-foreground">{user.email}</p>
           </div>
         </div>

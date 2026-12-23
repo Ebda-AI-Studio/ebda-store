@@ -28,7 +28,9 @@ vi.mock('@api/middleware/customer-store-match', () => ({
 vi.mock('@api/middleware/feature-gate', () => ({
   requireFeature: () => (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   exportLimiter: (_q: any, _s: any, n: any) => n(),
   adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: vi.fn().mockResolvedValue(undefined),

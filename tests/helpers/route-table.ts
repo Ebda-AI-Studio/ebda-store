@@ -3,6 +3,7 @@
  * Shared by tests/unit/route-table-manifest.test.ts (writes the git-ignored apps/api/workers-test/route-table.json the workerd route
  * sweep walks) and by tests that need the table without the file (apps/web store-manifest). Ruling GEN-OUT-2.
  */
+import { loadApiRoutes } from './resolve-lazy-routers';
 interface Layer {
   route?: { path: string; methods: Record<string, boolean> };
   handle: { stack?: Layer[] };
@@ -34,7 +35,7 @@ function collect(stack: Layer[], prefix: string, out: Array<[string, string]>) {
 }
 
 export async function buildRouteTable(): Promise<string[]> {
-  const { default: apiRoutes } = await import('@api/routes');
+  const apiRoutes = await loadApiRoutes();
   const found: Array<[string, string]> = [];
   collect((apiRoutes as unknown as { stack: Layer[] }).stack, '', found);
   return [...new Set(found.map(([m, p]) => `${m} ${p}`))].sort();
@@ -42,7 +43,7 @@ export async function buildRouteTable(): Promise<string[]> {
 
 /** Independent count of the leaf routes (method + the path as declared on its own router, no mount prefix), for the coverage check. */
 export async function leafRoutes(): Promise<Array<[string, string]>> {
-  const { default: apiRoutes } = await import('@api/routes');
+  const apiRoutes = await loadApiRoutes();
   const out: Array<[string, string]> = [];
   const walk = (stack: Layer[]) => {
     for (const l of stack) {

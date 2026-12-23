@@ -50,12 +50,33 @@ jobs:
           node-version: '22'
       - id: plan
         env:
-          BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
-        run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA"
-  # Ruling DEPLOY-ORDER-1: accounts (identity) must be live on THIS sha before the API deploys, when one push changes both
-  # (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
-  # Fails (never skips silently) if accounts is not live within the window; no build here, only a checkout and /health polls.
+        run: node scripts/ci/deploy-plan.mjs --app api --event "$EVENT" --sha "$GITHUB_SHA"
+
+  # A planning job that fails or times out leaves `order` and `deploy` skipped: notify-failure says nothing and the push is not live.
+  notify-plan-failure:
+    name: Notify when the deploy could not be planned
+    needs: [plan]
+    if: always() && (needs.plan.result == 'failure' || needs.plan.result == 'cancelled')
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 2
+    steps:
+      - name: Send Telegram alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
+            --data-urlencode text="DEPLOY NOT STARTED: ${WORKFLOW} at ${SHA:0:9}. The planning job failed or was stopped, so nothing was deployed. ${RUN_URL}" >/dev/null || true
+  # Ruling DEPLOY-ORDER-1: accounts (identity) must be live with every accounts change up to THIS sha before the API deploys, also one from an
+  # earlier push (store#1191: the API enforced staff 2FA before the accounts enrolment page existed). Pairs: scripts/ci/deploy-order.json.
+  # Fails (never skips silently) if accounts is behind or not healthy for the whole window; no build here, only a checkout and /health polls.
+  # A deploy started by hand never waits.
   order:
     name: Wait for the Workers this one deploys after
     needs: [plan]
@@ -70,17 +91,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Wait until accounts serves this commit (when this push also deploys it)
+      - name: Wait until accounts serves every accounts change up to this commit
         env:
-          BEFORE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
-        run: node scripts/ci/deploy-order.mjs --app api --event "$EVENT" --before "$BEFORE" --sha "$GITHUB_SHA" --window 1080
+        run: node scripts/ci/deploy-order.mjs --app api --event "$EVENT" --sha "$GITHUB_SHA" --window 1080
   deploy:
     needs: [plan, order]
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.deploy == 'true'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
     environment: production
+    outputs:
+      live: ${{ steps.live.outcome }}
     # Throwaway Postgres for the pre-deploy workerd smoke (Ruling DEPLOY-SAFETY-1); never production.
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -90,7 +112,7 @@ jobs:
       EBDA_KV_CACHE_ID: ${{ vars.EBDA_KV_CACHE_ID }}
       # D1 ebda-platform (task 2.4): the per-store backend switch; the deploy config refuses to build without it.
       EBDA_PLATFORM_D1_ID: ${{ vars.EBDA_PLATFORM_D1_ID }}
-      # INSTAPAY-AUTO-1a: unset = the dedupe binding is dropped from the deploy config (auto-confirm stays not ready)
+      # INSTAPAY-AUTO-1a: optional override of the dedupe database id; unset = the id committed in wrangler.jsonc is used
       EBDA_INSTAPAY_DEDUPE_D1_ID: ${{ vars.EBDA_INSTAPAY_DEDUPE_D1_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,11 +152,34 @@ jobs:
       - name: Apply D1 migrations (ebda-platform)
         working-directory: apps/api
         run: npx wrangler d1 migrations apply ebda-platform --remote --config .wrangler.deploy.jsonc
-      # INSTAPAY-AUTO-1a: the shared dedupe D1, only once it is provisioned (the deploy config has no binding while the variable is unset).
+      # INSTAPAY-AUTO-1a: the shared dedupe D1 (additive, idempotent: CREATE TABLE IF NOT EXISTS). This repository owns its schema; Ebda Chat
+      # only binds it. If it cannot be migrated the deploy goes on, the binding stays (a check that already works is not removed; a hand confirm
+      # that cannot be checked is audited and alerted, INSTAPAY-HUMAN-CONFIRM-OUTAGE-1215), auto-confirm is reported "not ready", and the next
+      # step warns and alerts. The platform migration above stays strict.
       - name: Apply D1 migrations (ebda-instapay-dedupe)
-        if: ${{ vars.EBDA_INSTAPAY_DEDUPE_D1_ID != '' }}
+        id: dedupe
         working-directory: apps/api
-        run: npx wrangler d1 migrations apply ebda-instapay-dedupe --remote --config .wrangler.deploy.jsonc
+        run: |
+          if grep -q '"INSTAPAY_DEDUPE_DB"' .wrangler.deploy.jsonc; then
+            if ! npx wrangler d1 migrations apply ebda-instapay-dedupe --remote --config .wrangler.deploy.jsonc; then
+              echo "failed=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "no INSTAPAY_DEDUPE_DB binding in the deploy config: skipped"
+          fi
+      - name: Warn and alert when the dedupe database was not migrated
+        if: steps.dedupe.outputs.failed == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          MSG="ebda-instapay-dedupe migration FAILED: the API is deployed with the database bound but its table may be missing or old. InstaPay auto-confirm is reported not ready; each receipt confirmed without the check is alerted separately. ${RUN_URL}"
+          echo "::warning title=InstaPay dedupe database not migrated::${MSG}"
+          echo "${MSG}" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "::warning::no telegram secrets, alert not sent"; exit 0; }
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" --data-urlencode text="${MSG}" >/dev/null || echo "::warning::telegram alert failed"
       - name: Record the version serving production (rollback target)
         id: previous
         run: node scripts/ci/deploy-guard.mjs previous --name ebda-api --cwd apps/api --config .wrangler.deploy.jsonc
@@ -145,8 +190,10 @@ jobs:
         working-directory: apps/api
         # DO_COLO_ECHO (Ruling DO-COLO-ECHO-1): from the repo variable of the same name, `off` when unset (the route 404s unless it is `on`).
         run: |
+          # STARTUP-REAL-NUMBER-1221: keep wrangler's output so a later step can read Cloudflare's own "Worker Startup Time" (tee; pipefail keeps wrangler's exit code)
+          set -o pipefail
           export NODE_OPTIONS="$NODE_OPTIONS --require $GITHUB_WORKSPACE/scripts/ci/esbuild-utf8.cjs" # UTF-8 bundle, same as the CI dry-run and the smoke
-          npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}" --var "DO_COLO_ECHO:${{ vars.DO_COLO_ECHO || 'off' }}"
+          npx wrangler deploy --config .wrangler.deploy.jsonc --var BUILD_COMMIT_SHA:$GITHUB_SHA --var "EBDA_STORE_ZONE_ENABLED:${{ vars.EBDA_STORE_ZONE_ENABLED || 'false' }}" --var "DO_COLO_ECHO:${{ vars.DO_COLO_ECHO || 'off' }}" --var "BRAIN_BRIDGE_URL:${{ secrets.EBDA_BRAIN_BRIDGE_URL }}" --var "INSTAPAY_DEDUPE_MIGRATION:${{ steps.dedupe.outputs.failed == 'true' && 'failed' || 'ok' }}" 2>&1 | tee "$RUNNER_TEMP/wrangler-deploy.log"
       - name: Verify the live API, roll back automatically if it is unhealthy
         # M-007: `wrangler deploy` can upload the new version and still exit non-zero ("Some triggers failed to deploy"). The
         # verify/rollback step MUST still run then, or a half-deployed Worker is neither verified nor rolled back.
@@ -166,6 +213,24 @@ jobs:
             --probe "https://api.ebda.app/api/v1/public/stores/ebda-deploy-probe-nonexistent|404" \
             --rollback-probe "https://api.ebda.app/health|200" \
             --rollback-probe "https://api.ebda.app/api/v1/public/stores/ebda-deploy-probe-nonexistent|404"
+      - name: Live check (commit and security headers)
+        # scripts/ci/live-check.mjs: public GETs only, the deploy key is taken away. Red = alarm; it never rolls back.
+        # The live cron list needs a key, so it is read by cf-api-deploy-verify.yml (every 6 hours), not here.
+        id: live
+        timeout-minutes: 8
+        env:
+          CLOUDFLARE_API_TOKEN: ''
+        run: node scripts/ci/live-check.mjs --app api --sha "$GITHUB_SHA"
+
+      - name: Check Cloudflare's real Worker startup time
+        # STARTUP-REAL-NUMBER-1221 (Ahmad): local workerd numbers are not Cloudflare's; the real number is the "Worker Startup Time: N ms"
+        # line `wrangler deploy` prints. >= 400 ms: ::warning. >= 600 ms: red check + the existing failure alert.
+        # It runs AFTER verify/rollback and the live check, so a slow startup never skips either, and it never rolls back:
+        # a Worker that starts and passes the live probes is serving; undoing a healthy deploy because startup read 1 ms
+        # over the line costs more than the alert (a slow-startup trend needs a trim PR, not a revert). A missing line is a
+        # ::warning, never a silent pass.
+        if: always() && steps.deploy.conclusion != 'skipped'
+        run: node scripts/ci/startup-time-gate.mjs "$RUNNER_TEMP/wrangler-deploy.log"
 
   # OPS-5: a failed deploy used to be silent (the storefront stayed on an old build for days). Alerts the Telegram bridge;
   # no secrets configured = skip, never fail.
@@ -188,4 +253,4 @@ jobs:
           [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_ALERT_CHAT_ID:-}" ] || { echo "no telegram secrets - skip"; exit 0; }
           curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d chat_id="${TELEGRAM_ALERT_CHAT_ID}" \
-            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. Production did not change (or rolled back). ${RUN_URL}" >/dev/null || true
+            --data-urlencode text="DEPLOY FAILED: ${WORKFLOW} at ${SHA:0:9}. ${{ needs.deploy.outputs.live == 'failure' && 'The new version IS live, but the live check found a fault. Nothing was rolled back.' || 'Production did not change (or rolled back).' }} ${RUN_URL}" >/dev/null || true

@@ -1,5 +1,5 @@
 /**
- * #1438: the orphan-tests job in ci.yml only guarded the SECOND vitest
+ * #1438: the orphan-test check in ci.yml (then its own job, now a step of `test-unit`) only guarded the SECOND vitest
  * collection (`covered.size * 2 < all.size`) against coming back broken —
  * there was no floor on the FIRST one (`all`) at all. If that collector
  * itself returns empty or near-empty, `covered` (a filtered subset of `all`)
@@ -25,19 +25,22 @@ const workflow = parseYaml(readFileSync(join(__dirname, '../../.github/workflows
 
 /** The JavaScript inside the orphan job's `node -e "…"` step, un-escaped from its shell quoting. */
 function orphanScript(): ts.SourceFile {
-  const steps: Array<{ run?: string }> = workflow.jobs?.['orphan-tests']?.steps ?? [];
-  const run = steps
-    .map(s => s.run ?? '')
-    .find(r => r.includes('/all-tests.json') && r.includes('node -e "'));
+  // CI-FREE-SPEED-1222: the check is a step of the `Unit Tests` job (one install less), still on heavy runs only.
+  const steps: Array<{ run?: string; if?: string }> = workflow.jobs?.['test-unit']?.steps ?? [];
+  const step = steps.find(
+    s => (s.run ?? '').includes('/all-tests.json') && (s.run ?? '').includes('node -e "')
+  );
+  const run = step?.run;
   expect(
     run,
-    'orphan-tests job or its node -e step is gone — this guard is measuring nothing'
+    'the orphan-test step of test-unit or its node -e script is gone — this guard is measuring nothing'
   ).toBeDefined();
+  expect(step?.if).toBe("needs.tested-tree.outputs.heavy != 'false'");
   const body = run!.slice(run!.indexOf('node -e "') + 'node -e "'.length, run!.lastIndexOf('"'));
   return parseSource('orphan.js', body.replace(/\\(["`$\\])/g, '$1'));
 }
 
-describe('#1438: orphan-tests job floors the FIRST collection too', () => {
+describe('#1438: the orphan-test check floors the FIRST collection too', () => {
   const sf = orphanScript();
   const top = sf.statements;
   const ifWhere = (cond: string) =>

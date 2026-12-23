@@ -10,6 +10,7 @@ import { apiGet, apiPost, apiPut, unwrapObject } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { ImageUpload } from '../../../../components/ImageUpload';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
+import { ErrorState } from '../../../../components/ErrorState';
 import { getStorePublicHost } from '@/lib/store-url';
 import { applyAiSeoSuggestion, arabicInEnglishFields } from './language-guard';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -105,7 +106,9 @@ function CharCount({ value, max }: { value: string; max: number }) {
             : 'text-muted-foreground'
       }`}
     >
-      {len}/{max}
+      <bdi dir="ltr">
+        {len}/{max}
+      </bdi>
     </span>
   );
 }
@@ -119,6 +122,8 @@ export default function StoreSeoPage() {
   const [settings, setSettings] = useState<SeoSettings>(DEFAULT_SETTINGS);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  // A failed read: the form would show defaults, and saving them would overwrite the real settings.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const { success: toastSuccess, error: toastError } = useToast();
   // The store's default language decides which language block (and which Google preview) comes first.
   const [defaultLang, setDefaultLang] = useState<'ar' | 'en'>('ar');
@@ -132,6 +137,7 @@ export default function StoreSeoPage() {
   const fetchSeo = useCallback(async () => {
     if (!storeId) return;
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [seoRes, storeRes] = await Promise.all([
         apiGet<{ seo?: Partial<SeoSettings> }>(`/api/v1/stores/${storeId}/seo`),
@@ -145,6 +151,13 @@ export default function StoreSeoPage() {
           };
         }>(`/api/v1/stores/${storeId}`),
       ]);
+
+      // The social links come from the store read: saving after it failed would clear them.
+      const failed = seoRes.error || storeRes.error;
+      if (failed) {
+        setLoadError(failed.message);
+        return;
+      }
 
       const storeInfo = (
         storeRes.data as {
@@ -202,6 +215,8 @@ export default function StoreSeoPage() {
       setBaseline(JSON.stringify([loadedSettings, loadedSocial.wikidata, loadedSocial.wikipedia]));
     } catch (err) {
       console.error('Failed to fetch SEO settings:', err);
+      // Empty = the connection text, resolved at render so this fetch does not depend on `t`.
+      setLoadError('');
     } finally {
       setIsLoading(false);
     }
@@ -312,6 +327,14 @@ export default function StoreSeoPage() {
           <div className="h-64 rounded-md bg-muted" />
           <div className="h-64 rounded-md bg-muted" />
         </div>
+      </AdminLayout>
+    );
+  }
+
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+        <ErrorState message={loadError || t('connectionError')} onRetry={fetchSeo} />
       </AdminLayout>
     );
   }

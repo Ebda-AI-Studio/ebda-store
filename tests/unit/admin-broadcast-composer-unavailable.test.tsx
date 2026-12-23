@@ -57,6 +57,24 @@ describe('BroadcastComposerCard', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('a refused history is an error with a retry, not "nothing sent yet" (register row 4204)', async () => {
+    let refused = true;
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.endsWith('/push/status'))
+        return { data: { available: true, subscribers: 3 }, error: null };
+      return refused
+        ? { data: null, error: { status: 429, message: 'slow down' } }
+        : { data: { broadcasts: [] }, error: null };
+    });
+    render(<BroadcastComposerCard storeId="s1" />);
+    expect(await screen.findByText('slow down')).toBeTruthy();
+    expect(screen.queryByText('recentEmpty')).toBeNull();
+    refused = false;
+    fireEvent.click(screen.getByText('defaultRetry'));
+    expect(await screen.findByText('recentEmpty')).toBeTruthy();
+    expect(screen.queryByText('slow down')).toBeNull();
+  });
+
   const fill = (container: HTMLElement, body: string) => {
     const inputs = container.querySelectorAll('input[type="text"]');
     const areas = container.querySelectorAll('textarea');

@@ -97,8 +97,11 @@ vi.mock('@api/middleware/store-access', () => ({
       ? res.status(403).json({ success: false, code: 'STORE_ACCESS_DENIED' })
       : next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: mocks.auditLog,
+  adminReadLimiter: (_req: any, _res: any, next: any) => next(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   publicLimiter: (_req: any, _res: any, next: any) => next(),
 }));
@@ -118,6 +121,7 @@ vi.mock('@api/lib/logger', () => ({
 }));
 
 import { signUnsubscribeToken } from '@api/lib/campaign-unsubscribe-token';
+import { tamper } from '../helpers/tamper';
 
 let app: Express;
 let db: FakeDb;
@@ -596,7 +600,7 @@ describe('public unsubscribe', () => {
     const { r, sub } = sentRecipient();
     const token = signUnsubscribeToken(STORE_A, r.id);
     const res = await request(app)
-      .post(`/api/v1/public/campaigns/unsubscribe?token=${token.slice(0, -2)}xx`)
+      .post(`/api/v1/public/campaigns/unsubscribe?token=${tamper(token)}`)
       .send({});
     expect(res.status).toBe(400);
     expect(sub.isActive).toBe(true);

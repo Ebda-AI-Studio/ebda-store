@@ -53,7 +53,9 @@ vi.mock('@api/middleware/store-access', () => ({
 vi.mock('@api/middleware/feature-gate', () => ({
   requireFeature: () => (_q: any, _s: any, n: any) => n(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn().mockResolvedValue(undefined),
   writeLimiter: (_q: any, _s: any, n: any) => n(),
   exportLimiter: (_q: any, _s: any, n: any) => n(),

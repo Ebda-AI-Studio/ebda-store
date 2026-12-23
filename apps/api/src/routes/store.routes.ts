@@ -28,6 +28,7 @@ import { DomainClaimService } from '../services/domain-claim.service';
 import { assertStoreCreationBudget, withStoreCreationLock } from '../services/store-creation-limit';
 import { merchantSenderPrefixInput } from '../services/email-sender';
 import { AppError } from '../middleware/error-handler';
+import { ALL_STORES } from '../lib/store-owner';
 import logger from '../lib/logger';
 import { insertAuditLog } from '../lib/definer';
 import { getAuthUser } from '../utils/store-helpers';
@@ -66,6 +67,7 @@ import { floatingWidgetLinkIssues } from '../lib/floating-widget-links';
 import { themeSchema } from '../lib/theme-schema';
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { StoreFaqService } from '../services/store-faq.service';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 import { closeClaimsOnSlugGrant } from '../services/trust-grants';
 import {
   closeAppealsOnReactivation,
@@ -640,7 +642,7 @@ router.get(
         StoreService.list({
           page: page ? parseInt(page as string) : undefined,
           limit: limit ? parseInt(limit as string) : undefined,
-          ownerId: req.user!.role === 'store_admin' ? req.user!.userId : undefined,
+          ownerId: req.user!.role === 'super_admin' ? ALL_STORES : req.user!.userId,
         })
       );
 
@@ -1797,6 +1799,7 @@ router.delete(
       if (deleted.count === 0) {
         throw new AppError(404, 'NOT_FOUND', 'FAQ not found');
       }
+      await purgeShopAfterWrite(req.params.id);
       res.json({ success: true, data: { message: 'FAQ deleted' } });
     } catch (error) {
       next(error);
@@ -1878,6 +1881,7 @@ router.post(
           manuallyEdited: true,
         },
       });
+      await purgeShopAfterWrite(req.params.id);
       res.status(201).json({ success: true, data: howto });
     } catch (error) {
       next(error);
@@ -1927,6 +1931,7 @@ router.put(
         where: { id: req.params.howtoId, storeId: req.params.id },
         data: updateData,
       });
+      await purgeShopAfterWrite(req.params.id);
       res.json({ success: true, data: updated });
     } catch (error) {
       next(error);
@@ -1953,6 +1958,7 @@ router.delete(
       if (deleted.count === 0) {
         throw new AppError(404, 'NOT_FOUND', 'HowTo not found');
       }
+      await purgeShopAfterWrite(req.params.id);
       res.json({ success: true, data: { message: 'HowTo deleted' } });
     } catch (error) {
       next(error);

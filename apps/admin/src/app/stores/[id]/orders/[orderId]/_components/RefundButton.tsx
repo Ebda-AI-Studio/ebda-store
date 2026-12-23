@@ -5,6 +5,7 @@ import { useToast } from '@ebda/ui';
 import { PortalModal } from './PortalModal';
 import { Button } from '@/components/ui/Button';
 import { apiRequest } from '../../../../../../lib/api';
+import { currencyLabel } from '../../../../../../lib/format';
 import { useT } from '@/i18n/useT';
 
 import { minorToDecimalString } from '@ebda/shared';
@@ -41,10 +42,11 @@ export function RefundButton({
   orderId,
   orderNumber,
   total,
-  currency,
+  currency: currencyCode,
   onRefunded,
   disabled = false,
 }: RefundButtonProps) {
+  const currency = currencyLabel(currencyCode);
   const t = useT('orders.detail.refundViaProvider');
   const tCommon = useT('common');
   const [open, setOpen] = useState(false);

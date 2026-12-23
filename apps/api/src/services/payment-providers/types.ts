@@ -415,6 +415,8 @@ export interface PaymentStatusV2 {
    * of what was paid, so the bridge reports the paid amount as UNKNOWN then. Absent = stated.
    */
   capturedStated?: boolean;
+  /** `false` when the answer stated no refunded total: `refundedMinor` is then a placeholder, never "nothing refunded". */
+  refundedStated?: boolean;
 }
 
 export interface RefundV2Request {
@@ -491,7 +493,9 @@ export type PaymentProviderErrorCode =
 export class PaymentProviderError extends Error {
   constructor(
     public readonly code: PaymentProviderErrorCode,
-    message: string
+    message: string,
+    /** The merchant's key is missing or the company refused it (PAY-CHECK-BROKEN-KEY-1222). Never set for a 403. */
+    public readonly keyProblem = false
   ) {
     super(message);
     this.name = 'PaymentProviderError';
