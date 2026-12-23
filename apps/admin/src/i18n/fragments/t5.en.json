@@ -131,15 +131,15 @@
   "bundles": {
     "page": {
       "deactivateDialog": {
-        "object": "Product set “{name}”",
+        "object": "Product bundle “{name}”",
         "consequence": "It stops selling; existing carts and orders keep their reference to it.",
-        "confirmLabel": "Stop selling the set"
+        "confirmLabel": "Stop selling the bundle"
       },
-      "title": "Product sets",
+      "title": "Product bundles",
       "subtitle": "Sell a fixed group of products as one item at one price.",
-      "addNew": "Add a set",
-      "addFirst": "Add your first set",
-      "rowMenu": "Options for set {name}"
+      "addNew": "Add a bundle",
+      "addFirst": "Add your first bundle",
+      "rowMenu": "Options for bundle {name}"
     }
   },
   "coupons": {

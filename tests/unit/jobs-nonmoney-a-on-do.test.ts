@@ -518,9 +518,9 @@ describe('watchers, scans and rollups on the DO', () => {
     const first = await runProfitAnomalyScan(DO_STORE);
     expect(first.detected).toBeGreaterThan(0);
     // each language is asked for on its own: an Arabic merchant never reads an English explanation
-    expect(h.gemini.mock.calls[0]![0].prompt).toContain(
-      'Write explanationEn in English only and explanationAr in Arabic only.'
-    );
+    const { prompt } = h.gemini.mock.calls[0]![0];
+    expect(prompt).toContain('Write explanationEn in English only.');
+    expect(prompt).toContain('Write explanationAr in everyday Egyptian Arabic only');
     expect(d.rows('profitAnomaly').length).toBe(first.detected);
     expect(d.reads).toEqual(expect.arrayContaining(['payment.count', 'inventoryHistory.findMany']));
     expect(h.money.accountTotals).toHaveBeenCalled();
