@@ -541,7 +541,8 @@ describe('a return through the admin routes: one amount everywhere', () => {
     await refund(1000);
     await refund(); // "all that is left": 18000 - 5000 credit - 7000 - 1000, not the 10000 still on the card
     expect(out.asked.map(a => a.amount)).toEqual([7000, 1000, 5000]);
-    await expect(refund()).rejects.toThrow();
+    // refused by the order's money ceiling, not by any error: 5000 of the card payment is still unused, the order has nothing left
+    await expect(refund()).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_REMAINING' });
     expect(out.asked).toHaveLength(3);
     await s.noAlarm();
   });
@@ -1256,9 +1257,20 @@ describe('a return through the admin routes: one amount everywhere', () => {
       // confirmed: recording is offered at once, without the 3 days
       const confirmed = await dialog();
       expect([confirmed.recordFrom, confirmed.sentToCard]).toEqual([undefined, amount]);
-      // The whole payment: the order is refunded, with its receipt, books and message. NOT covered here for one line: its
-      // receipt, books and message wait for the merchant to record the return.
-      if (lines.length < 2) return;
+      // The whole payment: the order is refunded by the confirmation itself. One line: the confirmation books nothing for a
+      // return's own refund, so nothing is recorded until the merchant completes it as "Already refunded - record only".
+      if (lines.length < 2) {
+        await s.deliver();
+        expect(await s.facts()).toEqual({
+          receipts: 0,
+          booksOutside: 0,
+          booksWallet: 0,
+          wallet: 0,
+        });
+        const recorded = await s.record(id);
+        expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+        expect(out.asked).toHaveLength(1); // recorded, never paid again
+      }
       await s.deliver();
       expect(await s.facts()).toEqual({
         receipts: amount,
