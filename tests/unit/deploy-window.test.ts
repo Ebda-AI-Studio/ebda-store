@@ -3,13 +3,7 @@
  * longer still pages, and the new version wakes the sign-in state once.
  */
 import { describe, expect, it, vi } from 'vitest';
-import {
-  DEPLOY_WINDOW_MS,
-  MAX_WINDOWS,
-  deployExclusionSql,
-  noteDeployment,
-  noteDeploymentOnce,
-} from '../../apps/api/src/lib/deploy-window';
+import { deployExclusionSql, noteDeploymentOnce } from '../../apps/api/src/lib/deploy-window';
 import { runRequestBudgetAlert } from '../../apps/api/src/lib/request-budget-alert';
 import { warmAuthState } from '../../apps/api/src/cf/auth-state-client';
 
@@ -23,10 +17,29 @@ function fakeKv() {
     put: async (k: string, v: string) => void map.set(k, v),
   };
 }
+/** One request on an isolate that runs version `id`, waited to the end. */
+async function request(
+  note: typeof noteDeploymentOnce,
+  kv: ReturnType<typeof fakeKv>,
+  ns: never,
+  id: string,
+  at: number
+) {
+  const pending: Promise<unknown>[] = [];
+  const env = { CF_VERSION_METADATA: { id }, KV_CACHE: kv, AUTH_STATE: ns };
+  note(env as never, { waitUntil: p => void pending.push(p) }, at);
+  await Promise.all(pending);
+}
+/** A new isolate: its own memory of what it has already noted. */
+async function isolate() {
+  vi.resetModules();
+  return (await import('../../apps/api/src/lib/deploy-window')).noteDeploymentOnce;
+}
+let version = 0;
 async function kvWithDeploys(...minutesAgo: number[]) {
   const kv = fakeKv();
-  for (const [i, m] of minutesAgo.entries())
-    await noteDeployment(`v${i}`, kv, async () => undefined, NOW - m * MIN);
+  for (const m of minutesAgo)
+    await request(noteDeploymentOnce, kv, fakeNamespace().ns, `deploy-${++version}`, NOW - m * MIN);
   return kv;
 }
 
@@ -105,11 +118,14 @@ describe('the speed alert after a deploy', () => {
     );
     expect(put).toHaveBeenCalledWith(['/r']);
   });
-  it('many deploys never blank the hour: at most MAX_WINDOWS are left out', async () => {
+  it('many deploys never blank the hour: at most four are left out', async () => {
     const kv = await kvWithDeploys(55, 45, 35, 25, 15, 5);
     const sql = await deployExclusionSql(kv, NOW);
-    expect(sql.match(/AND NOT/g)).toHaveLength(MAX_WINDOWS);
-    expect((MAX_WINDOWS * DEPLOY_WINDOW_MS) / MIN).toBeLessThanOrEqual(20);
+    const ranges = [...sql.matchAll(/>= (\d+) AND toUnixTimestamp\(timestamp\) < (\d+)/g)];
+    expect(ranges).toHaveLength(4);
+    expect(ranges.reduce((s, r) => s + Number(r[2]) - Number(r[1]), 0)).toBeLessThanOrEqual(
+      20 * 60
+    );
     expect(await alerts(kv, () => true)).toBe(1);
   });
   it('a deploy older than the hour is not in the query', async () => {
@@ -156,19 +172,21 @@ describe('waking the sign-in state after a deploy', () => {
     expect(pending).toHaveLength(1);
     expect(woken).toHaveLength(97);
     // a second isolate of the same version reads the record and does nothing
-    expect(await noteDeployment('version-a', kv, async () => undefined, NOW + MIN)).toBe(false);
+    await request(await isolate(), kv, ns, 'version-a', NOW + MIN);
+    expect(woken).toHaveLength(97);
   });
 
   it('two isolates that see the new version together wake once each and never again', async () => {
+    const { ns, woken } = fakeNamespace();
     const kv = fakeKv();
-    const warm = vi.fn(async () => undefined);
+    const [first, second] = [await isolate(), await isolate()];
     await Promise.all([
-      noteDeployment('version-b', kv, warm, NOW),
-      noteDeployment('version-b', kv, warm, NOW + 1),
+      request(first, kv, ns, 'version-b', NOW),
+      request(second, kv, ns, 'version-b', NOW + 1),
     ]);
-    expect(warm).toHaveBeenCalledTimes(2);
-    expect(await noteDeployment('version-b', kv, warm, NOW + MIN)).toBe(false);
-    expect(warm).toHaveBeenCalledTimes(2);
+    expect(woken).toHaveLength(2 * 97);
+    await request(await isolate(), kv, ns, 'version-b', NOW + MIN);
+    expect(woken).toHaveLength(2 * 97);
     expect(JSON.parse((await kv.get('deploy-window:seen'))!)).toHaveLength(1);
   });
   it('a refused KV write wakes nothing, fails no request and is not tried again', async () => {

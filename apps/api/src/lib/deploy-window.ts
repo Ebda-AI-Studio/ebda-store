@@ -19,8 +19,8 @@ import logger from './logger';
 import { cfBindings, type CfBindings, type KVNamespaceLike } from '../cf/bindings';
 import { warmAuthState } from '../cf/auth-state-client';
 
-export const DEPLOY_WINDOW_MS = 5 * 60_000;
-export const MAX_WINDOWS = 4;
+const DEPLOY_WINDOW_MS = 5 * 60_000;
+const MAX_WINDOWS = 4;
 const KEY = 'deploy-window:seen';
 const KEEP = 12;
 
@@ -40,7 +40,7 @@ async function readDeploys(kv: Kv): Promise<Deploy[]> {
 }
 
 /** Record `id` if it is new, then run `warm` once. No TTL: an expired list would make today's version look newly deployed. */
-export async function noteDeployment(
+async function noteDeployment(
   id: string,
   kv: Kv,
   warm: () => Promise<unknown>,
