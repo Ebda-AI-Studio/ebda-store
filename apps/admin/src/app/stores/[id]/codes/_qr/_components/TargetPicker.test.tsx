@@ -54,4 +54,29 @@ describe('TargetPicker product search', () => {
     expect(screen.queryByText('old-shoe')).toBeNull();
     expect(screen.getByText('new-shirt')).toBeTruthy();
   });
+
+  it('a refused search is an error with a retry, never "no such product"', async () => {
+    api.apiGet
+      .mockResolvedValueOnce({ data: null, error: { status: 429, message: 'slow down' } })
+      .mockResolvedValue({ data: { products: [] }, error: null });
+    render(
+      <TargetPicker
+        storeId="store-1"
+        target={{ kind: 'product' }}
+        onChange={() => {}}
+        hasWhatsapp={false}
+        link={null}
+      />
+    );
+    vi.useFakeTimers();
+    fireEvent.change(screen.getByLabelText('productSearch'), { target: { value: 'shirt' } });
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(screen.getByText('slow down')).toBeTruthy();
+    expect(screen.queryByText('noResults')).toBeNull();
+
+    fireEvent.click(screen.getByText('defaultRetry'));
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(screen.getByText('noResults')).toBeTruthy();
+    expect(screen.queryByText('slow down')).toBeNull();
+  });
 });

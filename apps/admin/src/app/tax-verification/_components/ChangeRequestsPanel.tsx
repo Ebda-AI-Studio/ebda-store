@@ -4,6 +4,7 @@ import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { apiGet, apiPost } from '../../../lib/api';
 import { openProtectedDocument } from '../../../lib/open-document';
 import { useT } from '../../../i18n/useT';
@@ -37,16 +38,28 @@ export function ChangeRequestsPanel() {
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState('');
 
+  // The panel hides when nothing waits, so a failed read must show: hidden would say "nothing waits".
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const load = useCallback(async () => {
-    const { data } = await apiGet<{ requests: ChangeRow[] }>(
+    const { data, error } = await apiGet<{ requests: ChangeRow[] }>(
       '/api/v1/admin/tax-verification/change-requests'
     );
+    setLoadError(error ? error.message : null);
     setRows(data?.requests ?? []);
   }, []);
   useEffect(() => {
     void load();
   }, [load]);
 
+  if (loadError !== null) {
+    return (
+      <section className="mb-4 rounded-lg border border-border bg-card px-4 pt-4">
+        <p className="text-sm text-muted-foreground">{t('changes.subtitle')}</p>
+        <ErrorState compact message={loadError} onRetry={() => void load()} />
+      </section>
+    );
+  }
   if (rows.length === 0) return null;
 
   const decide = async (r: ChangeRow, decision: 'approve' | 'reject') => {

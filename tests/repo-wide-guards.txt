@@ -140,6 +140,7 @@ tests/unit/admin-api-prefix.test.ts
 tests/unit/admin-dates-follow-ui-locale.test.ts
 tests/unit/admin-i18n-keys-resolve.test.ts
 tests/unit/admin-intl-no-replace-placeholders.test.ts
+tests/unit/admin-list-error-not-empty.test.ts
 tests/unit/admin-list-refetch-routes-through-effect.test.ts
 tests/unit/admin-no-emoji-in-controls.test.ts
 tests/unit/admin-no-onesignal.test.ts
@@ -458,3 +459,4 @@ tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
 tests/unit/customers-truncated-notice.test.ts
 tests/unit/mail-product-names.test.ts
+tests/unit/admin-settings-save-after-failed-load.test.ts

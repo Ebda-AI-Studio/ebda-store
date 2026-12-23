@@ -8,7 +8,12 @@ import { AdminLayout } from '../../../../components/AdminLayout';
 import { useConfirm } from '../../../../hooks/useConfirm';
 import { Alert } from '../../../../components/Alert';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
-import { isForbiddenError, useCurrentStore } from '../../../../hooks/useCurrentStore';
+import {
+  isForbiddenError,
+  StoreFetchError,
+  useCurrentStore,
+} from '../../../../hooks/useCurrentStore';
+import { ErrorState } from '../../../../components/ErrorState';
 import { StoreForbiddenNotice } from '../../../../components/StoreForbiddenNotice';
 import { useT } from '@/i18n/useT';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -266,6 +271,8 @@ export default function StoreDomainPage() {
         <div className="mx-auto page-reading p-6">
           {isForbiddenError(storeError) ? (
             <StoreForbiddenNotice />
+          ) : storeError instanceof StoreFetchError && storeError.status !== 404 ? (
+            <ErrorState message={storeError.message} onRetry={() => void refetchStore()} />
           ) : (
             <p className="text-muted-foreground">{t('storeNotFound')}</p>
           )}

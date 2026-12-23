@@ -7,6 +7,7 @@ import { apiGet } from '../../../../../../lib/api';
 import type { QrKind } from '@ebda/shared/qr';
 import { Segmented } from './Segmented';
 import type { QrTarget } from '../_hooks/useQr';
+import { LoadedList } from '@/components/LoadedList';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 type Option = { id: string; name: string; nameAr?: string | null; slug: string };
@@ -27,6 +28,9 @@ export function TargetPicker({ storeId, target, onChange, hasWhatsapp, link }: P
   const [results, setResults] = useState<Option[]>([]);
   const [query, setQuery] = useState('');
   const [searched, setSearched] = useState(false);
+  // A failed search is not "no such product".
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchAttempt, setSearchAttempt] = useState(0);
 
   useEffect(() => {
     if (target.kind !== 'category' || categories.length) return;
@@ -45,20 +49,21 @@ export function TargetPicker({ storeId, target, onChange, hasWhatsapp, link }: P
     }
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const { data } = await apiGet<{ products: Option[] }>(
+      const { data, error } = await apiGet<{ products: Option[] }>(
         `/api/v1/stores/${storeId}/products?search=${encodeURIComponent(q)}&limit=8`,
         undefined,
         controller.signal
       );
       if (controller.signal.aborted) return; // a newer search replaced this one
       setResults((data?.products ?? []).filter(p => p.slug));
+      setSearchError(error ? error.message : null);
       setSearched(true);
     }, 300);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [target.kind, query, storeId]);
+  }, [target.kind, query, storeId, searchAttempt]);
 
   const kinds: Array<{ value: QrKind; label: string }> = [
     { value: 'store', label: t('store') },
@@ -125,7 +130,14 @@ export function TargetPicker({ storeId, target, onChange, hasWhatsapp, link }: P
                 </ul>
               )}
               {searched && results.length === 0 && (
-                <p className="text-sm text-muted-foreground">{t('noResults')}</p>
+                <LoadedList
+                  compact
+                  error={searchError}
+                  onRetry={() => setSearchAttempt(n => n + 1)}
+                  hasRows={false}
+                >
+                  <p className="text-sm text-muted-foreground">{t('noResults')}</p>
+                </LoadedList>
               )}
             </>
           )}

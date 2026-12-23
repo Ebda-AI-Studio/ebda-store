@@ -169,9 +169,12 @@ export default function AffiliateEventsPage() {
     setLoading(true);
     setError(null);
     try {
-      const { data } = await apiGet<{ events: AffiliateEvent[]; affiliate: AffiliateInfo }>(
-        `/api/v1/stores/${storeId}/affiliates/${affiliateId}/events`
-      );
+      // apiGet answers a failure in `error`, it does not throw: unread, a refusal looked like "no events yet".
+      const { data, error: apiError } = await apiGet<{
+        events: AffiliateEvent[];
+        affiliate: AffiliateInfo;
+      }>(`/api/v1/stores/${storeId}/affiliates/${affiliateId}/events`);
+      if (apiError) setError(apiError.message || t('eventsLoadFailed'));
       if (data) {
         setEvents(data.events ?? []);
         setAffiliate(data.affiliate ?? null);

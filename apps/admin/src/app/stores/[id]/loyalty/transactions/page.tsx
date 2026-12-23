@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../../components/AdminLayout';
+import { LoadedList } from '../../../../../components/LoadedList';
 import { apiGet } from '../../../../../lib/api';
 import { useRequireFeature } from '../../../../../hooks/useRequireFeature';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
@@ -315,40 +316,29 @@ export default function LoyaltyTransactionsPage() {
           </form>
         </div>
 
-        {/* A failed read is an error with a retry, never "no transactions". */}
-        {loadFailed && !loading && (
-          <div
-            role="alert"
-            className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink"
-          >
-            {t('loadFailed')}
-            <button
-              type="button"
-              className="ms-4 font-medium underline"
-              onClick={fetchTransactions}
-            >
-              {t('retry')}
-            </button>
-          </div>
-        )}
-
-        {/* Table */}
+        {/* Table. A failed read is an error with a retry, never "no transactions". */}
         {loading ? (
           <div className="flex items-center justify-center py-16 rounded-lg border border-border bg-card">
             <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
           </div>
         ) : (
-          <DataTable
-            ariaLabel={t('title')}
-            columns={columns}
-            rows={transactions}
-            rowKey={tx => tx.id}
-            emptyState={
-              <div className="p-12 text-center">
-                <p className="text-muted-foreground">{t('noTransactions')}</p>
-              </div>
-            }
-          />
+          <LoadedList
+            error={loadFailed ? t('loadFailed') : null}
+            onRetry={fetchTransactions}
+            hasRows={transactions.length > 0}
+          >
+            <DataTable
+              ariaLabel={t('title')}
+              columns={columns}
+              rows={transactions}
+              rowKey={tx => tx.id}
+              emptyState={
+                <div className="p-12 text-center">
+                  <p className="text-muted-foreground">{t('noTransactions')}</p>
+                </div>
+              }
+            />
+          </LoadedList>
         )}
 
         {meta && meta.totalPages > 1 && (

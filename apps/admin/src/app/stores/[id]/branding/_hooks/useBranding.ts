@@ -76,17 +76,20 @@ export function useBranding(storeId: string, messages: ToastMessages) {
   // The branding as last loaded/saved: the sticky Save bar shows while the page differs from it.
   const [baseline, setBaseline] = useState<string | null>(null);
 
+  // Why the store could not be read; null when it was, or when the server says there is no such store (404).
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const fetchBranding = useCallback(async () => {
+    setLoadError(null);
+    setIsLoading(true);
     try {
       const { data, error: apiError } = await apiGet<{ store: StoreResponse }>(
         `/api/v1/stores/${storeId}`
       );
 
       if (apiError) {
-        toast.error(
-          messages.loadFailedTitle,
-          apiError.message || `${messages.serverErrorPrefix}${apiError.status}`
-        );
+        if (apiError.status !== 404)
+          setLoadError(apiError.message || `${messages.serverErrorPrefix}${apiError.status}`);
         return;
       }
 
@@ -137,11 +140,11 @@ export function useBranding(storeId: string, messages: ToastMessages) {
       }
     } catch (error) {
       console.error('Failed to fetch branding:', error);
-      toast.error(messages.connectionErrorTitle, messages.connectionErrorBody);
+      setLoadError(messages.connectionErrorBody);
     } finally {
       setIsLoading(false);
     }
-  }, [storeId, toast, messages]);
+  }, [storeId, messages]);
 
   useEffect(() => {
     fetchBranding();
@@ -225,6 +228,8 @@ export function useBranding(storeId: string, messages: ToastMessages) {
     setBranding,
     updateBranding,
     isLoading,
+    loadError,
+    refetch: fetchBranding,
     isSaving,
     saveBranding,
     dirty,

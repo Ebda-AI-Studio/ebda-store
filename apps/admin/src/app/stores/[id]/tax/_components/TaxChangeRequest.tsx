@@ -13,6 +13,7 @@ import { useT } from '@/i18n/useT';
 import { apiDelete, apiFetch, apiGet, localizedApiMessage } from '@/lib/api';
 import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 
 interface Pending {
   taxRegistrationNumber: string;
@@ -46,8 +47,12 @@ export function TaxChangeRequest({ storeId }: { storeId: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
+  // A request that could not be read may still be waiting: never offer a new one in its place.
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const load = async () => {
-    const { data } = await apiGet<State>(url);
+    const { data, error } = await apiGet<State>(url);
+    setLoadError(error ? error.message : null);
     setState({ request: data?.request ?? null, lastRejection: data?.lastRejection ?? null });
   };
   useEffect(() => {
@@ -154,7 +159,9 @@ export function TaxChangeRequest({ storeId }: { storeId: string }) {
           {t('change.rejected', { reason: state.lastRejection.reason })}
         </p>
       )}
-      {state?.request ? (
+      {loadError !== null ? (
+        <ErrorState compact message={loadError} onRetry={() => void load()} />
+      ) : state?.request ? (
         <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
           <p className="font-medium">{t('change.pendingTitle')}</p>
           <p dir="auto">

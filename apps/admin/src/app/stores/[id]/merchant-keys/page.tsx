@@ -7,6 +7,8 @@ import { useParams } from 'next/navigation';
 import { Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
+import { LoadedList } from '../../../../components/LoadedList';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { apiDelete, apiGet, apiPost, apiPut, getApiUrl } from '../../../../lib/api';
 import { useT } from '@/i18n/useT';
@@ -94,6 +96,7 @@ export default function MerchantKeysPage() {
   const { success: toastSuccess, error: toastError } = useToast();
 
   const [data, setData] = useState<ListResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'mint' | string | null>(null);
 
   // The one-time reveal. State only — never persisted anywhere.
@@ -111,12 +114,17 @@ export default function MerchantKeysPage() {
 
   // Merchant's own on/off for MCP write tools (store.settings.mcpWriteEnabled).
   const [writeEnabled, setWriteEnabled] = useState<boolean | null>(null);
-  useEffect(() => {
+  // A switch that could not be read is not "off".
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const loadSwitch = useCallback(async () => {
     if (!storeId) return;
-    void apiGet<{ enabled: boolean }>(switchEndpoint).then(({ data: r }) => {
-      if (r) setWriteEnabled(r.enabled);
-    });
+    const { data: r, error } = await apiGet<{ enabled: boolean }>(switchEndpoint);
+    setSwitchError(error ? error.message : null);
+    if (r) setWriteEnabled(r.enabled);
   }, [storeId, switchEndpoint]);
+  useEffect(() => {
+    void loadSwitch();
+  }, [loadSwitch]);
   const toggleWrite = async () => {
     if (writeEnabled === null) return;
     const next = !writeEnabled;
@@ -131,12 +139,9 @@ export default function MerchantKeysPage() {
   const load = useCallback(async () => {
     if (!storeId) return;
     const { data: res, error } = await apiGet<ListResponse>(endpoint);
-    if (error) {
-      toastError(t('toast.loadFailedTitle'), error.message);
-      return;
-    }
+    setLoadError(error ? error.message : null);
     if (res) setData(res);
-  }, [storeId, endpoint, toastError, t]);
+  }, [storeId, endpoint]);
 
   useEffect(() => {
     void load();
@@ -324,17 +329,22 @@ export default function MerchantKeysPage() {
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground" dir="auto">
               {t('writeSwitch.body', { plans })}
             </p>
+            {switchError !== null && (
+              <ErrorState compact message={switchError} onRetry={() => void loadSwitch()} />
+            )}
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant={writeEnabled ? 'default' : 'outline'}
-            disabled={writeEnabled === null}
-            aria-pressed={writeEnabled === true}
-            onClick={() => void toggleWrite()}
-          >
-            {writeEnabled ? t('writeSwitch.on') : t('writeSwitch.off')}
-          </Button>
+          {switchError === null && (
+            <Button
+              type="button"
+              size="sm"
+              variant={writeEnabled ? 'default' : 'outline'}
+              disabled={writeEnabled === null}
+              aria-pressed={writeEnabled === true}
+              onClick={() => void toggleWrite()}
+            >
+              {writeEnabled ? t('writeSwitch.on') : t('writeSwitch.off')}
+            </Button>
+          )}
         </div>
         <div className="rounded-lg border bg-card p-4">
           <h2 className="text-sm font-semibold text-foreground" dir="auto">
@@ -355,21 +365,27 @@ export default function MerchantKeysPage() {
           ) : null}
         </div>
 
-        {data ? (
-          <DataTable<KeyRow>
-            ariaLabel={t('page.title')}
-            columns={keyColumns}
-            rows={data.keys}
-            rowKey={row => row.id}
-            emptyState={
-              <div className="rounded-lg border border-dashed p-8 text-center">
-                <p className="text-sm text-muted-foreground" dir="auto">
-                  {t('empty.body')}
-                </p>
-              </div>
-            }
-          />
-        ) : null}
+        <LoadedList
+          error={loadError}
+          onRetry={() => void load()}
+          hasRows={(data?.keys.length ?? 0) > 0}
+        >
+          {data ? (
+            <DataTable<KeyRow>
+              ariaLabel={t('page.title')}
+              columns={keyColumns}
+              rows={data.keys}
+              rowKey={row => row.id}
+              emptyState={
+                <div className="rounded-lg border border-dashed p-8 text-center">
+                  <p className="text-sm text-muted-foreground" dir="auto">
+                    {t('empty.body')}
+                  </p>
+                </div>
+              }
+            />
+          ) : null}
+        </LoadedList>
       </div>
 
       {/* ── Create ──────────────────────────────────────────────────────── */}

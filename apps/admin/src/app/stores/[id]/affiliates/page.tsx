@@ -118,8 +118,13 @@ export default function AffiliatesPage() {
     if (data) setStats(data.stats ?? data.data?.stats ?? null);
   }, [storeId]);
 
+  // A config that could not be read must not be shown as the defaults: Save would write them over the real one.
+  const [configError, setConfigError] = useState<string | null>(null);
   const fetchConfig = useCallback(async () => {
-    const { data } = await apiGet<ConfigEnvelope>(`/api/v1/stores/${storeId}/affiliates/config`);
+    const { data, error } = await apiGet<ConfigEnvelope>(
+      `/api/v1/stores/${storeId}/affiliates/config`
+    );
+    setConfigError(error ? error.message : null);
     if (data) {
       const cfg = data.config ?? data.data?.config;
       if (cfg) setConfig({ ...DEFAULT_CONFIG, ...cfg });
@@ -330,8 +335,8 @@ export default function AffiliatesPage() {
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>
-      ) : loadError !== null ? (
-        <ErrorState message={loadError} onRetry={() => void fetchAll()} />
+      ) : loadError !== null || configError !== null ? (
+        <ErrorState message={loadError ?? configError ?? ''} onRetry={() => void fetchAll()} />
       ) : (
         <>
           {stats && <AffiliateStatsCards stats={stats} />}
