@@ -160,7 +160,7 @@ describe('ReorderRow', () => {
       n => n.textContent
     );
     expect(names).toEqual(['طبق b', 'طبق a', 'طبق c']);
-    expect(ctx.getProducts).toHaveBeenCalledWith({ ids: 'b,a,c', limit: '3' });
+    expect(ctx.getProducts).toHaveBeenCalledWith({ ids: 'b,a,c', limit: '3', facets: '0' });
   });
   it('an anonymous shopper renders nothing and never calls the API', async () => {
     ctx.signedIn = false;

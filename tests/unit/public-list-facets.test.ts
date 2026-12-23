@@ -28,6 +28,20 @@ vi.mock('@api/lib/repo-factory', async importOriginal => ({
     ),
 }));
 
+// The ranked (meaning) search is its own read path in `listPublic`.
+vi.mock('@api/lib/search/embedding-provider', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  semanticSearchEnabled: () => true,
+}));
+vi.mock('@api/services/product-search.service', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  rankedSearchWithMode: async () => ({ ids: ['p1'], degraded: false }),
+}));
+vi.mock('@api/lib/store-scoped-read', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readInStoreContext: async (_storeId: string, fn: () => unknown) => fn(),
+}));
+
 const { ProductService } = await import('@api/services/product.service');
 
 async function readsOf(options: Parameters<typeof ProductService.listPublic>[1]) {
@@ -43,6 +57,10 @@ describe('the reads of one public product list', () => {
       'product.count',
       'product.findMany',
     ]);
+  });
+  it('a ranked search with no filter sidebar reads none either', async () => {
+    const reads = await readsOf({ search: 'ring', limit: 8, withoutFacets: true });
+    expect(reads).not.toContain('productOption.findMany');
   });
   it('every other list still reads them for the filters', async () => {
     expect(await readsOf({ featured: true, limit: 8 })).toEqual([

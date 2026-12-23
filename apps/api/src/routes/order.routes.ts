@@ -2747,6 +2747,30 @@ router.get(
       rows.push(...statusTimeline.rows);
       const eventStatuses = new Set(statusEvents.map(e => e.toStatus));
 
+      // 1c. A return completed on the returns screen writes its audit under the return, not the order (row 4149). The
+      // order page's own refund already has its row here, naming the return: that one is not shown twice.
+      if (isStoreViewer) {
+        const shownByOrder = new Set(
+          audits
+            .filter(a => a.action === 'order.partial_refund')
+            .map(a => (a.details as { returnId?: unknown } | null)?.returnId)
+        );
+        try {
+          const done = await db.return.findMany({
+            where: { orderId, storeId, status: 'completed' },
+            select: { id: true, type: true, refundedAt: true, updatedAt: true },
+          });
+          for (const r of done.filter(x => !shownByOrder.has(x.id)))
+            rows.push({
+              at: (r.refundedAt ?? r.updatedAt).toISOString(),
+              source: 'order',
+              kind: r.type === 'exchange' ? 'return.exchange_completed' : 'return.completed',
+            });
+        } catch (err) {
+          logger.warn({ err, orderId, storeId }, '[ORDER-TIMELINE] returns unreadable');
+        }
+      }
+
       // 2. Shipment status history entries (the Order has a single optional Shipment, not an array)
       // `db` reads on a Durable Object store are thenables, not Promises (no `.catch`): try/await, never a chained `.catch`.
       let shipment: { statusHistory: unknown } | null = null;

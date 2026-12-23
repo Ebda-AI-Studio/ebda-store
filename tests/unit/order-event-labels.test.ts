@@ -104,6 +104,14 @@ describe('order timeline event labels', () => {
     expect(missing).toEqual([]);
   });
 
+  it('a completed return on the order timeline has its own words, not "Order update" (row 4149)', () => {
+    for (const l of ['en', 'ar'] as const)
+      expect(orderEventLabel('return.completed', l)).toBe(returnEventLabel('return.completed', l));
+    // it also closes exchanges and returns not paid out yet, so it claims no refund
+    expect(orderEventLabel('return.completed', 'en')).toBe('Return completed');
+    expect(orderEventLabel('return.exchange_completed', 'ar')).toBe('الاستبدال اكتمل');
+  });
+
   it('an unknown kind is worded neutrally, never as its raw name', () => {
     expect(orderEventLabel('order.brand_new_thing', 'en')).toBe('Order update');
     expect(orderEventLabel('order.brand_new_thing', 'ar')).toBe('تحديث على الطلب');

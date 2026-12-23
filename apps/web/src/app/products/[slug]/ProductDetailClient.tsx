@@ -422,15 +422,17 @@ export default function ProductDetailClient({
       if (categories && categories.length > 0) {
         const catId = categories[0].category?.id;
         if (catId) {
-          api.getProducts({ category: catId, limit: relatedFetchLimit }).then(relResponse => {
-            if (relResponse.success && relResponse.data) {
-              setRelatedProducts(
-                relResponse.data.products
-                  .filter((p: Product) => p.id !== product.id)
-                  .slice(0, relatedCount)
-              );
-            }
-          });
+          api
+            .getProducts({ category: catId, limit: relatedFetchLimit, facets: '0' })
+            .then(relResponse => {
+              if (relResponse.success && relResponse.data) {
+                setRelatedProducts(
+                  relResponse.data.products
+                    .filter((p: Product) => p.id !== product.id)
+                    .slice(0, relatedCount)
+                );
+              }
+            });
         }
       }
       return;
@@ -471,6 +473,7 @@ export default function ProductDetailClient({
             const relResponse = await api.getProducts({
               category: catId,
               limit: relatedFetchLimit,
+              facets: '0',
             });
             if (relResponse.success && relResponse.data) {
               setRelatedProducts(

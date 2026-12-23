@@ -374,6 +374,7 @@ tests/unit/storefront-form-control-font-size.test.ts
 tests/unit/storefront-header-touch-target.test.ts
 tests/unit/storefront-html-cache-invalidation.test.ts
 tests/unit/storefront-listing-links-no-fanout-prefetch.test.ts
+tests/unit/storefront-lists-ask-no-facets.test.ts
 tests/unit/storefront-login-no-body-tokens.test.ts
 tests/unit/storefront-min-text-size.test.ts
 tests/unit/storefront-no-blind-auth-me.test.ts

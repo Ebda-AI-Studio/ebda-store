@@ -4975,6 +4975,13 @@
       "exchange": "Exchange",
       "refund": "Refund"
     },
+    "reasons": {
+      "defective": "Item is defective or damaged",
+      "wrong_item": "Wrong item received",
+      "not_as_described": "Not as described",
+      "changed_mind": "Changed my mind",
+      "other": "Other"
+    },
     "list": {
       "loading": "Loading returns...",
       "empty": "No returns found",
@@ -9102,7 +9109,11 @@
     "getAddonCta": "Get this add-on",
     "orAddFeature": "Or add just this feature for {price} a month.",
     "noSoldPlan": "This feature is not part of a plan you can buy. Our team switches it on for a single store, so get in touch if you need it.",
-    "contactOnlyCta": "Talk to our team"
+    "contactOnlyCta": "Talk to our team",
+    "mailUpgradeSubject": "Upgrade request",
+    "mailUpgradeBody": "I would like to upgrade my store ({storeId}) to unlock “{feature}”.",
+    "mailOnSubject": "Please turn on a feature",
+    "mailOnBody": "Please turn on “{feature}” for my store ({storeId})."
   },
   "aiTools": {
     "title": "AI tools",

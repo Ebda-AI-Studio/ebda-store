@@ -8,6 +8,7 @@ import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { ReturnLifecycleTimeline } from '../../../../../components/return-timeline/ReturnLifecycleTimeline';
 import type { ReturnItem, ReturnRecord } from './types';
+import { returnReason } from './returnReason';
 
 import { formatPrice, localName } from '@/lib/format';
 import { shownEmail, useCustomerName } from '@/lib/people';
@@ -96,6 +97,7 @@ export function ReturnDetailsDrawer({
 }: ReturnDetailsDrawerProps) {
   const t = useT('returns.details');
   const tType = useT('returns.type');
+  const tReason = useT('returns.reasons');
   const customerName = useCustomerName();
 
   if (!open || !record) return null;
@@ -161,7 +163,9 @@ export function ReturnDetailsDrawer({
           {(record.reason || record.reasonDetail) && (
             <div>
               <h3 className="font-medium text-foreground mb-2">{t('reason')}</h3>
-              <p className="text-sm text-muted-foreground">{record.reason}</p>
+              <p className="text-sm text-muted-foreground">
+                {returnReason(tReason, record.reason)}
+              </p>
               {record.reasonDetail && (
                 <p className="text-sm text-muted-foreground mt-1">{record.reasonDetail}</p>
               )}

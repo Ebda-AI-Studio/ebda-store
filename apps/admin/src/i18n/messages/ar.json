@@ -4975,6 +4975,13 @@
       "exchange": "استبدال",
       "refund": "استرداد"
     },
+    "reasons": {
+      "defective": "المنتج معيب أو تالف",
+      "wrong_item": "وصلني منتج غلط",
+      "not_as_described": "لا يطابق الوصف",
+      "changed_mind": "غيرت رأيي",
+      "other": "أخرى"
+    },
     "list": {
       "loading": "جارٍ تحميل الإرجاعات...",
       "empty": "مفيش مرتجعات",
@@ -9102,7 +9109,11 @@
     "getAddonCta": "خدها كإضافة",
     "orAddFeature": "أو ضيف الميزة دي بس بـ {price} في الشهر.",
     "noSoldPlan": "الميزة دي مش جزء من باقة بتتباع. بنفعّلها لمتجر بعينه من فريقنا، كلّمنا لو محتاجها.",
-    "contactOnlyCta": "كلّم فريقنا"
+    "contactOnlyCta": "كلّم فريقنا",
+    "mailUpgradeSubject": "طلب ترقية",
+    "mailUpgradeBody": "ممكن ترقّوا متجري ({storeId}) علشان ميزة «{feature}» تشتغل؟",
+    "mailOnSubject": "تشغيل ميزة على متجري",
+    "mailOnBody": "ممكن تشغّلوا «{feature}» لمتجري ({storeId})؟"
   },
   "aiTools": {
     "title": "أدوات الذكاء الاصطناعي",
