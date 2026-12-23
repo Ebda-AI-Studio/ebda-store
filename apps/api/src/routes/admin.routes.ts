@@ -1844,7 +1844,12 @@ router.put(
               messageEn:
                 'An account e-mail is changed by its owner through the verified flow that confirms the new address and notifies the old one.',
               messageAr:
-                'صاحب الحساب هو اللي بيغيّر بريده بنفسه من خطوات التحقق، وبتأكد البريد الجديد وتبلّغ البريد القديم.',
+                'صاحب الحساب بس هو اللي يقدر يغيّر بريده، من خطوات التحقق. بنأكد البريد الجديد ونبلّغ البريد القديم.',
+              // the admin reads Arabic from `details` only
+              details: {
+                messageAr:
+                  'صاحب الحساب بس هو اللي يقدر يغيّر بريده، من خطوات التحقق. بنأكد البريد الجديد ونبلّغ البريد القديم.',
+              },
             },
           });
           return;

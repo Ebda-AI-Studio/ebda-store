@@ -12,6 +12,7 @@ import { shippingAddressNotAnonymized } from './order-anonymize-where';
 import { inngest } from '../client';
 import { sweepPendingErasures } from '../../../services/pending-erasure-sweep';
 import { rollUpAiCallMeter } from '../../../services/ai-call-meter-rollup';
+import { countPushShoppersAcrossStores } from '../../../services/push-shopper-count';
 import { auditLog } from '../../../middleware/security';
 import { purgeReplaceBackupsAcrossStores } from '../../../services/catalogue-replace-backup.service';
 import {
@@ -162,6 +163,13 @@ export const searchLogPurge: JobDef = inngest.createFunction(
       },
       'ai-call-meter-rollup: completed'
     );
+    // TEMPORARY (GROUP-A-1222): totals to read before the web push switch is fixed. After the purges, and never fails the run.
+    try {
+      const push = await step.run('count-push-shoppers', () => countPushShoppersAcrossStores());
+      logger.info(push, 'push-shopper-count: completed');
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.name }, 'push-shopper-count: failed');
+    }
     // Loud, after every other store was purged: the run fails, so the failure watch sees it.
     if (failedStores > 0 || replace.failedStores > 0 || meter.failedStores > 0) {
       throw new Error(
