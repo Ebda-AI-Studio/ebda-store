@@ -58,7 +58,17 @@ vi.mock('@api/services/platform/cutover', async importOriginal => ({
 }));
 vi.mock('@ebda/database', async importOriginal => ({
   ...(await importOriginal<object>()),
-  prisma: {},
+  prisma: {
+    // no platform VAT row = VAT off
+    systemSetting: { findUnique: async () => null },
+    plan: {
+      findUnique: async () => ({
+        code: 'growth',
+        priceMonthlyMinor: 349000,
+        priceYearlyMinor: 3490000,
+      }),
+    },
+  },
   runInStoreScope: (_id: string, fn: () => unknown) => fn(),
   withStore: async (_id: string, fn: (t: unknown) => unknown) =>
     fn({
@@ -129,17 +139,20 @@ const waiting = {
   id: `platform-payment-alert-${CLAIM}`,
   data: { storeId: STORE, claimId: CLAIM },
 };
-const submit = () =>
+const submit = (addon = true) =>
   submitSubscriptionReceipt({
     storeId: STORE,
     receiptId: 'r1',
     fields: { reference: '123456789012' } as never,
-    addon: { planCode: 'addon:feature:product-faq', amountMinor: 5000 },
+    ...(addon ? { addon: { planCode: 'addon:feature:product-faq', amountMinor: 5000 } } : {}),
   });
 const run = (job: JobDef, name: string) =>
   job.handler({
     event: { name, data: { storeId: STORE, claimId: CLAIM } },
-    step: { run: async (_: string, fn: () => unknown) => fn() },
+    step: {
+      run: async (_: string, fn: () => unknown) => fn(),
+      sendEvent: async (_: string, e: unknown) => h.send(e),
+    },
     runId: 'test',
     attempt: 0,
   } as never);
@@ -161,6 +174,11 @@ afterEach(() => {
 describe('a receipt that waits for the operator raises the alert', () => {
   it('auto-confirm off (production today): the submit itself raises it, once, for this claim', async () => {
     await submit();
+    expect(h.send).toHaveBeenCalledExactlyOnceWith(waiting);
+  });
+
+  it('a plan receipt raises it exactly like an add-on receipt', async () => {
+    await submit(false);
     expect(h.send).toHaveBeenCalledExactlyOnceWith(waiting);
   });
 
@@ -234,6 +252,20 @@ describe('the alert reaches the operator', () => {
   it('a 200 that reached no device is reported as such, not as sent', async () => {
     answer({ id: '', errors: ['All included players are not subscribed'] });
     expect(await run(platformPaymentAlert, waiting.name)).toMatchObject({ push: 'no_devices' });
+  });
+
+  it('Telegram failed and no device was reached: the run fails, nobody was told', async () => {
+    h.alert.mockResolvedValueOnce('failed');
+    answer({ id: '' });
+    await expect(run(platformPaymentAlert, waiting.name)).rejects.toThrow(
+      'no operator was alerted'
+    );
+  });
+
+  it('Telegram failed but the push arrived: he was told, the run is fine', async () => {
+    h.alert.mockResolvedValueOnce('failed');
+    answer({ id: 'n1' });
+    expect(await run(platformPaymentAlert, waiting.name)).toMatchObject({ push: 'sent' });
   });
 
   it.each(['confirmed', 'rejected'])('a claim already %s sends nothing', async status => {

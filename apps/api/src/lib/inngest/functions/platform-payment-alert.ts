@@ -12,7 +12,7 @@ import { inngest } from '../client';
 const reviewUrl = () => new URL('/billing-events', config.adminUrl).toString();
 
 /**
- * A store's InstaPay payment to Ebda waits for a person: alert the platform operator at once, on the two channels every other operator
+ * A store's InstaPay payment to the platform waits for a person: alert the platform operator at once, on the two channels every other operator
  * alert already uses (the Telegram chat and the admin app push to every super_admin device). Before this the only word was the daily
  * reminder of the billing job, so a store that had paid waited until the operator happened to look.
  *
@@ -21,7 +21,7 @@ const reviewUrl = () => new URL('/billing-events', config.adminUrl).toString();
 export const platformPaymentAlert: JobDef = inngest.createFunction(
   {
     id: 'platform-payment-alert',
-    name: 'InstaPay payment to Ebda: alert the platform operator',
+    name: 'InstaPay: a store payment waits for review, alert the platform operator',
     idempotency: 'event.data.claimId',
     retries: 2,
     triggers: [{ event: PLATFORM_PAYMENT_WAITING_EVENT }],
@@ -79,6 +79,10 @@ export const platformPaymentAlert: JobDef = inngest.createFunction(
         url: reviewUrl(),
       })
     );
+    // Telegram keeps its throttle slot after a failure, so asking again at once would only answer "throttled": the run fails instead, and
+    // the job-failure path reports it. Two channels that are simply not set up (a local run) are not a failure.
+    if (telegram === 'failed' && push !== 'sent')
+      throw new Error(`platform payment ${claimId}: no operator was alerted (push ${push})`);
     return { telegram, push };
   }
 );
