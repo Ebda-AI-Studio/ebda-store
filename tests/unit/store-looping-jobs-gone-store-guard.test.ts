@@ -60,7 +60,9 @@ describe('gone-store handling (shared helper)', () => {
       .filter(f => !/storeHasNoDataHere/.test(readFileSync(f, 'utf8')))
       .map(f => f.slice(root.length + 1))
       // reconcile reads the Postgres side on purpose (postgresOnly) and is Node-only.
-      .filter(r => r !== 'lib/store-directory-reconcile.ts');
+      .filter(r => r !== 'lib/store-directory-reconcile.ts')
+      // audit-store-names reads names from the directory only, no store's own data.
+      .filter(r => r !== 'lib/audit-store-names.ts');
     expect(bad).toEqual([]);
   });
   it('the billing entry points that the daily job calls use the helper', () => {

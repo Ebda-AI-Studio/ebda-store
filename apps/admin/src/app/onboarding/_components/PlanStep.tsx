@@ -177,10 +177,10 @@ export function PlanStep({
               />
               <span
                 data-testid="plan-face"
-                className={`flex h-full flex-col rounded-lg border p-5 text-start md:p-4 transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
+                className={`flex h-full flex-col rounded-md border p-5 text-start md:p-4 transition-colors duration-150 motion-reduce:transition-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background ${
                   chosen
-                    ? 'border-primary bg-primary/5 ring-1 ring-primary'
-                    : 'border-border bg-card hover:bg-accent/50'
+                    ? 'border-primary ring-1 ring-primary'
+                    : 'border-border bg-card hover:border-foreground/40'
                 }`}
               >
                 <span className="flex items-start justify-between gap-3">

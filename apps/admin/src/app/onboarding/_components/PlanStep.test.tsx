@@ -202,4 +202,15 @@ describe('PlanStep', () => {
     expect(again.onDone).toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it('a plan card is the marketing pricing card: a hairline card, the chosen one marked by its border only (row 820, B2.2)', () => {
+    setup();
+    for (const code of ['basic', 'growth', 'business']) {
+      const face = card(code).querySelector('[data-testid="plan-face"]') as HTMLElement;
+      expect(face.className).toContain('rounded-md');
+      expect(face.className).not.toContain('bg-primary');
+    }
+    const chosen = card('growth').querySelector('[data-testid="plan-face"]') as HTMLElement;
+    expect(chosen.className).toContain('border-primary');
+  });
 });

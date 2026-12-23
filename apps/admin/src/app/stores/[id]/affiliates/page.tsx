@@ -26,6 +26,7 @@ import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 
 import { roundToMinor, REGION } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 type TabKey = 'affiliates' | 'config';
 
@@ -127,13 +128,17 @@ export default function AffiliatesPage() {
 
   // Latest-request-wins: a slower response for the previous filter/page must not repaint its rows.
   const beginRequest = useLatestRequest();
+  const [loadError, setLoadError] = useState<string | null>(null);
   const fetchAffiliates = useCallback(async () => {
     const isLatest = beginRequest();
     const qs = new URLSearchParams({ page: String(page), limit: '20' });
     if (statusFilter !== 'all') qs.set('status', statusFilter);
 
-    const { data } = await apiGet<AffiliatesEnvelope>(`/api/v1/stores/${storeId}/affiliates?${qs}`);
+    const { data, error } = await apiGet<AffiliatesEnvelope>(
+      `/api/v1/stores/${storeId}/affiliates?${qs}`
+    );
     if (!isLatest()) return;
+    setLoadError(error ? error.message : null);
     if (data) {
       const payload = data.affiliates !== undefined ? data : (data.data ?? data);
       setAffiliates(payload.affiliates ?? []);
@@ -325,6 +330,8 @@ export default function AffiliatesPage() {
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
         </div>
+      ) : loadError !== null ? (
+        <ErrorState message={loadError} onRetry={() => void fetchAll()} />
       ) : (
         <>
           {stats && <AffiliateStatsCards stats={stats} />}
