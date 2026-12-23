@@ -6856,6 +6856,7 @@
     "storeUnavailable": "المتجر غير متاح",
     "noStore": "بدون متجر",
     "actionLabels": {
+      "accounting_books_self_correct": "تم تغيير الترحيل الذاتي للدفاتر",
       "platform_closed_stores_viewed": "فتح قائمة المتاجر المقفولة",
       "platform_viewed": "فتح سجل التدقيق",
       "audit_platform_viewed": "فتح سجل التدقيق",

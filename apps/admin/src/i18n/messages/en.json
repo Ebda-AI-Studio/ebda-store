@@ -6856,6 +6856,7 @@
     "storeUnavailable": "Store unavailable",
     "noStore": "No store",
     "actionLabels": {
+      "accounting_books_self_correct": "Books self-correct switched",
       "platform_closed_stores_viewed": "Opened the closed stores list",
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
