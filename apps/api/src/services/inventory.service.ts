@@ -251,15 +251,14 @@ export class InventoryService {
       options?.sortBy === 'name' ? 'p.name' : options?.sortBy === 'sku' ? 'p.sku' : 'on_hand';
     const sortDir = options?.sortOrder === 'desc' ? 'DESC' : 'ASC';
 
-    const statusSql = options?.status
-      ? Prisma.sql`AND p.status::text = ${options.status}`
-      : Prisma.empty;
-    const trackedSql = options?.trackedOnly
-      ? Prisma.sql`AND p.track_inventory = true`
-      : Prisma.empty;
+    // conditions of the one statement below, switched by their parameters rather than by more SQL fragments
+    const status = options?.status ?? null;
+    const anyTracking = !options?.trackedOnly;
 
     const where = Prisma.sql`
-      WHERE p.store_id = ${storeId} AND p.deleted_at IS NULL ${searchSql} ${stockSql} ${statusSql} ${trackedSql}
+      WHERE p.store_id = ${storeId} AND p.deleted_at IS NULL ${searchSql} ${stockSql}
+        AND (${status}::text IS NULL OR p.status::text = ${status})
+        AND (${anyTracking} OR p.track_inventory = true)
     `;
 
     const [rows, [{ count }]] = await Promise.all([

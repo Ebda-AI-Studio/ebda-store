@@ -37,7 +37,10 @@ vi.mock('@api/lib/store-scoped-read', () => ({
   readInStoreContext: async (_s: string, fn: () => unknown) => fn(),
   runInStoreTenantContext: async (_s: string, fn: () => unknown) => fn(),
 }));
-vi.mock('@api/cf/bindings', () => ({ cfBindings: () => undefined }));
+vi.mock('@api/cf/bindings', () => ({
+  cfBindings: () => undefined,
+  cfWaitUntil: () => undefined,
+}));
 vi.mock('@api/lib/search/embedding-provider', () => ({ getEmbeddingProvider: () => null }));
 
 import type { TurnCtx } from '@ebda/shared/smart-layer';

@@ -101,10 +101,12 @@ describe('an answer never names or links a screen this shop does not have', () =
   });
 
   it('says it has no information when the whole answer was about such a screen, never "could not finish"', async () => {
-    for (const locale of ['ar', 'en'] as const)
-      expect(await answer('Open [[cap:order.eta-receipts]] to see them.', locale)).toBe(
-        NOT_COVERED_REPLY[locale]
-      );
+    // each shop is answered in its own language: an English sentence to an Arabic shop is refused before this rule is reached
+    for (const [locale, sentence] of [
+      ['ar', 'افتح [[cap:order.eta-receipts]] عشان تشوفها.'],
+      ['en', 'Open [[cap:order.eta-receipts]] to see them.'],
+    ] as const)
+      expect(await answer(sentence, locale)).toBe(NOT_COVERED_REPLY[locale]);
   });
 
   it('keeps the plain fact that it is not sent, and keeps everything for a shop that has it', async () => {

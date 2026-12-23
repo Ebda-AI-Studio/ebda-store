@@ -795,7 +795,7 @@ export class ProductService {
 
     const withTotalInventory = products.map(({ _count, ...p }) => ({
       ...p,
-      ...(otherPriced.has(p.id) ? { otherVariantPrices: true } : {}),
+      ...(otherPriced.has(p.id) ? { variantsDiffer: true } : {}),
       // Keyed on the real variant rows, not the `hasVariants` column, which can drift.
       totalInventory: _count.variants > 0 ? (variantSumByProduct.get(p.id) ?? 0) : p.inventory,
       variantCount: _count.variants,

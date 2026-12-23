@@ -116,7 +116,7 @@ const orderRow = (o: unknown): Rec => {
 };
 
 const ORDER_STATUS_NOTE =
-  "`status` is the admin's own word for the order: say it exactly as given in the language of the question (Confirmed = the shop accepted it; it is NOT the same as shipped or delivered, which have their own words and dates).";
+  "`status` is the admin's word: say it exactly, in the question's language. Confirmed = the shop accepted it, NOT the same as shipped or delivered.";
 
 /** Rows the model did not see: it must say there are more, and never read a most/least off a page in another order. */
 function notShown(total: number | null, shown: number): Rec {
@@ -254,7 +254,7 @@ const COUNT_NAMES: Readonly<Record<string, string>> = {
   allTimeCustomers: 'customersWhoEverOrdered',
 };
 const COUNT_NOTE =
-  '`activeProducts` = products on sale: say "active" with it; all products: list_products. `customersWhoOrdered` = this window; `customersWhoEverOrdered` = with an order. For how many customers: list_customers.';
+  '`activeProducts` = on sale, say "active"; all: list_products. `customersWhoOrdered` = this window, `customersWhoEverOrdered` = ever. Customers: list_customers.';
 /** The threshold the dashboard read uses when the assistant names none. */
 const LOW_STOCK_AT = 10;
 
@@ -355,7 +355,7 @@ export function shapeProducts(result: unknown, priceSorted = false): Rec {
     shown: rows.length,
     ...notShown(total, rows.length),
     // the guard reads this and tells the merchant which price was compared (ai-guard.ts)
-    ...(priceSorted && arr(r.products).some(p => rec(p).otherVariantPrices === true)
+    ...(priceSorted && arr(r.products).some(p => rec(p).variantsDiffer === true)
       ? { priceBasis: 'product-price' }
       : {}),
     products: rows,

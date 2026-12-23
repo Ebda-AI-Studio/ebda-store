@@ -69,9 +69,9 @@ describe('ProductService.list', () => {
     const marks = async (priceSort?: 'price_desc') =>
       (
         (await ProductService.list('s', { priceSort, limit: 10 })).products as Array<{
-          otherVariantPrices?: boolean;
+          variantsDiffer?: boolean;
         }>
-      ).map(p => p.otherVariantPrices === true);
+      ).map(p => p.variantsDiffer === true);
     expect(await marks('price_desc')).toEqual([false, true]);
     // no price order, no extra read
     m.variantPrices.mockClear();

@@ -68,13 +68,13 @@ beforeEach(() => {
 describe('the sort and the filter reach the query', () => {
   it("the mark for a variant at another price survives the read's row summary", async () => {
     m.productList.mockResolvedValue({
-      products: [{ ...product('a'), otherVariantPrices: true }, product('b')],
+      products: [{ ...product('a'), variantsDiffer: true }, product('b')],
       pagination: { total: 2 },
     });
     const out = (await call('admin_list_products', { sort: 'price_high', limit: 10 })) as {
-      products: Array<{ otherVariantPrices?: boolean }>;
+      products: Array<{ variantsDiffer?: boolean }>;
     };
-    expect(out.products.map(p => p.otherVariantPrices === true)).toEqual([true, false]);
+    expect(out.products.map(p => p.variantsDiffer === true)).toEqual([true, false]);
   });
 
   it.each([
@@ -209,9 +209,9 @@ describe('the list tools', () => {
   ] as const)(
     '%s: an answer read off a price order says which price it compared',
     async (l, line) => {
-      const answer = async (args: unknown, otherVariantPrices = true, said = '') => {
+      const answer = async (args: unknown, variantsDiffer = true, said = '') => {
         const { out } = await run('list_products', args, {
-          products: [{ id: '1', name: 'Ring', otherVariantPrices }],
+          products: [{ id: '1', name: 'Ring', variantsDiffer }],
           pagination: { total: 1 },
         });
         const ai = {

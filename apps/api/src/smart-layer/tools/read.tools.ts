@@ -245,12 +245,13 @@ export function readTools(d: ToolDeps): ToolSpec[] {
           type: 'string',
           enum: ['price_high', 'price_low', 'stock_high', 'stock_low'],
           description:
-            'ALWAYS set it for most/least expensive or most/least stock (price = the product price, not variant prices)',
+            'ALWAYS set it for most/least expensive or most/least stock (price = the product price, not variant prices). A price order is never sent with `stock`.',
         },
         stock: {
           type: 'string',
           enum: ['low', 'out'],
-          description: 'only products that are almost sold out (low) or sold out (out)',
+          description:
+            'only products that are almost sold out (low) or sold out (out); never with a price sort',
         },
       }),
       read: async (ctx, a) =>
@@ -486,7 +487,10 @@ export function readTools(d: ToolDeps): ToolSpec[] {
         })
         .strict(),
       jsonSchema: js({
-        query: { type: 'string' },
+        query: {
+          type: 'string',
+          description: 'a name, phone or email; never with `period`, `from` or `to`',
+        },
         period: { type: 'string', enum: [...ASSISTANT_PERIODS], description: PERIOD_DESC },
         from: {
           type: 'string',

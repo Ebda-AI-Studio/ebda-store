@@ -80,9 +80,8 @@ function deriveCustomerName(o: {
  *  - street-level address and phone are never included.
  */
 export const DELIVERY_FIELDS_NOTE =
-  'delivery.slot is always null (checkout does not capture a delivery slot). ' +
-  'delivery.method is the carrier of a booked shipment and null when none was booked. ' +
-  'area/governorate identify the delivery zone; street address and phone are not returned.';
+  'delivery.slot is always null (never captured). delivery.method = carrier of the booked shipment, else null. ' +
+  'area/governorate = zone; no street or phone.';
 
 interface ShipmentSummary {
   carrier: string;
@@ -143,7 +142,7 @@ function productSummary(p: ProductRows['products'][number] | ProductDetail) {
     price: p.price,
     compareAtPrice: p.compareAtPrice ?? undefined,
     // set by a price order only (ProductService.list): a variant of this product sells at another price
-    otherVariantPrices: 'otherVariantPrices' in p ? p.otherVariantPrices : undefined,
+    variantsDiffer: 'variantsDiffer' in p ? p.variantsDiffer : undefined,
     // `products.inventory` is stock ONLY for a product with no variants; for a
     // variant product it is unused and stays 0. Reading it directly is the
     // defect that filled the Low Stock Alerts card with well-stocked products

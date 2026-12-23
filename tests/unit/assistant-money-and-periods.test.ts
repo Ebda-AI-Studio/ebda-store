@@ -196,7 +196,7 @@ describe('MCP-backed reads never give the model a raw amount', () => {
           customer: null,
         },
       ],
-      pagination: { page: 1, limit: 10, total: 10, totalPages: 1 },
+      meta: { page: 1, limit: 10, total: 10, totalPages: 1 },
     });
     h.products.mockResolvedValue({
       products: [
@@ -367,7 +367,7 @@ describe('periods: the model never works out a date', () => {
     h.orders.mockClear();
     h.orders.mockResolvedValue({
       orders: [],
-      pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
+      meta: { page: 1, limit: 10, total: 0, totalPages: 1 },
     });
     await run('list_orders', { period: 'yesterday' });
     const o = h.orders.mock.calls[0]![1] as { from: Date; to: Date };

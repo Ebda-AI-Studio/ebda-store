@@ -22,20 +22,21 @@ const SPEAKS_OF_OUR_OR_THE_STORES_CHARGES =
   /\b(?:plans?|subscri\w*|shipping|ships?|deliver\w*|fees?|commission|refunds?|polic\w*|price[ds]?|pricing|month\w*|year\w*|charges?|costs?|minimum|tax(?:es)?)\b|باقه|باقات|خطه|اشتراك|شحن|توصيل|مصاريف|رسوم|عموله|فاتوره|استرجاع|سعر|اسعار|شهري|سنوي|الشهر|السنه|تكلف|ضريب|ضرايب|ضرائب|الحد الادني|عند الاستلام|\brenew\w*|تجديد|يجدد|يتجدد|تتجدد/;
 // The windows an answer names, each with the period a read must have had. NOT "a month" / "في الشهر", which is how a charge is written.
 // (a week has no preset of its own: the last 7 days or a typed range answers it)
+// Matched on folded text, where typed digits are already 0-9.
 const WINDOWS: ReadonlyArray<readonly [readonly string[], RegExp]> = [
   [['today'], /\btoday\b|النهارده|النهاردا|(?<!\p{L})اليوم(?!\p{L})/gu],
   [['yesterday'], /\byesterday\b|امبارح|(?<!\p{L})امس(?!\p{L})/gu],
   [
     ['last_7', 'custom'],
-    /\b(?:this|last|past) week\b|\b(?:last|past) (?:7|seven) days\b|الاسبوع(?: (?:ده|دا|دي|الحالي|اللي فات|الماضي|الفايت))?|اخر (?:7|٧|سبع|سبعه) (?:ايام|يوم)/g,
+    /\b(?:this|last|past) week\b|\b(?:last|past) (?:7|seven) days\b|الاسبوع(?: (?:ده|دا|دي|الحالي|اللي فات|الماضي|الفايت))?|اخر (?:7|سبع|سبعه) (?:ايام|يوم)/g,
   ],
   [
     ['last_30'],
-    /\b(?:last|past) (?:30|thirty) days\b|\bthe past month\b|اخر (?:30|٣٠|تلاتين|ثلاثين) يوم/g,
+    /\b(?:last|past) (?:30|thirty) days\b|\bthe past month\b|اخر (?:30|تلاتين|ثلاثين) يوم/g,
   ],
   [
     ['last_90'],
-    /\b(?:last|past) (?:90|ninety) days\b|\b(?:last|past) (?:3|three) months\b|اخر (?:90|٩٠|تسعين) يوم|اخر (?:3|٣|تلات|ثلاث) (?:شهور|اشهر)/g,
+    /\b(?:last|past) (?:90|ninety) days\b|\b(?:last|past) (?:3|three) months\b|اخر (?:90|تسعين) يوم|اخر (?:3|تلات|ثلاث) (?:شهور|اشهر)/g,
   ],
   [['last_month'], /\blast month\b|الشهر (?:اللي فات|الماضي|الفايت)/g],
   [
