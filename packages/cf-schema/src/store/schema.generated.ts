@@ -1375,6 +1375,66 @@ export const fxRateEntries = sqliteTable('fx_rate_entries', {
 });
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const gatewayPayoutLines = sqliteTable('gateway_payout_lines', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  payoutId: text('payout_id').notNull(),
+  storeId: text('store_id').notNull(),
+  lineNo: integer('line_no').notNull(),
+  kind: text('kind').notNull(),
+  transactionRef: text('transaction_ref'),
+  orderRef: text('order_ref'),
+  paymentId: text('payment_id'),
+  orderId: text('order_id'),
+  grossAmount: integer('gross_amount'),
+  feeAmount: integer('fee_amount'),
+  netAmount: integer('net_amount'),
+  appliedAmount: integer('applied_amount').notNull().default(0),
+  reviewReason: text('review_reason'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+  cancelledAt: integer('cancelled_at', { mode: 'timestamp_ms' }),
+  cancelledBy: text('cancelled_by'),
+  cancelledReason: text('cancelled_reason'),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
+export const gatewayPayouts = sqliteTable('gateway_payouts', {
+  id: text('id')
+    .primaryKey()
+    .notNull()
+    .$defaultFn(() => crypto.randomUUID()),
+  storeId: text('store_id').notNull(),
+  provider: text('provider').notNull(),
+  payoutRef: text('payout_ref').notNull(),
+  payoutKey: text('payout_key').notNull(),
+  payoutDate: integer('payout_date', { mode: 'timestamp_ms' }).notNull(),
+  currency: text('currency').notNull().default('EGP'),
+  grossAmount: integer('gross_amount').notNull().default(0),
+  feeAmount: integer('fee_amount').notNull().default(0),
+  netAmount: integer('net_amount').notNull().default(0),
+  reportedNet: integer('reported_net'),
+  cellsHash: text('cells_hash').notNull(),
+  format: text('format').notNull(),
+  formatVerified: integer('format_verified', { mode: 'boolean' }).notNull().default(false),
+  lineCount: integer('line_count').notNull().default(0),
+  status: text('status').notNull(),
+  holdReason: text('hold_reason'),
+  journalEntryId: text('journal_entry_id'),
+  createdBy: text('created_by'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+  undoneAt: integer('undone_at', { mode: 'timestamp_ms' }),
+  undoneBy: text('undone_by'),
+  undoneReason: text('undone_reason'),
+  undoneBankTransactionIds: text('undone_bank_transaction_ids'),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const goldRateSettings = sqliteTable('gold_rate_settings', {
   storeId: text('store_id').primaryKey().notNull(),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),

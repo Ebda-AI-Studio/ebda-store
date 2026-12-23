@@ -6856,6 +6856,10 @@
     "storeUnavailable": "Store unavailable",
     "noStore": "No store",
     "actionLabels": {
+      "finance_gateway_payout_imported": "Card payout imported",
+      "finance_gateway_payout_undone": "Card payout undone",
+      "finance_gateway_payout_line_settled": "Payout line settled",
+      "finance_gateway_payout_line_unsettled": "Payout line unsettled",
       "platform_closed_stores_viewed": "Opened the closed stores list",
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
@@ -7239,6 +7243,10 @@
       }
     },
     "detailLabels": {
+      "confirmSeparate": "Confirmed separately",
+      "payouts": "Payouts",
+      "reversedEntry": "Reversed entry",
+      "payoutId": "Payout",
       "shown": "Stores shown",
       "mode": "Mode",
       "topic": "Topic",
@@ -7511,6 +7519,8 @@
       "false": "No"
     },
     "entityLabels": {
+      "gateway_payout": "Card payout",
+      "gateway_payout_line": "Payout line",
       "shopify_import_item": "Item imported from Shopify",
       "store": "Store",
       "user": "User",

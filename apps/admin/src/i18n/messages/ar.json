@@ -6856,6 +6856,10 @@
     "storeUnavailable": "المتجر غير متاح",
     "noStore": "بدون متجر",
     "actionLabels": {
+      "finance_gateway_payout_imported": "سجّل تحصيل البطاقات",
+      "finance_gateway_payout_undone": "رجّع تحصيل البطاقات",
+      "finance_gateway_payout_line_settled": "سوّى بند التحصيل",
+      "finance_gateway_payout_line_unsettled": "لغى تسوية بند التحصيل",
       "platform_closed_stores_viewed": "فتح قائمة المتاجر المقفولة",
       "platform_viewed": "فتح سجل التدقيق",
       "audit_platform_viewed": "فتح سجل التدقيق",
@@ -7239,6 +7243,10 @@
       }
     },
     "detailLabels": {
+      "confirmSeparate": "اتأكد لوحده",
+      "payouts": "التحصيلات",
+      "reversedEntry": "قيد معكوس",
+      "payoutId": "التحصيل",
       "shown": "المتاجر المعروضة",
       "mode": "الوضع",
       "topic": "الموضوع",
@@ -7511,6 +7519,8 @@
       "false": "لا"
     },
     "entityLabels": {
+      "gateway_payout": "تحصيل من شركة البطاقات",
+      "gateway_payout_line": "بند التحصيل",
       "shopify_import_item": "حاجة جاية من شوبيفاي",
       "store": "متجر",
       "user": "مستخدم",
