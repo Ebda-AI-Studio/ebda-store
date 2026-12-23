@@ -14,7 +14,10 @@ vi.mock('@api/lib/inngest/client', () => ({ inngest: { send: vi.fn() } }));
 vi.mock('@api/lib/repo-factory', () => ({ storeWritesToDo: async () => false }));
 vi.mock('@api/lib/store-create-do', () => ({ ownerStores: vi.fn() }));
 vi.mock('@api/lib/identity-client', () => ({ getAccountState: vi.fn() }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/billing/billing-parent', () => ({ sortOwnerStores: (x: unknown) => x }));
 vi.mock('@api/services/account-closure-guard', () => ({ BILLED_SUBSCRIPTION_STATUSES: [] }));
 vi.mock('@api/services/store-closure.service', () => ({ moneyInFlight: vi.fn() }));

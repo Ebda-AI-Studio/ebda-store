@@ -37,6 +37,7 @@ import {
   auditLogStrict,
   uploadLimiter,
   dailyUploadLimiter,
+  adminReadLimiter,
 } from '../middleware/security';
 import { config } from '../config';
 import { getAuthUser, resolvePublicStoreId } from '../utils/store-helpers';
@@ -1229,6 +1230,7 @@ router.post(
 router.get(
   '/status/:transactionId',
   authenticate,
+  adminReadLimiter, // each call asks the gateway
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { transactionId } = req.params;
@@ -1619,6 +1621,7 @@ router.post(
 router.get(
   '/order/:orderId',
   authenticate,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orderId } = req.params;
@@ -1691,54 +1694,59 @@ async function resolvePaymentEventsStoreD1(
   return access.ok ? { storeId, paymentId } : null;
 }
 
-router.get('/:id/events', authenticate, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const user = getAuthUser(req);
-    const { id: paymentId } = req.params;
+router.get(
+  '/:id/events',
+  authenticate,
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = getAuthUser(req);
+      const { id: paymentId } = req.params;
 
-    // The payment's store is found by a GUARDED definer (an active super_admin, or the owner /
-    // staff of that payment's store; anyone else sees "not found"), then the events are read
-    // inside that store's scope. Under strict RLS a contextless read would see no row at all.
-    // After the `access` cutover the Postgres definer's staff branch reads a frozen/emptied copy, so access is decided from
-    // D1 instead: the payment's store by exact id, then the same gate every admin route uses (owner, live staff, super_admin).
-    const owner = (await onAccessD1())
-      ? await resolvePaymentEventsStoreD1(user, paymentId)
-      : await resolvePaymentEventsStore({ actorUserId: user.userId, paymentId });
-    if (!owner) {
-      res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Payment not found' },
-      });
-      return;
+      // The payment's store is found by a GUARDED definer (an active super_admin, or the owner /
+      // staff of that payment's store; anyone else sees "not found"), then the events are read
+      // inside that store's scope. Under strict RLS a contextless read would see no row at all.
+      // After the `access` cutover the Postgres definer's staff branch reads a frozen/emptied copy, so access is decided from
+      // D1 instead: the payment's store by exact id, then the same gate every admin route uses (owner, live staff, super_admin).
+      const owner = (await onAccessD1())
+        ? await resolvePaymentEventsStoreD1(user, paymentId)
+        : await resolvePaymentEventsStore({ actorUserId: user.userId, paymentId });
+      if (!owner) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Payment not found' },
+        });
+        return;
+      }
+
+      const events = await readPayment(owner.storeId, db =>
+        db.paymentEvent.findMany({
+          where: { storeId: owner.storeId, paymentId: owner.paymentId },
+          orderBy: { occurredAt: 'desc' },
+          select: {
+            id: true,
+            eventType: true,
+            fromStatus: true,
+            toStatus: true,
+            provider: true,
+            // providerPayload is intentionally omitted from the LIST shape —
+            // payloads can be large + may contain PII. The single-event
+            // endpoint below returns it gated to super_admin.
+            details: true,
+            triggeredByUserId: true,
+            occurredAt: true,
+            createdAt: true,
+          },
+          take: 200,
+        })
+      );
+
+      res.json({ success: true, data: { events } });
+    } catch (error) {
+      next(error);
     }
-
-    const events = await readPayment(owner.storeId, db =>
-      db.paymentEvent.findMany({
-        where: { storeId: owner.storeId, paymentId: owner.paymentId },
-        orderBy: { occurredAt: 'desc' },
-        select: {
-          id: true,
-          eventType: true,
-          fromStatus: true,
-          toStatus: true,
-          provider: true,
-          // providerPayload is intentionally omitted from the LIST shape —
-          // payloads can be large + may contain PII. The single-event
-          // endpoint below returns it gated to super_admin.
-          details: true,
-          triggeredByUserId: true,
-          occurredAt: true,
-          createdAt: true,
-        },
-        take: 200,
-      })
-    );
-
-    res.json({ success: true, data: { events } });
-  } catch (error) {
-    next(error);
   }
-});
+);
 
 /**
  * GET /payments/events/:eventId/payload
@@ -1750,6 +1758,7 @@ router.get('/:id/events', authenticate, async (req: Request, res: Response, next
 router.get(
   '/events/:eventId/payload',
   authenticate,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const user = getAuthUser(req);

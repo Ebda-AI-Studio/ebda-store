@@ -100,7 +100,10 @@ vi.mock('@api/middleware/rbac', () => ({
 }));
 
 const auditLog = vi.fn().mockResolvedValue(undefined);
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminSearchLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   auditLog: (...a: unknown[]) => auditLog(...a),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   exportLimiter: (_req: any, _res: any, next: any) => next(),

@@ -15,12 +15,18 @@ import express from 'express';
 import { authenticate } from '@api/middleware/auth';
 import {
   isLimiter,
+  limitersBeforeSignIn,
   mountPrefix,
   unlimitedAuthenticatedGets,
   type Layer,
 } from '../helpers/rate-limit-walk';
 import { limitPlanOf } from '@api/middleware/limit-plan';
-import { adminPollLimiter, adminReadLimiter, writeLimiter } from '@api/middleware/security';
+import {
+  adminPollLimiter,
+  adminReadLimiter,
+  exportLimiter,
+  writeLimiter,
+} from '@api/middleware/security';
 import lifecycleEmailsRoutes from '@api/routes/lifecycle-emails.routes';
 import setupGuideRoutes from '@api/routes/setup-guide.routes';
 import paymentSettingsRoutes from '@api/routes/payment-settings.routes';
@@ -34,7 +40,7 @@ const chainOf = (router: unknown, method: string, path: string) =>
     .find(l => l.route?.path === path && l.route.methods[method])
     ?.route?.stack.map(h => h.handle) ?? [];
 
-const ALLOW_LIST_CAP = 283;
+const ALLOW_LIST_CAP = 133;
 
 describe('rate-limit coverage invariant', () => {
   it('the global limiter is an app-level middleware ahead of the API router', async () => {
@@ -69,6 +75,17 @@ describe('rate-limit coverage invariant', () => {
     expect(
       listed.filter(r => !found.includes(r)),
       'now limited or gone: remove from the list'
+    ).toEqual([]);
+  }, 60_000);
+
+  it('a per-person limiter runs after the sign-in, so staff behind one address do not share it', async () => {
+    const api = await loadApiRoutes();
+    expect(
+      limitersBeforeSignIn((api as unknown as { stack: Layer[] }).stack, [
+        adminReadLimiter,
+        adminPollLimiter,
+        exportLimiter,
+      ])
     ).toEqual([]);
   }, 60_000);
 

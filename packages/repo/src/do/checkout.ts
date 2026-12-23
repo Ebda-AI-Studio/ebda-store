@@ -208,7 +208,8 @@ export const sameContactParams = (phone: string | null, email: string | null) =>
 // its units: the order stays payable for a retry and nothing else closes it; Ruling INV-AUDIT-2).
 const OPEN =
   "status IN ('pending', 'awaiting_payment_confirmation') AND payment_status IN ('unpaid', 'failed') AND deleted_at IS NULL";
-const LIVE = "status NOT IN ('cancelled', 'refunded')";
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/hot-path-index-plans.test.ts
+export const LIVE = "status NOT IN ('cancelled', 'refunded')";
 
 interface OrderLine {
   productId: string;

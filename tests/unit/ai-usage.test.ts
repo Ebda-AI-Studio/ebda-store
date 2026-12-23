@@ -60,7 +60,9 @@ vi.mock('../../apps/api/src/middleware/rbac', () => ({
     },
 }));
 
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 

@@ -45,7 +45,9 @@ vi.mock('../../apps/api/src/lib/repo-factory', () => ({
     },
   }),
 }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn(async () => undefined),
 }));
 vi.mock('../../apps/api/src/lib/logger', () => ({

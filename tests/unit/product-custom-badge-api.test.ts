@@ -74,7 +74,10 @@ vi.mock('@api/middleware/feature-gate', () => ({
       next(),
 }));
 
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminSearchLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   auditLog: vi.fn(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   publicTenantLimiter: (_req: any, _res: any, next: any) => next(),

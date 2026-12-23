@@ -148,5 +148,7 @@ describe('new product form', () => {
     fill('fields.nameAr', '120');
     fireEvent.submit(document.querySelector('form') as HTMLFormElement);
     await waitFor(() => expect(photos.disabled).toContain(true));
+    // let the submit settle: ending with it open makes the page set state after the test environment is gone
+    await waitFor(() => expect(push).toHaveBeenCalled());
   });
 });

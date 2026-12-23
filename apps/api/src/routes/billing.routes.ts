@@ -39,7 +39,12 @@ import {
   InstapayReceiptService,
   toReceiptView,
 } from '../services/payment-providers/instapay-receipt.service';
-import { uploadLimiter, dailyUploadLimiter } from '../middleware/security';
+import {
+  adminPollLimiter,
+  adminReadLimiter,
+  uploadLimiter,
+  dailyUploadLimiter,
+} from '../middleware/security';
 import { auditLog } from '../middleware/security';
 import { config } from '../config';
 import { AppError } from '../middleware/error-handler';
@@ -75,6 +80,7 @@ router.get(
   authenticate,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -163,13 +169,18 @@ const checkoutSchema = z.object({
 });
 
 /** GET /invoices — this store's charges (checkouts, renewals, upgrades, refunds). */
-router.get('/invoices', ...guard, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    res.json({ success: true, data: { charges: await listStoreCharges(req.params.storeId) } });
-  } catch (err) {
-    next(err);
+router.get(
+  '/invoices',
+  ...guard,
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: { charges: await listStoreCharges(req.params.storeId) } });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 /** POST /checkout — hosted card page + first charge. Refuses a plan with no price. */
 router.post('/checkout', ...writeGuard, async (req: Request, res: Response, next: NextFunction) => {
@@ -190,6 +201,7 @@ router.post('/checkout', ...writeGuard, async (req: Request, res: Response, next
 router.get(
   '/checkout/return',
   ...writeGuard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const hint = getBillingProvider().parseReturn(req.query as Record<string, unknown>);
@@ -295,13 +307,18 @@ router.post(
 );
 
 /** GET /payment-claims — this store's "I paid" submissions and their review status. */
-router.get('/payment-claims', ...guard, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    res.json({ success: true, data: { claims: await listStoreClaims(req.params.storeId) } });
-  } catch (err) {
-    next(err);
+router.get(
+  '/payment-claims',
+  ...guard,
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ success: true, data: { claims: await listStoreClaims(req.params.storeId) } });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 /**
  * POST /payment-claims — RETIRED (money batch A): a reference alone is no longer
@@ -386,6 +403,7 @@ router.post(
 router.get(
   '/receipts/:receiptId',
   ...guard,
+  adminPollLimiter, // the upload screen asks every 2 s while the receipt is read
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const receiptId = z.string().uuid().parse(req.params.receiptId);
@@ -449,6 +467,7 @@ router.post(
 router.get(
   '/change-plan/quote',
   ...guard,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { planCode } = z.object({ planCode: z.string().min(1).max(64) }).parse(req.query);

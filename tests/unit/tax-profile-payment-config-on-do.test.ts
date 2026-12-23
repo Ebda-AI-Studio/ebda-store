@@ -41,7 +41,9 @@ vi.mock('@api/lib/repo-factory', async importOriginal => {
     },
   };
 });
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: async (e: unknown) => void h.audit.push(e),
 }));
 vi.mock('@api/services/storage.service', () => ({

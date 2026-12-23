@@ -11,6 +11,7 @@ import {
   couponValidateDistinctLimiter,
   writeLimiter,
   publicTenantLimiter,
+  adminReadLimiter,
 } from '../middleware/security';
 import { CouponService } from '../services/coupon.service';
 import { resolveCustomerContext } from '../services/promotion-resolver';
@@ -159,6 +160,7 @@ async function withCategoryIds(
 router.get(
   '/:storeId/coupons',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('coupons'),
@@ -188,6 +190,7 @@ router.get(
 router.get(
   '/:storeId/coupons/:id',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('coupons'),

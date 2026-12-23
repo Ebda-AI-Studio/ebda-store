@@ -23,7 +23,10 @@ vi.mock('@ebda/database', () => ({
   prisma: {},
   withUser: (_id: string, fn: () => unknown) => fn(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/storage.service', () => ({ StorageService: {} }));
 vi.mock('@api/services/store.service', () => ({ bustStoreCachesById: vi.fn() }));
 vi.mock('@api/lib/after-tenant-commit', () => ({

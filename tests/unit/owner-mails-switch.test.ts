@@ -10,7 +10,10 @@ vi.mock('@api/lib/platform-db', () => ({
 vi.mock('@api/lib/platform-scope', () => ({
   withPlatformUser: (_u: string, fn: () => unknown) => fn(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: h.audit }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: h.audit,
+}));
 
 import {
   getOwnerMailsSwitch,

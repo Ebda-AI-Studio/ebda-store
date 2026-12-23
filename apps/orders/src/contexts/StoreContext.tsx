@@ -18,6 +18,9 @@ interface StoreContextType {
   setSelectedStoreId: (id: string) => void;
   selectedStore: Store | undefined;
   isLoading: boolean;
+  /** The shop list could not be read: not the same as an account with no shops. */
+  loadFailed: boolean;
+  reload: () => void;
 }
 
 const StoreContext = createContext<StoreContextType | null>(null);
@@ -33,7 +36,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     userId: string;
     stores: Store[];
     selectedStoreId: string | null;
+    failed: boolean;
   } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const own = loaded && loaded.userId === userId ? loaded : null;
 
   const setSelectedStoreId = useCallback((id: string) => {
@@ -53,9 +58,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async function fetchStores() {
       let storeList: Store[] = [];
       let selected: string | null = null;
+      let failed = false;
       try {
-        const { data } = await apiGet<{ stores?: Store[] } | Store[]>('/api/v1/admin/stores');
+        const { data, error } = await apiGet<{ stores?: Store[] } | Store[]>(
+          '/api/v1/admin/stores'
+        );
         if (cancelled) return;
+        if (error) failed = true;
         const raw = (data as { stores?: Store[] })?.stores ?? data;
         storeList = Array.isArray(raw) ? raw : [];
 
@@ -73,9 +82,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           selected = storeList[0].id;
         }
       } catch {
-        // store fetch failed — empty state shown
+        failed = true;
       } finally {
-        if (!cancelled) setLoaded({ userId: owner, stores: storeList, selectedStoreId: selected });
+        if (!cancelled)
+          setLoaded({ userId: owner, stores: storeList, selectedStoreId: selected, failed });
       }
     }
 
@@ -83,7 +93,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, attempt]);
+
+  const reload = useCallback(() => {
+    setLoaded(null);
+    setAttempt(n => n + 1);
+  }, []);
 
   const stores = own?.stores ?? NO_STORES;
   const selectedStoreId = own?.selectedStoreId ?? null;
@@ -95,7 +110,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <StoreContext.Provider
-      value={{ stores, selectedStoreId, setSelectedStoreId, selectedStore, isLoading }}
+      value={{
+        stores,
+        selectedStoreId,
+        setSelectedStoreId,
+        selectedStore,
+        isLoading,
+        loadFailed: own?.failed ?? false,
+        reload,
+      }}
     >
       <Fragment key={zone}>{children}</Fragment>
     </StoreContext.Provider>

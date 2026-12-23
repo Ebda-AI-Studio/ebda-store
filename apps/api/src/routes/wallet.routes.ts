@@ -7,7 +7,7 @@ import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import { tenantContext } from '../middleware/tenant-context';
-import { writeLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import {
   WalletService,
@@ -75,6 +75,7 @@ async function assertStoreCustomer(storeId: string, customerId: string, res: Res
 router.get(
   '/:storeId/wallets',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('customer_wallet'),
@@ -97,6 +98,7 @@ router.get(
 router.get(
   '/:storeId/customers/:customerId/wallet',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('customer_wallet'),

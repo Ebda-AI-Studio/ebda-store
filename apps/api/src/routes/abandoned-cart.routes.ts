@@ -10,6 +10,7 @@ import {
 } from '../services/cart-recovery-email.service';
 import { config } from '../config';
 import { tenantContext } from '../middleware/tenant-context';
+import { adminReadLimiter } from '../middleware/security';
 import { GUEST_CHECKOUT_LOOKBACK_DAYS, storeTakesGuestOrders } from '../lib/guest-checkout';
 
 const router = Router();
@@ -57,6 +58,7 @@ const upsertConfigSchema = z.object({
 router.get(
   '/:storeId/abandoned-carts/stats',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('abandoned_cart'),
@@ -88,6 +90,7 @@ router.get(
 router.get(
   '/:storeId/abandoned-carts/config',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('abandoned_cart'),
@@ -134,6 +137,7 @@ router.put(
 router.get(
   '/:storeId/abandoned-carts',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('abandoned_cart'),
@@ -162,6 +166,7 @@ router.get(
 router.get(
   '/:storeId/abandoned-carts/:id',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('abandoned_cart'),

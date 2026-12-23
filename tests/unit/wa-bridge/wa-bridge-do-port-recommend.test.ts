@@ -110,7 +110,10 @@ vi.mock('../../../apps/api/src/services/payment-providers/webhook-url', () => ({
   paymentWebhookUrl: vi.fn(),
 }));
 vi.mock('../../../apps/api/src/lib/payment-line-items', () => ({ buildPaymentLineItems: vi.fn() }));
-vi.mock('../../../apps/api/src/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('../../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('../../../apps/api/src/lib/inngest/client', () => ({ inngest: {} }));
 vi.mock('../../../apps/api/src/lib/buyer-identity', () => ({ ANONYMOUS_BUYER: 'x' }));
 vi.mock('../../../apps/api/src/lib/logger', () => ({

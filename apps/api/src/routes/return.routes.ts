@@ -5,7 +5,7 @@ import { z } from 'zod/v3';
 import { authenticate, customerUserId, rejectImpersonated } from '../middleware/auth';
 import { requirePermission, hasPermission, type Role } from '../middleware/rbac';
 import { ReturnService, REFUND_METHODS, GATEWAY_REFUND_METHODS } from '../services/return.service';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { requireStoreAccess, checkStoreAccess } from '../middleware/store-access';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 import { requireFeature } from '../middleware/feature-gate';
@@ -249,6 +249,7 @@ router.get(
 router.get(
   '/admin/list',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),
@@ -278,6 +279,7 @@ router.get(
 router.get(
   '/admin/stats',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),
@@ -519,6 +521,7 @@ router.post(
 router.get(
   '/admin/:id/refund-preview',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),
@@ -762,6 +765,7 @@ router.put(
 router.get(
   '/admin/:id/timeline',
   authenticate,
+  adminReadLimiter,
   requirePermission('returns:read'),
   requireStoreAccess,
   requireFeature('returns'),

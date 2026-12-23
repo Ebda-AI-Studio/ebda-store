@@ -63,7 +63,13 @@ describe('generated schema is current', () => {
       'cf-0015_newsletter_welcome_email_status',
       'cf-0016_gold_rates_append_only',
       'cf-0019_ai_write_marks',
+      'cf-0020_order_events_refund_index',
+      'cf-0021_hot_path_indexes',
     ]);
+    expect(STORE_MIGRATIONS[16].sql).toBe(
+      read('migrations/store/0020_order_events_refund_index.sql')
+    );
+    expect(STORE_MIGRATIONS[17].sql).toBe(read('migrations/store/0021_hot_path_indexes.sql'));
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
     expect(STORE_MIGRATIONS[3].sql).toBe(read('migrations/store/0004_template_current.sql'));
