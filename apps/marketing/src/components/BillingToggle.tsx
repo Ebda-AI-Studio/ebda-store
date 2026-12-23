@@ -29,7 +29,13 @@ export function BillingToggle({ locale, saving }: { locale: Locale; saving: numb
           onClick={() => pick(b)}
         >
           {t[b]}
-          {b === 'year' && saving > 0 && <span className="billing-save">{t.save}</span>}
+          {b === 'year' && saving > 0 && (
+            // a real space: without it the Arabic word joins the badge and loses its last letter's tail
+            <>
+              {' '}
+              <span className="billing-save">{t.save}</span>
+            </>
+          )}
         </button>
       ))}
     </div>

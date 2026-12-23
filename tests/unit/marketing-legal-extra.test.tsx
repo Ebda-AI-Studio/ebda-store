@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BRAND } from '../../packages/shared/src/brand';
+import { LEGAL_POLICIES } from '../../packages/shared/src/legal';
 import { LegalPage } from '../../apps/marketing/src/components/LegalPage';
 import { COPY } from '../../apps/marketing/src/lib/content';
 import sitemap from '../../apps/marketing/src/app/sitemap';
@@ -147,5 +148,15 @@ describe('LEGAL-1 extra legal pages', () => {
       'non-refundable'
     );
     expect(BRAND.legalUrls.refunds).toBe('https://ebda.app/refund/');
+  });
+});
+
+describe('privacy 1.4 tells merchants the backup period changed', () => {
+  const current = LEGAL_POLICIES.privacy.history.at(-1)!;
+  it('is material, and says so in both languages', () => {
+    expect(current.version).toBe('1.4');
+    expect(current.material).toBe(true);
+    expect(current.summary.en).toContain('some copies are kept for more than 30 days');
+    expect(current.summary.ar).toContain('بعضها يبقى أكثر من 30 يومًا');
   });
 });

@@ -1,3 +1,4 @@
+import '@/app/notice.css';
 import { SiteLink } from './SiteLink';
 import { PageLink } from './PageLink';
 import { featuresFaq, FEATURES_PAGE, MORE, THEMES, THEME_COPY } from '../lib/capabilities';
@@ -10,6 +11,9 @@ import { Footer } from './Footer';
 import { Header } from './Header';
 import { WhatsAppTeaser } from './WhatsAppTeaser';
 import { Product3D } from './Product3D';
+import { StoryPlay } from './StoryPlay';
+import { LooksShowcase } from './LooksShowcase';
+import { initialLooksFragment } from '../lib/looks-initial';
 import { WHATSAPP_PAGE } from '../lib/whatsapp-page';
 import { JsonLd } from './JsonLd';
 import { SetupHelp } from './SetupHelp';
@@ -36,6 +40,16 @@ export function FeaturesPage({ locale }: { locale: Locale }) {
           </p>
           <SetupHelp locale={locale} place="features" />
         </header>
+        <StoryPlay copy={COPY[locale].story} sampleNote={COPY[locale].hero.sampleNote} />
+        <section id="looks" className="page-sec looks" aria-labelledby="looks-h">
+          <h2 id="looks-h">{COPY[locale].looks.title}</h2>
+          <p className="lead">{COPY[locale].looks.lead}</p>
+          <LooksShowcase
+            copy={COPY[locale].looks}
+            rtl={locale === 'ar'}
+            initialHtml={initialLooksFragment()}
+          />
+        </section>
         {THEMES.map(theme => (
           <section
             key={theme.id}

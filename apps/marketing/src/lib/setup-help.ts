@@ -29,8 +29,9 @@ const PLACES: Record<string, Record<Locale, string>> = {
   features: { ar: 'صفحة المميزات', en: 'the features page' },
   compare: { ar: 'صفحة المقارنات', en: 'the comparisons page' },
   whatsapp: { ar: 'صفحة ابدأ شات', en: 'the Ebda Chat page' },
-  about: { ar: 'صفحة عن الستوديو', en: 'the about page' },
+  about: { ar: 'صفحة عن الاستوديو', en: 'the about page' },
   contact: { ar: 'صفحة التواصل', en: 'the contact page' },
+  support: { ar: 'صفحة الدعم', en: 'the support page' },
 };
 
 /** The page's name as the message says it; a page without its own name is "the site". */

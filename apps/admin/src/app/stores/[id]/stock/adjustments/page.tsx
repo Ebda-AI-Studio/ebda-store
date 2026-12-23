@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ErrorState';
 import type { Period, ResolvedDateRange } from '../../analytics/_components/types';
 import { resolveDateRange } from '../../analytics/_components/types';
-import { reportRangeQueryString, minorToDecimalString } from '@ebda/shared';
+import { localizeVariantTitle, reportRangeQueryString, minorToDecimalString } from '@ebda/shared';
 import { SignedNumber } from '@ebda/ui';
 import { EmptyState } from '@/components/EmptyState';
 
@@ -182,7 +182,7 @@ export default function StockAdjustmentsPage() {
                 <li key={item.id}>
                   {item.product ? productLabel(item.product, locale) : ''}
                   {item.variant
-                    ? ` (${(locale === 'ar' && item.variant.titleAr) || item.variant.title || item.variant.sku || ''})`
+                    ? ` (${localizeVariantTitle(item.variant.title, item.variant.titleAr, locale === 'ar') || item.variant.sku || ''})`
                     : ''}{' '}
                   <SignedNumber value={item.deltaQty} plus format={abs => String(abs)} />
                 </li>

@@ -1,8 +1,8 @@
 import type { CSSProperties } from 'react';
 
 /**
- * System journey (ebda-foundation design/DESIGN.md v2.1 "System journey hero", `journeyHtml` + `.ebda-journey`; Ruling: a hero is never a
- * demo-store screenshot). 4-5 hairline cards on the cream canvas joined by thin gold lines that light up in sequence (silver = in progress,
+ * System journey (ebda-foundation design/DESIGN.md v2.2 "System journey hero", `journeyHtml` + `.ebda-journey`; Ruling: a hero is never a
+ * demo-store screenshot). 4-5 boxless text steps on ONE thin gold line (no card, border or fill: DESIGN-V22-1) whose dots light up in sequence (silver = in progress,
  * gold = done). Real text in an <ol>; the lines are aria-hidden. Order follows `dir`. Transform and opacity only, plays once, static when
  * the visitor prefers reduced motion. The foundation is vendored by `ebda-foundation sync` only once tagged, so the CSS lives in globals.css
  * (`.jr`) with the same numbers.

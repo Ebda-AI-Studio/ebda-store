@@ -31,7 +31,7 @@
   "apps/api/src/app.ts": 2,
   "apps/api/src/cf/erasure/types.ts": 1,
   "apps/api/src/cf/modules/assistant-registry.mjs": 1,
-  "apps/api/src/cf/modules/help-corpus.mjs": 356,
+  "apps/api/src/cf/modules/help-corpus.mjs": 358,
   "apps/api/src/cf/public-edge-cache.ts": 1,
   "apps/api/src/cf/stubs/swagger.ts": 1,
   "apps/api/src/config/index.ts": 7,

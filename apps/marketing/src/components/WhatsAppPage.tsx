@@ -35,7 +35,11 @@ const FROM_MINOR = Math.min(
 /** The card's lines, from the package constant (never typed): seats and AI replies. */
 function packageLines(locale: Locale, pkg: WhatsAppPackageDef): string[] {
   const c = WHATSAPP_PAGE[locale].pricing;
-  return [c.members(pkg.features.members), c.aiCredits(pkg.features.ai_credits)];
+  return [
+    c.members(pkg.features.members),
+    c.aiCredits(pkg.features.ai_credits),
+    ...(pkg.features.campaigns ? [c.campaigns] : []),
+  ];
 }
 
 /** Label and value lines inside an example screen. */
@@ -153,6 +157,7 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
           <div className="wrap hero-inner">
             <div className="hero-copy">
               <h1 id="hero-h">{p.h1}</h1>
+              {CHAT_SELF_START ? null : <p className="hero-sub wa-soon">{p.soon.line}</p>}
               <p className="hero-sub">{p.lead}</p>
               <p className="actions">
                 <SiteLink href={start.href} locale={locale} className="btn btn-primary btn-lg">
@@ -276,7 +281,7 @@ export function WhatsAppPage({ locale }: { locale: Locale }) {
 
         <section className="section closing" aria-labelledby="wa-close-h">
           <div className="wrap">
-            <h2 id="wa-close-h">{p.closeH}</h2>
+            <h2 id="wa-close-h">{CHAT_SELF_START ? p.closeH : p.soon.closeH}</h2>
             <p className="lead">{CHAT_SELF_START ? p.closeP : p.closePMessage}</p>
             <p className="actions">
               <SiteLink href={start.href} locale={locale} className="btn btn-primary btn-lg">

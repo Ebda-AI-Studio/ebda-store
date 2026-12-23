@@ -14,13 +14,13 @@ export const VERTICALS = {
       h1: 'متجر أزياء بشكل يشبه البوتيك بتاعك.',
       lead: 'صور كبيرة، ولوك كامل في مكان واحد، وفاترينة للمناسبات. اختار الشكل اللي يناسب هدومك، وغيّر الألوان والصور بنفسك.',
       title: 'متجر أزياء أونلاين من غير مبرمج',
-      desc: 'ابدأ متجر أزياء بتلات أشكال جاهزة: أتيليه، لوك بوك، وفاترينة. صور كبيرة، ولوك كامل في مكان واحد، وتعديل بنفسك من الموبايل.',
+      desc: 'ابدأ متجر أزياء بأشكال جاهزة منها: أتيليه، لوك بوك، وفاترينة. صور كبيرة، ولوك كامل في مكان واحد، وتعديل بنفسك من الموبايل.',
     },
     en: {
       h1: 'A fashion store that looks like your boutique.',
       lead: 'Large photography, whole outfits in one place and an occasion window. Pick the look that suits your clothes and change colours and photos yourself.',
       title: 'An online fashion store, no developer needed',
-      desc: 'Open a fashion store with three ready looks: Atelier, Lookbook and Vitrine. Large photos, whole outfits in one place, edit it yourself from your phone.',
+      desc: 'Open a fashion store with ready looks such as Atelier, Lookbook and Vitrine. Large photos, whole outfits in one place, edit it yourself from your phone.',
     },
   },
   electronics: {
@@ -29,22 +29,22 @@ export const VERTICALS = {
       h1: 'متجر إلكترونيات العميل يلاقي فيه اللي عايزه بسرعة.',
       lead: 'كتالوج بيبدأ بالبحث، وشكل ليلي بدرجات النحاسي، وعرض لمنتج واحد في كل شاشة. اختار اللي يناسب منتجاتك.',
       title: 'متجر إلكترونيات أونلاين من غير مبرمج',
-      desc: 'ابدأ متجر إلكترونيات بتلات أشكال جاهزة: كتالوج، ليلي، ومعرض. بحث أولًا، وصفحة واضحة لكل منتج، وتعديل بنفسك من الموبايل.',
+      desc: 'ابدأ متجر إلكترونيات بتلات أشكال جاهزة: كتالوج، سوق الليل، وشو روم. بحث أولًا، وصفحة واضحة لكل منتج، وتعديل بنفسك من الموبايل.',
     },
     en: {
       h1: 'An electronics store where shoppers find what they want fast.',
       lead: 'A search-first catalogue, a night look in brass, and one product per screen. Pick what fits your products.',
       title: 'An online electronics store, no developer needed',
-      desc: 'Open an electronics store with three ready looks: Catalogue, Night and Showroom. Search first, a clear page per product, edit it yourself from your phone.',
+      desc: 'Open an electronics store with three ready looks: Catalogue, Night souq and Showroom. Search first, a clear page per product, edit it yourself from your phone.',
     },
   },
   beauty: {
     template: 'jasmine',
     ar: {
       h1: 'متجر عناية وجمال بيحكي عن مكوّنات منتجاتك.',
-      lead: 'تلات أشكال: صيدلية للمكوّنات، وبلوم للدرجات واللون، وكلينيك لروتين البشرة. اختار اللي يشبه علامتك.',
+      lead: 'تلات أشكال: عطارة للمكوّنات، وبلوم للدرجات واللون، وعيادة لروتين البشرة. اختار اللي يشبه علامتك.',
       title: 'متجر عناية وجمال أونلاين من غير مبرمج',
-      desc: 'ابدأ متجر عناية وجمال بتلات أشكال جاهزة: صيدلية، بلوم، وكلينيك. تعديل بنفسك من الموبايل وصور وألوان على ذوقك.',
+      desc: 'ابدأ متجر عناية وجمال بتلات أشكال جاهزة: عطارة، بلوم، وعيادة. تعديل بنفسك من الموبايل وصور وألوان على ذوقك.',
     },
     en: {
       h1: 'A beauty store that tells the story of your ingredients.',
@@ -57,15 +57,15 @@ export const VERTICALS = {
     template: 'lamma',
     ar: {
       h1: 'متجر أكل بيتي العميل يطلب منه زي المنيو.',
-      lead: 'تلات أشكال: سفرة بمنيو واضح، وكراسة بحكاية صاحبة المطبخ، وسوق للبقالة والخضار. اختار اللي يناسب أكلك.',
+      lead: 'تلات أشكال: سفرة العيلة بمنيو واضح، وكشكول المطبخ بحكاية صاحبة المطبخ، وسوق طازة للبقالة والخضار. اختار اللي يناسب أكلك.',
       title: 'متجر أكل أونلاين من غير مبرمج',
-      desc: 'ابدأ متجر أكل بتلات أشكال جاهزة: سفرة، كراسة، وسوق. منيو واضح، وطلب بسهولة، وتعديل بنفسك من الموبايل.',
+      desc: 'ابدأ متجر أكل بتلات أشكال جاهزة: سفرة العيلة، كشكول المطبخ، وسوق طازة. منيو واضح، وطلب بسهولة، وتعديل بنفسك من الموبايل.',
     },
     en: {
       h1: 'A home-food store customers order from like a menu.',
       lead: "Three looks: a table with a clear menu, a notebook with the cook's story, and a market for groceries. Pick what suits your food.",
       title: 'An online food store, no developer needed',
-      desc: 'Open a food store with three ready looks: Table, Notebook and Market. A clear menu, easy ordering, edit it yourself from your phone.',
+      desc: 'Open a food store with three ready looks: Family table, Kitchen notebook and Fresh market. A clear menu, easy ordering, edit it yourself from your phone.',
     },
   },
   jewellery: {
@@ -74,7 +74,7 @@ export const VERTICALS = {
       h1: 'متجر مجوهرات بيوريك القطعة وهي لابساها.',
       lead: 'تلات أشكال: قطع متلبسة، وورشة بتتعمل قطعة قطعة، وعلبة هدايا حسب الشخص والميزانية. اختار اللي يناسب دهبك أو فضتك.',
       title: 'متجر مجوهرات أونلاين من غير مبرمج',
-      desc: 'ابدأ متجر مجوهرات بتلات أشكال جاهزة: متلبسة، ورشة، وعلبة هدايا. صور كبيرة، وبتعدّل متجرك بنفسك من الموبايل.',
+      desc: 'ابدأ متجر مجوهرات بتلات أشكال جاهزة: على الإيد، الورشة، وعلبة هدية. صور كبيرة، وبتعدّل متجرك بنفسك من الموبايل.',
     },
     en: {
       h1: 'A jewellery store where every piece is shown worn.',
