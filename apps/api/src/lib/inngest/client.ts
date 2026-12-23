@@ -449,20 +449,7 @@ type NewStoreJoinedEvent = EventPayload & {
   data: { storeId: string };
 };
 
-// The closed-store purge and the monthly account erasure queue their own next run when one page did not reach everything.
-type ClosedStorePurgeContinueEvent = EventPayload & {
-  name: 'closed-store-purge/continue';
-  data: { after: { storeId: string; closedAt: number }; acted: number };
-};
-
-type SoftDeletedContinueEvent = EventPayload & {
-  name: 'retention/soft-deleted.continue';
-  data: { after: { store: string; user: string }; failed: number; unreadStores: number };
-};
-
 export type AppEvent =
-  | ClosedStorePurgeContinueEvent
-  | SoftDeletedContinueEvent
   | OrderCreatedEvent
   | OrderPlacedEvent
   | BulkImportStartedEvent

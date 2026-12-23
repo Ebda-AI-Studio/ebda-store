@@ -63,7 +63,6 @@ import {
 import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
 import { buyerKeyForErasure } from '../lib/wa/buyer-key';
-import { dropRecipientDeadLetters } from '../lib/dead-letter';
 import { purgeShopProducts, purgeShopProductsNow } from '../lib/shop-purge';
 import { exportCiOutcomes } from '../lib/ci/export';
 import { ciSinceDay } from '../lib/ci/layout';
@@ -315,37 +314,6 @@ export interface EraseOutcome {
  */
 export function eraseNeedsCrmReview(o: EraseOutcome): boolean {
   return o.crmChecked && o.crmAmbiguous;
-}
-
-/**
- * An erased shopper's failed mails keep their address and body. Called with the VERIFIED email as it was (null otherwise: an
- * unproven address or phone removes nothing), once the store has agreed to the erasure and before a later step can blank it.
- * Never throws. A drop that could not run leaves the message there: it pages, naming the store and account only.
- */
-async function dropFailedMessages(
-  who: { storeId: string; verifiedEmail: string | null },
-  userId: string
-): Promise<void> {
-  if (!who.verifiedEmail) return;
-  try {
-    const client = redis.isAvailable() ? redis.getClient() : null;
-    if (!client) throw new Error('redis unavailable');
-    await dropRecipientDeadLetters(client, who);
-  } catch (err) {
-    const context = { userId, storeId: who.storeId };
-    logger.error({ err, ...context }, '[auth.eraseAccount] failed messages not removed');
-    await sendAlert({
-      level: 'p1',
-      source: 'auth.eraseAccount',
-      title: 'An erased account kept its failed mails',
-      // one page per account: a Redis outage during the nightly sweep must not show only the first
-      throttleBy: userId,
-      body:
-        'The erasure succeeded but `email:failed` could not be cleaned. Do not remove anything by hand unless the mail ' +
-        "in that store is addressed to nobody but the account's verified address; keep every other message.",
-      context,
-    }).catch(() => undefined);
-  }
 }
 
 /**
@@ -3001,15 +2969,6 @@ export class AuthService {
       logger.warn({ err, userId }, '[auth.eraseAccount] account/erased enqueue failed')
     );
 
-    // Removing a failed mail is permanent, so it waits for the commit too. `user` still holds the address as it was before
-    // `anonymize`; the match stays inside the store the erasure ran in.
-    const verifiedEmail = user.emailVerified ? user.email : null;
-    const messagesStoreId = erasedStoreId;
-    if (messagesStoreId)
-      await deferAfterTenantCommit('auth.erase.failed-messages', () =>
-        dropFailedMessages({ storeId: messagesStoreId, verifiedEmail }, userId)
-      );
-
     // A stored product page still carries the erased shopper's name in its review data. Waits for the commit; never throws.
     if (erasedStoreId) await purgeShopProducts(erasedStoreId);
 
@@ -3116,12 +3075,8 @@ export class AuthService {
             // the shopper's own closure refuses while an order / return is in flight; the cron and the merchant route do not
             refuseOpen: opts.refuseOpen ?? actorId === userId,
           });
-          // The store half has committed, and a stored product page still carries the name in its review data. Both steps
-          // run here, not after the ones below: any of those can fail and leave the erasure half done. A retry repeats them.
-          await dropFailedMessages(
-            { storeId, verifiedEmail: user.emailVerified ? user.email : null },
-            userId
-          );
+          // The store half has committed, and a stored product page still carries the name in its review data. Purged here,
+          // not after the steps below: any of those can fail and leave the erasure half done. A retry repeats it.
           await purgeShopProductsNow(storeId);
           return erasedRows;
         },

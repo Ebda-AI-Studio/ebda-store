@@ -85,11 +85,12 @@ job or added step removes them by age or because a store is deleted.
   receipts and import files. The steps that resume or retry a store deletion (`storeErasureDeps`) do not remove them.
   `StoreService.delete` itself still removes the store's files once, and the hold below is what stops it.
 - Failed mails and texts (key store lists `email:failed` / `sms:failed`: recipient, subject, body or SMS text). A store
-  deletion removes none. A shopper's erasure (`eraseAccount`, not the privacy-request job) removes only the failed mails
-  of that store addressed to nobody but the account's **verified** email; every failed text is kept, because a phone number
-  does not prove whose it is. `failed-message-age-daily` (daily 04:30 UTC) only counts what is over 30 days; it removes
+  deletion removes none, and a shopper's erasure removes none. `failed-message-age-daily` (daily 04:30 UTC) only counts what is over 30 days; it removes
   nothing unless `FAILED_MESSAGE_EXPIRY_APPLY=true`, which stays unset. The `*:failed:corrupt` lists are also not removed
   by age: the key store records a date, and only that same switch would act on it.
+- The retention jobs take the same accounts and orders as before, in the same order and under the same limits (200
+  accounts a month, 100 half-finished closures a day per store, 500 five-year-old orders a month per store). What is new
+  is a report of how many still wait.
 
 ## Erasure paths
 

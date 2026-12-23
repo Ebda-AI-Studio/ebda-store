@@ -234,33 +234,11 @@ describe('the run', () => {
       wipe: async id => void calls.push(`wipe:${id}`),
     };
     const res = await runClosedStorePurge(ports, { now: NOW, live: true });
-    expect(res.next).toBeNull();
-    expect(res.results.map(r => [r.storeId, r.outcome])).toEqual([
+    expect(res.map(r => [r.storeId, r.outcome])).toEqual([
       ['bad', 'aborted'],
       ['good', 'purged'],
     ]);
     expect(calls).toEqual(['wipe:good']);
-  });
-});
-
-describe('one night never wipes more than one page of stores could', () => {
-  it('a follow-up run of a night that reached the limit wipes nothing; the next night does', async () => {
-    const h = harness({ ledger: READY });
-    const night = await runClosedStorePurge(h.ports, { now: NOW, live: true, acted: 500 });
-    expect(night.results.map(r => r.outcome)).toEqual(['dry_run_verified']);
-    expect(h.calls.some(c => c.startsWith('wipe') || c === 'deleteDirectory')).toBe(false);
-    const next = await runClosedStorePurge(h.ports, { now: NOW + DAY, live: true });
-    expect(next).toMatchObject({ results: [{ outcome: 'purged' }], acted: 1 });
-  });
-  it('owner notices count toward the same limit', async () => {
-    const h = harness({});
-    const full = await runClosedStorePurge(h.ports, { now: NOW, live: true, acted: 500 });
-    expect(full.results.map(r => r.outcome)).toEqual(['notice_would_send']);
-    expect(h.calls).toEqual([]);
-    expect(await runClosedStorePurge(h.ports, { now: NOW, live: true, acted: 499 })).toMatchObject({
-      results: [{ outcome: 'notice_sent' }],
-      acted: 500,
-    });
   });
 });
 

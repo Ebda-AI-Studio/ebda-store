@@ -75,12 +75,9 @@ async function readObject(key: string): Promise<Buffer | null> {
 
 export function closedStorePurgePorts(): PurgePorts {
   return {
-    async listClosed(after, limit): Promise<ClosedStore[]> {
+    async listClosed(): Promise<ClosedStore[]> {
       const rows = await d1All<{ id: string; deleted_at: number }>(
-        `SELECT "id", "deleted_at" FROM "stores" WHERE ${CLOSED_STORES_WHERE_SQL} AND ("deleted_at" > ?1 OR ("deleted_at" = ?1 AND "id" > ?2)) ORDER BY "deleted_at", "id" LIMIT ?3`,
-        after?.closedAt ?? -1,
-        after?.storeId ?? '',
-        limit
+        `SELECT "id", "deleted_at" FROM "stores" WHERE ${CLOSED_STORES_WHERE_SQL} ORDER BY "deleted_at" LIMIT 500`
       );
       return rows.map(r => ({ storeId: r.id, closedAt: Number(r.deleted_at) }));
     },

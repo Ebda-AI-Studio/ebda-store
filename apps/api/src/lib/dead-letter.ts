@@ -2,11 +2,10 @@
  * Set-aside list for dead-lettered queue entries that cannot be parsed on
  * replay (issues 2292, 2353) — shared by the email and SMS queues.
  *
- * Bounded on every write: newest CORRUPT_CAP entries, and an expiry date
- * CORRUPT_TTL_S after the last write. The key store only records that date; the
- * daily job (lib/failed-message-age.ts) removes a list past it, when switched
- * on. The entries are raw customer message payloads, so this is a retention
- * surface (docs/RETENTION.md), never a forever-growing parking lot.
+ * Bounded on every write: newest CORRUPT_CAP entries, and the list expires
+ * CORRUPT_TTL_S after the last write. The entries are raw customer message
+ * payloads, so this is a retention surface (docs/RETENTION.md), never a
+ * forever-growing parking lot.
  */
 export const CORRUPT_CAP = 200;
 export const CORRUPT_TTL_S = 30 * 24 * 60 * 60;
@@ -43,45 +42,6 @@ export async function parkCorrupt(
       '[dead-letter] set-aside bound (LTRIM/EXPIRE) failed — entry parked; next write re-applies it'
     );
   }
-}
-
-interface RemoveClient {
-  lrange(key: string, start: number, stop: number): Promise<string[]>;
-  lrem(key: string, count: 0, value: string): Promise<number>;
-}
-
-/** The recipients of a failed mail (`options`). */
-interface FailedEntry {
-  storeId?: unknown;
-  options?: { to?: unknown; cc?: unknown; bcc?: unknown };
-}
-
-/**
- * Remove the failed mails that are certainly one erased shopper's: in the account's store only, and addressed to nobody but
- * their VERIFIED address (pass no other). Everything else is kept: a failed text carries only a phone number, which does not
- * prove whose it is, and a store deletion removes no failed message. Idempotent; a rejected command throws.
- */
-export async function dropRecipientDeadLetters(
-  client: RemoveClient,
-  who: { storeId: string; verifiedEmail: string | null }
-): Promise<number> {
-  const email = who.verifiedEmail?.trim().toLowerCase();
-  if (!email) return 0;
-  let removed = 0;
-  for (const raw of await client.lrange('email:failed', 0, -1)) {
-    let entry: FailedEntry | null;
-    try {
-      entry = JSON.parse(raw) as FailedEntry | null;
-    } catch {
-      continue;
-    }
-    if (!entry || entry.storeId !== who.storeId) continue;
-    const { to, cc, bcc } = entry.options ?? {};
-    const all = [to, cc, bcc].flat().filter(t => t !== undefined && t !== null);
-    if (all.length && all.every(t => typeof t === 'string' && t.trim().toLowerCase() === email))
-      removed += await client.lrem('email:failed', 0, raw);
-  }
-  return removed;
 }
 
 export type SetAsideOutcome = 'parked' | 'requeued' | 'lost';

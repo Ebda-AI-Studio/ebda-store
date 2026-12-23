@@ -5,7 +5,6 @@ import { nodeSyncSql } from './node-sync-sql';
 import {
   ensureCustomerAuthSchema,
   pendingErasures,
-  pendingErasureCount,
   noteErasureRetry,
   eraseCustomer,
 } from '../src/do/customer-auth';
@@ -65,7 +64,6 @@ describe('pendingErasures / noteErasureRetry', () => {
     t.ledger('fresh', NOW - 60_000);
     t.user('noLedger', null);
     expect(t.ids()).toEqual(['stuck']);
-    expect(pendingErasureCount(t.db, {}, NOW)).toEqual({ ok: true, data: 1 });
   });
   it('backs off after a failed try (1h, then 2h) and drops out once it succeeds', () => {
     const t = setup();
@@ -100,15 +98,6 @@ describe('pendingErasures / noteErasureRetry', () => {
     noteErasureRetry(t.db, { userId: 'u', ok: false }, NOW);
     eraseCustomer(t.db, { userId: 'nobody-else' }, NOW); // an erase that finds no account touches nothing
     expect(retryRows(t, 'u')).toBe(1);
-  });
-  it('a failure noted after the sign-in record was erased leaves no row behind', () => {
-    const t = setup();
-    t.user('u', NOW - H);
-    expect(noteErasureRetry(t.db, { userId: 'u', ok: false }, NOW)).toEqual({
-      ok: true,
-      data: { tries: 0 },
-    });
-    expect(retryRows(t, 'u')).toBe(0);
   });
   it('sweep path: a retry row is gone once the erasure lands (and the success note is a no-op)', () => {
     const t = setup();

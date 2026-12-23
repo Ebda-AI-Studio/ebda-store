@@ -9,14 +9,6 @@ The wipe is irreversible. This runbook is what to do before the first live run, 
 
 The scheduled job can purge eligible operational data only. The tombstone, fiscal archive, and required platform billing records remain. Backup copies follow the separate [backup and restore policy](../DB-BACKUP-RESTORE.md). Do not promise that closing or purging deletes every copy.
 
-## One night can be several runs
-
-A run takes 500 closed stores, oldest closing first. When more remain it logs `not finished: more closed stores remain`, returns `done: false` and queues the next run itself, starting behind the last store. The night is complete only when a run returns `done: true`. Read every run of the night, not only the first one.
-
-If the follow-up run cannot be queued, a P1 says `Closed-store purge stopped before the end of the list`; the next night starts from the beginning.
-
-One night never acts on more than 500 stores (wipes, aborted wipes and owner notices together). After that the rest of the night is a dry run: the log says `nightly limit reached, due stores wait`, `held` is their number, and the next night takes them.
-
 ## Before the first live run (do not skip)
 
 1. Read at least two weeks of dry-run output: Worker logs `[closed-store-purge] run` (`live: false`, a `tally`) and every `DRY RUN: would wipe` line. Each would-be wipe lists the store id, the archive key and the row count.

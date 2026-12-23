@@ -233,7 +233,6 @@ describe('events that carry no storeId (PR E residual)', () => {
       'ebda-ads/conversion.requested', // Ebda's own ad conversion: platform, no store
       'legal/notice.send-requested',
       'payment/webhook.received',
-      'retention/soft-deleted.continue', // platform-wide sweep; its cursor is deliberately not named storeId
     ]);
   });
   it('payment-webhook-process resolves its store from the inbox row: a DO store is refused (P0), a Postgres store runs', async () => {
