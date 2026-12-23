@@ -745,3 +745,123 @@ describe('WarehouseService.backfillReconcileAll', () => {
     await prisma.user.deleteMany({ where: { id: noWhUser.id } });
   });
 });
+
+describe('backfillReconcileAll: stocked items that have no warehouse row yet (row 437)', () => {
+  let storeId: string;
+  let userId: string;
+  let warehouseId: string;
+  let simpleId: string;
+  let sizedId: string;
+  let offId: string;
+
+  beforeAll(async () => {
+    const stamp = Date.now();
+    userId = (
+      await prisma.user.create({
+        data: {
+          email: `wh-rowless-${stamp}@example.test`,
+          passwordHash: 'x'.repeat(60),
+          firstName: 'WH',
+          lastName: 'Rowless',
+          role: 'store_admin',
+          status: 'active',
+          emailVerified: true,
+        },
+      })
+    ).id;
+    storeId = (
+      await prisma.store.create({
+        data: {
+          name: 'Rowless Store',
+          slug: `wh-rowless-${stamp}`,
+          ownerId: userId,
+          status: 'active',
+        },
+      })
+    ).id;
+    warehouseId = (
+      await prisma.warehouse.create({
+        data: { storeId, name: 'Only', code: `ONE-${stamp}`, isDefault: true, isActive: true },
+      })
+    ).id;
+    const product = (tag: string, inventory: number) =>
+      prisma.product.create({
+        data: {
+          storeId,
+          name: tag,
+          slug: `wh-rowless-${tag}-${stamp}`,
+          price: 5000,
+          inventory,
+          status: 'active',
+          trackInventory: true,
+        },
+      });
+    simpleId = (await product('simple', 6)).id;
+    // the parent column of a product with sizes is unused: a stale 21 there must not reach the warehouse
+    sizedId = (await product('sized', 21)).id;
+    await prisma.productVariant.create({ data: { productId: sizedId, title: 'M', inventory: 4 } });
+    offId = (
+      await prisma.productVariant.create({
+        data: { productId: sizedId, title: 'XL', inventory: 5, isActive: false },
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    await prisma.warehouseStock.deleteMany({ where: { storeId } });
+    await prisma.warehouse.deleteMany({ where: { storeId } });
+    await prisma.product.deleteMany({ where: { storeId } });
+    await prisma.store.deleteMany({ where: { id: storeId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
+  });
+
+  const quantities = async () =>
+    (await prisma.warehouseStock.findMany({ where: { storeId } }))
+      .map(r => r.quantity)
+      .sort((a, b) => a - b);
+
+  it('with two active warehouses nothing is added', async () => {
+    const second = await prisma.warehouse.create({
+      data: { storeId, name: 'Second', code: `TWO-${Date.now()}`, isActive: true },
+    });
+    expect(await WarehouseService.backfillReconcileAll(storeId)).toEqual({
+      skusReconciled: 0,
+      skusFailed: 0,
+    });
+    expect(await quantities()).toEqual([]);
+    // nor is a row on a product with sizes moved
+    await prisma.warehouseStock.create({
+      data: { warehouseId: second.id, productId: sizedId, variantId: null, quantity: 21, storeId },
+    });
+    await WarehouseService.backfillReconcileAll(storeId);
+    expect(await quantities()).toEqual([21]);
+    await prisma.warehouseStock.deleteMany({ where: { storeId } });
+    await prisma.warehouse.delete({ where: { id: second.id } });
+  });
+
+  it('with one, adds the simple product and the active size, twice changes nothing, sellable stock stays', async () => {
+    expect((await WarehouseService.backfillReconcileAll(storeId)).skusReconciled).toBe(2);
+    expect(await quantities()).toEqual([4, 6]);
+    expect((await WarehouseService.backfillReconcileAll(storeId)).skusReconciled).toBe(0);
+    expect((await prisma.product.findUnique({ where: { id: simpleId } }))?.inventory).toBe(6);
+    expect((await prisma.product.findUnique({ where: { id: sizedId } }))?.inventory).toBe(21);
+    expect((await prisma.productVariant.findUnique({ where: { id: offId } }))?.inventory).toBe(5);
+  });
+
+  it('a row left on the product itself, from before it had sizes, goes to 0', async () => {
+    await prisma.warehouseStock.create({
+      data: { warehouseId, productId: sizedId, variantId: null, quantity: 21, storeId },
+    });
+    await WarehouseService.backfillReconcileAll(storeId);
+    expect(
+      (await prisma.warehouseStock.findFirst({ where: { productId: sizedId, variantId: null } }))
+        ?.quantity
+    ).toBe(0);
+    expect(
+      await prisma.inventoryHistory.findMany({
+        where: { storeId, reference: 'warehouse-leftover' },
+        select: { quantity: true, previousStock: true, newStock: true },
+      })
+    ).toEqual([{ quantity: 0, previousStock: 21, newStock: 21 }]);
+  });
+});
