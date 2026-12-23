@@ -1722,7 +1722,8 @@
         "variantRequired": "Pick a size or option for every product that has them.",
         "variantInactive": "A size on this order is disabled. Re-enable it on the product page or pick another size.",
         "insufficientStock": "Not enough stock for one or more products. Lower the quantity, or a store admin can place it anyway with a reason.",
-        "stockOverrideReasonRequired": "Enter a reason (at least 3 characters) to place the order over the stock shortage"
+        "stockOverrideReasonRequired": "Enter a reason (at least 3 characters) to place the order over the stock shortage",
+        "pickCustomer": "Pick a customer from the search, or switch to “New / Guest” to type their details"
       },
       "toast": {
         "created": "Order {orderNumber} created"
