@@ -889,6 +889,22 @@ describe('super-admin archive endpoints', () => {
     expect(r.body.data).toMatchObject({ stores: [], unreadable: 1, nextCursor: null });
   });
 
+  it('counts a live store whose totals did not load, and keeps it on the list as live', async () => {
+    h.db.fiscalDocument.count.mockResolvedValue(12);
+    h.db.fiscalDocument.findFirst.mockResolvedValue({ issuedAt: new Date(), number: 'INV-12' });
+    h.db.fiscalDocument.aggregate.mockRejectedValueOnce(new Error('totals are down'));
+    const r = await request(app).get('/admin/fiscal-archive');
+    expect(r.status).toBe(200);
+    expect(r.body.data.unreadable).toBe(1);
+    expect(r.body.data.stores).toHaveLength(1);
+    expect(r.body.data.stores[0]).toMatchObject({
+      storeId: STORE,
+      documentCount: 12,
+      storeExists: true,
+      summary: null,
+    });
+  });
+
   it('a live store with no documents of its own but an archive stays on the list, marked as live', async () => {
     h.db.fiscalDocument.count.mockResolvedValue(0);
     h.db.fiscalDocument.findFirst.mockResolvedValue(null);

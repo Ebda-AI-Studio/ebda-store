@@ -47,6 +47,7 @@ import { AccountsError, accountsLogout, accountsToken, establishApiSession } fro
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
 import { FOCUS_MODE_STORAGE_KEY } from './focus-mode-key';
 import { handleSessionEnded } from './session-ended';
+import { ATTENTION_REFRESH_EVENT } from './store-written';
 import { bodyIsResendable, requestStepUp } from './step-up';
 import { isImpersonationSession, tokenSubject } from './token-claims';
 
@@ -622,8 +623,7 @@ export async function checkSessionWithMountRetries(
  * Authentication is handled automatically via the HTTP-only cookie sent
  * by the browser when `credentials: 'include'` is set.
  */
-/** Fired after a successful write to a store resource: "needs attention" refetches so a fixed issue clears its badge at once. */
-export const ATTENTION_REFRESH_EVENT = 'ebda:attention-refresh';
+export { ATTENTION_REFRESH_EVENT };
 
 export async function apiRequest<T = unknown>(
   endpoint: string,
