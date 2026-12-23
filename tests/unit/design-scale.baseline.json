@@ -34,7 +34,7 @@
   "radius apps/orders/src/app/orders/[orderId]/_components/DeliveryCard.tsx": 1,
   "radius apps/orders/src/app/orders/[orderId]/_components/InvoiceButton.tsx": 2,
   "radius apps/orders/src/app/orders/[orderId]/_components/ItemsCard.tsx": 2,
-  "radius apps/orders/src/app/orders/[orderId]/_components/ManualRefundDialog.tsx": 5,
+  "radius apps/orders/src/app/orders/[orderId]/_components/ManualRefundDialog.tsx": 4,
   "radius apps/orders/src/app/orders/[orderId]/_components/MarkPaidChoice.tsx": 3,
   "radius apps/orders/src/app/orders/[orderId]/_components/NotesCard.tsx": 1,
   "radius apps/orders/src/app/orders/[orderId]/_components/OrderDocuments.tsx": 1,

@@ -134,7 +134,7 @@ export function ManualRefundDialog({
   };
 
   const field =
-    'mt-1 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground';
+    'mt-1 h-11 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground';
 
   return (
     <div

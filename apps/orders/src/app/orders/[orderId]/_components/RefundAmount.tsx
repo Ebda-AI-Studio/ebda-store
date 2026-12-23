@@ -77,7 +77,7 @@ export function RefundAmountField({
         onChange={e => onChange(e.target.value)}
         disabled={disabled}
         aria-invalid={invalid}
-        className="h-11 w-full rounded-xl border border-border bg-background px-3 text-base text-foreground"
+        className="h-11 w-full rounded-md border border-border bg-background px-3 text-base text-foreground"
       />
       <p
         role={invalid ? 'alert' : undefined}
