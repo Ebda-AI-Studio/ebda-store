@@ -73,7 +73,17 @@ const ENDPOINTS: Array<{
     body: {},
     pwdOnFactorless: true,
   },
-  { name: 'passkey remove', path: c => `/passkeys/${c.passkeyId}/delete`, body: {} },
+  {
+    name: 'passkey remove',
+    path: c => `/passkeys/${c.passkeyId}/delete`,
+    body: {},
+    // the password removes a passkey only where an authenticator app remains as the second factor (PASSKEY-2ND-1222)
+    prep: async c => {
+      await env.DB.prepare(`UPDATE users SET mfa_enabled = 1, mfa_secret = 'v1.x.y' WHERE id = ?1`)
+        .bind(c.u.id)
+        .run();
+    },
+  },
   { name: 'MFA enrol', path: () => '/mfa/enroll', body: {}, pwdOnFactorless: true },
   { name: 'MFA bootstrap code', path: () => '/mfa/bootstrap/code', body: {} },
   { name: 'phone change', path: () => '/phone', body: { phone: '+201000000001' } },

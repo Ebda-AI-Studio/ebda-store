@@ -27,6 +27,7 @@ export interface Messages {
     invalidCode: string;
     serverError: string;
     signInBusy: string;
+    passkeyRequired: string;
     passkeySignIn: string;
     passkeyOr: string;
     signOutPending: string;
@@ -346,6 +347,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       serverError: 'Something went wrong on our side. Try again in a moment.',
       signInBusy:
         'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
+      passkeyRequired:
+        'This account has a passkey, so the password alone does not sign in. Use “Sign in with a passkey”.',
       passkeySignIn: 'Sign in with a passkey',
       passkeyOr: 'or',
       signOutPending:
@@ -710,6 +713,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       invalidCode: 'الكود غلط أو خلص وقته. جرّب تاني.',
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
       signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
+      passkeyRequired:
+        'الحساب ده عليه مفتاح مرور، فكلمة السر لوحدها مش كفاية. استخدم «ادخل بمفتاح المرور».',
       passkeySignIn: 'ادخل بمفتاح المرور',
       passkeyOr: 'أو',
       signOutPending: 'تسجيل الخروج الأخير لسه ماكملش. راجع الاتصال بالإنترنت وجرّب تاني.',
