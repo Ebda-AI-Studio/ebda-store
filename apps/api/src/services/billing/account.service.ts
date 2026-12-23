@@ -2072,6 +2072,25 @@ async function healSubscriptionFromRecord(storeId: string, billingEventId: strin
       );
       return;
     }
+    const subFacts = await withStore(storeId, tx =>
+      tx.storeSubscription.findUnique({
+        where: { storeId },
+        select: { status: true, currentPeriodEnd: true },
+      })
+    );
+    // Diagnostic only (no behaviour change): the four values that decide the two silent exits below, in one line.
+    logger.warn(
+      {
+        storeId,
+        billingEventId,
+        paidStatus: paid.status,
+        forPeriodEnd: paid.forPeriodEnd?.toISOString() ?? null,
+        subStatus: subFacts?.status ?? null,
+        subPeriodEnd: subFacts?.currentPeriodEnd?.toISOString() ?? null,
+        now: new Date().toISOString(),
+      },
+      '[billing] replay heal: the four values'
+    );
     if (paid.status !== 'succeeded' || !paid.forPeriodEnd) return;
     if (paid.forPeriodEnd.getTime() <= Date.now()) return;
     const sub = await withStore(storeId, tx =>
