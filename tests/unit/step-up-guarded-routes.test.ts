@@ -17,6 +17,7 @@ import affiliateRoutes from '@api/routes/affiliate.routes';
 import notificationRoutes from '@api/routes/notification.routes';
 import storeDeletionRoutes from '@api/routes/store-deletion.routes';
 import shippingCarrierRoutes from '@api/routes/shipping-carrier.routes';
+import financeRoutes from '@api/routes/finance.routes';
 import adminRoutes from '@api/routes/admin.routes';
 import { assistantAdminRoutes } from '@api/routes/assistant.routes';
 import { requireRecentLogin, STEP_UP_MAX_AGE_SECONDS } from '@api/middleware/require-mfa';
@@ -141,6 +142,24 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     router: shippingCarrierRoutes,
     method: 'post',
     path: '/:storeId/cod-reconciliation/batches/:entryId/undo',
+  },
+  {
+    family: 'card payout import undo (reverses a ledger entry)',
+    router: financeRoutes,
+    method: 'post',
+    path: '/:storeId/finance/gateway-payouts/:payoutId/undo',
+  },
+  {
+    family: 'card payout line settled (writes to the ledger)',
+    router: financeRoutes,
+    method: 'post',
+    path: '/:storeId/finance/gateway-payouts/:payoutId/lines/:lineId/settle',
+  },
+  {
+    family: 'card payout line settlement taken back (reverses a ledger entry)',
+    router: financeRoutes,
+    method: 'post',
+    path: '/:storeId/finance/gateway-payouts/:payoutId/lines/:lineId/unsettle',
   },
   {
     family: 'notification channels',

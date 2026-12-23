@@ -11,6 +11,11 @@
  *   GET  /stores/:storeId/finance/journal/:entryId  — single entry detail (store_admin+)
  *   POST /stores/:storeId/finance/journal           — manual adjusting entry (store_admin+)
  *   POST /stores/:storeId/finance/payouts           — a gateway payout / COD remittance net of its fee (store_admin+)
+ *   GET  /stores/:storeId/finance/gateway-payouts   — card payouts read from a settlement file, and what is open (store_admin+)
+ *   GET  /stores/:storeId/finance/gateway-payouts/:payoutId/lines — its lines (store_admin+)
+ *   POST /stores/:storeId/finance/gateway-payouts/import — record a settlement file (super-admin switch per store)
+ *   POST /stores/:storeId/finance/gateway-payouts/:payoutId/undo — undo one import (store_admin+, recent sign-in)
+ *   POST /stores/:storeId/finance/gateway-payouts/:payoutId/lines/:lineId/settle | unsettle — a parked chargeback (same)
  *   POST /stores/:storeId/finance/journal/:entryId/reverse — reverse a manual entry (store_admin+)
  *   GET/PUT /stores/:storeId/finance/period-lock    — close / reopen months (store_admin+)
  *   GET  /stores/:storeId/finance/reports/tax-report       — transaction-level tax report (Enterprise)
@@ -20,8 +25,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod/v3';
 import { storeDb, storeWriter } from '../lib/repo-factory';
-import { authenticate, authorize } from '../middleware/auth';
-import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { authenticate, authorize, rejectImpersonated } from '../middleware/auth';
+import { requireMfaEnrolled, requireRecentLogin } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
 import {
@@ -46,6 +51,14 @@ import {
 import { idempotencyKeyOf } from '../lib/money-idempotency';
 import { postManualEntry, reverseManualEntry } from '../services/accounting/journal.service';
 import { postPayout, payoutSchema } from '../services/accounting/payout.service';
+import {
+  gatewayPayoutLines,
+  importGatewayPayouts,
+  listGatewayPayouts,
+  settleGatewayPayoutLine,
+  undoGatewayPayout,
+  unsettleGatewayPayoutLine,
+} from '../services/accounting/gateway-payout.service';
 import { StoreService } from '../services/store.service';
 import { adminReadLimiter, auditLog } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
@@ -389,6 +402,234 @@ router.post(
         )
       );
       res.status(201).json({ data: entry });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ─── /:storeId/finance/gateway-payouts (row 629) ─────────────────────────────
+
+const gatewayImportSchema = z.object({
+  provider: z.enum(['kashier']),
+  csv: z.string().min(1).max(2_000_000),
+  /** held payouts that are another deposit, one by one and each for the reason that was shown */
+  confirmSeparate: z
+    .array(
+      z.object({
+        payoutRef: z.string().min(1).max(128),
+        reason: z.enum(['possible_manual_entry', 'possible_duplicate']),
+      })
+    )
+    .max(400)
+    .default([]),
+});
+const gatewaySettleSchema = z.object({
+  as: z.enum(['booked', 'loss']),
+  reason: z.string().trim().min(3).max(500),
+});
+const gatewayListSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+const gatewayLinesSchema = z.object({ review: z.enum(['0', '1']).default('0') });
+const gatewayUndoSchema = z.object({ reason: z.string().trim().min(3).max(500) });
+
+/** The card payouts of the store, and what is still open for review. */
+router.get(
+  '/:storeId/finance/gateway-payouts',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireFeature('accounting.basic'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const q = gatewayListSchema.parse(req.query);
+      res.json({ success: true, data: await listGatewayPayouts(req.params.storeId, q) });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/** Every line of one payout; `review=1` = only the ones a person must look at. */
+router.get(
+  '/:storeId/finance/gateway-payouts/:payoutId/lines',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireFeature('accounting.basic'),
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { review } = gatewayLinesSchema.parse(req.query);
+      const { storeId, payoutId } = req.params;
+      res.json({
+        success: true,
+        data: await gatewayPayoutLines(storeId, payoutId, review === '1'),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Record a card company's settlement file. The formats are unproven, so the switch is in no plan and only a super-admin turns it
+ * on per store (`accounting.gateway_payouts`); reading and undoing never depend on it, so switching it off traps nothing.
+ */
+router.post(
+  '/:storeId/finance/gateway-payouts/import',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireFeature('accounting.basic'),
+  requireFeature('accounting.gateway_payouts'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = gatewayImportSchema.parse(req.body);
+      const { storeId } = req.params;
+      const actor = req.user?.userId;
+      const result = await importGatewayPayouts(storeId, { ...body, userId: actor });
+      await auditLog({
+        action: 'finance.gateway_payout_imported',
+        userId: actor,
+        resourceType: 'gateway_payout',
+        resourceId: result.payouts[0]?.payoutId ?? storeId,
+        storeId,
+        ip: req.ip,
+        userAgent: req.get('user-agent'),
+        details: {
+          provider: body.provider,
+          format: result.format,
+          confirmSeparate: body.confirmSeparate.length,
+          payouts: result.payouts.slice(0, 50).map(p => ({
+            id: p.payoutId,
+            outcome: p.outcome,
+            holdReason: p.holdReason,
+            net: p.net,
+          })),
+        },
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/** Undo one recorded payout: the entry is mirrored, the rows are kept, the reference is free again (a recent sign-in is needed). */
+router.post(
+  '/:storeId/finance/gateway-payouts/:payoutId/undo',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireFeature('accounting.basic'),
+  rejectImpersonated,
+  requireRecentLogin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { reason } = gatewayUndoSchema.parse(req.body);
+      const { storeId, payoutId } = req.params;
+      const actor = req.user?.userId;
+      const result = await undoGatewayPayout(storeId, payoutId, reason, actor);
+      await auditLog({
+        action: 'finance.gateway_payout_undone',
+        userId: actor,
+        resourceType: 'gateway_payout',
+        resourceId: payoutId,
+        storeId,
+        ip: req.ip,
+        userAgent: req.get('user-agent'),
+        details: {
+          reason,
+          alreadyUndone: result.alreadyUndone,
+          reversedEntry: result.reversedEntry,
+          bankLinesUnmatched: result.bankLinesUnmatched,
+        },
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/** Settle what one line still holds on 2170 (a chargeback): against a refund that is booked by now, or as a loss. */
+router.post(
+  '/:storeId/finance/gateway-payouts/:payoutId/lines/:lineId/settle',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireFeature('accounting.basic'),
+  rejectImpersonated,
+  requireRecentLogin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = gatewaySettleSchema.parse(req.body);
+      const { storeId, payoutId, lineId } = req.params;
+      const actor = req.user?.userId;
+      const result = await settleGatewayPayoutLine(storeId, {
+        payoutId,
+        lineId,
+        ...body,
+        userId: actor,
+      });
+      await auditLog({
+        action: 'finance.gateway_payout_line_settled',
+        userId: actor,
+        resourceType: 'gateway_payout_line',
+        resourceId: lineId,
+        storeId,
+        ip: req.ip,
+        userAgent: req.get('user-agent'),
+        details: { payoutId, ...body, ...result },
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/** Take the settlement of one line back (a dispute won later, or a mistake). */
+router.post(
+  '/:storeId/finance/gateway-payouts/:payoutId/lines/:lineId/unsettle',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  requireFeature('accounting.basic'),
+  rejectImpersonated,
+  requireRecentLogin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { reason } = gatewayUndoSchema.parse(req.body);
+      const { storeId, payoutId, lineId } = req.params;
+      const actor = req.user?.userId;
+      const result = await unsettleGatewayPayoutLine(storeId, {
+        payoutId,
+        lineId,
+        reason,
+        userId: actor,
+      });
+      await auditLog({
+        action: 'finance.gateway_payout_line_unsettled',
+        userId: actor,
+        resourceType: 'gateway_payout_line',
+        resourceId: lineId,
+        storeId,
+        ip: req.ip,
+        userAgent: req.get('user-agent'),
+        details: { payoutId, reason, ...result },
+      });
+      res.json({ success: true, data: result });
     } catch (err) {
       next(err);
     }

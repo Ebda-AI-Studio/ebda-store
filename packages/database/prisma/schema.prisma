@@ -441,6 +441,8 @@ model Store {
   providerActivationRequests ProviderActivationRequest[]
   trustRequests              TrustRequest[]
   codRemittances             CodRemittance[]
+  gatewayPayouts             GatewayPayout[]
+  gatewayPayoutLines         GatewayPayoutLine[]
   pageRevisions              StorePageRevision[]
   productModels              ProductModel[]
   sizeCharts                 SizeChart[]
@@ -3012,6 +3014,85 @@ model CodRemittance {
   @@index([shipmentId])
   @@index([storeId, trackingNumber])
   @@map("cod_remittances")
+}
+
+// One payout a card company sent to the merchant's bank, as its settlement file states it (register row 629, plan
+// 2026-11-14-gateway-payout-postings). Recorded facts in PIASTRES: importing one moves no money. `held` = recorded with
+// every line but NOT in the ledger (`holdReason` says why); `posted` = one balanced entry (`journalEntryId`, null when every
+// amount is 0); `undone` = the entry was reversed and `payoutKey` freed, the rows stay for the audit trail.
+model GatewayPayout {
+  id             String    @id @default(uuid())
+  storeId        String    @map("store_id")
+  provider       String
+  payoutRef      String    @map("payout_ref")
+  // = payoutRef while the payout stands; suffixed on undo, so the same payout can be imported again.
+  payoutKey      String    @map("payout_key")
+  payoutDate     DateTime  @map("payout_date")
+  currency       String    @default("EGP")
+  grossAmount    Int       @default(0) @map("gross_amount")
+  feeAmount      Int       @default(0) @map("fee_amount")
+  netAmount      Int       @default(0) @map("net_amount")
+  // The deposit the file states for the whole payout, when it has that column.
+  reportedNet    Int?      @map("reported_net")
+  // sha256 of the payout's own cells, so the same file changes nothing and a changed one is refused.
+  cellsHash      String    @map("cells_hash")
+  format         String
+  formatVerified Boolean   @default(false) @map("format_verified")
+  lineCount      Int       @default(0) @map("line_count")
+  status         String // posted|held|undone
+  holdReason     String?   @map("hold_reason")
+  journalEntryId String?   @map("journal_entry_id")
+  // Acting user ids; no FK (identity lives outside this database). Scrubbed on user erasure.
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  undoneAt       DateTime? @map("undone_at")
+  undoneBy       String?   @map("undone_by")
+  undoneReason   String?   @map("undone_reason")
+  // JSON array: the bank transactions that were matched to the entry when the payout was undone.
+  undoneBankTransactionIds String? @map("undone_bank_transaction_ids")
+
+  store Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  lines GatewayPayoutLine[]
+
+  @@unique([storeId, provider, payoutKey])
+  @@index([storeId, payoutDate])
+  @@index([storeId, status])
+  @@map("gateway_payouts")
+}
+
+// One row of a payout. Amounts are signed as the merchant sees them (a refund's gross is negative) and NULL on a row that
+// could not be read. No payer name, card number or raw row is kept.
+model GatewayPayoutLine {
+  id             String   @id @default(uuid())
+  payoutId       String   @map("payout_id")
+  storeId        String   @map("store_id")
+  lineNo         Int      @map("line_no")
+  kind           String // sale|refund|chargeback|fee|adjustment|carry_over|unknown|unreadable
+  transactionRef String?  @map("transaction_ref")
+  orderRef       String?  @map("order_ref")
+  // No FK: the line is a financial record and outlives the order it matched.
+  paymentId      String?  @map("payment_id")
+  orderId        String?  @map("order_id")
+  grossAmount    Int?     @map("gross_amount")
+  feeAmount      Int?     @map("fee_amount")
+  netAmount      Int?     @map("net_amount")
+  // The part (always >= 0) that cleared the card clearing account; the rest of the gross is on 2170.
+  appliedAmount  Int      @default(0) @map("applied_amount")
+  reviewReason   String?  @map("review_reason")
+  createdAt      DateTime @default(now()) @map("created_at")
+  // Set when the payout is undone: the line stays with what it matched, and no total counts it.
+  cancelledAt     DateTime? @map("cancelled_at")
+  cancelledBy     String?   @map("cancelled_by")
+  cancelledReason String?   @map("cancelled_reason")
+
+  payout GatewayPayout @relation(fields: [payoutId], references: [id], onDelete: Cascade)
+  store  Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  // not unique: a row cancelled by a later read keeps the number another row now has
+  @@index([payoutId, lineNo])
+  @@index([storeId, orderId])
+  @@index([storeId, paymentId])
+  @@map("gateway_payout_lines")
 }
 
 // ==========================================
