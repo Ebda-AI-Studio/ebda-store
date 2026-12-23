@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { STORE_SLUG_MAX_LENGTH } from '@ebda/shared';
 import { apiPut } from '../../../../lib/api';
 import { StoreFetchError, useCurrentStore } from '../../../../hooks/useCurrentStore';
 import type { Store, StoreEditForm, StoreFormErrors } from '../_components/types';
@@ -105,7 +106,7 @@ export function useDashboardData(storeId: string): DashboardData {
       errors.slug = translateError('slugInvalid');
     } else if (editForm.slug.length < 3) {
       errors.slug = translateError('slugTooShort');
-    } else if (editForm.slug.length > 50) {
+    } else if (editForm.slug.length > STORE_SLUG_MAX_LENGTH) {
       errors.slug = translateError('slugTooLong');
     }
 
@@ -132,14 +133,18 @@ export function useDashboardData(storeId: string): DashboardData {
           // a save changes nothing about the owner, and its answer does not say whether the address is confirmed
           setStore(prev => ({ ...data.store, owner: prev?.owner ?? data.store.owner }));
           setIsEditing(false);
-          setFormErrors({});
+          // a taken address is saved with a number after it: say which one the store has now
+          const asked = editForm.slug.trim().toLowerCase();
+          setFormErrors(data.store.slug !== asked ? { savedSlug: data.store.slug } : {});
+          setEditForm(prev => ({ ...prev, slug: data.store.slug }));
         } else if (apiError) {
-          if (apiError.message?.toLowerCase().includes('slug')) {
-            setFormErrors({ slug: translateError('slugTaken') });
-          }
+          // every refusal is said: under the address when it is about the address, else under the form
+          const message = apiError.message || translateError('saveFailed');
+          setFormErrors(apiError.code?.startsWith('SLUG') ? { slug: message } : { form: message });
         }
       } catch (error) {
         console.error('Failed to update store:', error);
+        setFormErrors({ form: translateError('saveFailed') });
       } finally {
         setIsSaving(false);
       }

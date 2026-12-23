@@ -7,7 +7,7 @@
  */
 
 import { analyticsRead, analyticsWrite } from '../lib/analytics-backend';
-import webpush from 'web-push';
+import { loadWebPush } from '../lib/lazy-modules';
 import { currentStoreId, prisma, withStore, runInTenantContext } from '@ebda/database';
 import { pushBroadcastMessage, pushBroadcastTooLong } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
@@ -27,24 +27,60 @@ import { withStoreRw } from '../lib/jobs/store-db';
 export type PushAudience = 'storefront' | 'orders_app';
 
 // ==========================================
-// VAPID initialization (one-time, at module load)
+// VAPID initialization (one-time: the check at module load, the `web-push` library on the first send)
 // ==========================================
 
-let vapidConfigured = false;
+/**
+ * What `web-push` would refuse in these VAPID details, or null. The same rules as its `setVapidDetails`, checked here so that a bad
+ * key reads as not configured from the start without loading the library (a test compares the two). Never names a value.
+ */
+function vapidProblem(subject: string, publicKey: string, secretKey: string): string | null {
+  const bytes = (key: string): number =>
+    /^[A-Za-z0-9_-]+$/.test(key) ? Buffer.from(key, 'base64url').length : 0;
+  if (bytes(publicKey) !== 65) return 'the public key is not 65 bytes of URL-safe base64';
+  if (bytes(secretKey) !== 32) return 'the private key is not 32 bytes of URL-safe base64';
+  const protocol = URL.canParse(subject) ? new URL(subject).protocol : '';
+  if (protocol !== 'https:' && protocol !== 'mailto:')
+    return 'the subject is not an https: or mailto: URL';
+  return null;
+}
+
+const vapidKeysSet = Boolean(config.vapidPublicKey && config.vapidPrivateKey);
+const vapidRefusal = vapidKeysSet
+  ? vapidProblem(config.vapidSubject, config.vapidPublicKey, config.vapidPrivateKey)
+  : null;
+const vapidConfigured = vapidKeysSet && vapidRefusal === null;
 let vapidWarnLogged = false;
 
-if (config.vapidPublicKey && config.vapidPrivateKey) {
-  try {
-    webpush.setVapidDetails(config.vapidSubject, config.vapidPublicKey, config.vapidPrivateKey);
-    vapidConfigured = true;
-  } catch (err) {
-    logger.error({ err }, '[PushService] Failed to set VAPID details');
-  }
-} else {
+if (vapidRefusal) {
+  logger.error({ reason: vapidRefusal }, '[PushService] Failed to set VAPID details');
+  vapidWarnLogged = true;
+} else if (!vapidKeysSet) {
   logger.warn(
     '[PushService] VAPID keys not configured — push notifications will be disabled. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.'
   );
   vapidWarnLogged = true;
+}
+
+let sender: ReturnType<typeof loadWebPush> | undefined;
+
+/**
+ * The library with the platform's VAPID details set, or null when it refuses them. A failed load throws, so the send fails instead
+ * of reading as "not configured"; it is not kept.
+ */
+async function webPush(): Promise<Awaited<ReturnType<typeof loadWebPush>> | null> {
+  sender ??= loadWebPush().catch(err => {
+    sender = undefined;
+    throw err;
+  });
+  const wp = await sender;
+  try {
+    wp.setVapidDetails(config.vapidSubject, config.vapidPublicKey!, config.vapidPrivateKey!);
+  } catch (err) {
+    logger.error({ err }, '[PushService] Failed to set VAPID details');
+    return null;
+  }
+  return wp;
 }
 
 // ==========================================
@@ -57,6 +93,8 @@ interface PushSendResult {
   recipients: number;
   delivered: number;
   failed: number;
+  /** The `notification_logs` row of this send, when one was written. */
+  logId?: string;
 }
 
 interface PushSendOptions {
@@ -164,16 +202,36 @@ class PushService {
 
     if (subscriptions.length === 0) {
       logger.debug({ storeId }, '[PushService] No push subscriptions for store, skipping');
-      return { skipped: 'no_subscribers', recipients: 0, delivered: 0, failed: 0 };
+      // the merchant's own send stays in "recent broadcasts" with its zero; an order push with no device is not an event
+      const logId =
+        options.logEvent === 'push_broadcast'
+          ? await this.writeLog(storeId, {
+              storeId,
+              channel: 'push',
+              event: options.logEvent,
+              status: 'failed',
+              error: 'no_subscribers',
+              metadata: { title, tokenCount: 0, successCount: 0, failureCount: 0 },
+            })
+          : undefined;
+      return {
+        skipped: 'no_subscribers',
+        recipients: 0,
+        delivered: 0,
+        failed: 0,
+        ...(logId ? { logId } : {}),
+      };
     }
 
     // 4. Build payload
     const payload = JSON.stringify({ title, body, data: data ?? {} });
+    const wp = await webPush();
+    if (!wp) return { skipped: 'not_configured', recipients: 0, delivered: 0, failed: 0 };
 
     // 5. Send in parallel via Promise.allSettled
     const results = await Promise.allSettled(
       subscriptions.map(sub =>
-        webpush.sendNotification(
+        wp.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
@@ -229,20 +287,13 @@ class PushService {
     // 8. Log result — shape matches previous FCM implementation so the admin notifications page still works
     const status = successCount > 0 ? 'sent' : 'failed';
 
-    // notification_logs is under FORCE-RLS too — bypass so the write succeeds
-    // from non-tenant-context fan-out.
-    const pushLog = {
+    const logId = await this.writeLog(storeId, {
       storeId,
       channel: 'push',
       event: options.logEvent ?? 'push_send',
       status,
       metadata: { title, tokenCount: subscriptions.length, successCount, failureCount },
-    };
-    await analyticsWrite(
-      storeId,
-      w => w.notificationLog.create({ data: pushLog }),
-      () => withStore(storeId, tx => tx.notificationLog.create({ data: pushLog }))
-    ).catch(err => logger.error({ err }, '[PushService] Failed to write NotificationLog'));
+    });
 
     logger.info(
       { storeId, successCount, failureCount, title },
@@ -252,7 +303,34 @@ class PushService {
       recipients: subscriptions.length,
       delivered: successCount,
       failed: failureCount,
+      ...(logId ? { logId } : {}),
     };
+  }
+
+  /** One send's row in `notification_logs`; its id, or undefined when the write failed (logged, never thrown). */
+  private async writeLog(
+    storeId: string,
+    data: {
+      storeId: string;
+      channel: string;
+      event: string;
+      status: string;
+      error?: string;
+      metadata: { title: string; tokenCount: number; successCount: number; failureCount: number };
+    }
+  ): Promise<string | undefined> {
+    try {
+      // under FORCE-RLS: the store scope is entered here, so the write also succeeds from non-tenant-context fan-out
+      const row = await analyticsWrite(
+        storeId,
+        w => w.notificationLog.create({ data }),
+        () => withStore(storeId, tx => tx.notificationLog.create({ data }))
+      );
+      return (row as { id?: string } | undefined)?.id;
+    } catch (err) {
+      logger.error({ err }, '[PushService] Failed to write NotificationLog');
+      return undefined;
+    }
   }
 
   /**
@@ -371,9 +449,12 @@ class PushService {
 
     const payload = JSON.stringify({ title, body, data: data ?? {} });
 
+    const wp = await webPush();
+    if (!wp) return;
+
     const results = await Promise.allSettled(
       subscriptions.map(sub =>
-        webpush.sendNotification(
+        wp.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           payload
         )

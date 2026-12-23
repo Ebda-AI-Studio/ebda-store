@@ -18,16 +18,9 @@ import {
  * shown a 1.200 EGP discount and charged the full 12.000.
  *
  * The server side of this is asserted behaviourally in
- * `tests/unit/bundle-coupon-quote.test.ts`. The ARITHMETIC is now asserted
- * behaviourally too, against the real `couponQuoteBasis` function (P2-c,
- * scoped re-review) — the previous version of this file asserted the WIRING
- * only (a source-text grep for `${itemsVar}.reduce`), which stayed green
- * even if someone edited the reduce to `sum + item.price`, dropping
- * `* item.quantity` and silently re-opening display≠charge for any loose
- * line with quantity > 1. What no DOM harness in this repo can render (see
- * `apps/web/src/lib/bundles-nav.ts`'s doc comment) is still asserted on the
- * source, but now scoped to ONE question: do both call sites actually call
- * the shared, tested function — not a re-implementation of their own.
+ * `tests/unit/bundle-coupon-quote.test.ts`; the arithmetic here, on the real
+ * `couponQuoteBasis`; what each page sends, on the rendered pages
+ * (`app/cart/coupon-quote-request.test.tsx`).
  */
 
 describe('couponQuoteBasis', () => {
@@ -59,75 +52,15 @@ function read(relative: string): string {
   return readFileSync(join(WEB_SRC, relative), 'utf8');
 }
 
-/** The bodies of every `POST .../coupons/validate` call in a source file. */
-function couponValidateCalls(source: string, window = 400): string[] {
-  const calls: string[] = [];
-  let from = 0;
-  for (;;) {
-    const at = source.indexOf('coupons/validate', from);
-    if (at === -1) break;
-    // The request body always lands within the next few lines of the call.
-    calls.push(source.slice(at, at + window));
-    from = at + 1;
-  }
-  return calls;
-}
-
-describe('coupon quote basis call sites (P0-1 / P2-c)', () => {
-  const checkout = read('app/checkout/CheckoutClient.tsx');
-  const cart = read('app/cart/CartClient.tsx');
-
-  it('CheckoutClient quotes the coupon against the loose-items subtotal', () => {
-    const calls = couponValidateCalls(checkout);
-    expect(calls).toHaveLength(1);
-    for (const call of calls) {
-      expect(call).toContain('orderTotal: couponBasis');
-      expect(call).not.toContain('orderTotal: cart.subtotal');
-      expect(call).not.toContain('orderTotal: cartContextTotal');
-    }
-  });
-
-  it('every call also sends the whole loose cart for a free-shipping code (Ruling B2B-M2, final review P2-3)', () => {
-    for (const call of [...couponValidateCalls(checkout, 900), ...couponValidateCalls(cart, 900)]) {
-      expect(call).toContain('...couponQuoteLooseFields(');
-    }
-  });
-
-  it('CartClient quotes the coupon against the loose-items subtotal on both paths', () => {
-    const calls = couponValidateCalls(cart);
-    // Manual apply + the auto-apply of a code stored on /cart.
-    expect(calls).toHaveLength(2);
-    for (const call of calls) {
-      expect(call).toContain('orderTotal: couponBasis');
-      expect(call).not.toContain('orderTotal: cartTotal');
-    }
-  });
-
-  it('both call sites derive couponBasis from the shared couponQuoteBasis, not a re-implementation', () => {
-    for (const [name, source, itemsVar] of [
-      ['CheckoutClient', checkout, 'cartContextItems'],
-      ['CartClient', cart, 'cartItems'],
-    ] as const) {
-      expect(source, `${name} imports couponQuoteBasis`).toContain(
-        "from '@/lib/coupon-quote-basis'"
-      );
-      expect(source, `${name} calls couponQuoteBasis on the loose items`).toContain(
-        `couponQuoteBasis(${itemsVar})`
-      );
-      // Never a from-scratch reduce over the bundle rows.
-      expect(source, `${name} must not sum bundles inline`).not.toMatch(
-        /const couponBasis[\s\S]{0,200}\.reduce/
-      );
-    }
-  });
-
+describe('coupon quote basis: what the pages say', () => {
+  // What the cart and the checkout POST is asserted on rendered pages: app/cart/coupon-quote-request.test.tsx.
   it('the order summary explains that a coupon skips bundle lines', () => {
     const copy = 'Coupon applies to items outside your bundles';
     // Bilingual, from the translations map — never a hardcoded storefront string.
     expect(read('contexts/LanguageContext.tsx')).toContain(copy);
     // Shown on both summaries, and only when a bundle AND a coupon are present.
     expect(read('app/checkout/OrderSummary.tsx')).toContain('appliedCoupon && bundles.length > 0');
-    expect(cart).toContain('promoApplied && cartBundles.length > 0');
+    expect(read('app/cart/CartClient.tsx')).toContain('promoApplied && cartBundles.length > 0');
   });
 });
 

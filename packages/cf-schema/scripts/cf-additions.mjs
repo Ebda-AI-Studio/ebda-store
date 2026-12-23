@@ -76,12 +76,15 @@ export const latePrismaColumns = {
 };
 
 // The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.
-export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset', 15: 'newsletter_welcome_email_status' };
+export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset', 15: 'newsletter_welcome_email_status', 19: 'ai_write_marks' };
 export const lateStorePrismaColumns = {
   // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
   Order: { deliveryUnset: 13 },
   // Row 3638: the outcome of the signup welcome mail (sent / failed / skipped) and when it was recorded. NULL = before this was kept.
   NewsletterSubscriber: { welcomeEmailStatus: 15, welcomeEmailAt: 15 },
+  // Row 1058: what only the AI wrote on a product, so the undo of an import does not take it for the merchant's edit. NULL = not known.
+  Product: { aiOnlyUpdatedAt: 19 },
+  ProductCategory: { source: 19 },
 };
 
 export const extraColumns = {

@@ -5,10 +5,18 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { apiGet } from '../../lib/api';
+import { readAgainIfItFails } from '../../lib/retry-read';
 import { useT } from '../../i18n/useT';
 import { billingNotice, noticeText } from './notice';
 import { SupportLink } from './SupportLink';
 import type { BillingInfo } from './types';
+
+/**
+ * An unseen ::before makes each banner link 44px tall to tap (row 3792). The banner's py-3 keeps that area inside the
+ * banner: any part reaching below it is painted over by the top bar.
+ */
+const BANNER_LINK =
+  "relative font-medium underline before:absolute before:inset-x-0 before:-inset-y-3 before:content-['']";
 
 /**
  * One-line, store-wide billing banner (suspension, overdue, due within 7
@@ -32,8 +40,12 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
   useEffect(() => {
     if (!storeId || onBillingPage) return;
     let cancelled = false;
-    void apiGet<{ billing?: BillingInfo; storeStatus?: string | null }>(
-      `/api/v1/stores/${storeId}/billing`
+    void readAgainIfItFails(
+      () =>
+        apiGet<{ billing?: BillingInfo; storeStatus?: string | null }>(
+          `/api/v1/stores/${storeId}/billing`
+        ),
+      () => cancelled
     ).then(({ data }) => {
       if (!cancelled && data?.billing) {
         setBilling({ storeId, info: data.billing, storeStatus: data.storeStatus ?? null });
@@ -60,16 +72,22 @@ export function BillingStatusBanner({ storeId }: { storeId: string }) {
   return (
     <div
       role={urgent ? 'alert' : 'status'}
-      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 text-sm lg:ms-72 ${
+      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-sm lg:ms-72 ${
         urgent ? 'bg-destructive/10 text-destructive-ink' : 'bg-warning/10 text-warning-ink'
       }`}
     >
       <span>{title}</span>
       <span className="flex flex-wrap gap-x-4">
-        <Link href={`/stores/${storeId}/billing`} className="font-medium underline">
+        <Link href={`/stores/${storeId}/billing`} className={BANNER_LINK}>
           {t('view')}
         </Link>
-        {urgent && <SupportLink whatsappUrl={info.supportWhatsappUrl} email={info.supportEmail} />}
+        {urgent && (
+          <SupportLink
+            whatsappUrl={info.supportWhatsappUrl}
+            email={info.supportEmail}
+            className={BANNER_LINK}
+          />
+        )}
       </span>
     </div>
   );

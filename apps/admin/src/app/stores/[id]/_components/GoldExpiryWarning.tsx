@@ -8,6 +8,7 @@
  */
 
 import { useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import { Button, buttonVariants } from '@/components/ui/Button';
@@ -28,7 +29,7 @@ const clock = (iso: string) =>
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-    timeZone: 'Africa/Cairo',
+    timeZone: storeTimeZone(),
   });
 
 export function GoldExpiryWarning({

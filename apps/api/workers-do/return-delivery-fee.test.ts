@@ -493,8 +493,13 @@ describe('delivery fee on a refund of every line (row 3238, D8)', () => {
   it('a word other than returned or kept is refused, and nothing moves', async () => {
     const s = await shop();
     const returnId = await s.makeReturn(2);
+    const facts = () =>
+      s.q('SELECT status, refunded_at, refund_amount FROM returns WHERE id = ?', returnId);
+    const before = await facts();
+    expect(before).toMatchObject([{ status: 'received', refunded_at: null }]);
     const a = await s.call('returnClaim', { returnId, refundMethod: 'cash', deliveryFee: 'maybe' });
-    expect(a.ok).toBe(false);
+    expect(a).toMatchObject({ ok: false, code: 'BAD_ARGS', status: 400 });
+    expect(await facts()).toEqual(before);
     // the claim was rolled back: the return can still be completed
     expect((await s.complete(returnId, 'cash', 'returned')).refundAmount).toBe(16000);
   });

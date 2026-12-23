@@ -23,9 +23,13 @@ export function plan(stores, archivedIds) {
   };
 }
 
-async function hasManifest(id, remote, config) {
+/**
+ * True when the store's archive manifest exists, false ONLY when R2 answers that the key does not exist. Any other failure (login,
+ * network, wrong bucket) throws, so the run stops without a count: "could not read" must never be reported as "needs export".
+ */
+export async function hasManifest(id, remote, config, execFileFn = run) {
   try {
-    await run(
+    await execFileFn(
       'npx',
       [
         'wrangler',
@@ -40,8 +44,12 @@ async function hasManifest(id, remote, config) {
       { maxBuffer: 8 * 1024 * 1024 }
     );
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    const reason = `${err.stderr ?? ''}${err.stdout ?? ''}`.trim();
+    if (/specified key does not exist|NoSuchKey|\b10007\b/i.test(reason)) return false;
+    throw new Error(
+      `store ${id}: the archive manifest could not be read: ${reason.slice(-300) || err.message}`
+    );
   }
 }
 

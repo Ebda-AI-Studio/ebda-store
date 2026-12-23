@@ -8,7 +8,7 @@
  *    "Loading redirects..." string as its error message.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { apiGet, apiDelete } = vi.hoisted(() => ({ apiGet: vi.fn(), apiDelete: vi.fn() }));
 
@@ -71,7 +71,9 @@ describe('slug redirects page', () => {
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() =>
       expect(apiGet).toHaveBeenLastCalledWith(
-        '/api/v1/stores/store-1/slug-redirects?q=linen%20shirt'
+        '/api/v1/stores/store-1/slug-redirects?q=linen%20shirt',
+        undefined,
+        expect.any(AbortSignal)
       )
     );
   });
@@ -108,6 +110,47 @@ describe('slug redirects page', () => {
     fireEvent.click(screen.getByText('redirectsRetry'));
     expect(await screen.findByText('old-a')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a newer search cancels the older one, and the late old answer is not painted', async () => {
+    let answerOld: (v: unknown) => void = () => {};
+    apiGet
+      .mockImplementationOnce(() => new Promise(resolve => (answerOld = resolve)))
+      .mockResolvedValue({ data: { rows: [row('new')], total: 1, limit: 200 }, error: null });
+    render(<SlugRedirectsPage />);
+    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'linen' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await screen.findByText('old-new');
+    expect((apiGet.mock.calls[0][2] as AbortSignal).aborted).toBe(true);
+
+    await act(async () => {
+      answerOld({ data: { rows: [row('stale')], total: 1, limit: 200 }, error: null });
+    });
+    expect(screen.queryByText('old-stale')).toBeNull();
+    expect(screen.getByText('old-new')).toBeTruthy();
+  });
+
+  it('drops a load-more answer that arrives after a new search', async () => {
+    let answerOld: (v: unknown) => void = () => {};
+    apiGet
+      .mockResolvedValueOnce({
+        data: { rows: [row('a')], total: 2, limit: 1, nextCursor: 'a' },
+        error: null,
+      })
+      .mockImplementationOnce(() => new Promise(resolve => (answerOld = resolve)))
+      .mockResolvedValue({ data: { rows: [row('new')], total: 1, limit: 200 }, error: null });
+    render(<SlugRedirectsPage />);
+    fireEvent.click(await screen.findByText('redirectsLoadMore'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'linen' } });
+    fireEvent.submit(screen.getByRole('search'));
+    await screen.findByText('old-new');
+
+    await act(async () => {
+      answerOld({ data: { rows: [row('stale')], total: 2, limit: 1 }, error: null });
+    });
+    expect(screen.queryByText('old-stale')).toBeNull();
   });
 
   // Issue 2255: rows past the first page were reachable only by searching for

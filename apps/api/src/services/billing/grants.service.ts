@@ -545,6 +545,15 @@ export async function awardGrantsAfterPayment(
   }
 }
 
+/** The stores with a pending free month: what the grant sweep applies, and what its shadow count (BILLING-SWEEPS-1221) counts. Read only. */
+export function pendingGrantBeneficiaries(): Promise<Array<{ beneficiaryId: string }>> {
+  return prisma.billingGrant.findMany({
+    where: { status: 'pending' },
+    distinct: ['beneficiaryId'],
+    select: { beneficiaryId: true },
+  });
+}
+
 /**
  * Daily catch-up (runs in the billing cycle): (1) apply pending grants (a store that had no period or a charge in
  * flight), (2) re-create referral grants whose creation was lost, (3) while founding slots remain, award them in
@@ -585,11 +594,7 @@ export async function sweepFreeMonthGrants(
     }).catch(err => logger.error({ err, sourceStoreId }, '[billing] grant revocation scan failed'));
   }
   await restoreRevokedGrants(now);
-  const pending = await prisma.billingGrant.findMany({
-    where: { status: 'pending' },
-    distinct: ['beneficiaryId'],
-    select: { beneficiaryId: true },
-  });
+  const pending = await pendingGrantBeneficiaries();
   for (const { beneficiaryId } of pending)
     applied += await inOwnTx(beneficiaryId, tx => applyPendingGrants(tx, beneficiaryId, now)).catch(
       err => (logger.error({ err, beneficiaryId }, '[billing] grant apply failed'), 0)

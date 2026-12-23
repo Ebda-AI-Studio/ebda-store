@@ -9,6 +9,7 @@ import { DataTable, type DataTableColumn } from '../../../components/mobile/Data
 import { apiGet, apiPost } from '../../../lib/api';
 import { useT } from '../../../i18n/useT';
 import { useLatestRequest } from '../../../hooks/useLatestRequest';
+import { useSingleFlight } from '../../../hooks/useSingleFlight';
 import { fmtDate } from '../../../components/billing/format';
 import { InstapayReceiptReview } from '../../../components/instapay/InstapayReceiptReview';
 import type { ManualPaymentPrefill } from './ManualPaymentForm';
@@ -73,6 +74,7 @@ export function ClaimsPanel({
   const [noteError, setNoteError] = useState('');
   const [busy, setBusy] = useState(false);
   const beginRequest = useLatestRequest();
+  const once = useSingleFlight();
 
   const fetchRows = useCallback(async () => {
     const isLatest = beginRequest();
@@ -103,7 +105,7 @@ export function ClaimsPanel({
 
   function confirmClaim(r: ClaimRow) {
     // An add-on claim has its own approval: the plan form would record a PLAN payment.
-    if (r.isAddon) return void approveAddon(r);
+    if (r.isAddon) return void once(r.id, () => approveAddon(r));
     onConfirm({
       storeId: r.storeId,
       storeName: r.storeName,

@@ -288,4 +288,113 @@ describe('SimpleVariantsForm stock', () => {
     expect(saveButton().disabled).toBe(true);
     expect(screen.getByText(/stockInvalid/)).toBeTruthy();
   });
+
+  it('renaming a size keeps it: the old option value (and so its variant and stock) is not deleted', async () => {
+    api.del.mockClear();
+    const onSaved = vi.fn();
+    render(ui(all(), onSaved));
+    const name = document.querySelector('input[id^="variant-name-"]') as HTMLInputElement;
+    expect(name.value).toBe('S');
+    fireEvent.change(name, { target: { value: 'Small' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.del).not.toHaveBeenCalled();
+    expect(api.puts.find(([u]) => u.endsWith('/option-values/vS'))![1]).toEqual({ value: 'Small' });
+    expect(api.puts.find(([u]) => u.endsWith('/variants/a'))![1]).not.toHaveProperty('inventory');
+  });
+
+  it("a size's Arabic name alone is sent", async () => {
+    render(ui(all(), vi.fn()));
+    const nameAr = document.querySelector('input[id^="variant-name-ar-"]') as HTMLInputElement;
+    fireEvent.change(nameAr, { target: { value: 'صغير' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() =>
+      expect(api.puts.find(([u]) => u.endsWith('/option-values/vS'))?.[1]).toEqual({
+        valueAr: 'صغير',
+      })
+    );
+  });
+
+  it('a refused rename removes nothing', async () => {
+    api.del.mockClear();
+    api.put.mockResolvedValue({ data: null, error: { code: 'X', message: 'no', status: 400 } });
+    const onSaved = vi.fn();
+    render(ui(all(), onSaved));
+    fireEvent.change(document.querySelector('input[id^="variant-name-"]') as HTMLInputElement, {
+      target: { value: 'Small' },
+    });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.del).not.toHaveBeenCalled();
+  });
+
+  it('a size the server refused to remove is not reported as saved', async () => {
+    // The option still holds L and no row does, so Save removes it.
+    const two = all().slice(0, 2);
+    api.get.mockImplementation(async (url: string) =>
+      url.includes('/admin/stores/')
+        ? { data: { store: {} } }
+        : { data: { product, options: [option], variants: two } }
+    );
+    api.del.mockResolvedValue({ data: null, error: { code: 'X', message: 'no', status: 400 } });
+    render(ui(two, vi.fn()));
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    expect(await screen.findByText(/partialFailDescription.*"failed":1.*"total":3/)).toBeTruthy();
+    expect(screen.queryByText(/savedTitle/)).toBeNull();
+  });
+
+  it("clearing a saved size's name blocks Save: it is not a removal", () => {
+    render(ui(all(), vi.fn()));
+    fireEvent.change(document.querySelector('input[id^="variant-name-"]') as HTMLInputElement, {
+      target: { value: '' },
+    });
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.getByText(/errorNameRequired/)).toBeTruthy();
+  });
+
+  const names = () =>
+    Array.from(document.querySelectorAll('input[id^="variant-name-"]')).filter(
+      i => !i.id.startsWith('variant-name-ar-')
+    ) as HTMLInputElement[];
+
+  it('a name another size is leaving is taken after it: M to L first, then S to M', async () => {
+    const onSaved = vi.fn();
+    render(ui(all(), onSaved));
+    fireEvent.change(names()[0], { target: { value: 'M' } });
+    fireEvent.change(names()[1], { target: { value: 'XL' } });
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const renames = api.puts.filter(([u]) => u.includes('/option-values/'));
+    expect(renames.map(([u]) => u.split('/').pop())).toEqual(['vM', 'vS']);
+  });
+
+  it('two sizes swapping names block Save and send nothing', () => {
+    render(ui(all(), vi.fn()));
+    fireEvent.change(names()[0], { target: { value: 'M' } });
+    fireEvent.change(names()[1], { target: { value: 'S' } });
+    expect(saveButton().disabled).toBe(true);
+    expect(screen.getByText(/errorNameSwap/)).toBeTruthy();
+  });
+
+  it('a saved variant that never had a size name does not block Save', () => {
+    const bare = all();
+    bare[2].optionValues = [];
+    api.get.mockImplementation(async (url: string) =>
+      url.includes('/admin/stores/')
+        ? { data: { store: {} } }
+        : { data: { product, options: [option], variants: bare } }
+    );
+    render(ui(bare, vi.fn()));
+    expect(saveButton().disabled).toBe(false);
+  });
 });

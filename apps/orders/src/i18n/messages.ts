@@ -28,6 +28,9 @@ export interface Messages {
     serverError: string;
     signInBusy: string;
     passkeyRequired: string;
+    passkeySignIn: string;
+    passkeyOr: string;
+    signOutPending: string;
     signInAgain: string;
     adminOnly: string;
     rememberMe: string;
@@ -54,6 +57,7 @@ export interface Messages {
     mfaAction: string;
     refresh: string;
     items: string;
+    oneItem: string;
     newOrderToast: string;
   };
   dateRange: {
@@ -96,6 +100,7 @@ export interface Messages {
     stillMissing: string;
     stillMissingNote: string;
     retryFailed: string;
+    loadFailed: string;
   };
   perPage: {
     label: string;
@@ -201,10 +206,22 @@ export interface Messages {
       cancelled: string;
       types: Record<string, string>;
     };
+    cancelDialog: {
+      object: string;
+      consequence: string;
+      confirmLabel: string;
+      keepLabel: string;
+    };
     actions: {
       processed: string;
       cancel: string;
       markPaid: string;
+      howPaid: string;
+      howPaidDescription: string;
+      back: string;
+      paidCash: string;
+      paidInstapay: string;
+      paidBankTransfer: string;
       paymentLink: string;
       paymentLinkExisting: string;
       issueNewLink: string;
@@ -219,6 +236,9 @@ export interface Messages {
       paymentUrl: string;
       done: string;
       issueLinkFailed: string;
+      linkNotConfirmed: string;
+      linkInProgress: string;
+      sameLink: string;
       refreshPayment: string;
       refreshChecking: string;
       refreshFailed: string;
@@ -283,6 +303,8 @@ export interface Messages {
     swNotReady: string;
     serverError: string;
     iosHint: string;
+    off: string;
+    offReopen: string;
   };
   notFound: {
     line: string;
@@ -315,7 +337,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       signInBusy:
         'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
       passkeyRequired:
-        'This account has a passkey, and this app cannot use it yet. Add an authenticator app from your account on store.ebda.app, then sign in here with your password and its code.',
+        'This account has a passkey, so the password alone does not sign in. Use “Sign in with a passkey”.',
+      passkeySignIn: 'Sign in with a passkey',
+      passkeyOr: 'or',
+      signOutPending:
+        'The last sign-out has not gone through yet. Check your connection and try again.',
       signInAgain: 'Please sign in again to continue.',
       adminOnly: 'This app is for store staff. Customer accounts cannot sign in here.',
       rememberMe: 'Remember me',
@@ -343,6 +369,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       mfaAction: 'Set up now',
       refresh: 'Refresh',
       items: 'items',
+      oneItem: '1 item',
       newOrderToast: 'New order received',
     },
     dateRange: {
@@ -386,6 +413,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       stillMissing: 'Receipts still not issued: {count}.',
       stillMissingNote: 'The orders stay paid. Ebda Store tries again every hour.',
       retryFailed: 'The retry did not go through. Check your connection and try again.',
+      loadFailed: 'Could not check for paid orders without a receipt.',
     },
     perPage: {
       label: 'per page',
@@ -520,10 +548,22 @@ export const MESSAGES: Record<Locale, Messages> = {
           billing_record: 'Archived subscription billing record',
         },
       },
+      cancelDialog: {
+        object: 'Order {number}',
+        consequence: 'The order is cancelled and its status cannot be restored.',
+        confirmLabel: 'Cancel the order',
+        keepLabel: 'Keep the order',
+      },
       actions: {
         processed: 'Mark processed',
         cancel: 'Cancel',
         markPaid: 'Mark as paid',
+        howPaid: 'How did the money come in?',
+        howPaidDescription: 'We will record this order as paid. This action cannot be undone.',
+        back: 'Back',
+        paidCash: 'Cash',
+        paidInstapay: 'InstaPay',
+        paidBankTransfer: 'Bank transfer',
         paymentLink: 'Payment link',
         paymentLinkExisting: 'Payment link',
         issueNewLink: 'Issue a new link',
@@ -538,6 +578,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'Payment URL',
         done: 'Done',
         issueLinkFailed: 'Failed to issue payment link',
+        linkNotConfirmed:
+          "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+        sameLink: 'This is the link you already have. No new one was made.',
+        linkInProgress: 'This order is being processed. Wait a moment and try again.',
         refreshPayment: 'Refresh payment',
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
@@ -613,6 +657,9 @@ export const MESSAGES: Record<Locale, Messages> = {
         "Couldn't start the app's background worker. Fully close the app and reopen it, then try again.",
       serverError: 'The server rejected the subscription. Please try again, or contact support.',
       iosHint: 'Install the app first (Share → Add to Home Screen), then open it to enable alerts.',
+      off: "Order alerts are off on this phone. We're trying again. Check your internet, and look here for new orders until alerts are back.",
+      offReopen:
+        'Order alerts are off on this phone. Close the app and open it again. Until alerts are back, look here for new orders.',
     },
     notFound: {
       line: "The page you're looking for can't be found.",
@@ -642,11 +689,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
       signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
       passkeyRequired:
-        'الحساب ده عليه مفتاح مرور، والتطبيق ده لسه مش بيدعمه. ضيف تطبيق مصادقة من حسابك على store.ebda.app، وبعدين ادخل هنا بكلمة السر والكود بتاعه.',
+        'الحساب ده عليه مفتاح مرور، فكلمة السر لوحدها مش كفاية. استخدم «ادخل بمفتاح المرور».',
+      passkeySignIn: 'ادخل بمفتاح المرور',
+      passkeyOr: 'أو',
+      signOutPending: 'تسجيل الخروج الأخير لسه ماكملش. راجع الاتصال بالإنترنت وجرّب تاني.',
       signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',
-      mfaTitle: 'المصادقة الثنائية',
+      mfaTitle: 'التحقق بخطوتين',
       mfaSubtitle: 'اكتب الكود المكوّن من 6 أرقام من تطبيق المصادقة (أو كود احتياطي).',
       mfaCodeLabel: 'رمز المصادقة',
       mfaVerify: 'تحقّق',
@@ -669,6 +719,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       mfaAction: 'فعّله الآن',
       refresh: 'تحديث',
       items: 'منتجات',
+      oneItem: 'منتج واحد',
       newOrderToast: 'تم استلام طلب جديد',
     },
     dateRange: {
@@ -698,9 +749,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     missingReceipts: {
       title: 'طلبات مدفوعة من غير إيصال: {count}',
-      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. Ebda Store بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
+      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. منصة ابدأ ستور بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
       outOfReach:
-        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق Ebda Store.',
+        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق ابدأ ستور.',
       show: 'اعرض الطلبات',
       hide: 'اخفي الطلبات',
       retry: 'جرّب تاني دلوقتي',
@@ -710,8 +761,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       newestOnly: 'معروض أحدث {shown} من {total}.',
       issued: 'إيصالات اتصدرت: {count}',
       stillMissing: 'إيصالات لسه ما اتصدرتش: {count}.',
-      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، وEbda Store بتجرّب تاني كل ساعة.',
+      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، ومنصة ابدأ ستور بتجرّب تاني كل ساعة.',
       retryFailed: 'إعادة المحاولة ما تمّتش. اتأكد من النت وجرّب تاني.',
+      loadFailed: 'معرفناش نشوف لو فيه طلبات مدفوعة من غير إيصال.',
     },
     perPage: {
       label: 'لكل صفحة',
@@ -846,10 +898,22 @@ export const MESSAGES: Record<Locale, Messages> = {
           billing_record: 'سجل فاتورة اشتراك مؤرشف',
         },
       },
+      cancelDialog: {
+        object: 'الطلب {number}',
+        consequence: 'الطلب هيتلغي ومش هتقدر ترجّع حالته.',
+        confirmLabel: 'ألغي الطلب',
+        keepLabel: 'سيب الأوردر',
+      },
       actions: {
         processed: 'تعليم كمُجهَّز',
         cancel: 'إلغاء',
         markPaid: 'تعليم كمدفوع',
+        howPaid: 'الفلوس وصلت إزاي؟',
+        howPaidDescription: 'هنسجّل إن الطلب ده اتدفع، ومش هتقدر ترجّع الخطوة دي.',
+        back: 'رجوع',
+        paidCash: 'كاش',
+        paidInstapay: 'إنستاباي',
+        paidBankTransfer: 'تحويل بنكي',
         paymentLink: 'رابط الدفع',
         paymentLinkExisting: 'رابط الدفع',
         issueNewLink: 'إصدار رابط جديد',
@@ -864,6 +928,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'رابط الدفع',
         done: 'تم',
         issueLinkFailed: 'فشل إصدار رابط الدفع',
+        linkNotConfirmed:
+          'دفع العميل اللي فات لسه متأكدش، عشان كده معملناش رابط جديد. جرّب تاني بعد كام دقيقة. لو العميل قال إنه دفع، راجع لوحة مزوّد الدفع الأول.',
+        sameLink: 'ده نفس الرابط اللي عندك، ومعملناش رابط جديد.',
+        linkInProgress: 'الطلب ده بيتعالج دلوقتي. استنى لحظة وجرّب تاني.',
         refreshPayment: 'تحديث الدفع',
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',
@@ -938,6 +1006,9 @@ export const MESSAGES: Record<Locale, Messages> = {
         'تعذّر تشغيل خدمة التطبيق في الخلفية. أغلق التطبيق تمامًا ثم أعد فتحه وحاول مجددًا.',
       serverError: 'رفض الخادم الاشتراك. حاول مرة أخرى أو تواصل مع الدعم.',
       iosHint: 'ثبّت التطبيق أولًا (مشاركة ← إضافة إلى الشاشة الرئيسية) ثم افتحه لتفعيل التنبيهات.',
+      off: 'تنبيهات الطلبات واقفة على الموبايل ده. بنجرّب تاني. اتأكد من النت، وتابع الطلبات الجديدة من هنا لحد ما التنبيهات ترجع.',
+      offReopen:
+        'تنبيهات الطلبات واقفة على الموبايل ده. اقفل التطبيق وافتحه تاني. ولحد ما التنبيهات ترجع، تابع الطلبات الجديدة من هنا.',
     },
     notFound: {
       line: 'الصفحة اللي بتدوّر عليها مش موجودة.',

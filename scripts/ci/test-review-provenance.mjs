@@ -413,6 +413,8 @@ const INCIDENTAL = [
   /^packages\/shared\/src\/(barcode\/labels|brand\/index|catalogue\/(schema|stage)|features|index|notifications|order-event-labels|store-mcp-skills|trial-end)\.ts$/,
   /^packages\/shared\/src\/(foundation\/(contracts|smart-layer)|region|types|whatsapp)\//,
   /^packages\/shared\/src\/schemas\/list-filters\.ts$/,
+  // a table of Cloudflare's own prices from the foundation; nothing in the Store imports it
+  /^packages\/shared\/src\/foundation\/cf-cost\.ts$/,
 ];
 const sourceFiles = (dir, deep) => readdirSync(path.join(repoRoot, dir), { withFileTypes: true }).flatMap(e => {
   const rel = dir + '/' + e.name;

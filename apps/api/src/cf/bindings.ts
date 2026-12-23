@@ -49,7 +49,12 @@ export interface AiBindingLike {
 
 export interface WorkflowBindingLike {
   /** Throws when an instance with this id already exists. */
-  create(opts: { id: string; params: unknown }): Promise<{ id: string }>;
+  create(opts: {
+    id: string;
+    params: unknown;
+    /** Required, so a start that forgets it does not compile. */
+    retention: { successRetention: `${number} days`; errorRetention: `${number} days` };
+  }): Promise<{ id: string }>;
 }
 
 export interface EmailBindingLike {

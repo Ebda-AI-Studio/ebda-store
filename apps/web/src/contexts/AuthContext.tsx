@@ -16,6 +16,7 @@ import {
   hasSessionHint,
   sessionProbeSpent,
   isTransientSessionAnswer,
+  RENEWAL_UNANSWERED,
   type User,
 } from '../lib/api';
 import { identityChanged } from '../lib/identity-change';
@@ -49,8 +50,13 @@ interface AuthContextType {
     firstName: string;
     lastName: string;
   }) => Promise<{ success: boolean; verifyEmailRequired?: boolean; error?: string }>;
-  logout: () => Promise<void>;
+  /** `false`: the server did not end the session, so the shopper may still be signed in. */
+  logout: () => Promise<boolean>;
   refreshUser: () => Promise<void>;
+  /** Set while nobody is known to be signed in OR out: the last check got no word. A guard must not send them to sign-in. */
+  sessionFailure?: string;
+  /** Ask again after such a check, with `isLoading` true while it runs. */
+  recheckSession?: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -58,6 +64,8 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // The code of a check that got no word on the session. With no user this is "unknown", not "signed out".
+  const [failure, setFailure] = useState<string>();
   // The current tenant. Customer registrations + logins must be scoped to
   // this store so a single email can belong to different accounts on
   // different storefronts (the schema's `@@unique([storeId, email])`).
@@ -83,22 +91,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = onMount ? await getProfileWithMountRetries() : await api.getProfile();
       if (result.success && result.data?.user && result.data.user.role === 'customer') {
         setUser(result.data.user);
-      } else if (isTransientSessionAnswer(result)) {
+        setFailure(undefined);
+      } else if (isTransientSessionAnswer(result) || result.error?.code === RENEWAL_UNANSWERED) {
         // A throttle, a timeout or a 5xx is not a sign-out (#1789, #2098):
         // the server could not be asked, which is unknown — never "signed
         // out". On mount the ladder above has already spent its retries with
         // `isLoading` still true; leave the existing state alone.
+        setFailure(result.error?.code);
       } else {
         setUser(null);
+        setFailure(undefined);
       }
     } catch {
       // Unknown, not signed out — same reasoning as the transient branch.
+      setFailure('NETWORK_ERROR');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   const refreshUser = useCallback(() => checkUser(false), [checkUser]);
+  const recheckSession = useCallback(() => {
+    setIsLoading(true);
+    return checkUser(false);
+  }, [checkUser]);
 
   // Who the shopper is (and on which store): when it changes, whatever was cached for the previous identity goes.
   const identity = `${user?.id ?? ''}|${store.id}`;
@@ -187,8 +203,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     // First, so a slow or failed request cannot leave the address and phone behind.
     forgetCheckoutOnSignOut(store.id);
-    await api.logout();
+    // Shown signed out only when the server did it; the cookie outlives a request that never arrived.
+    if ((await api.logout()) === false) return false;
     setUser(null);
+    setFailure(undefined);
+    return true;
   }, [store.id]);
 
   return (
@@ -202,6 +221,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         logout,
         refreshUser,
+        sessionFailure: user ? undefined : failure,
+        recheckSession,
       }}
     >
       {children}

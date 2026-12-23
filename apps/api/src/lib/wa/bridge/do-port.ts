@@ -15,6 +15,7 @@ import { isWhatsAppLinked } from '../link';
 import { applyCodOutcome } from '../store-events-consumer';
 import { createHash } from 'crypto';
 import { PaymentService } from '../../../services/payment-providers/payment.factory';
+import { checkEarlierAttempts, claimPayLock, sameLink } from '../../../services/payment-pay-check';
 import { InstapayService } from '../../../services/payment-providers/instapay.service';
 import { paymentWebhookUrl } from '../../../services/payment-providers/webhook-url';
 import { buildPaymentLineItems } from '../../payment-line-items';
@@ -257,7 +258,11 @@ const BUSINESS_CODES = new Set([
  * (a 5xx, a timeout, an unknown error) is null and propagates so the caller retries. A 4xx engine error with a string code that is not
  * listed is still permanent (the engine refuses deterministically below 500) and reported `invalid` with its code.
  */
-export function refusalOf(e: unknown, variantIds: string[]): PortError | null {
+export function refusalOf(
+  e: unknown,
+  variantIds: string[],
+  lines: Array<{ productId: string; variantId?: string }> = []
+): PortError | null {
   const err = e as { code?: unknown; status?: unknown; statusCode?: unknown; message?: unknown };
   const code = typeof err?.code === 'string' ? err.code : null;
   if (!code) return null;
@@ -271,6 +276,24 @@ export function refusalOf(e: unknown, variantIds: string[]): PortError | null {
   // A 5xx is an engine BUG or outage, never a business rule (Ruling WA-RPC-9, #662): it propagates so it is logged and retried, whatever its code.
   if (status !== null && status >= 500) return null;
   if (UNAVAILABLE_CODES.has(code)) return new PortError('out_of_stock', message, variantIds, code);
+  // Chat needs to say which line lacks the shopper's text: the ids it sent, never what was typed.
+  if (code === 'PERSONALISATION_REQUIRED') {
+    const { meta, details } = e as {
+      meta?: { productIds?: unknown };
+      details?: { productIds?: unknown };
+    };
+    const ids = meta?.productIds ?? details?.productIds;
+    const needsText = Array.isArray(ids)
+      ? lines.filter(l => ids.includes(l.productId)).map(l => l.variantId ?? l.productId)
+      : [];
+    return new PortError(
+      'invalid',
+      message,
+      undefined,
+      code,
+      needsText.length ? needsText : undefined
+    );
+  }
   if (BUSINESS_CODES.has(code) || (status !== null && status >= 400 && status < 500))
     return new PortError('invalid', message, undefined, code);
   return null;
@@ -589,7 +612,8 @@ export function createDoPort(): BridgePort {
         throw (
           refusalOf(
             e,
-            a.items.map(i => i.variantId)
+            a.items.map(i => i.variantId),
+            lines
           ) ?? e
         );
       }
@@ -693,37 +717,77 @@ export function createDoPort(): BridgePort {
       if (!providerName) throw new PortError('payment_method_disabled', 'no online provider');
       const base = await originFor(storeId);
       const ship = (order.shippingAddress ?? {}) as Record<string, string | undefined>;
-      const result = await PaymentService.createPayment(
-        {
-          orderId: order.id,
-          orderNumber: order.orderNumber,
-          amount: order.total - order.walletAmount,
-          currency: order.currency as Currency,
-          customer: {
-            id: `guest-${order.id}`,
-            name: `${ship.firstName ?? ''} ${ship.lastName ?? ''}`.trim() || 'Customer',
-            email: ship.email ?? '',
-            phone: ship.phone,
+      // PAY-CHECK-BEFORE-RETRY-1222: a link sent in a chat is a second payment too.
+      const payLock = await claimPayLock(storeId, orderId);
+      try {
+        const earlier = await checkEarlierAttempts(storeId, orderId, payLock).catch(
+          (err: unknown) => {
+            if ((err as { code?: string }).code === 'ORDER_ALREADY_PAID')
+              throw new PortError(
+                'invalid',
+                'order not payable',
+                undefined,
+                ORDER_NOT_PAYABLE.code
+              );
+            if ((err as { code?: string }).code === 'ORDER_NOT_PAYABLE')
+              throw new PortError(
+                'invalid',
+                'order not payable',
+                undefined,
+                ORDER_NOT_PAYABLE.code
+              );
+            if ((err as { code?: string }).code === 'PAYMENT_NOT_CONFIRMED')
+              throw new PortError('unavailable', 'the earlier payment is not confirmed yet');
+            if ((err as { code?: string }).code === 'PAYMENT_IN_PROGRESS')
+              throw new PortError('unavailable', 'the order is being processed');
+            throw err;
+          }
+        );
+        if (earlier.waiting.length > 0) {
+          const link = sameLink(earlier, providerName);
+          if (!link?.data.paymentUrl)
+            throw new PortError('unavailable', 'the earlier payment is not confirmed yet');
+          return {
+            url: link.data.paymentUrl,
+            // an old link keeps its own end; it does not get a fresh life by being sent again
+            expiresAt: new Date(link.endsAt ?? Date.now() + LINK_TTL_MS).toISOString(),
+          };
+        }
+        const result = await PaymentService.createPayment(
+          {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            amount: order.total - order.walletAmount,
+            currency: order.currency as Currency,
+            customer: {
+              id: `guest-${order.id}`,
+              name: `${ship.firstName ?? ''} ${ship.lastName ?? ''}`.trim() || 'Customer',
+              email: ship.email ?? '',
+              phone: ship.phone,
+            },
+            items: buildPaymentLineItems(order.items),
+            callbackUrl: `${base}/checkout/success`,
+            errorUrl: `${base}/checkout/error`,
+            webhookUrl: paymentWebhookUrl(providerName, storeId),
+            notifyVia: 'link',
           },
-          items: buildPaymentLineItems(order.items),
-          callbackUrl: `${base}/checkout/success`,
-          errorUrl: `${base}/checkout/error`,
-          webhookUrl: paymentWebhookUrl(providerName, storeId),
-          notifyVia: 'link',
-        },
-        providerName,
-        storeId
-      ).catch((err: unknown) => {
-        // a closed or paid order is a final refusal, not an outage the caller should retry
-        if (isPaymentRefusal(err))
-          throw new PortError('invalid', 'order not payable', undefined, ORDER_NOT_PAYABLE.code);
-        throw err;
-      });
-      if (!result.paymentUrl) throw new PortError('unavailable', 'provider returned no url');
-      return {
-        url: result.paymentUrl,
-        expiresAt: new Date(Date.now() + LINK_TTL_MS).toISOString(),
-      };
+          providerName,
+          storeId
+        ).catch((err: unknown) => {
+          // a closed or paid order is a final refusal, not an outage the caller should retry
+          if (isPaymentRefusal(err))
+            throw new PortError('invalid', 'order not payable', undefined, ORDER_NOT_PAYABLE.code);
+          throw err;
+        });
+        if (!result.paymentUrl) throw new PortError('unavailable', 'provider returned no url');
+        return {
+          url: result.paymentUrl,
+          // the company's own end when it states one (a Paymob link lives 60 minutes)
+          expiresAt: new Date(result.expiresAt ?? Date.now() + LINK_TTL_MS).toISOString(),
+        };
+      } finally {
+        await payLock.release();
+      }
     },
 
     async codOutcome(storeId, a) {

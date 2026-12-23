@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
+import { useAccountName } from '@/lib/people';
 import { getStoreDisplayUrl } from '@/lib/store-url';
 import { RowActions } from '@/components/RowActions';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -17,6 +18,7 @@ interface StoresTableProps {
 
 export function StoresTable({ stores, onDelete }: StoresTableProps) {
   const t = useT('stores.list');
+  const accountName = useAccountName();
 
   const columns: DataTableColumn<Store>[] = [
     {
@@ -38,9 +40,7 @@ export function StoresTable({ stores, onDelete }: StoresTableProps) {
       cell: store => (
         <div>
           <p className="text-sm font-medium text-foreground">
-            {store.owner
-              ? [store.owner.firstName, store.owner.lastName].filter(Boolean).join(' ')
-              : t('ownerUnavailable')}
+            {store.owner ? accountName(store.owner) : t('ownerUnavailable')}
           </p>
           <p className="text-sm text-muted-foreground">{store.owner?.email}</p>
         </div>

@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import yaml from 'js-yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import { requiredChecks } from '../../scripts/ci/merge-gate-required.mjs';
 
@@ -90,11 +91,83 @@ describe('migration guard workflow wiring', () => {
   it('runs the vendored script on every pull request, re-runs on a label change, and has no job-level if', () => {
     expect(wf).toMatch(/scripts\/foundation\/migration-guard\.mjs --base "\$BASE_SHA"/);
     expect(wf).toMatch(/types: \[opened, synchronize, reopened, labeled, unlabeled\]/);
-    expect(wf).not.toMatch(/^\s+if:/m);
+    // CI-SPEED-1: a STEP-level scope may skip the work (the job still reports success); a JOB-level `if` would drop the required check
+    expect(wf).not.toMatch(/^ {4}if:/m);
+    expect(wf).toContain('id: scope');
+    const guarded = wf.match(/^ {8}if: steps\.scope\.outputs\.run == 'true'$/gm) ?? [];
+    expect(guarded.length).toBe(4); // checkout, setup-node, negative control, scan
     expect(wf).not.toMatch(/paths(-ignore)?:/);
     expect(wf).toMatch(
       /PR_LABELS: \$\{\{ toJSON\(github\.event\.pull_request\.labels\.\*\.name\) \}\}/
     );
+  });
+  describe('the scope step, run as written with a stand-in gh', () => {
+    const BASE = 'b'.repeat(40);
+    const HEAD = 'a'.repeat(40);
+    /** `answer` = the compare answer; null = the API call fails. The stand-in applies the real --jq program with jq. */
+    const scope = (answer: { files: object[] } | null) => {
+      const step = (
+        yaml.load(wf) as {
+          jobs: Record<
+            string,
+            { steps: { id?: string; run: string; env: Record<string, string> }[] }
+          >;
+        }
+      ).jobs['migration-guard'].steps.find(s => s.id === 'scope')!;
+      expect(step.env.BASE_SHA).toBe('${{ github.event.pull_request.base.sha }}');
+      expect(step.env.HEAD_SHA).toBe('${{ github.event.pull_request.head.sha }}');
+      const dir = mkdtempSync(path.join(tmpdir(), 'mig-scope-'));
+      dirs.push(dir);
+      writeFileSync(path.join(dir, 'answer.json'), JSON.stringify(answer));
+      writeFileSync(
+        path.join(dir, 'gh'),
+        // only the comparison of exactly this event's commits is answered: the PR's current file list would be another commit's
+        `#!/bin/sh
+[ "$2" = "repos/o/r/compare/${BASE}...${HEAD}" ] && [ "$3" = --jq ] || exit 1
+${answer ? `exec jq -r "$4" "${dir}/answer.json"` : 'exit 1'}
+`,
+        { mode: 0o755 }
+      );
+      writeFileSync(path.join(dir, 'step.sh'), step.run);
+      const out = path.join(dir, 'out');
+      const r = spawnSync('bash', ['-e', path.join(dir, 'step.sh')], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${dir}:${process.env.PATH}`,
+          GITHUB_OUTPUT: out,
+          REPO: 'o/r',
+          BASE_SHA: BASE,
+          HEAD_SHA: HEAD,
+        },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      return readFileSync(out, 'utf8').trim();
+    };
+    const docs = (n: number) => Array.from({ length: n }, (_, i) => ({ filename: `docs/${i}.md` }));
+
+    it('runs the guard for a migration in this commit, also one renamed away', () => {
+      expect(scope({ files: [{ filename: 'apps/accounts/migrations/0010_x.sql' }] })).toBe(
+        'run=true'
+      );
+      expect(
+        scope({
+          files: [
+            {
+              filename: 'old/x.sql',
+              previous_filename: 'packages/cf-schema/migrations/a/0001.sql',
+            },
+          ],
+        })
+      ).toBe('run=true');
+    });
+    it('skips only on a complete list without one', () => {
+      expect(scope({ files: docs(299) })).toBe('run=false');
+    });
+    it('runs the guard on any doubt: a list GitHub cut at 300, an empty list, a failed call', () => {
+      expect(scope({ files: docs(300) })).toBe('run=true');
+      expect(scope({ files: [] })).toBe('run=true');
+      expect(scope(null)).toBe('run=true');
+    });
   });
   it('is a REQUIRED check for the merge gate', () => {
     expect(requiredChecks(path.join(ROOT, '.github/workflows'))).toContain(

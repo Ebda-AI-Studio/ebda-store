@@ -15,7 +15,8 @@
   },
   "engines": {
     "node": ">=20.3.0",
-    "npm": ">=9.0.0"
+    "npm": ">=9.0.0",
+    "pnpm": "this-repo-uses-npm"
   },
   "workspaces": [
     "packages/*",
@@ -72,6 +73,7 @@
     "ai:eval": "tsx tests/ai-eval/live.eval.ts",
     "search:eval": "tsx tests/search-eval/run.ts",
     "cf:erasure-registry": "node scripts/cf/gen-erasure-registry.mjs",
+    "gen:all": "node scripts/ci/regen-generated.mjs",
     "gen:route-table": "vitest run tests/unit/route-table-manifest.test.ts --reporter=dot",
     "gen:assistant-assets": "node apps/api/scripts/build-help-corpus.mjs",
     "pretypecheck": "node apps/api/scripts/build-help-corpus.mjs",

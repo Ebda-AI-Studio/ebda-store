@@ -384,7 +384,7 @@ describe('getStatus: GET /v3/payment/orders?search=', () => {
     expect((await p.getStatus('X-1', creds)).status).toBe(expected);
   });
 
-  it('the documented projection has NO amounts: they are reported as 0, never invented', async () => {
+  it('an answer with no amounts: they are reported as 0, never invented', async () => {
     const t = transport(() => jsonRes(200, fixture('order-search.official.response.json')));
     const p = createKashierProvider({ fetchImpl: t.fetchImpl });
     const st = await p.getStatus('ORDER-12345', creds);
@@ -395,6 +395,67 @@ describe('getStatus: GET /v3/payment/orders?search=', () => {
       refundedMinor: 0,
       amountsKnown: false, // #625: the zeros are placeholders, flagged so no caller reads them as money
     });
+  });
+});
+
+// The reconciliation guide's answer: the money is in `order.amount`, `totalCapturedAmount` and `totalRefundedAmount`.
+describe('the documented money fields of an order answer', () => {
+  const answer = (totalRefundedAmount: number, extra: Record<string, unknown> = {}) => {
+    const body = fixture('order-reconciliation.official.response.json') as {
+      data: Array<Record<string, unknown>>;
+    };
+    Object.assign(body.data[0]!, { totalRefundedAmount }, extra);
+    return body;
+  };
+  const provider = (body: unknown) => {
+    const t = transport(() => jsonRes(200, body));
+    return { t, p: createKashierProvider({ fetchImpl: t.fetchImpl }) };
+  };
+
+  it('are read: amount, paid and refunded', async () => {
+    const { p } = provider(answer(0));
+    expect(await p.getStatus('your-order-reference', creds)).toMatchObject({
+      status: 'completed',
+      amountMinor: 1_117_951,
+      capturedMinor: 1_117_951,
+      refundedMinor: 0,
+      amountsKnown: true,
+    });
+  });
+
+  it('a partly refunded order says how much came back', async () => {
+    const { p } = provider(answer(100));
+    expect(await p.getStatus('your-order-reference', creds)).toMatchObject({
+      status: 'partially_refunded',
+      refundedMinor: 10_000,
+    });
+  });
+
+  // TEST mode 2026-12-23: after a full refund the order still reads CAPTURED with its full captured total
+  it('a full refund shows only in the totals: read as refunded, and nothing more can be sent', async () => {
+    const { t, p } = provider(
+      answer(11_179.51, { orderId: 'kashier-order-1', status: 'CAPTURED' })
+    );
+    expect(await p.getStatus('your-order-reference', creds)).toMatchObject({
+      status: 'refunded',
+      refundedMinor: 1_117_951,
+    });
+    await expect(
+      p.refund({ providerRef: 'your-order-reference', idempotencyKey: 'r2' }, creds)
+    ).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_CAPTURED' });
+    expect(t.calls.every(c => c.method !== 'PUT')).toBe(true);
+  });
+
+  it('our own refund ceiling applies: more than what is left is refused before any PUT', async () => {
+    // the guide's example carries no `orderId` (the path id of a refund); the order-search page's older example does
+    const { t, p } = provider(answer(11_000, { orderId: 'kashier-order-1' }));
+    await expect(
+      p.partialRefund(
+        { providerRef: 'your-order-reference', idempotencyKey: 'r1', amountMinor: 20_000 },
+        creds
+      )
+    ).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_CAPTURED' });
+    expect(t.calls.filter(c => c.method === 'PUT')).toHaveLength(0);
   });
 });
 

@@ -42,6 +42,32 @@ describe('QA-90 shared definitive-miss memo', () => {
     });
   });
 
+  it('only a real 404 carries the miss: an outage never keeps or extends a remembered miss (row 3735)', async () => {
+    const h = 'cold-4.ebda.app';
+    expect((await storeVerdict(h, 'https://api', (async () => res(404)) as never, t)).miss).toBe(
+      true
+    );
+    // the remembered verdict expires, then the lookup ERRORS (503 and a thrown error): the stale miss must not be returned or kept
+    const after503 = await storeVerdict(
+      h,
+      'https://api',
+      (async () => res(503)) as never,
+      t + 61_000
+    );
+    expect(after503.miss).toBeUndefined();
+    resetStoreVerdicts();
+    await storeVerdict(h, 'https://api', (async () => res(404)) as never, t);
+    const afterThrow = await storeVerdict(
+      h,
+      'https://api',
+      (async () => {
+        throw new Error('net');
+      }) as never,
+      t + 61_000
+    );
+    expect(afterThrow.miss).toBeUndefined();
+  });
+
   it('a 503 / network error is never recorded as unknown', async () => {
     await storeVerdict('cold-3.ebda.app', 'https://api', (async () => res(503)) as never, t);
     await storeVerdict(

@@ -26,7 +26,10 @@ import { DurableObject } from 'cloudflare:workers';
 import { wipeClosedStoreStorage } from './closed-store-wipe';
 import { threwOf, type Threw } from './batch-threw';
 import { publishIndexHealth } from './index-health';
-import { handleStoreAdmin } from '../../../../../packages/cf-migrate/src/store-admin.mjs';
+import {
+  handleStoreAdmin,
+  wipeTables,
+} from '../../../../../packages/cf-migrate/src/store-admin.mjs';
 import {
   createPrismaLite,
   doSqlRunner,
@@ -58,6 +61,9 @@ import {
   runSmartLayerOp,
   SMART_LAYER_RETENTION_MS,
   type SmartLayerAnswer,
+  answerAddressOp,
+  type AddressAnswer,
+  type AddressBookClient,
   purgeCustomerAuth,
   type AuthAnswer,
   ensureIdempotencySchema,
@@ -65,6 +71,10 @@ import {
   scrubReceiptsForOrders,
   moneyInFlightOnDo,
   isStoreClosed,
+  unfinishedRestore,
+  markRestoreUnfinished,
+  clearUnfinishedRestore,
+  lowerGoldReprice,
   closeStore,
   closeIfNoMoneyInFlight,
   reopenAfterFailedDelete,
@@ -162,6 +172,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   private readonly sync: SyncSql;
   private liteClient?: Record<string, unknown>;
   private boundStore?: string;
+  private restoring = false;
 
   constructor(ctx: ConstructorParameters<typeof DurableObject>[0], env: Record<string, unknown>) {
     super(ctx, env);
@@ -656,6 +667,24 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   }
 
   /**
+   * A shopper's address book (packages/repo/src/do/address-book.ts): one named write = one transaction, which also decides the single
+   * default address. A refusal is an ANSWER. A closed store refuses every write.
+   */
+  async addressOp(storeId: string, op: string, argsJson: string): Promise<AddressAnswer> {
+    try {
+      this.bind(storeId);
+    } catch (e) {
+      if (e instanceof StoreMismatch)
+        return { ok: false, code: 'STORE_MISMATCH', status: 403, message: e.message };
+      return { ok: false, code: 'STORE_NOT_FOUND', status: 404, message: 'store not found' };
+    }
+    if (isStoreClosed(this.sync))
+      return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
+    const client = (await this.lite(storeId)) as unknown as AddressBookClient;
+    return answerAddressOp(client, op, argsJson);
+  }
+
+  /**
    * The settings copy (Ruling CF-WRITES-2): the API writes the authoritative `Store` row first, then sends the changed
    * fields here as an RPC JSON string. Applied to `store_profile` / `store_config`; D1-only fields are reported, not stored.
    */
@@ -983,14 +1012,40 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     sourceStoreId: string,
     day: string
   ): Promise<Result<Record<string, { rows: number; sha256: string; ok: boolean }>>> {
+    // Two loads into one instance would each wipe the other's rows. In memory on purpose: it must not outlive this instance.
+    if (this.restoring) return { ok: false, code: 'restore already running', status: 409 };
+    this.restoring = true;
     try {
       this.bind(sourceStoreId); // the restored rows carry the source store's id: this instance now serves that store
+      // Before the wipe: a closed store keeps its rows for the retention period, so nothing is deleted and the marker stays.
+      // A copy of a CLOSED store that died after its `closed` flag was loaded is refused too: restore into a fresh target.
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
+      const torn = unfinishedRestore(this.ctx.storage.sql);
+      if (torn) {
+        this.wipePartialRestore(torn.withAuth);
+        await this.ctx.storage.sync(); // restorePaged switches a pragma that is a no-op while writes are uncommitted
+      }
       return { ok: true, data: await this.restoreFromUnsafe(sourceStoreId, day) };
     } catch (e) {
       // Returned, not thrown: a refused restore is an answer, not a Durable Object fault.
       return { ok: false, code: (e as Error).message, status: 409 };
+    } finally {
+      this.restoring = false;
     }
+  }
+
+  /**
+   * Empty every table a failed or interrupted restore wrote (the live tables AND, when it carried them, the `_cauth_*` credential
+   * tables, which `storeTables` does not list), all or nothing. Reached only for a target that was verified empty before the load,
+   * so the rows are copies: the append-only and retention delete guards are lifted inside this one transaction and nowhere else.
+   */
+  private wipePartialRestore(withAuth: boolean): void {
+    const sql = this.ctx.storage.sql;
+    const written = restoreWrittenTables(storeTables(sql), withAuth);
+    this.ctx.storage.transactionSync(() => {
+      wipeTables(sql, written, written);
+      clearUnfinishedRestore(sql);
+    });
   }
 
   private async restoreFromUnsafe(
@@ -1036,7 +1091,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
         loadBackup(this.ctx.storage.sql, files, tables);
         if (authDump) loadCustomerAuth(this.ctx.storage.sql, authDump);
       });
-    else await this.restorePaged(r2, sourceStoreId, day, manifest, tables, [...live], authDump);
+    else await this.restorePaged(r2, sourceStoreId, day, manifest, tables, authDump);
     // Re-export the restored DO with the same canonical serialization and compare to the manifest.
     const got: Record<string, { rows: number; sha256: string }> = paged
       ? await exportChunked(this.ctx.storage.sql, async () => {}, this.restorePartRows(manifest))
@@ -1060,7 +1115,8 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
 
   /**
    * Restore a paged backup part by part (P2-4): one R2 read and one transaction per part, so memory is one part. Atomicity is
-   * compensating, not transactional: the target was verified EMPTY, so a failure at any point deletes every row again. Foreign keys
+   * compensating, not transactional: the target was verified EMPTY, so a failure at any point deletes every row again, in one
+   * transaction, and an instance that died mid-load is wiped by the next restoreFrom (`restore_incomplete`). Foreign keys
    * are switched off for the load (parts arrive in table order, a child can precede its parent) and verified with
    * `foreign_key_check` before the flag is cleared; `PRAGMA foreign_keys` is a no-op inside a transaction, hence outside each one.
    */
@@ -1070,12 +1126,15 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     day: string,
     manifest: BackupManifest,
     tables: string[],
-    live: string[],
     authDump: Awaited<ReturnType<typeof readCustomerAuthBackup>> | undefined
   ): Promise<void> {
     const sql = this.ctx.storage.sql;
-    sql.exec('PRAGMA foreign_keys = OFF');
-    const gold = beginLoad(sql, tables);
+    sql.exec('PRAGMA foreign_keys = OFF'); // before any write of this turn: the pragma is a no-op after one
+    // Committed with the first rows: if this instance dies mid-load, the next restoreFrom knows the rows are a torn restore.
+    const gold = this.ctx.storage.transactionSync(() => {
+      markRestoreUnfinished(sql, !!authDump);
+      return beginLoad(sql, tables);
+    });
     let backupFlag: unknown;
     try {
       for (const t of tables) {
@@ -1101,12 +1160,21 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
         throw new Error(
           `restore left ${bad.length} dangling foreign key(s), first in ${String(bad[0].table)}`
         );
-      endLoad(sql, gold, backupFlag);
+      this.ctx.storage.transactionSync(() => {
+        endLoad(sql, gold, backupFlag);
+        clearUnfinishedRestore(sql);
+      });
     } catch (e) {
-      // Compensating rollback: the target was empty, so empty it again (a half-restored store must never serve).
-      // (every table the restore wrote: the live tables AND the `_cauth_*` credential tables, which `storeTables` does not list)
-      for (const t of new Set([...live, ...restoreWrittenTables(tables, !!authDump)]))
-        sql.exec(`DELETE FROM "${t}"`);
+      try {
+        this.wipePartialRestore(!!authDump);
+      } catch (w) {
+        // The rows stay, so the marker stays too: the next restoreFrom wipes them first. Never leave the price flag raised.
+        lowerGoldReprice(sql);
+        throw new Error(
+          `${(e as Error).message} (and the clean-up failed: ${(w as Error).message})`,
+          { cause: e }
+        );
+      }
       throw e;
     } finally {
       // The pragma is a no-op while this turn still has uncommitted writes (measured on workerd): flush, set, then READ IT BACK.

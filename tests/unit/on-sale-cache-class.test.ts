@@ -108,7 +108,9 @@ describe('on_sale: scalar sort at the edge, filters inside the SQL, B2B hook', (
     expect(service).not.toContain('TODO(feat/b2b-wholesale)');
   });
   it('skips facets and ignores a cursor for on_sale', () => {
-    expect(service).toMatch(/sort === 'on_sale'\s*\? Promise\.resolve\(\[\] as ProductFacet\[\]\)/);
+    expect(service).toMatch(
+      /sort === 'on_sale' \|\| options\.withoutFacets\s*\? Promise\.resolve\(\[\] as ProductFacet\[\]\)/
+    );
     expect(service).toContain("const cursor = sort === 'on_sale' ? undefined : options.cursor;");
   });
 });

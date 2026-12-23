@@ -1,36 +1,18 @@
 name: first-shop-journey
 # A new person signs up, opens a shop and sells, in a real browser against the four real Workers in local workerd
 # (playwright.first-shop.config.ts). Nothing is deployed and nothing outside the runner is reached; no secret is used.
-# Runs on a PR that touches the path, and on every merge group (called by ci.yml, job `first-shop`, needed by the `Merge queue gate`).
+# CI-SPEED-2 (D06-005): runs on every merge group (called by ci.yml, job `first-shop`, needed by the `Merge queue gate`) and on workflow_dispatch; no longer on a pull request.
 on:
   workflow_call:
-  pull_request:
-    paths:
-      - 'apps/accounts/**'
-      - 'apps/api/**'
-      - 'apps/admin/**'
-      - 'apps/web/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'scripts/cf-build.sh'
-      - 'scripts/cf-setup-local.sh'
-      - 'scripts/cf-routes.cjs'
-      - 'scripts/ci/**'
-      - 'tests/first-shop-e2e/**'
-      - 'playwright.first-shop.config.ts'
-      - '.github/actions/npm-ci/**'
-      - '.github/workflows/cf-web-deploy.yml'
-      - '.github/workflows/first-shop-journey.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only a newer push to the same PR stops a run. In the queue and on main each run counts: a cancelled journey fails the gate.
+# Each run counts (queue, main, dispatch): a cancelled journey fails the gate, so nothing cancels it.
 concurrency:
-  group: first-shop-journey-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
+  group: first-shop-journey-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   journey:

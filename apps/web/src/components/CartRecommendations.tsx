@@ -30,6 +30,9 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
       return;
     }
 
+    // An answer for an earlier cart must never replace the one for the cart on screen.
+    let live = true;
+
     async function fetchRecommendations() {
       setIsLoading(true);
       try {
@@ -53,17 +56,20 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
         // this read `data.products`, which never existed, so the section had
         // never rendered on any store.
         const recs: RecommendedProduct[] | undefined = data.data?.recommendations;
-        if (data.success && recs?.length) {
+        if (live && data.success && recs?.length) {
           setProducts(recs.slice(0, 4));
         }
       } catch {
         // Non-critical.
       } finally {
-        setIsLoading(false);
+        if (live) setIsLoading(false);
       }
     }
 
     fetchRecommendations();
+    return () => {
+      live = false;
+    };
   }, [storeId, productIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLoading || products.length === 0 || !T || templateLoading) return null;
@@ -73,8 +79,10 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
 
   const handleAdd = async (productId: string) => {
     const p = products.find(x => x.id === productId);
-    if (!p) return;
-    await addItem({
+    if (!p) return false;
+    // Add-to-cart toast is centralized in CartContext.addItem
+    // (Group E) — don't double-toast from per-component callers.
+    return addItem({
       id: p.id,
       name: p.name,
       nameAr: p.nameAr,
@@ -82,8 +90,6 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
       slug: p.slug,
       image: p.images?.[0]?.url,
     });
-    // Add-to-cart toast is centralized in CartContext.addItem
-    // (Group E) — don't double-toast from per-component callers.
   };
 
   return (

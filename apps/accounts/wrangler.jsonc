@@ -41,7 +41,8 @@
   "vars": {
     "ISSUER": "https://accounts.ebda.app",
     "ALLOWED_ORIGINS": "https://store.ebda.app,https://orders.ebda.app,https://wa.ebda.app,https://chat.ebda.app,https://accounts.ebda.app",
-    "PASSKEY_ORIGINS": "https://store.ebda.app,https://orders.ebda.app",
+    // Only the store page: a passkey works only on the host it was made on, and the other apps sign in through that page.
+    "PASSKEY_ORIGINS": "https://store.ebda.app",
     "BUILD_COMMIT_SHA": "",
     // Verified 2026-10-25: no production secret is sealed in a legacy format (0 users with a TOTP), so legacy v1/v2 are refused from day one.
     "MFA_REJECT_LEGACY": "true",

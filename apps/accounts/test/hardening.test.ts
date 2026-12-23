@@ -1,7 +1,7 @@
 /** Regression tests for the Opus security review of the identity service (pre-hijacking, MFA races, login CSRF, TOTP replay). */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
-import { call, emailCodeFor, cookieOf, fakes, login, seedUser } from './helpers';
+import { call, emailCodeFor, cookieOf, fakes, login, seedUser, wrongTotp } from './helpers';
 import { totpAt } from '../src/totp';
 import { sha256Hex } from '../src/util';
 
@@ -200,6 +200,114 @@ describe('1. pre-hijacking: an unverified account is unusable and is stripped on
     ).toMatchObject({ mfa_enabled: 0 });
   });
 
+  it('a password reset of a never-verified account ends the sessions BEFORE it removes the passkeys (a live session could add one back)', async () => {
+    const u = await seedUser({ emailVerified: 0 });
+    await env.DB.prepare(
+      `INSERT INTO sessions (sid, user_id, created_at, expires_at) VALUES (?1,?2,?3,?4)`
+    )
+      .bind(`live-${u.id}`, u.id, Date.now(), Date.now() + 1e9)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, counter, device_type, rp_id, name, created_at) VALUES (?1,?2,?1,'AAAA',0,'singleDevice','store.ebda.app','Old',?3)`
+    )
+      .bind(`order-${u.id}`, u.id, new Date().toISOString())
+      .run();
+    // the database itself refuses the delete while a session of that user is live
+    await env.DB.prepare(
+      `CREATE TRIGGER passkey_after_sessions BEFORE DELETE ON passkey_credentials
+         WHEN EXISTS (SELECT 1 FROM sessions WHERE user_id = OLD.user_id AND revoked_at IS NULL)
+         BEGIN SELECT RAISE(ABORT, 'passkeys purged while a session is live'); END`
+    ).run();
+    try {
+      await call('/password/forgot', { json: { email: u.email } });
+      const r = await call('/password/reset', {
+        json: { email: u.email, code: fakes.mails.at(-1)!.code, newPassword: 'N3w!Passw0rdXY' },
+      });
+      expect(r.status).toBe(200);
+      expect(
+        (await env.DB.prepare(`SELECT count(*) AS n FROM passkey_credentials WHERE user_id = ?1`)
+          .bind(u.id)
+          .first<{ n: number }>())!.n
+      ).toBe(0);
+    } finally {
+      await env.DB.prepare(`DROP TRIGGER passkey_after_sessions`).run();
+    }
+  });
+
+  it.each(['first verification', 'password reset'] as const)(
+    'when the clean-up of a %s fails, the account stays unverified and the next try cleans it up',
+    async way => {
+      const u = await seedUser({ emailVerified: 0 });
+      await env.DB.prepare(
+        `INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, counter, device_type, rp_id, name, created_at) VALUES (?1,?2,?1,'AAAA',0,'singleDevice','store.ebda.app','Evil',?3)`
+      )
+        .bind(`retry-${u.id}`, u.id, new Date().toISOString())
+        .run();
+      const state = () =>
+        env.DB.prepare(
+          `SELECT email_verified, password_hash, (SELECT count(*) FROM passkey_credentials p WHERE p.user_id = users.id) AS passkeys FROM users WHERE id = ?1`
+        )
+          .bind(u.id)
+          .first<{ email_verified: number; password_hash: string; passkeys: number }>();
+      const attempt = async () => {
+        const reset = way === 'password reset';
+        await call(reset ? '/password/forgot' : '/otp/resend', { json: { email: u.email } });
+        const code = fakes.mails.at(-1)!.code;
+        return reset
+          ? call('/password/reset', {
+              json: { email: u.email, code, newPassword: 'N3w!Passw0rdXY' },
+            })
+          : call('/otp/verify', { json: { email: u.email, code, password: u.password } });
+      };
+      const before = await state();
+      expect(before).toMatchObject({ email_verified: 0, passkeys: 1 });
+      // the database refuses the clean-up once
+      await env.DB.prepare(
+        `CREATE TRIGGER clean_up_fails BEFORE DELETE ON passkey_credentials BEGIN SELECT RAISE(ABORT, 'made to fail'); END`
+      ).run();
+      try {
+        expect((await attempt()).status).toBe(500);
+      } finally {
+        await env.DB.prepare(`DROP TRIGGER clean_up_fails`).run();
+      }
+      expect(await state()).toEqual(before);
+      expect((await attempt()).status).toBe(200);
+      expect(await state()).toMatchObject({ email_verified: 1, passkeys: 0 });
+    }
+  );
+
+  it('the password chosen at signup survives a failed clean-up: a new code still activates it', async () => {
+    const email = `retry-${crypto.randomUUID().slice(0, 6)}@example.com`;
+    const password = 'Ch0sen!Passw0rd';
+    await call('/signup', { json: { email, password, firstName: 'Mona' } });
+    const firstCode = fakes.mails.at(-1)!.code;
+    const user = await env.DB.prepare(`SELECT id FROM users WHERE email = ?1`)
+      .bind(email)
+      .first<{ id: string }>();
+    // the refusal below fires per deleted row, so there must be one
+    await env.DB.prepare(
+      `INSERT INTO passkey_credentials (id, user_id, credential_id, public_key, counter, device_type, rp_id, name, created_at) VALUES (?1,?2,?1,'AAAA',0,'singleDevice','store.ebda.app','Evil',?3)`
+    )
+      .bind(`signup-${user!.id}`, user!.id, new Date().toISOString())
+      .run();
+    await env.DB.prepare(
+      `CREATE TRIGGER clean_up_fails BEFORE DELETE ON passkey_credentials BEGIN SELECT RAISE(ABORT, 'made to fail'); END`
+    ).run();
+    try {
+      expect(
+        (await call('/otp/verify', { json: { email, code: firstCode, password } })).status
+      ).toBe(500);
+    } finally {
+      await env.DB.prepare(`DROP TRIGGER clean_up_fails`).run();
+    }
+    await call('/otp/resend', { json: { email } });
+    const newCode = fakes.mails.at(-1)!.code;
+    expect((await call('/otp/verify', { json: { email, code: newCode, password } })).status).toBe(
+      200
+    );
+    expect((await call('/login', { json: { email, password } })).status).toBe(200);
+  });
+
   it('verifying code X activates ONLY the password submitted with the signup that produced X (attacker first, victim second)', async () => {
     const email = `pre2-${crypto.randomUUID().slice(0, 6)}@example.com`;
     await call('/signup', { json: { email, password: 'Attacker!Pass1', firstName: 'Mallory' } });
@@ -372,10 +480,11 @@ describe('2. MFA brute force: atomic attempt counter and a per-user budget', () 
     const u = await seedUser();
     const secret = await enrollMfa(u);
     const ch = await startChallenge(u);
+    const wrong = await wrongTotp(secret);
     const results = await Promise.all(
       Array.from({ length: 12 }, () =>
         call('/login/mfa', {
-          json: { challenge: ch, code: '000000' },
+          json: { challenge: ch, code: wrong },
           headers: { 'cf-connecting-ip': '192.0.2.77' },
         })
       )
@@ -401,7 +510,7 @@ describe('2. MFA brute force: atomic attempt counter and a per-user budget', () 
     for (let i = 0; i < 5; i++) {
       const ch = await startChallenge(u, `192.0.2.${100 + i}`);
       await call('/login/mfa', {
-        json: { challenge: ch, code: '000000' },
+        json: { challenge: ch, code: await wrongTotp(secret) },
         headers: { 'cf-connecting-ip': `192.0.2.${100 + i}` },
       });
     }
@@ -419,7 +528,7 @@ describe('2. MFA brute force: atomic attempt counter and a per-user budget', () 
     for (let i = 0; i < 3; i++) {
       const ch = await startChallenge(u, `192.0.2.${110 + i}`);
       await call('/login/mfa', {
-        json: { challenge: ch, code: '000000' },
+        json: { challenge: ch, code: await wrongTotp(secret) },
         headers: { 'cf-connecting-ip': `192.0.2.${110 + i}` },
       });
     }

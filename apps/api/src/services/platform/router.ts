@@ -11,6 +11,7 @@
 import {
   prisma,
   ambientScope,
+  assertStoreReadNotForeign,
   notifyModelWrite,
   setModelRouter,
   setRoutedModelGuard,
@@ -237,6 +238,8 @@ export const platformRouter: ModelRouter = {
   models: MODELS,
   async route(model, method, args, postgres) {
     if (model === 'store') {
+      // The store scope rule of the shared layer, for store reads routed here.
+      if (!WRITES.has(method)) assertStoreReadNotForeign(method, args[0], ambientScope());
       if (
         storeReadServedByD1(method, args[0]) &&
         cfBindings()?.PLATFORM_DB &&

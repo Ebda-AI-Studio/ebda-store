@@ -374,8 +374,13 @@ export default function ProductsClient({
     optionFilters,
   });
 
+  // Which list request is the newest. An older answer (another sort, filter or page) must never replace a newer one.
+  const listSeq = useRef(0);
+
   const fetchProducts = useCallback(
     async (targetPage: number) => {
+      const seq = ++listSeq.current;
+      const isCurrent = () => seq === listSeq.current;
       setIsLoading(true);
       setError(null);
       try {
@@ -411,6 +416,7 @@ export default function ProductsClient({
           Object.keys(optionFilters).length > 0 ? optionFilters : undefined;
 
         const response = await api.getProducts(params, activeOptionFilters);
+        if (!isCurrent()) return;
         if (response.success && response.data) {
           setProducts(response.data.products || []);
           setMeta(response.data.meta || null);
@@ -421,9 +427,9 @@ export default function ProductsClient({
           setError(response.error?.message || 'LOAD_FAILED');
         }
       } catch {
-        setError('CONNECTION_ERROR');
+        if (isCurrent()) setError('CONNECTION_ERROR');
       } finally {
-        setIsLoading(false);
+        if (isCurrent()) setIsLoading(false);
       }
     },
     [search, categoryFilter, tagFilter, sortBy, priceMin, priceMax, perPage, optionFilters]
@@ -934,16 +940,16 @@ export default function ProductsClient({
                           pack={templateId}
                           onAddToCart={async productId => {
                             const found = products.find(x => x.id === productId);
-                            if (found)
-                              addItem({
-                                id: found.id,
-                                name: found.name,
-                                nameAr: found.nameAr ?? undefined,
-                                price: found.price,
-                                slug: found.slug,
-                                image: found.images?.[0]?.url,
-                                category: found.categories?.[0]?.category?.name,
-                              });
+                            if (!found) return false;
+                            return addItem({
+                              id: found.id,
+                              name: found.name,
+                              nameAr: found.nameAr ?? undefined,
+                              price: found.price,
+                              slug: found.slug,
+                              image: found.images?.[0]?.url,
+                              category: found.categories?.[0]?.category?.name,
+                            });
                           }}
                           urlPrefix={storeUrl('')}
                         />

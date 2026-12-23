@@ -12,6 +12,7 @@
  *  - opening a link only ADDS lines to the shopper's own cart (never replaces or removes one) and is idempotent.
  */
 import { storeRepo, storeDb } from '../repo-factory';
+import { describeMissed, skippedLines } from '../cart-landed';
 import { CartService } from '../../services/cart.service';
 import { ipKeyGenerator } from 'express-rate-limit';
 import { redis } from '../../services/redis.service';
@@ -233,7 +234,13 @@ export async function mintAgentCheckoutLink(
 }
 
 type AgentRedeemResult =
-  | { redeemed: true; added: number; unavailable: number }
+  | {
+      redeemed: true;
+      added: number;
+      unavailable: number;
+      personalise?: Array<{ name: string; nameAr: string | null }>;
+      unavailableNames?: Array<{ name: string; nameAr: string | null }>;
+    }
   | { redeemed: false; reason: 'invalid' };
 
 /**
@@ -241,6 +248,46 @@ type AgentRedeemResult =
  * (never replaced, never doubled), nothing is removed. A line that can no longer be bought is counted, not fatal.
  */
 export async function redeemAgentCheckout(
+  storeId: string,
+  token: unknown,
+  sessionId: string,
+  customerId?: string
+): Promise<AgentRedeemResult> {
+  const p = verifyAgentLink(token);
+  if (!p || p.s !== storeId) return { redeemed: false, reason: 'invalid' };
+  const lock = `agent-link:open:${storeId}:${sessionId}`;
+  const held = await takeOpening(lock);
+  try {
+    return await addLinkLines(storeId, token, sessionId, customerId);
+  } finally {
+    if (held) await redis.releaseLock(lock).catch(lockDown);
+  }
+}
+
+const OPENING_TRIES = 20;
+const OPENING_WAIT_MS = 250;
+const OPENING_TTL_S = 30;
+
+const lockDown = (err: unknown) =>
+  logger.warn({ err: (err as Error).message }, '[agent-link] opening lock failed, going on');
+
+/**
+ * One opening of a link at a time per shopper cart: a second one waits (about 5 s at most), then finds the lines there
+ * and adds nothing. The link must always open, so a lock service that is down, or a lock never freed, is passed by.
+ */
+async function takeOpening(lock: string): Promise<boolean> {
+  try {
+    for (let i = 0; i < OPENING_TRIES; i++) {
+      if (await redis.acquireLock(lock, OPENING_TTL_S)) return true;
+      await new Promise(done => setTimeout(done, OPENING_WAIT_MS));
+    }
+  } catch (err) {
+    lockDown(err);
+  }
+  return false;
+}
+
+async function addLinkLines(
   storeId: string,
   token: unknown,
   sessionId: string,
@@ -266,36 +313,49 @@ export async function redeemAgentCheckout(
   // Lines that fail to resolve now (deleted since): buy what still exists.
   let lines = p.i;
   let unavailable = 0;
+  const unsold: string[] = [];
   if (!r.ok) {
     lines = [];
     for (const l of p.i) {
       const one = await resolve([{ productId: l.p, variantId: l.v, quantity: l.q }]);
       if (one.ok) lines.push(l);
-      else unavailable += 1;
+      else {
+        unavailable += 1;
+        unsold.push(l.p);
+      }
     }
   }
   const db = await storeDb(storeId);
-  const mine = await db.cart.findFirst({ where: { storeId, sessionId }, select: { id: true } });
-  const have = new Set(
-    mine
-      ? (
-          await db.cartItem.findMany({
-            where: { cartId: mine.id },
-            select: { productId: true, variantId: true },
-          })
-        ).map(i => `${i.productId}:${i.variantId ?? ''}`)
-      : []
-  );
+  const linesInCart = async () => {
+    const mine = await db.cart.findFirst({ where: { storeId, sessionId }, select: { id: true } });
+    return new Set(
+      mine
+        ? (
+            await db.cartItem.findMany({
+              where: { cartId: mine.id },
+              select: { productId: true, variantId: true },
+            })
+          ).map(i => `${i.productId}:${i.variantId ?? ''}`)
+        : []
+    );
+  };
+  const have = await linesInCart();
   const missing = lines
     .filter(l => !have.has(`${l.p}:${l.v ?? ''}`))
     .map(l => ({ productId: l.p, variantId: l.v, quantity: l.q }));
   let added = 0;
+  let skipped: typeof missing = [];
   if (missing.length > 0) {
     try {
-      await CartService.addItems(storeId, sessionId, missing, customerId);
-      added = missing.length;
+      const cart = await CartService.addItems(storeId, sessionId, missing, customerId, undefined, {
+        onlyIfMissing: true,
+      });
+      skipped = skippedLines(cart, missing);
+      added = missing.length - skipped.length;
+      unavailable += skipped.length;
     } catch {
-      // one line over stock must not drop the others: add line by line
+      // one line over stock must not drop the others: add line by line. The bulk add can fail after saving some lines;
+      // `onlyIfMissing` leaves those as they are.
       for (const m of missing) {
         try {
           await CartService.addItem(
@@ -304,14 +364,24 @@ export async function redeemAgentCheckout(
             m.productId,
             m.quantity,
             customerId,
-            m.variantId
+            m.variantId,
+            undefined,
+            undefined,
+            { onlyIfMissing: true }
           );
           added += 1;
         } catch {
           unavailable += 1;
+          skipped.push(m);
         }
       }
     }
   }
-  return { redeemed: true, added, unavailable };
+  const described = await describeMissed(storeId, skipped, unsold);
+  return {
+    redeemed: true,
+    added,
+    unavailable,
+    ...described,
+  };
 }

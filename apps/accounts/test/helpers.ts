@@ -2,9 +2,20 @@ import { env } from 'cloudflare:test';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/password';
 import { iso } from '../src/util';
+import { totpAt } from '../src/totp';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 
 const app = createApp();
+
+/**
+ * A six-digit code that is NOT one of this secret's live codes. A fixed '000000' is sometimes the real code, and the
+ * sign-in then rightly accepts it. The step after next is excluded too: the clock moves while a test makes its calls.
+ */
+export async function wrongTotp(secret: string): Promise<string> {
+  const now = Date.now();
+  const live = await Promise.all([-1, 0, 1, 2].map(d => totpAt(secret, now + d * 30_000)));
+  return ['000000', '000001', '000002', '000003', '000004'].find(c => !live.includes(c))!;
+}
 
 export interface Fakes {
   stores: Array<{ id: string; role: 'owner' | 'staff' }>;
@@ -23,6 +34,10 @@ export interface Fakes {
   suspendedStores: Set<string>;
   /** Per-test overrides merged over the worker env (e.g. MFA_KEY / MFA_KEY_PREV during a rotation). */
   envOverride: Record<string, unknown>;
+  /** Mail kinds whose send rejects (the Store's mailer throws when nothing left the process). */
+  failingMails: Set<string>;
+  /** The MAILER binding is missing. */
+  noMailer: boolean;
 }
 export const fakes: Fakes = {
   stores: [],
@@ -32,6 +47,8 @@ export const fakes: Fakes = {
   deletedStores: new Set<string>(),
   suspendedStores: new Set<string>(),
   envOverride: {},
+  failingMails: new Set<string>(),
+  noMailer: false,
 };
 
 export const testEnv = (): Cloudflare.Env =>
@@ -79,6 +96,8 @@ export const testEnv = (): Cloudflare.Env =>
         ttlMinutes?: number;
         storeName?: string;
       }) => {
+        // a provider's message can quote the address: the logs must not repeat it
+        if (fakes.failingMails.has(m.kind)) throw new Error(`mail not sent to ${m.to}`);
         fakes.mails.push({
           to: m.to,
           kind: m.kind,
@@ -88,6 +107,7 @@ export const testEnv = (): Cloudflare.Env =>
         });
       },
     },
+    ...(fakes.noMailer ? { MAILER: undefined } : {}),
   }) as unknown as Cloudflare.Env;
 
 const BASE = 'https://accounts.ebda.app';

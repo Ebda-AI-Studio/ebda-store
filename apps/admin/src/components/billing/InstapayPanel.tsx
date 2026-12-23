@@ -54,6 +54,11 @@ export function InstapayPanel({
         <li>{t('phoneStep2')}</li>
         <li>{t('phoneStep3')}</li>
       </ol>
+      {instapay.prorated && (
+        <p className="text-muted-foreground" data-testid="instapay-difference">
+          {t('differenceNote')}
+        </p>
+      )}
       <div className="flex flex-col gap-4 md:flex-row md:items-start">
         {showQr && (
           <figure className="mx-auto shrink-0 md:mx-0">

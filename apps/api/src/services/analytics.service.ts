@@ -7,6 +7,7 @@ import {
 } from '../lib/effective-inventory-sql';
 import { storeDb, storeMoney, storeRepo } from '../lib/repo-factory';
 import { countDistinctCustomersGrouped } from '../lib/buyer-counts';
+import { guestGroupsArePartial } from '../lib/customer-groups';
 import { redis } from './redis.service';
 import { getCached } from '../lib/public-cache';
 import { analyticsDashboardPrefix } from '../lib/revenue-cache';
@@ -16,7 +17,6 @@ import { waitingForPayment } from '../lib/waiting-for-payment';
 import {
   netLinesInnerSql,
   netLinesWrapSql,
-  NON_REVENUE_PAYMENT_STATUSES,
   orderNetRevenueSql,
   refundJoinsSql,
   revenueOrderPredicateSql,
@@ -226,6 +226,8 @@ interface DashboardStats {
   previousRevenue: number;
   previousOrders: number;
   previousCustomers: number;
+  /** Present when older guests were not grouped, so the customer count may hold one person twice. */
+  buyersPartial?: boolean;
   previousProfit: number | null;
   /**
    * Sum of (price - costPrice) * quantity over the period's order lines that
@@ -473,6 +475,7 @@ export class AnalyticsService {
       // `totalCustomers` (all-time) remains available below as
       // `allTimeCustomers` for callers that want the cumulative figure.
       totalCustomers: customerCount,
+      ...(guestGroupsArePartial(storeId) ? { buyersPartial: true } : {}),
       allTimeCustomers: totalCustomers,
       totalProducts,
       averageOrderValue: currentStats.orders > 0 ? currentStats.revenue / currentStats.orders : 0,

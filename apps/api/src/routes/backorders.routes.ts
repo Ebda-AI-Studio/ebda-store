@@ -6,6 +6,7 @@ import { requireFeature } from '../middleware/feature-gate';
 
 import { listOpenBackorders, cancelBackorder } from '../services/accounting/backorder.service';
 import { runInStoreCtx } from '../lib/jobs/store-db';
+import { adminReadLimiter } from '../middleware/security';
 
 const router = Router();
 
@@ -17,6 +18,7 @@ const cancelSchema = z.object({
 router.get(
   '/:storeId/backorders',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.backorder'),

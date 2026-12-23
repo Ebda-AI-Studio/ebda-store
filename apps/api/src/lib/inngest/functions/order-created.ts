@@ -12,6 +12,7 @@ import logger from '../../logger';
 import { inngest } from '../client';
 import { resolveOrderInvoiceRecipient } from '../../order-notification-address';
 import { orderContact, orderMailLanguage } from '../../order-contact';
+import { failedStepText, mailPaidOrder } from '../../paid-mail';
 
 /** The customer to mail: a DO-served store's customer comes from its DO and only when still active (N-9); else Postgres. */
 async function customerOf(storeId: string, id: string) {
@@ -82,7 +83,11 @@ export const orderCreated: JobDef = inngest.createFunction(
             })
           )
     );
+    // PAID-MAIL-ONCE-1222: "payment received" has its own step and its own marker, outside the claim above: a later event for
+    // an order announced unpaid is how that order gets the mail.
+    const paidMail = () => mailPaidOrder(step, { money, storeId, orderId, locale, customerOf });
     if (claim.count === 0) {
+      await paidMail();
       logger.info(
         { orderId, storeId },
         '[order-created] already notified — skipping duplicate fanout'
@@ -184,7 +189,8 @@ export const orderCreated: JobDef = inngest.createFunction(
       total: order.total,
       deliveryLine: deliveryLineFromNotes(order.notes),
       shippingAddress: shippingAddress as OrderEmailData['shippingAddress'],
-      isCod: (paymentMethod || '').toLowerCase() === 'cod',
+      // asks the shopper to confirm a cash order: pointless once the money is in (a phone order marked paid by hand)
+      isCod: (paymentMethod || '').toLowerCase() === 'cod' && order.paymentStatus !== 'paid',
     };
 
     const store = await step.run('load-store', () =>
@@ -209,6 +215,7 @@ export const orderCreated: JobDef = inngest.createFunction(
           ? EmailService.sendOrderConfirmation(storeId, emailData, emailLocale)
           : undefined
       ),
+      paidMail(),
       // No "new order" alert to Ebda's own address any more (Ruling FU46-1a): it carried
       // every store's shopper name, email and items. The store's own notice is the invoice
       // below, sent only to the address it configured.
@@ -269,9 +276,9 @@ export const orderCreated: JobDef = inngest.createFunction(
       // Orders-PWA (orders.ebda.app) staff push via OneSignal.
       // Targets ONLY the Orders OneSignal app — a different device set + a
       // different origin from the OneSignal admin app (store.ebda.app),
-      // so the two never double-send. Tag-based: only devices tagged with
-      // this store's `store_id` (set when staff enable notifications) receive
-      // it. Replaces the old VAPID web-push path (server 403 + iOS-unreliable).
+      // so the two never double-send. By person: the shop's current owner and
+      // staff, on the phones the Orders app linked to them.
+      // It replaces the old VAPID web-push path (server 403 + iOS-unreliable).
       //
       // Fire-once: the whole fanout is already deduped per order via the
       // `order_created_notified_at` claim above, so this fires exactly once.
@@ -280,6 +287,7 @@ export const orderCreated: JobDef = inngest.createFunction(
           orderId: order.id,
           orderNumber: order.orderNumber,
           storeId,
+          storeName: store?.name,
           total: order.total,
           currency: order.currency,
           customerName,
@@ -302,7 +310,7 @@ export const orderCreated: JobDef = inngest.createFunction(
       rejected.forEach(r => logger.error({ err: r.reason }, 'order/created step failed'));
       throw new AggregateError(
         rejected.map(r => r.reason),
-        `order-created-fanout: ${rejected.length}/${results.length} side-effect step(s) failed`
+        `order-created-fanout: ${rejected.length}/${results.length} side-effect step(s) failed, order ${orderId}: ${failedStepText(rejected, orderId)}`
       );
     }
   }

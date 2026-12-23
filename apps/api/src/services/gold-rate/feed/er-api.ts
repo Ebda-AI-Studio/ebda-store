@@ -35,9 +35,16 @@ export async function fetchUsdEgpMicro(
   fetchImpl: FetchLike,
   signal: AbortSignal,
   nowMs: number = Date.now(),
-  report: ReportFeedFailure = () => {}
+  report: ReportFeedFailure = () => {},
+  /** The operator probe: ask the provider for real, and leave the reused response untouched. */
+  probe = false
 ): Promise<{ micro: number; atMs: number } | null> {
-  if (memo && nowMs < memo.reuseUntilMs && isFreshQuoteTime(memo.atMs, nowMs, MAX_FX_AGE_MS))
+  if (
+    !probe &&
+    memo &&
+    nowMs < memo.reuseUntilMs &&
+    isFreshQuoteTime(memo.atMs, nowMs, MAX_FX_AGE_MS)
+  )
     return { micro: memo.micro, atMs: memo.atMs };
   let readingBody = false;
   try {
@@ -53,11 +60,12 @@ export async function fetchUsdEgpMicro(
     if (!isFreshQuoteTime(atMs, nowMs, MAX_FX_AGE_MS))
       return rejectQuote(report, { code: 'quote-time' });
     const next = parsed.data.time_next_update_unix;
-    memo = {
-      micro,
-      atMs,
-      reuseUntilMs: next ? Math.max(nowMs, next * 1000) : nowMs + DEFAULT_REUSE_MS,
-    };
+    if (!probe)
+      memo = {
+        micro,
+        atMs,
+        reuseUntilMs: next ? Math.max(nowMs, next * 1000) : nowMs + DEFAULT_REUSE_MS,
+      };
     return { micro, atMs };
   } catch (error) {
     return rejectQuote(report, fetchFailure(signal, readingBody, error));

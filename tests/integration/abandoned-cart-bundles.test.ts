@@ -168,4 +168,25 @@ describe.skipIf(!hasDb)('abandoned-cart detection accounts for cart_bundles', ()
     const items = record!.cartItems as Array<{ isBundle?: boolean }>;
     expect(items.every(i => !i.isBundle)).toBe(true);
   });
+
+  it('keeps the Arabic product name with the saved cart, for the Arabic reminder', async () => {
+    const store: FixtureStore = await seedStoreWithoutBundlesFeature(`${suffix}-d`);
+    await enableAbandonedCart(store.storeId);
+    const customerId = await seedCustomer(`${suffix}-d`);
+    const productId = await seedProduct(store.storeId, `${suffix}-d`, {
+      price: 250,
+      inventory: 20,
+    });
+    await withRlsBypass(tx =>
+      tx.product.update({ where: { id: productId }, data: { nameAr: 'قميص كتان' } })
+    );
+    const cartId = await createStaleCart(store.storeId, cartSessionId('stale-d'), customerId);
+    await prisma.cartItem.create({ data: { cartId, productId, quantity: 1 } });
+
+    await abandonedCartService.detectNewAbandonments();
+
+    const record = await prisma.abandonedCart.findUnique({ where: { cartId } });
+    const items = record!.cartItems as Array<{ productNameAr?: string | null }>;
+    expect(items[0].productNameAr).toBe('قميص كتان');
+  });
 });

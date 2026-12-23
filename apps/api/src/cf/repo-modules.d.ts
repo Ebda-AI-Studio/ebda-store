@@ -247,6 +247,18 @@ declare module '@ebda-src/repo' {
   export const SMART_LAYER_OPS: readonly string[];
   export const SMART_LAYER_TABLES: readonly string[];
   export const SMART_LAYER_RETENTION_MS: number;
+  /** A shopper's address book on the StoreDO (do/address-book.ts). `AddressBookClient` is the store's prisma-lite client. */
+  export type AddressAnswer =
+    | { ok: true; json: string }
+    | { ok: false; code: string; status: number; message: string };
+  export interface AddressBookClient {
+    $transaction<T>(fn: (tx: never) => Promise<T>): Promise<T>;
+  }
+  export function answerAddressOp(
+    client: AddressBookClient,
+    op: string,
+    argsJson: string
+  ): Promise<AddressAnswer>;
   export function purgeCustomerAuth(db: SyncSql, now?: number): number;
   export function scrubReceiptsForOrders(
     db: SyncSql,
@@ -325,13 +337,15 @@ declare module '@ebda-src/repo' {
     d1: unknown,
     fromDay: string,
     toDay: string,
-    limit: number
+    limit: number,
+    storeId?: string
   ): Promise<AiCallMeterStoreMonthRow[]>;
   export function meterRawStoreModels(
     d1: unknown,
     from: number,
     to: number,
-    limit: number
+    limit: number,
+    storeId?: string
   ): Promise<AiCallMeterStoreMonthRow[]>;
   /** platform/billing-cas.ts: guarded one-statement billing writes on the platform D1; each returns the rows it changed. */
   export function updatePendingClaim(
@@ -571,4 +585,12 @@ declare module '@ebda-src/repo' {
       opts?: { idempotencyKey?: string }
     ): Promise<unknown[]>;
   };
+  /** The mark of an unfinished backup restore (do/restore-marker.ts). */
+  interface MarkerSql {
+    exec(query: string, ...bindings: unknown[]): { toArray(): Array<Record<string, unknown>> };
+  }
+  export function unfinishedRestore(sql: MarkerSql): { withAuth: boolean } | undefined;
+  export function markRestoreUnfinished(sql: MarkerSql, withAuth: boolean): void;
+  export function clearUnfinishedRestore(sql: MarkerSql): void;
+  export function lowerGoldReprice(sql: MarkerSql): void;
 }

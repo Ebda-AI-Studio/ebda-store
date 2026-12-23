@@ -10,10 +10,8 @@ import { useCart } from '../../contexts/CartContext';
 import { useStoreUrl } from '../../contexts/StoreContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { pickBundleName } from '@/lib/bundle-locale';
-import { trackAddToCart } from '../../components/MarketingPixels';
 import { BundlePlaceholderIcon } from '../../components/BundleLine';
 
-import { fromMinor, REGION } from '@ebda/shared';
 interface BundleCardProps {
   bundle: PublicBundle;
 }
@@ -42,16 +40,9 @@ export function BundleCard({ bundle }: BundleCardProps) {
 
   const handleAddToCart = async () => {
     setIsAdding(true);
-    const added = await addBundle(bundle.id, 1);
+    const added = await addBundle(bundle.id, 1, { name: bundle.name, price: bundle.price });
     setIsAdding(false);
     if (!added) return;
-    trackAddToCart({
-      contentId: bundle.id,
-      contentName: bundle.name,
-      quantity: 1,
-      value: fromMinor(bundle.price),
-      currency: REGION.currency,
-    });
   };
 
   // The card is a positioned container, NOT one big <Link> (#1557): a

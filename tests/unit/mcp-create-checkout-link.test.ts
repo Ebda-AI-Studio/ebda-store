@@ -11,18 +11,22 @@ vi.mock('@api/lib/agent-checkout/link', async importOriginal => ({
   mintAgentCheckoutLink: mint,
   takeAgentLinkQuota: quota,
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
 import { buildStoreMcpServer } from '@api/mcp/store-mcp-server';
 import { AGENT_CREDENTIAL_REQUIRED_MESSAGE } from '@api/mcp/agent-auth';
+import { mcpSdk } from '../helpers/mcp-sdk';
 
 type Handler = (args: unknown, extra: unknown) => Promise<{ content: { text: string }[] }>;
 const tool = (store: object): Handler =>
   (
-    buildStoreMcpServer(store as never) as unknown as {
+    buildStoreMcpServer(mcpSdk, store as never) as unknown as {
       _registeredTools: Record<string, { handler: Handler }>;
     }
   )._registeredTools.create_checkout_link!.handler;

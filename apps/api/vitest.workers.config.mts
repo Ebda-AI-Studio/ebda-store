@@ -4,6 +4,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import webpush from 'web-push';
 import { fileURLToPath } from 'node:url';
+import { outboundGuard } from './workers-test/fixtures/workers-outbound';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -18,6 +19,49 @@ if (!existsSync(BUNDLE)) {
 // route sweep instead of answering "not configured" before any store read (GET /admin/stores/:id/push/status hid a bare Prisma call
 // behind `isConfigured()` and 500ed in production, 2026-11-24).
 const sweepVapid = webpush.generateVAPIDKeys();
+
+// Row 4062 (workers-test/recorded-query-plans.test.ts): the entry of `api-zone`. Its StoreDO keeps every single read it is
+// sent, so the test can ask SQLite how it answers the real routes' own statements. Everything else passes through.
+const SQL_RECORDER = `
+import * as api from './worker.js';
+export * from './worker.js';
+export default api.default;
+export class StoreDO extends api.StoreDO {
+  #reads;
+  #exec;
+  constructor(ctx, env) {
+    const sql = ctx.storage.sql;
+    const exec = sql.exec.bind(sql);
+    const reads = new Map();
+    // a runtime that refuses the patch must not break the other api-zone tests: then nothing is recorded, and only that test fails
+    try {
+      sql.exec = (query, ...params) => {
+        if (/^\\s*(select|with)\\b/i.test(query) && !/;\\s*\\S/.test(query)) reads.set(query, params);
+        return exec(query, ...params);
+      };
+    } catch {}
+    super(ctx, env);
+    this.#reads = reads;
+    this.#exec = exec;
+  }
+  forgetReads() {
+    this.#reads.clear();
+  }
+  readPlans() {
+    return [...this.#reads].map(([query, params]) => ({
+      query,
+      plan: this.#exec('EXPLAIN QUERY PLAN ' + query, ...params).toArray().map(row => String(row.detail)),
+    }));
+  }
+  seedRows(statements) {
+    for (const statement of statements) this.#exec(statement);
+  }
+  dropIndexesOf(table) {
+    const found = this.#exec("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", table);
+    for (const { name } of found.toArray()) this.#exec('DROP INDEX "' + name + '"');
+  }
+}
+`;
 
 const apiVars = {
   VAPID_PUBLIC_KEY: sweepVapid.publicKey,
@@ -105,6 +149,8 @@ export default defineConfig(async () => {
         miniflare: {
           compatibilityDate: '2026-08-01',
           compatibilityFlags: ['nodejs_compat'],
+          // Every Worker here goes out through `gateway-stub`, so what a TEST file fetches is blocked like what the API fetches.
+          outboundService: 'gateway-stub',
           bindings: {
             // No Postgres in the Worker (NEON-ZERO N-17): the DB-backed describes are permanently skipped.
             E2E_DB: '0',
@@ -132,6 +178,8 @@ export default defineConfig(async () => {
             STORE_DO: { className: 'StoreDO', scriptName: 'api', useSQLite: true },
             JOB_GATE: { className: 'JobGate', scriptName: 'api', useSQLite: true },
             STORE_SCHEDULE: { className: 'StoreSchedule', scriptName: 'api', useSQLite: true },
+            // the recording StoreDO of `api-zone` (recorded-query-plans.test.ts)
+            STORE_DO_ZONE: { className: 'StoreDO', scriptName: 'api-zone', useSQLite: true },
           },
           kvNamespaces: { KV_CACHE: 'kv-cache' },
           // the same bucket the API Worker's backup sweep writes (route-sweep.test.ts reads its report)
@@ -153,6 +201,7 @@ export default defineConfig(async () => {
               name: 'mailbox',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: 'gateway-stub',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
                 const mails = [];
@@ -182,6 +231,7 @@ export default defineConfig(async () => {
               name: 'accounts-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: 'gateway-stub',
               script: `
                 import { WorkerEntrypoint } from 'cloudflare:workers';
                 // Sessions ended through revokeSession, for sids carrying 'revocable-' only (workers-test/identity-revoke-instant.test.ts),
@@ -204,6 +254,13 @@ export default defineConfig(async () => {
                     if (String(id).startsWith('statefail-')) throw new TypeError('upstream text that must stay inside'); // identity-unavailable.test.ts
                     // the first read of a 'heldstate-' account takes 1.5 s (identity-cancelled-request.test.ts)
                     if (String(id).startsWith('heldstate-') && !held.has(id)) { held.add(id); await new Promise(r => setTimeout(r, 1500)); }
+                    // workers-test/impersonate-route.test.ts (that route takes uuids only): a shopper has no identity account,
+                    // '5afe0000-' is a super admin, '50500ff0-' a suspended merchant
+                    if (String(id).startsWith('c0c0c0c0-')) return null;
+                    if (String(id).startsWith('5afe0000-') || String(id).startsWith('50500ff0-'))
+                      return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: false, mfaEnrolledAt: null,
+                        status: String(id).startsWith('5afe') ? 'active' : 'suspended', role: String(id).startsWith('5afe') ? 'super_admin' : 'store_admin',
+                        firstName: 'T', lastName: 'T', phone: null, language: 'en' };
                     return { id, email: id + '@exit-test.invalid', emailVerified: true, mfaEnabled: id.startsWith('super-'),
                       mfaEnrolledAt: null, status: 'active', role: id.startsWith('super-') ? 'super_admin' : id.startsWith('role-staff-') ? 'staff' : 'store_admin',
                       firstName: 'T', lastName: 'T', phone: id.startsWith('phoned-') ? '+201001234567' : null, language: 'en' };
@@ -241,10 +298,12 @@ export default defineConfig(async () => {
               // The payment gateways, as the API Worker's outbound fetch sees them (workers-test/money-path.test.ts). Kashier's
               // transaction-details read (confirm-before-apply, PROVIDERS-17) answers SUCCESS for the id asked, a Fawry charge
               // answers a fresh reference number; any other call to a
-              // gateway host is a 503 outage (never the real internet); everything else passes through untouched.
+              // gateway host is a 503 outage. Nothing here reaches the internet: what this worker does not answer itself goes to
+              // `outboundGuard` (workers-test/fixtures), which records it and fails the test.
               name: 'gateway-stub',
               modules: true,
               compatibilityDate: '2026-08-01',
+              outboundService: outboundGuard,
               script: `
                 // An S3-compatible endpoint (R2) answering with the REAL XML shapes (workers-test/s3-xml.test.ts). Bucket 'broken'
                 // answers the XML error body of a failed call. GET /__calls reports what the API Worker sent.
@@ -338,13 +397,28 @@ export default defineConfig(async () => {
                     // test reaches the internet (a real round trip took the CPU and the clock of the timing tests, 2026-12-08). Only OneSignal.
                     if (/(^|\\.)onesignal\\.com$/.test(u.hostname))
                       return Response.json({ errors: ["Access denied.  Please include an 'Authorization: ...' header with a valid API key (https://documentation.onesignal.com/docs/en/keys-and-ids#api-keys)."] }, { status: 401 });
-                    if (!GATEWAYS.test(u.hostname)) return fetch(request);
+                    // The gold rate feeds (route-sweep.test.ts calls the operator probe): every source answers as an outage.
+                    if (['api.gold-api.com', 'open.er-api.com', 'cdn.jsdelivr.net', 'latest.currency-api.pages.dev'].includes(u.hostname))
+                      return Response.json({ message: 'gold feed stub: down' }, { status: 503 });
+                    // The Worker's own API_URL (above): nothing listens there in a test run, so it is refused as a dead host is.
+                    if (u.host === 'localhost:8787') throw new TypeError('nothing listens on ' + u.host);
+                    if (!GATEWAYS.test(u.hostname)) {
+                      // a made-up target under a reserved name (bosta.test, brain.invalid) fails as a dead host does
+                      if (u.hostname !== 'outbound-guard.invalid' && /\\.(test|example|invalid|localhost)$/.test(u.hostname))
+                        throw new TypeError('dead test target: ' + u.hostname);
+                      return fetch(request);
+                    }
                     const m = u.pathname.match(/\\/v2\\/aggregator\\/transactions\\/([^/]+)$/);
                     if (m && u.hostname.endsWith('kashier.io')) {
                       const id = decodeURIComponent(m[1]);
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
                     }
+                    // The pay check's status question (order search): "paid", only for the references money-path.test.ts marks
+                    // PC-; every other search stays the 503 outage below
+                    const asked = u.searchParams.get('search') || '';
+                    if (u.pathname === '/v3/payment/orders' && u.hostname.endsWith('kashier.io') && asked.startsWith('PC-'))
+                      return Response.json({ data: [{ merchantOrderId: asked, status: 'CAPTURED' }] });
                     // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
                     // "reject" is refused, any other pair is accepted
                     if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {
@@ -360,12 +434,23 @@ export default defineConfig(async () => {
                 }`,
             },
             // `api` is the production default (store zone flag OFF). `api-zone` is the SAME bundle with EBDA_STORE_ZONE_ENABLED=true: the
-            // post-cutover Worker (Ruling DOMAINS-1130-B), used only by workers-test/store-zone-myebda.test.ts (own DO namespaces, no queue consumers).
+            // post-cutover Worker (Ruling DOMAINS-1130-B), used by the workers-test files that ask for API_ZONE (own DO namespaces, no
+            // queue consumers). Its entry is SQL_RECORDER above, in front of the bundle.
             ...['api', 'api-zone'].map(name => ({
               name,
               outboundService: 'gateway-stub',
               modulesRoot: here('./dist-cf'),
               modules: [
+                // the first module is the entry
+                ...(name === 'api-zone'
+                  ? [
+                      {
+                        type: 'ESModule' as const,
+                        path: here('./dist-cf/sql-recorder.mjs'),
+                        contents: SQL_RECORDER,
+                      },
+                    ]
+                  : []),
                 { type: 'ESModule', path: BUNDLE },
                 ...readdirSync(here('./dist-cf'))
                   .filter(f => f.endsWith('.wasm'))
@@ -490,8 +575,12 @@ export default defineConfig(async () => {
       ],
     },
     test: {
-      globalSetup: ['../../tests/global-setup-assistant-assets.ts'],
+      globalSetup: [
+        '../../tests/global-setup-assistant-assets.ts',
+        './workers-test/fixtures/outbound-end-check.ts',
+      ],
       include: ['workers-test/**/*.test.ts'],
+      setupFiles: ['./workers-test/outbound-setup.ts'],
       testTimeout: 60_000,
       hookTimeout: 60_000,
     },

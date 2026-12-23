@@ -20,12 +20,14 @@ const DOCS = [
 ] as const;
 const PINNED_SHA256: Record<string, string> = {
   // LEGALNAME-ARABIC-1 (foundation pin 1216): the three-line company identity of the six texts changed with the pinned foundation copy
-  'ar/whatsapp-terms': '824ddd5901e11ec823eba6ffd78684b52442fca4dfdb0b39269b927e3b98151d',
-  'ar/whatsapp-privacy': '9b618de874c84e8f66a29bda05e08e8bf78fef9ca2993cd61e52e2738fd110d4',
-  'ar/whatsapp-dpa': '2b25207d8079944f8eb671e656ca0b04c23089f7ad689d2a3adac3dae073b12f',
-  'en/whatsapp-terms': 'c520804b1cc9b137d53dcf43852e1a833c4ccc2df990f4041c5a7958f61b7672',
-  'en/whatsapp-privacy': 'c86d4914caa44219f6443413a869e3802de7977df4f0e221e227b3dafdb99d8b',
-  'en/whatsapp-dpa': 'e07e37c5c320cd850e77a03e9bc33869daee3dbedec93b057df8620ef201a1d2',
+  // LEGAL-FACTS-1222 + LEGAL-CHAT-NOW-1222 (foundation v0.4.27): Chat terms and privacy 1.4
+  // CHAT-DPA-30-1223 (foundation v0.4.29): data agreement 1.5 (Arabic) and 1.4 (English)
+  'ar/whatsapp-terms': '5175372ed00498aeb9f70f188de03f355a4de93962db4974ab5977ca0a6815c8',
+  'ar/whatsapp-privacy': '0da07fd598929e9c55a19805a7433066630f74668d002b9efceb851c6428a048',
+  'ar/whatsapp-dpa': '19506e36c0e574dd4eab8f15edbff21a211e574ca55419adb3b60a6fd5bf6665',
+  'en/whatsapp-terms': 'b1ab2d7d600f7d602bc1cc1312dd86fa208cfa83c76ee355bfff7f5cd24c5cda',
+  'en/whatsapp-privacy': 'fbc3a2c092f634ef13e6790d2e97bf1bde76d240169472021d5d3bf0ffc9571e',
+  'en/whatsapp-dpa': '525f3501a37b44f2d0c633129a02c15ae99964d7722a1a226f8a8b6a5cf5c555',
 };
 const PREVAILS = /^(Arabic version prevails\.|النسخة العربية هي الحاكمة\.)$/;
 const tokens = (t: string) => t.match(/[\p{L}\p{N}]+/gu) ?? [];

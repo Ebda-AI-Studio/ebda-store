@@ -1,3 +1,4 @@
+import { localizedName } from '@ebda/shared';
 import { escapeHtml } from './_util';
 
 export interface LowStockAlertItem {
@@ -44,7 +45,7 @@ export const lowStockAlertTemplate = {
           .map(
             item => `
           <tr>
-            <td>${escapeHtml(item.name)}</td>
+            <td>${escapeHtml(localizedName(item.name, item.nameAr, false))}</td>
             <td><strong style="color: #dc2626;">${item.inventory}</strong></td>
             <td>${item.lowStockThreshold}</td>
           </tr>`
@@ -79,7 +80,7 @@ export const lowStockAlertTemplate = {
           .map(
             item => `
           <tr>
-            <td>${escapeHtml(item.nameAr ?? item.name)}</td>
+            <td>${escapeHtml(localizedName(item.name, item.nameAr, true))}</td>
             <td><strong style="color: #dc2626;">${item.inventory}</strong></td>
             <td>${item.lowStockThreshold}</td>
           </tr>`

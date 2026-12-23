@@ -27,6 +27,7 @@ import logger from '../lib/logger';
 import { recordAiCall, type AiCallOutcome } from '../lib/ai/call-meter';
 import { admitPremiumAttempt } from '../lib/ai/premium-budget';
 import { isHowTo, type Finished } from './answer-finish';
+import { orderIdsOfTurn } from './turn-orders';
 import { AssistantCapReached, FAILED_CALL_TOKENS, type TurnMeter } from './token-budget';
 
 const GLM_REASONING_EFFORT = 'low';
@@ -250,6 +251,12 @@ type GuardLinks = {
   capsOfHelp?: (articleIds: string[]) => Promise<string[]>;
   /** The capability a tool belongs to (a chip for the screen of a tool this turn called is kept, never swapped in). */
   capOfTool?: (name: string) => string | undefined;
+  /**
+   * The one order of this turn that can be cancelled in this store (read-only; cancel-chip.ts), or null. Without it the chip for `order.cancel`
+   * is kept as before; with it the chip stays ONLY for such an order (and `onCancelChip` receives that id so the route can fill the path).
+   */
+  cancelOrder?: (orderIds: string[]) => Promise<string | null>;
+  onCancelChip?: (orderId: string) => void;
   /** Runs the engine's own rails as a dry run and returns the answer in whole sentences (answer-finish.ts). */
   finish?: (
     text: string,
@@ -294,8 +301,15 @@ export async function restrictScreens(
     .filter((x): x is string => !!x);
   const known = new Set([...offered.caps, ...shown, ...called, ...guide]);
   let used = false;
+  // the cancel screen is per order: kept only for the one order of this turn that can be cancelled (row 3673), else no cancel chip at all
+  const cancelOid =
+    links?.cancelOrder && /\[\[cap:order\.cancel\]\]/.test(text)
+      ? await links.cancelOrder(orderIdsOfTurn(msgsOf(inputs))).catch(() => null)
+      : undefined;
+  if (cancelOid) links?.onCancelChip?.(cancelOid);
   return text
     .replace(/\[\[cap:([^\]\s]+)\]\]/g, (m, id: string) => {
+      if (id === 'order.cancel' && cancelOid === null) return '';
       if (guide.length) {
         if (guide.includes(id)) return m;
         if (used) return '';

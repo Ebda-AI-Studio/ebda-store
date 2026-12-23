@@ -1283,6 +1283,12 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
       orderId: id(a.orderId, 'orderId'),
       status: typeof a.status === 'string' ? a.status : '',
       silentFanout: a.silentFanout === true,
+      carrierCodAmount:
+        typeof a.carrierCodAmount === 'number' &&
+        Number.isSafeInteger(a.carrierCodAmount) &&
+        a.carrierCodAmount >= 0
+          ? a.carrierCodAmount
+          : undefined,
     }),
   /** GoldRateService.setProductPricing (Ruling CF-LAST-1): spec, variant overrides and the re-price are ONE section. */
   goldSetProductPricing: (db, storeId, a) =>

@@ -108,6 +108,34 @@ export interface FeedDeps {
   previous24k?: number | null;
 }
 
+/** A failure worth one more try: the provider's own 5xx or a dropped connection. Not a 429, a timeout (the run's clock is spent), or bad data. */
+const isTransient = (f: FeedFailure): boolean =>
+  f.code === 'network' || (f.code === 'http' && f.status >= 500);
+
+/**
+ * One retry per leg (GOLD-FEED-RETRY-1221): when a leg answers nothing and every reason it gave is transient, it runs ONCE more inside the
+ * same abort signal. Only the last attempt's reasons are recorded; a leg that recovers records none.
+ */
+async function withOneRetry<T>(
+  signal: AbortSignal,
+  record: (source: FeedSource, failure: FeedFailure) => void,
+  run: (report: (source: FeedSource, failure: FeedFailure) => void) => Promise<T | null>
+): Promise<T | null> {
+  let reasons = new Map<FeedSource, FeedFailure>();
+  let out = await run((s, f) => void reasons.set(s, f));
+  if (
+    out === null &&
+    !signal.aborted &&
+    reasons.size > 0 &&
+    [...reasons.values()].every(isTransient)
+  ) {
+    reasons = new Map();
+    out = await run((s, f) => void reasons.set(s, f));
+  }
+  if (out === null) for (const [s, f] of reasons) record(s, f);
+  return out;
+}
+
 export function goldFeed(deps: FeedDeps = {}): GoldFeedAdapter {
   const fetchImpl: FetchLike = deps.fetchImpl ?? ((url, init) => fetch(url, init));
   const nowFn = deps.now ?? (() => new Date());
@@ -119,9 +147,15 @@ export function goldFeed(deps: FeedDeps = {}): GoldFeedAdapter {
         failures[source] = failure;
       };
       const [xau, usdEgp, fb] = await Promise.all([
-        fetchXauUsdMicro(fetchImpl, signal, now.getTime(), reason => record('spot', reason)),
-        fetchUsdEgpMicro(fetchImpl, signal, now.getTime(), reason => record('fx', reason)),
-        fetchEgpPerXau(fetchImpl, signal, now.getTime(), record),
+        withOneRetry(signal, record, report =>
+          fetchXauUsdMicro(fetchImpl, signal, now.getTime(), reason => report('spot', reason))
+        ),
+        withOneRetry(signal, record, report =>
+          fetchUsdEgpMicro(fetchImpl, signal, now.getTime(), reason => report('fx', reason))
+        ),
+        withOneRetry(signal, record, report =>
+          fetchEgpPerXau(fetchImpl, signal, now.getTime(), report)
+        ),
       ]);
       const validate = (source: GoldFeedQuote['source'], q: GoldFeedQuote | null) => {
         if (!q) {

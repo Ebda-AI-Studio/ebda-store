@@ -26,7 +26,9 @@ const key = z
   .string()
   .regex(KEY_RE)
   .refine(k => !FORBIDDEN_KEYS.has(k));
-const id = z.string().regex(SECTION_ID_RE);
+/** A section or block id, or "$n": the one the n-th op of THIS patch (1-based) added, so a section can be filled in the request that makes it. */
+const NEW_REF_RE = /^\$[1-9][0-9]?$/;
+const id = z.union([z.string().regex(SECTION_ID_RE), z.string().regex(NEW_REF_RE)]);
 /** Scalars only: a patch value is never an object, an array or markup-bearing structure. */
 const scalar = z.union([z.string().max(600), z.number().finite(), z.boolean()]);
 
@@ -220,6 +222,26 @@ function valueFits(d: SettingDefinition, v: unknown): boolean {
   }
 }
 
+/**
+ * "$n" in an id field means the section (or, in `blockId`, the block) that op n of this patch added. An unresolved reference (op n
+ * was rejected, is not an add, or comes later) makes the op NOT_FOUND: an invented id is never guessed.
+ */
+function resolveNewRefs(
+  op: AiPatchOp,
+  created: ReadonlyMap<number, { sectionId?: string; blockId?: string }>
+): AiPatchOp | null {
+  const out: Record<string, unknown> = { ...op };
+  for (const field of ['id', 'sectionId', 'blockId'] as const) {
+    const v = out[field];
+    if (typeof v !== 'string' || !NEW_REF_RE.test(v)) continue;
+    const made = created.get(Number(v.slice(1)));
+    const real = field === 'blockId' ? made?.blockId : made?.sectionId;
+    if (!real) return null;
+    out[field] = real;
+  }
+  return out as AiPatchOp;
+}
+
 export function applyAiPatch(
   input: PageDefinition,
   ops: readonly AiPatchOp[],
@@ -228,9 +250,12 @@ export function applyAiPatch(
   let doc = input;
   const changes: AiPatchChange[] = [];
   const rejected: AiPatchResult['rejected'] = [];
-  const reject = (index: number, reason: AiPatchRejection) => rejected.push({ index, reason });
+  const reject = (index: number, reason: AiPatchRejection): void => {
+    rejected.push({ index, reason });
+  };
 
-  ops.forEach((op, index) => {
+  const created = new Map<number, { sectionId?: string; blockId?: string }>();
+  const step = (op: AiPatchOp, index: number): void => {
     switch (op.op) {
       case 'setSectionSetting': {
         const at = locateSection(doc, op.id);
@@ -552,6 +577,16 @@ export function applyAiPatch(
         return;
       }
     }
+  };
+  ops.forEach((rawOp, index) => {
+    const op = resolveNewRefs(rawOp, created);
+    if (!op) return reject(index, 'NOT_FOUND');
+    const before = changes.length;
+    step(op, index);
+    // a section or block this op created can be named by the ops after it: "$<n>" is the id the n-th op (1-based) made
+    const made = changes[changes.length - 1];
+    if (changes.length > before && (op.op === 'addSection' || op.op === 'addBlock') && made)
+      created.set(index + 1, { sectionId: made.id, blockId: made.blockId });
   });
   return { doc, changes, rejected };
 }

@@ -29,7 +29,8 @@ export async function resolveCustomerContext(
   buyer: BuyerIdentity = ANONYMOUS_BUYER
 ): Promise<{ customerGroupId: string | null; isFirstOrder: boolean }> {
   const group = await loadBuyerGroup(storeId, buyer);
-  const customerGroupId = group?.id ?? null;
+  // A paused group gives its members no coupons or offers, as it gives them no group price (GROUP-A-1222, question 169).
+  const customerGroupId = group?.isActive ? group.id : null;
   const customerId = id.customerId ?? (buyer.kind === 'session' ? buyer.userId : null);
 
   if (customerId) {

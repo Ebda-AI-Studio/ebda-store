@@ -22,3 +22,7 @@ store per transaction, sequentially (a single batched read needs a new SECURITY 
 and migration); Postgres-then-D1 is not atomic, and a D1 failure after the Postgres write leaves
 Postgres ahead, which the reconciler repairs fail-closed. Cost if wrong: a Postgres outage now
 blocks a DO store's status or plan change (503) instead of silently succeeding with stale data.
+
+Changed 2026-12-22 (STAMP-1766-1222): the reconciler no longer writes anything Postgres says to a DO
+store, so (b) and the "repairs fail-closed" above do not apply to DO stores. It alerts once a day and
+a person decides.

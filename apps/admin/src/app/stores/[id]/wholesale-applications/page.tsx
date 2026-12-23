@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiGet, apiPost } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
@@ -19,6 +20,7 @@ import {
   ApplicationDecisionModal,
   type DecisionKind,
 } from './_components/ApplicationDecisionModal';
+import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { Sep } from '@ebda/ui';
 
@@ -56,13 +58,17 @@ export default function WholesaleApplicationsPage() {
   const params = useParams();
   const storeId = params.id as string;
   const t = useT('wholesale.applications');
+  const customerName = useCustomerName();
 
   const [status, setStatus] = useState<ApplicationStatus>('pending');
   const [rows, setRows] = useState<WholesaleApplicationRow[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // A failed load is not an empty queue; `error` above is for decisions.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<{
     row: WholesaleApplicationRow;
@@ -81,9 +87,16 @@ export default function WholesaleApplicationsPage() {
         items: WholesaleApplicationRow[];
         nextCursor: string | null;
       }>(`${base}?${qs.toString()}`);
-      if (err) setError(err.message || t('loadFailed'));
-      else {
+      if (err) {
+        setLoadError(err.message || t('loadFailed'));
+        if (!after) {
+          // The rows on screen belong to the previous filter.
+          setRows([]);
+          setCursor(null);
+        }
+      } else {
         setError(null);
+        setLoadError(null);
         setRows(prev => (after ? [...prev, ...(data?.items ?? [])] : (data?.items ?? [])));
         setCursor(data?.nextCursor ?? null);
       }
@@ -96,14 +109,17 @@ export default function WholesaleApplicationsPage() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    void (async () => {
-      const { data } = await apiGet<{ groups: Group[] }>(
-        `/api/v1/stores/${storeId}/customer-groups`
-      );
-      setGroups((data?.groups ?? []).filter(g => g.isWholesale && g.isActive));
-    })();
+  const loadGroups = useCallback(async () => {
+    const { data, error: err } = await apiGet<{ groups: Group[] }>(
+      `/api/v1/stores/${storeId}/customer-groups`
+    );
+    setGroupsError(err ? err.message : null);
+    setGroups((data?.groups ?? []).filter(g => g.isWholesale && g.isActive));
   }, [storeId]);
+
+  useEffect(() => {
+    void loadGroups();
+  }, [loadGroups]);
 
   const decide = async (input: { groupId?: string; note?: string }) => {
     if (!deciding) return;
@@ -178,100 +194,108 @@ export default function WholesaleApplicationsPage() {
 
         {loading && rows.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
-        ) : rows.length === 0 ? (
-          <div className="rounded-md border border-dashed py-12 text-center">
-            <p className="text-sm font-medium">{t('emptyTitle')}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{t('emptyBody')}</p>
-          </div>
         ) : (
-          <ul className="space-y-3" data-testid="wholesale-application-list">
-            {rows.map(row => {
-              const waiting = row.status === 'pending' ? hoursSince(row.createdAt) : null;
-              return (
-                <li key={row.id} className="rounded-lg border bg-card p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-semibold">
-                        <bdi>{row.businessName}</bdi>
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        <bdi>{`${row.user.firstName} ${row.user.lastName}`.trim()}</bdi>
-                        <Sep />
-                        <bdi dir="ltr">{row.user.email}</bdi>
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        <bdi dir="ltr">{row.phone}</bdi>
-                        {row.commercialRegNo ? (
-                          <>
-                            {' '}
+          <LoadedList
+            error={loadError}
+            onRetry={() => void load(rows.length > 0 ? (cursor ?? undefined) : undefined)}
+            hasRows={rows.length > 0}
+          >
+            {rows.length === 0 ? (
+              <div className="rounded-md border border-dashed py-12 text-center">
+                <p className="text-sm font-medium">{t('emptyTitle')}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t('emptyBody')}</p>
+              </div>
+            ) : (
+              <ul className="space-y-3" data-testid="wholesale-application-list">
+                {rows.map(row => {
+                  const waiting = row.status === 'pending' ? hoursSince(row.createdAt) : null;
+                  return (
+                    <li key={row.id} className="rounded-lg border bg-card p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold">
+                            <bdi>{row.businessName}</bdi>
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            <bdi>{customerName(row.user)}</bdi>
                             <Sep />
-                            {t('regNo')} <bdi dir="ltr">{row.commercialRegNo}</bdi>
-                          </>
-                        ) : null}
-                      </p>
-                      {row.notes ? (
-                        <p className="mt-2 text-sm">
-                          <bdi>{row.notes}</bdi>
-                        </p>
-                      ) : null}
-                      {row.decisionNote ? (
-                        <p className="mt-2 text-sm text-muted-foreground">
-                          {t('decisionNote')}: <bdi>{row.decisionNote}</bdi>
-                        </p>
-                      ) : null}
-                      {waiting !== null ? (
-                        <p
-                          className={
-                            'mt-2 text-xs font-medium ' +
-                            (waiting >= HOURS_OVERDUE
-                              ? 'text-warning-ink'
-                              : 'text-muted-foreground')
-                          }
-                        >
-                          {waiting >= HOURS_OVERDUE
-                            ? t('waitingOverdue', { hours: waiting })
-                            : t('waiting', { hours: waiting })}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {row.status === 'pending' ? (
-                        <>
-                          <Button
-                            variant="default"
-                            size="sm"
-                            type="button"
-                            onClick={() => setDeciding({ row, kind: 'approve' })}
-                          >
-                            {t('approve')}
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            onClick={() => setDeciding({ row, kind: 'reject' })}
-                          >
-                            {t('reject')}
-                          </Button>
-                        </>
-                      ) : null}
-                      {row.status === 'approved' ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive-ink"
-                          type="button"
-                          onClick={() => setDeciding({ row, kind: 'revoke' })}
-                        >
-                          {t('revoke')}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                            <bdi dir="ltr">{shownEmail(row.user.email)}</bdi>
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            <bdi dir="ltr">{row.phone}</bdi>
+                            {row.commercialRegNo ? (
+                              <>
+                                {' '}
+                                <Sep />
+                                {t('regNo')} <bdi dir="ltr">{row.commercialRegNo}</bdi>
+                              </>
+                            ) : null}
+                          </p>
+                          {row.notes ? (
+                            <p className="mt-2 text-sm">
+                              <bdi>{row.notes}</bdi>
+                            </p>
+                          ) : null}
+                          {row.decisionNote ? (
+                            <p className="mt-2 text-sm text-muted-foreground">
+                              {t('decisionNote')}: <bdi>{row.decisionNote}</bdi>
+                            </p>
+                          ) : null}
+                          {waiting !== null ? (
+                            <p
+                              className={
+                                'mt-2 text-xs font-medium ' +
+                                (waiting >= HOURS_OVERDUE
+                                  ? 'text-warning-ink'
+                                  : 'text-muted-foreground')
+                              }
+                            >
+                              {waiting >= HOURS_OVERDUE
+                                ? t('waitingOverdue', { hours: waiting })
+                                : t('waiting', { hours: waiting })}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {row.status === 'pending' ? (
+                            <>
+                              <Button
+                                variant="default"
+                                size="sm"
+                                type="button"
+                                onClick={() => setDeciding({ row, kind: 'approve' })}
+                              >
+                                {t('approve')}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                type="button"
+                                onClick={() => setDeciding({ row, kind: 'reject' })}
+                              >
+                                {t('reject')}
+                              </Button>
+                            </>
+                          ) : null}
+                          {row.status === 'approved' ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-destructive-ink"
+                              type="button"
+                              onClick={() => setDeciding({ row, kind: 'revoke' })}
+                            >
+                              {t('revoke')}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </LoadedList>
         )}
 
         {cursor ? (
@@ -293,6 +317,8 @@ export default function WholesaleApplicationsPage() {
             kind={deciding.kind}
             businessName={deciding.row.businessName}
             groups={groups}
+            groupsError={groupsError}
+            onRetryGroups={() => void loadGroups()}
             onCancel={() => setDeciding(null)}
             onConfirm={decide}
           />

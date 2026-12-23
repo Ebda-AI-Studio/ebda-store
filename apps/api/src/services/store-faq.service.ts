@@ -1,5 +1,6 @@
 import { AppError } from '../middleware/error-handler';
 import { storeDb, storeWriter } from '../lib/repo-factory';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 
 /**
  * Store-level FAQ writes (the `store_faqs` table). Extracted from routes/store.routes.ts (POST/PUT /:id/faqs) so the admin route and the Ebda
@@ -26,7 +27,9 @@ export const StoreFaqService = {
   },
 
   async create(storeId: string, body: StoreFaqInput) {
-    return (await storeWriter(storeId)).storeFaq.create({
+    const created = await (
+      await storeWriter(storeId)
+    ).storeFaq.create({
       data: {
         storeId,
         question: body.question,
@@ -39,6 +42,8 @@ export const StoreFaqService = {
         manuallyEdited: true,
       },
     });
+    await purgeShopAfterWrite(storeId);
+    return created;
   },
 
   async update(storeId: string, faqId: string, body: Partial<StoreFaqInput>) {
@@ -57,6 +62,7 @@ export const StoreFaqService = {
       },
     });
     if (res.count === 0) throw new AppError(404, 'NOT_FOUND', 'FAQ not found');
+    await purgeShopAfterWrite(storeId);
     return (await storeDb(storeId)).storeFaq.findUnique({ where: { id: faqId, storeId } });
   },
 };

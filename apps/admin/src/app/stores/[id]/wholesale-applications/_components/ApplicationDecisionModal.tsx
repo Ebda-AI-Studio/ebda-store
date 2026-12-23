@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
 
 export type DecisionKind = 'approve' | 'reject' | 'revoke';
@@ -12,6 +13,9 @@ interface Props {
   businessName: string;
   /** Active wholesale groups only (the API refuses anything else with 422). */
   groups: Array<{ id: string; name: string; nameAr: string | null }>;
+  /** Why the groups could not be read: not the same as "you have no groups". */
+  groupsError: string | null;
+  onRetryGroups: () => void;
   onCancel: () => void;
   onConfirm: (input: { groupId?: string; note?: string }) => Promise<void>;
 }
@@ -21,11 +25,15 @@ export function ApplicationDecisionModal({
   kind,
   businessName,
   groups,
+  groupsError,
+  onRetryGroups,
   onCancel,
   onConfirm,
 }: Props) {
   const t = useT('wholesale.applications.modal');
-  const [groupId, setGroupId] = useState(groups[0]?.id ?? '');
+  const [picked, setPicked] = useState('');
+  // The first group until one is picked: the groups may arrive after the dialog opened (a retry).
+  const groupId = picked || (groups[0]?.id ?? '');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const noGroups = kind === 'approve' && groups.length === 0;
@@ -55,7 +63,9 @@ export function ApplicationDecisionModal({
         </p>
 
         {kind === 'approve' ? (
-          noGroups ? (
+          groupsError !== null ? (
+            <ErrorState compact message={groupsError} onRetry={onRetryGroups} />
+          ) : noGroups ? (
             <p role="alert" className="mb-4 text-sm text-destructive-ink">
               {t('noGroups')}
             </p>
@@ -64,7 +74,7 @@ export function ApplicationDecisionModal({
               <span className="mb-1 block text-sm font-medium">{t('group')}</span>
               <select
                 value={groupId}
-                onChange={e => setGroupId(e.target.value)}
+                onChange={e => setPicked(e.target.value)}
                 className={FIELD_CLASSES}
               >
                 {groups.map(g => (

@@ -202,6 +202,7 @@ function parseItems(raw: unknown): CartRecoveryItem[] {
     if (typeof o.productName !== 'string' || !o.productName) continue;
     out.push({
       productName: o.productName,
+      productNameAr: typeof o.productNameAr === 'string' ? o.productNameAr : null,
       price: Number.isFinite(o.price) ? Number(o.price) : 0,
       quantity: Number.isFinite(o.quantity) && Number(o.quantity) > 0 ? Number(o.quantity) : 1,
     });

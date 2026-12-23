@@ -34,6 +34,7 @@ import {
 import { sweepAcrossStores } from '../lib/cross-store';
 import { safeEqual } from '../lib/carrier-http';
 import { redis } from './redis.service';
+import { sendAlert } from './alerts.service';
 import { auditLog } from '../middleware/security';
 import logger from '../lib/logger';
 
@@ -1685,10 +1686,43 @@ class ShippingCarrierService {
       );
     }
 
+    // Register 3998: the shipment is already saved as finished, so no later poll asks again. An order that cannot follow it has
+    // to reach somebody now; the error still goes on to the caller.
+    const orderMustFollow = async (move: () => Promise<void>) => {
+      try {
+        await move();
+      } catch (err) {
+        // a merchant moving a manual shipment sees the refusal on screen
+        if (source !== 'merchant_manual') {
+          void sendAlert({
+            level: 'p1',
+            scope: 'store',
+            store: { id: shipment.storeId, name: shipment.storeId },
+            source: 'shipping.order_not_updated',
+            title: 'Order did not follow its shipment',
+            body: 'The shipment is saved with the carrier status, the order was not moved and it is not retried. Check the order.',
+            context: {
+              storeId: shipment.storeId,
+              orderId: shipment.orderId,
+              shipmentId,
+              carrierStatus: nextStatus,
+              code: (err as { code?: string }).code ?? 'UNKNOWN',
+            },
+            throttleBy: shipmentId,
+          });
+        }
+        throw err;
+      }
+    };
+
     if (nextStatus === 'delivered' && prevStatus !== 'delivered') {
       // The order's delivered fan-out sends the customer notification
       // (dispatch-delivered); sending it here too told them twice.
-      await setOrderStatusGuarded(prisma, shipment.storeId, shipment.orderId, 'delivered');
+      await orderMustFollow(() =>
+        setOrderStatusGuarded(prisma, shipment.storeId, shipment.orderId, 'delivered', {
+          carrierCodAmount: shipment.codAmount ?? 0,
+        })
+      );
     }
 
     // Return to origin (refused COD, failed delivery): the parcel is back with
@@ -1698,7 +1732,9 @@ class ShippingCarrierService {
     // refund is then owed (the cancel fan-out issues the credit note and tells
     // the customer their refund is being processed).
     if (nextStatus === 'returned' && prevStatus !== 'returned') {
-      await this.handleReturnToOrigin(shipment.storeId, shipment.orderId, extra.restock);
+      await orderMustFollow(() =>
+        this.handleReturnToOrigin(shipment.storeId, shipment.orderId, extra.restock)
+      );
     }
 
     return { shipment: updated, applied: true };
@@ -2011,8 +2047,16 @@ class ShippingCarrierService {
     // polled in its own store scope (the carrier call holds no transaction).
     // With the platform D1 bound the store list is D1's (the Postgres directory definer needs a connection).
     const storeIds = platformDb() ? (await listDirectoryStores()).map(s => s.id) : undefined;
+    let unreadable = 0;
     const active = await sweepAcrossStores({
       storeIds,
+      onStoreError: (storeId, err) => {
+        unreadable += 1;
+        logger.error(
+          { err, storeId },
+          '[ShippingCarrierService] Tracking cron: could not read this store, skipped'
+        );
+      },
       fetch: async storeId =>
         (await storeDb(storeId)).shipment.findMany({
           where: {
@@ -2028,6 +2072,16 @@ class ShippingCarrierService {
       orderKey: r => r.lastPolledAt ?? 0,
       take: RUN_CAP,
     });
+
+    if (unreadable > 0) {
+      await sendAlert({
+        level: 'p1',
+        scope: 'platform',
+        source: 'cron.shipping-tracking',
+        title: 'Shipment tracking skipped stores it could not read',
+        body: `${unreadable} store(s) skipped this run; their shipments were not polled. See the per-store log.`,
+      });
+    }
 
     logger.info(
       { count: active.length },
@@ -2203,7 +2257,7 @@ async function setOrderStatusGuarded(
   storeId: string,
   orderId: string,
   to: OrderStatus,
-  opts: { restoreInventory?: boolean; silentFanout?: boolean } = {}
+  opts: { restoreInventory?: boolean; silentFanout?: boolean; carrierCodAmount?: number } = {}
 ): Promise<void> {
   // the order lives in the store's backend (a Durable Object for a DO store); `client` stays for the Postgres callers' signature
   const current = await (
@@ -2213,8 +2267,11 @@ async function setOrderStatusGuarded(
     select: { status: true },
   });
   if (!current) throw new AppError(404, 'NOT_FOUND', 'Order not found for this store');
-  if (current.status === to) return;
-  assertValidTransition(current.status, to);
+  // The DO validates and can record an external delivery cash fact even when the order cannot transition.
+  if (opts.carrierCodAmount === undefined || !(await storeMoney(storeId))) {
+    if (current.status === to) return;
+    assertValidTransition(current.status, to);
+  }
   // The SAME transition every manual status change makes (ruling MONEYB-5):
   // deliveredAt + the order/delivered review request, the shipped email and
   // dispatch, loyalty earn and affiliate commission on delivery, the refund /

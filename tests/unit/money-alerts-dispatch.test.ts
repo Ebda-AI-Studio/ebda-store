@@ -34,6 +34,19 @@ describe('sendMoneyAlerts', () => {
     });
   });
 
+  it('a second return on the same order is not swallowed by the first one’s throttle', async () => {
+    sendAlert.mockReset();
+    sendAlert.mockResolvedValue({ ok: true });
+    const alert = (refundKey: string) => ({
+      kind: 'return_refund_not_recorded',
+      orderId: 'o1',
+      body: 'b',
+      context: { refundKey },
+    });
+    await sendMoneyAlerts('store-1', 'paymentWebhook', [alert('r1'), alert('r2')]);
+    expect(sendAlert.mock.calls.map(c => c[0].throttleBy)).toEqual(['o1:r1', 'o1:r2']);
+  });
+
   it('never throws when the alert channel fails', async () => {
     sendAlert.mockRejectedValue(new Error('telegram down'));
     await expect(

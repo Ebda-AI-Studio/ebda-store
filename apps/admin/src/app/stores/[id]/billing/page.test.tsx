@@ -129,6 +129,26 @@ afterEach(() => {
 });
 
 describe('merchant billing page', () => {
+  it('a refused payments list is an error with a retry, never "no payments yet"', async () => {
+    let refused = true;
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.endsWith('/invoices'))
+        return refused
+          ? { data: null, error: { status: 429, code: 'RATE_LIMITED', message: 'slow down' } }
+          : { data: { charges: [] }, error: null };
+      if (url.endsWith('/payment-claims')) return { data: { claims: [] }, error: null };
+      return { data: billing(), error: null };
+    });
+    render(<StoreBillingPage />);
+    expect(await screen.findByText('slow down')).toBeTruthy();
+    expect(screen.queryByText('invoicesEmpty')).toBeNull();
+
+    refused = false;
+    fireEvent.click(screen.getByText('defaultRetry'));
+    expect(await screen.findByText('invoicesEmpty')).toBeTruthy();
+    expect(screen.queryByText('slow down')).toBeNull();
+  });
+
   it('renders the plan name and one progressbar per count limit with the right values', async () => {
     mockApi(billing());
     render(<StoreBillingPage />);

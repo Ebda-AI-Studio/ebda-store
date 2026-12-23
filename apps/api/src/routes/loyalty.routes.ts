@@ -9,6 +9,7 @@ import { tenantContext } from '../middleware/tenant-context';
 import { rangeOrLegacyDays } from '../lib/report-range';
 import { assertStoreCustomer } from '../lib/store-customer';
 import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
+import { loyaltyJoinLimiter } from '../middleware/public-form-limiter';
 
 // TWO routers, deliberately. The admin half is mounted ONLY at the bare
 // '/stores' prefix; the customer half is the only thing mounted at '/public'
@@ -35,6 +36,8 @@ import { requireCustomerStoreMatch } from '../middleware/customer-store-match';
 // '/:storeId/...' path. router.param runs AFTER Express resolves :storeId for
 // the matched route, so RLS tenant context is set correctly on either router.
 // See F2, docs/plans/done/2026-07-02-rls-cutover.md.
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router();
 router.param('storeId', tenantContext);
 
@@ -92,6 +95,7 @@ export const awardPointsSchema = z.object({
 router.get(
   '/:storeId/loyalty/settings',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('loyalty'),
@@ -138,6 +142,7 @@ router.put(
 router.get(
   '/:storeId/loyalty/stats',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('loyalty'),
@@ -160,6 +165,7 @@ router.get(
 router.get(
   '/:storeId/loyalty/members',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('loyalty'),
@@ -189,6 +195,7 @@ router.get(
 router.get(
   '/:storeId/loyalty/members/:customerId',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('loyalty'),
@@ -220,6 +227,7 @@ router.get(
 router.get(
   '/:storeId/loyalty/transactions',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('loyalty'),
@@ -273,6 +281,7 @@ router.get(
 router.get(
   '/:storeId/loyalty/members/:customerId/transactions',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('loyalty'),
@@ -406,6 +415,7 @@ publicRouter.get(
 // POST /public/:storeId/loyalty/join - Join loyalty program
 publicRouter.post(
   '/:storeId/loyalty/join',
+  loyaltyJoinLimiter,
   authenticate,
   requireCustomerStoreMatch,
   requireFeature('loyalty'), // BE:S-29 / D7

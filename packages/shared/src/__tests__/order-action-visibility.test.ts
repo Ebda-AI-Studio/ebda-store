@@ -5,6 +5,21 @@
 import { describe, it, expect } from 'vitest';
 import { orderActionVisibility, refundViaProviderRemaining } from '../order-action-visibility';
 
+it.each(['cancelled', 'expired'])(
+  'hides mark-paid for a sole %s COD row, but not for a live retry',
+  status => {
+    const payments = [{ provider: 'cod', status }];
+    const order = { status: 'shipped', paymentStatus: 'unpaid', payments };
+    expect(orderActionVisibility(order).showManualMarkPaid).toBe(false);
+    expect(
+      orderActionVisibility({
+        ...order,
+        payments: [...payments, { provider: 'cod', status: 'cod_pending' }],
+      }).showManualMarkPaid
+    ).toBe(true);
+  }
+);
+
 const card = (status: string, extra: Record<string, unknown> = {}) => ({
   provider: 'paymob',
   status,

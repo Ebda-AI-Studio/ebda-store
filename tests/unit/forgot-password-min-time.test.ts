@@ -26,9 +26,11 @@ vi.mock('@api/services/auth.service', () => ({
   GENERIC_RESEND_VERIFICATION_RESULT: { success: true, message: 'x' },
 }));
 vi.mock('@ebda/database', () => ({ prisma: { user: { findFirst: vi.fn() } } }));
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = h.pass;
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     exportLimiter: pass,
     adminReadLimiter: pass,
     authLimiter: pass,

@@ -4,12 +4,14 @@ import { COPY } from '../lib/content';
 import { SUPPORT_PAGE } from '../lib/support-page';
 import { pageJsonLd } from '../lib/seo';
 import { HOME, pagePath, type Locale } from '../lib/site';
-import { BRAND } from '@ebda/shared/brand';
+import { BRAND, whatsappDisplay } from '@ebda/shared/brand';
+import { questionUrl } from '../lib/setup-help';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { JsonLd } from './JsonLd';
+import { SiteLink } from './SiteLink';
 
-/** /support (audit M-033): hours, how a message is handled, and when it goes to a person. */
+/** /support (audit M-033): how to reach a person, and how a message is handled. */
 export function SupportPage({ locale }: { locale: Locale }) {
   const p = SUPPORT_PAGE[locale];
   return (
@@ -34,18 +36,21 @@ export function SupportPage({ locale }: { locale: Locale }) {
               ))}
             </ol>
           </section>
-          <section aria-labelledby="support-esc-h">
-            <h2 id="support-esc-h">{p.escalateH}</h2>
-            <p>{p.escalateLead}</p>
-            <ul>
-              {p.escalate.map(s => (
-                <li key={s}>{s}</li>
-              ))}
-            </ul>
-          </section>
           <section aria-labelledby="support-reach-h">
             <h2 id="support-reach-h">{p.reachH}</h2>
             <p>{p.reachP}</p>
+            <p>
+              <SiteLink
+                href={questionUrl(locale, 'support')}
+                locale={locale}
+                className="btn btn-primary btn-lg"
+              >
+                {/* one flex child: the button's flex layout would drop the space before the number */}
+                <span>
+                  {p.reachWhatsapp} <bdi dir="ltr">{whatsappDisplay()}</bdi>
+                </span>
+              </SiteLink>
+            </p>
             <p>
               <a href={`mailto:${BRAND.supportEmail}`} dir="ltr">
                 {BRAND.supportEmail}

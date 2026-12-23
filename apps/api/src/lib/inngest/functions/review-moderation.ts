@@ -4,6 +4,7 @@ import { storeWriter } from '../../repo-factory';
 import { runInStoreCtx } from '../../jobs/store-db';
 import { translateReview, detectSpamReview } from '../../ai/review-tools';
 import logger from '../../logger';
+import { purgeShopProducts } from '../../shop-purge';
 import { featureService } from '../../../services/feature.service';
 
 /**
@@ -60,16 +61,21 @@ export const reviewModeration: JobDef = inngest.createFunction(
 
     // persist-spam-result goes through storeWriter (the DO, or the Postgres tenant scope).
     await step.run('persist-spam-result', () =>
-      runInStoreCtx(storeId, async () =>
-        (await storeWriter(storeId)).review.update({
+      runInStoreCtx(storeId, async () => {
+        const saved = await (
+          await storeWriter(storeId)
+        ).review.update({
           where: { id: reviewId, storeId },
           data: {
             spamScore: spam.spamScore,
             spamReasons: spam.reasons,
             status: spam.recommendedStatus,
           },
-        })
-      )
+        });
+        // Auto-published: the product page shows it now.
+        if (spam.recommendedStatus === 'published') await purgeShopProducts(storeId);
+        return saved;
+      })
     );
 
     // ── 2. Translate — only if not spam ────────────────────────────────────

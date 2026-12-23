@@ -69,12 +69,9 @@ import { notifyMerchantOfSelfErase } from '../lib/customer-self-erased-notify';
 import { passwordSchema } from '../services/merchant-signup.service';
 import { assertNotDemoStore } from '../services/plan-limit.service';
 import { WalletService } from '../services/wallet.service';
-import { closeNonCustomerAccount } from '../services/account-closure.service';
+import { assertOwnsNoStore, closeNonCustomerAccount } from '../services/account-closure.service';
 import { closureDeps } from '../services/account-closure.wiring';
-import {
-  liveBilledStoresOf,
-  OWNER_HAS_BILLED_STORE_MESSAGE_AR,
-} from '../services/account-closure-guard';
+import { refusePlatformAdmin } from '../services/account-closure-operator';
 
 import {
   JWT_AUDIENCES_ACCEPTED,
@@ -517,6 +514,15 @@ function mayIssueCsrfToken(
 // mutation cap, so nothing else supplies one.
 const refreshGuards = [refreshIpLimiter, refreshLimiter];
 
+/**
+ * Tells the app that THIS session holds the platform admin's second-step grant (Ruling ID-15: `req.user.role` is super_admin only
+ * with the token's `pa` claim). The profile's `role` says super_admin with or without it. It decides only where a person lands:
+ * every server check reads the token, never this field.
+ */
+function withPlatformGrant<T extends object>(profile: T, sessionRole: string) {
+  return sessionRole === 'super_admin' ? { ...profile, platformAdmin: true } : profile;
+}
+
 // POST /auth/session
 // Exchanges an identity-service access token (Authorization: Bearer <ES256>, aud=store) for the Store's HttpOnly `token`
 // cookie, after reconciling the Store's profile row from the identity service. The browser calls it after every
@@ -540,10 +546,12 @@ router.post(
         })
       )
         throw new AppError(403, 'CORS_ORIGIN_NOT_ALLOWED', 'Origin not allowed');
-      const { claims } = await authenticateAccounts(token, { allowMissingProfile: true });
+      const { claims, user: session } = await authenticateAccounts(token, {
+        allowMissingProfile: true,
+      });
       await reconcileShadowUser(claims.sub);
       setTokenCookie(res, token);
-      const user = await AuthService.getProfile(claims.sub);
+      const user = withPlatformGrant(await AuthService.getProfile(claims.sub), session.role);
       res.json({ success: true, data: { user, sessionExpiresAt: claims.exp * 1000 } });
     } catch (error) {
       next(error);
@@ -1007,11 +1015,13 @@ router.get(
   rejectAdminOnMerchantOrigin,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const user = await AuthService.getProfile(req.user!.userId, { storeId: req.user!.storeId });
+      const profile = await AuthService.getProfile(req.user!.userId, {
+        storeId: req.user!.storeId,
+      });
 
       res.json({
         success: true,
-        data: { user },
+        data: { user: withPlatformGrant(profile, req.user!.role) },
       });
     } catch (error) {
       next(error);
@@ -1032,11 +1042,13 @@ router.delete(
     try {
       const userId = req.user!.userId;
 
-      // OFFBOARD-1: an owner with a live billed store cannot close the account (the store would keep billing with no
-      // owner to cancel or pay it). Checked before anything is deactivated. Customers own no store.
-      if (req.user!.role !== 'customer' && (await liveBilledStoresOf(userId)).length > 0) {
-        throw new AppError(409, 'OWNER_HAS_LIVE_BILLED_STORE', OWNER_HAS_BILLED_STORE_MESSAGE_AR);
-      }
+      // Before anything is read: a platform admin's account is not closed here.
+      if (req.user!.role !== 'customer') await refusePlatformAdmin(userId);
+
+      // OFFBOARD-1 + ACCOUNT-CLOSE-2: an owner of any store cannot end the account: the sign-in would go while the store stays
+      // open (or keeps billing), with nobody left who can run, pay or delete it. Same refusal as POST /me/close-account: each
+      // store named, with the way on. Checked before anything is deactivated. Customers own no store.
+      if (req.user!.role !== 'customer') await assertOwnsNoStore(userId, closureDeps(req));
 
       // An identity-service account is deactivated THERE first (every session and refresh dies, sign-in is refused); if that
       // fails nothing has changed and the request fails.
@@ -1152,6 +1164,12 @@ router.post(
     try {
       const userId = req.user!.userId;
 
+      // A platform admin's account is not closed by this route either (row 4189).
+      if (req.user!.role !== 'customer') await refusePlatformAdmin(userId);
+
+      // ACCOUNT-CLOSE-2: a merchant or staff account that owns a store is refused here too, with each store named.
+      if (req.user!.role !== 'customer') await assertOwnsNoStore(userId, closureDeps(req));
+
       // The shopper's OWN erasure spans every store (Ruling W-7).
       const outcome = await AuthService.eraseAccount(userId, {
         actorId: userId,
@@ -1209,6 +1227,7 @@ router.post(
         );
       }
       const userId = req.user!.userId;
+      await refusePlatformAdmin(userId);
       const outcome = await closeNonCustomerAccount(
         { userId, requestId: `close:${userId}` },
         closureDeps(req)

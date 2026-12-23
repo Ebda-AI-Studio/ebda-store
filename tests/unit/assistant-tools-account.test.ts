@@ -13,7 +13,10 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));
@@ -25,7 +28,6 @@ vi.mock('@api/services/auth.service', () => ({
   AuthService: { getProfile: m.getProfile, updateProfile: m.updateProfile },
 }));
 
-import { MerchantForbidden } from '@api/mcp/run-as-merchant';
 import { applyThenUndo } from './helpers/undo-roundtrip';
 import { accountTools } from '@api/smart-layer/tools/account.tools';
 
@@ -163,7 +165,7 @@ describe('profile_update', () => {
 
   it('a platform super admin gets no card at preview (the only role this route refuses)', async () => {
     await expect(t().preview!(ctx('super_admin'), parse({ lastName: 'x' }))).rejects.toBeInstanceOf(
-      MerchantForbidden
+      ToolForbidden
     );
   });
 });

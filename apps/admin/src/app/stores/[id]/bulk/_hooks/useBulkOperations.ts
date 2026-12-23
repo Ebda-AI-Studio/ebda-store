@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { apiPost, apiGet, apiFetch } from '../../../../../lib/api';
 import { saveExportResponse } from '@/lib/export-download';
 import type {
@@ -243,7 +244,7 @@ export function useBulkOperations({
         if (response.ok) {
           const saved = await saveExportResponse(
             response,
-            `products-${storeId}-${new Date().toISOString().slice(0, 10)}.xlsx`
+            `products-${storeId}-${storeIsoDay(new Date())}.xlsx`
           );
           setExportTruncatedAt(saved.truncatedAt);
         }

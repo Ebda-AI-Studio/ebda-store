@@ -334,7 +334,7 @@ describe('the edge cutoff follows the chain', () => {
     clock = T1 + 3_000;
     expect(await get()).toBe('MISS'); // cutoff T1 ended the old copy
     await bumpEpochs(r2, [`products:${ID}`, bundleBoundaryTag(ID, T2)], clock);
-    clock += 5_000; // past the 1 s clock-skew margin of the epoch check
+    clock += 305_000; // past the settle window: a copy built inside it ends with it
     await get(); // fresh render after the purge
     clock = T2 - 1_000;
     expect(await get()).toMatch(/HIT|STALE/); // T2 not reached: still served
@@ -343,8 +343,10 @@ describe('the edge cutoff follows the chain', () => {
     expect(await get()).toBe('MISS');
     // the T2 job runs late and publishes T3; the copy rendered after T2 stays good until T3
     await bumpEpochs(r2, [`products:${ID}`, bundleBoundaryTag(ID, T3)], clock);
-    clock += 5_000; // past the 1 s clock-skew margin of the epoch check
+    clock += 305_000;
     await get();
+    clock = T3 - 1_000;
+    expect(await get()).toMatch(/HIT|STALE/); // rendered after T2, still good until T3
     clock = T3 + 3_000;
     expect(await get()).toBe('MISS');
   });

@@ -1,5 +1,7 @@
 # Per-store analytics to the StoreDO, AiUsage to D1
 
+The cutover is finished; the `/cutover/` write calls in this runbook answer 410.
+
 NEON-ZERO-1 (Ruling NZ-AN-1). Run by the CONTROLLER (this repo never holds production credentials). Plan: `docs/plans/2026-11-02-neon-zero.md` (N-11, N-13).
 
 Two moves, independent, either order:

@@ -209,17 +209,19 @@ export async function meterRolledStoreModels(
   d1: unknown,
   fromDay: string,
   toDay: string,
-  limit: number
+  limit: number,
+  /** One store only (the pre-call allowance check, PLAN-AI-1); omitted = every store (the report). */
+  storeId?: string
 ): Promise<AiCallMeterStoreMonthRow[]> {
   return (
     (
       await (d1 as Db)
         .prepare(
           `SELECT store_id AS storeId, model, SUM(calls) AS calls, SUM(neurons_milli) AS knownMilli, SUM(unknown_calls) AS unknownCalls
-             FROM ai_call_meter_daily WHERE day >= ?1 AND day <= ?2
+             FROM ai_call_meter_daily WHERE day >= ?1 AND day <= ?2 AND (?4 IS NULL OR store_id = ?4)
             GROUP BY store_id, model LIMIT ?3`
         )
-        .bind(fromDay, toDay, limit)
+        .bind(fromDay, toDay, limit, storeId ?? null)
         .all<AiCallMeterStoreMonthRow>()
     ).results ?? []
   );
@@ -230,7 +232,9 @@ export async function meterRawStoreModels(
   d1: unknown,
   from: number,
   to: number,
-  limit: number
+  limit: number,
+  /** One store only (the pre-call allowance check, PLAN-AI-1); omitted = every store (the report). */
+  storeId?: string
 ): Promise<AiCallMeterStoreMonthRow[]> {
   return (
     (
@@ -240,11 +244,11 @@ export async function meterRawStoreModels(
                   COALESCE(SUM(neurons_milli), 0) AS knownMilli,
                   COALESCE(SUM(CASE WHEN neurons_milli IS NULL THEN calls ELSE 0 END), 0) AS unknownCalls
              FROM ai_call_meter
-            WHERE created_at >= ?1 AND created_at < ?2
+            WHERE created_at >= ?1 AND created_at < ?2 AND (?4 IS NULL OR store_id = ?4)
             GROUP BY store_id, model
             LIMIT ?3`
         )
-        .bind(from, to, limit)
+        .bind(from, to, limit, storeId ?? null)
         .all<AiCallMeterStoreMonthRow>()
     ).results ?? []
   );

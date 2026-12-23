@@ -3,6 +3,7 @@
 // status) and pages once a day while the newest complete set is too old. It only lists and reads the bucket; every object is encrypted.
 // The layout is written by scripts/ops/lib/cf-backup.mjs (this Worker imports nothing from outside, tests/unit/status-independence).
 import { mirrorToBrain, sendTelegram, type AlertEnv, type SendFetch } from './alert';
+import { NOT_COMPARED, WATCHED_APPS } from './deploy-paths';
 
 const HOUR = 3_600_000;
 const BACKUP_MAX_AGE_MS = 26 * HOUR;
@@ -21,7 +22,7 @@ const REQUIRED = ['d1-ebda-platform', 'd1-ebda-identity'];
 /** The only two operations this Worker may use on the backup bucket. */
 // pq-allow(unused-export): imported by apps/status/env.d.ts (the binding type) and the test
 export type BackupReader = Pick<R2Bucket, 'get' | 'list'>;
-export type WatchId = 'backup' | 'drill';
+export type WatchId = 'backup' | 'drill' | 'gap' | 'gap-read' | `read:${string}`;
 export type WatchEvent = 'open' | 'resolved' | null;
 
 interface Verdict {
@@ -29,6 +30,8 @@ interface Verdict {
   ok: boolean;
   /** How long the problem must last before it pages (a single failed read is not a missing backup). */
   graceMs: number;
+  /** How long it must stay good before "over" is said; without it, one good round is enough. */
+  overMs?: number;
   text: string;
 }
 
@@ -132,14 +135,17 @@ async function checkDrill(bucket: BackupReader, now: number): Promise<Verdict> {
 }
 
 /** What the Durable Object remembers between rounds (store.ts). */
-interface WatchStore {
-  claimWatchRound(now: number, everyMs: number): boolean | Promise<boolean>;
+export interface WatchStore {
+  claimWatchRound(now: number, everyMs: number, key?: string): boolean | Promise<boolean>;
+  /** Why the deploy watch could not read GitHub in its last round (deploy-watch.ts), or null. */
+  githubNote(): string | null | Promise<string | null>;
   watchEvent(
     id: WatchId,
     ok: boolean,
     graceMs: number,
     repeatMs: number,
-    now: number
+    now: number,
+    overMs?: number
   ): WatchEvent | Promise<WatchEvent>;
   watchTold(id: WatchId, event: 'open' | 'resolved', now: number): void | Promise<void>;
 }
@@ -161,17 +167,150 @@ export async function runBackupWatch(
   ]);
   const told: string[] = [];
   for (const v of verdicts) {
-    const event = await store.watchEvent(v.id, v.ok, v.graceMs, REPEAT_MS, now);
-    if (!event) continue;
-    const head = event === 'open' ? `BACKUP ALARM: ${v.text}` : `BACKUP OK AGAIN: ${v.text}`;
-    const text = `Ebda Store operations\n${head}\nWhat to do: docs/DB-BACKUP-RESTORE.md, "Backup alarm"`;
-    if (!(await sendTelegram(env, text, opts.send))) {
-      opts.onUndelivered?.(head);
-      continue;
-    }
-    await store.watchTold(v.id, event, now);
-    await mirrorToBrain(env, text, event === 'open' ? 'p1' : 'info', opts.send);
-    told.push(`${v.id}:${event}`);
+    const event = await tell(env, store, v, REPEAT_MS, now, opts, event => [
+      event === 'open' ? `BACKUP ALARM: ${v.text}` : `BACKUP OK AGAIN: ${v.text}`,
+      'What to do: docs/DB-BACKUP-RESTORE.md, "Backup alarm"',
+    ]);
+    if (event) told.push(`${v.id}:${event}`);
+  }
+  return told;
+}
+
+export interface Delivery {
+  now?: number;
+  send?: SendFetch;
+  onUndelivered?: (text: string) => void;
+}
+
+/** One operations message; true only when Telegram took it. */
+export async function deliver(
+  env: AlertEnv,
+  head: string,
+  next: string,
+  priority: 'p1' | 'info',
+  opts: Delivery
+): Promise<boolean> {
+  const text = `Ebda Store operations\n${head}\n${next}`;
+  if (!(await sendTelegram(env, text, opts.send))) {
+    opts.onUndelivered?.(head);
+    return false;
+  }
+  await mirrorToBrain(env, text, priority, opts.send);
+  return true;
+}
+
+/** Sends the message a verdict calls for, if any; returns the event only when Telegram took it. */
+export async function tell(
+  env: AlertEnv,
+  store: WatchStore,
+  v: Verdict,
+  repeatMs: number,
+  now: number,
+  opts: Delivery,
+  lines: (event: 'open' | 'resolved') => [head: string, next: string]
+): Promise<WatchEvent> {
+  const event = await store.watchEvent(v.id, v.ok, v.graceMs, repeatMs, now, v.overMs);
+  if (!event) return null;
+  const [head, next] = lines(event);
+  if (!(await deliver(env, head, next, event === 'open' ? 'p1' : 'info', opts))) return null;
+  await store.watchTold(v.id, event, now);
+  return event;
+}
+
+// The deploy gap check (cf-deploy-gap.yml) is also started by GitHub's schedule, so it cannot report its own absence. This reads its
+// public run list: no key, about 2,900 reads a month. "No run for a day" and "GitHub could not be asked" are separate alarms.
+const gapRunsUrl = (repo?: string) =>
+  `https://api.github.com/repos/${repo}/actions/workflows/cf-deploy-gap.yml/runs?branch=main&per_page=5&exclude_pull_requests=true`;
+const GAP_EVERY_MS = 14 * 60_000; // every third tick, less its jitter
+// The cron asks for every 30 minutes, but GitHub starts schedules late or drops them: in the week to 2026-12-22 the
+// three-hourly ones of this repository were up to 21 hours apart. A shorter limit would raise and clear this alarm every day.
+const GAP_MAX_AGE_MS = 24 * HOUR;
+/** Rounds are 15 minutes apart: the fourth failure in a row is the first to pass this, and the fourth answer in a row ends it. */
+const GAP_READ_GRACE_MS = 40 * 60_000;
+const GAP_ASK_TIMEOUT_MS = 10_000;
+
+/** When the check last ran to an end (null: none listed). Throws when GitHub did not give a run list. */
+async function lastGapRun(ask: SendFetch, now: number, repo?: string): Promise<number | null> {
+  const res = await ask(gapRunsUrl(repo), {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'ebda-status' },
+    signal: AbortSignal.timeout(GAP_ASK_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body: unknown = await res.json();
+  if (!isRecord(body) || !Array.isArray(body.workflow_runs)) throw new Error('no run list');
+  const ran = body.workflow_runs.flatMap((r: unknown) => {
+    // a cancelled or skipped run checked nothing
+    if (!isRecord(r) || (r.conclusion !== 'success' && r.conclusion !== 'failure')) return [];
+    const at = pastInstant(r.updated_at, now);
+    return at === null ? [] : [at];
+  });
+  return ran.length ? Math.max(...ran) : null;
+}
+
+/** At most every 15 minutes. One message when an alarm starts and one when it is over, none in between. */
+export async function runGapWatch(
+  env: AlertEnv,
+  store: WatchStore,
+  opts: Delivery & { ask?: SendFetch } = {}
+): Promise<string[]> {
+  const now = opts.now ?? Date.now();
+  if (!(await store.claimWatchRound(now, GAP_EVERY_MS, 'gap-round'))) return [];
+  let last: number | null = null;
+  let failure: string | null = null;
+  try {
+    last = await lastGapRun(opts.ask ?? ((u, i) => fetch(u, i)), now, env.GITHUB_REPOSITORY);
+  } catch (err) {
+    // an HTTP status or our own words; anything else is named by its kind (TimeoutError, SyntaxError)
+    failure = !(err instanceof Error) ? 'error' : err.name === 'Error' ? err.message : err.name;
+  }
+
+  const told: string[] = [];
+  const say = async (v: Verdict, started: string, over: string, next: string) => {
+    const event = await tell(env, store, v, Infinity, now, opts, e => [
+      e === 'open' ? `${started}: ${v.text}` : `${over}: ${v.text}`,
+      next,
+    ]);
+    if (event) told.push(`${v.id}:${event}`);
+  };
+  // One outage, one message: what the deploy watch could not read from GitHub is said here too.
+  const note = await store.githubNote();
+  const unread = failure ?? note;
+  const unknown = [
+    ...(failure === null ? [] : ['whether the deploy gap check runs']),
+    ...(note === null ? [] : [`whether ${Object.keys(WATCHED_APPS).join(', ')} is behind main`]),
+  ].join(' and ');
+  await say(
+    {
+      id: 'gap-read',
+      ok: unread === null,
+      graceMs: GAP_READ_GRACE_MS,
+      overMs: GAP_READ_GRACE_MS,
+      text:
+        unread === null
+          ? 'GitHub can be read.'
+          : `GitHub could not be read for over 40 minutes (${unread}), so ${unknown} is not known. ${NOT_COMPARED}`,
+    },
+    'CANNOT ASK GITHUB',
+    'GITHUB ANSWERS AGAIN',
+    "What to do: open the repository's Actions page and look at 'Deploy gap'."
+  );
+  // without an answer nothing is known, so the "not running" alarm stays as it was
+  if (failure === null) {
+    const age = last === null ? null : now - last;
+    await say(
+      {
+        id: 'gap',
+        ok: age !== null && age <= GAP_MAX_AGE_MS,
+        graceMs: 0,
+        text:
+          age === null
+            ? 'GitHub lists no finished run of the deploy gap check.'
+            : `the deploy gap check last finished ${hours(age)} hours ago (limit 24).`,
+      },
+      'DEPLOY GAP CHECK NOT RUNNING',
+      'DEPLOY GAP CHECK RUNNING AGAIN',
+      `What to do: gh workflow run cf-deploy-gap.yml -R ${env.GITHUB_REPOSITORY}`
+    );
   }
   return told;
 }

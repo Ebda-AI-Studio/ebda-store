@@ -6,6 +6,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { mailTo } from '../first-shop-e2e/helpers';
 import {
   address,
+  COUPON,
   DELIVERY,
   fits,
   open,
@@ -14,6 +15,7 @@ import {
   refuseCookies,
   SHOP,
   test,
+  VARIANT_PRODUCT,
 } from './phone';
 
 const [BAG, WALLET, MEDAL] = PRODUCTS;
@@ -141,6 +143,191 @@ test('two taps on the same button without a pause add the product once or twice'
   await open(page, `${SHOP.origin}/cart`);
   await expect(lines(page)).toHaveCount(1);
   expect([1, 2]).toContain(await amount(page, BAG.name));
+});
+
+test('the cart keeps the chosen size and its own price', async ({ page }: { page: Page }) => {
+  const [small, large] = VARIANT_PRODUCT.sizes;
+  await open(page, SHOP.origin);
+  await refuseCookies(page);
+  await openProduct(page, VARIANT_PRODUCT.name);
+  const choice = (name: string) => page.getByRole('button', { name, exact: true });
+  await choice(small.nameAr).tap();
+  await expect(choice(small.nameAr)).toHaveAttribute('aria-pressed', 'true');
+  await choice(large.nameAr).tap();
+  await expect(choice(large.nameAr)).toHaveAttribute('aria-pressed', 'true');
+  await addAndOpenCart(page);
+
+  await expect(lines(page)).toHaveCount(1);
+  const line = boxOf(page, VARIANT_PRODUCT.name, page.getByRole('button', { name: PLUS }));
+  await expect(line).toContainText(large.nameAr);
+  await expect(line).not.toContainText(small.nameAr);
+  // the looks' own carts carry no price label: the line shows its total, and at one piece no other amount
+  await expect(line).toContainText(egp(large.price));
+  await expect(line).not.toContainText(egp(small.price));
+  expect(await amount(page, VARIANT_PRODUCT.name)).toBe(1);
+  await fits(page);
+});
+
+test('checkout refuses an unknown code, applies a coupon and restores the total on removal', async ({
+  page,
+}: {
+  page: Page;
+}) => {
+  await open(page, SHOP.origin);
+  await refuseCookies(page);
+  await openProduct(page, BAG.name);
+  await addAndOpenCart(page);
+  await toPayment(page, 'coupon', '01187654321');
+  await page.locator('input[name=paymentMethod][value=cod]').check();
+
+  const summary = page.locator('[data-part="order-summary"]');
+  const field = summary.getByLabel('كود الخصم');
+  const full = BAG.price + DELIVERY;
+  const discounted = full - (BAG.price * COUPON.percent) / 100;
+  const totalIs = async (total: number) => {
+    await expect(summary).toContainText(egp(total, 'الإجمالي'));
+    await expect(
+      page.getByRole('button', { name: new RegExp(`^تأكيد الطلب · ${total}(\\.00)? `) })
+    ).toBeEnabled();
+  };
+  const apply = async (code: string) => {
+    await field.fill(code);
+    await summary.getByRole('button', { name: 'تطبيق', exact: true }).tap();
+  };
+
+  /** Prints whether the page is wider than the screen, where it stands and what sticks out. Returns the pixels too wide. */
+  const widths = async (when: string) => {
+    const seen = await page.evaluate(() => {
+      const clientWidth = document.documentElement.clientWidth;
+      const wide = [...document.body.querySelectorAll('*')]
+        .map(e => ({ e, r: e.getBoundingClientRect() }))
+        .filter(
+          ({ r }) => r.width > 0 && (r.left + scrollX < -1 || r.right + scrollX > clientWidth + 1)
+        )
+        .slice(0, 8)
+        .map(({ e, r }) => ({
+          el: e.tagName.toLowerCase(),
+          class: (e.getAttribute('class') ?? '').slice(0, 80),
+          left: Math.round(r.left),
+          right: Math.round(r.right),
+          width: Math.round(r.width),
+        }));
+      return {
+        scrollX,
+        offsetLeft: window.visualViewport?.offsetLeft,
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth,
+        wide,
+      };
+    });
+    console.log(`checkout width, ${when}: ${JSON.stringify(seen)}`);
+    return seen.scrollWidth - seen.clientWidth;
+  };
+
+  await widths('payment step');
+  await totalIs(full);
+  await apply('SAFARI-NOT-A-COUPON');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(summary.getByRole('alert')).toBeVisible();
+  await totalIs(full);
+
+  await apply(COUPON.code);
+  const applied = summary.locator('[data-zone="cta"]').filter({ hasText: COUPON.code });
+  await expect(applied).toBeVisible();
+  await expect(summary.getByRole('alert')).toBeHidden();
+  await totalIs(discounted);
+  // soft: the test fails, and still goes on to the removal
+  expect.soft(await widths('coupon applied'), 'checkout is wider than the screen').toBeLessThan(2);
+
+  // The applied coupon's X has no accessible name yet. Scope the tap to its badge.
+  const remove = applied.getByRole('button');
+  // A real touch at the X's centre, as a finger would. locator.tap() timed out here, saying the badge took it, although the X was on top at
+  // its centre. The page is scrolled only if that point is off the screen, and the log says where the touch arrived.
+  const at = await remove.evaluate(button => {
+    const touched: object[] = [];
+    Object.assign(window, { couponTouches: touched });
+    const name = (e: Element) => `${e.tagName.toLowerCase()} ${e.getAttribute('class') ?? ''}`;
+    for (const type of ['touchstart', 'click'])
+      document.addEventListener(
+        type,
+        event => {
+          const point =
+            'touches' in event ? (event as TouchEvent).touches[0] : (event as MouseEvent);
+          const target = event.target as Element;
+          touched.push({
+            type,
+            at: [Math.round(point.clientX), Math.round(point.clientY)],
+            target: name(target),
+            onTheX: button.contains(target),
+          });
+        },
+        { capture: true }
+      );
+    const centre = () => {
+      const r = button.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, box: [r.x, r.y, r.width, r.height] };
+    };
+    const off = centre().y < 0 || centre().y > innerHeight;
+    if (off) button.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const { x, y, box } = centre();
+    const top = document.elementFromPoint(x, y);
+    return {
+      x,
+      y,
+      box: box.map(Math.round),
+      scrolled: off,
+      onTop: top ? name(top) : null,
+      onTopIsTheX: button.contains(top),
+      scroll: [scrollX, scrollY],
+      screen: [innerWidth, innerHeight],
+    };
+  });
+  console.log(`coupon X: ${JSON.stringify(at)}`);
+  expect(at.onTopIsTheX, 'the X is on top at its centre').toBe(true);
+  // Aimed at the centre, a touch arrived left of it by exactly scrollX, at the X's edge: add it back. "coupon touch" shows where it landed.
+  await page.touchscreen.tap(at.x + at.scroll[0]!, at.y);
+  await page.waitForTimeout(1_500);
+  await widths('after the touch');
+  const touches = await page.evaluate(
+    () => (window as unknown as { couponTouches: object[] }).couponTouches
+  );
+  console.log(`coupon touch: ${JSON.stringify(touches)}`);
+  await expect(applied, 'a touch on the X removes the coupon').toBeHidden();
+  await expect(field).toHaveValue('');
+  await totalIs(full);
+  await fits(page);
+});
+
+test('back from a search result restores the Arabic word and its result', async ({
+  page,
+}: {
+  page: Page;
+}) => {
+  const word = 'محفظة';
+  await open(page, `${SHOP.origin}/search`);
+  await refuseCookies(page);
+  const form = page.getByRole('main').getByRole('search');
+  const field = form.getByRole('textbox');
+  // Don't match a header or autocomplete suggestion: this link is in the results, outside the form.
+  const result = page.getByRole('main').getByRole('link', { name: new RegExp(WALLET.name) });
+  await expect(field).toHaveValue('');
+  await field.tap();
+  await field.fill(word);
+  await form.locator('button[type=submit]').tap();
+  await expect(result.first()).toBeVisible();
+  const resultsPage = page.url();
+  await result.first().tap();
+  await expect(page).toHaveURL(/\/products\/[^/?]+/);
+  await expect(page.getByRole('heading', { level: 1, name: WALLET.name })).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL(resultsPage);
+  await expect(field).toHaveValue(word);
+  await expect(result.first()).toBeVisible();
+  await page.reload({ waitUntil: 'load' });
+  await expect(field).toHaveValue(word);
+  await expect(result.first()).toBeVisible();
+  await fits(page);
 });
 
 // this shopper never answers the cookie notice: it may not stand in the way of an order

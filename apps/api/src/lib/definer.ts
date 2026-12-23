@@ -1084,6 +1084,19 @@ async function detachD1(sql: string, id: string): Promise<number> {
   return d1Run(sql, id);
 }
 
+/** Whether the audit record of an owner's store deletion was already written for this request. */
+export async function storeDeletionRecorded(storeId: string, requestId: string): Promise<boolean> {
+  const { d1All } = await import('../services/platform/billing-d1.js');
+  const rows = await d1All<{ one: number }>(
+    `SELECT 1 AS one FROM platform_audit_log
+      WHERE action = 'STORE_DELETED_BY_OWNER' AND target_id = ?1
+        AND json_valid(meta) AND json_extract(meta, '$.details.requestId') = ?2 LIMIT 1`,
+    storeId,
+    requestId
+  );
+  return rows.length > 0;
+}
+
 /** Null `user_id` on every audit row of a user about to be deleted (any store). */
 export async function unlinkUserAuditLogs(
   userId: string,

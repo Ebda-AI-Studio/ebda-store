@@ -35,7 +35,7 @@
   "services/analytics.service.ts": 2,
   "services/auth.service.ts": 23,
   "services/barcode.service.ts": 4,
-  "services/billing/account.service.ts": 9,
+  "services/billing/account.service.ts": 10,
   "services/billing/addon-claim-close.ts": 3,
   "services/billing/addon-grant.ts": 13,
   "services/billing/claim-cas.ts": 2,

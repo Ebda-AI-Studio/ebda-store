@@ -80,7 +80,10 @@ vi.mock('../../apps/api/src/middleware/store-access', () => ({
 vi.mock('../../apps/api/src/middleware/feature-gate', () => ({
   requireFeature: () => (_q: any, _s: any, next: any) => next(),
 }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminSearchLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   auditLog: vi.fn(),
   writeLimiter: (_q: any, _s: any, next: any) => next(),
   publicTenantLimiter: (_q: any, _s: any, next: any) => next(),

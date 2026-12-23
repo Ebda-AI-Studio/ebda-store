@@ -63,6 +63,17 @@ function identityOf(order: OrderLike): GuestIdentity | null {
   };
 }
 
+/** Stores whose last scan left older guest orders out (filled by `customer-groups-store`). */
+export const partialGroupStores = new Set<string>();
+
+/**
+ * Whether the last grouping of this store left older guests ungrouped, so a buyer figure built on it must say so. Ask after
+ * loading the figure: it reads what that scan found and costs no query.
+ */
+export function guestGroupsArePartial(storeId: string): boolean {
+  return partialGroupStores.has(storeId);
+}
+
 export class CustomerGroups {
   private readonly parent = new Map<string, string>();
   private readonly groups = new Map<string, CustomerGroup>();

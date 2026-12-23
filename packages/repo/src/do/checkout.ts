@@ -5,6 +5,10 @@ import {
   checkGoldPayment,
   goldAllowsDeferredPayment,
 } from '../../../shared/src/commerce/payment-policy';
+import {
+  checkoutConflictDetails,
+  checkoutReplayVerdict,
+} from '../../../shared/src/commerce/checkout-replay';
 import { MoneyError, type SyncSql } from './sync-sql';
 import { freshOrderNumber } from './order-number';
 import { decrementProduct, decrementVariant, forceDecrementVariant, recordMovement } from './stock';
@@ -25,12 +29,14 @@ import { computeOrderTaxFields } from './tax';
 import { codFeeForCheckout } from './cod-fee';
 import { assertGoldLinesPriceable, type GoldGateLine } from './gold';
 import {
+  getRedeemableContext,
   quoteRedemption,
   redeemPoints,
   whyRedemptionRefused,
   type RedemptionRefusal,
 } from './loyalty';
 import { indexEntity } from './payments';
+import { resolvePersonalisation } from './personalisation';
 
 export interface CheckoutLine {
   productId: string;
@@ -72,6 +78,8 @@ export interface CheckoutInput {
   paymentMethod?: string;
   currency?: string;
   idempotencyKey?: string;
+  /** the keyed fingerprint of what the shopper asked for: the same key with another one is a conflict (Ruling P07-1 b) */
+  requestHash?: string;
   /**
    * The cart this checkout consumes (audit M-012 / P07). It is claimed in the SAME section as the order: the rows still in
    * it must be exactly the lines and boxes being ordered (compared by content, not count), and they are deleted here, so a
@@ -200,7 +208,8 @@ export const sameContactParams = (phone: string | null, email: string | null) =>
 // its units: the order stays payable for a retry and nothing else closes it; Ruling INV-AUDIT-2).
 const OPEN =
   "status IN ('pending', 'awaiting_payment_confirmation') AND payment_status IN ('unpaid', 'failed') AND deleted_at IS NULL";
-const LIVE = "status NOT IN ('cancelled', 'refunded')";
+// pq-allow(unused-export): test seam, imported by apps/api/workers-do/hot-path-index-plans.test.ts
+export const LIVE = "status NOT IN ('cancelled', 'refunded')";
 
 interface OrderLine {
   productId: string;
@@ -233,6 +242,11 @@ interface OrderLine {
  * attribution, fiscal document issue and notifications (those are side effects after commit, not money state).
  */
 export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
+  const cartIsEmpty = (cartId: string): boolean =>
+    !db.all(
+      'SELECT 1 AS x FROM cart_items WHERE cart_id = ?1 UNION ALL SELECT 1 FROM cart_bundles WHERE cart_id = ?1 LIMIT 1',
+      [cartId]
+    )[0];
   const now = input.now ?? Date.now();
   if (!input.storeId) throw new MoneyError('NO_STORE', 'storeId is required', 400);
   if (!Array.isArray(input.lines) || input.lines.length > 100)
@@ -296,18 +310,31 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     };
     if (idemKey) {
       const prev = db.all(
-        'SELECT id, customer_id, order_number, subtotal, discount, coupon_discount, promotion_discount, bundle_discount, loyalty_discount, shipping, cod_fee, tax, wallet_amount, total, payment_status FROM orders WHERE idempotency_key = ? AND store_id = ?',
+        'SELECT id, customer_id, order_number, subtotal, discount, coupon_discount, promotion_discount, bundle_discount, loyalty_discount, shipping, cod_fee, tax, wallet_amount, total, payment_status, checkout_request_hash, shipping_address, manual_hold_admitted FROM orders WHERE idempotency_key = ? AND store_id = ?',
         [idemKey, input.storeId]
       )[0];
       if (prev) {
-        if (
-          (prev.customer_id ?? null) !== (input.customerId ?? null) ||
-          !sameLines(prev.id as string)
-        )
+        const asked = checkoutReplayVerdict(
+          {
+            customerId: prev.customer_id as string | null,
+            requestHash: prev.checkout_request_hash as string | null,
+            shippingAddress: JSON.parse((prev.shipping_address as string | null) ?? '{}'),
+            manualHold: Number(prev.manual_hold_admitted) === 1,
+            paid: prev.payment_status === 'paid',
+          },
+          { ...input, shippingAddress }
+        );
+        const verdict = asked === 'same' && !sameLines(prev.id as string) ? 'changed' : asked;
+        if (verdict !== 'same')
           throw new MoneyError(
             'IDEMPOTENCY_CONFLICT',
             'this idempotency key was used for a different order',
-            409
+            409,
+            {
+              ...checkoutConflictDetails(verdict, prev.order_number as string),
+              // the first order took this cart while the second request was already on its way: a new key could only find it empty
+              ...(input.cart && cartIsEmpty(input.cart.id) ? { cartClaimed: true } : {}),
+            }
           );
         const n = (k: string) => (prev[k] as number | null) ?? 0;
         return {
@@ -433,6 +460,12 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
       bundles: input.bundles ?? [],
       now,
     });
+    resolvePersonalisation(db, input.storeId, [
+      ...input.lines,
+      ...bundles.boxes.flatMap(box =>
+        box.components.map(c => ({ productId: c.productId, inBox: true }))
+      ),
+    ]);
 
     // ---- 2. gold-rate lines: re-derive from the CURRENT rate, refuse a stale quote ------------------------------------
     const goldLines: GoldGateLine[] = [];
@@ -839,6 +872,23 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         0,
         subtotal - (priced.looseSubtotal - priced.couponBasisSubtotal) - primaryDiscount
       );
+      // DOUBLE-REDEEM-REFUSE-1222 (Ahmad): the shopper saw a total WITH this redemption. If the points are no longer there
+      // (another order spent them) the order is REFUSED so they refresh the total; it is never placed at full price behind
+      // their back. A quote (dryRun) is how they refresh, so it still answers with the reason. A programme that is off, a cap
+      // or a minimum are not "already used": those keep the reported-outcome behaviour.
+      if (!input.dryRun) {
+        const ctx = getRedeemableContext(db, {
+          storeId: input.storeId,
+          customerId: input.customerId,
+          featureEnabled: input.loyaltyFeatureEnabled === true,
+        });
+        if (ctx && ctx.availablePoints < input.pointsToRedeem)
+          throw new MoneyError(
+            'LOYALTY_POINTS_ALREADY_USED',
+            'These loyalty points were already used. Refresh the total and try again.',
+            409
+          );
+      }
       const q = quoteRedemption(db, {
         storeId: input.storeId,
         customerId: input.customerId,
@@ -965,8 +1015,8 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
     const num = freshOrderNumber(db, now);
     const paymentStatus = fullyWalletPaid ? 'paid' : 'unpaid';
     db.run(
-      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, manual_hold_admitted, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO orders (id, store_id, customer_id, order_number, status, payment_status, subtotal, tax, tax_included_in_price, tax_rate_bps, taxable_amount, seller_tax_registration_number, seller_tax_legal_name, price_group_name, shipping, delivery_unset, discount, cod_fee, total, currency, coupon_code, coupon_discount, promotion_discount, applied_promotion_id, bundle_discount, loyalty_points_redeemed, loyalty_discount, wallet_amount, customer_notes, shipping_address, billing_address, checkout_ip, idempotency_key, checkout_request_hash, manual_hold_admitted, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         orderId,
         input.storeId,
@@ -1001,6 +1051,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         JSON.stringify(input.billingAddress ?? shippingAddress),
         input.checkoutIp ?? null,
         idemKey ?? null,
+        idemKey ? (input.requestHash ?? null) : null,
         !fullyWalletPaid && MANUAL.has(input.paymentMethod ?? '') ? 1 : 0,
         now,
         now,

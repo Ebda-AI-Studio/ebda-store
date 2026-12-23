@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
 import { AdminSkeletonDetail } from '../../../../components/AdminSkeleton';
 import { BrandingIdentityTab } from './_components/BrandingIdentityTab';
@@ -69,8 +70,17 @@ export default function StoreBrandingPage() {
     [tMessages, tTabs]
   );
 
-  const { branding, updateBranding, isLoading, isSaving, saveBranding, dirty, resetBranding } =
-    useBranding(storeId, toastMessages);
+  const {
+    branding,
+    updateBranding,
+    isLoading,
+    loadError,
+    refetch,
+    isSaving,
+    saveBranding,
+    dirty,
+    resetBranding,
+  } = useBranding(storeId, toastMessages);
 
   // Loading + not-found render INSIDE <AdminLayout> so the sidebar, hub tabs
   // and topbar stay mounted — an early return before the layout made the
@@ -81,6 +91,8 @@ export default function StoreBrandingPage() {
       <AdminLayout title={tPage('title')}>
         {isLoading ? (
           <AdminSkeletonDetail showHeader={false} />
+        ) : loadError !== null ? (
+          <ErrorState message={loadError} onRetry={() => void refetch()} />
         ) : (
           <div className="text-center py-12">
             <p className="text-muted-foreground">{tMessages('notFound')}</p>

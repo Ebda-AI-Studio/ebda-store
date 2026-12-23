@@ -29,9 +29,13 @@ vi.mock('@api/middleware/auth', () => {
     rejectImpersonated: pass,
   };
 });
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = (_q: unknown, _r: unknown, next: () => void) => next();
-  return { authLimiter: pass, authIpFailureLimiter: pass };
+  return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+    authLimiter: pass,
+    authIpFailureLimiter: pass,
+  };
 });
 vi.mock('@api/lib/customer-auth', () => ({ customerAuthRoute: async () => h.route }));
 vi.mock('@api/lib/postgres-present', () => ({ postgresRemovedOnThisWorker: () => h.removed }));

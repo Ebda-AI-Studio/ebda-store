@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { STORE_DELETION_HOLD_NOTE } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
+import { dayAr } from './billing/cancelled-until';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
+import logger from '../lib/logger';
 import {
   consumeConfirmToken,
   hashConfirmArgs,
@@ -39,6 +43,11 @@ export interface DeletionRequest {
   executedAt?: string;
   /** Why the last execution attempt was refused or failed (the request stays pending and is re-checked). */
   lastBlock?: { code: string; at: string; reason?: string };
+  /**
+   * LEGAL-STOP-1223: made or found while shop deletion was held. It never runs by itself, also after the hold is lifted:
+   * Ahmad decides which waiting requests go on, and clearing this is that step.
+   */
+  heldAt?: string;
   /** How many times a failed execution was put back and re-queued (capped at MAX_EXECUTION_RECOVERIES). */
   recoveries?: number;
 }
@@ -47,17 +56,21 @@ interface DeletionStore {
   name: string;
   slug: string;
   ownerId: string | null;
+  /** We suspended it, or nobody knows why it is suspended (store-suspender.ts): its deletion waits for our approval. */
+  heldByPlatform: boolean;
   deletionRequest: DeletionRequest | null;
 }
 interface GuardReason {
   code:
+    | 'STORE_SUSPENDED_BY_PLATFORM'
     | 'STORE_HAS_MONEY_IN_FLIGHT'
     | 'STORE_HAS_BILLED_SUBSCRIPTION'
     | 'STORE_IS_BILLING_PARENT'
     | 'ERASURE_NOT_ENABLED'
+    | 'STORE_DELETION_ON_HOLD'
     | 'FISCAL_ARCHIVE_FAILED';
   message: string;
-  details?: Record<string, number>;
+  details?: Record<string, number | string>;
 }
 
 /**
@@ -76,6 +89,8 @@ export interface ErasureMarker {
   wasOnDo: boolean;
   state: 'pending' | 'complete';
   at: string;
+  /** What is done of the two steps after the seal. Absent on a marker sealed before these steps were tracked. */
+  tail?: { recorded: boolean; told: boolean };
 }
 
 export interface DeletionDeps {
@@ -94,6 +109,10 @@ export interface DeletionDeps {
     deleteCommitted(storeId: string): Promise<boolean>;
     resume(marker: ErasureMarker): Promise<void>;
     complete(marker: ErasureMarker): Promise<void>;
+    /** Notes on the sealed marker what is done of the steps after the seal. */
+    noteTail(marker: ErasureMarker, tail: { recorded: boolean; told: boolean }): Promise<void>;
+    /** Whether the audit log already holds this deletion's record (asked only for a marker without `tail`). */
+    hasRecord(marker: ErasureMarker): Promise<boolean>;
   };
   loadStore(storeId: string): Promise<DeletionStore | null>;
   /** First write of a request (nothing pending exists, so nothing to race). */
@@ -111,6 +130,8 @@ export interface DeletionDeps {
   /** Counts of money in flight, or null when there is none (or it cannot be read before execution, see the ruling). */
   moneyInFlight(storeId: string): Promise<Record<string, number> | null>;
   hasBilledSubscription(storeId: string): Promise<boolean>;
+  /** The day a CANCELLED subscription stops blocking; null while it is not cancelled. */
+  billedUntil?(storeId: string): Promise<Date | null>;
   isBillingParentWithSiblings(store: DeletionStore): Promise<boolean>;
   /** The OWNER's request runs the delete (not a super_admin): `requestId` names the request in the delete's own audit trail. */
   deleteStore(storeId: string, actorUserId: string, requestId: string): Promise<void>;
@@ -128,6 +149,8 @@ export interface DeletionDeps {
     /** The store row is already deleted: the audit row cannot point at it (no FK), the id travels as the resource id. */
     storeGone?: boolean;
     details?: Record<string, unknown>;
+    /** The same action and key is one row, however often it is written. `at`: when it happened, if that is not now. */
+    once?: { key: string; at?: string };
   }): Promise<void>;
   /** `id` makes the send idempotent: a second send with the same id is dropped by the queue (used where a handler can run twice). */
   emit(name: string, data: Record<string, unknown>, opts?: { id?: string }): Promise<void>;
@@ -138,14 +161,18 @@ export interface DeletionDeps {
 }
 
 const REASON_MESSAGES: Record<GuardReason['code'], string> = {
+  STORE_SUSPENDED_BY_PLATFORM:
+    'المتجر ده موقوف من ابدأ ستور، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
   STORE_HAS_MONEY_IN_FLIGHT:
     'المتجر لسه عليه فلوس في الطريق (طلبات مدفوعة ما اتسلمتش، تحويلات مستنية تأكيد، مرتجعات مفتوحة، دفع عند الاستلام ما اتسواش أو نزاع على دفع). خلّصها الأول وبعدين جرّب تاني.',
   STORE_HAS_BILLED_SUBSCRIPTION:
-    'اشتراك المتجر لسه شغال ومتحاسب عليه. الغي الاشتراك من صفحة الفوترة الأول وبعدين جرّب تاني.',
+    'اشتراك المتجر لسه شغال. لو لسه ما لغيتوش، الغيه من صفحة الفوترة ولما مدته تخلص جرّب تاني. ولو لغيته ومدته خلصت، ممكن يكون فيه إيصال لسه بنراجعه؛ جرّب تاني بعد ما نرد عليك.',
   STORE_IS_BILLING_PARENT:
-    'ده المتجر الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. انقل الفوترة لمتجر تاني الأول.',
+    'ده المتجر الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. عشان تمسحه لازم تمسح متاجرك التانية الأول، لأن الفوترة مش بتتنقل لمتجر تاني.',
   ERASURE_NOT_ENABLED:
     'حذف المتجر لسه ماتفعّلش على المنصة، فمحدش اتمسحله حاجة. هنكمّل طلبك مع الدعم أول ما يتفعّل.',
+  STORE_DELETION_ON_HOLD:
+    'مسح المتاجر متوقف دلوقتي على المنصة، فمفيش أي حاجة اتمسحت. طلبك متسجل وتقدر تلغيه في أي وقت.',
   FISCAL_ARCHIVE_FAILED:
     'مقدرناش نحفظ السجلات الضريبية للمتجر قبل الحذف، فالحذف اتأجل. هنحاول تاني أوتوماتيك.',
 };
@@ -169,6 +196,13 @@ export async function assertStoreOwner(
 
 async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise<GuardReason[]> {
   const reasons: GuardReason[] = [];
+  // Here and not on the route: we may suspend the store during the 14 days, and the job has no route.
+  if (store.heldByPlatform) {
+    reasons.push({
+      code: 'STORE_SUSPENDED_BY_PLATFORM',
+      message: REASON_MESSAGES.STORE_SUSPENDED_BY_PLATFORM,
+    });
+  }
   const flight = await deps.moneyInFlight(store.id);
   if (flight && Object.values(flight).reduce((n, v) => n + v, 0) > 0) {
     reasons.push({
@@ -178,9 +212,14 @@ async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise
     });
   }
   if (await deps.hasBilledSubscription(store.id)) {
+    // the day is a courtesy: a failed read still gives the reason
+    const until = (await deps.billedUntil?.(store.id).catch(() => null)) ?? null;
     reasons.push({
       code: 'STORE_HAS_BILLED_SUBSCRIPTION',
-      message: REASON_MESSAGES.STORE_HAS_BILLED_SUBSCRIPTION,
+      message: until
+        ? `اشتراك المتجر لسه شغال. انت لغيته ومدته بتخلص يوم ${dayAr(until)}؛ جرّب تاني بعد اليوم ده.`
+        : REASON_MESSAGES.STORE_HAS_BILLED_SUBSCRIPTION,
+      ...(until ? { details: { paidUntil: until.toISOString() } } : {}),
     });
   }
   if (await deps.erasureBlocked(store.id)) {
@@ -195,7 +234,9 @@ async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise
       message: REASON_MESSAGES.STORE_IS_BILLING_PARENT,
     });
   }
-  return reasons;
+  return storeDeletionHeld()
+    ? reasons.map(r => ({ ...r, message: `${r.message} ${STORE_DELETION_HOLD_NOTE.ar}` }))
+    : reasons;
 }
 
 function tokenSubject(store: DeletionStore, userId: string) {
@@ -284,6 +325,7 @@ export async function scheduleStoreDeletion(
     requestedAt: new Date(now).toISOString(),
     executeAfter: new Date(now + COOLING_OFF_MS).toISOString(),
     state: 'pending',
+    ...(storeDeletionHeld() ? { heldAt: new Date(now).toISOString() } : {}),
   };
   // EMIT FIRST, then save: if the send throws nothing is saved, so the owner's retry is not met with a 409 for a request that has
   // no job. If the save throws after a successful send, the job wakes up, finds no request with that id ('stale') and ends: the
@@ -384,6 +426,11 @@ const BLOCKING_DELETE_CODES = new Map<string, number>([
   ['FISCAL_ARCHIVE_FAILED', 503],
 ]);
 
+const heldReason = (): GuardReason => ({
+  code: 'STORE_DELETION_ON_HOLD',
+  message: REASON_MESSAGES.STORE_DELETION_ON_HOLD,
+});
+
 export async function executeStoreDeletion(
   input: { storeId: string; requestId: string },
   deps: DeletionDeps
@@ -394,8 +441,23 @@ export async function executeStoreDeletion(
   // throws so the job retries again), and only then seal the marker, audit and tell the owner.
   const marker = await deps.erasure.read(input.storeId);
   if (marker && marker.requestId === input.requestId) {
-    if (marker.state === 'complete') return { outcome: 'done' };
+    if (marker.state === 'complete') {
+      await finishTail(deps, marker, marker.at); // a run that stopped after the seal left the record or the notice undone
+      return { outcome: 'done' };
+    }
     if (await deps.erasure.deleteCommitted(input.storeId)) {
+      // LEGAL-STOP-1223: a delete that already committed erases nothing more; the marker stays open for a later run
+      if (storeDeletionHeld()) {
+        logger.warn({ storeId: input.storeId }, '[STORE] erasure not resumed: deletion is on hold');
+        await deps.audit({
+          action: 'STORE_DELETION_BLOCKED',
+          userId: marker.requestedBy,
+          storeId: input.storeId,
+          storeGone: true,
+          details: { requestId: marker.requestId, reasons: ['STORE_DELETION_ON_HOLD'] },
+        });
+        return { outcome: 'blocked', reasons: [heldReason()] };
+      }
       await deps.erasure.resume(marker);
       await finishExecution(deps, marker);
       return { outcome: 'executed' };
@@ -441,13 +503,18 @@ export async function executeStoreDeletion(
     }
     return { outcome: 'voided' };
   }
-  const block = async (reasons: GuardReason[], from: DeletionState): Promise<ExecuteOutcome> => {
+  const block = async (
+    reasons: GuardReason[],
+    from: DeletionState,
+    keep: Partial<DeletionRequest> = {}
+  ): Promise<ExecuteOutcome> => {
     // Visible state (the owner and super admin read `lastBlock`), an audit row per attempt, back to pending for the daily re-check.
     await deps.transition(
       store.id,
       { id: req.id, state: from },
       {
         ...req,
+        ...keep,
         state: 'pending',
         lastBlock: { code: reasons[0].code, at: nowIso() },
       }
@@ -460,6 +527,11 @@ export async function executeStoreDeletion(
     });
     return { outcome: 'blocked', reasons };
   };
+  // LEGAL-STOP-1223: before the guards, the claim and the marker, so a waiting request stays `pending` and can be cancelled
+  if (storeDeletionHeld() || req.heldAt) {
+    logger.warn({ storeId: store.id }, '[STORE] owner deletion not run: deletion is on hold');
+    return block([heldReason()], req.state, { heldAt: req.heldAt ?? nowIso() });
+  }
   // The window is 14 days: money or billing may have changed since the schedule. Re-check, never delete blind.
   const reasons = await evaluateGuards(deps, store);
   if (reasons.length > 0) return block(reasons, req.state);
@@ -523,21 +595,58 @@ export async function executeStoreDeletion(
  * nothing is left to mark on the request; the notice is best effort (a mail failure must not fail and retry a finished job).
  */
 async function finishExecution(deps: DeletionDeps, marker: ErasureMarker): Promise<void> {
-  await deps.erasure.complete(marker);
-  await deps.audit({
-    action: 'STORE_DELETED_BY_OWNER',
-    userId: marker.requestedBy,
-    storeId: marker.storeId,
-    storeGone: true,
-    details: { requestId: marker.requestId, slug: marker.slug, storeName: marker.storeName },
-  });
-  await deps
-    .notifyOwner('executed', {
-      to: await deps.ownerEmail(marker.requestedBy).catch(() => null),
+  const sealed: ErasureMarker = { ...marker, tail: { recorded: false, told: false } };
+  await deps.erasure.complete(sealed);
+  await finishTail(deps, sealed);
+}
+
+/**
+ * The two steps after the seal, each done once: the audit row (its id is fixed by the request, so a repeat lands on the same row) and
+ * the owner's notice. Each is noted on the marker when done, and a repeat does only what is missing. The provider has no duplicate
+ * check, so a stop between a sent mail and its note is the one case that can send it twice.
+ * A marker sealed before the notes existed: the record came before the notice, so a missing record means neither was done; with the
+ * record there nobody can tell whether the notice went out, and it is not sent again. One sealed longer ago than the audit log is
+ * kept is left alone: its record may be archived, which looks the same as missing.
+ */
+const AUDIT_KEPT_MS = 90 * 86_400_000;
+async function finishTail(
+  deps: DeletionDeps,
+  marker: ErasureMarker,
+  sealedAt?: string
+): Promise<void> {
+  let tail = marker.tail;
+  if (!tail) {
+    // an unreadable date counts as old: nothing is written or sent on a guess
+    if (!(deps.now() - Date.parse(marker.at) < AUDIT_KEPT_MS)) return;
+    if (await deps.erasure.hasRecord(marker)) return;
+    // noted BEFORE the record is written: a stop right after it would otherwise look like "record there, notice unknown"
+    tail = { recorded: false, told: false };
+    await deps.erasure.noteTail(marker, tail);
+  }
+  if (!tail.recorded) {
+    await deps.audit({
+      action: 'STORE_DELETED_BY_OWNER',
+      userId: marker.requestedBy,
+      storeId: marker.storeId,
+      storeGone: true,
+      details: { requestId: marker.requestId, slug: marker.slug, storeName: marker.storeName },
+      once: { key: marker.requestId, at: sealedAt },
+    });
+    tail = { ...tail, recorded: true };
+    await deps.erasure.noteTail(marker, tail);
+  }
+  if (tail.told) return;
+  try {
+    await deps.notifyOwner('executed', {
+      to: await deps.ownerEmail(marker.requestedBy),
       storeName: marker.storeName,
       slug: marker.slug,
-    })
-    .catch(() => undefined);
+    });
+    await deps.erasure.noteTail(marker, { ...tail, told: true });
+  } catch {
+    // Best effort, on purpose: the deletion is done and the job ends, so nothing repeats a failed notice by itself. The marker keeps it
+    // as missing, and any later run of the same request sends it.
+  }
 }
 
 /** Failed executions that are retried automatically, one day apart; the next failure needs a person. */
@@ -602,10 +711,16 @@ export async function recoverFailedExecution(
       return false;
     }
   };
+  // The marker decides first, as in `executeStoreDeletion`: a deleted Durable-Object store may still read as a closed shell, and a
+  // sealed deletion must never be written back to `pending`. Only what is missing after the seal is finished.
+  const marker = await deps.erasure.read(input.storeId);
+  if (marker?.requestId === input.requestId && marker.state === 'complete') {
+    await finishTail(deps, marker, marker.at);
+    return settled;
+  }
   const store = await deps.loadStore(input.storeId);
   if (!store) {
-    const marker = await deps.erasure.read(input.storeId);
-    // no marker for this request, or a sealed one: deleted another way, or this deletion already finished
+    // no marker for this request: deleted another way
     if (!marker || marker.requestId !== input.requestId || marker.state !== 'pending')
       return settled;
     if (!(await deps.erasure.deleteCommitted(input.storeId))) return none;

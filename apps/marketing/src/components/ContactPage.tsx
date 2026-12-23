@@ -32,7 +32,7 @@ export function ContactPage({ locale }: { locale: Locale }) {
               {p.form.h}
             </h2>
             <p className="cf-lead">{p.form.lead}</p>
-            <ContactForm locale={locale} />
+            <ContactForm locale={locale} f={p.form} />
           </div>
         </section>
         <section className="ab-sec" aria-labelledby="contact-other-h">

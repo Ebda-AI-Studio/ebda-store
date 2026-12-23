@@ -18,7 +18,9 @@ export type CardId =
   | 'campaigns'
   | 'loyalty'
   | 'reviews'
+  | 'cashinstapay'
   | 'payments'
+  | 'shipping'
   | 'warehouse'
   | 'barcodes'
   | 'b2b'
@@ -51,7 +53,9 @@ export const REGISTRY: Record<CapabilityId, RegistryEntry> = {
   campaigns: { status: 'live' },
   loyalty: { status: 'live' },
   reviews: { status: 'live' },
+  cashinstapay: { status: 'live' },
   payments: { status: 'live' },
+  shipping: { status: 'live' },
   warehouse: { status: 'live' },
   barcodes: { status: 'live' },
   b2b: { status: 'live' },
@@ -59,15 +63,18 @@ export const REGISTRY: Record<CapabilityId, RegistryEntry> = {
   commission: { status: 'live' },
 };
 
-export type ThemeId = 'ai' | 'store' | 'sell' | 'ops' | 'pricing';
+export type ThemeId = 'ai' | 'store' | 'orders' | 'payment' | 'delivery' | 'sell' | 'pricing';
 
 /**
- * The /features layout: themes in page order, the cards in each, each capability exactly once. The order follows the owner's day (book
- * audit, row 14): the store, then payment, delivery and orders, then customers, then the AI details.
+ * The /features layout: themes in page order, the cards in each, each capability exactly once. The order follows the owner's day
+ * (FEATURES-ORDER-1221, register row 3424): products, orders, payment (cash and InstaPay first), delivery, customers, the AI
+ * details last, then pricing.
  */
 export const THEMES: readonly { id: ThemeId; ids: readonly CardId[] }[] = [
   { id: 'store', ids: ['builder', 'domain'] },
-  { id: 'ops', ids: ['payments', 'warehouse', 'barcodes', 'b2b', 'webhooks'] },
+  { id: 'orders', ids: ['barcodes', 'warehouse', 'b2b', 'webhooks'] },
+  { id: 'payment', ids: ['cashinstapay', 'payments'] },
+  { id: 'delivery', ids: ['shipping'] },
   { id: 'sell', ids: ['cart', 'emails', 'campaigns', 'loyalty', 'reviews'] },
   { id: 'ai', ids: ['ai', 'search', 'seo'] },
   { id: 'pricing', ids: ['commission'] },

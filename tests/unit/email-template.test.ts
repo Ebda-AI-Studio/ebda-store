@@ -50,7 +50,7 @@ const baseStore = (overrides: Partial<EmailStoreContext> = {}): EmailStoreContex
 
 describe('renderBrandedShell', () => {
   it.each(['en', 'ar'] as const)(
-    'platform mail shows its full product name and localized attribution (%s)',
+    'platform mail shows its full product name and no "Powered by" itself (%s)',
     language => {
       const html = renderBrandedShell(
         '<p>message</p>',
@@ -63,7 +63,8 @@ describe('renderBrandedShell', () => {
       );
       const name = language === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn;
       expect(html).toMatch(new RegExp(`<div class="store-name"[^>]*>${name}</div>`));
-      expect(html).toContain(language === 'ar' ? `مدعوم من ${name}` : `Powered by ${name}`);
+      expect(html).toContain(`© ${new Date().getFullYear()} ${name}</p>`);
+      expect(html).not.toMatch(/Powered by|مدعوم من/);
     }
   );
 

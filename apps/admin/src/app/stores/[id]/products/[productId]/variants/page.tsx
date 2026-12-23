@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowStart } from '@/components/ArrowStart';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { productLabel } from '@/lib/product-label';
@@ -27,15 +28,18 @@ export default function ProductVariantsPage() {
   const [options, setOptions] = useState<Option[]>([]);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // A failed read is not a deleted product: only the server's own 404 says "not found".
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchVariants = useCallback(async () => {
     try {
-      const { data } = await apiGet<{
+      const { data, error } = await apiGet<{
         product: ProductInfo;
         options: Option[];
         variants: Variant[];
       }>(`/api/v1/stores/${storeId}/products/${productId}/variants`);
 
+      setLoadError(error && error.status !== 404 ? error.message : null);
       if (data) {
         setProduct(data.product);
         setOptions(data.options);
@@ -59,6 +63,14 @@ export default function ProductVariantsPage() {
           <div className="h-24 bg-muted rounded-md" />
           <div className="h-64 bg-muted rounded-md" />
         </div>
+      </AdminLayout>
+    );
+  }
+
+  if (!product && loadError !== null) {
+    return (
+      <AdminLayout title={t('subtitle')}>
+        <ErrorState message={loadError} onRetry={() => void fetchVariants()} />
       </AdminLayout>
     );
   }

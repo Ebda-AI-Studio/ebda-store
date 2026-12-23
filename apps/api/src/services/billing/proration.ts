@@ -19,6 +19,7 @@ import {
   type ChargeAmount,
   type PlatformVat,
 } from './charge-amount';
+import { manualPeriodFor } from './manual-period';
 import type { BillingInterval } from './period';
 
 const DAY_MS = 86_400_000;
@@ -129,5 +130,81 @@ export function quotePlanChange(args: {
     charge: vatOfPaidAmount(totalMinor, vat),
     effectiveAt: now,
     periodEnd,
+  };
+}
+
+export interface ManualPlanChangeQuote {
+  /** prorated = an upgrade inside a paid period (difference for the days left, period kept); full = today's manual rule. */
+  basis: 'prorated' | 'full';
+  /** What the receipt must show (VAT included). */
+  expectedAmountMinor: number;
+  periodStart: Date;
+  periodEnd: Date;
+  /** When the plan takes effect: now for a prorated upgrade, else when the paid period starts. */
+  planEffectiveAt: Date;
+  /** The card-path quote behind a prorated result. */
+  quote: PlanChangeQuote | null;
+}
+
+/**
+ * Ruling G35-PRORATE-1, manual + InstaPay path (PLAN-AI-1, Ahmad 12-22: "exactly like card: same rounding, same VAT").
+ * A higher plan paid by transfer inside a PAID, still-running period charges the prorated difference from `quotePlanChange`
+ * and keeps the period; the plan takes effect now. Everything else (first payment, trial, lapsed, same plan, downgrade,
+ * an upgrade over a term nothing was paid for) keeps the full price from where `manualPeriodFor` starts the period.
+ * `paidTotalMinor` 0 = nothing was paid for the current term (the card path charges the full price then too).
+ */
+export function quoteManualPlanChange(args: {
+  sub: {
+    status: string;
+    currentPeriodStart?: Date | null;
+    currentPeriodEnd: Date | null;
+    trialEndsAt: Date | null;
+    billingAnchorDay?: number | null;
+  } | null;
+  interval: BillingInterval;
+  currentPriceMinor: number;
+  newPriceMinor: number;
+  now: Date;
+  vat: PlatformVat;
+  paidTotalMinor?: number | null;
+  stayedOpen?: boolean;
+}): ManualPlanChangeQuote {
+  const { sub, interval, currentPriceMinor, newPriceMinor, now, vat } = args;
+  const end = sub?.currentPeriodEnd ?? null;
+  const upgradeInPaidPeriod =
+    !!sub &&
+    sub.status === 'active' &&
+    end !== null &&
+    end.getTime() > now.getTime() &&
+    newPriceMinor > currentPriceMinor &&
+    args.paidTotalMinor !== 0;
+  if (upgradeInPaidPeriod && end) {
+    const periodStart = sub.currentPeriodStart ?? periodStartFor(end, interval);
+    const quote = quotePlanChange({
+      currentPriceMinor,
+      newPriceMinor,
+      periodStart,
+      periodEnd: end,
+      now,
+      vat,
+      paidTotalMinor: args.paidTotalMinor,
+    });
+    return {
+      basis: 'prorated',
+      expectedAmountMinor: quote.charge.totalMinor,
+      periodStart,
+      periodEnd: end,
+      planEffectiveAt: now,
+      quote,
+    };
+  }
+  const rule = manualPeriodFor(sub, interval, now, args.stayedOpen ?? false);
+  return {
+    basis: 'full',
+    expectedAmountMinor: subscriptionChargeAmount(newPriceMinor, vat).totalMinor,
+    periodStart: rule.periodStart,
+    periodEnd: rule.periodEnd,
+    planEffectiveAt: rule.periodStart,
+    quote: null,
   };
 }

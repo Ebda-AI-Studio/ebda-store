@@ -12,6 +12,7 @@ import { hasPermission, type Permission, type Role } from '../middleware/rbac';
 import { MERCHANT_SCOPES } from '../mcp/merchant-auth';
 import type { McpStore } from '../mcp/resolve-store';
 import { formatMoneyFields } from './money';
+import { loadMcpSdk } from '../lib/lazy-modules';
 
 /** Tool -> the permission the admin screen's route demands. A name that is not here cannot be called. */
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
@@ -88,7 +89,7 @@ export async function callMerchantRead(
   };
   // loaded on the first assistant read, not at Worker startup (the MCP server module and its tool schemas cost startup CPU, Cloudflare startup limit)
   const { buildMerchantMcpServer } = await import('../mcp/merchant-mcp-server.js');
-  const server = buildMerchantMcpServer(store, { amountsAsText: true });
+  const server = buildMerchantMcpServer(await loadMcpSdk(), store, { amountsAsText: true });
   // A one-request transport: the SDK's Client (ajv + schema validators, ~200 KB of bundle) is not needed to ask a server for one tool call.
   let reply!: (m: JSONRPCMessage) => void;
   const answered = new Promise<JSONRPCMessage>(r => (reply = r));

@@ -1,6 +1,7 @@
 'use client';
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -34,6 +35,7 @@ import { AiSwitchCard } from '../../../../components/ai/AiSwitchCard';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { useT } from '../../../../i18n/useT';
 import { DataTable, type DataTableColumn } from '../../../../components/mobile/DataTable';
+import { LoadedList } from '@/components/LoadedList';
 import { withNumerals } from '@ebda/shared';
 import { Button, buttonVariants } from '@/components/ui/Button';
 import { SparkleIcon } from '@/components/SparkleIcon';
@@ -89,6 +91,7 @@ export default function AiToolsPage() {
   const storeId = params?.id as string;
 
   const [jobs, setJobs] = useState<BulkAiJob[]>([]);
+  const [jobsError, setJobsError] = useState<string | null>(null);
   const [activeJob, setActiveJob] = useState<BulkAiJobDetail | null>(null);
   const [activeMaster, setActiveMaster] = useState<MasterSweep | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +108,10 @@ export default function AiToolsPage() {
 
   const fetchJobs = useCallback(async () => {
     if (!storeId) return;
-    const { data } = await apiGet<{ jobs: BulkAiJob[] }>(`/api/v1/stores/${storeId}/ai/bulk`);
+    const { data, error: apiError } = await apiGet<{ jobs: BulkAiJob[] }>(
+      `/api/v1/stores/${storeId}/ai/bulk`
+    );
+    setJobsError(apiError ? apiError.message : null);
     if (data?.jobs) setJobs(data.jobs);
   }, [storeId]);
 
@@ -301,7 +307,10 @@ export default function AiToolsPage() {
       primaryOnMobile: true,
       cell: j => (
         <span className="text-muted-foreground">
-          {new Date(j.createdAt).toLocaleString(intlLocaleForUi(), withNumerals())}
+          {new Date(j.createdAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          )}
         </span>
       ),
     },
@@ -556,13 +565,20 @@ export default function AiToolsPage() {
         <h2 id="recent-runs-title" className="mb-3 text-lg font-semibold">
           {t('recentRuns.title')}
         </h2>
-        <DataTable<BulkAiJob>
-          ariaLabel={t('recentRuns.title')}
-          columns={recentRunsColumns}
-          rows={jobs}
-          rowKey={j => j.id}
-          emptyState={<RunsEmpty t={t} />}
-        />
+        {/* A poll that fails while runs are on screen says nothing: the next poll is seconds away. */}
+        <LoadedList
+          error={jobs.length > 0 ? null : jobsError}
+          onRetry={() => void fetchJobs()}
+          hasRows={jobs.length > 0}
+        >
+          <DataTable<BulkAiJob>
+            ariaLabel={t('recentRuns.title')}
+            columns={recentRunsColumns}
+            rows={jobs}
+            rowKey={j => j.id}
+            emptyState={<RunsEmpty t={t} />}
+          />
+        </LoadedList>
       </section>
     </AdminLayout>
   );

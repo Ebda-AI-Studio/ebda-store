@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { useToast } from '@ebda/ui';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { StickySaveBar } from '../../../../components/StickySaveBar';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPut } from '../../../../lib/api';
 import { ColorField } from '../../../../components/ColorField';
 import { useFeatures } from '../../../../hooks/useFeatures';
@@ -96,10 +97,16 @@ export default function FloatingWidgetPage() {
   // The config as last loaded/saved: the sticky bar shows while the form differs from it.
   const [baseline, setBaseline] = useState<string | null>(null);
 
-  useEffect(() => {
+  // A failed read: the form would show defaults under a Save that does nothing.
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const fetchStore = useCallback(() => {
     if (!storeId) return;
+    setLoading(true);
+    setLoadError(null);
     apiGet<{ store: StoreInfo }>(`/api/v1/admin/stores/${storeId}`)
       .then(res => {
+        if (res.error) setLoadError(res.error.message);
         if (res.data?.store) {
           setStore(res.data.store);
           const existing = res.data.store.settings?.floatingWidget as
@@ -112,6 +119,10 @@ export default function FloatingWidgetPage() {
       })
       .finally(() => setLoading(false));
   }, [storeId]);
+
+  useEffect(() => {
+    fetchStore();
+  }, [fetchStore]);
 
   const featureEnabled = isEnabled('floating_widget');
 
@@ -178,6 +189,14 @@ export default function FloatingWidgetPage() {
 
   if (!featureEnabled) {
     return <FeatureUpgradeGate featureKey="floating_widget" storeId={storeId} />;
+  }
+
+  if (loadError !== null) {
+    return (
+      <AdminLayout title={t('pageTitle')} subtitle={t('mainSubtitle')}>
+        <ErrorState message={loadError} onRetry={fetchStore} />
+      </AdminLayout>
+    );
   }
 
   return (

@@ -1,78 +1,72 @@
 /**
- * Lifecycle Events Integration Tests
- *
- * Tests the return timeline endpoint and affiliate audit-trail endpoint:
- *   GET /stores/:storeId/returns/admin/:id/timeline
- *   GET /stores/:storeId/affiliates/:id/audit-trail
- *
- * Each test block:
- *  - Creates the required data directly in DB
- *  - Makes real HTTP requests to the running API
- *  - Verifies tenant scoping (other-store returns are not visible)
- *  - Cleans up in afterAll
+ * Return timelines and affiliate audit trails over real HTTP. Each store has independent
+ * fixtures and identities; setup errors fail the suite instead of skipping assertions.
  */
-
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma } from '@ebda/database';
 import { API_BASE } from '../helpers/api-base';
-import { identityTokenForEmail } from '../helpers/identity-session';
+import { identityTokenFor } from '../helpers/identity-session';
 
-// One knob (TEST_API_URL) points the whole suite at one API, so a run cannot
-// silently talk to whatever holds port 4000 — which on this machine was a
-// different project's dev server for five days. See tests/helpers/api-base.ts.
-const API_URL = API_BASE;
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@ebda.app';
+let left: Awaited<ReturnType<typeof createFixture>>;
+let right: Awaited<ReturnType<typeof createFixture>>;
+const userIds: string[] = [];
+const storeIds: string[] = [];
+const returnIds: string[] = [];
+const affiliateIds: string[] = [];
 
-// ---------------------------------------------------------------------------
-// Shared setup
-// ---------------------------------------------------------------------------
-
-let authToken: string;
-let testStoreId: string;
-let fixtureOrderId: string;
-const fixtureUserIds: string[] = [];
-
-// IDs created by this test run — cleaned up in afterAll
-const createdReturnIds: string[] = [];
-const createdAffiliateIds: string[] = [];
-
-beforeAll(async () => {
-  // Super admin: signs in at the identity service, so the suite presents the token it would issue (tests/helpers/identity-session.ts)
-  authToken = await identityTokenForEmail(ADMIN_EMAIL);
-
-  // The store is THIS file's own fixture. It used to be `/admin/stores?limit=1`, i.e. whatever store another
-  // test file (running in parallel) had just created: when that file tore it down, the affiliate insert hit
-  // `affiliates_store_id_fkey`, and the return-timeline test silently skipped whenever that store had no order.
-  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const owner = await prisma.user.create({
+async function createUser(suffix: string, role: 'store_admin' | 'staff' | 'customer') {
+  const user = await prisma.user.create({
     data: {
-      email: `lc-owner-${suffix}@test.local`,
+      email: `lc-${role}-${suffix}@test.local`,
       passwordHash: 'x',
       firstName: 'LC',
-      lastName: 'Owner',
-      role: 'store_admin',
+      lastName: 'Fixture',
+      role,
       emailVerified: true,
+      // AUTH-PASSKEY-1: staff without a second factor are refused (403) even in their own store.
+      mfaEnabled: role === 'staff',
     },
   });
-  const customer = await prisma.user.create({
+  userIds.push(user.id);
+  return user.id;
+}
+
+async function createAffiliate(storeId: string) {
+  const suffix = randomUUID().slice(0, 12);
+  const affiliate = await prisma.affiliate.create({
     data: {
-      email: `lc-customer-${suffix}@test.local`,
-      passwordHash: 'x',
-      firstName: 'LC',
-      lastName: 'Customer',
-      role: 'customer',
-      emailVerified: true,
+      storeId,
+      name: 'Test Affiliate LC',
+      email: `affiliate-lc-${suffix}@example.test`,
+      referralCode: `TESTLC${suffix}`,
+      status: 'pending',
     },
   });
-  fixtureUserIds.push(owner.id, customer.id);
-  const store = await prisma.store.create({
-    data: { name: `lc-${suffix}`, slug: `lc-${suffix}`, ownerId: owner.id, status: 'active' },
+  affiliateIds.push(affiliate.id);
+  return affiliate;
+}
+
+async function createFixture() {
+  const suffix = randomUUID();
+  const ownerId = await createUser(suffix, 'store_admin');
+  const staffId = await createUser(suffix, 'staff');
+  const customerId = await createUser(suffix, 'customer');
+  const { id: storeId } = await prisma.store.create({
+    data: {
+      name: `lc-${suffix}`,
+      slug: `lc-${suffix}`,
+      ownerId,
+      plan: 'enterprise',
+      status: 'active',
+    },
   });
-  testStoreId = store.id;
+  storeIds.push(storeId);
+  await prisma.storeStaff.create({ data: { storeId, userId: staffId } });
   const order = await prisma.order.create({
     data: {
-      storeId: store.id,
-      customerId: customer.id,
+      storeId,
+      customerId,
       orderNumber: `LC-${suffix}`,
       status: 'delivered',
       paymentStatus: 'paid',
@@ -82,214 +76,154 @@ beforeAll(async () => {
       billingAddress: {},
     },
   });
-  fixtureOrderId = order.id;
-});
-
-afterAll(async () => {
-  // Remove only rows this test run created, in FK-safe order
-  if (createdReturnIds.length) {
-    await prisma.returnItem.deleteMany({ where: { returnId: { in: createdReturnIds } } });
-    await prisma.auditLog.deleteMany({
-      where: { resourceType: 'return', resourceId: { in: createdReturnIds } },
-    });
-    await prisma.return.deleteMany({ where: { id: { in: createdReturnIds } } });
-  }
-  if (createdAffiliateIds.length) {
-    await prisma.affiliateEvent.deleteMany({
-      where: { affiliateId: { in: createdAffiliateIds } },
-    });
-    await prisma.affiliate.deleteMany({ where: { id: { in: createdAffiliateIds } } });
-  }
-  if (testStoreId) {
-    await prisma.order.deleteMany({ where: { storeId: testStoreId } }).catch(() => undefined);
-    await prisma.store.deleteMany({ where: { id: testStoreId } }).catch(() => undefined);
-  }
-  if (fixtureUserIds.length) {
-    await prisma.user.deleteMany({ where: { id: { in: fixtureUserIds } } }).catch(() => undefined);
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function authHeaders() {
+  const ret = await prisma.return.create({
+    data: {
+      storeId,
+      orderId: order.id,
+      customerId,
+      returnNumber: `RET-TEST-${suffix}`,
+      type: 'return',
+      reason: 'Integration test return',
+      refundAmount: 0,
+      status: 'pending',
+    },
+  });
+  returnIds.push(ret.id);
+  await prisma.auditLog.create({
+    data: {
+      action: 'return.created',
+      storeId,
+      resourceType: 'return',
+      resourceId: ret.id,
+      details: { returnNumber: ret.returnNumber, type: 'return' },
+    },
+  });
+  const affiliate = await createAffiliate(storeId);
+  await prisma.affiliateEvent.create({
+    data: {
+      affiliateId: affiliate.id,
+      storeId,
+      eventType: 'created',
+      details: { source: 'integration_test' },
+    },
+  });
   return {
-    Authorization: `Bearer ${authToken}`,
-    'Content-Type': 'application/json',
+    storeId,
+    ret,
+    affiliate,
+    staff: await identityTokenFor(staffId),
+    owner: await identityTokenFor(ownerId),
   };
 }
 
-// ---------------------------------------------------------------------------
-// Return timeline tests
-// ---------------------------------------------------------------------------
+beforeAll(async () => {
+  left = await createFixture();
+  right = await createFixture();
+});
 
+afterAll(async () => {
+  if (returnIds.length) {
+    await prisma.returnItem.deleteMany({ where: { returnId: { in: returnIds } } });
+    await prisma.return.deleteMany({ where: { id: { in: returnIds } } });
+  }
+  if (affiliateIds.length) {
+    await prisma.affiliateEvent.deleteMany({ where: { affiliateId: { in: affiliateIds } } });
+    await prisma.affiliate.deleteMany({ where: { id: { in: affiliateIds } } });
+  }
+  if (storeIds.length) {
+    await prisma.auditLog.deleteMany({ where: { storeId: { in: storeIds } } });
+    await prisma.order.deleteMany({ where: { storeId: { in: storeIds } } });
+    await prisma.storeStaff.deleteMany({ where: { storeId: { in: storeIds } } });
+    await prisma.store.deleteMany({ where: { id: { in: storeIds } } });
+  }
+  if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+});
+
+const auth = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
+const timeline = (store: string, id: string) =>
+  `${API_BASE}/stores/${store}/returns/admin/${id}/timeline`;
+const trail = (store: string, id: string) =>
+  `${API_BASE}/stores/${store}/affiliates/${id}/audit-trail`;
+
+// The owner-only affiliate route and the staff-enabled return route need distinct identities.
 describe('Return lifecycle timeline endpoint', () => {
   it('requires admin auth — 401 without token', async () => {
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/returns/admin/00000000-0000-0000-0000-000000000000/timeline`
-    );
-    expect(res.status).toBe(401);
+    expect((await fetch(timeline(left.storeId, left.ret.id))).status).toBe(401);
   });
 
   it('returns 404 for a return that does not exist in the store', async () => {
-    if (!testStoreId) return;
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/returns/admin/00000000-0000-0000-0000-000000000001/timeline`,
-      { headers: authHeaders() }
-    );
-    expect([404, 400]).toContain(res.status);
+    expect((await fetch(timeline(left.storeId, randomUUID()), auth(left.staff))).status).toBe(404);
   });
 
-  it('returns timeline rows from audit_logs for a known return', async () => {
-    if (!testStoreId) {
-      console.warn('No test store found — skipping return timeline test');
-      return;
-    }
-
-    const order = await prisma.order.findUniqueOrThrow({
-      where: { id: fixtureOrderId },
-      select: { id: true, customerId: true },
-    });
-
-    const returnRecord = await prisma.return.create({
-      data: {
-        storeId: testStoreId,
-        orderId: order.id,
-        customerId: order.customerId!,
-        returnNumber: `RET-TEST-${Date.now()}`,
-        type: 'return',
-        reason: 'Integration test return',
-        refundAmount: 0,
-        status: 'pending',
-      },
-    });
-    createdReturnIds.push(returnRecord.id);
-
-    // Seed an audit log entry for this return
-    await prisma.auditLog.create({
-      data: {
-        action: 'return.created',
-        storeId: testStoreId,
-        resourceType: 'return',
-        resourceId: returnRecord.id,
-        details: { returnNumber: returnRecord.returnNumber, type: 'return' },
-      },
-    });
-
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/returns/admin/${returnRecord.id}/timeline`,
-      { headers: authHeaders() }
-    );
+  it.each(['left', 'right'] as const)('returns timeline rows to %s store staff', async side => {
+    const { storeId, ret, staff } = side === 'left' ? left : right;
+    const res = await fetch(timeline(storeId, ret.id), auth(staff));
     expect(res.status).toBe(200);
     const json = await res.json();
-
     expect(json.success).toBe(true);
     expect(Array.isArray(json.data.timeline)).toBe(true);
     expect(json.data.timeline.length).toBeGreaterThanOrEqual(1);
-
-    // Each row must have the required shape
     const row = json.data.timeline[0];
     expect(row).toHaveProperty('id');
     expect(row).toHaveProperty('at');
-    expect(row).toHaveProperty('action');
-    expect(row).toHaveProperty('details');
-    expect(json.data.returnNumber).toBe(returnRecord.returnNumber);
+    expect(row).toMatchObject({
+      action: 'return.created',
+      details: { returnNumber: ret.returnNumber },
+    });
+    expect(json.data.returnNumber).toBe(ret.returnNumber);
   });
 
-  it('tenant scoping — 404 for non-existent return on this store', async () => {
-    if (!testStoreId) return;
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/returns/admin/00000000-0000-0000-0000-000000000099/timeline`,
-      { headers: authHeaders() }
-    );
-    expect([404, 400]).toContain(res.status);
+  it('refuses staff of a different store even for a return known to exist', async () => {
+    const res = await fetch(timeline(right.storeId, right.ret.id), auth(left.staff));
+    expect(res.status).toBe(403);
+    // FORBIDDEN is the membership refusal; a missing second factor would be another 403 code.
+    expect((await res.json()).error.code).toBe('FORBIDDEN');
+  });
+
+  it('does not find a real return from the other store in the staff member’s own store', async () => {
+    expect((await fetch(timeline(left.storeId, right.ret.id), auth(left.staff))).status).toBe(404);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Affiliate audit-trail tests
-// ---------------------------------------------------------------------------
-
 describe('Affiliate audit-trail endpoint', () => {
   it('requires admin auth — 401 without token', async () => {
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/affiliates/00000000-0000-0000-0000-000000000000/audit-trail`
-    );
-    expect(res.status).toBe(401);
+    expect((await fetch(trail(left.storeId, left.affiliate.id))).status).toBe(401);
   });
 
   it('returns empty events array for a new affiliate with no events', async () => {
-    if (!testStoreId) return;
-
-    const affiliate = await prisma.affiliate.create({
-      data: {
-        storeId: testStoreId,
-        name: 'Test Affiliate LC',
-        email: `affiliate-lc-${Date.now()}@example.test`,
-        referralCode: `TESTLC${Date.now()}`,
-        status: 'pending',
-      },
-    });
-    createdAffiliateIds.push(affiliate.id);
-
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/affiliates/${affiliate.id}/audit-trail`,
-      { headers: authHeaders() }
-    );
+    const affiliate = await createAffiliate(left.storeId);
+    const res = await fetch(trail(left.storeId, affiliate.id), auth(left.owner));
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.success).toBe(true);
-    expect(Array.isArray(json.data.events)).toBe(true);
-    expect(json.data.events.length).toBe(0);
+    expect(json.data.events).toEqual([]);
   });
 
-  it('returns affiliate_events rows after recording an event', async () => {
-    if (!testStoreId) return;
+  it.each(['left', 'right'] as const)(
+    'returns recorded events to the %s store owner',
+    async side => {
+      const { storeId, affiliate, owner } = side === 'left' ? left : right;
+      const res = await fetch(trail(storeId, affiliate.id), auth(owner));
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.success).toBe(true);
+      expect(json.data.events.length).toBeGreaterThanOrEqual(1);
+      const event = json.data.events[0];
+      expect(event).toHaveProperty('id');
+      expect(event).toHaveProperty('eventType', 'created');
+      expect(event).toHaveProperty('occurredAt');
+    }
+  );
 
-    const affiliate = await prisma.affiliate.create({
-      data: {
-        storeId: testStoreId,
-        name: 'Test Affiliate With Events LC',
-        email: `affiliate-lc-events-${Date.now()}@example.test`,
-        referralCode: `TESTLCEVT${Date.now()}`,
-        status: 'pending',
-      },
-    });
-    createdAffiliateIds.push(affiliate.id);
-
-    // Seed an affiliate_events row directly
-    await prisma.affiliateEvent.create({
-      data: {
-        affiliateId: affiliate.id,
-        storeId: testStoreId,
-        eventType: 'created',
-        details: { source: 'integration_test' },
-      },
-    });
-
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/affiliates/${affiliate.id}/audit-trail`,
-      { headers: authHeaders() }
+  it('refuses an owner of a different store even for an affiliate known to exist', async () => {
+    expect((await fetch(trail(right.storeId, right.affiliate.id), auth(left.owner))).status).toBe(
+      403
     );
-    expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.success).toBe(true);
-    expect(json.data.events.length).toBeGreaterThanOrEqual(1);
-
-    // Verify actual affiliate_events fields are present
-    const event = json.data.events[0];
-    expect(event).toHaveProperty('id');
-    expect(event).toHaveProperty('eventType');
-    expect(event).toHaveProperty('occurredAt');
   });
 
-  it('tenant scoping — 404 for affiliate not in this store', async () => {
-    if (!testStoreId) return;
-    const res = await fetch(
-      `${API_URL}/stores/${testStoreId}/affiliates/00000000-0000-0000-0000-000000000099/audit-trail`,
-      { headers: authHeaders() }
+  it('does not find a real affiliate from the other store in the owner’s own store', async () => {
+    expect((await fetch(trail(left.storeId, right.affiliate.id), auth(left.owner))).status).toBe(
+      404
     );
-    expect([404, 400]).toContain(res.status);
   });
 });

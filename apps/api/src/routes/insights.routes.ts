@@ -31,6 +31,7 @@ import { EFFECTIVE_STOCK_SELECT, effectiveInventory } from '../lib/effective-inv
 import { storeTakesGuestOrders } from '../lib/guest-checkout';
 import { CustomerGroups } from '../lib/customer-groups';
 import { repeatBuyersGrouped } from '../lib/buyer-counts';
+import { guestGroupsArePartial } from '../lib/customer-groups';
 import { revenueForecast, stockoutForecast } from '../services/forecast.service';
 import { listFunnelSnapshots } from '../services/accounting/funnel-report.service';
 import {
@@ -148,6 +149,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('standard'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -260,6 +262,8 @@ router.get(
           orderCount30d: orderStats.orders,
           repeatPurchaseRate,
           repeatPurchaseBuyers: identifiedBuyers,
+          // only present when true: older guests were not grouped, so buyers may be counted twice
+          ...(guestGroupsArePartial(storeId) ? { buyersPartial: true } : {}),
           // Page contract: topSegment is an object (segment/count/revenue) — the
           // page calls `topSegment.segment.replace(...)`, so a bare string here
           // would throw. Null when the store has no RFM snapshot rows.
@@ -323,6 +327,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -362,6 +367,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -411,6 +417,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -457,8 +464,8 @@ for (const [scope, tier] of [
 ] as const) {
   router.get(
     `/:storeId/insights/narration/${scope}`,
-    adminReadLimiter,
     authenticate,
+    adminReadLimiter,
     requireMfaEnrolled,
     authorize('store_admin', 'super_admin'),
     requireStoreAccess,
@@ -487,8 +494,8 @@ for (const [scope, tier] of [
 
 router.get(
   '/:storeId/insights/forecast',
-  adminReadLimiter,
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -518,6 +525,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('standard'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -644,6 +652,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -673,6 +682,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, customerId } = req.params;

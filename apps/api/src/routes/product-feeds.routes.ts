@@ -13,6 +13,8 @@ import { AppError } from '../middleware/error-handler';
  * Same auth chain and fail-closed feature gate as answer-engine.routes.ts: authenticate -> permission -> store access ->
  * requireFeature (403 FEATURE_DISABLED). Mounted at /stores/:storeId/product-feeds under tenantContext.
  */
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router({ mergeParams: true });
 
 const healthQuery = z.object({ lang: z.enum(['ar', 'en']).default('ar') });
@@ -21,6 +23,7 @@ const healthQuery = z.object({ lang: z.enum(['ar', 'en']).default('ar') });
 router.get(
   '/health',
   authenticate,
+  adminReadLimiter,
   requirePermission('products:read'),
   requireStoreAccess,
   requireFeature('product_feeds'),

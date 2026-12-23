@@ -17,6 +17,10 @@ jobs:
     name: Deploy workflow changes need the deploy-change label
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
+    # This job runs the PR's own scripts, so it may only read. Its two outputs are all that `label-status` takes from it.
+    outputs:
+      state: ${{ steps.label.outputs.state }}
+      description: ${{ steps.label.outputs.description }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,11 +28,18 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      # Retro 2026-12-22 item 2: waiting for the label is not a failed run. This step stays green and says what it found; `label-status` posts it
+      # as a commit status (pending = the merge gate waits and never merges past it; success = the label is there or none is needed).
       - name: Require the deploy-change label when deploy files change
+        id: label
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-        run: node scripts/ci/deploy-change-label.mjs --base "$BASE_SHA" --labels "$LABELS"
+        run: node scripts/ci/deploy-change-label.mjs --base "$BASE_SHA" --labels "$LABELS" --pending-status
+      - name: The label step must give a state
+        env:
+          STATE: ${{ steps.label.outputs.state }}
+        run: '[ -n "$STATE" ] || { echo "::error::the label step gave no state"; exit 1; }'
       # Register row 964: taking away or switching off a check, the rollback, the order or a smoke step of a deploy needs the same label.
       # Copied unchanged from ebda-foundation v0.4.13 ci/deploy-change/ (tests/unit/weaken-guard.test.ts holds its hash).
       - name: A deploy workflow may not lose a safety step without the label
@@ -37,3 +48,25 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: node scripts/ci/weaken-guard.mjs --base "$BASE_SHA" --labels "$LABELS"
+
+  # The only job here that may write, so it checks out nothing and runs nothing from the PR: with `statuses: write` the PR's own script could
+  # post a `controller/review` success and approve itself. Context and commit are fixed; the state may only be success or pending.
+  # Fail closed: a status that cannot be written makes this job red, so a missing label never reads as green.
+  label-status:
+    name: Post the deploy-change label status
+    needs: [deploy-label]
+    if: needs.deploy-label.outputs.state != ''
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          STATE: ${{ needs.deploy-label.outputs.state }}
+          DESCRIPTION: ${{ needs.deploy-label.outputs.description }}
+        run: |
+          set -euo pipefail
+          case "$STATE" in success|pending) ;; *) echo "::error::unexpected state"; exit 1 ;; esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$STATE" -f context="deploy-change label" -f description="$DESCRIPTION" >/dev/null

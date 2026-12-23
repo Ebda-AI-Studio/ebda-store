@@ -20,6 +20,7 @@ import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { formatDateTime } from '@/lib/format';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { LoadedList } from '@/components/LoadedList';
 import { DataTable } from '../../../../components/mobile/DataTable';
 import { OrderStatusBadge } from '../../../../components/OrderStatusBadge';
 import { apiGet, apiPost } from '../../../../lib/api';
@@ -66,6 +67,8 @@ export default function CampaignsListPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed load is not "no campaigns yet"; `error` above is for actions.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [audience, setAudience] = useState<AudienceInfo | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -76,13 +79,13 @@ export default function CampaignsListPage() {
 
   const fetchCampaigns = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     const { data, error: err } = await apiGet<{
       campaigns: CampaignListItem[];
       nextCursor: string | null;
     }>(`/api/v1/stores/${storeId}/campaigns`);
     if (err) {
-      setError(err.message || t('loadFailed'));
+      setLoadError(err.message || t('loadFailed'));
     } else if (data) {
       setCampaigns(data.campaigns);
       setNextCursor(data.nextCursor);
@@ -189,10 +192,14 @@ export default function CampaignsListPage() {
         {loading ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t('loading')}</p>
         ) : campaigns.length === 0 ? (
-          <div className="rounded-md border border-dashed py-12 text-center">
-            <p className="text-sm font-medium">{t('emptyTitle')}</p>
-            <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{t('emptyBody')}</p>
-          </div>
+          <LoadedList error={loadError} onRetry={() => void fetchCampaigns()} hasRows={false}>
+            <div className="rounded-md border border-dashed py-12 text-center">
+              <p className="text-sm font-medium">{t('emptyTitle')}</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+                {t('emptyBody')}
+              </p>
+            </div>
+          </LoadedList>
         ) : (
           // Card mode below md (shared DataTable), the real table from md up (UX:M-2).
           <DataTable<CampaignListItem>

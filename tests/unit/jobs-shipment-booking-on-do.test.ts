@@ -9,6 +9,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   send: vi.fn(async () => undefined),
   sendAfter: vi.fn(async () => undefined),
+  alert: vi.fn(async (_o: unknown) => 'sent'),
+}));
+vi.mock('@api/services/alerts.service', async importOriginal => ({
+  ...(await importOriginal<typeof import('@api/services/alerts.service')>()),
+  sendAlert: h.alert,
 }));
 
 vi.mock('@ebda/database', async importOriginal => {
@@ -197,5 +202,64 @@ describe('shipment booking on a DO store', () => {
     );
     expect(row('SELECT status FROM shipments WHERE id = ?', s.id)?.status).toBe('cancelled');
     expect(row('SELECT status FROM orders WHERE id = ?', orderId)?.status).toBe('processing');
+  });
+
+  // Register 3998: the shipment is saved as finished first, so it is never polled again: a failed order update is lost.
+  // `prepaid`: paid before it ships, so the courier has no cash to collect.
+  const shipped = async (n: number, prepaid = false) => {
+    const orderId = await readyOrder(n);
+    if (prepaid)
+      sqlite.prepare("UPDATE orders SET payment_status = 'paid' WHERE id = ?").run(orderId);
+    const s = await withRepo(repo as never, () =>
+      shippingCarrierService.createShipmentForOrder(STORE, orderId, 'manual', {
+        manual: { carrierName: 'Courier', trackingNumber: `TRK-${n}` },
+      })
+    );
+    return { orderId, shipmentId: s.id, codAmount: s.codAmount ?? 0 };
+  };
+  // The newest entry by time is the shipment's status, and `created` carries the real clock: the carrier's report has to be
+  // later than it on any day. One fixed value, so a second report is the same event again.
+  const reportedAt = new Date(Date.now() + 60 * 60 * 1000);
+  const report = (shipmentId: string, status: 'delivered' | 'returned') =>
+    withRepo(repo as never, () =>
+      shippingCarrierService.applyTrackingEntries(
+        shipmentId,
+        [{ status, timestamp: reportedAt }],
+        'carrier_poll'
+      )
+    );
+
+  it('a delivery the order cannot take pages somebody once, with ids only', async () => {
+    // Cancelled with no cash to collect: the delivery stays refused. A cancelled cash order is different once #1786
+    // records the courier's cash on it instead of refusing.
+    const { orderId, shipmentId, codAmount } = await shipped(5, true);
+    expect(codAmount).toBe(0);
+    await money.cancel({ orderId });
+    h.alert.mockClear();
+    await expect(report(shipmentId, 'delivered')).rejects.toThrow();
+    expect(h.alert).toHaveBeenCalledTimes(1);
+    // the premise of the page: the shipment is already saved as finished
+    expect(row('SELECT status FROM shipments WHERE id = ?', shipmentId)?.status).toBe('delivered');
+    expect(h.alert.mock.calls[0]![0]).toMatchObject({
+      level: 'p1',
+      throttleBy: shipmentId,
+      context: { storeId: STORE, orderId, shipmentId, carrierStatus: 'delivered' },
+    });
+    expect(JSON.stringify(h.alert.mock.calls[0]![0])).not.toContain('01000000005');
+    // the next poll finds nothing new and does not move the order either: hence the page above
+    await report(shipmentId, 'delivered');
+    expect(h.alert).toHaveBeenCalledTimes(1);
+    expect(row('SELECT status FROM orders WHERE id = ?', orderId)?.status).toBe('cancelled');
+  });
+
+  it('a return the order cannot take pages too', async () => {
+    const { shipmentId } = await shipped(6);
+    const spy = vi
+      .spyOn(shippingCarrierService, 'handleReturnToOrigin')
+      .mockRejectedValueOnce(new Error('store unavailable'));
+    h.alert.mockClear();
+    await expect(report(shipmentId, 'returned')).rejects.toThrow('store unavailable');
+    spy.mockRestore();
+    expect(h.alert).toHaveBeenCalledTimes(1);
   });
 });

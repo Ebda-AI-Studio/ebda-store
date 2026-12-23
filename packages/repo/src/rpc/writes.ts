@@ -497,11 +497,12 @@ export const DO_PROCS: Record<string, Proc> = {
    * (row lock, fresh re-read, per-field compare-and-set). One procedure = one atomic section, so no merchant save can land
    * between the re-read and the write. A field is written only when its stored value still equals `baseline[field]` AND its
    * owner is not 'human'; each written field is stamped 'ai' on the FRESH provenance map. `extra.aiBalanceBackup` is stored
-   * with the write. Returns the written / stale field names and the product's category count at write time.
+   * with the write. `makingMs` (see lib/product-ai-marks.ts in the API) keeps `ai_only_updated_at`. Returns the written / stale field names and the product's category count at write time.
    */
   guardedAiWrite(sql, a) {
-    const { productId, baseline, writes, extra, fillOnly } = a as {
+    const { productId, baseline, writes, extra, fillOnly, makingMs } = a as {
       fillOnly?: unknown;
+      makingMs?: unknown;
       productId: unknown;
       baseline: unknown;
       writes: unknown;
@@ -555,8 +556,16 @@ export const DO_PROCS: Record<string, Proc> = {
         sets.push('ai_balance_backup = ?');
         vals.push(JSON.stringify(ex.aiBalanceBackup));
       }
-      sets.push('updated_at = ?');
-      vals.push(Date.now());
+      // `ai_only_updated_at` follows `updated_at` only while nobody but the AI has written the row since it was made (`makingMs`
+      // after its creation). One edit by the merchant ends that for good: the next AI write then clears it.
+      const now = Date.now();
+      const before = Number(row.updated_at);
+      const onlyAi =
+        typeof makingMs === 'number' &&
+        (before <= Number(row.created_at) + makingMs ||
+          (row.ai_only_updated_at !== null && Number(row.ai_only_updated_at) === before));
+      sets.push('ai_only_updated_at = ?', 'updated_at = ?');
+      vals.push(onlyAi ? now : null, now);
       sql.run(`UPDATE products SET ${sets.join(', ')} WHERE id = ?`, [...vals, productId]);
     }
     const n = sql.all('SELECT COUNT(*) AS n FROM product_categories WHERE product_id = ?', [

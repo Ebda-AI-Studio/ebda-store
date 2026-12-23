@@ -25,6 +25,8 @@ export interface RefundQuote {
     orderItemId: string;
     productId: string;
     name: string;
+    /** Absent: an older API. */
+    nameAr?: string | null;
     unitPrice: number;
     quantity: number;
     remaining: number;

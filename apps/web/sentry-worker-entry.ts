@@ -41,6 +41,7 @@
 import { default as nextHandler } from './.open-next/worker.js';
 import * as Sentry from '@sentry/cloudflare';
 import {
+  BRAND,
   formFieldRedirect,
   healthResponse,
   isHealthRequest,
@@ -48,9 +49,9 @@ import {
   scrubSentryEvent,
 } from '@ebda/shared';
 import { companyHostRoute } from './company-host-route';
-import { legacyStoreRedirectStatus, legacyStoreRedirectTarget } from '@ebda/shared';
+import { legacyStoreRedirectStatus, legacyStoreRedirectTarget, parseStoreHost } from '@ebda/shared';
 import { edgeLocaleRedirect, type RedirectCache } from './locale-redirect-edge';
-import { withLocalized404 } from './localized-404-edge';
+import { missingStoreDocument, withLocalized404 } from './localized-404-edge';
 import { DEMO_EDGE_API_URL, isDemoStoreHost, serveDemoEdge } from './demo-edge-cache';
 import { edgeBuildId } from './edge-build-id';
 import { isRecentDefinitiveMiss } from './resolve-miss-memo';
@@ -180,8 +181,9 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   // ordinary 404 right here. A found store, a 429/5xx, a timeout or any doubt keeps the redirect exactly as before.
   let legacy = legacyCandidate;
   if (legacy) {
-    await storeVerdict(hostname, DEMO_EDGE_API_URL, lookup).catch(() => undefined);
-    if (isRecentDefinitiveMiss(hostname)) legacy = null;
+    const verdict = await storeVerdict(hostname, DEMO_EDGE_API_URL, lookup).catch(() => undefined);
+    // the verdict itself carries the miss; the memo (same 10 s) is the fallback signal, and the only one the middleware can read
+    if (verdict?.miss === true || isRecentDefinitiveMiss(hostname)) legacy = null;
   }
   if (legacy) {
     // 302 (`LEGACY_STORE_HOST_REDIRECT=temporary`, week one) is not cached by browsers; 301 (`true`) is permanent.
@@ -218,6 +220,23 @@ async function handleRequest(request: Request, env: WorkerEnv, ctx: unknown): Pr
   const waitCtx = ctx as { waitUntil(p: Promise<unknown>): void };
   const rawOrigin = (r: Request) =>
     timePhase<Response>('origin', () => nextHandler.fetch(r, env, ctx));
+  // An old address whose redirect was just dropped because no shop owns it gets the same answer as an unknown new one.
+  const unownedLegacyHost = legacyCandidate !== null && legacy === null;
+  // Policies, cart, and other store-neutral leaf pages can render a 200 without a real shop.
+  // Decide before Next sends the status; reuse the resolver's existing bounded verdict.
+  if (
+    (unownedLegacyHost ||
+      (hostname.endsWith(`.${BRAND.hosts.storeZone}`) &&
+        parseStoreHost(hostname).kind === 'subdomain')) &&
+    shouldWatchReads(request) &&
+    !/\.[^/]+\/?$/.test(pathname) &&
+    !new URLSearchParams(search).has('_preview')
+  ) {
+    const verdict = await storeVerdict(hostname, DEMO_EDGE_API_URL, lookup);
+    if (!verdict.ok && (verdict.miss === true || isRecentDefinitiveMiss(hostname))) {
+      return missingStoreDocument(request, rawOrigin);
+    }
+  }
   // Ruling LOCALIZED-404-EDGE-1: a notFound() thrown from a page comes back as Next's bare error shell; answer the
   // localized not-found instead. Wrapped here so the edge caches below see the fixed 404.
   // Ruling RENDER-COMPLETE-1: each render runs in its own scope; the edge caches ask it, after the body is read, whether any

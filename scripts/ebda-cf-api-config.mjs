@@ -25,27 +25,33 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const DEDUPE_BLOCK =
   /\n[ \t]*\/\/ Ruling INSTAPAY-AUTO-1a[^\n]*\n(?:[ \t]*\/\/[^\n]*\n)*[ \t]*\{[^{}]*"binding":[ \t]*"INSTAPAY_DEDUPE_DB"[^{}]*\},?/;
 
+const COMMITTED_ID =
+  /("binding":[ \t]*"INSTAPAY_DEDUPE_DB"[^{}]*"database_id":[ \t]*")([^"]*)(")/;
+
 /**
- * INSTAPAY-AUTO-1a: the shared InstaPay dedupe D1. With EBDA_INSTAPAY_DEDUPE_D1_ID set (a UUID that is NOT the platform D1) its id is
- * substituted; unset, the binding is DROPPED from the deploy config so a deploy never points at a placeholder (the code fails closed without
- * it: /health says not ready and every receipt waits for a person). The same id as the platform D1 is refused (a wrong shared table).
+ * INSTAPAY-AUTO-1a: the shared InstaPay dedupe D1. The committed id is the production database's own (not a secret); a placeholder id (the
+ * binding was never provisioned) is DROPPED from the deploy config so a deploy never points at a placeholder, and the code fails closed
+ * without it (/health says not ready and every receipt waits for a person). EBDA_INSTAPAY_DEDUPE_D1_ID, when set, overrides the committed id.
+ * Whatever ends up in the deploy config must be a real UUID that is not the zero UUID and not the platform D1 (a wrong shared table).
  */
 export function withDedupeBinding(source, dedupeId, platformId) {
-  if (!dedupeId) {
+  const committed = COMMITTED_ID.exec(source)?.[2];
+  if (committed === undefined)
+    throw new Error('wrangler config has no INSTAPAY_DEDUPE_DB binding');
+  if (!dedupeId && committed === DEDUPE_PLACEHOLDER) {
     const out = source.replace(DEDUPE_BLOCK, '');
     if (out.includes(DEDUPE_PLACEHOLDER))
       throw new Error('INSTAPAY_DEDUPE_DB placeholder survived the drop');
     return out;
   }
-  if (!UUID.test(dedupeId) || dedupeId === DEDUPE_PLACEHOLDER || dedupeId === ZERO_UUID)
+  const id = dedupeId || committed;
+  if (!UUID.test(id) || id === DEDUPE_PLACEHOLDER || id === ZERO_UUID)
     throw new Error(
       'EBDA_INSTAPAY_DEDUPE_D1_ID must be the provisioned D1 ebda-instapay-dedupe database id'
     );
-  if (dedupeId.toLowerCase() === platformId?.toLowerCase())
+  if (id.toLowerCase() === platformId?.toLowerCase())
     throw new Error('EBDA_INSTAPAY_DEDUPE_D1_ID must not be the platform D1');
-  if (!source.includes(DEDUPE_PLACEHOLDER))
-    throw new Error('wrangler config has no INSTAPAY_DEDUPE_DB placeholder');
-  return source.replace(DEDUPE_PLACEHOLDER, dedupeId);
+  return source.replace(COMMITTED_ID, `$1${id}$3`);
 }
 
 function main() {

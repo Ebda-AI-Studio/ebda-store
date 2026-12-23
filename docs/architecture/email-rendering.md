@@ -43,6 +43,13 @@ Rules, all in `email-templates/_layout.ts`:
   `.total-row`, `.address-box`, `var(--brand)`) that `inlineEmailStyles` rewrites to
   inline styles inside the shell.
 
+## Footer: our name once
+
+Store mail ends with the store's copyright and, unless the plan removes it, "Powered by Ebda Store".
+Mail with the platform logo (`BRAND_EMAIL_LOGO_URL`) is our own, so the shell drops that line whatever
+the sender passes. Pinned by `tests/unit/mail-footer-one-brand.test.ts`, which sends every platform
+mail in both languages and fails when a new sender is not listed there.
+
 The printable invoice (admin `GET …/orders/:orderId/invoice` and public `GET …/orders/:id/invoice`) is a
 browser page and keeps its `<style>`. Never email it.
 

@@ -18,6 +18,12 @@ vi.mock('./BrandPreview', () => ({ BrandPreview: () => null }));
 vi.mock('../../../../../components/ImageUpload', () => ({ ImageUpload: () => null }));
 vi.mock('../../../../../components/ColorField', () => ({ ColorField: () => null }));
 
+const flags = vi.hoisted(() => ({ on: true }));
+vi.mock('../../../../../lib/auth', () => ({ useAuth: () => ({ user: { role: 'store_admin' } }) }));
+vi.mock('../../../../../hooks/useFeatures', () => ({
+  useFeatures: () => ({ isEnabled: () => flags.on }),
+}));
+
 import { ThemeTab } from './ThemeTab';
 import { DEFAULT_THEME, type StoreBranding } from './types';
 
@@ -35,6 +41,18 @@ function tab(template: string | undefined) {
   );
 }
 afterEach(cleanup);
+
+// the notifications page sends a store with no channel back to the dashboard: no pointer to it then
+describe('ThemeTab notifications pointer', () => {
+  afterEach(() => {
+    flags.on = true;
+  });
+  it.each([true, false])('is there only when a channel is on (%s)', on => {
+    flags.on = on;
+    tab(undefined);
+    expect(!!document.querySelector('a[href="/stores/s/notifications"]')).toBe(on);
+  });
+});
 
 describe('ThemeTab by template', () => {
   it('no template gets a persona-chrome switch (SKIN-DEL-5), including a store with no template', () => {

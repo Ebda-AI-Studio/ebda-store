@@ -44,7 +44,7 @@ import { sendAlert } from './alerts.service';
 import { isP2002 } from '../lib/prisma-errors';
 import logger from '../lib/logger';
 import { awaitCampaignSendSlot } from '../lib/campaign-send-pacer';
-import { legalNoticeMailerReady, sendLegalNoticeEmail } from './platform-mailer';
+import { sendLegalNoticeEmail } from './platform-mailer';
 
 /** Longest user-agent stored on an acceptance row. */
 export const LEGAL_UA_MAX = 512;

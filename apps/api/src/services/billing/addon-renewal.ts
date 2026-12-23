@@ -12,6 +12,7 @@
 import { prisma, withStore } from '@ebda/database';
 import logger from '../../lib/logger';
 import { isStoreGoneError } from '../../lib/jobs/store-gone';
+import { sendAlert } from '../alerts.service';
 import { encryption } from '../encryption.service';
 import { featureService } from '../feature.service';
 import { redis } from '../redis.service';
@@ -75,8 +76,34 @@ async function noticeSent(key: string): Promise<boolean> {
   }
 }
 
-export async function renewDueAddons(now: Date, providerArg?: BillingProvider): Promise<number> {
-  const parts = await acrossBilling(
+/**
+ * What to tell the operator about a renewal whose stored card cannot be read; `null` = the term was already settled.
+ * An earlier or overlapping run may have charged it, so "no charge" is said only of this run, and only with no row.
+ */
+async function unreadableCardLine(
+  storeId: string,
+  key: string,
+  lastDay: Date
+): Promise<string | null> {
+  const unknown = `${storeId}: an earlier attempt may exist, outcome unknown; check the provider before collecting`;
+  try {
+    const prior = await withStore(storeId, tx =>
+      tx.billingEvent.findFirst({
+        where: { storeId, idempotencyKey: key },
+        select: { status: true },
+      })
+    );
+    if (prior) return prior.status === 'pending' ? unknown : null;
+  } catch (err) {
+    logger.error({ err, storeId }, '[addons] could not look up an earlier renewal attempt');
+    return unknown;
+  }
+  return `${storeId}: this run sent no charge (tried daily until ${lastDay.toISOString().slice(0, 10)}); check the provider before collecting by hand`;
+}
+
+/** The one scan: succeeded add-on terms whose end is inside the renewal window (shared by the renewal pass and its shadow count). */
+function termsInRenewalWindow(now: Date, onScanError?: () => void) {
+  return acrossBilling(
     storeId =>
       prisma.billingEvent.findMany({
         where: {
@@ -96,16 +123,38 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
         },
       }),
     {
-      onStoreError: (storeId, err) =>
-        logger.error({ err, storeId }, '[addons] renewal scan failed'),
+      onStoreError: (storeId, err) => {
+        logger.error({ err, storeId }, '[addons] renewal scan failed');
+        onScanError?.();
+      },
     }
   );
+}
+
+/**
+ * BILLING-SWEEPS-1221, shadow mode: how many add-on terms `renewDueAddons` would LOOK at now (the same scan, read only). It touches no
+ * notice sentinel, sends nothing, clears no cache and asks no provider; it never decides whether a term would be charged, only
+ * that the renewal pass would examine it. A store whose scan failed is counted in `scanErrors`, so a total that came out too low says so.
+ */
+export async function countAddonTermsInRenewalWindow(
+  now: Date
+): Promise<{ count: number; scanErrors: number }> {
+  let scanErrors = 0;
+  const parts = await termsInRenewalWindow(now, () => {
+    scanErrors++;
+  });
+  return { count: parts.reduce((n, p) => n + p.value.length, 0), scanErrors };
+}
+
+export async function renewDueAddons(now: Date, providerArg?: BillingProvider): Promise<number> {
+  const parts = await termsInRenewalWindow(now);
   let charged = 0;
   const effects: BillingEffect[] = [];
   // A term that has ended is an entitlement change: drop every layer for that store once per run (Ruling ADDON-SS-3).
   // The feature-map cache already dies at the term end (`ttlFor`); this also clears the public store payload and any
   // entry written before the clamp shipped. `addon_granted` is the existing "entitlement changed" effect.
   const lapsed = new Set<string>();
+  const unreadableCards: string[] = [];
   for (const c of parts.flatMap(p => p.value)) {
     try {
       const sku = skuOfPlanCode(c.planCode);
@@ -195,6 +244,19 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
 
       const provider = providerArg ?? getBillingProvider();
       const key = `addon-renew:${stamp}`;
+      // Read the card BEFORE claiming the term: a claim whose charge was never sent reads as "outcome unknown".
+      let token: string;
+      try {
+        token = encryption.decrypt(sub.providerPaymentMethodRef);
+      } catch (err) {
+        logger.error({ err, storeId: c.storeId }, '[addons] renewal: stored card unreadable');
+        const line = await unreadableCardLine(c.storeId, key, addDays(end, LAPSE_DAYS));
+        if (line) {
+          logger.warn({ storeId: c.storeId }, `[addons] ${line}`);
+          unreadableCards.push(line);
+        }
+        continue;
+      }
       const eventId = await claimEvent({
         storeId: c.storeId,
         subscriptionId: sub.id,
@@ -209,7 +271,7 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
       const r = await chargeAndSettle({
         provider,
         eventId,
-        token: encryption.decrypt(sub.providerPaymentMethodRef),
+        token,
         amountMinor: amount.totalMinor,
         idempotencyKey: key,
         description: `${item.nameEn} (renewal)`,
@@ -226,6 +288,17 @@ export async function renewDueAddons(now: Date, providerArg?: BillingProvider): 
       logger.error({ err, storeId: c.storeId, planCode: c.planCode }, '[addons] renewal threw');
     }
   }
+  // One alert per run: a wrong encryption key makes every store's card unreadable at once. Sent before the effects,
+  // so an effect that throws cannot lose it.
+  const unlisted = unreadableCards.length - 20;
+  if (unreadableCards.length > 0)
+    await sendAlert({
+      level: 'p1',
+      scope: 'platform',
+      source: 'billing.addon-renewal',
+      title: 'Add-on renewals: stored card unreadable',
+      body: `${unreadableCards.length} renewal(s).\n${unreadableCards.slice(0, 20).join('\n')}${unlisted > 0 ? `\n${unlisted} more in the log` : ''}`,
+    }).catch(() => undefined);
   for (const storeId of lapsed) effects.push({ kind: 'addon_granted', storeId });
   await runBillingEffects(effects);
   return charged;

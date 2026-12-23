@@ -5,6 +5,7 @@ import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '../../../../../lib/api';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
+import { useSingleFlight } from '../../../../../hooks/useSingleFlight';
 import type { ListMeta, ReturnFilter, ReturnRecord, ReturnsStats } from '../_components/types';
 
 interface UseReturnsArgs {
@@ -27,6 +28,7 @@ interface UseReturnsArgs {
         refundOverrides?: Record<string, { amountMinor: number; reason: string }>;
         /** D8: the delivery fee goes back ('returned') or stays with the shop ('kept'). */
         deliveryFee?: 'returned' | 'kept';
+        seenAtProvider?: boolean;
       }
     | null
   >;
@@ -43,6 +45,14 @@ export const COMPLETE_ERROR_CODES = new Set([
   'RETURN_ALREADY_COMPLETING',
   // Another return of the same order is being completed right now (the StoreDO claim refuses a sibling, Ruling CF-RETURNS-1).
   'RETURN_ORDER_BUSY',
+  // "record only" was confirmed for a card refund that is no longer waiting
+  'RECORD_ONLY_STALE',
+  // the payment company has not answered about the card refund: it may not be recorded yet
+  'REFUND_RECORD_TOO_EARLY',
+  // a card refund of this return is not recorded yet: no other way to pay it
+  'REFUND_AWAITING_RECORD',
+  // staff without refund rights: the return routes refuse the money steps
+  'REFUND_PERMISSION_REQUIRED',
   'PARTIAL_REFUND_EXCEEDS_PAYMENT',
   'PARTIAL_REFUND_NOTHING_TO_REFUND',
   // A guest return (GUEST-RET-1) has no wallet: store credit is refused.
@@ -105,6 +115,7 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
   const [returns, setReturns] = useState<ReturnRecord[]>([]);
   const [stats, setStats] = useState<ReturnsStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReturnFilter>('all');
   const [meta, setMeta] = useState<ListMeta>({ page: 1, limit: 20, total: 0, totalPages: 1 });
   // Bumped by refreshAll after a lifecycle mutation: the fetch effect owns EVERY list request, so
@@ -119,16 +130,20 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     setIsLoading(true);
     try {
       const statusFilter = filter === 'all' ? '' : `&status=${filter}`;
-      const { data } = await apiGet<{ returns: ReturnRecord[]; meta: ListMeta }>(
+      const { data, error: apiError } = await apiGet<{ returns: ReturnRecord[]; meta: ListMeta }>(
         `/api/v1/stores/${storeId}/returns/admin/list?page=${meta.page}&limit=${meta.limit}${statusFilter}`
       );
       if (!isLatest()) return;
+      // A failed load is its own state: it must never read as "no returns".
+      setLoadError(apiError ? apiError.message : null);
       if (data) {
         setReturns(data.returns);
         setMeta(data.meta);
       }
     } catch (error) {
-      if (isLatest()) console.error('Failed to fetch returns:', error);
+      if (!isLatest()) return;
+      console.error('Failed to fetch returns:', error);
+      setLoadError(error instanceof Error ? error.message : String(error));
     } finally {
       if (isLatest()) setIsLoading(false);
     }
@@ -262,6 +277,10 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
           `/api/v1/stores/${storeId}/returns/admin/${returnId}/complete`,
           {
             refundMethod,
+            // the merchant saying they saw a refund already sent: the dialog sets it only when it showed that case
+            ...(typeof choice !== 'string' && choice.seenAtProvider
+              ? { seenAtProvider: true }
+              : {}),
             ...(refundOverrides ? { refundOverrides } : {}),
             ...(deliveryFee ? { deliveryFee } : {}),
           }
@@ -308,17 +327,23 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     setMeta(prev => ({ ...prev, page }));
   }, []);
 
+  // The drawer's buttons stay pressable while a request runs, and one return takes one action at a time.
+  const once = useSingleFlight();
+  const guard = (action: (returnId: string) => Promise<boolean>) => (returnId: string) =>
+    once(returnId, () => action(returnId)).then(ok => ok ?? false);
+
   return {
     returns,
     stats,
     isLoading,
+    loadError,
     filter,
     meta,
-    approve,
-    reject,
-    cancel,
-    markReceived,
-    complete,
+    approve: guard(approve),
+    reject: guard(reject),
+    cancel: guard(cancel),
+    markReceived: guard(markReceived),
+    complete: guard(complete),
     changeFilter,
     setPage,
     /** refetch the list + stats (after the merchant opens a return from the admin) */

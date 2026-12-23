@@ -1,7 +1,7 @@
 /** Second batch of review findings: parallel brute force, audience confusion, step-up throttles, flooding, session age. */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
-import { call, emailCodeFor, fakes, login, seedUser, testEnv } from './helpers';
+import { call, emailCodeFor, fakes, login, seedUser, testEnv, wrongTotp } from './helpers';
 import { ipPrefix } from '../src/clients';
 import { totpAt } from '../src/totp';
 import { issueOtp } from '../src/otp';
@@ -60,10 +60,11 @@ describe('H1: only one live MFA challenge, and a burst across challenges cannot 
         data: { challenge: string };
       }
     ).data.challenge;
+    const wrong = await wrongTotp(secret);
     const res = await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
         call('/login/mfa', {
-          json: { challenge: ch, code: '000000' },
+          json: { challenge: ch, code: wrong },
           headers: { 'cf-connecting-ip': `192.0.2.${i + 1}` },
         })
       )
@@ -295,7 +296,7 @@ describe('every TOTP-checking endpoint is throttled per user (sweep)', () => {
       verifyCodes.push(
         (
           await call('/mfa/enroll/verify', {
-            json: { code: '000000' },
+            json: { code: await wrongTotp(enroll.data.secret) },
             bearer: s.body.access_token,
           })
         ).status
@@ -310,7 +311,7 @@ describe('every TOTP-checking endpoint is throttled per user (sweep)', () => {
       disable.push(
         (
           await call('/mfa/disable', {
-            json: { password: v.password, code: '000000' },
+            json: { password: v.password, code: await wrongTotp(t.secret) },
             bearer: t.s.body.access_token,
           })
         ).status

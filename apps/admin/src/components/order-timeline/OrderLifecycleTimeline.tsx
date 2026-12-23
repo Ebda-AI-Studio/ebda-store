@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { apiGet } from '../../lib/api';
 import { useT } from '../../i18n/useT';
 import { intlLocaleForUi } from '@/lib/format';
@@ -277,6 +278,7 @@ export function OrderLifecycleTimeline({ storeId, orderId }: OrderLifecycleTimel
                       {new Date(row.at).toLocaleString(intlLocaleForUi(), {
                         dateStyle: 'medium',
                         timeStyle: 'short',
+                        timeZone: storeTimeZone(),
                       })}
                     </time>
                   </div>

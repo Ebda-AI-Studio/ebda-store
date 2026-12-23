@@ -112,7 +112,7 @@ export function isForwardableRead(method: string, pathname: string): boolean {
   return FORWARD_PATTERNS.some(re => re.test(pathname));
 }
 
-function hexToBytes(hex: string): Uint8Array | null {
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
   const out = new Uint8Array(32);
   for (let i = 0; i < 32; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);

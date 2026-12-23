@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CartService, resolveLineNote } from '@api/services/cart.service';
-import { prisma } from '@ebda/database';
+import { prisma, Prisma } from '@ebda/database';
 
 // Mock Prisma
 // Gold-rate pricing is proven in gold-*.test.ts and tests/integration/gold-checkout.test.ts; this suite
@@ -64,6 +64,11 @@ vi.mock('@ebda/database', () => ({
     }),
   },
   Prisma: {
+    PrismaClientKnownRequestError: class extends Error {
+      constructor(readonly code: string) {
+        super(code);
+      }
+    },
     TransactionIsolationLevel: {
       Serializable: 'Serializable',
       ReadCommitted: 'ReadCommitted',
@@ -174,21 +179,39 @@ describe('CartService', () => {
       expect(result.subtotal).toBe(0);
     });
 
+    it('after losing a create race takes the newest of the session cart and the own cart', async () => {
+      const guest = { ...mockCart, id: 'guest', updatedAt: new Date(1_000) };
+      const own = {
+        ...mockCart,
+        id: 'own',
+        customerId: mockCustomerId,
+        updatedAt: new Date(2_000),
+      };
+      let lookups = 0;
+      vi.mocked(prisma.cart.findFirst).mockImplementation((async ({ where }: any) => {
+        if (lookups++ < 2) return null; // the first round finds nothing, so a create is tried
+        return where.sessionId ? guest : own;
+      }) as any);
+      vi.mocked(prisma.cart.create).mockRejectedValue(
+        new (Prisma as any).PrismaClientKnownRequestError('P2002')
+      );
+
+      const result = await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId);
+
+      expect(result.id).toBe('own');
+      vi.mocked(prisma.cart.findFirst).mockReset();
+      vi.mocked(prisma.cart.create).mockReset();
+    });
+
     it('should search by customerId when provided', async () => {
       vi.mocked(prisma.cart.findFirst).mockResolvedValue(mockCart as any);
 
       await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId);
 
-      expect(prisma.cart.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            OR: expect.arrayContaining([
-              { sessionId: mockSessionId },
-              { customerId: mockCustomerId },
-            ]),
-          }),
-        })
-      );
+      for (const where of [{ sessionId: mockSessionId }, { customerId: mockCustomerId }])
+        expect(prisma.cart.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: expect.objectContaining(where) })
+        );
     });
 
     it('row 432: a guest cart found by session is attached to the customer who signs in, so the abandoned-cart job can see it', async () => {

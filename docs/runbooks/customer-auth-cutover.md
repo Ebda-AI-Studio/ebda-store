@@ -1,5 +1,7 @@
 # Customer auth cutover (Postgres -> StoreDO)
 
+The cutover is finished; the `/cutover/` write calls in this runbook answer 410.
+
 NEON-ZERO-1 item N-9 (Ruling NZ-A3, NZ-N9-1..6 in `docs/plans/2026-11-02-neon-zero.md`). Run by the CONTROLLER; this repo holds no production credentials.
 Scope: storefront CUSTOMERS (`users.role = 'customer'`, their refresh tokens, passkeys) of stores whose D1 `storage_backend` is `do`. Merchant / staff / admin auth is the identity service and is untouched.
 

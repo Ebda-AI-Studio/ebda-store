@@ -3,10 +3,19 @@ description: Install dependencies with npm ci, reusing a runner-local node_modul
 runs:
   using: composite
   steps:
+    # CI-FREE-SPEED-1222: npm's download cache, for hosted CI jobs only. A self-hosted runner keeps its own store (the remote cache is slow
+    # from there) and a deploy takes nothing from a cache. `npm ci` still checks every package against the lockfile's integrity.
+    - name: Restore the npm download cache (hosted CI jobs)
+      if: runner.environment == 'github-hosted' && github.workflow == 'CI'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: npm-${{ runner.os }}-
     - name: npm ci (runner-local node_modules store when EBDA_RUNS_ON is set)
       shell: bash
       env:
-        # Composite actions cannot read the `vars` context; the runner type is the same fact (EBDA_RUNS_ON set <=> Umbra self-hosted).
+        # Composite actions cannot read the `vars` context; the runner type is the same fact (self-hosted <=> a runner-local npm store).
         EBDA_RUNS_ON: ${{ runner.environment == 'self-hosted' && '1' || '' }}
       run: bash scripts/ci/npm-ci-reuse.sh
     # Build-time assets (docs/plans/2026-11-24-help-corpus-build-time.md): the assistant's help corpus module + capability registry are git-ignored outputs.

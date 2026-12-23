@@ -23,6 +23,7 @@ vi.mock('@ebda/database', () => ({
     purchaseOrderItem: {
       findFirst: (...args: unknown[]) => mockPurchaseOrderItemFindFirst(...args),
     },
+    reorderRule: { findMany: vi.fn(async () => []) },
   },
   withMoneyTx: vi.fn(),
 }));
