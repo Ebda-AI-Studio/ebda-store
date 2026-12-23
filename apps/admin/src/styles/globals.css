@@ -891,6 +891,34 @@ main > div {
   }
 }
 
+.ebda-table-scroll {
+  /* The last column stays at the end edge while the others scroll (TABLE-PINNED-ACTIONS-1222). HAND COPY of
+     ebda-foundation packages/foundation/src/components.css (.ebda-table-scroll and .ebda-pin-end); replace it with the
+     vendored copy under packages/shared/src/foundation at the next foundation release. */
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scroll-padding-inline-end: var(--ebda-pin-width, 0px);
+}
+.ebda-pin-end {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: var(--ebda-layer-sticky);
+  background: var(--ebda-table-ground, var(--ebda-cream-app));
+}
+.ebda-pin-end:focus-within {
+  z-index: calc(var(--ebda-layer-sticky) + 1);
+}
+.ebda-pin-end :is(a, button) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+.ebda-pin-end a:not([role='menuitem']) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* ── Visual editor premium pass (findings 65, 67): scoped to the editor shell, never global ── */
 
 /* One focus ring for every editor control: the gold --ring token. Beats each control's own ring
@@ -1007,32 +1035,4 @@ body:has(.editor-shell) a[href='#admin-main-content']:focus {
    (the EDITOR-MOBILE-1 spec measures scrollWidth). Clip, not hidden: no scroll container is created. */
 .editor-shell {
   overflow-x: clip;
-}
-
-.ebda-table-scroll {
-  /* The last column stays at the end edge while the others scroll (TABLE-PINNED-ACTIONS-1222). HAND COPY of
-     ebda-foundation packages/foundation/src/components.css (.ebda-table-scroll and .ebda-pin-end); replace it with the
-     vendored copy under packages/shared/src/foundation at the next foundation release. */
-  max-inline-size: 100%;
-  min-inline-size: 0;
-  overflow-x: auto;
-  scroll-padding-inline-end: var(--ebda-pin-width, 0px);
-}
-.ebda-pin-end {
-  position: sticky;
-  inset-inline-end: 0;
-  z-index: var(--ebda-layer-sticky);
-  background: var(--ebda-table-ground, var(--ebda-cream-app));
-}
-.ebda-pin-end:focus-within {
-  z-index: calc(var(--ebda-layer-sticky) + 1);
-}
-.ebda-pin-end :is(a, button) {
-  min-block-size: 44px;
-  min-inline-size: 44px;
-}
-.ebda-pin-end a:not([role='menuitem']) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
