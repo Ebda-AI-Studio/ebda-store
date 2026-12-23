@@ -234,7 +234,8 @@ export async function getCached<T>(
         // write) runs after the response, in waitUntil, instead of in front of it: same order, same checks, so the
         // NEVER-stale guarantee is unchanged, and waitUntil outlives a disconnecting client where the request path did not.
         // Node keeps awaiting it (its tests read the cache right after the fill).
-        if (isWorkers) cfWaitUntil(writeBack());
+        if (isWorkers && false)
+          cfWaitUntil(writeBack()); // MUTATION: write-back on the response path, never merge
         else await writeBack();
       }
       // Memory only when the shared layer is down (FIX-002), and never with a
