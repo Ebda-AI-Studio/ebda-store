@@ -84,6 +84,7 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    setSummaryError(false);
     void apiGet<{ summary: ArchiveStoreSummary | null }>(
       `/api/v1/admin/fiscal-archive/${storeId}?limit=1&summary=1`
     ).then(({ data, error }) => {
@@ -117,7 +118,8 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
       </Link>
       <p className="text-sm text-muted-foreground">{t('retention')}</p>
 
-      {summaryError && (
+      {/* When the list failed too, its error below says it; either retry reads both again. */}
+      {summaryError && !loadError && (
         <ErrorState compact message={t('loadFailed')} onRetry={() => setAttempt(a => a + 1)} />
       )}
 

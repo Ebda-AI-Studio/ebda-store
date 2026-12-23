@@ -177,7 +177,8 @@ export default function ReturnsPage() {
         </Button>
       </div>
 
-      {statsError !== null && (
+      {/* When the list failed too, its error below says it, and its retry reads the figures again. */}
+      {statsError !== null && loadError === null && (
         <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
       )}
       <StatsGrid stats={stats} />
