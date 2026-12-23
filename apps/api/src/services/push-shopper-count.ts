@@ -8,20 +8,13 @@ import { runInStoreCtx } from '../lib/jobs/store-db';
 import { storeRepo } from '../lib/repo-factory';
 import { storeHasNoDataHere } from '../lib/store-pg-gone';
 
-export interface PushShopperCount {
-  shopsOn: number;
-  shopsWithDevices: number;
-  shopperDevices: number;
-  /** Shops whose rows could not be read: the three totals above are short by these. */
-  unreadShops: number;
-}
-
-export async function countPushShoppersAcrossStores(): Promise<PushShopperCount> {
+export async function countPushShoppersAcrossStores() {
   const storeIds = (await withoutHiddenStores(() => storeDirectory())).map(s => s.id);
-  const total: PushShopperCount = {
+  const total = {
     shopsOn: 0,
     shopsWithDevices: 0,
     shopperDevices: 0,
+    // shops whose rows could not be read: the three totals above are short by these
     unreadShops: 0,
   };
   let next = 0;
