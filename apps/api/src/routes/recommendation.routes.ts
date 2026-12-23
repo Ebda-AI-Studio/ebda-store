@@ -9,7 +9,7 @@ import { featureService } from '../services/feature.service';
 import { recommendationService } from '../services/recommendation.service';
 import logger from '../lib/logger';
 import { StoreService } from '../services/store.service';
-import { auditLog } from '../middleware/security';
+import { adminReadLimiter, auditLog } from '../middleware/security';
 import { getAuthUser } from '../utils/store-helpers';
 import { autoRecommendationsEnabled } from '../lib/recommendations/auto-setting';
 
@@ -238,6 +238,7 @@ router.put(
 router.get(
   '/:storeId/recommendations',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('upsell_crosssell'),
@@ -256,6 +257,7 @@ router.get(
 router.get(
   '/:storeId/recommendations/stats',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('upsell_crosssell'),

@@ -158,7 +158,9 @@ export function analyticsCustomersOp(db: SyncSql, storeId: string, a: Record<str
   // A DO order's `customer_id` is the platform user id (the same id the Postgres `users` row had), so first-time / returning
   // buyers are counted over the orders, exactly as the Postgres query counts users that have orders.
   const inWindow = `o.store_id = ?1 AND o.customer_id IS NOT NULL AND o.created_at >= ?2 AND o.created_at <= ?3`;
-  const earlier = `EXISTS (SELECT 1 FROM orders e WHERE e.store_id = ?1 AND e.customer_id = o.customer_id AND e.created_at < ?2)`;
+  // The `+` keeps SQLite on the (store, buyer) index. Without it the date range wins and every earlier order of the shop is
+  // walked for each order of the window (20,000 orders: seconds of rows per page load).
+  const earlier = `EXISTS (SELECT 1 FROM orders e WHERE e.store_id = ?1 AND e.customer_id = o.customer_id AND +e.created_at < ?2)`;
   const newCustomers = one(
     `SELECT COUNT(DISTINCT o.customer_id) AS n FROM orders o WHERE ${inWindow} AND NOT ${earlier}`,
     [storeId, start, end]

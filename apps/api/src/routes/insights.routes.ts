@@ -149,6 +149,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('standard'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -326,6 +327,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -365,6 +367,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -414,6 +417,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -460,8 +464,8 @@ for (const [scope, tier] of [
 ] as const) {
   router.get(
     `/:storeId/insights/narration/${scope}`,
-    adminReadLimiter,
     authenticate,
+    adminReadLimiter,
     requireMfaEnrolled,
     authorize('store_admin', 'super_admin'),
     requireStoreAccess,
@@ -490,8 +494,8 @@ for (const [scope, tier] of [
 
 router.get(
   '/:storeId/insights/forecast',
-  adminReadLimiter,
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
@@ -521,6 +525,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('standard'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -647,6 +652,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = req.params.storeId;
@@ -676,6 +682,7 @@ router.get(
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireAnalyticsTier('advanced'),
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, customerId } = req.params;

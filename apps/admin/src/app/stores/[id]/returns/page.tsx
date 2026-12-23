@@ -63,6 +63,8 @@ export default function ReturnsPage() {
   const requestRejectReason = useCallback((kind: 'reject' | 'cancel' = 'reject') => {
     setReasonKind(kind);
     setRejectOpen(true);
+    // A question this one replaces is answered "no", so its return is not left waiting.
+    rejectResolverRef.current?.(null);
     return new Promise<string | null>(resolve => {
       rejectResolverRef.current = resolve;
     });
@@ -71,6 +73,7 @@ export default function ReturnsPage() {
   const requestRefundMethod = useCallback((returnId: string) => {
     setRefundReturnId(returnId);
     setRefundOpen(true);
+    refundResolverRef.current?.(null);
     return new Promise<RefundChoice | null>(resolve => {
       refundResolverRef.current = resolve;
     });

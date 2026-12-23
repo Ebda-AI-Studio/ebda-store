@@ -9,6 +9,7 @@ import { apiGet, apiPost } from '../../../lib/api';
 import { openProtectedDocument } from '../../../lib/open-document';
 import { useT } from '../../../i18n/useT';
 import { useConfirm } from '@/hooks/useConfirm';
+import { useSingleFlight } from '@/hooks/useSingleFlight';
 
 interface ChangeRow {
   /** The request the reviewer is looking at: the decision names it (id + document sha256 + number) or the server refuses. */
@@ -37,6 +38,7 @@ export function ChangeRequestsPanel() {
   const [rows, setRows] = useState<ChangeRow[]>([]);
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const once = useSingleFlight();
 
   // The panel hides when nothing waits, so a failed read must show: hidden would say "nothing waits".
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -144,7 +146,7 @@ export function ChangeRequestsPanel() {
               >
                 {t('changes.viewDocument')}
               </Button>
-              <Button size="sm" onClick={() => decide(r, 'approve')}>
+              <Button size="sm" onClick={() => once(r.id, () => decide(r, 'approve'))}>
                 {t('changes.approve')}
               </Button>
               <Button variant="outline" size="sm" onClick={() => setReasonFor(r.storeId)}>
@@ -162,7 +164,7 @@ export function ChangeRequestsPanel() {
                 />
                 <Button
                   size="sm"
-                  onClick={() => decide(r, 'reject')}
+                  onClick={() => once(r.id, () => decide(r, 'reject'))}
                   disabled={reason.trim().length < 3}
                 >
                   {t('changes.confirmReject')}

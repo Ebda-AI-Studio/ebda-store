@@ -4,7 +4,7 @@ import { phoneBusinessClearableSchema, phoneBusinessOrBlankSchema } from '@ebda/
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { writeLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter } from '../middleware/security';
 
 import {
   createSupplier,
@@ -53,6 +53,7 @@ export const updateSchema = createSchema.partial().extend({
 router.get(
   '/:storeId/suppliers',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('accounting.basic'),
@@ -72,6 +73,7 @@ router.get(
 router.get(
   '/:storeId/suppliers/:id',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('accounting.basic'),

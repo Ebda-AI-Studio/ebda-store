@@ -1,4 +1,5 @@
 import { loadQRCode } from '../lib/lazy-modules';
+import { ensureBarcodeShapesForHtml } from '../lib/barcode-shapes';
 import { storeDb } from '../lib/repo-factory';
 import {
   canHaveVariants,
@@ -428,6 +429,9 @@ export class PackingSlipService {
     const ar = locale === 'ar';
     const printed = new Set(orders.map(o => o.id));
     const assets = await slipAssets(storeId, orders);
+    await ensureBarcodeShapesForHtml(
+      (first.store.settings as Record<string, unknown> | null)?.receiptBarcodeShape
+    );
     const html = `<!doctype html>
 <html lang="${locale}" dir="${ar ? 'rtl' : 'ltr'}">
 <head>

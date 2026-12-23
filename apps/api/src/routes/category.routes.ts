@@ -3,7 +3,7 @@ import { slugify } from '@ebda/shared';
 import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requirePermission } from '../middleware/rbac';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { requireStoreAccess } from '../middleware/store-access';
 import { prisma, SlugEntityType } from '@ebda/database';
 import { storeWriter, storeDb } from '../lib/repo-factory';
@@ -84,6 +84,7 @@ export const updateCategorySchema = z.object({
 router.get(
   '/best-sellers-image',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -176,6 +177,7 @@ router.put(
 router.get(
   '/',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -256,6 +258,7 @@ router.put(
 router.get(
   '/:categoryId/products',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {

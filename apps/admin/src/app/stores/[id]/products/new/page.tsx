@@ -31,6 +31,8 @@ import {
 import { sanitizeReturnTo, returnToShowing } from '../../../../../lib/return-to';
 import { primaryContentLang } from '../../../../../lib/primary-content-lang';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { useLocale } from 'next-intl';
 import { productPhotoGuidance } from '@/lib/product-photo-guidance';
 
@@ -111,21 +113,15 @@ export default function NewProductPage() {
   const [discountValue, setDiscountValue] = useState('');
 
   // Fetch categories for this store
+  const categoriesLoad = useLoad<{ categories: Category[] }>(
+    storeId && isAuthenticated ? `/api/v1/stores/${storeId}/categories` : null,
+    data => {
+      if (data?.categories) setCategories(data.categories);
+    }
+  );
+
   useEffect(() => {
     if (!storeId || !isAuthenticated) return;
-
-    async function fetchCategories() {
-      try {
-        const { data } = await apiGet<{ categories: Category[] }>(
-          `/api/v1/stores/${storeId}/categories`
-        );
-        if (data?.categories) {
-          setCategories(data.categories);
-        }
-      } catch {
-        setCategories([]);
-      }
-    }
 
     async function fetchStoreLanguage() {
       try {
@@ -139,7 +135,6 @@ export default function NewProductPage() {
       }
     }
 
-    fetchCategories();
     fetchStoreLanguage();
   }, [storeId, isAuthenticated]);
 
@@ -377,6 +372,13 @@ export default function NewProductPage() {
                   options={statuses}
                 />
               </div>
+              {categoriesLoad.loadError && (
+                <ErrorState
+                  compact
+                  message={categoriesLoad.loadError}
+                  onRetry={categoriesLoad.retry}
+                />
+              )}
             </div>
           </div>
 

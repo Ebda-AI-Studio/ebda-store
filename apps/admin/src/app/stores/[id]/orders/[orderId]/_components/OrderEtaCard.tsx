@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { ETA_RETURN_NO_REF_REASONS } from '@ebda/shared';
+import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '../../../../../../lib/api';
 
@@ -36,6 +37,7 @@ export function OrderEtaCard({ storeId, orderId }: { storeId: string; orderId: s
   const locale = useLocale();
   const [busy, setBusy] = useState<string | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});
+  const toast = useToast();
   const load = useCallback(async () => {
     const { data } = await apiGet<{ receipts: EtaReceiptRow[] }>(
       `/api/v1/stores/${storeId}/orders/${orderId}/eta`
@@ -120,10 +122,12 @@ export function OrderEtaCard({ storeId, orderId }: { storeId: string; orderId: s
                   disabled={!picked[r.id] || busy === r.id}
                   onClick={async () => {
                     setBusy(r.id);
-                    await apiPost(`/api/v1/stores/${storeId}/eta/receipts/${r.id}/return-reason`, {
-                      reason: picked[r.id],
-                    });
+                    const { error } = await apiPost(
+                      `/api/v1/stores/${storeId}/eta/receipts/${r.id}/return-reason`,
+                      { reason: picked[r.id] }
+                    );
                     setBusy(null);
+                    if (error) toast.error(error.message);
                     void load();
                   }}
                   variant="outline"
@@ -141,8 +145,12 @@ export function OrderEtaCard({ storeId, orderId }: { storeId: string; orderId: s
                 disabled={busy === r.id}
                 onClick={async () => {
                   setBusy(r.id);
-                  await apiPost(`/api/v1/stores/${storeId}/eta/receipts/${r.id}/retry`, {});
+                  const { error } = await apiPost(
+                    `/api/v1/stores/${storeId}/eta/receipts/${r.id}/retry`,
+                    {}
+                  );
                   setBusy(null);
+                  if (error) toast.error(error.message);
                   void load();
                 }}
                 variant="outline"

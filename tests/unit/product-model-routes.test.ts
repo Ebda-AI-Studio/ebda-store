@@ -61,9 +61,15 @@ vi.mock('../../apps/api/src/middleware/store-access', () => ({
 vi.mock('../../apps/api/src/middleware/tenant-context', () => ({
   tenantContext: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
-vi.mock('../../apps/api/src/middleware/security', () => {
+vi.mock('../../apps/api/src/middleware/security', async () => {
   const pass = (_req: Request, _res: Response, next: NextFunction) => next();
-  return { uploadLimiter: pass, dailyUploadLimiter: pass, writeLimiter: pass, auditLog: m.audit };
+  return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+    uploadLimiter: pass,
+    dailyUploadLimiter: pass,
+    writeLimiter: pass,
+    auditLog: m.audit,
+  };
 });
 vi.mock('../../apps/api/src/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.isFeatureEnabled },

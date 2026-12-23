@@ -50,7 +50,10 @@ const budget = { spent: false };
 vi.mock('../../../apps/api/src/lib/search/embed-budget', () => ({
   queryBudgetSpent: () => budget.spent,
 }));
-vi.mock('../../../apps/api/src/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('../../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('../../../apps/api/src/lib/buyer-identity', () => ({ ANONYMOUS_BUYER: 'anon' }));
 vi.mock('../../../apps/api/src/config', () => ({ config: { webUrl: 'https://web.example' } }));
 vi.mock('../../../apps/api/src/lib/definer', () => ({ lookupStore: vi.fn() }));

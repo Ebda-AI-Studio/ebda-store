@@ -33,9 +33,11 @@ vi.mock('@api/middleware/auth', () => {
     rejectImpersonated: pass,
   };
 });
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = (_q: unknown, _r: unknown, next: () => void) => next();
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     authLimiter: pass,
     authIpFailureLimiter: pass,
     passkeyBeginLimiter: pass,

@@ -532,7 +532,7 @@ const PWA_KEYS = [
   ...PWA_TEXT,
   'themeColor',
   'backgroundColor',
-  'installPromptEnabled',
+  'installMessageEnabled',
   'offlineEnabled',
   'display',
 ] as const;
@@ -546,15 +546,15 @@ const PWA_LABELS: Record<string, [string, string]> = {
   descriptionAr: ['وصف التطبيق (عربي)', 'App description (Arabic)'],
   themeColor: ['لون التطبيق', 'Theme colour'],
   backgroundColor: ['لون الخلفية', 'Background colour'],
-  installPromptEnabled: ['اقتراح تثبيت التطبيق', 'Install prompt'],
-  offlineEnabled: ['العمل بدون إنترنت', 'Works offline'],
+  installMessageEnabled: ['اقتراح تثبيت التطبيق', 'Install prompt'],
+  offlineEnabled: ['رسالة انقطاع النت', 'No-internet notice'],
   display: ['شكل العرض', 'Display mode'],
 };
 const pwaSettingsUpdate = change<Rec>({
   name: 'pwa_settings_update',
   capabilityId: 'store.pwa',
   description:
-    "Change the store's installable phone app (PWA): switch it on or off, the app name and short name (12 characters max, English and Arabic), description, theme and background colours (#RRGGBB), the install prompt, offline mode and display mode. Icons need an image upload and stay on the screen. Say: 'خلي متجري يتثبت على الموبايل', 'make my store installable', 'غير اسم التطبيق'. Needs a plan with the phone app.",
+    "Change the store's installable phone app (PWA): switch it on or off, the app name and short name (12 characters max, English and Arabic), description, theme and background colours (#RRGGBB), the install message, the no-internet notice and display mode. Icons need an image upload and stay on the screen. Say: 'خلي متجري يتثبت على الموبايل', 'make my store installable', 'غير اسم التطبيق'. Needs a plan with the phone app.",
   schema: (() => {
     const base = shape<Rec>(
       {
@@ -567,8 +567,8 @@ const pwaSettingsUpdate = change<Rec>({
         descriptionAr: f.text('App description in Arabic.', { max: 500 }),
         themeColor: hex('Theme colour as #RRGGBB.'),
         backgroundColor: hex('Background colour as #RRGGBB.'),
-        installPromptEnabled: f.bool('Offer shoppers to install the app.'),
-        offlineEnabled: f.bool('Let the app open without internet.'),
+        installMessageEnabled: f.bool('Show shoppers a small message to install the app.'),
+        offlineEnabled: f.bool('Show a short notice when the shopper has no internet.'),
         display: f.enum(
           ['fullscreen', 'standalone', 'minimal-ui', 'browser'],
           'How the app is shown.'

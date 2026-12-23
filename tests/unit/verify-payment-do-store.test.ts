@@ -97,9 +97,11 @@ vi.mock('@api/lib/edge-cache', () => ({ setEdgeCache: vi.fn() }));
 vi.mock('@api/lib/db-retry', () => ({
   retryTransientRead: (fn: () => unknown) => fn(),
 }));
-vi.mock('@api/middleware/security', () => {
+vi.mock('@api/middleware/security', async () => {
   const pass = (_req: unknown, _res: unknown, next: () => void) => next();
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     publicLimiter: pass,
     publicTenantLimiter: pass,
     storeResolveLimiter: pass,

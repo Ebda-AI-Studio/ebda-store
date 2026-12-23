@@ -4,13 +4,13 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 
-const productAgg = vi.fn();
-const variantAgg = vi.fn();
+const dearestProduct = vi.fn();
+const dearestVariant = vi.fn();
 vi.mock('@api/lib/repo-factory', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   storeDb: async () => ({
-    product: { aggregate: productAgg },
-    productVariant: { aggregate: variantAgg },
+    product: { aggregate: dearestProduct },
+    productVariant: { findFirst: dearestVariant },
   }),
 }));
 
@@ -18,21 +18,21 @@ const { catalogueMaxPrice, priceRangeWhere } = await import('@api/services/produ
 
 describe('catalogueMaxPrice', () => {
   it('is the larger of the dearest product and the dearest variant, scoped to this store public active products', async () => {
-    productAgg.mockResolvedValue({ _max: { price: 500_000 } });
-    variantAgg.mockResolvedValue({ _max: { price: 740_000 } });
+    dearestProduct.mockResolvedValue({ _max: { price: 500_000 } });
+    dearestVariant.mockResolvedValue({ price: 740_000 });
     expect(await catalogueMaxPrice('s1')).toBe(740_000);
-    expect(productAgg.mock.calls[0]![0].where).toMatchObject({
+    expect(dearestProduct.mock.calls[0]![0].where).toMatchObject({
       storeId: 's1',
       status: 'active',
       audience: 'public',
     });
-    expect(variantAgg.mock.calls[0]![0].where.product).toMatchObject({ storeId: 's1' });
+    expect(dearestVariant.mock.calls[0]![0].where.product).toMatchObject({ storeId: 's1' });
   });
   it('is 0 for an empty store or one with no variant prices (the web then keeps its default)', async () => {
-    productAgg.mockResolvedValue({ _max: { price: null } });
-    variantAgg.mockResolvedValue({ _max: { price: null } });
+    dearestProduct.mockResolvedValue({ _max: { price: null } });
+    dearestVariant.mockResolvedValue(null);
     expect(await catalogueMaxPrice('s1')).toBe(0);
-    productAgg.mockResolvedValue({ _max: { price: 90_000 } });
+    dearestProduct.mockResolvedValue({ _max: { price: 90_000 } });
     expect(await catalogueMaxPrice('s1')).toBe(90_000);
   });
 });

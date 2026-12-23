@@ -85,6 +85,9 @@ export interface DataTableColumn<T> {
   alignEnd?: boolean;
   /** Optional CSS for the desktop `<th>` / `<td>` (e.g. width, padding). */
   className?: string;
+  /** Keep this column at the end edge of the desktop table while the others scroll (foundation TABLE-PINNED-ACTIONS-1222).
+   *  Its styles are the foundation's `.ebda-pin-end`; only the last column may take it. */
+  pinEnd?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -106,6 +109,8 @@ interface DataTableProps<T> {
    *  2200/2225) — a bare optional prop let every admin table ship with no
    *  accessible name. */
   ariaLabel: string;
+  /** Narrower cell padding below 1536px, for a table with so many columns that some would sit under the pinned one. */
+  dense?: boolean;
 }
 
 /**
@@ -141,7 +146,9 @@ export function DataTable<T>({
   onRowClick,
   alwaysCards = false,
   ariaLabel,
+  dense = false,
 }: DataTableProps<T>) {
+  const padX = dense ? 'px-2 2xl:px-4' : 'px-4';
   // Called unconditionally, before the early return below, per the rules of
   // hooks — this is also why the decision can't just live in a plain `if`.
   const isDesktop = useIsDesktopTable();
@@ -165,7 +172,13 @@ export function DataTable<T>({
     <>
       {/* Desktop table */}
       {showDesktopTable && (
-        <div className="overflow-x-auto rounded-md border border-border bg-card">
+        <div
+          className={`overflow-x-auto rounded-md border border-border bg-card ${
+            columns.some(c => c.pinEnd)
+              ? 'ebda-table-scroll [--ebda-table-ground:hsl(var(--card))] [--ebda-table-line:hsl(var(--border))] [--ebda-layer-sticky:10]'
+              : ''
+          }`}
+        >
           <table className="w-full text-sm" aria-label={ariaLabel}>
             <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -173,9 +186,14 @@ export function DataTable<T>({
                   <th
                     key={i}
                     scope="col"
-                    className={`px-4 py-3 font-medium ${
+                    className={`${padX} py-3 font-medium ${
                       c.alignEnd ? 'text-end' : 'text-start'
-                    } ${c.className ?? ''}`}
+                    } ${c.className ?? ''} ${
+                      // the header row is tinted: the pinned header carries the same tint over an opaque ground
+                      c.pinEnd
+                        ? 'ebda-pin-end [--ebda-table-ground:color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))]'
+                        : ''
+                    }`}
                   >
                     {c.header}
                   </th>
@@ -192,9 +210,9 @@ export function DataTable<T>({
                   {columns.map((c, ci) => (
                     <td
                       key={ci}
-                      className={`px-4 py-3 ${
+                      className={`${padX} py-3 ${
                         c.alignEnd ? 'text-end' : 'text-start'
-                      } ${c.className ?? ''}`}
+                      } ${c.className ?? ''} ${c.pinEnd ? 'ebda-pin-end' : ''}`}
                     >
                       {/* bdi isolates the cell value from the surrounding
                           paragraph direction — without it, a neutral-character

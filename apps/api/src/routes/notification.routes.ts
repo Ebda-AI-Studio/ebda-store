@@ -4,6 +4,7 @@ import { z } from 'zod/v3';
 import { prisma } from '@ebda/database';
 import { FeatureKey } from '@ebda/shared';
 import { requireRecentLogin } from '../middleware/require-mfa';
+import { adminReadLimiter } from '../middleware/security';
 import {
   authenticate,
   authorize,
@@ -125,6 +126,7 @@ const adminMiddleware = [authenticate, authorize('store_admin', 'super_admin'), 
 router.get(
   '/:storeId/notifications/configs',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -155,6 +157,7 @@ router.get(
 router.get(
   '/:storeId/notifications/configs/:channel',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, channel } = req.params;
@@ -269,6 +272,7 @@ router.post(
 router.get(
   '/:storeId/notifications/events',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -338,6 +342,7 @@ router.put(
 router.get(
   '/:storeId/notifications/logs',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -404,6 +409,7 @@ router.get(
 router.get(
   '/:storeId/notifications/stats',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;

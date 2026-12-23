@@ -161,7 +161,7 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
                 type="button"
                 onClick={() => setOpenFaqIndex(openFaqIndex === index ? null : index)}
                 aria-expanded={openFaqIndex === index}
-                className="flex w-full items-center justify-between p-6 text-left"
+                className="flex w-full items-center justify-between p-6 text-start"
               >
                 <span className="font-medium text-foreground">{faq.question}</span>
                 <svg
@@ -212,7 +212,7 @@ export default function FAQClient({ storeFaqs = [], storeHowtos = [] }: FAQClien
                     type="button"
                     onClick={() => setOpenHowtoIndex(openHowtoIndex === index ? null : index)}
                     aria-expanded={openHowtoIndex === index}
-                    className="flex w-full items-center justify-between p-6 text-left"
+                    className="flex w-full items-center justify-between p-6 text-start"
                   >
                     <span className="font-medium text-foreground">{h.title}</span>
                     <svg

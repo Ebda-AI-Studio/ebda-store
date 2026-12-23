@@ -107,3 +107,15 @@ describe('BundleLine: the no-image placeholder is contained (tap-target guard fi
     }
   );
 });
+
+describe.each(['card', 'row'] as const)('BundleLine refused box (%s)', variant => {
+  it('says what a refused product line says, and not "out of stock"', () => {
+    const { container } = render(
+      <BundleLine {...base} variant={variant} quantity={1} available={0} unavailable />
+    );
+    expect(container.querySelector('[data-cart-line-unavailable]')?.textContent).toBe(
+      'No longer available — remove it to check out'
+    );
+    expect(note(container)).toBeNull();
+  });
+});

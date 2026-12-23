@@ -489,9 +489,8 @@ const PERSONAL_SCRUB = `payer_name = NULL, payer_address = NULL, payer_mobile = 
   receiver_handle = NULL, receiver_mobile = NULL, note = NULL, extracted = NULL, personal_scrubbed_at = ?`;
 
 /**
- * Retention (M-025): scrub the personal fields 180 days after a final decision, and list the screenshots that are due to be
- * deleted (approved; rejected / voided after 30 days; drafts after 30 days; undecided after 90 days; scrubbed but kept).
- * The Worker deletes each object and then calls `markImageDeleted`. Idempotent.
+ * Retention (M-025): scrub the personal fields 180 days after a final decision. No screenshot is due for deletion, a
+ * rejected one included (LEGAL-KEEP-REJECTED-1223), so `dueImages` is empty. Idempotent.
  */
 export function sweepRetention(
   db: SyncSql,
@@ -500,29 +499,18 @@ export function sweepRetention(
   const now = a.now ?? Date.now();
   const day = 86_400_000;
   return db.transactionSync(() => {
-    const due = db
-      .all(
-        `SELECT id, storage_key FROM instapay_order_receipts WHERE store_id = ?1 AND image_deleted_at IS NULL AND (
-           status = 'approved'
-           OR (status = 'voided' AND reviewed_at < ?2)
-           OR (status = 'draft' AND created_at < ?2)
-           OR (status = 'submitted' AND submitted_at < ?3)
-           OR (personal_scrubbed_at IS NOT NULL AND status <> 'rejected')) LIMIT 500`,
-        [a.storeId, now - 30 * day, now - 90 * day]
-      )
-      .map(r => ({ id: r.id as string, storageKey: r.storage_key as string }));
     const res = db.run(
       `UPDATE instapay_order_receipts SET ${PERSONAL_SCRUB} WHERE store_id = ? AND personal_scrubbed_at IS NULL AND (
          (status IN ('approved','rejected','voided') AND reviewed_at < ?) OR (status = 'submitted' AND submitted_at < ?))`,
       [now, a.storeId, now - 180 * day, now - 180 * day]
     );
-    return { dueImages: due, scrubbed: res.changes };
+    return { dueImages: [], scrubbed: res.changes };
   });
 }
 
 /**
- * The shopper's erasure: the receipts of the given orders lose their personal fields and are marked, so the next retention
- * sweep deletes their screenshots. Called by the StoreDO's customer erasure with the DO's own order ids, in its section.
+ * The shopper's erasure: the receipts of the given orders lose their personal fields and are marked; every
+ * screenshot is kept and locked. Called by the StoreDO's customer erasure with the DO's own order ids, in its section.
  */
 export function scrubReceiptsForOrders(
   db: SyncSql,

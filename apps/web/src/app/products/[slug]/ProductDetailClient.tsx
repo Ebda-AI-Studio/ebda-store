@@ -375,14 +375,15 @@ export default function ProductDetailClient({
   const pdpScale = pageTextScale(pdp?.textScale);
   const pdpDensity = pageDensityStyle(pdp?.density);
   // Decision (b), L-03 (W2a): an image-led look (`density: 'airy'`, design.md § "Image-led looks")
-  // shows the gallery edge to edge below `sm`, at 4:5 unless the merchant chose a gallery aspect;
+  // shows the gallery edge to edge below `sm`, at 4:5 unless the merchant chose a gallery aspect. That
+  // 4:5 is never taller than about half the screen, so the price shows (question 103, Dahab's cap);
   // from `sm` it is the capped gallery every store has. Every other store is unchanged.
   const airyGallery = store?.theme?.density === 'airy';
   const merchantGalleryAspect = pdp?.imageAspect ?? resolvedLayout?.productsPage?.pdpImageAspect;
   const galleryFrameClass = airyGallery
     ? `relative ${
         !merchantGalleryAspect || merchantGalleryAspect === 'auto'
-          ? 'aspect-[4/5] sm:aspect-[3/4]'
+          ? 'aspect-[4/5] sm:aspect-[3/4] max-sm:max-h-[52svh]'
           : pdpAspectClass
       } -mx-4 w-[calc(100%+2rem)] max-w-none rounded-none sm:mx-auto sm:w-full sm:max-w-[400px] sm:rounded-[var(--radius)] lg:max-w-[600px] overflow-hidden bg-gradient-to-br from-primary/5 to-primary/10`
     : `relative ${pdpAspectClass} mx-auto max-w-[280px] sm:max-w-[400px] lg:max-w-[600px] overflow-hidden rounded-[var(--radius)] bg-gradient-to-br from-primary/5 to-primary/10`;
@@ -532,6 +533,8 @@ export default function ProductDetailClient({
         category: product.categories?.[0]?.category?.name,
         // Pass the variantId so the backend can track the correct SKU
         variantId: selectedVariant?.id,
+        variantTitle: selectedVariant?.name,
+        variantTitleAr: selectedVariant?.nameAr,
         note: cleanNote(note) ?? undefined,
       },
       quantity

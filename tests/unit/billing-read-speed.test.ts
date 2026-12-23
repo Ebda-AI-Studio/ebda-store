@@ -52,7 +52,9 @@ vi.mock('@api/middleware/auth', () => ({
 }));
 vi.mock('@api/middleware/require-mfa', () => ({ requireMfaEnrolled: pass }));
 vi.mock('@api/middleware/store-access', () => ({ requireStoreAccess: pass }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   uploadLimiter: pass,
   dailyUploadLimiter: pass,
   auditLog: vi.fn(),

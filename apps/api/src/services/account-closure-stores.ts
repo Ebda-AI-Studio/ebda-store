@@ -1,4 +1,5 @@
-import { BRAND } from '@ebda/shared';
+import { BRAND, STORE_DELETION_HOLD_NOTE } from '@ebda/shared';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
 import { AppError } from '../middleware/error-handler';
 import type { DeletionRequest } from './store-deletion.service';
 
@@ -26,6 +27,12 @@ type Standing =
   | 'running'
   | 'open'
   | 'unreadable';
+
+/** While deletions are on hold a request is only recorded: there is no date to wait for. */
+const RECORDED: { en: Line; ar: Line } = {
+  en: n => `Your request to delete "${n}" is recorded, and nothing has been deleted.`,
+  ar: n => `طلبك بمسح «${n}» اتسجّل، ومفيش حاجة اتمسحت.`,
+};
 
 function standingOf(store: OwnedStore, billed: ReadonlySet<string>, now: number): Standing {
   if (store.name === null) return 'unreadable';
@@ -98,20 +105,30 @@ export function ownerStillOwnsStores(
     standing: standingOf(s, billed, now),
     date: (s.deletionRequest?.executeAfter ?? '').slice(0, 10),
   }));
+  const held = storeDeletionHeld();
+  const dated = (standing: Standing) => standing === 'scheduled' || standing === 'due';
   const lines = (lang: 'en' | 'ar') =>
-    rows.map(r => LINE[r.standing][lang](r.store.name ?? '', r.date)).join(' ');
+    rows
+      .map(r =>
+        (held && dated(r.standing) ? RECORDED : LINE[r.standing])[lang](r.store.name ?? '', r.date)
+      )
+      .join(' ');
   const several = stores.length > 1;
   const messageEn = [
     'Your account was not closed and nothing was deleted, because you still own a store.',
     lines('en'),
     ...(several ? ['Delete your oldest store last.'] : []),
-    'A store is deleted no sooner than 14 days after you ask, and you can cancel until the deletion starts. Once no store is left, come back here and close your account.',
+    held
+      ? STORE_DELETION_HOLD_NOTE.en
+      : 'A store is deleted no sooner than 14 days after you ask, and you can cancel until the deletion starts. Once no store is left, come back here and close your account.',
   ].join(' ');
   const messageAr = [
     'حسابك متقفلش ومفيش حاجة اتمسحت، لأنك لسه مالك متجر.',
     lines('ar'),
     ...(several ? ['امسح أقدم متجر عندك في الآخر.'] : []),
-    'المتجر مش بيتمسح قبل 14 يوم من طلبك، وتقدر تلغي لحد ما المسح يبدأ. وأول ما متاجرك كلها تتمسح، ارجع هنا واقفل حسابك.',
+    held
+      ? STORE_DELETION_HOLD_NOTE.ar
+      : 'المتجر مش بيتمسح قبل 14 يوم من طلبك، وتقدر تلغي لحد ما المسح يبدأ. وأول ما متاجرك كلها تتمسح، ارجع هنا واقفل حسابك.',
   ].join(' ');
   return new AppError(
     409,
@@ -124,7 +141,7 @@ export function ownerStillOwnsStores(
         id: r.store.id,
         name: r.store.name,
         standing: r.standing,
-        ...(r.standing === 'scheduled' ? { deletedOn: r.date } : {}),
+        ...(r.standing === 'scheduled' && !held ? { deletedOn: r.date } : {}),
       })),
     }
   );

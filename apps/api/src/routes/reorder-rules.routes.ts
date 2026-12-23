@@ -13,7 +13,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { runInStoreCtx } from '../lib/jobs/store-db';
 import {
   createReorderRule,
@@ -78,6 +78,7 @@ router.get(
   '/:storeId/stock/reorder-rules',
   ...gate,
   requireStoreAccess,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const data = await runInStoreCtx(req.params.storeId, () =>

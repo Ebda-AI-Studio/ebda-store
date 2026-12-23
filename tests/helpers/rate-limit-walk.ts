@@ -42,7 +42,8 @@ interface Inherited {
   limiter: boolean;
 }
 const norm = (p: string) => p.replace(/:\w+/g, ':p');
-const covers = (mwPrefix: string, full: string) => {
+/** Does middleware mounted at `mwPrefix` run for the route `full`? */
+export const covers = (mwPrefix: string, full: string) => {
   const a = norm(mwPrefix);
   const b = norm(full);
   return a === '' || b === a || b.startsWith(a.endsWith('/') ? a : `${a}/`);
@@ -72,4 +73,32 @@ export function unlimitedAuthenticatedGets(root: Layer[]): string[] {
   };
   walk(root, '', []);
   return [...new Set(out)].sort();
+}
+
+/**
+ * Signed-in GET routes where one of the per-person limiters runs before the sign-in: with no user yet it counts per address, so
+ * the staff of one shop behind one address would share a counter.
+ */
+export function limitersBeforeSignIn(root: Layer[], perPerson: unknown[]): string[] {
+  const out: string[] = [];
+  const walk = (stack: Layer[], prefix: string, inherited: Inherited[]) => {
+    const here: Inherited[] = [...inherited];
+    for (const l of stack) {
+      if (l.route) {
+        const hs = l.route.stack.map(x => x.handle);
+        const at = hs.findIndex(h => perPerson.includes(h));
+        if (!l.route.methods.get || at < 0) continue;
+        const full = `${prefix}${l.route.path}`;
+        const signedIn = here.some(m => m.auth && covers(m.prefix, full));
+        if (!signedIn && hs.slice(at).some(isAuth)) out.push(`GET ${full}`);
+      } else if (Array.isArray(l.handle?.stack)) {
+        walk(l.handle.stack, prefix + mountPrefix(l), here);
+      } else {
+        const p = prefix + mountPrefix(l);
+        here.push({ prefix: p, auth: isAuth(l.handle), limiter: isLimiter(l.handle) });
+      }
+    }
+  };
+  walk(root, '', []);
+  return out;
 }

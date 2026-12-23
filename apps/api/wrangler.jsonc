@@ -29,6 +29,8 @@
   // No `__name(fn, "name")` wrapper per function/class (Ruling BUNDLE-BUDGET-5): -243 KB. Nothing in first-party code reads
   // `fn.name` / `constructor.name` (grepped); DO and entrypoint exports keep their export names; stack traces never used it.
   "keep_names": false,
+  // row 3841: the barcode shape outlines leave worker.js (packages/shared/src/barcode/shapes.ts, apps/api/src/lib/barcode-shapes.ts)
+  "define": { "EBDA_BARCODE_SHAPES_AS_MODULE": "true" },
   "upload_source_maps": true,
   // Launch traffic: Workers Logs head-sample 10% (cost). Logpush below is the full archive; Sentry catches 100% of errors.
   // TRACES-WINDOW-1: Workers traces at 1% (docs/rulings/TRACES-WINDOW-1.md), free until 2026-12-01; keep-or-revert decided by 2026-11-28.

@@ -9,6 +9,8 @@ vi.mock('@api/middleware/security', async () => {
     await vi.importActual<typeof import('express-rate-limit')>('express-rate-limit')
   ).default;
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     makeRateLimitStore: () => undefined,
     rateLimitRedisClient: () => null,
     // the order-status limiter is a PLANNED limiter (PERF-BATCH-1): here the real express-rate-limit with its in-memory store and the SAME options

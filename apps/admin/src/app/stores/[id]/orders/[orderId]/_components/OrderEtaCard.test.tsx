@@ -2,8 +2,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { apiGet, apiPost } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn() }));
+const { apiGet, apiPost, toastError } = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiPost: vi.fn(),
+  toastError: vi.fn(),
+}));
 vi.mock('../../../../../../lib/api', () => ({ apiGet, apiPost }));
+vi.mock('@ebda/ui', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useToast: () => ({ error: toastError, success: vi.fn() }),
+}));
 vi.mock('next-intl', () => {
   const t = Object.assign((key: string) => key, { has: () => true });
   return { useTranslations: () => t, useLocale: () => 'en' };
@@ -83,6 +91,14 @@ describe('OrderEtaCard', () => {
         reason: 'B',
       })
     );
+  });
+
+  it('says why when "issue again" is refused', async () => {
+    apiGet.mockResolvedValue({ data: { receipts: [row({ status: 'failed' })] } });
+    apiPost.mockResolvedValue({ data: null, error: { code: 'X', message: 'not now' } });
+    render(<OrderEtaCard storeId="s" orderId="o" />);
+    fireEvent.click(await screen.findByText('issueAgain'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('not now'));
   });
 
   it('shows no picker for other manual or non-return rows', async () => {

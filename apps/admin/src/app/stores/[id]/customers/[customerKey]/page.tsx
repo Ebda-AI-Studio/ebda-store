@@ -12,6 +12,8 @@ import { EraseCustomerModal } from './_components/EraseCustomerModal';
 import { CustomerWalletCard } from './_components/CustomerWalletCard';
 import { CustomerSignInCard } from './_components/CustomerSignInCard';
 import { useFeatures } from '../../../../../hooks/useFeatures';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
 interface CustomerGroupOption {
@@ -213,19 +215,12 @@ export default function CustomerDetailPage() {
   // contact details. A fully anonymous guest (neither) has nothing to key on.
   const canGroup = Boolean(customer && (customer.phone || customer.email));
 
-  useEffect(() => {
-    if (!storeId || !canGroup) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await apiGet<{ groups: CustomerGroupOption[] }>(
-        `/api/v1/stores/${storeId}/customer-groups`
-      );
-      if (!cancelled && data) setGroups(data.groups);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId, canGroup]);
+  const groupsLoad = useLoad<{ groups: CustomerGroupOption[] }>(
+    storeId && canGroup ? `/api/v1/stores/${storeId}/customer-groups` : null,
+    data => {
+      if (data) setGroups(data.groups);
+    }
+  );
 
   const assignGroup = useCallback(
     async (groupId: string | null) => {
@@ -581,6 +576,13 @@ export default function CustomerDetailPage() {
                           </select>
                         </dd>
                       </div>
+                    )}
+                    {canGroup && groupsLoad.loadError && (
+                      <ErrorState
+                        compact
+                        message={groupsLoad.loadError}
+                        onRetry={groupsLoad.retry}
+                      />
                     )}
                     {groupError && (
                       <p className="text-end text-xs text-destructive-ink">{groupError}</p>

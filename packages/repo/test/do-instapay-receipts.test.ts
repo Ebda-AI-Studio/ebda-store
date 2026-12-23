@@ -220,7 +220,7 @@ describe('InstaPay order receipts on the DO', () => {
     expect(r.op('receiptGet', { receiptId: id }).extracted).toEqual({ a: 1 });
     expect(scrubReceiptsForOrders(r.db, { orderIds: ['o1'] })).toBe(6);
     expect(r.op('receiptGet', { receiptId: id }).extracted).toBeNull();
-    expect(r.op('receiptSweep', {}).dueImages).toHaveLength(6); // scrubbed rows keep an image until it is deleted
+    expect(r.op('receiptSweep', {}).dueImages).toHaveLength(0); // drafts can still be approved: their images are kept
     expect(r.op('receiptImageDeleted', { receiptId: id }).alreadyDeleted).toBe(false);
     expect(r.op('receiptImageDeleted', { receiptId: id }).alreadyDeleted).toBe(true);
   });
