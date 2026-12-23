@@ -12,14 +12,19 @@ import { countTapTargets, measureTapTargets } from '../tap-targets/measure';
 const STORE = '0a0b0c0d-0000-4000-8000-00000000e2e0';
 const S = `/stores/${STORE}`;
 
+/**
+ * `shows`: one thing only THIS screen renders, waited for before measuring. Without it the buttons of the frame alone satisfy the control
+ * count and an empty screen is green.
+ */
+type Flow = { name: string; path: string; shows: RegExp };
 /** One-handed merchant flows: 48 px. */
-const ONE_HANDED_FLOWS: Array<{ name: string; path: string }> = [
-  { name: 'dashboard', path: S },
-  { name: 'orders inbox', path: `${S}/orders` },
+const ONE_HANDED_FLOWS: Flow[] = [
+  { name: 'dashboard', path: S, shows: /48,216|٤٨٬٢١٦/ }, // the revenue fixture
+  { name: 'orders inbox', path: `${S}/orders`, shows: /ORD-TEST-1/ },
 ];
 /** Every other checked admin screen: 44 px. */
-const OTHER_FLOWS: Array<{ name: string; path: string }> = [
-  { name: 'coupons', path: `${S}/coupons` },
+const OTHER_FLOWS: Flow[] = [
+  { name: 'coupons', path: `${S}/coupons`, shows: /No coupons yet|مفيش كوبونات لسه/ },
 ];
 const ONE_HANDED_MIN = 48;
 const MIN = 44;
@@ -72,10 +77,14 @@ const fixtures: Record<string, unknown> = {
   '/coupons': { coupons: [], groups: [] },
 };
 
-async function open(page: Page, path: string, overrides: Record<string, unknown> = {}) {
+async function open(
+  page: Page,
+  { path, shows }: Pick<Flow, 'path' | 'shows'>,
+  overrides: Record<string, unknown> = {}
+) {
   const lang = test.info().project.metadata.locale as string;
   const baseURL = test.info().project.use.baseURL!;
-  await page.setViewportSize({ width: 390, height: 844 });
+  // the project's own viewport is what is measured (390x844 or 1280x800, playwright.builder.config.ts)
   await page.context().addCookies([{ name: 'admin-lang', value: lang, url: baseURL }]);
   await page.addInitScript(() => localStorage.setItem('accessToken', 'e2e'));
   const headers = {
@@ -100,13 +109,27 @@ async function open(page: Page, path: string, overrides: Record<string, unknown>
     });
   });
   await page.goto(path);
-  await expect(page.locator('main').first()).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page.locator('main').getByText(shows).locator('visible=true').first(),
+    `the screen's own content at ${path}`
+  ).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(1500);
   await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
 }
 
+/**
+ * DESKTOP (register row 1096): the same screens at 1280 px are a ratchet. A screen may have no more controls under 44 px than recorded
+ * here (key `<language>:<screen>`; a missing key means none). Only lower a number. The 48 px one-handed rule is a phone rule: 390 only.
+ */
+const DESKTOP_BACKLOG: Record<string, number> = {};
+
+const isDesktop = () => test.info().project.name.endsWith('-1280');
+
 test.beforeEach(() => {
-  test.skip(!test.info().project.name.endsWith('-390'), 'measured at 390 px once per language');
+  test.skip(
+    !/-(390|1280)$/.test(test.info().project.name),
+    'measured at 390 and 1280 px once per language'
+  );
 });
 
 /**
@@ -119,10 +142,35 @@ const cases = [
   ...OTHER_FLOWS.map(f => ({ ...f, tap48: false })),
 ];
 for (const f of cases) {
+  test(`admin ${f.name}: desktop controls under 44 px do not grow at 1280`, async ({ page }) => {
+    test.skip(!isDesktop(), 'the 1280 ratchet');
+    await open(page, f);
+    expect(page.viewportSize()?.width).toBe(1280);
+    expect(await countTapTargets(page), 'the screen rendered controls').toBeGreaterThan(3);
+    const small = async () =>
+      (await measureTapTargets(page, MIN)).filter(x => !x.exempt && !ALLOW.includes(x.label));
+    const found = await small();
+    const key = `${test.info().project.metadata.locale}:${f.name}`;
+    expect(
+      found.length,
+      `${key}: controls under ${MIN} px at 1280\n${found.map(x => `${x.label} ${x.hitWidth}x${x.hitHeight} | ${x.path}`).join('\n')}`
+    ).toBeLessThanOrEqual(DESKTOP_BACKLOG[key] ?? 0);
+    // the guard can fail: one new 20 px button is reported on top of what is there
+    await page.evaluate(() => {
+      const b = document.createElement('button');
+      b.textContent = 'x';
+      b.style.cssText =
+        'position:fixed;top:40%;left:40%;width:20px;height:20px;padding:0;min-width:0;min-height:0;z-index:2147483647';
+      document.body.appendChild(b);
+    });
+    expect((await small()).length, 'an undersized control is caught').toBeGreaterThan(found.length);
+  });
+
   test(`admin ${f.name}: every control is at least 44 px${f.tap48 ? ', the one-handed ones 48 px' : ''} at 390`, async ({
     page,
   }) => {
-    await open(page, f.path);
+    test.skip(isDesktop(), 'the phone floor');
+    await open(page, f);
     // a blank or error shell measures zero offenders and would pass
     expect(await countTapTargets(page), 'the screen rendered controls').toBeGreaterThan(3);
     const keep = (x: { exempt?: string; label: string }) => !x.exempt && !ALLOW.includes(x.label);
@@ -150,7 +198,8 @@ for (const f of cases) {
 test('order inbox: the 48 px label toggles the 20 px checkbox without opening the row', async ({
   page,
 }) => {
-  await open(page, `${S}/orders`, {
+  test.skip(isDesktop(), 'the phone floor');
+  await open(page, ONE_HANDED_FLOWS[1]!, {
     '/orders': {
       orders: [
         {
