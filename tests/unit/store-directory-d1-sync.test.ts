@@ -89,6 +89,10 @@ const base = (over: Record<string, unknown> = {}) => ({
   emailDomainVerifiedAt: null,
   billingSuspendedReason: null,
   billingSuspendedAt: null,
+  // the columns the branch mirrors into D1 and the Postgres row always carries
+  platformSuspendedReason: null,
+  platformSuspendedAt: null,
+  statusRevision: 0,
   deletedAt: null,
   ...over,
 });
@@ -96,7 +100,16 @@ const base = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec(
-    ['0001_init.sql', '0002_invariants.sql']
+    // The late platform migrations that add a column the directory sync writes: a real D1 has run these, and a
+    // schema that stops at 0002 has no platform_suspended_reason or status_revision for a full-row sync to write.
+    [
+      '0001_init.sql',
+      '0002_invariants.sql',
+      '0031_store_platform_hold.sql',
+      '0032_store_platform_hold_backfill.sql',
+      '0033_store_status_revision.sql',
+      '0034_store_status_revision_trigger.sql',
+    ]
       .map(f =>
         fs.readFileSync(
           new URL(`../../packages/cf-schema/migrations/platform/${f}`, import.meta.url),
