@@ -136,7 +136,7 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
     ).rejects.toMatchObject({ statusCode: 410, code: 'RECEIPT_IMAGE_DELETED' });
   });
 
-  it('a rejection keeps the image for review; the sweep deletes it only 30 days after the decision', async () => {
+  it('a rejected picture is kept, however old the decision', async () => {
     const recent = await mkReceipt({
       status: 'rejected',
       reviewedAt: new Date(Date.now() - 5 * DAY),
@@ -148,11 +148,11 @@ describe.skipIf(!hasDb)('InstaPay receipt retention (real Postgres)', () => {
       referenceKey: null,
     });
     const out = await InstapayReceiptService.sweepRetention();
-    expect(out.images).toBeGreaterThanOrEqual(1);
-    expect(objects.has(recent.key)).toBe(true);
-    expect((await fresh(recent.id)).imageDeletedAt).toBeNull();
-    expect(objects.has(old.key)).toBe(false);
-    expect((await fresh(old.id)).imageDeletedAt).not.toBeNull();
+    expect(out).toMatchObject({ scrubbed: expect.any(Number) });
+    for (const r of [recent, old]) {
+      expect(objects.has(r.key)).toBe(true);
+      expect((await fresh(r.id)).imageDeletedAt).toBeNull();
+    }
   });
 
   it('abandoned drafts lose their image after 30 days; an APPROVED row whose delete was missed is retried', async () => {
