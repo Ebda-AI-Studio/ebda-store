@@ -45,6 +45,12 @@ const storeConfigs = [
 const loaded = () =>
   vi.mocked(apiGet).mockResolvedValue({ data: { storeConfigs }, error: null } as never);
 
+/** The strip's own read of the settings. Other cards on the page read their own endpoints through the same apiGet. */
+const settingsReads = () =>
+  vi
+    .mocked(apiGet)
+    .mock.calls.filter(([url]) => String(url).includes('/api/v1/payment-settings/store/')).length;
+
 describe('payment settings strip', () => {
   it('keeps the refusal on screen after reading the settings again', async () => {
     loaded();
@@ -55,7 +61,7 @@ describe('payment settings strip', () => {
     });
     render(<PaymentSettingsPage />);
     fireEvent.click(await screen.findByText('kashier'));
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(settingsReads()).toBe(2));
     expect(await screen.findByText('boom')).toBeTruthy();
   });
 
@@ -77,10 +83,10 @@ describe('payment settings strip', () => {
     fireEvent.click(await screen.findByText('kashier'));
     fireEvent.click(await screen.findByRole('button', { name: 'connect.enable.confirmLabel' }));
     expect(screen.getByRole('button', { name: /connect\.enable\.testing/ })).toBeTruthy();
-    expect(apiGet).toHaveBeenCalledTimes(1);
+    expect(settingsReads()).toBe(1);
     await act(async () => answer());
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(apiGet).toHaveBeenCalledTimes(2);
+    expect(settingsReads()).toBe(2);
     expect(screen.getByText('connect.enable.activated')).toBeTruthy();
   });
 });
