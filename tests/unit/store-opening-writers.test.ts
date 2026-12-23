@@ -56,7 +56,6 @@ function openingWrites(src: string): Array<{ call: string; before: string; after
 const HOLDS = 'services/store-holds.ts';
 /** Raw SQL that sets a status: a deleted store's directory row, and the drift repair, which never loosens one. Nothing else may. */
 const SQL_STATUS_WRITERS = [
-  'lib/store-directory-reconcile.ts (sql)',
   'lib/store-directory-sync.ts (sql)',
   'lib/store-tombstone.ts (sql)',
 ];
