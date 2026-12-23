@@ -8,8 +8,13 @@ import {
 import { LEGAL_AR } from './legal-ar';
 import { LEGAL_EN } from './legal-en';
 import type { LegalPages } from './legal-types';
+import { builtLooks, builtLookTemplates } from '@ebda/shared';
 import { DAY_15 } from './setup-help';
 import type { Locale } from './site';
+
+/** Template and look counts come from the looks registry, never typed. */
+const TEMPLATE_COUNT = builtLookTemplates().length;
+const LOOK_COUNT = builtLooks().length;
 import { CONTACT_FORM_COPY, type ContactFormCopy } from './contact-form-copy';
 
 const CO = BRAND.company;
@@ -28,6 +33,12 @@ export type { ContactFormCopy };
 interface StoryStep {
   t: string;
   d: string;
+}
+
+interface JourneyStepCopy {
+  icon: 'chat' | 'spark' | 'bag' | 'check' | 'box' | 'card' | 'search' | 'truck';
+  text: string;
+  state: string;
 }
 
 export interface StoryCopy {
@@ -149,6 +160,8 @@ export interface LooksCopy {
 export interface Copy {
   meta: { title: string; description: string };
   skip: string;
+  /** The one line on the home page that says who makes the Store (NAME-AR-AI-STUDIO-1223): the words, then the company name. */
+  madeBy: { words: string; name: string };
   nav: {
     label: string;
     features: string;
@@ -230,7 +243,13 @@ export interface Copy {
     form: ContactFormCopy;
     otherH: string;
   };
-  /** The Dahab store coming together inside a phone, one complete screen per step (StoryPlay.tsx). */
+  /** The home's "how it works" in the v2.2 boxless system journey (Journey.tsx): 4 steps of the merchant's own path on Ebda Store. */
+  journey: {
+    title: string;
+    label: string;
+    steps: [JourneyStepCopy, JourneyStepCopy, JourneyStepCopy, JourneyStepCopy];
+  };
+  /** The Dahab store coming together inside a phone, one complete screen per step (StoryPlay.tsx), on /features. */
   story: StoryCopy;
   /** The product page running a real 3D model (the same viewer merchants get), per vertical. */
   model3d: Model3dCopy;
@@ -247,6 +266,9 @@ export interface Copy {
     note: string;
     perMonth: string;
     annual: string;
+    /** Said beside the yearly price, with a link to the refund policy (YEARLY-NO-REFUND-LINE-1222). */
+    noRefund: string;
+    refundLink: string;
     compareTitle: string;
     /** Legend of the phone-width plan switcher (screen readers). */
     pickLabel: string;
@@ -288,6 +310,7 @@ export const COPY: Record<Locale, Copy> = {
         'ابدأ ستور: متجرك أونلاين من غير مبرمج، والذكاء الاصطناعي بيكتبلك عنوان المنتج في جوجل. كاش وإنستاباي من أول يوم، وصفر عمولة.',
     },
     skip: 'روح للمحتوى',
+    madeBy: { words: 'ابدأ ستور منتج من', name: CO.shortNameAr },
     nav: {
       label: 'التنقل الرئيسي',
       features: 'المميزات',
@@ -302,14 +325,14 @@ export const COPY: Record<Locale, Copy> = {
       switchLabel: 'Switch to English',
       products: 'المنتجات',
       storeBlurb: 'متجرك أونلاين من غير مبرمج',
-      whatsappBlurb: 'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
-      contact: 'تواصل معنا',
+      whatsappBlurb: 'صندوق واحد لرسايل عملائك على واتساب. هيفتح قريب',
+      contact: 'تواصل معانا',
       more: 'المزيد',
-      about: 'عن الستوديو',
+      about: 'عن الاستوديو',
     },
     hero: {
       h1: 'عميلك يطلب بنفسه، والذكاء الاصطناعي يشتغل معاك.',
-      sub: 'متجر يعرض السعر والمقاس وياخد الطلب. والذكاء الاصطناعي يكتب عنوان منتجك في جوجل، وإنت تراجعه.',
+      sub: 'بدل ما ترد على «بكام؟» طول اليوم، متجرك يعرض السعر والمقاس وياخد الطلب. والذكاء الاصطناعي يكتب عنوان منتجك في جوجل، وإنت تراجعه.',
       cta: 'افتح متجرك',
       facts: [
         { n: '0%', l: 'عمولة على طلباتك' },
@@ -399,11 +422,21 @@ export const COPY: Record<Locale, Copy> = {
         },
       },
     },
+    journey: {
+      title: 'من الفكرة لأول أوردر',
+      label: 'خطوات فتح متجرك على ابدأ ستور',
+      steps: [
+        { icon: 'bag', text: 'اختار اسم متجرك واللينك', state: 'ابدأ' },
+        { icon: 'box', text: 'ضيف منتجاتك بالصور والأسعار', state: 'منتجاتك' },
+        { icon: 'spark', text: 'ظبّط شكل متجرك والذكاء الاصطناعي يشتغل معاك', state: 'شكل المتجر' },
+        { icon: 'check', text: 'أول أوردر يوصلك وتتابع الدفع والشحن من موبايلك', state: 'أوردر' },
+      ],
+    },
     story: {
       title: 'متجرك بيتبني قدامك.',
       steps: [
         { t: 'اختار اسم ولوجو.', d: 'سجّل بإيميل وباسورد، واختار اللينك بتاعك.' },
-        { t: 'نزّل منتجاتك.', d: 'بالصور والأسعار والمقاسات، أو من ملف إكسل.' },
+        { t: 'ضيف منتجاتك.', d: 'بالصور والأسعار والمقاسات، أو من ملف إكسل.' },
         { t: 'ظبّط ألوانك وصورك.', d: 'اختار شكل متجرك، وكل حاجة فيه تتعدّل.' },
         { t: 'وأول طلب يوصلك.', d: 'وتابع الدفع والشحن من موبايلك.' },
       ],
@@ -430,7 +463,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'اختار قالب، وبعدين اختار شكله.',
-      lead: '5 قوالب، وكل قالب بـ3 أشكال. لفّ جوه أي موبايل واضغط زي ما عميلك هيعمل. الصور والأسماء والتقييمات اللي جواها أمثلة.',
+      lead: `${TEMPLATE_COUNT} قوالب و${LOOK_COUNT} شكل، وهنا 3 من كل قالب. لفّ جوه أي موبايل واضغط زي ما عميلك هيعمل. الصور والأسماء والتقييمات اللي جواها أمثلة.`,
       tablistLabel: 'القوالب',
       badge: 'مثال توضيحي',
       switchLabel: 'الشكل',
@@ -460,7 +493,7 @@ export const COPY: Record<Locale, Copy> = {
             idea: 'اشتري الإطلالة كلها: كل لوك فيه قطعه وأسعاره، وبضغطة واحدة تضيفهم كلهم.',
           },
           {
-            name: 'فيترين',
+            name: 'فاترينة',
             who: 'لملابس المناسبات (فرح وخطوبة وسهرة) اللي المناسبة هي اللي بتحدد الشراء.',
             idea: 'التنقل بالمناسبة: فرح، خطوبة، سهرة، وكل واحدة بألوانها.',
           },
@@ -494,7 +527,7 @@ export const COPY: Record<Locale, Copy> = {
             idea: 'لون المنتج هو لون الصفحة، ودرجات اللون في كل حتة.',
           },
           {
-            name: 'كلينك',
+            name: 'عيادة',
             who: 'للمنتجات الفعّالة بأسلوب دكاترة الجلدية، والعميل جاي بمشكلة عايز يحلها.',
             idea: 'الروتين هو التنقل: نضّف، عالج، احمي.',
           },
@@ -506,19 +539,19 @@ export const COPY: Record<Locale, Copy> = {
             idea: 'اطلب زي المنيو مش زي المحل: تابات وأحجام وأزرار إضافة كبيرة.',
           },
           {
-            name: 'كراسة المطبخ',
+            name: 'كشكول المطبخ',
             who: 'لطباخة واحدة معروفة بوشها وحكايتها هي البراند.',
             idea: 'الطباخة هي البراند: حجز مسبق باليوم، والأطباق بتتحكي كحكايات.',
           },
           {
-            name: 'السوق الطازج',
+            name: 'سوق طازة',
             who: 'للبقالة وتوصيل الخضار والفاكهة اللي الطلب المتكرر فيها هو الأساس.',
             idea: 'كل حاجة في ضغطتين، وممرات بألوان وإجمالي السلة بيتحدّث لحظيًا.',
           },
         ],
         dahab: [
           {
-            name: 'على الجلد',
+            name: 'على الإيد',
             who: 'لصايغ دهب زباينه بيقلقوا من المقاس والعيار قبل ما يحبوا القطعة.',
             idea: 'مش معروض، لابسه: كل صورة على الجلد، والمقاس والعيار ظاهرين على طول.',
           },
@@ -528,7 +561,7 @@ export const COPY: Record<Locale, Copy> = {
             idea: 'الصنعة هي المنتج: رسم وصب وتلميع فعلي، ومدة التنفيذ على كل قطعة.',
           },
           {
-            name: 'علبة الهدية',
+            name: 'علبة هدية',
             who: 'لمشتري الهدايا اللي بيبدأ من الشخص اللي بيهاديه وميزانيته.',
             idea: 'تسوّق بالشخص والميزانية، والتغليف والكارت ظاهرين قبل الدفع.',
           },
@@ -572,6 +605,8 @@ export const COPY: Record<Locale, Copy> = {
       note: 'وفّر 25% لو دفعت سنوي. رسوم بوابات الدفع منفصلة.',
       perMonth: 'في الشهر',
       annual: 'سنوي',
+      noRefund: 'الاشتراك السنوي مش بيترد.',
+      refundLink: 'سياسة الاسترداد',
       compareTitle: 'قارن الباقات',
       pickLabel: 'اختار الباقة',
       yes: 'متاح',
@@ -616,12 +651,12 @@ export const COPY: Record<Locale, Copy> = {
       use: 'بيظهر في',
       photosH: 'صور القوالب',
       photosP:
-        'الصور في القوالب الخمسة وأشكالها الخمستاشر اتعملت بالذكاء الاصطناعي عشان توضيح الفكرة. مش بتعرض أي محل أو منتج أو شخص حقيقي ومش محتاجة نسب.',
+        'الصور في القوالب الخمسة وأشكالها اتعملت بالذكاء الاصطناعي عشان توضيح الفكرة. مش بتعرض أي محل أو منتج أو شخص حقيقي ومش محتاجة نسب.',
       modified: 'معدّل',
     },
     contactPage: {
-      title: 'تواصل مع ابدأ ستوديو للذكاء الاصطناعي',
-      desc: 'إيميل وواتساب ومركز المساعدة والإبلاغ عن ثغرة أمنية، كل طرق التواصل مع ابدأ ستوديو للذكاء الاصطناعي في مكان واحد.',
+      title: 'تواصل مع ابدأ AI Studio',
+      desc: 'إيميل وواتساب ومركز المساعدة والإبلاغ عن ثغرة أمنية، كل طرق التواصل مع ابدأ AI Studio موجودة في مكان واحد.',
       lead: 'اكتب لنا بالطريقة اللي تريّحك، وهنرد عليك.',
       emailH: 'إيميل',
       emailP: 'للأسئلة والاستفسارات والشراكات.',
@@ -644,7 +679,7 @@ export const COPY: Record<Locale, Copy> = {
       faq: 'لسه عندك سؤال؟ كلّمنا على واتساب وهنرد عليك:',
     },
     contact: {
-      title: 'تواصل معنا',
+      title: 'تواصل معانا',
       hello: 'أسئلة واستفسارات',
       security: 'الإبلاغ عن ثغرة أمنية',
     },
@@ -667,6 +702,7 @@ export const COPY: Record<Locale, Copy> = {
         'Ebda Store: your online store, no developer needed, with AI that writes your product’s Google title. Cash and InstaPay, 0% commission.',
     },
     skip: 'Skip to content',
+    madeBy: { words: 'Ebda Store is made by', name: CO.shortNameEn },
     nav: {
       label: 'Main navigation',
       features: 'Features',
@@ -681,14 +717,14 @@ export const COPY: Record<Locale, Copy> = {
       switchLabel: 'التبديل إلى العربية',
       products: 'Products',
       storeBlurb: 'Your online store, no developer needed',
-      whatsappBlurb: 'Sell and support your customers on WhatsApp from one place',
+      whatsappBlurb: 'One shared inbox for your WhatsApp messages. Opens soon',
       contact: 'Contact',
       more: 'More',
       about: 'About the studio',
     },
     hero: {
       h1: 'Customers order for themselves. The AI works alongside you.',
-      sub: 'A store that shows the price and size and takes the order. The AI writes your product’s Google title, and you review it.',
+      sub: 'Instead of answering “how much?” all day, your store shows the price and size and takes the order. The AI writes your product’s Google title, and you review it.',
       cta: 'Open your store',
       facts: [
         { n: '0%', l: 'commission on your orders' },
@@ -782,6 +818,24 @@ export const COPY: Record<Locale, Copy> = {
         },
       },
     },
+    journey: {
+      title: 'From idea to first order',
+      label: 'The steps to open your store on Ebda Store',
+      steps: [
+        { icon: 'bag', text: 'Pick your store’s name and link', state: 'Start' },
+        { icon: 'box', text: 'Add your products with photos and prices', state: 'Products' },
+        {
+          icon: 'spark',
+          text: 'Tune your store’s look, with AI working beside you',
+          state: 'Look',
+        },
+        {
+          icon: 'check',
+          text: 'The first order arrives; follow payment and shipping from your phone',
+          state: 'Order',
+        },
+      ],
+    },
     story: {
       title: 'Watch your store come together.',
       steps: [
@@ -813,7 +867,7 @@ export const COPY: Record<Locale, Copy> = {
     },
     looks: {
       title: 'Pick a template, then pick its look.',
-      lead: '5 templates, 3 looks each. Scroll and tap inside a phone the way your customers will. The photos, names and reviews inside are samples, in Arabic with prices in EGP, as an Egyptian shop would run them.',
+      lead: `${TEMPLATE_COUNT} templates, ${LOOK_COUNT} looks, three of each template shown here. Scroll and tap inside a phone the way your customers will. The photos, names and reviews inside are samples, in Arabic with prices in EGP, as an Egyptian shop would run them.`,
       tablistLabel: 'Templates',
       badge: 'Example only, Arabic store',
       switchLabel: 'Look',
@@ -962,6 +1016,8 @@ export const COPY: Record<Locale, Copy> = {
       note: 'Save 25% when you pay yearly. Payment gateway fees are separate.',
       perMonth: 'a month',
       annual: 'yearly',
+      noRefund: 'Yearly plans are not refunded.',
+      refundLink: 'Refund policy',
       compareTitle: 'Compare plans',
       pickLabel: 'Choose a plan',
       yes: 'Included',
@@ -1007,7 +1063,7 @@ export const COPY: Record<Locale, Copy> = {
       use: 'Shown in',
       photosH: 'Template photos',
       photosP:
-        'The photos in the five templates and their fifteen looks are AI-generated to illustrate the idea. They show no real shop, product or person and need no attribution.',
+        'The photos in the five templates and their looks are AI-generated to illustrate the idea. They show no real shop, product or person and need no attribution.',
       modified: 'modified',
     },
     contactPage: {

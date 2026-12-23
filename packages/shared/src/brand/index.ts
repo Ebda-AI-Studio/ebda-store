@@ -77,9 +77,15 @@ const STORE_ZONE = 'myebda.com';
 /** The pre-myebda free store suffix (the platform zone). Always served; the canonical suffix while the zone flag is off. */
 const LEGACY_STORE_SUFFIX = '.ebda.app';
 
+/**
+ * The company's earlier Arabic name. Ruling NAME-SEARCH-1223: it stays for a few months as a second alternate name in the
+ * hidden search data, so a search for it still finds the company. Nothing a person reads may use it. Delete it with that use.
+ */
+export const FORMER_COMPANY_NAME_AR = 'ابدأ ستوديو للذكاء الاصطناعي';
+
 export const BRAND = {
   name: 'Ebda AI Studio',
-  nameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
+  nameAr: 'ابدأ AI Studio',
   /**
    * The PRODUCT (the store builder). `name`/`nameAr` above name the company; anything naming the product or the Service
    * reads this (ruling PRODUCT-NAME-1). Future products: Ebda Chat / CRM / ERP.
@@ -99,34 +105,44 @@ export const BRAND = {
   /** The company behind Ebda (single source for every operator mention; ruling OPERATOR-1). */
   company: {
     legalNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات',
-    /** LEGALNAME-ARABIC-1: the legal name is the Arabic one ONLY until the papers give an official English form; English text prints it as is, followed by "trading as {shortNameEn}". */
-    legalNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات',
+    /** COMPANY-REGISTER-1222: the English form printed on the commercial register; English text follows it with "trading as {shortNameEn}". */
+    legalNameEn: 'Ebda Studio',
     /** The legal form exactly as the founding contract spells it (LEGAL-MATCH-CONTRACT-1): a one-person limited liability company. */
     legalFormAr: 'شركة شخص واحد محدودة المسئولية',
     legalFormEn: 'One-Person Limited Liability Company',
     /** The name where a legal identity is stated: name + form. */
     legalFullNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات شركة شخص واحد محدودة المسئولية',
-    legalFullNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company',
-    /** The seat (COMPANY-LEGAL-1215). The commercial register and the tax card are NOT issued yet: no registration number is stated anywhere. */
+    legalFullNameEn: 'Ebda Studio, One-Person Limited Liability Company',
+    /** Commercial register (COMPANY-REGISTER-1222). The tax card is NOT issued yet: no tax number is stated anywhere. */
+    registerNumber: '322004',
+    registerOfficeAr: 'مكتب سجل تجاري استثمار القاهرة',
+    registerOfficeEn: 'Cairo Investment commercial register office',
+    registeredOn: '2026-12-22',
+    /** Head office as the register prints it, in Western digits (DIGITS-1). The same text as `office` below. */
+    headOfficeAr:
+      'القاهرة، مصر الجديدة، الوحدة (U)، الكائنة في 2 شارع الماظة الرئيسي بالتقاطع مع شارع الثورة الرئيسي، الدور الثامن',
+    headOfficeEn:
+      'Unit (U), 2 Almaza Main Street, at the intersection with El Thawra Main Street, 8th floor, Heliopolis, Cairo, Egypt',
     seatCityAr: 'القاهرة',
     seatCityEn: 'Cairo',
-    shortNameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
+    shortNameAr: 'ابدأ AI Studio',
     shortNameEn: 'Ebda AI Studio',
-    /** Founding date (Ahmad, 2026-11-03): ISO, rendered with formatLegalDate, and `foundingDate` in the Organization JSON-LD. */
-    foundedOn: '2026-09-11',
+    /** Founding YEAR only, never a full date (COMPANY-INFO-1222): printed as is and sent as `foundingDate` in the JSON-LD. */
+    foundedOn: '2026',
     url: 'https://ebda.app',
   },
   /**
    * The studio's office (Ahmad, 2026-11-03): a VIRTUAL office in Cairo. Meetings are online; in-person meetings only by
    * appointment, so no page may imply walk-in hours. Shown on /about, /contact and the legal notice and in the Organization
    * JSON-LD as a PostalAddress (`officePostalAddress`); never in the footer. One source: read these, never hardcode.
+   * The address is the head office as the commercial register prints it (COMPANY-REGISTER-1222), in Western digits (DIGITS-1).
    */
   office: {
     addressAr:
-      'مصر الجديدة — شارع الماظة الرئيسي عند تقاطعه مع شارع الثورة، عمارة بنك الإسكندرية، الدور الثامن، القاهرة',
+      'القاهرة، مصر الجديدة، الوحدة (U)، الكائنة في 2 شارع الماظة الرئيسي بالتقاطع مع شارع الثورة الرئيسي، الدور الثامن',
     addressEn:
-      'Heliopolis (Masr El Gedida): Almaza Main St. at El Thawra St., Bank of Alexandria building, 8th floor, Cairo, Egypt',
-    mapUrl: 'https://maps.app.goo.gl/42gtfccR2egFvYHE7',
+      'Unit (U), 2 Almaza Main Street, at the intersection with El Thawra Main Street, 8th floor, Heliopolis, Cairo, Egypt',
+    mapUrl: 'https://www.google.com/maps?cid=1550519981777475697',
     meetingAr: 'الاجتماعات أونلاين، ولقاءات المكتب في القاهرة بميعاد سابق بس.',
     meetingEn: 'We meet online; in-person meetings in Cairo by appointment only.',
     locality: 'Cairo',
@@ -300,6 +316,9 @@ export const BRAND = {
   },
 } as const;
 
+/** The Arabic `alternateName` of the company in structured data: today's name, then the earlier one (NAME-SEARCH-1223). */
+export const COMPANY_ALTERNATE_NAMES_AR = [BRAND.company.shortNameAr, FORMER_COMPANY_NAME_AR];
+
 export type Brand = typeof BRAND;
 
 /** Brand name for a locale (`ar*` → Arabic wordmark, everything else Latin). */
@@ -307,10 +326,17 @@ export function brandName(locale?: string | null): string {
   return locale && locale.toLowerCase().startsWith('ar') ? BRAND.nameAr : BRAND.name;
 }
 
+/** The commercial register line for a locale (COMPANY-REGISTER-1222): the number and the office that issued it. */
+export function registerLine(locale?: string | null): string {
+  const c = BRAND.company;
+  return locale && locale.toLowerCase().startsWith('ar')
+    ? `سجل تجاري رقم ${c.registerNumber}، ${c.registerOfficeAr}`
+    : `Commercial register no. ${c.registerNumber}, ${c.registerOfficeEn}`;
+}
+
 /**
- * The company's legal name as a surface prints it (LEGALNAME-ARABIC-1): Arabic text prints the Arabic legal name alone; English text prints
- * the same Arabic legal name followed by "trading as Ebda AI Studio", because no official English legal name exists yet. Never a register or
- * tax number (none is issued).
+ * The company's legal name as a surface prints it: Arabic text prints the Arabic legal name alone; English text prints the registered
+ * English name followed by "trading as Ebda AI Studio" (COMPANY-REGISTER-1222). Never a tax number (none is issued).
  */
 export function legalNameLine(locale?: string | null): string {
   return locale && locale.toLowerCase().startsWith('ar')
@@ -733,8 +759,8 @@ export function whatsappPackageName(
 }
 
 /**
- * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = the button opens our WhatsApp with the
- * chosen package in the message, because a new merchant cannot connect a number alone yet. Set it to true when they can: the buttons,
+ * THE ONE SETTING for every "start with Ebda Chat" button (Ruling AUDITS-BUILD-ALL-1). false = Ebda Chat is not open to merchants yet
+ * (CHAT-OPENS-SOON-1222), so the button opens the contact form on "tell me when it opens". Set it to true when they can: the buttons,
  * their labels and the closing line switch back to the Chat app together. Log-in links never depend on it.
  */
 export const CHAT_SELF_START: boolean = false;
@@ -752,47 +778,29 @@ export function chatStart(
     const withPlan = ar ? `ابدأ بباقة ${name}` : `Start with ${name}`;
     return { href: `https://${BRAND.hosts.chat}`, label: pkg ? withPlan : start };
   }
-  if (pkg)
-    return {
-      href: whatsappUrl(
-        ar
-          ? `أهلًا، مهتم بباقة ${name}. (من صفحة ابدأ شات)`
-          : `Hi, I'm interested in the ${name} plan. (from the Ebda Chat page)`
-      ),
-      label: ar ? 'اختار الباقة وكلّمنا' : 'Choose this plan and message us',
-    };
   return {
-    href: whatsappUrl(
-      ar
-        ? 'أهلًا، مهتم بابدأ شات. (من صفحة ابدأ شات)'
-        : "Hi, I'm interested in Ebda Chat. (from the Ebda Chat page)"
-    ),
-    label: ar ? 'كلّمنا على واتساب' : 'Message us on WhatsApp',
+    href: `${BRAND_MARKETING_URL}${ar ? '' : '/en'}/contact/?topic=want-chat`,
+    label: ar ? 'عرّفني أول ما يفتح' : 'Tell me when it opens',
   };
 }
 /**
- * The line on top of every Ebda Chat guide while a new merchant cannot connect a number alone (same setting as `chatStart`).
- * `guide` is the page's title, so the message says where the question comes from. null = the guide stands without the line.
+ * The line on top of every Ebda Chat guide while Ebda Chat is not open to merchants (same setting as `chatStart`).
+ * null = the guide stands without the line. `_guide` (the page's title) was for the WhatsApp message; the callers still pass it.
  */
 // pq-allow(unused-export): imported by .mjs builders (packages/site-kit/src/build/shell.mjs, apps/api/scripts/build-help-corpus.mjs)
 export function chatGuideStart(
   lang: 'ar' | 'en',
-  guide: string,
+  _guide: string,
   selfStart: boolean = CHAT_SELF_START
 ): { text: string; href: string; label: string } | null {
   if (selfStart) return null;
-  const { label } = chatStart(lang, undefined, false);
-  return lang === 'ar'
-    ? {
-        text: 'عايز تبدأ مع ابدأ شات؟ ابعتلنا على واتساب، وهنوصّل رقمك معاك.',
-        href: whatsappUrl(`أهلًا، مهتم بابدأ شات. (من دليل «${guide}»)`),
-        label,
-      }
-    : {
-        text: 'Want to start with Ebda Chat? Message us on WhatsApp, and we will connect your number with you.',
-        href: whatsappUrl(`Hi, I'm interested in Ebda Chat. (from the guide "${guide}")`),
-        label,
-      };
+  return {
+    text:
+      lang === 'ar'
+        ? 'ابدأ شات هيفتح قريب. سيب لنا بياناتك ونعرّفك أول ما يفتح.'
+        : 'Ebda Chat opens soon. Leave us your details and we will tell you when it does.',
+    ...chatStart(lang, undefined, false),
+  };
 }
 /** The monthly packages, in card order. */
 export const WHATSAPP_MONTHLY_PACKAGES = WHATSAPP_PACKAGES.filter(p => p.periodMonths === 1);
@@ -903,8 +911,8 @@ export function siteNavProducts(lang: NavLang): SiteNavProduct[] {
       id: 'whatsapp',
       blurb: L(
         lang,
-        'بيع، ورُدّ على عملائك على واتساب من مكان واحد',
-        'Sell and support your customers on WhatsApp from one place'
+        'صندوق واحد لرسايل عملائك على واتساب. هيفتح قريب',
+        'One shared inbox for your WhatsApp messages. Opens soon'
       ),
     },
   ];
@@ -953,10 +961,10 @@ export function siteNavStudio(lang: NavLang): NavLink[] {
     // the About page lives on the company site only (DOMAIN-SPLIT-CLEAN-1): an absolute link, no path on ebda.app
     {
       id: 'about',
-      label: L(lang, 'عن الستوديو', 'About the studio'),
+      label: L(lang, 'عن الاستوديو', 'About the studio'),
       href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en'}/about/`,
     },
-    mlink(lang, 'contact', L(lang, 'تواصل معنا', 'Contact'), '/contact/'),
+    mlink(lang, 'contact', L(lang, 'تواصل معانا', 'Contact'), '/contact/'),
   ];
 }
 
@@ -1011,7 +1019,7 @@ export const siteNavLabels = (lang: NavLang) => ({
   nav: L(lang, 'التنقل الرئيسي', 'Main navigation'),
   products: L(lang, 'المنتجات', 'Products'),
   resources: L(lang, 'المصادر', 'Resources'),
-  studio: L(lang, 'الستوديو', 'Studio'),
+  studio: L(lang, 'الاستوديو', 'Studio'),
   menu: L(lang, 'القائمة', 'Menu'),
 });
 
@@ -1027,8 +1035,8 @@ export function productBar(
     return {
       chip: mlink(lang, 'store', lang === 'ar' ? BRAND.product.nameAr : BRAND.product.nameEn, '/'),
       links: [
-        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/#story'),
-        mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/#looks'),
+        mlink(lang, 'story', L(lang, 'إزاي بيشتغل', 'How it works'), '/#journey'),
+        mlink(lang, 'looks', L(lang, 'القوالب', 'Templates'), '/features/#looks'),
         mlink(lang, 'features', L(lang, 'المميزات', 'Features'), '/features/'),
         mlink(lang, 'pricing', L(lang, 'الأسعار', 'Pricing'), '/#pricing'),
         mlink(lang, 'faq', L(lang, 'أسئلة', 'FAQ'), '/#faq'),
@@ -1124,7 +1132,7 @@ export function siteFooter(
         href: a.url,
         ariaLabel: L(
           lang,
-          `ابدأ ستوديو للذكاء الاصطناعي على ${a.label}`,
+          `${BRAND.company.shortNameAr} على ${a.label}`,
           `Ebda AI Studio on ${a.label}`
         ),
       })),
@@ -1137,7 +1145,11 @@ export function siteFooter(
           storeProduct,
           m('store-features', L(lang, 'مميزات ابدأ ستور', 'Ebda Store features'), '/features/'),
           m('store-pricing', L(lang, 'أسعار ابدأ ستور', 'Ebda Store pricing'), '/#pricing'),
-          m('store-templates', L(lang, 'قوالب ابدأ ستور', 'Ebda Store templates'), '/#looks'),
+          m(
+            'store-templates',
+            L(lang, 'قوالب ابدأ ستور', 'Ebda Store templates'),
+            '/features/#looks'
+          ),
           chatProduct,
           m('chat-pricing', L(lang, 'أسعار ابدأ شات', 'Ebda Chat pricing'), '/whatsapp/#pricing'),
         ],
@@ -1158,14 +1170,8 @@ export function siteFooter(
           ...about,
           {
             id: 'company',
-            label: L(lang, 'ابدأ ستوديو', 'Ebda AI Studio'), // C3-allow: the company-site link text, the design brief's exact wording
-            href: `https://${BRAND.hosts.company}`,
-          },
-          {
-            id: 'security-txt',
-            label: 'security.txt',
-            href: `${BRAND_MARKETING_URL}/.well-known/security.txt`,
-            path: '/.well-known/security.txt',
+            label: studioName(lang),
+            href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en/'}`,
           },
         ],
       },

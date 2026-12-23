@@ -5,6 +5,10 @@
 .story {
   padding-block: clamp(48px, 7vw, 96px);
 }
+/* inside a page's own gutter (/features) the story must not add a second one */
+.page .story > .wrap {
+  padding-inline: 0;
+}
 .story-grid {
   display: grid;
   gap: 20px;

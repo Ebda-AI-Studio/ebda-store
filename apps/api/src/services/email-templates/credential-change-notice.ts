@@ -44,7 +44,7 @@ export const credentialChangeNoticeTemplate = {
   ar: (d: CredentialChangeNoticeData) => `
     <h2>اتغيّر إعداد أمان</h2>
     <p>مرحباً ${escapeHtml(d.name)}،</p>
-    <p>${AR[d.change] ?? 'اتغيّر إعداد أمان'} في حسابك على ابدأ ستوديو للذكاء الاصطناعي. وكل الأجهزة التانية اتسجّل خروجها.</p>
+    <p>${AR[d.change] ?? 'اتغيّر إعداد أمان'} في حسابك على <span style="white-space:nowrap">ابدأ AI Studio</span>. وكل الأجهزة التانية اتسجّل خروجها.</p>
     <p>لو إنت اللي عملت كده${d.change === 'all_passkeys_removed' ? '، ضيف مفاتيح المرور من جديد من إعدادات الأمان' : ' مفيش حاجة مطلوبة'}. لو مش إنت: غيّر ${d.change === 'all_passkeys_removed' ? 'كلمة السر' : 'كلمة المرور'} فوراً، وراجع الحساب &gt; الأمان، وكلّم الدعم.</p>
   `,
 };

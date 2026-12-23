@@ -5,8 +5,8 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
   waTerms: {
     title: 'Ebda Chat Terms of Service',
     meta: {
-      version: '1.3',
-      publishedAt: '2026-12-07',
+      version: '1.4',
+      publishedAt: '2026-12-23',
     },
     sections: [
       {
@@ -56,7 +56,7 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
       {
         h: '6. Prepaid wallet',
         p: [
-          '6.1 The wallet is a prepaid balance in Egyptian pounds (EGP). You top it up by card payment through our payment provider. The card fee is shown and added on top of the amount you enter, and the wallet is credited exactly the amount you entered. The balance is credited when the payment provider confirms the payment.',
+          '6.1 The wallet is a prepaid balance in Egyptian pounds (EGP). You top it up by InstaPay transfer: you transfer the exact amount shown, with the reference we give you, and upload the transfer receipt, and the wallet is credited with that amount once the transfer is confirmed. You can also top it up by card, through our payment provider, once card payment is available in the Service. For a card payment, the card fee is shown and added on top of the amount you enter, the wallet is credited exactly the amount you entered, and the balance is credited when the payment provider confirms the payment.',
           '6.2 Because Meta prices in US dollars, we convert each charge to EGP at the exchange rate in effect when the message is delivered, plus an exchange-rate buffer that covers movements between the rate and the time of payment. The rate, the buffer and the resulting price are stored with each statement entry, and past entries are not recalculated.',
           '6.3 Overdraft: for urgent messages (service replies inside the 24-hour window and verification codes) the wallet may go below zero by up to 50 EGP. Marketing messages stop at zero and never go below zero. A negative balance is a debt, and your next top-up first pays that debt. On the shared number, an urgent message that cannot be paid waits up to 48 hours for a top-up, then fails and we notify you.',
           '6.4 Your wallet balance does not expire while your account is active. After you cancel, the remaining balance can be refunded for 12 months (clause 6.5); once that period ends it can no longer be refunded. AI credits that come with a package are valid for that package period only and do not carry over to the next one.',
@@ -149,8 +149,8 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
   waPrivacy: {
     title: 'Ebda Chat Privacy Policy',
     meta: {
-      version: '1.3',
-      publishedAt: '2026-12-07',
+      version: '1.4',
+      publishedAt: '2026-12-23',
     },
     sections: [
       {
@@ -198,7 +198,8 @@ export const LEGAL_WA_EN: Record<'waTerms' | 'waPrivacy' | 'waDpa', LegalDoc> = 
       {
         h: '5. How long we keep data',
         p: [
-          "• While the merchant's account is active, conversation and contact data is kept so the merchant can use the Service.",
+          "• While the merchant's account is active, contact data and conversation records (such as names, numbers, notes and tags) are kept so the merchant can use the Service.",
+          '• Messages, with their text and media, are kept for two years (730 days) by default and are then deleted automatically and permanently. The account owner can change this period to anything from 30 days to ten years (3,650 days), and messages older than the period chosen are deleted in the same way. Backups taken earlier expire after 30 days.',
           '• After the account ends, the data is deleted within 30 days. Backups expire after 30 days.',
           "• A merchant can erase a single contact, which removes that contact's data from the live workspace, including stored message bodies. Backups taken earlier expire after 30 days.",
           "• Financial records (wallet entries, top-ups, billing records) are kept as the law requires, even after the account is closed or data deletion is requested. They do not contain customers' phone numbers or names.",

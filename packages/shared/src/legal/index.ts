@@ -94,6 +94,44 @@ function launchWording(version: string, summary: { ar: string; en: string }): Le
 const doc = (...history: LegalVersion[]) =>
   Object.freeze({ history: Object.freeze(history) as readonly LegalVersion[] });
 
+/**
+ * One version for two changes: the legal form and seat next to the company's name (STORE-LEGAL-LINE-1222) and its commercial
+ * register entry (COMPANY-INFO-1222). No obligation changes, so NOT material (no notice) and no fee change. The date is the
+ * merge day: set both right before the merge, never backdated.
+ */
+function companyWording(version: string, summary: { ar: string; en: string }): LegalVersion {
+  return Object.freeze({
+    version,
+    publishedAt: '2026-12-23',
+    effectiveAt: '2026-12-23',
+    material: false,
+    feeChange: false,
+    summary: Object.freeze(summary),
+  });
+}
+
+/**
+ * THE ONE DATE of the Arabic company name change on the legal pages (LEGAL-NAME-AR-1223): set it to the day it really goes
+ * live, right before the merge. The versions below, the refund policy and the storefront cookie notice read it. The three
+ * Ebda Chat documents carry their own date in the front matter of the foundation's `legal/whatsapp/ar/` files.
+ */
+export const LEGAL_NAME_AR_DATE = '2026-12-23';
+
+/** The Arabic text writes the company's "known as" name as «ابدأ AI Studio». No obligation changes: not material, no fee change. */
+function nameWording(version: string): LegalVersion {
+  return Object.freeze({
+    version,
+    publishedAt: LEGAL_NAME_AR_DATE,
+    effectiveAt: LEGAL_NAME_AR_DATE,
+    material: false,
+    feeChange: false,
+    summary: Object.freeze({
+      ar: 'اسم الشهرة للشركة في النص العربي أصبح «ابدأ AI Studio»، دون تغيير في الاسم المسجّل أو في أي التزام.',
+      en: "The company's trading name in the Arabic text is now written «ابدأ AI Studio»; the registered name and every obligation are unchanged.",
+    }),
+  });
+}
+
 /** Oldest first; the LAST entry is the current version. Frozen: the registry is code, not state. */
 export const LEGAL_POLICIES: LegalPolicies = Object.freeze({
   legal: doc(
@@ -101,7 +139,12 @@ export const LEGAL_POLICIES: LegalPolicies = Object.freeze({
     v11(false, {
       ar: 'بريد مستقل لطلبات الخصوصية وحماية البيانات، وروابط إلى صفحة حذف البيانات ووثائق ابدأ شات.',
       en: 'A separate address for privacy and data-protection requests, and links to the data deletion page and the Ebda Chat documents.',
-    })
+    }),
+    companyWording('1.2', {
+      ar: 'ذكر الشكل القانوني للشركة ومقرها بجوار اسمها، وإضافة رقم سجلها التجاري ومكتبه، واعتماد اسمها الإنجليزي المسجّل وعنوان المقر كما ورد في السجل، دون تغيير في أي التزام.',
+      en: "The company's legal form and seat are stated next to its name, with its commercial register number and office, its registered English name and its head office address as registered; no obligation changes.",
+    }),
+    nameWording('1.3')
   ),
   privacy: doc(
     firstVersion(),
@@ -123,7 +166,21 @@ export const LEGAL_POLICIES: LegalPolicies = Object.freeze({
     launchWording('1.3', {
       ar: 'تسمية الشركة وكيانها القانوني متحكّمًا في البيانات بدلًا من اسم المنتج، وتوحيد كتابة «إنستاباي»، دون تغيير في طريقة استخدام البيانات.',
       en: 'The company and its legal entity are named as the data controller instead of the product name, and one Arabic spelling of InstaPay; how data is used does not change.',
-    })
+    }),
+    // Its own entry, not companyWording: it corrects the backup period, which a merchant would want to know, so it is
+    // MATERIAL. That only offers the super admin "Send notice"; nothing is mailed or shown until it is pressed.
+    Object.freeze({
+      version: '1.4',
+      publishedAt: '2026-12-23',
+      effectiveAt: '2026-12-23',
+      material: true,
+      feeChange: false,
+      summary: Object.freeze({
+        ar: 'ذكر الشكل القانوني للشركة ومقرها بجوار اسمها، واعتماد اسمها الإنجليزي المسجّل في النص الإنجليزي، دون تغيير في طريقة استخدام البيانات. وتصحيح مدة الاحتفاظ بالنسخ الاحتياطية: بعضها يبقى أكثر من 30 يومًا، والتفاصيل في البند 7.',
+        en: "The company's legal form and seat are stated next to its name, and its registered English name is used in the English text; how data is used does not change. The backup period is corrected: some copies are kept for more than 30 days; section 7 gives the details.",
+      }),
+    }),
+    nameWording('1.5')
   ),
   terms: doc(
     firstVersion(),
@@ -134,7 +191,12 @@ export const LEGAL_POLICIES: LegalPolicies = Object.freeze({
     launchWording('1.2', {
       ar: 'تسمية الشركة وكيانها القانوني طرفًا في الاتفاق وجهةً تُدفع لها الرسوم بدلًا من اسم المنتج، وتوحيد كتابة «إنستاباي»، دون تغيير في أي التزام.',
       en: 'The company and its legal entity are named as the party to the agreement and the one you pay, instead of the product name, and one Arabic spelling of InstaPay; no obligation changes.',
-    })
+    }),
+    companyWording('1.3', {
+      ar: 'ذكر الشكل القانوني للشركة ومقرها بجوار اسمها، واعتماد اسمها الإنجليزي المسجّل في النص الإنجليزي، دون تغيير في أي التزام.',
+      en: "The company's legal form and seat are stated next to its name, and its registered English name is used in the English text; no obligation changes.",
+    }),
+    nameWording('1.4')
   ),
   acceptableUse: doc(
     firstVersion(),
@@ -145,7 +207,8 @@ export const LEGAL_POLICIES: LegalPolicies = Object.freeze({
     v12({
       ar: 'حظر الكحوليات ولحم الخنزير، وحظر السحوبات ذات الدخول المدفوع والصناديق الغامضة التي تُباع بالصدفة والتقييمات المزيفة والندرة المزيفة.',
       en: 'Alcohol and pork are banned, as are paid-entry prize draws, mystery boxes sold for chance, fake reviews, and fake scarcity or countdown timers.',
-    })
+    }),
+    nameWording('1.3')
   ),
   merchant: doc(
     firstVersion(),
@@ -160,7 +223,8 @@ export const LEGAL_POLICIES: LegalPolicies = Object.freeze({
     launchWording('1.3', {
       ar: 'توحيد كتابة اسم «إنستاباي» كما يظهر في لوحة التحكم، دون تغيير في أي التزام.',
       en: 'The Arabic spelling of InstaPay now matches the dashboard; no obligation changes.',
-    })
+    }),
+    nameWording('1.4')
   ),
 });
 

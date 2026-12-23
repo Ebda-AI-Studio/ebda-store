@@ -62,17 +62,16 @@ describe.each(LOCALES)('free setup help (%s)', l => {
 
 describe.each(LOCALES)('Ebda Chat buttons (%s)', l => {
   const html = renderToStaticMarkup(<WhatsAppPage locale={l} />);
-  it('every paid package, monthly and yearly, has its own message', () => {
+  const tellMe = `https://ebda.app${l === 'en' ? '/en' : ''}/contact/?topic=want-chat`;
+  it('every paid package button asks to be told when Chat opens, not to buy it', () => {
     for (const p of WHATSAPP_PACKAGES.filter(x => x.priceMinor > 0)) {
       const link = html.match(new RegExp(`<a [^>]*data-plan-cta="${p.id}"[^>]*>`))?.[0] ?? '';
-      const [message] = messages(link);
-      expect(message, p.id).toBeTruthy();
-      expect(/سنوي|yearly/.test(message), p.id).toBe(p.periodMonths === 12);
+      expect(link, p.id).toContain(`href="${tellMe}"`);
     }
   });
   it('the one setting switches the buttons back to the Chat app', () => {
     expect(chatStart(l, undefined, true).href).toBe('https://chat.ebda.app');
-    expect(chatStart(l, undefined, false).href).toMatch(/^https:\/\/wa\.me\//);
+    expect(chatStart(l, undefined, false).href).toBe(tellMe);
   });
 });
 
@@ -96,6 +95,17 @@ describe('claims without proof stay out', () => {
     for (const h of [...pages, ...company]) {
       expect(h).not.toMatch(/مساعد ذكي|بيرد على عملائك من|AI assistant, if|hands over when/);
       expect(h).not.toMatch(/عروض للي وافق|عرضك يوصل للعملاء|Offers only to|Your offer goes to/);
+    }
+  });
+  it('COPY-3413: the sub under the headline names the buyer first, and no Google link repeats under the numbers', () => {
+    const ar = renderToStaticMarkup(<Home locale="ar" />);
+    const en = renderToStaticMarkup(<Home locale="en" />);
+    expect(ar).toMatch(/<p class="hero-sub">بدل ما ترد على «بكام؟» طول اليوم/);
+    expect(en).toMatch(/<p class="hero-sub">Instead of answering “how much\?” all day/);
+    for (const html of [ar, en]) {
+      const hero = html.match(/<section class="hero .*?<\/section>/s)![0];
+      const afterFacts = hero.slice(hero.indexOf('<dl class="facts"'));
+      expect(afterFacts).not.toMatch(/<a [^>]*href="[^"]*google/i);
     }
   });
   it('no page promises a place in Google or a link to an ad account', () => {
@@ -143,7 +153,8 @@ describe('claims without proof stay out', () => {
   });
   it.each(LOCALES)('every group of sample order notices has its label (%s)', l => {
     const home = renderToStaticMarkup(<Home locale={l} />);
-    const story = home.match(/<section id="story".*?<\/section>/s)?.[0] ?? '';
+    const features = renderToStaticMarkup(<FeaturesPage locale={l} />);
+    const story = features.match(/<section id="story".*?<\/section>/s)?.[0] ?? '';
     const hero = home.match(/<section class="hero .*?<\/section>/s)?.[0] ?? '';
     for (const part of [hero, story])
       expect(part).toMatch(/data-sample-label="">(مثال توضيحي|Example only)/);
@@ -161,7 +172,7 @@ describe('the founder and the company site', () => {
     expect(about[1].html).toContain('I have an idea');
     expect(about[0].html).toContain('إزاي بنشتغل');
     expect(about[1].html).toContain('How we work');
-    expect(notFound('ar')).toMatch(/<title>[^<]*ابدأ ستوديو للذكاء الاصطناعي<\/title>/);
+    expect(notFound('ar')).toMatch(/<title>[^<]*ابدأ AI Studio<\/title>/);
     expect(notFound('en')).toMatch(/<title>[^<]*Ebda AI Studio<\/title>/);
   });
 });

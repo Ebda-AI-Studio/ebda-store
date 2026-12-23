@@ -27,6 +27,7 @@
 
 import { useCallback, useState } from 'react';
 import { useLocale } from 'next-intl';
+import { localizeVariantTitle } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '../../../../../lib/api';
 import { isVariantProduct } from '../../../../../lib/variant-product';
@@ -153,7 +154,7 @@ export function BundleItemPicker({ storeId, value, onChange }: BundleItemPickerP
   }
 
   function selectVariant(product: ProductSearchResult, variant: ProductVariantResult) {
-    const variantName = isRtl ? variant.titleAr || variant.title : variant.title;
+    const variantName = localizeVariantTitle(variant.title, variant.titleAr, isRtl);
     addLine({
       productId: product.id,
       variantId: variant.id,
@@ -227,7 +228,7 @@ export function BundleItemPicker({ storeId, value, onChange }: BundleItemPickerP
                       variant="outline"
                       size="sm"
                     >
-                      {isRtl ? v.titleAr || v.title : v.title}
+                      {localizeVariantTitle(v.title, v.titleAr, isRtl)}
                       <span className="ms-1.5 text-muted-foreground">
                         {formatPrice(v.price ?? pendingVariantProduct.price)}
                       </span>

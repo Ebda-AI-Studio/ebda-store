@@ -146,7 +146,7 @@ describe('every page exports metadata with a canonical', () => {
         : studio
           ? isEn
             ? 'Ebda AI Studio'
-            : 'ابدأ ستوديو للذكاء الاصطناعي'
+            : 'ابدأ AI Studio'
           : isEn
             ? 'Ebda Store'
             : 'ابدأ ستور';

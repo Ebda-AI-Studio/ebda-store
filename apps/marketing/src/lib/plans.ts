@@ -96,7 +96,7 @@ export function limitText(locale: Locale, key: keyof PlanLimits, l: PlanLimits):
  * The four lines on a plan card, in plain words (outcomes, not feature flags). Every line is
  * derived from the plan's real limits, so a card never promises what the plan does not include:
  * the third line is the plan's biggest unlock (more stores, cart recovery or unlimited products),
- * the fourth is its top perk (priority support, no badge on your store, or your own domain).
+ * the fourth is its top perk (no badge on your store, or your own domain).
  */
 function headline(locale: Locale, l: PlanLimits): string[] {
   const ar = locale === 'ar';
@@ -108,18 +108,14 @@ function headline(locale: Locale, l: PlanLimits): string[] {
           ? 'رجّع العملاء اللي سابوا السلة'
           : 'Win back shoppers who left their cart'
         : limitText(locale, 'maxProducts', l);
-  const fourth =
-    l.supportTier === 'priority'
-      ? ar
-        ? 'دعم بالأولوية'
-        : 'Priority support'
-      : l.brandingRemoval
-        ? ar
-          ? `شيل علامة ${BRAND.product.nameAr} من متجرك`
-          : `Remove the ${BRAND.product.nameEn} badge from your store`
-        : ar
-          ? 'دومين خاص بيك'
-          : 'Your own domain';
+  // no card names a support level: every plan has the same support (GROWTH-SUPPORT-SAME-1222)
+  const fourth = l.brandingRemoval
+    ? ar
+      ? `شيل علامة ${BRAND.product.nameAr} من متجرك`
+      : `Remove the ${BRAND.product.nameEn} badge from your store`
+    : ar
+      ? 'دومين خاص بيك'
+      : 'Your own domain';
   return [
     limitText(locale, 'maxOrdersPerMonth', l),
     limitText(locale, 'maxStaff', l),
@@ -156,9 +152,6 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
     basic: ar ? 'أساسية' : 'Basic',
     standard: ar ? 'قياسية' : 'Standard',
     advanced: ar ? 'متقدمة' : 'Advanced',
-    email: ar ? 'إيميل' : 'Email',
-    chat: ar ? 'شات' : 'Chat',
-    priority: ar ? 'أولوية' : 'Priority',
   } as const;
   const egp = (minor: number) => (ar ? `${n(minor / 100)} ج.م` : `EGP ${n(minor / 100)}`);
   const unlimited = ar ? 'من غير حد' : 'Unlimited';
@@ -186,8 +179,8 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
     // WA-PKG-1: the Ebda Chat Store package comes with the plan whose limits say so (Business, in the catalogue).
     row(
       ar
-        ? `حزمة المتجر من ${BRAND.productWhatsapp.nameAr}`
-        : `${BRAND.productWhatsapp.nameEn} Store package`,
+        ? `حزمة المتجر من ${BRAND.productWhatsapp.nameAr} (قريب)`
+        : `${BRAND.productWhatsapp.nameEn} Store package (opens soon)`,
       p => p.limits.whatsappAutomation
     ),
     row(
@@ -199,6 +192,7 @@ export function comparisonRows(locale: Locale): { label: string; cells: Cell[] }
     // Not a plan limit: every plan includes it (Ahmad 2026-10-07; R-EBDA-COPY-12).
     row(ar ? 'موديلات 3D للمنتجات' : '3D product models', () => true),
     row(ar ? 'التحليلات' : 'Analytics', p => tiers[p.limits.analyticsTier]),
-    row(ar ? 'الدعم' : 'Support', p => tiers[p.limits.supportTier]),
+    // GROWTH-SUPPORT-SAME-1222: every plan is supported the same way, whatever `supportTier` says in the catalogue.
+    row(ar ? 'الدعم' : 'Support', () => (ar ? 'فورم وواتساب' : 'Form and WhatsApp')),
   ];
 }

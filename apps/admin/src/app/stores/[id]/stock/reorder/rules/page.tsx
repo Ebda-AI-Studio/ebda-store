@@ -4,6 +4,7 @@ import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
+import { localizeVariantTitle } from '@ebda/shared';
 import { productLabel } from '@/lib/product-label';
 import { Modal } from '@ebda/ui';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -223,7 +224,7 @@ export default function ReorderRulesPage() {
 
   function ruleName(r: Rule): string {
     const p = (isAr && r.product.nameAr) || r.product.name;
-    const v = r.variant ? (isAr && r.variant.titleAr) || r.variant.title : null;
+    const v = localizeVariantTitle(r.variant?.title, r.variant?.titleAr, isAr);
     return v ? `${p} / ${v}` : p;
   }
 

@@ -3,6 +3,19 @@
    durations, elements snap into place; CSS only; nothing animates under reduced motion and everything is complete without JavaScript.
    The hero, notifications, strip and admin screen are ebda-foundation pieces (tech.css); what stays here is local to the home and says why. */
 
+/* who makes the Store: one quiet line under the hero; the name never breaks across two lines */
+.made-by {
+  margin-block: 0;
+  padding-block: 20px;
+  text-align: center;
+  color: var(--muted);
+}
+.made-by bdi {
+  color: var(--fg);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 /* ---------- hero on night ---------- */
 /* the hero section also carries .ebda-tech: the foundation defines its night tokens (--ebda-tech-line, ...) on .ebda-tech, not on .ebda-hero-night or .ebda-strip, so the hairlines below need it */
 .ebda-hero-night .hero-inner {
@@ -175,9 +188,4 @@
 [data-day-15] {
   margin-top: var(--space-5);
   max-width: 72ch;
-}
-.adm-note {
-  margin: var(--space-3) 0 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
 }

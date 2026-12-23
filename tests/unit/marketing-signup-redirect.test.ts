@@ -12,6 +12,7 @@ describe('marketing signup redirects', () => {
     '%s -> store.ebda.app/signup',
     from => {
       const r = rules.find(x => x[0] === from);
+      // No `?lang=en` on the English ones: a target with its own query would drop the visitor's plan and utm_* (MKT-SIGNUP-1).
       expect(r?.[1]).toBe('https://store.ebda.app/signup');
       expect(['301', '302']).toContain(r?.[2]);
     }

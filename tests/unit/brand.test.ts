@@ -15,25 +15,35 @@ import { storeHost, storeOrigin } from '../../packages/shared/src/hosts/store-ho
 describe('BRAND', () => {
   it('carries the Ebda identity from the brief', () => {
     expect(BRAND.name).toBe('Ebda AI Studio');
-    expect(BRAND.nameAr).toBe('ابدأ ستوديو للذكاء الاصطناعي');
+    expect(BRAND.nameAr).toBe('ابدأ AI Studio');
     expect(BRAND.company).toEqual({
       legalNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات',
-      legalNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات',
+      legalNameEn: 'Ebda Studio',
       legalFormAr: 'شركة شخص واحد محدودة المسئولية',
       legalFormEn: 'One-Person Limited Liability Company',
       legalFullNameAr: 'ابدأ ستوديو لتكنولوجيا المعلومات شركة شخص واحد محدودة المسئولية',
-      legalFullNameEn: 'ابدأ ستوديو لتكنولوجيا المعلومات, One-Person Limited Liability Company',
+      legalFullNameEn: 'Ebda Studio, One-Person Limited Liability Company',
+      registerNumber: '322004',
+      registerOfficeAr: 'مكتب سجل تجاري استثمار القاهرة',
+      registerOfficeEn: 'Cairo Investment commercial register office',
+      registeredOn: '2026-12-22',
+      headOfficeAr:
+        'القاهرة، مصر الجديدة، الوحدة (U)، الكائنة في 2 شارع الماظة الرئيسي بالتقاطع مع شارع الثورة الرئيسي، الدور الثامن',
+      headOfficeEn:
+        'Unit (U), 2 Almaza Main Street, at the intersection with El Thawra Main Street, 8th floor, Heliopolis, Cairo, Egypt',
       seatCityAr: 'القاهرة',
       seatCityEn: 'Cairo',
-      shortNameAr: 'ابدأ ستوديو للذكاء الاصطناعي',
+      shortNameAr: 'ابدأ AI Studio',
       shortNameEn: 'Ebda AI Studio',
-      foundedOn: '2026-09-11',
+      foundedOn: '2026',
       url: 'https://ebda.app',
     });
     expect(BRAND.colors).toEqual({ night: '#0A0B0C', gold: '#B08D57', lift: '#CBA873' });
     expect(BRAND.fonts.sans).toBe('IBM Plex Sans Arabic'); // DS-FONT-1
     expect(BRAND.fonts.arabic).toBe('IBM Plex Sans Arabic');
     expect(BRAND.supportEmail).toBe('ahlan@ebda.app');
+    // the office pin itself: the old short link opened walking directions from a saved point
+    expect(BRAND.office.mapUrl).toBe('https://www.google.com/maps?cid=1550519981777475697');
     expect(BRAND.noReplyEmail).toBe('no-reply@ebda.app');
   });
 
@@ -69,7 +79,7 @@ describe('brand helpers', () => {
   });
 
   it('localises the name, sender and footer', () => {
-    expect(brandName('ar-EG')).toBe('ابدأ ستوديو للذكاء الاصطناعي');
+    expect(brandName('ar-EG')).toBe('ابدأ AI Studio');
     expect(brandName('en')).toBe('Ebda AI Studio');
     expect(productName('en')).toBe('Ebda Store');
     expect(productName('ar-EG')).toBe('ابدأ ستور');
@@ -93,7 +103,7 @@ describe('product name (PRODUCT-NAME-1)', () => {
   it('names the product Ebda Store while the company is Ebda AI Studio', () => {
     expect(BRAND.product).toEqual({ nameEn: 'Ebda Store', nameAr: 'ابدأ ستور' });
     expect(BRAND.name).toBe('Ebda AI Studio');
-    expect(BRAND.nameAr).toBe('ابدأ ستوديو للذكاء الاصطناعي');
+    expect(BRAND.nameAr).toBe('ابدأ AI Studio');
   });
 
   it('derives the sender display name, JSON-LD and legal Service name from BRAND.product', async () => {

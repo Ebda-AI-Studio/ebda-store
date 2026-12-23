@@ -43,7 +43,8 @@ const EN_ALLOW: RegExp[] = [
   /Ebda-Webhooks/,
   /tag: 'Ebda(?:-(?:API|Admin|Web))?'/,
   /Ebda own ads/,
-  // LEGALNAME-ARABIC-1: "Ebda Studio" is no longer a legal name anywhere (the legal name is the Arabic one only), so nothing is allowed here for it
+  // COMPANY-REGISTER-1222: the registered English legal name, allowed ONLY as the value of the two legal-name fields
+  /legal(?:Full)?NameEn: 'Ebda Studio(?:, One-Person Limited Liability Company)?'/,
 ];
 
 // SERVICES-IA-1: the coming-soon software (Quote Studio, Events Platform, Marketing Platform) and the three services (Events, Marketing, Design) are full names too
@@ -51,7 +52,7 @@ const EN_BARE =
   /\bEbda\b(?! (?:Store|Chat|AI Studio|CRM|ERP|Quote Studio|Invites?|Ads|Events|Marketing|Design)\b)/g;
 const AR_BRAND = '(?:ابدأ|إبدأ|إبدا)';
 const AR_LETTER = '[\\u0621-\\u064A\\u0671-\\u06D3]';
-const AR_NEXT_OK = `(?!\\s*(?:ستور|ستوديو|استوديو|شات|واتساب|WhatsApp|CRM|ERP|Store|إيفنتس|ماركتنج|ديزاين|إنفايت|آدز)(?!${AR_LETTER}))`;
+const AR_NEXT_OK = `(?!\\s*(?:AI Studio|ستور|ستوديو|استوديو|شات|واتساب|WhatsApp|CRM|ERP|Store|إيفنتس|ماركتنج|ديزاين|إنفايت|آدز)(?!${AR_LETTER}))`;
 const AR_END = `(?!${AR_LETTER})`;
 const AR_CTX = [
   // brand as the object of a preposition or a noun: «من ابدأ», «على إبدأ», «مدعوم من ابدأ», «تواصل مع ابدأ»
@@ -156,13 +157,11 @@ describe('BRAND-NAME-1: the brand is never written alone', () => {
     expect(probe('وفريق إبدا اتبلغ.')).toBe(true);
     // pre-QA 2026-11-09 finding 5: «منتجات ابدأ» in the Acceptable Use Policy passed the scan
     expect(probe('عبر أي منتج من منتجات ابدأ، ومنها ابدأ ستور وابدأ شات')).toBe(true);
-    expect(probe('عبر أي منتج من منتجات ابدأ ستوديو للذكاء الاصطناعي، ومنها ابدأ ستور')).toBe(
-      false
-    );
+    expect(probe('عبر أي منتج من منتجات ابدأ AI Studio، ومنها ابدأ ستور')).toBe(false);
     expect(probe('ابدأ بيعمل طلب')).toBe(true);
     expect(probe('ابدأ متجرك أونلاين')).toBe(false);
     expect(probe('ابدأ دلوقتي')).toBe(false);
-    expect(probe('تواصل مع ابدأ ستوديو للذكاء الاصطناعي')).toBe(false);
+    expect(probe('تواصل مع ابدأ AI Studio')).toBe(false);
     // an allowlisted token must not hide a bare brand elsewhere on the same line
     expect(probe('X-Ebda-Id header, Powered by Ebda')).toBe(true);
     expect(probe('X-Ebda-Signature: t=1')).toBe(false);

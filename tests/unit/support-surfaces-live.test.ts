@@ -20,8 +20,8 @@ beforeAll(async () => {
 afterAll(() => releaseBuildLock());
 
 describe.each([
-  ['help', 'Ebda AI Studio Help', 'مركز مساعدة ابدأ ستوديو'],
-  ['docs', 'Ebda AI Studio Docs', 'وثائق ابدأ ستوديو'],
+  ['help', 'Ebda AI Studio Help', 'مركز مساعدة ابدأ AI Studio'],
+  ['docs', 'Ebda AI Studio Docs', 'وثائق ابدأ AI Studio'],
 ] as const)('%s.ebda.app', (app, titleEn, titleAr) => {
   const out = (...p: string[]) => path.join(ROOT, 'apps', app, 'out', ...p);
   beforeAll(() => {

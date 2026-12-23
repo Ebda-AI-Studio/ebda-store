@@ -18,6 +18,8 @@ const CONTACT_LINE_TOPICS = [
 
 /** What the visitor needs: the two products' support, each of the three studio services (ids from BRAND.services), the company-site service lines, the upcoming products, other. */
 export const CONTACT_TOPIC_IDS = [
+  'open-store',
+  'want-chat',
   'store-support',
   'chat-support',
   ...BRAND.services.map(s => s.id),
@@ -31,6 +33,10 @@ const SERVICE_LABELS = Object.fromEntries(
   [...BRAND.services, ...CONTACT_LINE_TOPICS].map(s => [s.id, { ar: s.ar, en: s.en }])
 );
 export const CONTACT_TOPIC_LABELS = {
+  // people who want to buy, so they are not filed as support tickets
+  'open-store': { ar: 'عايز أفتح متجر', en: 'I want to open a store' },
+  // Ebda Chat is not open to merchants yet, so this asks to be told (CHAT-OPENS-SOON-1222)
+  'want-chat': { ar: 'قولولي لما ابدأ شات يفتح', en: 'Tell me when Ebda Chat opens' },
   'store-support': { ar: 'دعم ابدأ ستور', en: 'Ebda Store support' },
   'chat-support': { ar: 'دعم ابدأ شات', en: 'Ebda Chat support' },
   ...SERVICE_LABELS,

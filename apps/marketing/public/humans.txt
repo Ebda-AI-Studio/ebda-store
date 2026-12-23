@@ -1,5 +1,5 @@
 /* TEAM */
-Studio: Ebda AI Studio (ابدأ ستوديو للذكاء الاصطناعي)
+Studio: Ebda AI Studio (ابدأ AI Studio)
 Site: https://ebda.app
 Contact: ahlan@ebda.app
 Location: Cairo, Egypt

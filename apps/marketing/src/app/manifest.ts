@@ -6,10 +6,10 @@ export const dynamic = 'force-static';
 /** Web app manifest for ebda.app (icons, theme colour, Arabic-first). */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: `${BRAND.company.shortNameAr} ${BRAND.company.shortNameEn}`,
+    // NAME-AR-AI-STUDIO-1223: the Arabic name already carries "AI Studio", so the English name is not repeated after it.
+    name: BRAND.company.shortNameAr,
     short_name: BRAND.company.shortNameAr,
-    description:
-      'ابدأ ستوديو للذكاء الاصطناعي بيعمل منتجات لأصحاب الشغل: ابدأ ستور لمتجرك، وابدأ شات لعملائك.',
+    description: 'ابدأ AI Studio بيعمل منتجات لأصحاب الشغل: ابدأ ستور لمتجرك، وابدأ شات لعملائك.',
     start_url: '/',
     scope: '/',
     display: 'standalone',

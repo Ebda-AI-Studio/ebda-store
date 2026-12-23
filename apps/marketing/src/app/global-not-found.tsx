@@ -3,7 +3,7 @@ import { NotFoundPage } from '@/components/NotFoundPage';
 import { RootShell } from '@/components/RootShell';
 
 export const metadata: Metadata = {
-  title: 'الصفحة مش موجودة | ابدأ ستوديو للذكاء الاصطناعي',
+  title: 'الصفحة مش موجودة | ابدأ AI Studio',
   robots: { index: false, follow: true },
   icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
 };

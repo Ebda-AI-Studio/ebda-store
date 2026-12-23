@@ -1,4 +1,5 @@
 import { BRAND } from '@ebda/shared/brand';
+import { builtLooks, builtLookTemplates } from '@ebda/shared';
 import type { Locale } from './site';
 import {
   isLive,
@@ -7,6 +8,10 @@ import {
   type CardId,
   type ThemeId,
 } from './capability-registry';
+
+/** Template and look counts come from the looks registry, never typed. */
+const TEMPLATE_COUNT = builtLookTemplates().length;
+const LOOK_COUNT = builtLooks().length;
 
 /** The free store address shown in copy: the store zone is the ONE setting (BRAND.hosts.storeZone). */
 export const FREE_STORE_HOST = `yourname.${BRAND.hosts.storeZone}`;
@@ -64,9 +69,17 @@ export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
       title: 'بيع وسوّق',
       lead: 'رجّع العميل اللي مشي، وكلّمه بعد الشراء، وكافئه عشان يرجع تاني.',
     },
-    ops: {
-      title: 'تشغيل المتجر',
-      lead: 'دفع وشحن للسوق المصري، ومخازن وباركود، وأدوات تانية تربطها بمتجرك.',
+    orders: {
+      title: 'طلباتك',
+      lead: 'باركود لكل طلب. والمخازن والبيع بالجملة في باقة الأعمال، وربط متجرك بأدواتك في باقتَي النمو والأعمال.',
+    },
+    payment: {
+      title: 'الدفع زي ما عميلك متعود',
+      lead: 'كاش وإنستاباي من أول يوم، والكارت والمحفظة بحسابك إنت.',
+    },
+    delivery: {
+      title: 'توصيل طلباتك',
+      lead: 'اشحن مع شركات الشحن في مصر، أو وصّل بنفسك.',
     },
     pricing: {
       title: 'سعر من غير مفاجآت',
@@ -86,9 +99,17 @@ export const THEME_COPY: Record<Locale, Record<ThemeId, ThemeCopy>> = {
       title: 'Sell and market',
       lead: 'Win back shoppers who left, talk to them after they buy, and reward them for coming back.',
     },
-    ops: {
-      title: 'Run the store',
-      lead: 'Payments and shipping for Egypt, warehouses and barcodes, and the other tools you connect.',
+    orders: {
+      title: 'Your orders',
+      lead: 'A barcode on every order. Warehouses and wholesale are in the Business plan; connecting your tools is in Growth and Business.',
+    },
+    payment: {
+      title: 'Payment, the way shoppers pay in Egypt',
+      lead: 'Cash and InstaPay from day one; cards and wallets on your own account.',
+    },
+    delivery: {
+      title: 'Delivering your orders',
+      lead: 'Ship with carriers in Egypt, or deliver yourself.',
     },
     pricing: {
       title: 'Pricing with no surprises',
@@ -114,7 +135,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     builder: {
       t: 'قوالب وأشكال جاهزة ومحرر صفحات',
-      d: 'اختار من 5 قوالب، وكل قالب بـ3 أشكال جاهزة، وبعدين عدّل الألوان والصور وترتيب الأقسام من محرر صفحات بتشوف فيه التغيير قدامك على طول، من غير مبرمج.',
+      d: `اختار من ${TEMPLATE_COUNT} قوالب و${LOOK_COUNT} شكل جاهز، وبعدين عدّل الألوان والصور وترتيب الأقسام من محرر صفحات بتشوف فيه التغيير قدامك على طول، من غير مبرمج.`,
     },
     domain: {
       t: 'لينك مجاني ودومين خاص بيك',
@@ -143,9 +164,17 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       t: 'تقييمات العملاء',
       d: 'العميل بيقيّم المنتج بعد ما يستلمه، وإنت بتراجع التقييمات قبل ما تظهر في المتجر.',
     },
+    cashinstapay: {
+      t: 'كاش وإنستاباي من أول يوم',
+      d: 'عميلك يدفع كاش عند الاستلام أو بإنستاباي.',
+    },
+    shipping: {
+      t: 'اشحن مع شركات في مصر أو وصّل بنفسك',
+      d: 'اربط شركات الشحن اللي بتخدم مصر بمتجرك، أو وصّل الطلبات بنفسك.',
+    },
     payments: {
-      t: 'دفع وشحن زي ما السوق المصري متعود',
-      d: 'الدفع عند الاستلام وإنستاباي من أول يوم، والكارت والمحفظة بحسابك إنت في Paymob أو Kashier أو FawryPay. والشحن مع بوسطة وShipBlu ومايلرز وأرامكس، أو توصّل بنفسك.',
+      t: 'كارت ومحفظة بحسابك إنت',
+      d: 'الكارت والمحفظة بحسابك إنت في Paymob أو Kashier أو FawryPay.',
     },
     warehouse: {
       t: 'أكتر من مخزن وأوامر شراء',
@@ -187,7 +216,7 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
     },
     builder: {
       t: 'Templates, ready-made looks and a page builder',
-      d: 'Pick from five templates and 16 ready-made looks, then change colours, photos and the order of sections in a page builder where you see every change as you make it. No developer needed.',
+      d: `Pick from ${TEMPLATE_COUNT} templates and ${LOOK_COUNT} ready-made looks, then change colours, photos and the order of sections in a page builder where you see every change as you make it. No developer needed.`,
     },
     domain: {
       t: 'A free address and your own domain',
@@ -216,9 +245,17 @@ export const CAPABILITIES: Record<Locale, Record<CardId, CapabilityCopy>> = {
       t: 'Customer reviews',
       d: 'Customers review a product after it arrives, and you moderate reviews before they appear on your store.',
     },
+    cashinstapay: {
+      t: 'Cash and InstaPay from day one',
+      d: 'Shoppers pay cash on delivery or with InstaPay.',
+    },
+    shipping: {
+      t: 'Ship with carriers in Egypt, or deliver yourself',
+      d: 'Connect carriers that serve Egypt to your store, or deliver orders yourself.',
+    },
     payments: {
-      t: 'Payments and shipping the Egyptian market expects',
-      d: 'Cash on delivery and InstaPay from day one; card and wallet payments with your own Paymob, Kashier or FawryPay account. Shipping with Bosta, ShipBlu, Mylerz and Aramex, or deliver yourself.',
+      t: 'Cards and wallets on your own account',
+      d: 'Card and wallet payments with your own Paymob, Kashier or FawryPay account.',
     },
     warehouse: {
       t: 'Multiple warehouses and purchase orders',
@@ -288,7 +325,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
   ar: [
     {
       q: 'هل ابدأ ستور فيه قوالب وتصميمات جاهزة؟',
-      a: 'أيوه. فيه 5 قوالب، وكل قالب بـ3 أشكال جاهزة، وتقدر تعدّل الألوان والصور والأقسام من محرر الصفحات.',
+      a: `أيوه. فيه ${TEMPLATE_COUNT} قوالب و${LOOK_COUNT} شكل جاهز، وتقدر تعدّل الألوان والصور والأقسام من محرر الصفحات.`,
     },
     {
       q: 'أقدر أربط دومين خاص بيا؟',
@@ -353,7 +390,7 @@ const FAQ_ITEMS: Record<Locale, FeaturesFaqItem[]> = {
   en: [
     {
       q: 'Does Ebda Store have templates and ready-made designs?',
-      a: 'Yes. There are five templates and 16 ready-made looks, and you can change colours, photos and sections in the page builder.',
+      a: `Yes. There are ${TEMPLATE_COUNT} templates and ${LOOK_COUNT} ready-made looks, and you can change colours, photos and sections in the page builder.`,
     },
     {
       q: 'Can I connect my own domain?',
@@ -444,7 +481,7 @@ export const FEATURES_PAGE: Record<
     title: 'مميزات ابدأ ستور',
     desc: 'قوالب ومحرر صفحات، دومين خاص، ذكاء اصطناعي، بحث بالعامية المصرية، متجر جاهز لجوجل، استرجاع سلات، نقاط ولاء، تقييمات، تحليلات، ودفع وشحن للسوق المصري. صفر عمولة.',
     h1: 'كل اللي ابدأ ستور بيعمله.',
-    lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ ستوديو للذكاء الاصطناعي. وكل حاجة لسه مش موجودة مكتوبة بصراحة تحت.',
+    lead: 'ده اللي موجود فعلًا النهاردة في ابدأ ستور من ابدأ AI Studio. وكل حاجة لسه مش موجودة مكتوبة بصراحة تحت.',
     planLabel: 'متاح في',
     faqTitle: 'أسئلة عن المميزات',
     cta: 'افتح متجرك',

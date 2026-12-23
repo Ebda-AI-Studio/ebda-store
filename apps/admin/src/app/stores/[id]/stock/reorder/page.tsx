@@ -11,7 +11,7 @@ import { apiGet, apiPost } from '@/lib/api';
 import { useQueuedScan } from '@/hooks/useQueuedScan';
 import { ScanNotAvailable, type ScanState } from '../_components/ScanNotAvailable';
 import { VariantText, useToast } from '@ebda/ui';
-import { intlLocale, withNumerals } from '@ebda/shared';
+import { intlLocale, localizeVariantTitle, withNumerals } from '@ebda/shared';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -116,7 +116,7 @@ function SuggestionCard({
   const [acceptError, setAcceptError] = useState<string | null>(null);
   const isAr = useLocale() === 'ar';
   const productName = (isAr && item.product.nameAr) || item.product.name;
-  const variantName = item.variant ? (isAr && item.variant.titleAr) || item.variant.title : null;
+  const variantName = localizeVariantTitle(item.variant?.title, item.variant?.titleAr, isAr);
   const sku = item.variant?.sku ?? item.product.sku;
 
   async function handleAccept() {

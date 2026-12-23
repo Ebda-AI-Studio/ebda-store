@@ -1,5 +1,6 @@
 'use client';
 
+import { LEGAL_NAME_AR_DATE } from '@ebda/shared/legal';
 import { ShopChrome } from '../../components';
 import { CookiePreferencesLink } from '../../components/CookiePreferencesLink';
 import Link from '../../components/StoreLink';
@@ -16,7 +17,7 @@ import { COOKIE_INVENTORY, type CookieEntry } from './inventory';
  * would be a false attestation, as in PrivacyClient). Formal register: a named legal exemption in
  * storefront-arabic-register.test.ts.
  */
-const COOKIES_LAST_UPDATED = new Date('2026-11-30T00:00:00Z');
+const COOKIES_LAST_UPDATED = new Date(`${LEGAL_NAME_AR_DATE}T00:00:00Z`);
 
 export default function CookiesClient() {
   const { t, language } = useLanguage();
@@ -68,7 +69,7 @@ export default function CookiesClient() {
             <p className={p}>
               {t(
                 `${storeName} decides which optional tools run on this store. Ebda Store, run by Ebda AI Studio, provides the platform and sets the cookies listed below on the store's behalf.`,
-                `${storeName} هو الذي يقرر أي أدوات اختيارية تعمل في هذا المتجر. وتوفّر ابدأ ستور، التي يشغّلها ابدأ ستوديو، المنصة وتضع الملفات المذكورة أدناه نيابة عن المتجر.`
+                `${storeName} هو الذي يقرر أي أدوات اختيارية تعمل في هذا المتجر. وتوفّر ابدأ ستور، التي يشغّلها ابدأ AI Studio، المنصة وتضع الملفات المذكورة أدناه نيابة عن المتجر.`
               )}{' '}
               {email
                 ? t(`Questions: ${email}.`, `للاستفسار: ${email}.`)

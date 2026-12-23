@@ -11,7 +11,8 @@ const MKT = 'apps/marketing';
 const INTERNAL =
   /wording (is )?pending|pending a match|registration papers|company registration|internal note|\bTODO\b|\bTBD\b|\bFIXME\b|تسجيل الشركة|أوراق الشركة|السجل التجاري/i;
 const NOT_PRESENT = /\b(pre-launch|launching|pending|in progress|under review)\b/i;
-const EXISTING = /Ebda AI Studio|Ebda Store|Ebda Chat|ابدأ ستوديو|ابدأ ستور|ابدأ شات/;
+const EXISTING =
+  /Ebda AI Studio|Ebda Store|Ebda Chat|ابدأ AI Studio|ابدأ ستوديو|ابدأ ستور|ابدأ شات/;
 
 const publicFiles = readdirSync(path.join(MKT, 'public'))
   .filter(f => /\.(txt|md|json|xml|webmanifest)$/.test(f))

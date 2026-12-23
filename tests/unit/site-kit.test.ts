@@ -55,7 +55,7 @@ describe('site-kit company identity', () => {
     const { renderPage } = await import('../../packages/site-kit/src/build/shell.mjs');
     for (const [lang, company] of [
       ['en', 'Ebda AI Studio'],
-      ['ar', 'ابدأ ستوديو'],
+      ['ar', 'ابدأ AI Studio'],
     ]) {
       const html = renderPage({
         lang,

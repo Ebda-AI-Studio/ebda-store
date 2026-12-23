@@ -95,7 +95,7 @@ describe('the shell: same structure and order on both pages', () => {
     });
     it(`${name}: the lockup is the product name only, on one line (nowrap), linking to the marketing site; the footer row is terms, privacy, help`, () => {
       expect(html).toMatch(/<a class="brand" href="https:\/\/ebda\.app\/">/);
-      expect(html).not.toContain('ابدأ ستوديو للذكاء الاصطناعي</span>');
+      expect(html).not.toContain('ابدأ AI Studio</span>');
       expect(SIGN_IN_CSS).toMatch(/\.brand\{[^}]*white-space:nowrap/);
       expect(html).toMatch(
         /الشروط<\/a><span aria-hidden="true">·<\/span><a href="https:\/\/ebda\.app\/privacy\/"[^>]*>الخصوصية<\/a>.*محتاج مساعدة؟<\/a>/s

@@ -812,6 +812,7 @@ export async function getCountSession(
     productName: string;
     productNameAr: string | null;
     variantTitle: string | null;
+    variantTitleAr: string | null;
     countedQty: number;
     systemQty: number;
     variance: number;
@@ -863,6 +864,7 @@ export async function getCountSession(
       productName: l.product.name,
       productNameAr: l.product.nameAr,
       variantTitle: l.variant?.title ?? null,
+      variantTitleAr: l.variant?.titleAr ?? null,
       countedQty: l.countedQty,
       systemQty: l.systemQty,
       variance: l.variance,

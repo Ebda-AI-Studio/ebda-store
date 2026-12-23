@@ -34,7 +34,7 @@ describe('the page', () => {
     const ar = await page();
     expect(ar.r.status).toBe(200);
     expect(ar.html).toContain('<html lang="ar" dir="rtl">');
-    expect(ar.html).toContain('ابدأ ستوديو للذكاء الاصطناعي');
+    expect(ar.html).toContain('ابدأ AI Studio');
     expect(ar.html).not.toContain('ابدأ ستور</title>');
     const en = await page('?lang=en');
     expect(en.html).toContain('<html lang="en" dir="ltr">');

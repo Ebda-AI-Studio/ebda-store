@@ -582,7 +582,7 @@ describe('master brand, products and discovery files (BRAND-ARCH-1, 6c)', () => 
     expect(en).toMatch(/<h3 id="prod-store">Ebda Store<\/h3>/);
     expect(en).toMatch(/<h3 id="prod-studio">Ebda AI Studio<\/h3>/);
     const ar = await (await get('/')).text();
-    expect(ar).toContain('حالة خدمات ابدأ ستوديو');
+    expect(ar).toContain('حالة خدمات ابدأ AI Studio');
     expect(ar).toContain('ابدأ ستور</h3>');
     // nothing on the page is announced as coming, the shared header included (SITES-NO-CRM-ERP-1)
     expect(ar).not.toMatch(/قريب|coming soon/i);

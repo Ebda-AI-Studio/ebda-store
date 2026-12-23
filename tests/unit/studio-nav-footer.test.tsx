@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { formatLegalDate } from '../../packages/shared/src/legal';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { acquireSiteBuildLock } from '../helpers/site-build-lock';
 import {
@@ -114,11 +113,11 @@ describe('brand module nav data', () => {
       for (const kind of ['store', 'chat'] as const) {
         const b = productBar(kind, lang);
         for (const l of b.links) expect(l.path, l.id).toMatch(/\/(#[a-z]+)?$/);
-        // Ebda Chat: our WhatsApp with a ready message until a new merchant can connect a number alone (CHAT_SELF_START)
-        expect(b.cta.href).toMatch(
+        // Ebda Chat is not open to merchants yet (CHAT_SELF_START): the button asks to be told when it opens
+        expect(b.cta.href).toBe(
           kind === 'store'
-            ? /^https:\/\/store\.ebda\.app\/signup$/
-            : /^https:\/\/wa\.me\/\d+\?text=.{20,}/
+            ? 'https://store.ebda.app/signup'
+            : `https://ebda.app${lang === 'en' ? '/en' : ''}/contact/?topic=want-chat`
         );
       }
     });
@@ -131,7 +130,11 @@ describe('brand module nav data', () => {
       // a phone gets one «all legal pages» link in place of the long list (the desktop-only links keep the Chat documents reachable)
       expect(f.columns.find(c => c.id === 'legal')!.links.filter(l => l.phoneOnly)).toHaveLength(1);
       // the company site is one footer link (Ruling DOMAINS-1130)
-      expect(col('studio')).toContain(`https://${BRAND.hosts.company}`);
+      expect(col('studio')).toContain(
+        `https://${BRAND.hosts.company}${lang === 'en' ? '/en/' : ''}`
+      );
+      // security.txt is for security researchers, not a footer link; the file and the security address stay
+      expect(flat.map(l => l.id)).not.toContain('security-txt');
       // the Chat documents are reachable from the footer (audit P1-4)
       for (const d of ['whatsapp-terms', 'whatsapp-privacy', 'whatsapp-dpa'])
         expect(
@@ -220,7 +223,16 @@ describe('marketing React header and footer equal the brand data and the support
       expect(groupsOfMenu(menuOf(html)).map(g => g.links)).toEqual(groups.map(g => g.links));
       // the Log in menu and the studio CTA
       expect(norm(anchors(page.slice(page.indexOf('class="header-actions"'))))).toEqual(
-        expect.arrayContaining(model([...login.items, siteNavCta(lang)]))
+        // LOOK-SIGNUP-LANG-1222: the English pages carry the language to the sign-up page
+        expect.arrayContaining(
+          model([
+            ...login.items,
+            {
+              ...siteNavCta(lang),
+              href: `${siteNavCta(lang).href}${lang === 'en' ? '?lang=en' : ''}`,
+            },
+          ])
+        )
       );
     });
     it(`${lang}: the footer columns equal the support-site footer`, () => {
@@ -402,7 +414,7 @@ describe('page kinds (NAV-PRODUCT-OF-PAGE-1)', () => {
       'شروط خدمة ابدأ شات | ابدأ شات'
     );
     expect(pageMetadata('ar', 'contact', 'تواصل').openGraph).toMatchObject({
-      siteName: 'ابدأ ستوديو للذكاء الاصطناعي',
+      siteName: 'ابدأ AI Studio',
     });
   });
 });
@@ -443,9 +455,10 @@ describe('names and facts (AR-STUDIO-NAME-1)', () => {
       const contact = renderToStaticMarkup(<ContactPage locale={lang} />);
       const legal = renderToStaticMarkup(<LegalPage locale={lang} page="legal" />);
       expect(contact).not.toContain(BRAND.company[lang === 'en' ? 'legalNameEn' : 'legalNameAr']);
-      // LEGALNAME-ARABIC-1: the legal name is the Arabic one on both languages; the English page adds "trading as Ebda AI Studio"
-      expect(legal).toMatch(/ابدأ ستوديو لتكنولوجيا المعلومات/);
-      if (lang === 'en') expect(legal).toMatch(/trading as Ebda AI Studio/);
+      // COMPANY-REGISTER-1222: each language prints its registered legal name; the English page adds "trading as Ebda AI Studio"
+      if (lang === 'ar') expect(legal).toMatch(/ابدأ ستوديو لتكنولوجيا المعلومات/);
+      else expect(legal).toMatch(/Ebda Studio, trading as Ebda AI Studio/);
+      expect(legal).toContain('322004');
     }
   });
 });
@@ -532,7 +545,7 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
           addressRegion: 'Cairo',
           addressCountry: 'EG',
         });
-        expect(org.foundingDate).toBe('2026-09-11');
+        expect(org.foundingDate).toBe('2026'); // year only (COMPANY-INFO-1222)
         // name is the marketing name, legalName the registered entity (LEGAL-NAME-2)
         expect(org.name).toBe('Ebda AI Studio');
         // LEGALNAME-ARABIC-1: English prints the Arabic legal name followed by "trading as Ebda AI Studio"
@@ -543,14 +556,6 @@ describe('the office (BRAND.office): About, Contact and the legal notice show it
         );
       }
     }
-  });
-});
-
-describe('the founding date (BRAND.company.foundedOn)', () => {
-  it('the date goes through the site date formatter, Western digits, ar and en (the About page is on the company site)', () => {
-    expect(BRAND.company.foundedOn).toBe('2026-09-11');
-    expect(formatLegalDate('2026-09-11', 'ar')).toMatch(/^11 .*2026$/);
-    expect(formatLegalDate('2026-09-11', 'en')).toBe('11 September 2026');
   });
 });
 
@@ -590,6 +595,17 @@ describe('services (BRAND.services): studio home and About render all three, sep
       }
     });
   }
+});
+
+describe('office (BRAND.office): the head office as the commercial register prints it', () => {
+  it('COMPANY-REGISTER-1222: exact address in both languages, Western digits', () => {
+    expect(BRAND.office.addressAr).toBe(
+      'القاهرة، مصر الجديدة، الوحدة (U)، الكائنة في 2 شارع الماظة الرئيسي بالتقاطع مع شارع الثورة الرئيسي، الدور الثامن'
+    );
+    expect(BRAND.office.addressEn).toBe(
+      'Unit (U), 2 Almaza Main Street, at the intersection with El Thawra Main Street, 8th floor, Heliopolis, Cairo, Egypt'
+    );
+  });
 });
 
 describe('office (BRAND.office): the studio has one office, so no "branch" wording', () => {

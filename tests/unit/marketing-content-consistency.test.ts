@@ -1,8 +1,8 @@
 /**
  * Content audit 2026-11-10 (C1/C2/C3/C12, Ruling MKT-CONTENT-AUDIT-1): the cheap, enforceable rules behind the launch-eve
  * content fixes, so they cannot drift back.
- *  - C3: the Arabic studio name is always the FULL «ابدأ ستوديو للذكاء الاصطناعي» in copy (the legal entity
- *    «ابدأ ستوديو لتكنولوجيا المعلومات» and the product «ابدأ ستوديو للتسعير» are other names, not truncations).
+ *  - C3: the Arabic studio name is always the FULL «ابدأ AI Studio» in copy (NAME-AR-AI-STUDIO-1223; the old name is banned by
+ *    company-name-ar.test.ts).
  *  - C1/C2: a live product (Ebda Store, Ebda Chat) is never listed as coming soon; the 404 map names live products
  *    only (SITES-NO-CRM-ERP-1).
  *  - C12: the Store sign-up action has one label, «افتح متجرك» / "Open your store".
@@ -36,17 +36,13 @@ const COPY_FILES = [
   .filter(f => /\.(ts|tsx|mdx|md|txt)$/.test(f));
 
 describe('content audit rules', () => {
-  it('C3: «ابدأ ستوديو» is never truncated in copy', () => {
+  it('C3: «ابدأ AI Studio» is never truncated in copy', () => {
     const bad: string[] = [];
     for (const f of COPY_FILES) {
       readFileSync(f, 'utf8')
         .split('\n')
         .forEach((line, i) => {
-          // the ONE exception: the footer's company-site link text «ابدأ ستوديو» (brief MKT-DESIGN-V2), marked `C3-allow` on its line
-          if (line.includes('C3-allow')) return;
-          for (const m of line.matchAll(
-            /ابدأ ستوديو(?! (للذكاء الاصطناعي|لتكنولوجيا المعلومات|للتسعير))/g
-          ))
+          for (const m of line.matchAll(/ابدأ AI(?! Studio)/g))
             bad.push(
               `${path.relative(ROOT, f)}:${i + 1} ${line.slice(Math.max(0, m.index! - 20), m.index! + 30)}`
             );

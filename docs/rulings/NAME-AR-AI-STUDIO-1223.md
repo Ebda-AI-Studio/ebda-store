@@ -1,0 +1,5 @@
+# NAME-AR-AI-STUDIO-1223
+
+Ruling NAME-AR-AI-STUDIO-1223 (Ahmad, 2026-12-23) - the Arabic company name shown on our sites is «ابدأ AI Studio», in place of «ابدأ ستوديو للذكاء الاصطناعي» and its short form «ابدأ ستوديو». English stays "Ebda AI Studio". The registered name «ابدأ ستوديو لتكنولوجيا المعلومات» does not change. LEGAL-NAME-AR-1223: the Arabic legal pages say the new name, with a new version of each, not marked material; the date is `LEGAL_NAME_AR_DATE` in packages/shared/src/legal (the Chat documents carry theirs in the foundation's front matter). The registered name, the English legal text and every obligation are unchanged. NAME-SEARCH-1223: the old name stays for a few months as a second alternate name in the structured data (`FORMER_COMPANY_NAME_AR`), and nowhere a person reads. The home page says who makes the Store, in one line under the hero. `tests/unit/company-name-ar.test.ts` fails on the old name anywhere outside its list. Cost if wrong: one edit of `nameAr` / `shortNameAr`.
+
+Supersedes in part AR-STUDIO-NAME-1 and MKT-STUDIO-NAME-AR-1 (which name is shown). The rule that copy never truncates the studio name stands.
