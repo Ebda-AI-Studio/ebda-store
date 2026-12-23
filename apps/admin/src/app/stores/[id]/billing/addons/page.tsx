@@ -337,7 +337,8 @@ export default function AddonsPage() {
                 {a.state === 'cancelled_at_period_end' ? t('resume') : t('cancel')}
               </Button>
             )}
-          {canBuy && (
+          {/* with cards off and InstaPay on, a greyed card button only points at a way that is not there */}
+          {canBuy && (data!.cardAvailable || !data!.instapayAvailable) && (
             <Button
               size="sm"
               disabled={!data!.cardAvailable || busy === a.sku}
@@ -382,7 +383,9 @@ export default function AddonsPage() {
       {!data && !failed && <p className="text-sm text-muted-foreground">{t('loading')}</p>}
       {data && (
         <div className="page-reading space-y-6">
-          {!data.cardAvailable && <p className="text-sm text-muted-foreground">{t('cardOff')}</p>}
+          {!data.cardAvailable && !data.instapayAvailable && (
+            <p className="text-sm text-muted-foreground">{t('cardOff')}</p>
+          )}
           {insta && (
             <section
               id="addon-instapay-details"

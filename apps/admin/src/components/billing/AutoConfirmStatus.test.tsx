@@ -140,6 +140,12 @@ describe('S10 merchant states', () => {
     expect(up).toHaveBeenCalledTimes(1);
     expect(card).toHaveBeenCalledTimes(1);
   });
+  it('with no card button, the sentence offers no card', () => {
+    render(<AutoConfirmStatus claim={claim({ state: 'reverted', graceUntil: null })} />);
+    const text = screen.getByTestId('auto-revert-banner').textContent;
+    expect(text).toContain('ارفع إيصال صح');
+    expect(text).not.toContain('بالكارت');
+  });
   it('the countdown is computed from graceUntil and ends', () => {
     const now = Date.parse('2026-11-14T12:00:00Z');
     expect(graceCountdown(new Date(now + 48 * 3_600_000).toISOString(), now)).toEqual({

@@ -14,6 +14,8 @@ vi.mock('next/link', () => ({
     </a>
   ),
 }));
+const who = vi.hoisted(() => ({ role: 'store_admin' }));
+vi.mock('../../lib/auth', () => ({ useAuth: () => ({ user: { role: who.role } }) }));
 const apiGet = vi.fn();
 vi.mock('../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
 
@@ -68,6 +70,24 @@ describe('<PlanLimitNotice>', () => {
     expect(card.getAttribute('data-level')).toBe('warn');
     expect(screen.getByRole('link').getAttribute('href')).toBe('/stores/s1/billing');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('at a cap no public plan raises: no upgrade button', async () => {
+    apiGet.mockResolvedValue({
+      data: { limits: { ...limits, maxProducts: 50_000 }, usage: { maxProducts: 50_000 } },
+    });
+    render(<PlanLimitNotice storeId="s1" keys={['maxProducts']} />);
+    const card = await screen.findByTestId('plan-limit-maxProducts');
+    expect(card.textContent).toContain('topBody');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+  it('staff get the card and no plan button', async () => {
+    who.role = 'staff';
+    apiGet.mockResolvedValue(billing(100));
+    render(<PlanLimitNotice storeId="s1" keys={['maxProducts']} />);
+    const card = await screen.findByTestId('plan-limit-maxProducts');
+    expect(card.textContent).toContain('askOwner');
+    expect(screen.queryByRole('link')).toBeNull();
+    who.role = 'store_admin';
   });
   it('100%: full card', async () => {
     apiGet.mockResolvedValue(billing(100));

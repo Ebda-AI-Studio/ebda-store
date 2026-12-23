@@ -1256,7 +1256,8 @@ export class EmailService {
     const alertData = {
       items: data.items,
       storeName: data.storeName,
-      adminUrl: data.adminUrl,
+      // every admin page lives under the store: a bare `/inventory` is no page at all
+      adminUrl: `${data.adminUrl}/stores/${storeId}`,
     };
     const subject = lowStockAlertTemplate.subject[lang](alertData);
     const content = lowStockAlertTemplate[lang](alertData);
@@ -1291,7 +1292,7 @@ export class EmailService {
     await this.sendMerchantNotice(storeId, {
       to: data.to,
       subject: tpl.subject[lang](),
-      content: tpl[lang](data),
+      content: tpl[lang]({ ...data, adminUrl: `${data.adminUrl}/stores/${storeId}` }),
       language: lang,
     });
   }
@@ -1468,6 +1469,7 @@ export class EmailService {
     amount: number;
     reason?: string;
     currency?: string;
+    storeId?: string;
   }): Promise<void> {
     const content = this.adminRefundTemplate(data);
     await this.sendPlatform(
@@ -1547,14 +1549,17 @@ export class EmailService {
     amount: number;
     reason?: string;
     currency?: string;
+    storeId?: string;
   }): string {
+    // there is no admin page at `/orders`: orders live under the store
+    const link = d.storeId ? `${config.adminUrl}/stores/${d.storeId}/orders` : config.adminUrl;
     return `
       <h2>Refund Processed</h2>
       <p><strong>Order #${escapeHtml(d.orderNumber)}</strong></p>
       <p><strong>Amount:</strong> ${emailMoney(d.amount, d.currency, 'en')}</p>
       ${d.reason ? `<p><strong>Reason:</strong> ${escapeHtml(d.reason)}</p>` : ''}
       <p style="text-align: center; margin: 24px 0;">
-        <a href="${config.adminUrl}/orders" class="button">View Details</a>
+        <a href="${link}" class="button">View Details</a>
       </p>
     `;
   }

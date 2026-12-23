@@ -60,7 +60,8 @@ export function AutoConfirmStatus({
       >
         <p className="font-medium">{t('revertedTitle')}</p>
         <p>
-          {t('revertedBody', {
+          {/* no card button (card billing off) → a sentence that offers no card */}
+          {t(onPayByCard ? 'revertedBody' : 'revertedBodyNoCard', {
             date: a.graceUntil ? toStoreInput(new Date(a.graceUntil)).replace('T', ' ') : '',
           })}
         </p>

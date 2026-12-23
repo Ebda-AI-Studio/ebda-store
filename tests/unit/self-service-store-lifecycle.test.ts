@@ -139,6 +139,28 @@ describe('preview (guards with named reasons)', () => {
     expect(p.ok).toBe(false);
     if (!p.ok) expect(p.reasons.map(r => r.code)).toEqual(['STORE_HAS_BILLED_SUBSCRIPTION']);
   });
+  it('names the day a cancelled subscription stops blocking the deletion', async () => {
+    const { deps } = makeDeps({
+      hasBilledSubscription: vi.fn(async () => true),
+      billedUntil: vi.fn(async () => new Date('2099-03-15T10:00:00Z')),
+    });
+    const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
+    expect(p.ok).toBe(false);
+    if (p.ok) return;
+    expect(p.reasons[0].details).toEqual({ paidUntil: '2099-03-15T10:00:00.000Z' });
+    expect(p.reasons[0].message).toContain('2099');
+  });
+  it('still gives the reason when the date read fails', async () => {
+    const { deps } = makeDeps({
+      hasBilledSubscription: vi.fn(async () => true),
+      billedUntil: vi.fn(async () => Promise.reject(new Error('down'))),
+    });
+    const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);
+    expect(p.ok).toBe(false);
+    if (p.ok) return;
+    expect(p.reasons.map(r => r.code)).toEqual(['STORE_HAS_BILLED_SUBSCRIPTION']);
+    expect(p.reasons[0].details).toBeUndefined();
+  });
   it('refuses the billing parent while the owner has other stores', async () => {
     const { deps } = makeDeps({ isBillingParentWithSiblings: vi.fn(async () => true) });
     const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, deps);

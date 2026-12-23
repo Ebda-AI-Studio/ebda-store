@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { storeIsoDay } from '@/lib/store-time';
 import { Input, Modal, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
+import { useLocale } from 'next-intl';
 import { useT } from '@/i18n/useT';
 import { apiDelete, apiFetch, apiGet, apiPost } from '@/lib/api';
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
@@ -29,6 +30,7 @@ interface Preview {
 interface Reason {
   code: string;
   message: string;
+  details?: { paidUntil?: string };
 }
 
 export function slugMatches(typed: string, slug: string): boolean {
@@ -47,9 +49,18 @@ const REASON_KEYS: Record<string, string> = {
   EXECUTION_EXHAUSTED: 'reasonExecutionExhausted',
 };
 const reasonKey = (code: string) => REASON_KEYS[code] ?? 'reasonUnknown';
+/** The day in Cairo, as the API's refusal says it: the UTC date is a day early after 22:00 UTC. */
+const cairoDay = (iso: string, locale: string) =>
+  new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    timeZone: 'Africa/Cairo',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(iso));
 
 export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const t = useT('storeLifecycle');
+  const locale = useLocale();
   const { success: toastSuccess } = useToast();
   const [visible, setVisible] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
@@ -258,7 +269,12 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
             <p className="text-sm font-medium text-foreground">{t('refusedTitle')}</p>
             <ul className="list-disc space-y-1 ps-5 text-sm text-destructive-ink">
               {reasons.map(r => (
-                <li key={r.code}>{t(reasonKey(r.code))}</li>
+                <li key={r.code}>
+                  {/* cancelled already: "cancel it first" would send them back to a done step, so name the day */}
+                  {r.details?.paidUntil
+                    ? t('reasonBillingEnds', { date: cairoDay(r.details.paidUntil, locale) })
+                    : t(reasonKey(r.code))}
+                </li>
               ))}
             </ul>
           </div>

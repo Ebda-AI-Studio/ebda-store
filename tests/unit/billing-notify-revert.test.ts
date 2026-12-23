@@ -25,6 +25,11 @@ describe('S10 revert notice', () => {
     expect(html).toContain('ادفع بالكارت');
     expect(subscriptionBillingTemplate.subject.ar(data)).toContain('الدفع ما وصلش');
   });
+  it.each(['en', 'ar'] as const)('with card billing off, offers no card (%s)', lang => {
+    const html = subscriptionBillingTemplate[lang]({ ...data, cardsOff: true });
+    expect(html).toContain('2026-11-16 12:00');
+    expect(html).not.toMatch(/pay by card|بالكارت/i);
+  });
   it('English body states the deadline too', () => {
     const html = subscriptionBillingTemplate.en(data);
     expect(html).toContain('before 2026-11-16 12:00');

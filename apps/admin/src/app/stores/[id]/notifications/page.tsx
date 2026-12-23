@@ -306,15 +306,18 @@ export default function NotificationsPage() {
         </h2>
         <p className="mt-0.5 mb-4 text-sm text-muted-foreground">{tPage('yoursHint')}</p>
         <EnableOrderAlertsButton />
-        <p className="mt-3 text-sm text-muted-foreground">
-          {tPage('newOrderEmailHint')}{' '}
-          <Link
-            href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
-            className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
-          >
-            {tPage('newOrderEmailLink')}
-          </Link>
-        </p>
+        {/* staff cannot save that setting (the API refuses), so they are not sent to it */}
+        {user?.role !== 'staff' && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            {tPage('newOrderEmailHint')}{' '}
+            <Link
+              href={`/stores/${storeId}/delivery?setting=delivery.new-order-email`}
+              className="inline-flex min-h-11 items-center font-medium text-primary-ink underline underline-offset-2"
+            >
+              {tPage('newOrderEmailLink')}
+            </Link>
+          </p>
+        )}
       </section>
       <div className="mb-3" data-testid="messages-to-customers">
         <h2 className="text-lg font-semibold text-foreground">{tPage('customersTitle')}</h2>

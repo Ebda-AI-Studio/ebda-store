@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { ArrowEnd } from '../../../../../components/ArrowStart';
+import { useFeatures } from '../../../../../hooks/useFeatures';
+import { useAuth } from '../../../../../lib/auth';
 import { deriveCoreBrandTokens } from '@ebda/shared';
 import { BrandPreview } from './BrandPreview';
 import { ImageUpload } from '../../../../../components/ImageUpload';
@@ -94,6 +96,11 @@ function BrandColorField({
 export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
   const t = useT('branding.theme');
   const tColors = useT('branding.theme.brandColors');
+  // the notifications page redirects a store with neither channel: the same test as that page
+  const { isEnabled } = useFeatures();
+  const { user } = useAuth();
+  const canNotify =
+    user?.role === 'super_admin' || isEnabled('sms') || isEnabled('push_notifications');
 
   const theme = branding.theme;
   const sharedTheme = asSharedTheme(theme);
@@ -224,15 +231,17 @@ export function ThemeTab({ branding, onChange, storeId }: ThemeTabProps) {
               {t('elsewhere.blogLink')}
             </Link>
           </li>
-          <li>
-            {t('elsewhere.webPush')}{' '}
-            <Link
-              href={`/stores/${storeId}/notifications`}
-              className="font-medium text-primary-ink underline underline-offset-2"
-            >
-              {t('elsewhere.webPushLink')}
-            </Link>
-          </li>
+          {canNotify && (
+            <li>
+              {t('elsewhere.webPush')}{' '}
+              <Link
+                href={`/stores/${storeId}/notifications`}
+                className="font-medium text-primary-ink underline underline-offset-2"
+              >
+                {t('elsewhere.webPushLink')}
+              </Link>
+            </li>
+          )}
         </ul>
       </div>
 

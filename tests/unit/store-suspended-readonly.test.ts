@@ -24,6 +24,11 @@ vi.mock('@api/services/platform/access-d1', () => ({
   gateRead: (...a: unknown[]) => d1.gate(...a),
 }));
 
+const plan = vi.hoisted(() => ({ allowance: 1 }));
+vi.mock('@api/services/billing/account.service', () => ({
+  ownerStoreAllowance: async () => plan.allowance,
+}));
+
 const SID = '11111111-1111-4111-8111-111111111111';
 type StoreRow = { status: string; billingSuspendedReason: string | null };
 
@@ -138,6 +143,19 @@ describe('TEN-6 over-limit exemption is anchored to the real billing routes', ()
   ])('refuses a write on %s with the 402 upsell', async path => {
     const err = await call(OVER, 'POST', path);
     expect(err).toMatchObject({ statusCode: 402, code: 'STORE_OVER_PLAN_LIMIT' });
+  });
+});
+
+describe('over the store limit: "upgrade" is said only when a plan on sale holds more', () => {
+  it.each([
+    [1, true],
+    [3, false],
+  ])('allowance %i', async (allowance, upgradable) => {
+    plan.allowance = allowance;
+    const err = await call(OVER, 'POST', `${W}/products|/`);
+    expect(/upgrade/i.test(err.details.messageEn)).toBe(upgradable);
+    expect(!!err.details.upgradeTo).toBe(upgradable);
+    plan.allowance = 1;
   });
 });
 

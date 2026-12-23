@@ -27,6 +27,7 @@ import { planLabel as planLabelOf } from '../lib/plan-labels';
 import { Button } from '@/components/ui/Button';
 import { AdminLayout } from './AdminLayout';
 import { useCurrentStore } from '../hooks/useCurrentStore';
+import { useAuth } from '../lib/auth';
 import { featureAddHref } from '../lib/feature-add-link';
 import {
   FEATURE_REGISTRY,
@@ -63,6 +64,9 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
   const locale = useLocale();
   const isAr = locale === 'ar';
   const { store } = useCurrentStore(storeId);
+  // billing is the owner's: the API refuses a staff member, so no price or buy button for one
+  const { user } = useAuth();
+  const isStaff = user?.role === 'staff';
   const onBusiness = store?.plan === 'enterprise';
 
   // Resolve the feature definition from the registry. Fall back gracefully
@@ -223,7 +227,17 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
                 </p>
               )}
 
-              {addonLink && addonPrice !== null && (
+              {isStaff && (
+                <p
+                  className="text-sm font-medium text-foreground/80 mb-6"
+                  dir={isAr ? 'rtl' : 'ltr'}
+                  data-testid="ask-owner"
+                >
+                  {t('askOwner')}
+                </p>
+              )}
+
+              {!isStaff && addonLink && addonPrice !== null && (
                 <p
                   className="text-sm text-foreground/80 mb-6"
                   dir={isAr ? 'rtl' : 'ltr'}
@@ -247,7 +261,7 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
                 </p>
               )}
               <div className="flex flex-col sm:flex-row gap-3">
-                {addonLink && (
+                {!isStaff && addonLink && (
                   <Link href={addonLink} className="flex-1" data-testid="get-addon-cta">
                     <Button
                       type="button"
@@ -258,7 +272,7 @@ export function FeatureUpgradeGate({ featureKey, storeId, pageTitle }: Props) {
                   </Link>
                 )}
                 {/* Upgrade: the billing page plan picker (card + InstaPay). Only when a sold plan unlocks the feature (STORE-QA-25). */}
-                {planLabel && (
+                {!isStaff && planLabel && (
                   <Link href={billingLink} className="flex-1">
                     <Button
                       type="button"
