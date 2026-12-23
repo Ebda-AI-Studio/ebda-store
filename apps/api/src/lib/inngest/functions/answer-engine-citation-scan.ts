@@ -33,18 +33,22 @@ import type { StorePlan } from '@ebda/shared';
 import { isStoreAiEnabled } from '../../store-ai-switch';
 import { featureService } from '../../../services/feature.service';
 import { sendAlert } from '../../../services/alerts.service';
-import { resetGeminiGroundingWarnOnce } from '../../../services/answer-engine/gemini.provider';
-import {
-  runCitationScan,
-  type RunCitationScanOptions,
-} from '../../../services/answer-engine/citation-scan.service';
-import {
-  describeFailure,
-  formatFailure,
-  noteScanOutcome,
-  scanFailureOf,
-  type ScanFailure,
-} from '../../../services/answer-engine/scan-failure';
+import type { RunCitationScanOptions } from '../../../services/answer-engine/citation-scan.service';
+import type { ScanFailure } from '../../../services/answer-engine/scan-failure';
+
+// This file is evaluated at Worker boot to register the jobs. The scan itself (engines, prompts, failure notes) is only
+// needed by a run, so it loads then: see lib/lazy-modules.ts.
+const loadScanFailure = () => import('../../../services/answer-engine/scan-failure.js');
+const runScan = async (storeId: string, opts: RunCitationScanOptions) => {
+  const { runCitationScan } =
+    await import('../../../services/answer-engine/citation-scan.service.js');
+  return runInStoreScope(storeId, () => runCitationScan(storeId, opts));
+};
+const resetGroundingWarning = async () => {
+  const { resetGeminiGroundingWarnOnce } =
+    await import('../../../services/answer-engine/gemini.provider.js');
+  resetGeminiGroundingWarnOnce();
+};
 
 // ---------------------------------------------------------------------------
 // Per-store scan body — isolated so ONE store can never abort the cron
@@ -106,11 +110,12 @@ export async function scanStoreCitations(
   storeId: string,
   opts: RunCitationScanOptions = {}
 ): Promise<ScanStoreResult> {
-  // The Gemini adapter warns once when grounding is unavailable; scope that
-  // throttle to this store's scan rather than the whole (long-lived) process,
-  // so a recurrence in a later week is logged again (issue 2119).
-  resetGeminiGroundingWarnOnce();
+  const { describeFailure, noteScanOutcome, scanFailureOf } = await loadScanFailure();
   try {
+    // The Gemini adapter warns once when grounding is unavailable; scope that
+    // throttle to this store's scan rather than the whole (long-lived) process,
+    // so a recurrence in a later week is logged again (issue 2119).
+    await resetGroundingWarning();
     const enabled = await featureService.isFeatureEnabled(storeId, 'answer_engine_insights');
     if (!enabled) {
       logger.info(
@@ -129,7 +134,7 @@ export async function scanStoreCitations(
     // In a store scope each query is its own short scoped transaction: the
     // provider calls run outside any transaction and each check row commits
     // as it is written, which is what makes the resume real.
-    const engineResults = await runInStoreScope(storeId, () => runCitationScan(storeId, opts));
+    const engineResults = await runScan(storeId, opts);
     const checks = engineResults.reduce((sum, r) => sum + r.checks, 0);
     const ungroundedChecks = engineResults.reduce((sum, r) => sum + (r.ungrounded ?? 0), 0);
     const failure = scanFailureOf(engineResults);
@@ -145,10 +150,6 @@ export async function scanStoreCitations(
     return { storeId, skipped: 'error', checks: 0, ungroundedChecks: 0, failure };
   }
 }
-
-/** Store scope, not one transaction: see `scanStoreCitations` (issue 2076). */
-const scanInStoreScope = (storeId: string, runStartedAt: Date) =>
-  runInStoreScope(storeId, () => runCitationScan(storeId, { runStartedAt }));
 
 /** One per run, however many stores failed. */
 function alertNoAnswer(stores: number, reasons: Record<string, number>) {
@@ -243,6 +244,7 @@ const answerEngineCitationScanCronFn = inngest.createFunction(
         );
 
         if (result.failure) {
+          const { formatFailure } = await loadScanFailure();
           const reason = formatFailure(result.failure);
           reasons[reason] = (reasons[reason] ?? 0) + 1;
         }
@@ -373,9 +375,10 @@ export const answerEngineScanOnDemand: JobDef = inngest.createFunction(
     // See the cron: memoized so a retried `scan` step resumes (#910).
     const runStartedAt = new Date(await step.run('run-started-at', () => dbNowIso()));
     const { engineResults, failure } = await step.run('scan', async () => {
-      resetGeminiGroundingWarnOnce();
+      const { describeFailure, noteScanOutcome, scanFailureOf } = await loadScanFailure();
       try {
-        const results = await scanInStoreScope(storeId, runStartedAt);
+        await resetGroundingWarning();
+        const results = await runScan(storeId, { runStartedAt });
         const why = scanFailureOf(results);
         if (why || results.some(r => r.checks > 0)) await noteScanOutcome(storeId, why);
         return { engineResults: results, failure: why };
@@ -397,6 +400,7 @@ export const answerEngineScanOnDemand: JobDef = inngest.createFunction(
           const { releaseScanHour } = await import('../../../middleware/answer-engine-run-now.js');
           await releaseScanHour(storeId);
         }
+        const { formatFailure } = await loadScanFailure();
         await alertNoAnswer(1, { [formatFailure(failure)]: 1 });
       });
     }

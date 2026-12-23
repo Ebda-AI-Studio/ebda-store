@@ -59,7 +59,6 @@
 import { prisma, Prisma } from '@ebda/database';
 import { storeDb } from '../../lib/repo-factory';
 import { getCachedAnalytics } from '../analytics.service';
-import { readScanFailure } from './scan-failure';
 
 export interface AnswerEngineSummary {
   engines: AnswerEngineSummaryEngine[];
@@ -277,6 +276,8 @@ export async function getAnswerEngineSummary(
     computeAnswerEngineSummary(storeId)
   );
   // Read outside the cache. The merchant gets when, not why: the reason is for the operator.
+  // Loaded on the first read, not at Worker boot: this file is reached from the route table.
+  const { readScanFailure } = await import('./scan-failure.js');
   const failure = await readScanFailure(storeId);
   return { ...summary, lastFailure: failure ? { at: failure.at } : null };
 }

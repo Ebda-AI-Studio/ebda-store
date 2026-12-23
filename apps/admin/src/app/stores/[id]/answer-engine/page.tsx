@@ -67,7 +67,7 @@ export default function AnswerEnginePage() {
           <CheckNowButton storeId={storeId} kind="scan" />
           {summary.lastFailure && (
             <p
-              className="text-sm text-destructive"
+              className="text-sm text-destructive-ink"
               role="status"
               data-testid="citations-check-failed"
             >
