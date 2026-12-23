@@ -7,6 +7,7 @@ import {
   pendingErasures,
   noteErasureRetry,
   eraseCustomer,
+  pendingErasureCount,
 } from '../src/do/customer-auth';
 import { ERASURE_LEDGER_DDL } from '../src/do/erase-shopper';
 
@@ -64,6 +65,7 @@ describe('pendingErasures / noteErasureRetry', () => {
     t.ledger('fresh', NOW - 60_000);
     t.user('noLedger', null);
     expect(t.ids()).toEqual(['stuck']);
+    expect(pendingErasureCount(t.db, {}, NOW)).toMatchObject({ data: t.ids().length });
   });
   it('backs off after a failed try (1h, then 2h) and drops out once it succeeds', () => {
     const t = setup();

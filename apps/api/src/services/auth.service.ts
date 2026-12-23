@@ -64,6 +64,7 @@ import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
 import { buyerKeyForErasure } from '../lib/wa/buyer-key';
 import { purgeShopProducts, purgeShopProductsNow } from '../lib/shop-purge';
+import { markErasedRecipient } from '../lib/dead-letter';
 import { exportCiOutcomes } from '../lib/ci/export';
 import { ciSinceDay } from '../lib/ci/layout';
 import {
@@ -314,6 +315,34 @@ export interface EraseOutcome {
  */
 export function eraseNeedsCrmReview(o: EraseOutcome): boolean {
   return o.crmChecked && o.crmAmbiguous;
+}
+
+/**
+ * An erased shopper's failed mails stay, and must never be sent again (lib/dead-letter.ts). Only a VERIFIED address is marked.
+ * Never throws: a mark that could not be written pages, naming the store and account only.
+ */
+async function blockReplayToErased(
+  storeId: string,
+  verifiedEmail: string | null,
+  userId: string
+): Promise<void> {
+  if (!verifiedEmail) return;
+  try {
+    const client = redis.isAvailable() ? redis.getClient() : null;
+    if (!client) throw new Error('redis unavailable');
+    await markErasedRecipient(client, storeId, verifiedEmail);
+  } catch (err) {
+    const context = { userId, storeId };
+    logger.error({ err, ...context }, '[auth.eraseAccount] failed mails not blocked from replay');
+    await sendAlert({
+      level: 'p1',
+      source: 'auth.eraseAccount',
+      title: 'Failed mails of an erased account can still be re-sent',
+      throttleBy: userId,
+      body: 'The mark that stops the replay was not written. Do not use "Retry all" on the email queue before it is.',
+      context,
+    }).catch(() => undefined);
+  }
 }
 
 /**
@@ -2478,7 +2507,7 @@ export class AuthService {
     // What the merchant-CRM scrub actually did (#1880) — returned to the
     // caller so a partial erasure is recorded and shown, not just logged.
     const outcome: EraseOutcome = { crmChecked: false, crmRowsScrubbed: 0, crmAmbiguous: false };
-    // The store the erasure ran in, for the failed-message removal and the stored-page purge below.
+    // The store the erasure ran in, for the replay block and the stored-page purge below.
     let erasedStoreId: string | undefined;
 
     const anonymize = async (tx: Prisma.TransactionClient) => {
@@ -2969,6 +2998,14 @@ export class AuthService {
       logger.warn({ err, userId }, '[auth.eraseAccount] account/erased enqueue failed')
     );
 
+    // `user` still holds the address as it was before `anonymize`. Waits for the commit, so a refused erasure blocks nothing.
+    const verifiedEmail = user.emailVerified ? user.email : null;
+    const messagesStoreId = erasedStoreId;
+    if (messagesStoreId)
+      await deferAfterTenantCommit('auth.erase.block-replay', () =>
+        blockReplayToErased(messagesStoreId, verifiedEmail, userId)
+      );
+
     // A stored product page still carries the erased shopper's name in its review data. Waits for the commit; never throws.
     if (erasedStoreId) await purgeShopProducts(erasedStoreId);
 
@@ -3078,6 +3115,7 @@ export class AuthService {
           // The store half has committed, and a stored product page still carries the name in its review data. Purged here,
           // not after the steps below: any of those can fail and leave the erasure half done. A retry repeats it.
           await purgeShopProductsNow(storeId);
+          await blockReplayToErased(storeId, user.emailVerified ? user.email : null, userId);
           return erasedRows;
         },
         eraseIdentity: () =>

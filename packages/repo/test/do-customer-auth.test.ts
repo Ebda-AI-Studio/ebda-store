@@ -424,6 +424,7 @@ describe('operator status change (setStatus) and directory reads', () => {
     const n = A.newest(db, { limit: 10 });
     expect(n.ok && n.data.map(x => x.id)).toEqual(['u2']);
     expect(A.expiredDeleted(db, { before: T0 + 10, limit: 10 })).toMatchObject({ data: ['u1'] });
+    expect(A.expiredDeletedCount(db, { before: T0 + 10 })).toMatchObject({ data: 1 });
     A.eraseCustomer(db, { userId: 'u1' }, T0);
     expect(A.expiredDeleted(db, { before: T0 + 10, limit: 10 })).toMatchObject({ data: [] });
   });

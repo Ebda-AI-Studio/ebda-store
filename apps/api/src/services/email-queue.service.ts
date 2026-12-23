@@ -12,7 +12,12 @@ import logger from '../lib/logger';
 import { maskEmailList } from '../lib/pii-mask';
 import { validRecipients } from '../lib/undeliverable-email';
 import { sendAlert } from './alerts.service';
-import { CORRUPT_CAP, replayDeadLetters, setAsideUnreadable } from '../lib/dead-letter';
+import {
+  CORRUPT_CAP,
+  isToErasedRecipient,
+  replayDeadLetters,
+  setAsideUnreadable,
+} from '../lib/dead-letter';
 import { isWorkers } from '../lib/runtime';
 import { cfBindings } from '../cf/bindings';
 
@@ -475,7 +480,9 @@ class EmailQueueService {
       replayClient,
       { failed: FAILED_KEY, corrupt: FAILED_CORRUPT_KEY, queue: QUEUE_KEY },
       isQueuedEmail,
-      logger
+      logger,
+      // a mail to a shopper erased in that store stays on the list and is not sent; unreadable mark = not sent either
+      async e => !!e.storeId && (await isToErasedRecipient(client, e.storeId, e.options))
     );
 
     logger.info({ retried, skipped, kept, lost }, '[EMAIL QUEUE] Retrying failed emails');

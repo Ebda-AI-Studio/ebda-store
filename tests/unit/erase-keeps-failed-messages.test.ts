@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   call: vi.fn(),
   eraseShopper: vi.fn(),
   lrem: vi.fn(async () => 1),
+  set: vi.fn(async (_key: string, _value: string) => 'OK'),
 }));
 
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => 'sent') }));
@@ -22,6 +23,7 @@ vi.mock('@api/services/redis.service', () => ({
         JSON.stringify({ storeId: 'store-1', recipientPhone: '+201001234567' }),
       ],
       lrem: h.lrem,
+      set: h.set,
     }),
   },
 }));
@@ -79,5 +81,8 @@ describe('erasing a customer keeps their failed mails and texts', () => {
 
     expect(h.eraseShopper).toHaveBeenCalledTimes(1);
     expect(h.lrem).not.toHaveBeenCalled();
+    // the replay of their failed mails is blocked, by a mark that does not hold the address
+    expect(h.set).toHaveBeenCalled();
+    expect(String(h.set.mock.calls[0]![0])).toMatch(/^erased-recipient:store-1:[0-9a-f]{64}$/);
   });
 });

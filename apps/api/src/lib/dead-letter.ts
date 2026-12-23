@@ -7,8 +7,39 @@
  * payloads, so this is a retention surface (docs/RETENTION.md), never a
  * forever-growing parking lot.
  */
+import { createHash } from 'node:crypto';
+
 export const CORRUPT_CAP = 200;
 export const CORRUPT_TTL_S = 30 * 24 * 60 * 60;
+
+/** The mark that a shopper with this verified address was erased in this store. A hash: the address itself is not stored. */
+const erasedRecipientKey = (storeId: string, address: string): string => {
+  const bare = /<([^<>]*)>/.exec(address)?.[1] ?? address;
+  const hash = createHash('sha256').update(bare.trim().toLowerCase()).digest('hex');
+  return `erased-recipient:${storeId}:${hash}`;
+};
+
+/** Set at erasure, without expiry: a failed mail to this address stays readable and is never sent again. */
+export async function markErasedRecipient(
+  client: { set(key: string, value: string): Promise<unknown> },
+  storeId: string,
+  verifiedEmail: string
+): Promise<void> {
+  await client.set(erasedRecipientKey(storeId, verifiedEmail), '1');
+}
+
+/** True when any recipient of this store's mail was erased there. Throws when it cannot be read: the caller then refuses. */
+export async function isToErasedRecipient(
+  client: { get(key: string): Promise<string | null> },
+  storeId: string,
+  options: { to?: unknown; cc?: unknown; bcc?: unknown }
+): Promise<boolean> {
+  for (const address of [options.to, options.cc, options.bcc].flat()) {
+    if (typeof address === 'string' && (await client.get(erasedRecipientKey(storeId, address))))
+      return true;
+  }
+  return false;
+}
 
 interface ListClient {
   lpush(key: string, value: string): Promise<unknown>;
@@ -134,7 +165,9 @@ export async function replayDeadLetters<T extends { attempts: number; error?: st
   client: ReplayClient,
   keys: { failed: string; corrupt: string; queue: string },
   isValid: (parsed: unknown) => parsed is T,
-  log: ErrorLog
+  log: ErrorLog,
+  /** True, or a throw: the entry is not sent and stays on the failed list as it was. */
+  refuse?: (entry: T) => Promise<boolean>
 ): Promise<ReplayResult> {
   const out: ReplayResult = { retried: 0, skipped: 0, kept: 0, lost: 0 };
 
@@ -182,6 +215,21 @@ export async function replayDeadLetters<T extends { attempts: number; error?: st
         await putBack(raw, undefined, err);
       }
       continue;
+    }
+
+    if (refuse) {
+      const refused = await refuse(entry).catch(() => true);
+      if (refused) {
+        const id = (entry as { id?: string }).id;
+        try {
+          await client.lpush(keys.failed, raw);
+          out.kept++;
+          log.error({ id, list: keys.failed }, '[dead-letter] replay refused, entry kept');
+        } catch (err) {
+          await putBack(raw, id, err);
+        }
+        continue;
+      }
     }
 
     entry.attempts = 0;
