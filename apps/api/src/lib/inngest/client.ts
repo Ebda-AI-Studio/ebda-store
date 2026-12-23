@@ -116,6 +116,7 @@ type StockPoReceivedEvent = EventPayload & {
     storeId: string;
     poId: string;
     clearedBackorders: Array<{
+      fillId?: string;
       backorderLineId: string;
       orderItemId: string;
       qty: number;
