@@ -38,10 +38,14 @@ const productAlt = (locale: Locale) =>
  * The one disambiguating brand line, in the OG description and the JSON-LD names (titles carry only the short tail): it keeps Ebda Store
  * (ebda.app, by Ebda AI Studio) from being confused with other "Ebda" sites. The product name leads
  * (ruling PRODUCT-NAME-1); the studio is named as the maker, never as the last word of a title.
+ * Arabic text carries the Arabic names only (NAMES-AR-WHOLE-1223). The default is the English line, which is also the
+ * hidden alternate name in the JSON-LD of both languages.
  */
 // pq-allow(unused-export): test seam, imported by tests/unit/marketing-capabilities.test.tsx
-export const brandLine = () =>
-  `${BRAND.product.nameEn} — ${BRAND.product.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
+export const brandLine = (locale: Locale = 'en') =>
+  locale === 'ar'
+    ? `${BRAND.product.nameAr}، من ${BRAND.company.shortNameAr} (${BRAND.domains.marketing})`
+    : `${BRAND.product.nameEn} — ${BRAND.product.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
 
 /** The Ebda Chat product page: its own name in the title tail, the OG site name, the brand line and the OG image. */
 export type PageProduct = 'store' | 'whatsapp' | 'studio';
@@ -50,16 +54,21 @@ const pageProduct = (page: string): PageProduct => {
   const kind = productOfPage(page);
   return kind === 'chat' ? 'whatsapp' : kind;
 };
-const WA_OG_IMAGE = {
+const waOgImage = (locale: Locale) => ({
   url: '/og-whatsapp.png',
   width: 1200,
   height: 630,
-  alt: `${BRAND.productWhatsapp.nameAr} · ${BRAND.productWhatsapp.nameEn} · ${BRAND.domains.marketing}`,
-};
+  alt:
+    locale === 'ar'
+      ? `${BRAND.productWhatsapp.nameAr} · ${BRAND.domains.marketing}`
+      : `${BRAND.productWhatsapp.nameAr} · ${BRAND.productWhatsapp.nameEn} · ${BRAND.domains.marketing}`,
+});
 const waLabel = (locale: Locale) =>
   locale === 'ar' ? BRAND.productWhatsapp.nameAr : BRAND.productWhatsapp.nameEn;
-export const whatsappBrandLine = () =>
-  `${BRAND.productWhatsapp.nameEn} — ${BRAND.productWhatsapp.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
+export const whatsappBrandLine = (locale: Locale = 'en') =>
+  locale === 'ar'
+    ? `${BRAND.productWhatsapp.nameAr}، من ${BRAND.company.shortNameAr} (${BRAND.domains.marketing})`
+    : `${BRAND.productWhatsapp.nameEn} — ${BRAND.productWhatsapp.nameAr}, by ${BRAND.company.shortNameEn} (${BRAND.domains.marketing})`;
 
 const OG_IMAGE = {
   url: '/og.png',
@@ -76,7 +85,9 @@ const orgServices = (locale: Locale) => servicesJsonLd(locale);
  * A meta description cut from longer text (the legal pages use their first paragraph): at most `max` characters, cut at a
  * word boundary and ended with "…", never mid-word (content audit C16; was `.slice(0, 160)`).
  */
-export function snippet(text: string, max = 160): string {
+export function snippet(source: string, max = 160): string {
+  // The legal text defines the service once with its English name; a search result shows the Arabic name only (NAMES-AR-WHOLE-1223).
+  const text = source.replace('«ابدأ ستور» (Ebda Store)', '«ابدأ ستور»');
   if (text.length <= max) return text;
   const cut = text.slice(0, max - 1);
   const end = cut.lastIndexOf(' ');
@@ -136,18 +147,18 @@ export function pageMetadata(
       siteName: name,
       title: t,
       // the full disambiguating line rides in the OG description (and the JSON-LD), not in every title
-      description: studio ? d : `${d} ${wa ? whatsappBrandLine() : brandLine()}.`,
+      description: studio ? d : `${d} ${wa ? whatsappBrandLine(locale) : brandLine(locale)}.`,
       url: pagePath(locale, page),
       locale: locale === 'ar' ? 'ar_EG' : 'en_US',
       alternateLocale: locale === 'ar' ? ['en_US'] : ['ar_EG'],
       // The WhatsApp page keeps its own card.
-      images: wa ? [WA_OG_IMAGE] : [ogImage],
+      images: wa ? [waOgImage(locale)] : [ogImage],
     },
     twitter: {
       card: 'summary_large_image',
       title: t,
       description: d,
-      images: [wa ? WA_OG_IMAGE.url : ogImage.url],
+      images: [wa ? waOgImage(locale).url : ogImage.url],
     },
     icons: {
       icon: [
