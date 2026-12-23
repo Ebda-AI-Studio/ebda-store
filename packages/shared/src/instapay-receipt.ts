@@ -173,6 +173,8 @@ export interface InstapayReceiptView {
   reviewedAt: string | null;
   /** Set once the screenshot was deleted on purpose (approval, retention): there is no picture to ask for. */
   imageDeletedAt?: string | null;
+  /** The picture is stored but locked: the payer's details were scrubbed (LEGAL-STOP-1223). */
+  imageLocked?: boolean;
   createdAt: string;
 }
 

@@ -20,6 +20,8 @@
  *      token saves nothing" goes red.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import crypto from 'crypto';
 import express from 'express';
 import request from 'supertest';

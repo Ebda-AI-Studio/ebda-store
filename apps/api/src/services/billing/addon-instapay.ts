@@ -159,7 +159,7 @@ export async function approveAddonClaim(a: { storeId: string; claimId: string; a
       'ADDON_PAYMENT_HELD',
       'The payment does not match what was billed, so it is held for review. The add-on is not on. Settle it on the held payments page.'
     );
-  const receiptId = await withStore(a.storeId, async tx => {
+  await withStore(a.storeId, async tx => {
     await tx.manualPaymentClaim.updateMany({
       where: { id: claim.id, storeId: a.storeId, status: 'pending' },
       data: {
@@ -175,8 +175,6 @@ export async function approveAddonClaim(a: { storeId: string; claimId: string; a
     });
     if (r)
       await InstapayReceiptService.markReviewed(a.storeId, r.id, { status: 'approved' }, a.actorId);
-    return r?.id ?? null;
   });
-  if (receiptId) await InstapayReceiptService.deleteImages(a.storeId, [receiptId]);
   return { billingEventId: eventId };
 }

@@ -14,7 +14,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
  * read from rows this very section is about to unlink, so the first thing it does is write them to `erasure_ledger` (keyed by
  * the user id). The caller commits the Postgres half AFTER this section; if that fails, the retry finds the orders already
  * unlinked and would derive an empty scope, so a replay uses the SAVED scope instead and returns it (the Customer Intelligence
- * erase and the screenshot deletes are driven by it).
+ * erase and the receipt ids are driven by it).
  *
  * It follows the Postgres function table by table. WHERE Postgres anonymises, so does this (the legal-record rules), and where
  * it deletes, this deletes; `tests/integration/repo-factory-erase-shopper-contract.test.ts` compares the rows of both backends
@@ -29,7 +29,7 @@ import { MoneyError, type SyncSql } from './sync-sql';
  *  returns           kept (money history), the text the shopper typed goes
  *  reviews           kept (anonymous review is valid content), author link goes
  *  webhook payloads  `data.customer` removed from the shopper's orders' deliveries and from any with their e-mail
- *  instapay receipts personal fields scrubbed and marked so the screenshots are deleted (the ids come back for the R2 delete)
+ *  instapay receipts personal fields scrubbed and marked, which locks each screenshot; every one is kept
  *  wallet            the ledger is a FINANCIAL record: kept, free-text notes nulled, a remaining balance written off with an
  *                    `expire` entry (never deleted); loyalty points / transactions are deleted
  *  CRM row           scrubbed, not deleted (analytics survive): the linked row, and a row that alone matches a PROVEN e-mail or
@@ -148,7 +148,7 @@ export interface EraseShopperResult {
   provenBuyerKey: string | null;
   /** true when the scope came from the erasure ledger of an earlier, partly completed attempt. */
   replayed: boolean;
-  /** Receipt screenshots to delete from the private bucket after this commits. */
+  /** Receipts scrubbed here; their screenshots are kept. */
   receiptIds: string[];
   crmChecked: boolean;
   crmRowsScrubbed: number;

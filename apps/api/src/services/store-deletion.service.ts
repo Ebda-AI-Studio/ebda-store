@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { STORE_DELETION_HOLD_NOTE } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 import { dayAr } from './billing/cancelled-until';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
+import logger from '../lib/logger';
 import {
   consumeConfirmToken,
   hashConfirmArgs,
@@ -40,6 +43,11 @@ export interface DeletionRequest {
   executedAt?: string;
   /** Why the last execution attempt was refused or failed (the request stays pending and is re-checked). */
   lastBlock?: { code: string; at: string; reason?: string };
+  /**
+   * LEGAL-STOP-1223: made or found while shop deletion was held. It never runs by itself, also after the hold is lifted:
+   * Ahmad decides which waiting requests go on, and clearing this is that step.
+   */
+  heldAt?: string;
   /** How many times a failed execution was put back and re-queued (capped at MAX_EXECUTION_RECOVERIES). */
   recoveries?: number;
 }
@@ -59,6 +67,7 @@ interface GuardReason {
     | 'STORE_HAS_BILLED_SUBSCRIPTION'
     | 'STORE_IS_BILLING_PARENT'
     | 'ERASURE_NOT_ENABLED'
+    | 'STORE_DELETION_ON_HOLD'
     | 'FISCAL_ARCHIVE_FAILED';
   message: string;
   details?: Record<string, number | string>;
@@ -162,6 +171,8 @@ const REASON_MESSAGES: Record<GuardReason['code'], string> = {
     'ده المتجر الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. عشان تمسحه لازم تمسح متاجرك التانية الأول، لأن الفوترة مش بتتنقل لمتجر تاني.',
   ERASURE_NOT_ENABLED:
     'حذف المتجر لسه ماتفعّلش على المنصة، فمحدش اتمسحله حاجة. هنكمّل طلبك مع الدعم أول ما يتفعّل.',
+  STORE_DELETION_ON_HOLD:
+    'مسح المتاجر متوقف دلوقتي على المنصة، فمفيش أي حاجة اتمسحت. طلبك متسجل وتقدر تلغيه في أي وقت.',
   FISCAL_ARCHIVE_FAILED:
     'مقدرناش نحفظ السجلات الضريبية للمتجر قبل الحذف، فالحذف اتأجل. هنحاول تاني أوتوماتيك.',
 };
@@ -223,7 +234,9 @@ async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise
       message: REASON_MESSAGES.STORE_IS_BILLING_PARENT,
     });
   }
-  return reasons;
+  return storeDeletionHeld()
+    ? reasons.map(r => ({ ...r, message: `${r.message} ${STORE_DELETION_HOLD_NOTE.ar}` }))
+    : reasons;
 }
 
 function tokenSubject(store: DeletionStore, userId: string) {
@@ -312,6 +325,7 @@ export async function scheduleStoreDeletion(
     requestedAt: new Date(now).toISOString(),
     executeAfter: new Date(now + COOLING_OFF_MS).toISOString(),
     state: 'pending',
+    ...(storeDeletionHeld() ? { heldAt: new Date(now).toISOString() } : {}),
   };
   // EMIT FIRST, then save: if the send throws nothing is saved, so the owner's retry is not met with a 409 for a request that has
   // no job. If the save throws after a successful send, the job wakes up, finds no request with that id ('stale') and ends: the
@@ -412,6 +426,11 @@ const BLOCKING_DELETE_CODES = new Map<string, number>([
   ['FISCAL_ARCHIVE_FAILED', 503],
 ]);
 
+const heldReason = (): GuardReason => ({
+  code: 'STORE_DELETION_ON_HOLD',
+  message: REASON_MESSAGES.STORE_DELETION_ON_HOLD,
+});
+
 export async function executeStoreDeletion(
   input: { storeId: string; requestId: string },
   deps: DeletionDeps
@@ -427,6 +446,18 @@ export async function executeStoreDeletion(
       return { outcome: 'done' };
     }
     if (await deps.erasure.deleteCommitted(input.storeId)) {
+      // LEGAL-STOP-1223: a delete that already committed erases nothing more; the marker stays open for a later run
+      if (storeDeletionHeld()) {
+        logger.warn({ storeId: input.storeId }, '[STORE] erasure not resumed: deletion is on hold');
+        await deps.audit({
+          action: 'STORE_DELETION_BLOCKED',
+          userId: marker.requestedBy,
+          storeId: input.storeId,
+          storeGone: true,
+          details: { requestId: marker.requestId, reasons: ['STORE_DELETION_ON_HOLD'] },
+        });
+        return { outcome: 'blocked', reasons: [heldReason()] };
+      }
       await deps.erasure.resume(marker);
       await finishExecution(deps, marker);
       return { outcome: 'executed' };
@@ -472,13 +503,18 @@ export async function executeStoreDeletion(
     }
     return { outcome: 'voided' };
   }
-  const block = async (reasons: GuardReason[], from: DeletionState): Promise<ExecuteOutcome> => {
+  const block = async (
+    reasons: GuardReason[],
+    from: DeletionState,
+    keep: Partial<DeletionRequest> = {}
+  ): Promise<ExecuteOutcome> => {
     // Visible state (the owner and super admin read `lastBlock`), an audit row per attempt, back to pending for the daily re-check.
     await deps.transition(
       store.id,
       { id: req.id, state: from },
       {
         ...req,
+        ...keep,
         state: 'pending',
         lastBlock: { code: reasons[0].code, at: nowIso() },
       }
@@ -491,6 +527,11 @@ export async function executeStoreDeletion(
     });
     return { outcome: 'blocked', reasons };
   };
+  // LEGAL-STOP-1223: before the guards, the claim and the marker, so a waiting request stays `pending` and can be cancelled
+  if (storeDeletionHeld() || req.heldAt) {
+    logger.warn({ storeId: store.id }, '[STORE] owner deletion not run: deletion is on hold');
+    return block([heldReason()], req.state, { heldAt: req.heldAt ?? nowIso() });
+  }
   // The window is 14 days: money or billing may have changed since the schedule. Re-check, never delete blind.
   const reasons = await evaluateGuards(deps, store);
   if (reasons.length > 0) return block(reasons, req.state);

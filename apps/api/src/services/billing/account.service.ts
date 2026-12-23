@@ -1940,8 +1940,6 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
   // Also for a replay: it may just have written the plan that the first try could not (the heal above).
   await afterPlanChange(input.storeId);
   if (!result.duplicate) {
-    // the approved receipts' screenshots are deleted now that the approval has committed (M-003; a miss is retried weekly)
-    await InstapayReceiptService.deleteImages(input.storeId, result.approvedReceiptIds ?? []);
     await reconcileStoreAccess(input.storeId);
     await runBillingEffects([
       {
