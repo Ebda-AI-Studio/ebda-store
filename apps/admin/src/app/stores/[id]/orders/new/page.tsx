@@ -114,6 +114,8 @@ export default function NewOrderPage() {
   // or guest info typed into the form.
   const [customerMode, setCustomerMode] = useState<'existing' | 'guest'>('guest');
   const [customerSearch, setCustomerSearch] = useState('');
+  // a picked past guest has no id, so "was anybody picked" is kept apart from the id
+  const [hasPickedCustomer, setHasPickedCustomer] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -348,13 +350,14 @@ export default function NewOrderPage() {
     // and leave customerId null so the new order persists as guest.
     // Registered matches attach via the UUID.
     setSelectedCustomerId(c.isGuest ? null : c.id);
+    setHasPickedCustomer(true);
     setFirstName(c.firstName);
     setLastName(c.lastName);
     setEmail(shownEmail(c.email));
     setPhone(c.phone ?? '');
     setCustomerSearch(
       c.isGuest
-        ? `${customerName(c)} <${shownEmail(c.email) || c.phone}> (guest)`
+        ? `${customerName(c)} <${shownEmail(c.email) || c.phone}> (${t('customerSection.guestBadge')})`
         : `${customerName(c)} <${shownEmail(c.email)}>`
     );
   };
@@ -380,6 +383,11 @@ export default function NewOrderPage() {
       toastError(t('errors.noItems'));
       return;
     }
+    // without a pick this tab would place a retail guest order the merchant did not ask for
+    if (customerMode === 'existing' && !hasPickedCustomer) {
+      toastError(t('errors.pickCustomer'));
+      return;
+    }
     if (!firstName.trim() || !phone.trim()) {
       toastError(t('errors.missingRequired'));
       return;
@@ -397,7 +405,8 @@ export default function NewOrderPage() {
     setIsSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
-        customerId: customerMode === 'existing' ? selectedCustomerId : undefined,
+        // a past guest has no account: the API takes an account id or no field at all, never null
+        customerId: customerMode === 'existing' ? (selectedCustomerId ?? undefined) : undefined,
         shippingAddress: {
           firstName,
           lastName,
@@ -468,6 +477,7 @@ export default function NewOrderPage() {
     storeId,
     customerMode,
     selectedCustomerId,
+    hasPickedCustomer,
     firstName,
     lastName,
     email,
@@ -519,6 +529,7 @@ export default function NewOrderPage() {
               onClick={() => {
                 setCustomerMode('existing');
                 setSelectedCustomerId(null);
+                setHasPickedCustomer(false);
               }}
               variant={customerMode === 'existing' ? 'soft' : 'ghost'}
               className="flex-1"
