@@ -2336,6 +2336,20 @@
       "statusRefunded": "Refunded",
       "refundedOn": "on",
       "refundedReason": "reason:",
+      "signIn": {
+        "title": "Sign-in",
+        "open": "This customer can sign in to their account.",
+        "blocked": "Blocked: this customer cannot sign in.",
+        "block": "Block sign-in",
+        "unblock": "Unblock",
+        "confirmTitle": "Block this customer's sign-in?",
+        "confirmStops": "They are signed out now and cannot sign in, so they cannot see their account or old orders there, or use any store credit.",
+        "confirmStill": "They can still browse your shop and order as a guest.",
+        "confirmUndo": "You can unblock them here at any time.",
+        "confirmBlock": "Yes, block",
+        "cancel": "Cancel",
+        "failed": "The change was not saved. Try again."
+      },
       "privacy": {
         "sectionTitle": "Privacy & data",
         "sectionSubtitle": "Merchant-initiated data-subject request handling",
