@@ -28,7 +28,8 @@ describe('partial refund dialog layout', () => {
     expect(amount).toBeLessThan(row.indexOf("t('confirm')"));
     const span = row.slice(amount - 140, row.indexOf('</span>', amount));
     expect(span).toContain('items.length > 0 && !loading && figure');
-    expect(span).toContain('figure.outside + figure.wallet');
-    expect(span).toContain('minorToDecimalString');
+    // the same figure in the row and in the line above: `shownMinor`, the method's own figure and nothing added to it
+    expect(span).toContain('minorToDecimalString(shownMinor)');
+    expect(src).toContain('const shownMinor = figure ? figure.outside + figure.wallet : 0;');
   });
 });

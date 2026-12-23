@@ -12,6 +12,8 @@
     "GET /stores/:storeId/orders/:orderId/refund-quote",
     "POST /stores/:storeId/orders/:orderId/refund-via-provider",
     "POST /stores/:storeId/orders/:orderId/partial-refund",
+    "GET /stores/:storeId/orders/:orderId/backorder-paybacks",
+    "POST /stores/:storeId/orders/:orderId/backorder-paybacks/:lineId",
     "POST .../refund-match-claim",
     "POST .../refresh-refund-status"
   ],

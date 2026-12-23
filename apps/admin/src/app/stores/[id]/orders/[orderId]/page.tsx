@@ -29,6 +29,7 @@ import type { OrderDetail } from './_components/types';
 import { manualRefundBody, type ManualRefundInput } from '../_components/manualRefundCopy';
 import { ManualRefundModal } from '../../../../../components/ManualRefundModal';
 import { OrderDocumentsCard } from './_components/OrderDocumentsCard';
+import { BackorderPaybackCard } from './_components/BackorderPaybackCard';
 import { OrderCodRiskCard } from './_components/OrderCodRiskCard';
 import { OrderEtaCard } from './_components/OrderEtaCard';
 import { ReceiptPendingNotice } from './_components/ReceiptPendingNotice';
@@ -349,6 +350,17 @@ export default function OrderDetailPage() {
               </div>
               <div className="min-w-0 space-y-4">
                 <PaymentCard order={order} userRole={user?.role} />
+                {/* The server keeps super_admin out of a store's order workflow: asking would only ever be refused. */}
+                {user && user.role !== 'super_admin' && (
+                  <BackorderPaybackCard
+                    storeId={storeId}
+                    orderId={order.id}
+                    currency={order.currency}
+                    canRefund={canRefund}
+                    onRecorded={fetchOrder}
+                    refreshKey={`${order.status}:${order.paymentStatus}`}
+                  />
+                )}
                 <OrderInstapayPanel
                   order={order}
                   storeId={storeId}
@@ -446,6 +458,10 @@ export default function OrderDetailPage() {
         <ManualRefundModal
           open={confirmRefundOpen}
           orderStatus={order?.status}
+          storeId={storeId}
+          orderId={order?.id ?? null}
+          currency={order?.currency ?? ''}
+          onPartRecorded={() => void fetchOrder()}
           onConfirm={handleManualRefund}
           onClose={() => setConfirmRefundOpen(false)}
         />

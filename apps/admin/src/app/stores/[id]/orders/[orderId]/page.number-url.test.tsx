@@ -57,6 +57,7 @@ vi.mock('./_components/ShipmentCard', () => ({ ShipmentCard: () => null }));
 vi.mock('./_components/ActionFooter', () => ({ ActionFooter: () => null }));
 vi.mock('./_components/OrderInstapayPanel', () => ({ OrderInstapayPanel: () => null }));
 vi.mock('./_components/OrderDocumentsCard', () => ({ OrderDocumentsCard: () => null }));
+vi.mock('./_components/BackorderPaybackCard', () => ({ BackorderPaybackCard: () => null }));
 vi.mock('./_components/OrderCodRiskCard', () => ({ OrderCodRiskCard: () => null }));
 vi.mock('./_components/OrderEtaCard', () => ({ OrderEtaCard: () => null }));
 vi.mock('../../../../../components/order-timeline/OrderLifecycleTimeline', () => ({

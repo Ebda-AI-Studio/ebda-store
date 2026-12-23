@@ -2226,11 +2226,30 @@ const partialRefundItemsSchema = z
   .refine(a => new Set(a.map(i => i.orderItemId)).size === a.length, 'a line is listed twice');
 const partialRefundSchema = z
   .object({
-    items: partialRefundItemsSchema,
+    // REFUND-LIKE-SHOPIFY-1221: lines are optional (a goodwill refund has none); the amount and the delivery fee are REQUESTS the
+    // server clamps to what is refundable (integer piastres)
+    items: partialRefundItemsSchema.or(z.array(z.never()).max(0)).default([]),
+    amount: z.number().int().min(1).max(1_000_000_000).optional(),
+    shipping: z
+      .discriminatedUnion('mode', [
+        z.object({ mode: z.literal('full') }).strict(),
+        z
+          .object({ mode: z.literal('amount'), amount: z.number().int().min(1).max(1_000_000_000) })
+          .strict(),
+      ])
+      .optional(),
+    // the dialog's words for "every line and the whole delivery fee": the whole order comes back into stock
+    wholeOrder: z.literal(true).optional(),
+    // REFUND-AMOUNT-CONFIRM-1223: the figure the merchant ticked; the service refuses money handed back without it
+    confirmAmount: z.number().int().min(1).max(1_000_000_000).optional(),
     reason: z.string().trim().min(1).max(500),
     refundMethod: z.enum(REFUND_METHODS),
   })
-  .strict();
+  .strict()
+  .refine(
+    d => d.items.length > 0 || d.amount !== undefined || d.shipping !== undefined,
+    'choose lines, an amount or the delivery fee'
+  );
 
 router.get(
   '/:orderId/refund-quote',
@@ -2263,6 +2282,13 @@ router.get(
         data: {
           quote: {
             ...quote,
+            // REFUND-LIKE-SHOPIFY-1221: store credit needs a registered customer and the wallet feature
+            storeCreditAvailable: walletFeature && !!quote.customerId,
+            storeCreditUnavailableReason: !quote.customerId
+              ? 'guest'
+              : walletFeature
+                ? null
+                : 'wallet_off',
             // the gateway leg is `orders:refund` only (staff lack it, like the return completion)
             canRefundToOriginal: hasPermission(req.user!.role as Role, 'orders:refund'),
             // REFUND-GATE-1: money refunds are never plan-gated; the restock choice (the returns workflow) is
@@ -2276,6 +2302,78 @@ router.get(
             }),
           },
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * REFUND-FIXES-1222: cancelled lines of a paid order that the merchant still has to pay back by hand, and "I paid this back".
+ */
+router.get(
+  '/:orderId/backorder-paybacks',
+  authenticate,
+  adminReadLimiter,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  requireStoreAccess,
+  requirePermission('returns:read'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId } = req.params;
+      const money = await storeMoney(storeId);
+      const data = money
+        ? await money.backorderPaybacks({ orderId })
+        : { lines: [], closed: false };
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const backorderPaybackSchema = z
+  .object({
+    amount: z.number().int().min(1).max(1_000_000_000),
+    method: z.enum(['cash', 'bank_transfer']),
+    reference: z.string().trim().max(100).optional(),
+  })
+  .strict();
+
+router.post(
+  '/:orderId/backorder-paybacks/:lineId',
+  authenticate,
+  authorize(...ORDER_WORKFLOW_ROLES),
+  rejectImpersonated,
+  requireStoreAccess,
+  requirePermission('orders:refund'),
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId, orderId, lineId } = req.params;
+      const user = getAuthUser(req);
+      const data = backorderPaybackSchema.parse(req.body ?? {});
+      const out = await ReturnService.backorderPaidBack(storeId, {
+        orderId,
+        lineId,
+        amount: data.amount,
+        method: data.method,
+        reference: data.reference || null,
+      });
+      if (!out.alreadyRecorded)
+        await auditLog({
+          action: 'order.backorder_paid_back',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: { lineId, amount: out.amount, method: data.method },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+      res.json({
+        success: true,
+        data: { amount: out.amount, alreadyRecorded: out.alreadyRecorded },
       });
     } catch (error) {
       next(error);
@@ -2304,13 +2402,45 @@ router.post(
           'IDEMPOTENCY_KEY_REQUIRED',
           'This refund needs an Idempotency-Key header (one per refund attempt). Nothing was done.'
         );
-      const out = await withIdempotencyKey(
-        `partial-refund:${user.userId}:${orderId}`,
-        idem,
-        () => ReturnService.adminPartialRefund(storeId, user.userId, { orderId, ...data }, idem),
-        refundMayHaveExecuted,
-        { required: true }
-      );
+      // an attempt that already booked is finished and answered from its booking, even while the guard still holds its key
+      const booked = await ReturnService.resumeAmountRefund(storeId, orderId, idem);
+      const out = booked
+        ? { replayed: true, value: booked }
+        : await withIdempotencyKey(
+            `partial-refund:${user.userId}:${orderId}`,
+            idem,
+            () =>
+              ReturnService.adminPartialRefund(storeId, user.userId, { orderId, ...data }, idem),
+            refundMayHaveExecuted,
+            { required: true }
+          );
+      // REFUND-LIKE-SHOPIFY-1221: a refund sized by amount answers with its own figures (no return row)
+      const amountOut = out.value as {
+        amountPath?: true;
+        refundKey?: string;
+        refundAmount?: number;
+      };
+      if (amountOut.amountPath) {
+        await auditLog({
+          action: 'order.partial_refund',
+          userId: user.userId,
+          resourceType: 'order',
+          resourceId: orderId,
+          details: {
+            refundKey: amountOut.refundKey,
+            refundMethod: data.refundMethod,
+            refundAmount: amountOut.refundAmount,
+            requestedAmount: data.amount ?? null,
+            shipping: data.shipping ?? null,
+            items: data.items,
+            reason: data.reason,
+          },
+          ip: req.ip,
+          userAgent: req.headers['user-agent'],
+        });
+        res.json({ success: true, data: { ...amountOut, replayed: out.replayed } });
+        return;
+      }
       const ret = out.value as PartialRefundResult;
       await auditLog({
         action: 'order.partial_refund',
@@ -2692,7 +2822,8 @@ async function readStatusEvents(storeId: string, orderId: string) {
   return (await (
     await storeDb(storeId)
   ).orderEvent.findMany({
-    where: { storeId, orderId },
+    // the delivery fee held for a card refund is bookkeeping, not a status change (REFUND-LIKE-SHOPIFY-1221)
+    where: { storeId, orderId, toStatus: { not: 'refund_fee_held' } },
     orderBy: { createdAt: 'asc' },
     take: 200,
     select: { fromStatus: true, toStatus: true, createdAt: true },

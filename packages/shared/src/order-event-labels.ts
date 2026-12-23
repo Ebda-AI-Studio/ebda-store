@@ -40,6 +40,10 @@ export const ORDER_EVENT_LABELS: Record<string, { en: string; ar: string }> = {
   'order.note_added': { en: 'Note added', ar: 'تمت إضافة ملاحظة' },
   'order.payment_link_issued': { en: 'Payment link issued', ar: 'تم إصدار رابط الدفع' },
   'order.payment_refreshed': { en: 'Payment status checked', ar: 'تم فحص حالة الدفع' },
+  'order.backorder_paid_back': {
+    en: 'Cancelled item paid back by hand',
+    ar: 'فلوس صنف ملغي اترجعت للعميل',
+  },
   'order.partial_refund': { en: 'Partial refund recorded', ar: 'تم تسجيل استرداد جزئي' },
   'order.refund_via_provider': {
     en: 'Refund sent through the payment provider',

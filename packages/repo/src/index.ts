@@ -116,6 +116,7 @@ export { scrubUserFromStoreDo } from './platform-erasure';
 export type { ReceiptRow as InstapayReceiptRow } from './do/instapay-receipts';
 export type { VectorWork, VectorizeLike, EmbeddingProviderLike } from './do/search-vectors';
 export type { OrderRefundQuote, RefundFigures, ReturnMoney } from './do/returns';
+export type { BackorderPayback } from './do/backorder-payback';
 export {
   meterCall,
   meterHourlyCall,
