@@ -466,6 +466,7 @@ tests/unit/api-boot-lazy-packages.test.ts
 tests/unit/accounts-log-no-message.test.ts
 tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
+tests/unit/design-scale-ratchet.test.ts
 tests/unit/customers-truncated-notice.test.ts
 tests/unit/mail-product-names.test.ts
 tests/unit/admin-write-errors.test.ts

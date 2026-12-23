@@ -378,19 +378,27 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
     const compact =
       typeof win.matchMedia === 'function' && win.matchMedia('(max-width:600px)').matches;
     bar.style.cssText =
-      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;box-sizing:border-box;display:flex;align-items:center;gap:${compact ? '6px 12px' : '8px 16px'};` +
-      `flex-wrap:${compact ? 'wrap' : 'nowrap'};padding:${compact ? '8px 16px' : '12px 24px'};padding-bottom:calc(${compact ? 8 : 12}px + env(safe-area-inset-bottom));` +
-      `background:#121415;color:#F3F1EC;border-top:1px solid #2B2D2F;font:${compact ? '12px/1.4' : '14px/1.5'} ${BRAND.fonts.stacks.arabic}`;
+      `position:fixed;inset-inline:0;bottom:0;z-index:2147483000;box-sizing:border-box;display:flex;align-items:center;gap:${compact ? '2px 12px' : '8px 16px'};` +
+      `flex-wrap:${compact ? 'wrap' : 'nowrap'};padding:${compact ? '6px 16px' : '12px 24px'};padding-bottom:calc(${compact ? 6 : 12}px + env(safe-area-inset-bottom));` +
+      `background:#121415;color:#F3F1EC;border-top:1px solid #2B2D2F;font:${compact ? '12px/16px' : '14px/1.5'} ${BRAND.fonts.stacks.arabic};` +
+      // the link's tall target stops at the notice's edge, so it never takes a tap meant for the page's own buttons above
+      (compact ? 'overflow:hidden' : '');
     const linkCss = `color:#CBA873;text-decoration:underline;text-underline-offset:3px;background:none;border:0;font:inherit;cursor:pointer`;
     const p = doc.createElement('p');
-    p.style.cssText = `margin:0;flex:${compact ? '1 1 100%' : '1 1 auto'}`;
-    p.textContent = `${t.text} `;
+    // On a phone the sentence sits at the bottom of a 36px box: with the 6px above and 2px below that keeps the link's
+    // target 44px inside the notice even when the sentence fits on one line.
+    p.style.cssText = `margin:0;${compact ? 'flex:1 1 100%;min-height:36px;display:flex;flex-direction:column;justify-content:flex-end' : 'flex:1 1 auto'}`;
+    const sentence = doc.createElement('span');
+    sentence.textContent = `${t.text} `;
+    p.appendChild(sentence);
     if (config.privacyUrl) {
       const a = doc.createElement('a');
       a.href = config.privacyUrl;
       a.textContent = t.more;
-      a.style.cssText = `${linkCss};padding:14px 6px;margin:0 -6px`; // 44px target inside the sentence; inline padding leaves the line box as it is
-      p.appendChild(a);
+      // 44px target inside the sentence; inline padding leaves the line box as it is. On a phone it reaches up over the text,
+      // not down: the buttons sit 2px below and would cover the lower half of it.
+      a.style.cssText = `${linkCss};padding:${compact ? '26px 6px 2px' : '14px 6px'};margin:0 -6px;white-space:nowrap`;
+      sentence.appendChild(a);
     }
     // Customize stands beside the two buttons, at their height: inside the sentence it was a 31px target.
     const custom = doc.createElement('button');
@@ -452,7 +460,14 @@ export function createTracker(config: TrackerConfig, win: Window): Tracker {
       row.replaceChildren(an.l, mkt.l, save);
       custom.remove();
     });
-    bar.append(p, row, custom);
+    // The notice mounts late and can appear under a tap that was meant for the page (row 3716, same as the shop's notice):
+    // for half a second a clear cover takes the pointers. Keyboard and screen readers are not held back.
+    const cover = doc.createElement('div');
+    cover.setAttribute('aria-hidden', 'true');
+    cover.dataset.ebdaConsentCover = '';
+    cover.style.cssText = 'position:absolute;inset:0;z-index:1';
+    win.setTimeout(() => cover.remove(), 500);
+    bar.append(p, row, custom, cover);
     doc.body.appendChild(bar);
     publishHeight();
     sizeWatch?.observe(bar);

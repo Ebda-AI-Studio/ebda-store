@@ -690,3 +690,21 @@ describe('quick-add collision — ProductCarousel only lifts the side quick-add 
     }
   });
 });
+
+// Row 3517 e: the cart's recommendations are rows. On a store with no look the upright card's width cap squeezed a row
+// to 170px, so its text ran outside its own frame.
+describe('a row card fills its column', () => {
+  it('carries no width cap and no centring', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(StorefrontProductCard as never, {
+        product: NO_SALE as never,
+        isRtl: false,
+        currency: 'EGP',
+        orientation: 'row',
+      })
+    );
+    const article = html.match(/<article class="([^"]*)"/)![1];
+    expect(article).toContain('flex-row');
+    expect(article).not.toMatch(/max-w-|mx-auto/);
+  });
+});

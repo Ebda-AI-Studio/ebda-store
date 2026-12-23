@@ -4006,6 +4006,10 @@
         "title": "Install Prompt",
         "description": "Show prompt to add app to home screen"
       },
+      "offlineNotice": {
+        "title": "No-internet notice",
+        "description": "When a shopper has no internet, your shop shows a short notice with a try again button."
+      },
       "push": {
         "title": "Push Notifications",
         "description": "Send notifications to customers (requires setup)"

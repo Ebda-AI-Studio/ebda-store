@@ -73,7 +73,7 @@ export default function HowToGuidesClient({ storeHowtos = [] }: HowToGuidesClien
                   onClick={() => setOpenIndex(openIndex === index ? null : index)}
                   aria-expanded={openIndex === index}
                   aria-controls={`howto-${index}-body`}
-                  className="flex w-full items-center justify-between p-6 text-left min-h-11"
+                  className="flex w-full items-center justify-between p-6 text-start min-h-11"
                 >
                   <span id={`howto-${index}-title`} className="font-medium text-foreground">
                     {h.title}

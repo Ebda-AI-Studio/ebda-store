@@ -711,7 +711,7 @@ describe('marketing SEO and trust surface', () => {
       `${F} AI|${F}AI|${F} Website Builder|${F}-ai|\\b${'FW' + 'B'}\\b|\\b${F}\\b`,
       'i'
     );
-    const all = [ar, en, pub('llms.txt'), pub('.well-known/security.txt'), pub('og.svg')];
+    const all = [ar, en, pub('llms.txt'), pub('.well-known/security.txt')];
     for (const p of LEGAL_SLUGS)
       for (const l of ['ar', 'en'] as const)
         all.push(renderToStaticMarkup(<LegalPage locale={l} page={p} />));

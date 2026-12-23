@@ -533,6 +533,8 @@ export default function ProductDetailClient({
         category: product.categories?.[0]?.category?.name,
         // Pass the variantId so the backend can track the correct SKU
         variantId: selectedVariant?.id,
+        variantTitle: selectedVariant?.name,
+        variantTitleAr: selectedVariant?.nameAr,
         note: cleanNote(note) ?? undefined,
       },
       quantity
