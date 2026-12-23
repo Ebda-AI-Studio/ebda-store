@@ -13,6 +13,7 @@
  */
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -310,7 +311,10 @@ export function BroadcastComposerCard({ storeId }: { storeId: string }) {
             {recent.map(b => {
               const heading = b.title || t('untitled');
               const when = b.sentAt
-                ? new Date(b.sentAt).toLocaleString(intlLocaleForUi(), withNumerals())
+                ? new Date(b.sentAt).toLocaleString(
+                    intlLocaleForUi(),
+                    withNumerals({ timeZone: storeTimeZone() })
+                  )
                 : '';
               return (
                 <li

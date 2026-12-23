@@ -55,7 +55,7 @@ import { apiGet, apiPost, apiPut, apiDelete } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { BundleItemPicker, type BundleItemRow } from './_components/BundleItemPicker';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
-import { dateTimeLocalValue } from '@/lib/form-text';
+import { dateFieldValue, dateTimeLocalValue } from '@/lib/form-text';
 import {
   computeAvailability,
   computeComponentSum,
@@ -373,8 +373,8 @@ export default function BundlesPage() {
         pricingType: form.pricingType,
         pricingValue: pricingValueFils,
         isActive: form.isActive,
-        startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : null,
-        expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+        startsAt: dateFieldValue(form.startsAt, 'update'),
+        expiresAt: dateFieldValue(form.expiresAt, 'update'),
         items: form.items.map(it => ({
           productId: it.productId,
           variantId: it.variantId ?? null,

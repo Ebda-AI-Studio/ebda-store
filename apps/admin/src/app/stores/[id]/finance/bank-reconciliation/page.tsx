@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -35,9 +36,10 @@ interface BankStatementRow {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function fmt(iso: string | null): string {
+// The default suits the statement period: calendar days stored as UTC midnight. Pass the store's zone for an instant.
+function fmt(iso: string | null, timeZone = 'UTC'): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString(intlLocaleForUi('en-GB'));
+  return new Date(iso).toLocaleDateString(intlLocaleForUi('en-GB'), { timeZone });
 }
 
 const PER_PAGE = 50;
@@ -146,7 +148,9 @@ export default function BankReconciliationPage() {
     {
       header: t('imported'),
       hideOnMobile: true,
-      cell: stmt => <span className="text-muted-foreground">{fmt(stmt.importedAt)}</span>,
+      cell: stmt => (
+        <span className="text-muted-foreground">{fmt(stmt.importedAt, storeTimeZone())}</span>
+      ),
     },
     {
       header: t('transactions'),

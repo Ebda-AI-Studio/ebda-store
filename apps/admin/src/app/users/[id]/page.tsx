@@ -1,6 +1,7 @@
 'use client';
 
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -85,6 +86,7 @@ export default function UserDetailPage() {
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      timeZone: storeTimeZone(),
     });
   }
 

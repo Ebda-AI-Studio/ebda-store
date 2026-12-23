@@ -6,6 +6,7 @@
  * outcome, reference, error code) is listed so a failure is traceable. No credential is shown.
  */
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { Badge } from '@ebda/ui';
@@ -65,7 +66,10 @@ export function ProviderVerificationSection() {
 
   const name = (code: string) => PROVIDER_CATALOG.find(p => p.code === code)?.name[locale] ?? code;
   const fmt = (iso: string) =>
-    new Date(iso).toLocaleString(locale === 'ar' ? 'ar-EG' : 'en-GB', withNumerals());
+    new Date(iso).toLocaleString(
+      locale === 'ar' ? 'ar-EG' : 'en-GB',
+      withNumerals({ timeZone: storeTimeZone() })
+    );
 
   return (
     <section className="mb-8 space-y-3" data-testid="provider-verification">

@@ -1,6 +1,7 @@
 'use client';
 
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { storeTimeZone } from '@/lib/store-time';
 import { intlLocaleForUi } from '@/lib/format';
 import { webhookUrlErrorKey } from './url-error';
 import { useCallback, useEffect, useState } from 'react';
@@ -277,7 +278,9 @@ export default function WebhooksPage() {
     }));
 
   const fmt = (v: string | null) =>
-    v ? new Date(v).toLocaleString(intlLocaleForUi(), withNumerals()) : t('table.never');
+    v
+      ? new Date(v).toLocaleString(intlLocaleForUi(), withNumerals({ timeZone: storeTimeZone() }))
+      : t('table.never');
   const badge = 'rounded-md px-1.5 py-0.5 text-xs font-medium';
 
   return (

@@ -23,6 +23,7 @@ import { MissingReceipts } from '@/components/MissingReceipts';
 import { EnableNotifications } from '@/components/EnableNotifications';
 import { NewOrderWatcher } from '@/components/NewOrderWatcher';
 import { reportRangeParams, searchQueryHeaders } from '@ebda/shared';
+import { storeDay, storeDayBounds } from '@/lib/store-time';
 import { useDropLeftOrders } from '@/lib/use-drop-left-orders';
 
 const POLL_MS = 30_000;
@@ -36,34 +37,14 @@ interface CustomRange {
   to: string;
 }
 
-function toDateStr(d: Date): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
+// Days are the store's calendar days, the clock the order times are shown on.
 function resolvePreset(preset: DatePreset, custom?: CustomRange): { from: string; to: string } {
-  const now = new Date();
-  if (preset === 'today') {
-    const s = toDateStr(now);
-    return { from: s, to: s };
-  }
-  if (preset === 'last7') {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 6);
-    return { from: toDateStr(start), to: toDateStr(now) };
-  }
-  if (preset === 'last30') {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 29);
-    return { from: toDateStr(start), to: toDateStr(now) };
-  }
+  if (preset === 'today') return { from: storeDay(), to: storeDay() };
+  if (preset === 'last7') return { from: storeDay(6), to: storeDay() };
+  if (preset === 'last30') return { from: storeDay(29), to: storeDay() };
   // custom
   if (custom?.from && custom?.to) return { from: custom.from, to: custom.to };
-  const start = new Date(now);
-  start.setDate(start.getDate() - 29);
-  return { from: toDateStr(start), to: toDateStr(now) };
+  return { from: storeDay(29), to: storeDay() };
 }
 
 // Terminal statuses can never be marked paid → never selectable for the bulk
@@ -168,18 +149,13 @@ export default function OrdersListPage() {
       setMfaRequired(false);
       try {
         const resolved = resolvePreset(datePreset, customRange);
-        // The shared report-range contract: the picked days as instants in
-        // the viewer's timezone. The date-only `from`/`to` this sent were
-        // read by the API as UTC days (an Egypt "today" started 3h late).
-        const [fy, fm, fd] = resolved.from.split('-').map(Number);
-        const [ty, tm, td] = resolved.to.split('-').map(Number);
+        // The shared report-range contract: the picked days as instants on the
+        // store's calendar. The date-only `from`/`to` this sent were read by
+        // the API as UTC days (an Egypt "today" started 3h late).
         const qs = new URLSearchParams({
           page: String(pageRef.current),
           limit: String(pagination.limit),
-          ...reportRangeParams({
-            startDate: new Date(fy, fm - 1, fd, 0, 0, 0, 0),
-            endDate: new Date(ty, tm - 1, td, 23, 59, 59, 999),
-          }),
+          ...reportRangeParams(storeDayBounds(resolved.from, resolved.to)),
           // Orders PWA is a fulfillment tool — staff should only see orders
           // that are actionable: COD orders (any status) and confirmed/paid
           // online orders. Unconfirmed online orders (pending + unpaid, customer

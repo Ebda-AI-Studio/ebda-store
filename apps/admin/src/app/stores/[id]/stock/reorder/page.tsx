@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { AdminLayout } from '@/components/AdminLayout';
@@ -304,7 +305,11 @@ export default function ReorderPage() {
                 {t('lastScanned', {
                   time: new Intl.DateTimeFormat(
                     intlLocale(locale),
-                    withNumerals({ dateStyle: 'medium', timeStyle: 'short' })
+                    withNumerals({
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                      timeZone: storeTimeZone(),
+                    })
                   ).format(new Date(lastScanned)),
                 })}
               </p>

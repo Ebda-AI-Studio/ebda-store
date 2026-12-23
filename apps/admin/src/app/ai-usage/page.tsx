@@ -16,6 +16,7 @@
  */
 
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState, useCallback } from 'react';
 import { AdminLayout } from '../../components/AdminLayout';
 import { RequireSuperAdmin } from '../../components/RequireSuperAdmin';
@@ -83,6 +84,7 @@ function formatDate(iso: string | null): string {
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: storeTimeZone(),
   });
 }
 

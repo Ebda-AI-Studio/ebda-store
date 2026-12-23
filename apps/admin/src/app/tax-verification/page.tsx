@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useLocale } from 'next-intl';
 import { Badge, Modal, ModalBody, ModalFooter, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -92,7 +93,10 @@ function TaxVerificationInner() {
 
   const fmt = (iso: string | null) =>
     iso
-      ? new Date(iso).toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-GB', withNumerals())
+      ? new Date(iso).toLocaleDateString(
+          locale === 'ar' ? 'ar-EG' : 'en-GB',
+          withNumerals({ timeZone: storeTimeZone() })
+        )
       : '—';
 
   const fetchList = useCallback(async () => {

@@ -10,7 +10,8 @@ import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { useT } from '@/i18n/useT';
 import { shownEmail, useCustomerName } from '@/lib/people';
-import { localDayRange, reportRangeParams, withNumerals } from '@ebda/shared';
+import { reportRangeParams, withNumerals } from '@ebda/shared';
+import { storeDayRange, storeTimeZone } from '@/lib/store-time';
 import { intlLocaleForUi } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { SignedNumber } from '@ebda/ui';
@@ -127,8 +128,8 @@ export default function LoyaltyTransactionsPage() {
       qs.set('limit', '50');
       if (typeFilter !== 'all') qs.set('type', typeFilter);
       if (customerFilter.trim()) qs.set('customerId', customerFilter.trim());
-      // The picked days in the viewer's timezone (shared report-range contract).
-      const range = localDayRange(dateFrom, dateTo);
+      // The picked days on the store's calendar (shared report-range contract).
+      const range = storeDayRange(dateFrom, dateTo);
       if (range) for (const [k, v] of Object.entries(reportRangeParams(range))) qs.set(k, v);
 
       const { data, error: apiError } = await apiGet<{
@@ -192,7 +193,10 @@ export default function LoyaltyTransactionsPage() {
       header: t('colDate'),
       cell: tx => (
         <span className="text-sm text-muted-foreground whitespace-nowrap">
-          {new Date(tx.createdAt).toLocaleDateString(intlLocaleForUi(), { dateStyle: 'medium' })}
+          {new Date(tx.createdAt).toLocaleDateString(intlLocaleForUi(), {
+            dateStyle: 'medium',
+            timeZone: storeTimeZone(),
+          })}
         </span>
       ),
     },
@@ -234,7 +238,10 @@ export default function LoyaltyTransactionsPage() {
       cell: tx => (
         <span className="text-sm text-muted-foreground whitespace-nowrap">
           {tx.expiresAt
-            ? new Date(tx.expiresAt).toLocaleDateString(intlLocaleForUi(), { dateStyle: 'medium' })
+            ? new Date(tx.expiresAt).toLocaleDateString(intlLocaleForUi(), {
+                dateStyle: 'medium',
+                timeZone: storeTimeZone(),
+              })
             : '—'}
         </span>
       ),

@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { storeTimeZone } from '@/lib/store-time';
 import { useLocale } from 'next-intl';
 import { Badge } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
@@ -269,6 +270,7 @@ export function ProductSidebar({ product }: ProductSidebarProps) {
                 year: 'numeric',
                 month: 'short',
                 day: 'numeric',
+                timeZone: storeTimeZone(),
               })}
             </span>
           </div>
@@ -279,6 +281,7 @@ export function ProductSidebar({ product }: ProductSidebarProps) {
                 year: 'numeric',
                 month: 'short',
                 day: 'numeric',
+                timeZone: storeTimeZone(),
               })}
             </span>
           </div>

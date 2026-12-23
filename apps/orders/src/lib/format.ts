@@ -1,6 +1,7 @@
 import type { AddressJson } from './orders';
 
 import { REGION, isErasedName, minorToDecimalString, withNumerals } from '@ebda/shared';
+import { storeTimeZone } from './store-time';
 
 export { shownEmail } from '@ebda/shared';
 /**
@@ -23,6 +24,7 @@ export function formatDateTime(iso: string | null | undefined, locale: string): 
       day: 'numeric',
       hour: 'numeric',
       minute: '2-digit',
+      timeZone: storeTimeZone(),
     })
   );
 }

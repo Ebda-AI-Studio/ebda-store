@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { storeTimeZone } from '@/lib/store-time';
 import { useState, useCallback, useEffect } from 'react';
 import { Modal } from '@ebda/ui';
 import { apiGet } from '@/lib/api';
@@ -149,6 +150,7 @@ function absoluteTime(iso: string): string {
   return new Date(iso).toLocaleString(intlLocaleForUi('en-GB'), {
     dateStyle: 'medium',
     timeStyle: 'short',
+    timeZone: storeTimeZone(),
   });
 }
 

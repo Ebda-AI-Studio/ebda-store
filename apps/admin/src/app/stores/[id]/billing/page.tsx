@@ -18,6 +18,7 @@
  */
 
 import Link from 'next/link';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
@@ -562,6 +563,7 @@ export default function StoreBillingPage() {
             day: 'numeric',
             month: 'long',
             year: 'numeric',
+            timeZone: storeTimeZone(),
           })
         )
       : null;

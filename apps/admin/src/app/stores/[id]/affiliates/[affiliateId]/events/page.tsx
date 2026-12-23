@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { AdminLayout } from '../../../../../../components/AdminLayout';
@@ -324,6 +325,7 @@ export default function AffiliateEventsPage() {
                       {new Date(event.at).toLocaleString(intlLocaleForUi(), {
                         dateStyle: 'medium',
                         timeStyle: 'short',
+                        timeZone: storeTimeZone(),
                       })}
                     </time>
                   </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { storeTimeZone } from '@/lib/store-time';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Modal, ModalBody, ModalFooter, Input, Label } from '@ebda/ui';
@@ -116,6 +117,7 @@ export default function UsersPage() {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
+      timeZone: storeTimeZone(),
     });
   }
 

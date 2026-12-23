@@ -76,6 +76,7 @@ import {
   REGION,
   phoneClearableSchema,
   zonedLocalToUtc,
+  resolveStoreTimeZone,
   addPasswordPolicyIssues,
 } from '@ebda/shared';
 import { approveAddonClaim } from '../services/billing/addon-instapay';
@@ -433,9 +434,22 @@ router.get(
         }
         const stores = await prisma.store.findMany({
           where: { id: { in: storeIds } },
-          select: { id: true, name: true, nameAr: true, logo: true, slug: true, status: true },
+          select: {
+            id: true,
+            name: true,
+            nameAr: true,
+            logo: true,
+            slug: true,
+            status: true,
+            timezone: true,
+          },
         });
-        res.json({ success: true, data: { stores } });
+        res.json({
+          success: true,
+          data: {
+            stores: stores.map(s => ({ ...s, timezone: resolveStoreTimeZone(s.timezone) })),
+          },
+        });
         return;
       }
 

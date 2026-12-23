@@ -16,6 +16,7 @@ import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { exportFilename, moveSearchToHeader, orderListFilterParams } from '@ebda/shared';
+import { storeIsoDay, storeTzOffset } from '@/lib/store-time';
 import { MissingReceipts } from './_components/MissingReceipts';
 import { OrdersFilters } from './_components/OrdersFilters';
 import { OrdersBulkBar } from './_components/OrdersBulkBar';
@@ -192,7 +193,7 @@ export default function StoreOrdersPage() {
       // Same filters as the list on screen; tzOffset lets the file name the
       // range in the viewer's days.
       const { params: qs, headers } = moveSearchToHeader(filterParams());
-      qs.set('tzOffset', String(-new Date().getTimezoneOffset()));
+      qs.set('tzOffset', String(storeTzOffset()));
       const res = await apiFetch(`/api/v1/stores/${storeId}/orders/export.xlsx?${qs}`, { headers });
       if (!res.ok) {
         showError(t('export.failed'));
@@ -203,7 +204,8 @@ export default function StoreOrdersPage() {
         const cd = res.headers.get('content-disposition') ?? '';
         const match = cd.match(/filename="?([^"]+)"?/i);
         return (
-          match?.[1] ?? exportFilename('orders', resolveDateRange(period, customRange), 'xlsx')
+          match?.[1] ??
+          exportFilename('orders', resolveDateRange(period, customRange), 'xlsx', storeIsoDay)
         );
       })();
       const url = window.URL.createObjectURL(blob);

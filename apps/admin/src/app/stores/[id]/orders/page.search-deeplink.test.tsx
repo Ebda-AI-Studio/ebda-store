@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { storeStartOfDay, storeWallDate } from '../../../../lib/store-time';
 
 const location = vi.hoisted(() => ({ search: '' }));
 const api = vi.hoisted(() => ({
@@ -127,8 +128,8 @@ describe('orders list deep link', () => {
     const qs = new URLSearchParams(String(listCall()?.[0]).split('?')[1]);
     expect(qs.get('paymentStatus')).toBe('waiting');
     expect(qs.get('status')).toBeNull();
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
+    // Today on the store's calendar (register 3812), not the machine's.
+    const start = storeStartOfDay(storeWallDate());
     expect(new Date(qs.get('startDate')!).getTime()).toBe(start.getTime());
   });
   it('an unknown ?status= value is ignored (all orders)', async () => {

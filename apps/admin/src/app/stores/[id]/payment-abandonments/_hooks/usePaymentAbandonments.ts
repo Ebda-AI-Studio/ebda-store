@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiGet } from '../../../../../lib/api';
-import { localDayRange, reportRangeParams } from '@ebda/shared';
+import { reportRangeParams } from '@ebda/shared';
+import { storeDayRange } from '@/lib/store-time';
 import { useLatestRequest } from '../../../../../hooks/useLatestRequest';
 
 export interface AbandonmentItem {
@@ -90,8 +91,8 @@ export function usePaymentAbandonments({ storeId, enabled }: UsePaymentAbandonme
   const fetchList = useCallback(async () => {
     const isLatest = beginRequest();
     const qs = new URLSearchParams({ page: String(page), limit: '25' });
-    // The picked days as instants in the viewer's timezone (shared contract).
-    const range = localDayRange(dateFrom, dateTo);
+    // The picked days as instants on the store's calendar (shared contract).
+    const range = storeDayRange(dateFrom, dateTo);
     if (range) for (const [k, v] of Object.entries(reportRangeParams(range))) qs.set(k, v);
     const { data, error: apiError } = await apiGet<{
       abandoners: AbandonmentRecord[];

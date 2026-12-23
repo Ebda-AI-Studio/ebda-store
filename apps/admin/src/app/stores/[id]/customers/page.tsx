@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { storeIsoDay } from '@/lib/store-time';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import Link from 'next/link';
@@ -232,7 +233,7 @@ export default function StoreCustomersPage() {
       const filename = (() => {
         const cd = res.headers.get('content-disposition') ?? '';
         const match = cd.match(/filename="?([^"]+)"?/i);
-        return match?.[1] ?? `customers-${new Date().toISOString().slice(0, 10)}.xlsx`;
+        return match?.[1] ?? `customers-${storeIsoDay(new Date())}.xlsx`;
       })();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');

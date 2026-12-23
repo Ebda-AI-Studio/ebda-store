@@ -31,6 +31,7 @@ import {
 import { useT } from '@/i18n/useT';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { formatDateTime } from '@/lib/format';
+import { fromStoreInput } from '@/lib/store-time';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { apiDelete, apiGet, apiPost, apiPut } from '../../../../../lib/api';
@@ -385,7 +386,7 @@ export default function CampaignDetailPage() {
     setSendSubmitting(true);
     const scheduledAtIso =
       pendingAction === 'schedule' && scheduleInput
-        ? new Date(scheduleInput).toISOString()
+        ? fromStoreInput(scheduleInput).toISOString()
         : undefined;
     const { data, error: err } = await apiPost<{
       status: string;
@@ -508,7 +509,10 @@ export default function CampaignDetailPage() {
   // A campaign that stopped half-way goes on with the rest; its texts name them, never the whole list again.
   const left = audience?.left ?? audience?.count ?? 0;
   const resuming = !!audience && audience.left < audience.count;
-  const scheduleDate = scheduleInput ? formatDateTime(new Date(scheduleInput).toISOString()) : '';
+  // Read and shown on the store's clock, so the confirmation repeats the hour that was picked.
+  const scheduleDate = scheduleInput
+    ? formatDateTime(fromStoreInput(scheduleInput).toISOString())
+    : '';
   const sendDescription =
     pendingAction === 'schedule'
       ? t(resuming ? 'confirmResumeScheduleDescription' : 'confirmScheduleDescription', {

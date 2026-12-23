@@ -1,6 +1,7 @@
 'use client';
 
 import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
+import { storeTimeZone } from '@/lib/store-time';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -125,7 +126,7 @@ export default function JournalDetailPage() {
     <AdminLayout
       parent={{ label: t('title'), href: backHref }}
       title={entry.entryNumber}
-      subtitle={`${new Date(entry.postedAt).toLocaleString(intlLocaleForUi(), withNumerals())} · ${sourceLabel}`}
+      subtitle={`${new Date(entry.postedAt).toLocaleString(intlLocaleForUi(), withNumerals({ timeZone: storeTimeZone() }))} · ${sourceLabel}`}
     >
       <div className="page-reading space-y-5">
         {/* Entry header card */}

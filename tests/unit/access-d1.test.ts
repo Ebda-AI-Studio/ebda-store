@@ -426,6 +426,20 @@ describe('review fixes', () => {
     expect((await storeBriefsD1([S1, S2])).map(x => x.id)).toEqual([S1]);
   });
 
+  // Register 3812: staff cannot read the store itself, so this list carries its time zone.
+  it('storeBriefsD1 gives the asked store its own time zone, Cairo for a bad one', async () => {
+    const r = rig();
+    r.store(S1, 's1');
+    r.store(S2, 's2');
+    const zone = r.db.prepare('UPDATE stores SET timezone = ? WHERE id = ?');
+    zone.run('Asia/Riyadh', S1);
+    zone.run('UTC', S2);
+    setCfBindings({ PLATFORM_DB: r.d1 } as never);
+    expect((await storeBriefsD1([S1])).map(x => [x.id, x.timezone])).toEqual([[S1, 'Asia/Riyadh']]);
+    zone.run('Mars/Olympus', S1);
+    expect((await storeBriefsD1([S1]))[0].timezone).toBe('Africa/Cairo');
+  });
+
   it('the copy script never asks Postgres for storage_backend (D1-only column) and lists the access tables', async () => {
     const src = fs.readFileSync(
       new URL('../../scripts/cf/cutover-platform-family.mjs', import.meta.url),

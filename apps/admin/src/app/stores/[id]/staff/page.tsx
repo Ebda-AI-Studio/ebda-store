@@ -1,6 +1,7 @@
 'use client';
 
 import { useInlineFormGuard } from '@/hooks/useInlineFormGuard';
+import { storeTimeZone } from '@/lib/store-time';
 import { useParams } from 'next/navigation';
 import { useState, useEffect, useCallback } from 'react';
 import { Badge, Modal, ModalBody, ModalFooter, Input, Label, useToast } from '@ebda/ui';
@@ -88,6 +89,7 @@ export default function StoreStaffPage() {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
+      timeZone: storeTimeZone(),
     });
   }
 

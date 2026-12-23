@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { storeTimeZone } from '@/lib/store-time';
 import { intlLocaleForUi } from '@/lib/format';
 import { withNumerals } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
@@ -246,12 +247,18 @@ export function ActiveJobCard({
   const dateText = done
     ? job.completedAt
       ? t('activeJob.statusCompletedAt', {
-          date: new Date(job.completedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
+          date: new Date(job.completedAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          ),
         })
       : null
     : job.startedAt
       ? t('activeJob.statusStartedAt', {
-          date: new Date(job.startedAt).toLocaleString(intlLocaleForUi(), withNumerals()),
+          date: new Date(job.startedAt).toLocaleString(
+            intlLocaleForUi(),
+            withNumerals({ timeZone: storeTimeZone() })
+          ),
         })
       : t('activeJob.statusQueued');
   return (
