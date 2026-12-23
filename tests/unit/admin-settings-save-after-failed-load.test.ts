@@ -22,8 +22,6 @@ const CANNOT_WRITE_UNREAD: Record<string, string> = {
     'its page draws no form without the shop',
   'app/stores/[id]/payment-settings/_components/GatewayConnectCard.tsx':
     'its page draws it only when read',
-  'app/stores/[id]/products/[productId]/recommendations/_components/AutoRecommendationsSwitch.tsx':
-    'writes one switch the merchant just pressed',
   'app/stores/[id]/tax/_components/TaxTimeZoneCard.tsx': 'draws nothing without the shop',
   'components/NavMenuEditor.tsx': 'no screen draws it',
   'components/orders/PackingSlipNoteField.tsx': 'its page draws it only when read',

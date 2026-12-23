@@ -41,6 +41,7 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
   const [documents, setDocuments] = useState<FiscalDocument[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [summary, setSummary] = useState<ArchiveStoreSummary | null>(null);
+  const [summaryError, setSummaryError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -83,15 +84,18 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    setSummaryError(false);
     void apiGet<{ summary: ArchiveStoreSummary | null }>(
       `/api/v1/admin/fiscal-archive/${storeId}?limit=1&summary=1`
-    ).then(({ data }) => {
-      if (!cancelled) setSummary(data?.summary ?? null);
+    ).then(({ data, error }) => {
+      if (cancelled) return;
+      setSummaryError(!!error);
+      setSummary(data?.summary ?? null);
     });
     return () => {
       cancelled = true;
     };
-  }, [storeId]);
+  }, [storeId, attempt]);
 
   const loadMore = async () => {
     if (!nextCursor) return;
@@ -113,6 +117,11 @@ function StoreArchiveInner({ storeId }: { storeId: string }) {
         {t('backToStores')}
       </Link>
       <p className="text-sm text-muted-foreground">{t('retention')}</p>
+
+      {/* When the list failed too, its error below says it; either retry reads both again. */}
+      {summaryError && !loadError && (
+        <ErrorState compact message={t('loadFailed')} onRetry={() => setAttempt(a => a + 1)} />
+      )}
 
       {summary && (
         <dl

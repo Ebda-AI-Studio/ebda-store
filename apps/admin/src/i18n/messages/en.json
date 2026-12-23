@@ -2469,6 +2469,8 @@
           "expire": "Written off"
         },
         "forfeitWarning": "This customer holds {amount} in store credit. Erasing the account writes it off — it cannot be spent afterwards.",
+        "balanceChecking": "Checking store credit…",
+        "balanceUnknown": "We do not know this customer's store credit yet. Erasing writes it off, so erase stays off until it is read.",
         "modal": {
           "title": "Adjust wallet balance",
           "directionLabel": "Change",
