@@ -63,6 +63,8 @@ export interface CartItem {
    * before checkout (the server refuses the order while it remains).
    */
   unavailable?: boolean;
+  /** Set only when the line asks for more than is left (0 = out of stock): it blocks checkout until lowered or removed. */
+  stockLeft?: number;
   /** Retail list price when the server priced this line differently (tier / group), for a struck-through "was" price. */
   listPrice?: number;
   /** Where the charged price came from: 'base' (retail), 'tier' (quantity break) or 'group' (wholesale group). */
@@ -101,6 +103,8 @@ export interface CartBundle {
   unitPrice: number;
   total: number;
   available: number;
+  /** Checkout refuses this box: listed so it can be removed, not counted, and it blocks the order. */
+  unavailable?: boolean;
 }
 
 // Shape returned by GET /public/cart's `bundles` array (CartBundleView).
@@ -114,6 +118,7 @@ interface ServerCartBundle {
   unitPrice: number;
   total: number;
   available: number;
+  unavailable?: boolean;
 }
 
 /** The cart as the API answers it: the lines are mapped by `mapServerItem` / `mapServerBundle`. */
@@ -184,6 +189,7 @@ function mapServerBundle(bundle: ServerCartBundle): CartBundle {
     unitPrice: bundle.unitPrice,
     total: bundle.total,
     available: bundle.available,
+    unavailable: bundle.unavailable === true ? true : undefined,
   };
 }
 
