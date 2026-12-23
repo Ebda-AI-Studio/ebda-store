@@ -22,10 +22,17 @@ export function auditTargetStoreId(l: {
   storeId?: string | null;
   resourceType?: string | null;
   resourceId?: string | null;
+  action?: string;
+  details?: unknown;
 }): string | null {
-  return (
-    l.storeId ||
-    (l.resourceType === 'store' || l.resourceType === 'store_access' ? l.resourceId : null) ||
-    null
-  );
+  if (l.storeId) return l.storeId;
+  if (l.resourceType === 'store' || l.resourceType === 'store_access') return l.resourceId || null;
+
+  // Custom-page audit events on the platform feed carry the route's store id in details.
+  // Do not infer a store from arbitrary event metadata or from the page slug.
+  if (l.resourceType === 'page' && (l.action === 'page.deleted' || l.action === 'page.saved')) {
+    const storeId = (l.details as { storeId?: unknown } | null | undefined)?.storeId;
+    if (typeof storeId === 'string' && storeId) return storeId;
+  }
+  return null;
 }

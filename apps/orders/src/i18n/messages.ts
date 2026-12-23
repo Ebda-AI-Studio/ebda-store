@@ -215,6 +215,12 @@ export interface Messages {
       processed: string;
       cancel: string;
       markPaid: string;
+      howPaid: string;
+      howPaidDescription: string;
+      back: string;
+      paidCash: string;
+      paidInstapay: string;
+      paidBankTransfer: string;
       paymentLink: string;
       paymentLinkExisting: string;
       issueNewLink: string;
@@ -229,6 +235,9 @@ export interface Messages {
       paymentUrl: string;
       done: string;
       issueLinkFailed: string;
+      linkNotConfirmed: string;
+      linkInProgress: string;
+      sameLink: string;
       refreshPayment: string;
       refreshChecking: string;
       refreshFailed: string;
@@ -546,6 +555,12 @@ export const MESSAGES: Record<Locale, Messages> = {
         processed: 'Mark processed',
         cancel: 'Cancel',
         markPaid: 'Mark as paid',
+        howPaid: 'How did the money come in?',
+        howPaidDescription: 'We will record this order as paid. This action cannot be undone.',
+        back: 'Back',
+        paidCash: 'Cash',
+        paidInstapay: 'InstaPay',
+        paidBankTransfer: 'Bank transfer',
         paymentLink: 'Payment link',
         paymentLinkExisting: 'Payment link',
         issueNewLink: 'Issue a new link',
@@ -560,6 +575,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'Payment URL',
         done: 'Done',
         issueLinkFailed: 'Failed to issue payment link',
+        linkNotConfirmed:
+          "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+        sameLink: 'This is the link you already have. No new one was made.',
+        linkInProgress: 'This order is being processed. Wait a moment and try again.',
         refreshPayment: 'Refresh payment',
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
@@ -725,9 +744,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     missingReceipts: {
       title: 'طلبات مدفوعة من غير إيصال: {count}',
-      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. Ebda Store بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
+      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. منصة ابدأ ستور بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
       outOfReach:
-        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق Ebda Store.',
+        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق ابدأ ستور.',
       show: 'اعرض الطلبات',
       hide: 'اخفي الطلبات',
       retry: 'جرّب تاني دلوقتي',
@@ -737,7 +756,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       newestOnly: 'معروض أحدث {shown} من {total}.',
       issued: 'إيصالات اتصدرت: {count}',
       stillMissing: 'إيصالات لسه ما اتصدرتش: {count}.',
-      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، وEbda Store بتجرّب تاني كل ساعة.',
+      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، ومنصة ابدأ ستور بتجرّب تاني كل ساعة.',
       retryFailed: 'إعادة المحاولة ما تمّتش. اتأكد من النت وجرّب تاني.',
       loadFailed: 'معرفناش نشوف لو فيه طلبات مدفوعة من غير إيصال.',
     },
@@ -884,6 +903,12 @@ export const MESSAGES: Record<Locale, Messages> = {
         processed: 'تعليم كمُجهَّز',
         cancel: 'إلغاء',
         markPaid: 'تعليم كمدفوع',
+        howPaid: 'الفلوس وصلت إزاي؟',
+        howPaidDescription: 'هنسجّل إن الطلب ده اتدفع، ومش هتقدر ترجّع الخطوة دي.',
+        back: 'رجوع',
+        paidCash: 'كاش',
+        paidInstapay: 'إنستاباي',
+        paidBankTransfer: 'تحويل بنكي',
         paymentLink: 'رابط الدفع',
         paymentLinkExisting: 'رابط الدفع',
         issueNewLink: 'إصدار رابط جديد',
@@ -898,6 +923,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'رابط الدفع',
         done: 'تم',
         issueLinkFailed: 'فشل إصدار رابط الدفع',
+        linkNotConfirmed:
+          'دفع العميل اللي فات لسه متأكدش، عشان كده معملناش رابط جديد. جرّب تاني بعد كام دقيقة. لو العميل قال إنه دفع، راجع لوحة مزوّد الدفع الأول.',
+        sameLink: 'ده نفس الرابط اللي عندك، ومعملناش رابط جديد.',
+        linkInProgress: 'الطلب ده بيتعالج دلوقتي. استنى لحظة وجرّب تاني.',
         refreshPayment: 'تحديث الدفع',
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',

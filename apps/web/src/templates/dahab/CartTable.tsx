@@ -51,10 +51,11 @@ export default function DahabCartTable({
                 <div className="min-w-0">
                   <Link
                     href={`${urlPrefix}/products/${item.slug}`}
-                    className="relative min-w-11 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] line-clamp-2 text-[15px] leading-snug text-foreground hover:text-primary"
+                    className="relative block min-w-11 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] text-[15px] leading-snug text-foreground hover:text-primary"
                     style={typography?.name}
                   >
-                    {name}
+                    {/* the clamp sits inside: its hidden overflow would cut the tap area above off */}
+                    <span className="line-clamp-2">{name}</span>
                   </Link>
                   {variant && (
                     <p className="mt-1 text-xs text-muted-foreground">

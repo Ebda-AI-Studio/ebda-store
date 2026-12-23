@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { HelpTip } from '@/components/HelpTip';
@@ -9,6 +9,7 @@ import { useLocale } from 'next-intl';
 import { productLabel } from '@/lib/product-label';
 import { useT } from '@/i18n/useT';
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 import Link from 'next/link';
 import { useConfirm } from '@/hooks/useConfirm';
 import { apiGet, apiPost } from '@/lib/api';
@@ -513,6 +514,9 @@ export default function NewStockAdjustmentPage() {
   // STORE-QA-59: a product with variants keeps its stock on the variants, so
   // each line must name a variant. Rows are loaded when the product is chosen.
   const [variantsByProduct, setVariantsByProduct] = useState<Record<string, VariantOption[]>>({});
+  // Products whose sizes could not be read, with the reason. Not the same as "has no sizes": such a line is not saved.
+  const [variantsFailed, setVariantsFailed] = useState<Record<string, string | undefined>>({});
+  const [productsError, setProductsError] = useState<string | null>(null);
   // The live stock the server named after a refused line (409 STOCK_CHANGED), by "productId:variantId". It replaces the number
   // the merchant saw, so the next save compares against what they now see.
   const [liveNow, setLiveNow] = useState<Record<string, number>>({});
@@ -569,9 +573,11 @@ export default function NewStockAdjustmentPage() {
 
   async function loadVariants(productId: string) {
     if (!productId || variantsByProduct[productId]) return;
-    const { data } = await apiGet<{ product?: { variants?: VariantOption[] } }>(
+    const { data, error: readError } = await apiGet<{ product?: { variants?: VariantOption[] } }>(
       `/api/v1/stores/${storeId}/products/${productId}`
     );
+    setVariantsFailed(cur => ({ ...cur, [productId]: readError?.message }));
+    if (readError) return;
     const variants = data?.product?.variants ?? [];
     setVariantsByProduct(cur => ({ ...cur, [productId]: variants }));
     // "Quick adjust" prefilled the PRODUCT's total; with sizes that is no one size's stock, so the box starts empty.
@@ -590,12 +596,27 @@ export default function NewStockAdjustmentPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeId, prefillProductId]);
 
-  useEffect(() => {
+  const loadProducts = useCallback(async () => {
     if (!storeId) return;
-    apiGet<ProductsResponse>(`/api/v1/stores/${storeId}/products?limit=200`).then(({ data }) => {
-      if (data) setProducts(data.products ?? []);
-    });
+    const { data, error: readError } = await apiGet<ProductsResponse>(
+      `/api/v1/stores/${storeId}/products?limit=200`
+    );
+    setProductsError(readError ? readError.message : null);
+    if (data) setProducts(data.products ?? []);
   }, [storeId]);
+
+  useEffect(() => {
+    void loadProducts();
+  }, [loadProducts]);
+
+  /** Why a line cannot be saved yet: its sizes were not read, or it has sizes and none is chosen. */
+  function sizeProblem(lines: ItemDraft[]): string | null {
+    const unread = lines.map(it => variantsFailed[it.productId]).find(m => m !== undefined);
+    if (unread !== undefined) return unread;
+    return lines.some(it => (variantsByProduct[it.productId]?.length ?? 0) > 0 && !it.variantId)
+      ? tNew('variantRequired')
+      : null;
+  }
 
   function updateItem(i: number, patch: Partial<ItemDraft>) {
     setItems(cur => cur.map((item, idx) => (idx === i ? { ...item, ...patch } : item)));
@@ -631,6 +652,13 @@ export default function NewStockAdjustmentPage() {
               </option>
             ))}
           </select>
+          {variantsFailed[item.productId] !== undefined && (
+            <ErrorState
+              compact
+              message={variantsFailed[item.productId] ?? ''}
+              onRetry={() => void loadVariants(item.productId)}
+            />
+          )}
           {(variantsByProduct[item.productId]?.length ?? 0) > 0 && (
             <select
               value={item.variantId ?? ''}
@@ -701,10 +729,9 @@ export default function NewStockAdjustmentPage() {
       setError(tNew('itemsRequired'));
       return;
     }
-    if (
-      validItems.some(it => (variantsByProduct[it.productId]?.length ?? 0) > 0 && !it.variantId)
-    ) {
-      setError(tNew('variantRequired'));
+    const problem = sizeProblem(validItems);
+    if (problem !== null) {
+      setError(problem);
       return;
     }
     setSubmitting(true);
@@ -742,10 +769,9 @@ export default function NewStockAdjustmentPage() {
       setError(tNew('itemsRequired'));
       return;
     }
-    if (
-      validItems.some(it => (variantsByProduct[it.productId]?.length ?? 0) > 0 && !it.variantId)
-    ) {
-      setError(tNew('variantRequired'));
+    const problem = sizeProblem(validItems);
+    if (problem !== null) {
+      setError(problem);
       return;
     }
     const ok = await askConfirm({
@@ -894,6 +920,10 @@ export default function NewStockAdjustmentPage() {
                 placeholder={tNew('evidencePlaceholder')}
               />
             </label>
+
+            {productsError !== null && (
+              <ErrorState compact message={productsError} onRetry={() => void loadProducts()} />
+            )}
 
             {/* Items table */}
             <DataTable<ItemDraft>

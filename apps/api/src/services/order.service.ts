@@ -1,9 +1,12 @@
 import { createHash, createHmac } from 'node:crypto';
 import {
+  PAYMENT_CHANGED_MESSAGE,
   checkoutConflictDetails,
   checkoutIntentText,
   checkoutReplayVerdict,
+  codVoidedMessage,
   orderPhoneSearchVariants,
+  voidedCodPayment,
 } from '@ebda/shared';
 import { derivedSecret } from '../lib/derived-secret';
 import { customerRow, customerRows, isLiveCustomer, pickSelected } from '../lib/customer-directory';
@@ -28,7 +31,6 @@ import {
   allocateBundlePrice,
   codFeeForOrder,
   computeOrderAmounts,
-  fromMinor,
   minorToDecimalString,
   normalizePhoneForStorage,
   normalizeArabicSearch,
@@ -98,6 +100,7 @@ import { affiliateService } from './affiliate.service';
 import { auditLog } from '../middleware/security';
 import { hasCapturedPayment, shouldApplyRefundEffects } from './order-refund-gating';
 import { refundedTotal, WALLET_REFUND_TYPES } from './order-refunded-total';
+import { returnedInFullIds } from '../lib/order-refunds';
 import logger from '../lib/logger';
 import { lineAllowsBackorder } from '../lib/effective-inventory';
 import { frozenTaxInvoiceFields, resolveActiveTaxRate } from '../lib/order-tax';
@@ -718,6 +721,14 @@ export class OrderService {
       : withCheckoutContact(found);
 
     const pageRows = cursor && ordersRaw.length > limit ? ordersRaw.slice(0, limit) : ordersRaw;
+    // Row 4240: a label for orders that came back in full. Display only: the list must still load.
+    const full = await returnedInFullIds(
+      storeId,
+      pageRows as unknown as Parameters<typeof returnedInFullIds>[1]
+    ).catch(err => {
+      logger.warn({ err, storeId }, '[order.list] returned-in-full label unavailable');
+      return new Set<string>();
+    });
     // QA-D1: the list rows carried only `payments[]`, so a consumer reading `paymentMethod` got null. The
     // method is the provider of the completed payment, else of the newest one (same rule as the detail card).
     const orders = pageRows.map(o => {
@@ -727,7 +738,12 @@ export class OrderService {
       const items = (
         (o as { items?: Array<{ product?: { nameAr?: string | null } | null }> }).items ?? []
       ).map(i => ({ ...i, product: { nameAr: i.product?.nameAr || null } }));
-      return { ...o, items, paymentMethod: chosen?.provider ?? null };
+      return {
+        ...o,
+        items,
+        paymentMethod: chosen?.provider ?? null,
+        ...(full.has(o.id) ? { returnedInFull: true } : {}),
+      };
     });
     const nextCursor =
       cursor && ordersRaw.length > limit ? (ordersRaw[limit] as { id: string }).id : undefined;
@@ -3303,6 +3319,8 @@ export class OrderService {
        * but its customer fan-out is marked done and never sent, so the shopper gets ONE message for the whole action.
        */
       silentFanout?: boolean;
+      /** Internal carrier delivery only. Stored booking amount, never a caller-supplied payment amount. */
+      carrierCodAmount?: number;
       /** `refunded` only: the caller has just recorded the last of the money (InstaPay), so "nothing left" is expected here. */
       moneyJustRecorded?: boolean;
     } = {}
@@ -3350,7 +3368,8 @@ export class OrderService {
           storeId,
           orderId,
           status as Exclude<typeof status, 'cancelled'>,
-          opts.silentFanout === true
+          opts.silentFanout === true,
+          opts.carrierCodAmount
         );
       }
     }
@@ -3717,7 +3736,8 @@ export class OrderService {
     storeId: string,
     orderId: string,
     status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered',
-    silentFanout = false
+    silentFanout = false,
+    carrierCodAmount?: number
   ) {
     const db = await storeDb(storeId);
     const before = await db.order.findFirst({
@@ -3731,8 +3751,19 @@ export class OrderService {
     if (!before) throw new AppError(404, 'NOT_FOUND', 'Order not found');
     const hadCapturedPayment = hasCapturedPayment(before);
     const r = await OrderService.translateDoStatus(() =>
-      money.orderStatus({ orderId, status, ...(silentFanout ? { silentFanout: true } : {}) })
+      money.orderStatus({
+        orderId,
+        status,
+        ...(silentFanout ? { silentFanout: true } : {}),
+        ...(carrierCodAmount !== undefined ? { carrierCodAmount } : {}),
+      })
     );
+    // Cash-only recording did not change fulfillment, so do not send customer or sale events.
+    if (carrierCodAmount !== undefined && r.status === r.from)
+      return (await db.order.findFirst({
+        where: { id: orderId, storeId },
+        include: { items: true },
+      })) as never;
     void deferAfterTenantCommit('order.updateStatus.invalidateCustomersCache', () =>
       invalidateCustomersCache(storeId)
     ).catch(err =>
@@ -4409,7 +4440,12 @@ export class OrderService {
    * POST /:orderId/mark-paid so the route and the merchant assistant share one path.
    * Throws AppError with the codes the route used to answer with.
    */
-  static async markCodPaid(storeId: string, orderId: string, userId: string) {
+  static async markCodPaid(
+    storeId: string,
+    orderId: string,
+    userId: string,
+    paymentMethod?: 'cash' | 'instapay' | 'bank_transfer'
+  ) {
     const db = await storeDb(storeId);
     const order = await db.order.findFirst({
       where: { id: orderId, storeId },
@@ -4417,10 +4453,41 @@ export class OrderService {
     });
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
 
+    if (voidedCodPayment(order.payments)) {
+      const words = codVoidedMessage([order.status]);
+      throw new AppError(409, 'COD_ORDER_VOIDED', words.messageEn, { ...words });
+    }
+    const money = await storeMoney(storeId);
+    // An order the merchant typed in has no payment row at all: the Durable Object op records one for all that is due, the way
+    // the merchant says the money came in. Never guessed.
+    const due = (order.total as number) - ((order.walletAmount as number | null) ?? 0);
+    const noRow =
+      !!money && order.payments.length === 0 && order.paymentStatus === 'unpaid' && due > 0;
+    if (noRow && !paymentMethod)
+      throw new AppError(
+        400,
+        'PAYMENT_METHOD_REQUIRED',
+        'Say how the money came in (cash, InstaPay or bank transfer) to mark this order paid.',
+        {
+          messageEn:
+            'Say how the money came in (cash, InstaPay or bank transfer) to mark this order paid.',
+          messageAr:
+            'حدد الفلوس وصلت إزاي (كاش أو InstaPay أو تحويل بنكي) عشان الأوردر يتعلّم مدفوع.',
+        }
+      );
+    const unrecorded = noRow
+      ? ({
+          id: '',
+          provider: paymentMethod === 'instapay' ? 'instapay' : 'cod',
+          status: 'cod_pending',
+          amount: due,
+        } as (typeof order.payments)[number])
+      : undefined;
     // the row still waiting for its cash first (same pick as the Durable Object op), else any COD row
     const codPayment =
       order.payments.find(p => p.provider === 'cod' && p.status === 'cod_pending') ??
-      order.payments.find(p => p.provider === 'cod');
+      order.payments.find(p => p.provider === 'cod') ??
+      unrecorded;
     if (!codPayment)
       throw new AppError(400, 'NOT_COD', 'This order is not a Cash on Delivery order');
     if (order.paymentStatus === 'paid')
@@ -4447,13 +4514,21 @@ export class OrderService {
         'This order has no cash-on-delivery payment waiting for cash (it was cancelled or expired), so it cannot be marked paid.'
       );
 
+    // The answer was asked on a page that showed no payment row. A row that appeared since would swallow a transfer as cash.
+    if (!noRow && paymentMethod && paymentMethod !== 'cash')
+      throw new AppError(409, 'PAYMENT_CHANGED', PAYMENT_CHANGED_MESSAGE.messageEn, {
+        ...PAYMENT_CHANGED_MESSAGE,
+      });
+
     // Only advance a still-pending order to `confirmed`; COD cash is collected AT delivery, so a
     // further-along order keeps its fulfilment progress.
-    const money = await storeMoney(storeId);
     let flipped = { paymentId: codPayment.id, fromStatus: codPayment.status as string };
     if (money) {
       // Durable Object store (Ruling NZ-A-2): the same writes in ONE section there.
-      const done = await money.codMarkPaid({ orderIds: [orderId] });
+      const done = await money.codMarkPaid({
+        orderIds: [orderId],
+        ...(noRow ? { method: paymentMethod } : {}),
+      });
       if (done.updated.length === 0)
         throw new AppError(409, 'ORDER_NOT_PAYABLE', 'The order can no longer be marked paid');
       flipped = { paymentId: done.updated[0].paymentId, fromStatus: done.updated[0].fromStatus };
@@ -4515,9 +4590,13 @@ export class OrderService {
       eventType: 'status_change',
       fromStatus: flipped.fromStatus as typeof codPayment.status,
       toStatus: 'completed',
-      provider: 'cod',
+      provider: codPayment.provider,
       triggeredByUserId: userId,
-      details: { reason: 'cod_marked_paid', orderNumber: order.orderNumber },
+      details: {
+        reason: 'cod_marked_paid',
+        orderNumber: order.orderNumber,
+        ...(noRow ? { method: paymentMethod } : {}),
+      },
     });
 
     // Same post-payment fanout the webhook handler fires: the accounting journal relies on it. AFTER the request

@@ -61,6 +61,8 @@ describe('generated schema is current', () => {
       'cf-0013_order_delivery_unset',
       'cf-0014_auto_book_existing_off',
       'cf-0015_newsletter_welcome_email_status',
+      'cf-0016_gold_rates_append_only',
+      'cf-0019_ai_write_marks',
     ]);
     expect(STORE_MIGRATIONS[0].sql).toBe(read('migrations/store/0001_init.sql'));
     expect(STORE_MIGRATIONS[1].sql).toBe(read('migrations/store/0002_invariants.sql'));
@@ -81,8 +83,13 @@ describe('generated schema is current', () => {
     expect(STORE_MIGRATIONS[13].sql).toBe(
       read('migrations/store/0015_newsletter_welcome_email_status.sql')
     );
+    expect(STORE_MIGRATIONS[14].sql).toBe(read('migrations/store/0016_gold_rates_append_only.sql'));
     expect(read('migrations/store/0015_newsletter_welcome_email_status.sql')).toBe(
       emitLateColumnsSql(out['store-do'], 15, 'StoreDO: columns added after 0001 (migration 15)')
+    );
+    expect(STORE_MIGRATIONS[15].sql).toBe(read('migrations/store/0019_ai_write_marks.sql'));
+    expect(read('migrations/store/0019_ai_write_marks.sql')).toBe(
+      emitLateColumnsSql(out['store-do'], 19, 'StoreDO: columns added after 0001 (migration 19)')
     );
     expect(typeof emitStoreMigrationsTs).toBe('function');
   });

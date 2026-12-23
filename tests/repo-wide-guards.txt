@@ -142,10 +142,12 @@ tests/unit/admin-api-prefix.test.ts
 tests/unit/admin-dates-follow-ui-locale.test.ts
 tests/unit/admin-i18n-keys-resolve.test.ts
 tests/unit/admin-intl-no-replace-placeholders.test.ts
+tests/unit/admin-list-error-not-empty.test.ts
 tests/unit/admin-list-refetch-routes-through-effect.test.ts
 tests/unit/admin-no-emoji-in-controls.test.ts
 tests/unit/admin-no-onesignal.test.ts
 tests/unit/admin-one-money-and-date-format.test.ts
+tests/unit/admin-refusal-arabic.test.ts
 tests/unit/admin-route-feature-gates.test.ts
 tests/unit/admin-rtl-ratios-and-terms.test.ts
 tests/unit/admin-search-no-pii-in-url.test.ts
@@ -164,6 +166,7 @@ tests/unit/ai-true-facts-wiring.test.ts
 tests/unit/ai-writers-use-guarded-write.test.ts
 tests/unit/api-cache-keys-tenant-scoped.test.ts
 tests/unit/api-error-envelope-registry.test.ts
+tests/unit/api-shop-redirects-exist.test.ts
 tests/unit/arabic-accessible-names.test.tsx
 tests/unit/assistant-tools-products-confirm.test.ts
 tests/unit/audit-meta-redaction.test.ts
@@ -304,6 +307,7 @@ tests/unit/order-event-labels.test.ts
 tests/unit/order-tax-resolver-gating.test.ts
 tests/unit/orders-erased-customer-name.test.ts
 tests/unit/password-policy.test.ts
+tests/unit/payment-pay-check.test.ts
 tests/unit/payment-settings-purge-storefront.test.ts
 tests/unit/pending-change-set.test.ts
 tests/unit/phone-field-class.test.ts
@@ -389,6 +393,7 @@ tests/unit/support-sites-no-ornament.test.ts
 tests/unit/support-surfaces-live.test.ts
 tests/unit/support-wa-docs-drift.test.ts
 tests/unit/support-wa-help-drift.test.ts
+tests/unit/tap-area-not-clipped.test.ts
 tests/unit/trial-end-text.test.ts
 tests/unit/trust-requests-d1-filter.test.ts
 tests/unit/ui-client-hooks-marked.test.ts
@@ -444,6 +449,7 @@ tests/unit/smart-layer-bypass-guard.test.ts
 tests/unit/storefront-raw-writes-guard.test.ts
 tests/unit/ops/api-bundle-ajv-stub.test.ts
 tests/unit/ops/api-bundle-semver-stub.test.ts
+tests/unit/billing-sweeps.test.ts
 tests/unit/ai-call-meter.test.ts
 tests/unit/ai-neuron-report.test.ts
 tests/unit/ci-no-umbra-no-mac-fallback.test.ts
@@ -454,8 +460,10 @@ tests/unit/webkit-pin-matches-playwright.test.ts
 tests/unit/admin-times-in-store-zone.test.ts
 apps/web/src/contexts/CartContext.add-pixel.test.tsx
 tests/unit/web-first-load-sdks.test.ts
+tests/unit/api-boot-lazy-packages.test.ts
 tests/unit/accounts-log-no-message.test.ts
 tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
 tests/unit/customers-truncated-notice.test.ts
 tests/unit/mail-product-names.test.ts
+tests/unit/admin-settings-save-after-failed-load.test.ts

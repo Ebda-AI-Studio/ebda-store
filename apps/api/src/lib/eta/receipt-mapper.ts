@@ -52,6 +52,8 @@ export interface EtaOrderInput {
   taxRateBps: number | null;
   /** 'cod' | 'card' | provider name ... */
   paymentProvider: string | null;
+  /** how a payment recorded by hand (provider `cod`) came in: 'cash' | 'bank_transfer' */
+  paymentMethod?: string | null;
   buyer: { name: string; mobile: string | null; nationalId?: string | null };
   items: EtaOrderItem[];
 }
@@ -83,8 +85,10 @@ export function allocate(total: number, weights: number[]): number[] {
   return base;
 }
 
-function paymentCode(provider: string | null): string {
+/** TAX-CODE-TRANSFER-1222: the authority's list has no bank transfer, so one recorded by hand is O (Others); cash is C. */
+function paymentCode(provider: string | null, method?: string | null): string {
   const p = (provider ?? '').toLowerCase();
+  if (p === 'cod' && method === 'bank_transfer') return 'O';
   if (p === 'cod' || p.includes('cash')) return 'C';
   if (['paymob', 'kashier', 'fawry', 'paysky', 'geidea', 'opay', 'card'].some(x => p.includes(x)))
     return 'V';
@@ -219,7 +223,7 @@ export function buildSaleReceipt(a: BuildReceiptArgs) {
     netAmount: EGP(lines.reduce((s, l) => s + l.net, 0)),
     totalAmount: EGP(totalAmountP),
     ...(order.tax > 0 ? { taxTotals: [{ taxType: 'T1', amount: EGP(order.tax) }] } : {}),
-    paymentMethod: paymentCode(order.paymentProvider),
+    paymentMethod: paymentCode(order.paymentProvider, order.paymentMethod),
   };
   doc.header.uuid = receiptUuid(doc);
   return doc;

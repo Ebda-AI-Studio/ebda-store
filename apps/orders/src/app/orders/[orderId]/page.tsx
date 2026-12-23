@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { apiGet, apiPost, apiPut } from '@/lib/api';
+import { PAYMENT_CHANGED_MESSAGE, codVoidedArabic } from '@ebda/shared';
 import { statusUpdateSchema, type OrderDetail } from '@/lib/orders';
 import { useStore } from '@/contexts/StoreContext';
 import { useLanguage } from '@/contexts/LanguageContext';
@@ -25,6 +26,7 @@ import { SummaryCard } from './_components/SummaryCard';
 import { NotesCard } from './_components/NotesCard';
 import { OrderTimeline } from './_components/OrderTimeline';
 import { ActionFooter } from './_components/ActionFooter';
+import type { HandPaymentMethod } from './_components/MarkPaidChoice';
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -152,19 +154,23 @@ export default function OrderDetailPage() {
     }
   };
 
-  const handleMarkPaid = async () => {
+  const handleMarkPaid = async (paymentMethod?: HandPaymentMethod) => {
     if (!order) return;
     setIsUpdating(true);
     try {
       const { error: apiError } = await apiPost(
         `/api/v1/stores/${storeId}/orders/${order.id}/mark-paid`,
-        {}
+        paymentMethod ? { paymentMethod } : {}
       );
       if (apiError) {
         notify(
           isMfaEnrollmentRequired(apiError)
             ? t.orders.mfaRequired
-            : apiError.message || t.orders.error,
+            : apiError.code === 'COD_ORDER_VOIDED' && locale === 'ar'
+              ? codVoidedArabic(apiError.message)
+              : apiError.code === 'PAYMENT_CHANGED' && locale === 'ar'
+                ? PAYMENT_CHANGED_MESSAGE.messageAr
+                : apiError.message || t.orders.error,
           'error'
         );
       } else {

@@ -39,6 +39,7 @@ import { nodeSqlRunner } from '../../packages/repo/test/node-sql';
 import { nodeSyncSql } from '../../packages/repo/test/node-sync-sql';
 import { cartSessionId, hasDb } from '../helpers/bundle-fixtures';
 import { withPgStoreDelegate } from '../helpers/do-store-delegate';
+import { tamper } from '../helpers/tamper';
 
 const sfx = Date.now().toString(36);
 let STORE = '';
@@ -680,7 +681,7 @@ describe.skipIf(!hasDb)('newsletter consent and abandoned-cart jobs on Postgres 
       out.info2 = info2.body?.data?.alreadyUnsubscribed;
       const forged = await request(app)
         .post('/api/v1/public/campaigns/unsubscribe')
-        .send({ token: token.slice(0, -3) + 'abc' });
+        .send({ token: tamper(token) });
       out.forged = forged.status;
       out.afterUnsub = (await row('reader.one@example.test')).map((r: any) => ({
         active: r.isActive,

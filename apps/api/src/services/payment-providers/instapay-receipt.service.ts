@@ -710,6 +710,15 @@ export class InstapayReceiptService {
     if (row.imageDeletedAt) {
       throw new AppError(410, 'RECEIPT_IMAGE_DELETED', 'The receipt image is no longer stored');
     }
+    // Kept for the law is not kept in daily use: once the payer's details are scrubbed (their erasure, or 180 days after the
+    // decision) nobody opens the picture through the app.
+    if (row.personalScrubbedAt) {
+      throw new AppError(
+        403,
+        'RECEIPT_IMAGE_LOCKED',
+        'صورة الإيصال محفوظة للسجل القانوني ومقفولة. This image is kept for the legal record and is locked.'
+      );
+    }
     const { body } = await StorageService.getPrivate(row.storageKey);
     return { body, mimeType: row.mimeType };
   }
@@ -984,7 +993,10 @@ export class InstapayReceiptService {
     for (const id of receiptIds) await this.deleteImage(storeId, id);
   }
 
-  /** Delete the stored screenshot (idempotent) and record it. Never throws: the retention sweep retries a miss. */
+  /**
+   * Delete the stored screenshot (idempotent) and record it. Never throws: the retention sweep retries a miss.
+   * A rejected one is never deleted: the order may be confirmed afterwards, or the transfer refunded.
+   */
   static async deleteImage(storeId: string, receiptId: string): Promise<boolean> {
     try {
       // an order receipt of a DO store: the object goes, then the row records it (both idempotent)
@@ -998,7 +1010,7 @@ export class InstapayReceiptService {
           }
         );
         if (mine) {
-          if (mine.imageDeletedAt) return false;
+          if (mine.imageDeletedAt || mine.status === 'rejected') return false;
           await StorageService.deletePrivate(mine.storageKey);
           await money.receiptImageDeleted({ receiptId });
           return true;
@@ -1007,10 +1019,10 @@ export class InstapayReceiptService {
       const row = await withStore(storeId, () =>
         prisma.instapayReceipt.findUnique({
           where: { id: receiptId, storeId },
-          select: { storageKey: true, imageDeletedAt: true },
+          select: { storageKey: true, imageDeletedAt: true, status: true },
         })
       );
-      if (!row || row.imageDeletedAt) return false;
+      if (!row || row.imageDeletedAt || row.status === 'rejected') return false;
       await StorageService.deletePrivate(row.storageKey);
       await withStore(storeId, () =>
         prisma.instapayReceipt.updateMany({
@@ -1030,8 +1042,8 @@ export class InstapayReceiptService {
 
   /**
    * Retention (M-025), run by the weekly data-retention job:
-   *  - screenshots: approved and not yet deleted (a missed post-commit delete) -> deleted; rejected / voided 30 days after
-   *    the decision; drafts and failed uploads 30 days after creation. Each is recorded in `image_deleted_at`.
+   *  - screenshots: approved and not yet deleted (a missed post-commit delete) -> deleted; voided 30 days after the
+   *    decision; rejected never; drafts and failed uploads 30 days after creation. Each is recorded in `image_deleted_at`.
    *  - personal fields (payer / receiver / note / the AI-read JSON): scrubbed 180 days after a final decision
    *    (approved, rejected, voided) and recorded in `personal_scrubbed_at`. The amount, reference, transfer time, flags and
    *    status stay: they are the financial evidence behind the payment, kept with it (docs/RETENTION.md).
@@ -1056,12 +1068,12 @@ export class InstapayReceiptService {
                 imageDeletedAt: null,
                 OR: [
                   { status: 'approved' },
-                  { status: { in: ['rejected', 'voided'] }, reviewedAt: { lt: imageCut } },
+                  { status: 'voided', reviewedAt: { lt: imageCut } },
                   { status: 'draft', createdAt: { lt: imageCut } },
                   // proof nobody ever decided on (an order cancelled outside confirm / reject, a claim left pending)
                   { status: 'submitted', submittedAt: { lt: new Date(now.getTime() - 90 * day) } },
                   // an erasure scrubbed it but its immediate delete missed (the delete runs after the erasure commits)
-                  { personalScrubbedAt: { not: null } },
+                  { personalScrubbedAt: { not: null }, status: { not: 'rejected' } },
                 ],
               },
               select: { id: true },

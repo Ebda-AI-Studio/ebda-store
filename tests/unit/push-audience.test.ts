@@ -20,7 +20,12 @@ vi.mock('web-push', () => ({
   default: { setVapidDetails: vi.fn(), sendNotification: h.send },
 }));
 vi.mock('@api/config', () => ({
-  config: { vapidPublicKey: 'pub', vapidPrivateKey: 'priv', vapidSubject: 'mailto:a@b.c' },
+  // made-up values of the right shape (65 and 32 bytes of base64url)
+  config: {
+    vapidPublicKey: 'B'.repeat(87),
+    vapidPrivateKey: 'A'.repeat(43),
+    vapidSubject: 'mailto:a@b.c',
+  },
 }));
 vi.mock('@api/lib/analytics-backend', () => ({ analyticsWrite: vi.fn(async () => undefined) }));
 vi.mock('@ebda/database', () => ({

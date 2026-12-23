@@ -118,6 +118,7 @@ vi.mock('@api/lib/logger', () => ({
 }));
 
 import { signUnsubscribeToken } from '@api/lib/campaign-unsubscribe-token';
+import { tamper } from '../helpers/tamper';
 
 let app: Express;
 let db: FakeDb;
@@ -596,7 +597,7 @@ describe('public unsubscribe', () => {
     const { r, sub } = sentRecipient();
     const token = signUnsubscribeToken(STORE_A, r.id);
     const res = await request(app)
-      .post(`/api/v1/public/campaigns/unsubscribe?token=${token.slice(0, -2)}xx`)
+      .post(`/api/v1/public/campaigns/unsubscribe?token=${tamper(token)}`)
       .send({});
     expect(res.status).toBe(400);
     expect(sub.isActive).toBe(true);

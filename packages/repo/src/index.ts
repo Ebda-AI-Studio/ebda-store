@@ -18,6 +18,12 @@ export {
   type CloseResult,
   type DoMoneyInFlight,
 } from './do/closure';
+export {
+  unfinishedRestore,
+  markRestoreUnfinished,
+  clearUnfinishedRestore,
+  lowerGoldReprice,
+} from './do/restore-marker';
 export { ensureSearchIndex } from './do/search';
 export { ensurePaymentSchema } from './do/payments';
 export { trialBalance, postEntry as postJournalEntry } from './do/ledger';

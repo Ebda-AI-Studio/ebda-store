@@ -22,7 +22,12 @@ import { InstallPrompt } from '@/components/InstallPrompt';
 import { MissingReceipts } from '@/components/MissingReceipts';
 import { EnableNotifications } from '@/components/EnableNotifications';
 import { NewOrderWatcher } from '@/components/NewOrderWatcher';
-import { reportRangeParams, searchQueryHeaders } from '@ebda/shared';
+import {
+  codVoidedArabic,
+  reportRangeParams,
+  searchQueryHeaders,
+  voidedCodPayment,
+} from '@ebda/shared';
 import { storeDay, storeDayBounds } from '@/lib/store-time';
 import { useDropLeftOrders } from '@/lib/use-drop-left-orders';
 
@@ -56,8 +61,9 @@ function isCodUnpaid(order: Order): boolean {
   if (TERMINAL_ORDER_STATUSES.includes(order.status)) return false;
   if (order.paymentStatus === 'paid') return false;
   const payments = order.payments ?? [];
-  if (payments.length === 0) return true; // no payments recorded = COD
-  return payments.some(p => p.provider === 'cod');
+  // no payment row (a phone order): opened one by one, where the merchant says how the money came in; bulk refuses it
+  if (payments.length === 0) return false;
+  return payments.some(p => p.provider === 'cod') && !voidedCodPayment(payments);
 }
 
 function interpolate(template: string, vars: Record<string, string | number>): string {
@@ -67,7 +73,7 @@ function interpolate(template: string, vars: Record<string, string | number>): s
 export default function OrdersListPage() {
   const { selectedStoreId, isLoading: storeLoading } = useStore();
   const { isLoading: authLoading, isAuthenticated, user } = useAuth();
-  const { t, dir } = useLanguage();
+  const { t, dir, locale } = useLanguage();
   const { notify } = useToast();
 
   // ── Per-page preference (persisted per store) ────────────────────────────
@@ -295,23 +301,27 @@ export default function OrdersListPage() {
     if (ids.length === 0) return;
     setIsBulkProcessing(true);
     try {
-      const { data, error: apiError } = await apiPost<{ updated: number; skipped: number }>(
-        `/api/v1/stores/${selectedStoreId}/orders/bulk-mark-paid`,
-        { orderIds: ids.slice(0, 50) }
-      );
+      const { data, error: apiError } = await apiPost<{
+        updated: number;
+        skipped: number;
+        updatedOrderIds?: string[];
+        voidedMessage?: { messageAr: string; messageEn: string };
+      }>(`/api/v1/stores/${selectedStoreId}/orders/bulk-mark-paid`, { orderIds: ids.slice(0, 50) });
       if (!apiError && data) {
         notify(interpolate(t.bulk.markPaidSuccess, { count: data.updated }), 'success');
-        const idSet = new Set(ids);
+        if (data.voidedMessage)
+          notify(
+            locale === 'ar' ? data.voidedMessage.messageAr : data.voidedMessage.messageEn,
+            'error'
+          );
+        const idSet = new Set(data.updatedOrderIds ?? (data.skipped === 0 ? ids.slice(0, 50) : []));
         setOrders(prev =>
           prev.map(o =>
             idSet.has(o.id)
               ? {
                   ...o,
                   paymentStatus: 'paid',
-                  status: 'confirmed',
-                  payments: o.payments?.map(p =>
-                    p.provider === 'cod' ? { ...p, status: 'completed' } : p
-                  ),
+                  status: o.status === 'pending' ? 'confirmed' : o.status,
                 }
               : o
           )
@@ -320,7 +330,12 @@ export default function OrdersListPage() {
         fetchOrders();
         setReceiptsKey(k => k + 1);
       } else {
-        notify(apiError?.message || t.bulk.markPaidError, 'error');
+        notify(
+          apiError?.code === 'COD_ORDER_VOIDED' && locale === 'ar'
+            ? codVoidedArabic(apiError.message)
+            : apiError?.message || t.bulk.markPaidError,
+          'error'
+        );
       }
     } catch {
       notify(t.bulk.markPaidError, 'error');

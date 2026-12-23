@@ -118,6 +118,9 @@ const L = {
     } as Record<string, string>,
     payMethods: {
       cod: 'Cash on delivery',
+      // a payment the merchant recorded by hand
+      cash: 'Cash',
+      bank_transfer: 'Bank transfer',
       instapay: 'InstaPay',
       paymob: 'Card (Paymob)',
       kashier: 'Card (Kashier)',
@@ -202,6 +205,8 @@ const L = {
     } as Record<string, string>,
     payMethods: {
       cod: 'الدفع عند الاستلام',
+      cash: 'كاش',
+      bank_transfer: 'تحويل بنكي',
       instapay: 'إنستاباي',
       paymob: 'بطاقة (باي موب)',
       kashier: 'بطاقة (كاشير)',

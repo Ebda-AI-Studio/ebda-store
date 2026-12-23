@@ -443,9 +443,12 @@ export default function StoreCustomersPage() {
             <span className="text-xs text-muted-foreground" aria-live="polite">
               {isLoading
                 ? t('loading')
-                : totalCount === 1
-                  ? t('countSingular', { count: totalCount })
-                  : t('countPlural', { count: totalCount })}
+                : // A failed load has no count, not a count of zero.
+                  error
+                  ? null
+                  : totalCount === 1
+                    ? t('countSingular', { count: totalCount })
+                    : t('countPlural', { count: totalCount })}
             </span>
           </div>
           {segmentOptions.length > 1 && (
@@ -520,7 +523,7 @@ export default function StoreCustomersPage() {
         {/* Customers table */}
         {isLoading ? (
           <AdminSkeletonTable rows={6} columns={6} showToolbar={false} />
-        ) : (
+        ) : error && pagedCustomers.length === 0 ? null : (
           <DataTable
             ariaLabel={t('tableLabel')}
             columns={columns}

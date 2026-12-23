@@ -99,6 +99,8 @@ const EXEMPT: Record<string, string> = {
     'confirm dialog for a mode choice, no typed text',
   'components/CommandPalette.tsx': 'search box, no form state worth keeping',
   'components/assistant/AssistantPanel.tsx': 'chat input, not an edit form',
+  'app/stores/[id]/builder/_components/ThemeSettingsPanel.tsx':
+    'guarded by its parent: BuilderEditor warns while onPendingChange reports an unapplied edit',
 };
 
 const FOUND: Record<string, string> = {};
@@ -175,6 +177,12 @@ describe('inline panel coverage: every panel with form state is registered with 
       open,
       `the parent must call useInlineFormGuard(<open>, <value passed to the form>) or the form must be allowlisted:\n${open.join('\n')}`
     ).toEqual([]);
+  });
+
+  it('the theme panel exemption holds only while the builder guards its pending edit', () => {
+    const parent = ALL.find(f => f.base === 'BuilderEditor')?.src ?? '';
+    expect(parent).toContain('onPendingChange={setThemePending}');
+    expect(parent).toMatch(/useUnsavedChangesGuard\([^)]*\bthemePending\b/);
   });
 
   it('shrink-only: an allowlisted file that is now guarded or no longer a candidate must be removed', () => {

@@ -9,6 +9,8 @@
  * (2026-11-10: the onboarding photo upload printed it raw on the Arabic page, Ruling ADMIN-ERR-1).
  */
 
+import { refusalArabic } from './refusal-ar';
+
 export type ErrorLocale = 'ar' | 'en';
 
 export const ERROR_AR: Record<string, string> = {
@@ -87,6 +89,10 @@ const DEVELOPER_TEXT_CODES = [
   'STEP_UP_CONFIRMED_RETRY',
 ];
 
+/** Codes that name a duplicate: TAG_EXISTS, SLUG_TAKEN, DUPLICATE_CODE… */
+// pq-allow(unused-export): test seam, imported by tests/unit/admin-refusal-arabic.test.ts
+export const NAMES_THE_CLASH = /_(EXISTS|TAKEN)$|^DUPLICATE_/;
+
 /** The generic code for an HTTP status when the API sent no code of its own. */
 export function codeForStatus(status: number | undefined): string | null {
   if (status === undefined) return null;
@@ -115,6 +121,17 @@ export function resolveErrorMessage(args: {
 }): string {
   const { code, status, serverMessage, locale, hasBilingualDetails } = args;
   if (hasBilingualDetails) return serverMessage;
+  // The sentence for this exact refusal (refusal-ar.ts), where neither this map nor the status has one. Asked before the
+  // Arabic check: an English refusal that quotes an Arabic product name is still English.
+  // A 409 "already taken" code says what clashes, which the status's "something like this exists" does not.
+  const uncovered =
+    status === undefined ||
+    (status < 500 &&
+      (!codeForStatus(status) || (status === 409 && NAMES_THE_CLASH.test(code ?? ''))));
+  if (locale === 'ar' && code && !ERROR_AR[code] && uncovered) {
+    const own = refusalArabic(code, serverMessage);
+    if (own) return own;
+  }
   if (locale === 'ar' && ARABIC_LETTERS.test(serverMessage)) return serverMessage;
   const table = locale === 'ar' ? ERROR_AR : ERROR_EN;
   // A 5xx is always a server failure, whatever code it carries: its text is never shown.

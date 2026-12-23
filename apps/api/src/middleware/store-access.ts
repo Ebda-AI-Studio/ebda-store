@@ -221,13 +221,20 @@ export async function requireStoreAccess(
       // SUSPEND-REFUND-1: money going back to customers is never blocked by a billing gate
       !isCustomerMoneyBackRoute(req.method, `${req.baseUrl}${req.path}`, req.body)
     ) {
-      const messageEn =
-        'This store is read-only: your plan covers fewer stores. Upgrade to Business to edit it again.';
-      const messageAr =
-        'المتجر ده للقراءة بس: باقتك فيها متاجر أقل. اعمل ترقية لباقة الأعمال عشان تعدّله تاني.';
+      // "upgrade" only when a plan on sale holds more stores than this owner's allowance already does
+      const allowance = await import('../services/billing/account.service.js')
+        .then(m => m.ownerStoreAllowance(store.ownerId as string))
+        .catch(() => 1);
+      const upgradeTo = upgradePlanFor('maxStores', allowance + 1);
+      const messageEn = upgradeTo
+        ? 'This store is read-only: your plan covers fewer stores. Upgrade to Business to edit it again.'
+        : 'This store is read-only: you have more stores than your plan covers. Use Contact Ebda Store to edit it again.';
+      const messageAr = upgradeTo
+        ? 'المتجر ده للقراءة بس: باقتك فيها متاجر أقل. اعمل ترقية لباقة الأعمال عشان تعدّله تاني.'
+        : 'المتجر ده للقراءة بس: عندك متاجر أكتر من اللي باقتك بتسمح بيه. كلّم ابدأ ستور عشان تعدّله تاني.';
       throw new AppError(402, 'STORE_OVER_PLAN_LIMIT', messageEn, {
         limitKey: 'maxStores',
-        upgradeTo: upgradePlanFor('maxStores', 2),
+        upgradeTo,
         messageEn,
         messageAr,
       });

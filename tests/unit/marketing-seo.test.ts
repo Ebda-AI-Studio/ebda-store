@@ -158,9 +158,9 @@ describe('every page exports metadata with a canonical', () => {
       // description; inner titles end in the short tail and stay SERP-length
       if (!studio)
         expect(meta.openGraph.description).toContain(
-          wa
-            ? 'Ebda Chat — ابدأ شات, by Ebda AI Studio (ebda.app)'
-            : 'Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)'
+          isEn
+            ? `${wa ? 'Ebda Chat — ابدأ شات' : 'Ebda Store — ابدأ ستور'}, by Ebda AI Studio (ebda.app)`
+            : `${wa ? 'ابدأ شات' : 'ابدأ ستور'}، من ابدأ ستوديو للذكاء الاصطناعي (ebda.app)`
         );
       // MKT-1130 (audit G6): no title carries the " (ebda.app)" suffix; an inner title ends in its product name
       expect(meta.title).not.toContain('(ebda.app)');

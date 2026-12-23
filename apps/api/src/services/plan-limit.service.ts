@@ -204,16 +204,22 @@ function limitError(
   used: number | null,
   delta: number
 ): AppError {
-  const messageEn = planLimitMessage(limitKey, limit, 'en');
-  const messageAr = planLimitMessage(limitKey, limit, 'ar');
+  // Upsell target (Ruling EBDA-FUNNEL-14): the cheapest public plan that fits.
+  const upgradeTo = upgradePlanFor(
+    limitKey,
+    typeof limit === 'number' ? (used ?? 0) + delta : true
+  );
+  // "top" asks whether any plan raises this limit, not whether one fits this request (a big import)
+  const top = typeof limit === 'number' && !upgradePlanFor(limitKey, limit + 1);
+  const messageEn = planLimitMessage(limitKey, limit, 'en', top);
+  const messageAr = planLimitMessage(limitKey, limit, 'ar', top);
   return new AppError(402, PLAN_LIMIT_ERROR_CODE, messageEn, {
     limitKey,
     limit,
     used,
     delta,
     planCode: e.planCode,
-    // Upsell target (Ruling EBDA-FUNNEL-14): the cheapest public plan that fits.
-    upgradeTo: upgradePlanFor(limitKey, typeof limit === 'number' ? (used ?? 0) + delta : true),
+    upgradeTo,
     messageKey: planLimitMessageKey(limitKey),
     messageEn,
     messageAr,

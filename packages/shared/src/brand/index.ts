@@ -1161,7 +1161,7 @@ export function siteFooter(
           ...about,
           {
             id: 'company',
-            label: L(lang, 'ابدأ ستوديو', 'Ebda AI Studio'), // C3-allow: the company-site link text, the design brief's exact wording
+            label: L(lang, 'ابدأ ستوديو للذكاء الاصطناعي', 'Ebda AI Studio'),
             href: `https://${BRAND.hosts.company}${lang === 'ar' ? '' : '/en/'}`,
           },
         ],
@@ -1176,7 +1176,7 @@ export function siteFooter(
             m('terms', L(lang, 'الشروط', 'Terms'), '/terms/'),
             m(
               'merchant',
-              L(lang, 'اتفاقية التاجر لابدأ ستور', 'Ebda Store merchant agreement'),
+              L(lang, 'اتفاقية تاجر ابدأ ستور', 'Ebda Store merchant agreement'),
               '/merchant-agreement/'
             ),
             m('acceptable-use', L(lang, 'الاستخدام المقبول', 'Acceptable use'), '/acceptable-use/'),

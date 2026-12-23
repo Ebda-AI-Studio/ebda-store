@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   softDeleteCustomer: vi.fn(),
   revokeForAccount: vi.fn(),
   auditLog: vi.fn(),
+  profile: vi.fn(),
+  customerRow: vi.fn(),
   caller: {
     role: 'store_admin' as string,
     userId: 'admin-a',
@@ -75,6 +77,14 @@ vi.mock('@api/lib/public-cache', () => ({
   invalidateCustomersCache: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@api/lib/wa/consent', () => ({ revokeForAccount: h.revokeForAccount }));
+vi.mock('@api/services/customer-aggregate.service', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getCustomerProfile: h.profile,
+}));
+vi.mock('@api/lib/customer-directory', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  customerRow: h.customerRow,
+}));
 vi.mock('exceljs', () => ({ default: {} }));
 vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
@@ -154,6 +164,49 @@ describe('PUT /stores/:storeId/customers/:customerId/status', () => {
     ).toBe(404);
     expect((await status(STORE_A, CUSTOMER_OF_A, { status: 'banned' })).status).toBe(400);
     expect(h.setCustomerStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /stores/:storeId/customers/:customerKey: the sign-in status (row 3807)', () => {
+  const get = (storeId: string, key: string) =>
+    request(app).get(`/api/v1/stores/${storeId}/customers/${key}`);
+  const profile = (isGuest: boolean) => ({
+    customer: { id: CUSTOMER_OF_A, isGuest },
+    orders: [],
+  });
+
+  it('a registered customer carries the status of the account in THIS store', async () => {
+    h.profile.mockResolvedValue(profile(false));
+    h.customerRow.mockResolvedValue({ status: 'suspended', deletedAt: null });
+    const res = await get(STORE_A, CUSTOMER_OF_A);
+    expect(res.body.data.customer.accountStatus).toBe('suspended');
+    expect(h.customerRow).toHaveBeenCalledWith(STORE_A, CUSTOMER_OF_A);
+  });
+
+  it('a deleted or erased account has none: there is nothing to block or bring back', async () => {
+    h.profile.mockResolvedValue(profile(false));
+    h.customerRow.mockResolvedValue({ status: 'inactive', deletedAt: new Date() });
+    const res = await get(STORE_A, CUSTOMER_OF_A);
+    expect(res.body.data.customer.accountStatus).toBeUndefined();
+  });
+
+  it('a status read that fails leaves the field out, never the whole customer page', async () => {
+    h.profile.mockResolvedValue(profile(false));
+    h.customerRow.mockRejectedValue(new Error('store object unavailable'));
+    const res = await get(STORE_A, CUSTOMER_OF_A);
+    expect(res.status).toBe(200);
+    expect(res.body.data.customer.id).toBe(CUSTOMER_OF_A);
+    expect(res.body.data.customer.accountStatus).toBeUndefined();
+  });
+
+  it('a guest has none, and another store is refused before anything is read', async () => {
+    h.profile.mockResolvedValue(profile(true));
+    const res = await get(STORE_A, 'guest@example.test');
+    expect(res.body.data.customer.accountStatus).toBeUndefined();
+    expect(h.customerRow).not.toHaveBeenCalled();
+    h.profile.mockClear();
+    expect((await get(STORE_B, CUSTOMER_OF_A)).status).toBeGreaterThanOrEqual(403);
+    expect(h.profile).not.toHaveBeenCalled();
   });
 });
 

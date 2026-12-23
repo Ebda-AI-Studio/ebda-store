@@ -32,13 +32,7 @@ import { currentCart } from '../lib/current-cart';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 import { STOREFRONT_PRODUCT_SELECT } from './product.service';
 import { resolveBundle, type ResolvedBundle } from './bundle.service';
-import {
-  storeDb,
-  storeRepo,
-  storeWriter,
-  type StoreReads,
-  type StoreRepo,
-} from '../lib/repo-factory';
+import { storeDb, storeRepo, storeWriter, type StoreRepo } from '../lib/repo-factory';
 import { activePersonalisation, type Resolved } from '@ebda/shared';
 import { resolveLineNote } from '../lib/line-note';
 

@@ -1,3 +1,4 @@
+import { BRAND } from '@ebda/shared';
 import { withStore, withUser } from '@ebda/database';
 import { AppError } from '../middleware/error-handler';
 import { auditLog, auditLogStrict } from '../middleware/security';
@@ -7,6 +8,7 @@ import { storeWritesToDo } from '../lib/repo-factory';
 import { ownerStores } from '../lib/store-create-do';
 import { StoreService, evictDeletedStoreCaches } from './store.service';
 import { BILLED_SUBSCRIPTION_STATUSES } from './account-closure-guard';
+import { cancelledUntil } from './billing/cancelled-until';
 import { EmailService } from './email.service';
 import { sortOwnerStores } from './billing/billing-parent';
 import { suspendedByPlatform } from './store-suspender';
@@ -132,6 +134,21 @@ export function productionDeletionDeps(): DeletionDeps {
       );
       return !!sub && (BILLED_SUBSCRIPTION_STATUSES as readonly string[]).includes(sub.status);
     },
+    async billedUntil(storeId) {
+      return cancelledUntil(
+        await withStore(storeId, tx =>
+          tx.storeSubscription.findUnique({
+            where: { storeId },
+            select: {
+              cancelAtPeriodEnd: true,
+              status: true,
+              trialEndsAt: true,
+              currentPeriodEnd: true,
+            },
+          })
+        )
+      );
+    },
     async isBillingParentWithSiblings(store) {
       if (!store.ownerId) return false;
       const ownerId = store.ownerId;
@@ -187,8 +204,8 @@ export function productionDeletionDeps(): DeletionDeps {
       const copy = {
         scheduled: {
           subject: `Ebda Store: ${info.storeName} will be deleted on ${when}`,
-          en: `You asked to delete ${info.storeName} (${info.slug}). It will be deleted on ${when}. Until then you can cancel from Settings > Danger zone.`,
-          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). هيتحذف يوم ${when}. لحد وقتها تقدر تلغي الطلب من الإعدادات، منطقة الخطر.`,
+          en: `You asked to delete ${info.storeName} (${info.slug}). It will be deleted on ${when}. Until then you can cancel from Settings, under “Your data and your store”. If we have suspended the store, write to ${BRAND.supportEmail} to cancel.`,
+          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). هيتحذف يوم ${when}. لحد وقتها تقدر تلغي الطلب من الإعدادات، في «بياناتك ومتجرك». ولو احنا وقّفنا المتجر، ابعت على ${BRAND.supportEmail} عشان نلغي الطلب.`,
         },
         cancelled: {
           subject: `Ebda Store: deletion of ${info.storeName} cancelled`,

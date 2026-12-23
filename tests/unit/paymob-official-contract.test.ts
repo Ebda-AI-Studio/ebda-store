@@ -211,6 +211,7 @@ describe('Paymob create-intention matches the documented request/response', () =
     expect(res.instruction).toEqual({
       kind: 'redirect',
       url: 'https://eg.checkout.paymob.com/?publicKey=pk_test_x1234567&clientSecret=egy_csk_test_94042f793419c5a0f14a4cadfda9d626',
+      expiresAt: expect.any(Date),
     });
   });
 
@@ -408,6 +409,12 @@ describe('Paymob re-verification 2026-10-24 (docs: create-intention, Postman col
   it('billing_data.country is the 3-letter ISO code the docs show (EGY)', async () => {
     const b = await intentionBody({});
     expect(b.billing_data.country).toBe('EGY');
+  });
+
+  // PAY-LINK-60-MIN-1222: a link nobody gave an end lives 60 minutes, and says so
+  it('a link asked for with no end lives 60 minutes', async () => {
+    const b = await intentionBody({ expiresAt: undefined });
+    expect(b.expiration).toBe(3_600);
   });
 
   it('expiration never exceeds the documented maximum of 3110400 seconds', async () => {

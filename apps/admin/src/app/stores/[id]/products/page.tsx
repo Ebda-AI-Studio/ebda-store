@@ -22,6 +22,7 @@ import { ProductsLoadingSkeleton } from './_components/ProductsLoadingSkeleton';
 import type { Product, Pagination, StatusFilter } from './_components/types';
 
 import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ErrorState';
 export default function StoreProductsPage() {
   const params = useParams();
   const { isAuthenticated } = useAuth();
@@ -88,6 +89,8 @@ export default function StoreProductsPage() {
   // Bumped after a delete / mass edit: the fetch effect owns EVERY request, so the refetch reads
   // the CURRENT filters/page, not the closure captured when the action started (issue 2443).
   const [refreshKey, setRefreshKey] = useState(0);
+  // A failed load is not an empty catalogue: say so and offer a retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const fetchProducts = useCallback(async () => {
     if (!isAuthenticated) return;
     const isLatest = beginRequest();
@@ -106,12 +109,13 @@ export default function StoreProductsPage() {
       // API returns `{ products, meta }`; we used to read `data.pagination`,
       // which was always undefined and hid the pagination control entirely.
       // Accept both field names so the catalogue paginates correctly.
-      const { data } = await apiGet<{
+      const { data, error } = await apiGet<{
         products: Product[];
         meta?: Pagination;
         pagination?: Pagination;
       }>(`/api/v1/stores/${storeId}/products?${queryParams}`);
       if (!isLatest()) return;
+      setLoadError(error ? error.message : null);
 
       if (data) {
         setProducts(data.products || []);
@@ -300,25 +304,29 @@ export default function StoreProductsPage() {
         }}
       />
 
-      <ProductsTable
-        storeId={storeId}
-        listUrl={listUrl}
-        products={products}
-        loading={loading}
-        hasActiveFilters={hasActiveFilters}
-        onShowDrafts={
-          statusFilter === 'active' ? () => handleStatusFilterChange('draft') : undefined
-        }
-        onRequestDelete={product => {
-          setProductToDelete(product);
-          setIsDeleteModalOpen(true);
-        }}
-        selectedIds={selectedIds}
-        onToggleSelect={handleToggleSelect}
-        onToggleSelectAll={handleToggleSelectAll}
-      />
+      {loadError !== null ? (
+        <ErrorState message={loadError} onRetry={() => setRefreshKey(k => k + 1)} />
+      ) : (
+        <ProductsTable
+          storeId={storeId}
+          listUrl={listUrl}
+          products={products}
+          loading={loading}
+          hasActiveFilters={hasActiveFilters}
+          onShowDrafts={
+            statusFilter === 'active' ? () => handleStatusFilterChange('draft') : undefined
+          }
+          onRequestDelete={product => {
+            setProductToDelete(product);
+            setIsDeleteModalOpen(true);
+          }}
+          selectedIds={selectedIds}
+          onToggleSelect={handleToggleSelect}
+          onToggleSelectAll={handleToggleSelectAll}
+        />
+      )}
 
-      {pagination && (
+      {pagination && loadError === null && (
         <ProductsPagination
           pagination={pagination}
           page={page}

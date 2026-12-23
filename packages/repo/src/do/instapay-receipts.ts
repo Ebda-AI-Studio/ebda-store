@@ -504,10 +504,10 @@ export function sweepRetention(
       .all(
         `SELECT id, storage_key FROM instapay_order_receipts WHERE store_id = ?1 AND image_deleted_at IS NULL AND (
            status = 'approved'
-           OR (status IN ('rejected','voided') AND reviewed_at < ?2)
+           OR (status = 'voided' AND reviewed_at < ?2)
            OR (status = 'draft' AND created_at < ?2)
            OR (status = 'submitted' AND submitted_at < ?3)
-           OR personal_scrubbed_at IS NOT NULL) LIMIT 500`,
+           OR (personal_scrubbed_at IS NOT NULL AND status <> 'rejected')) LIMIT 500`,
         [a.storeId, now - 30 * day, now - 90 * day]
       )
       .map(r => ({ id: r.id as string, storageKey: r.storage_key as string }));

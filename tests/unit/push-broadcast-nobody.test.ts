@@ -7,9 +7,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ create: vi.fn(async (_a: unknown) => ({ id: 'log-1' })) }));
 
 vi.mock('web-push', () => ({ default: { setVapidDetails: vi.fn(), sendNotification: vi.fn() } }));
-vi.mock('@api/config', () => ({
-  config: { vapidPublicKey: 'pub', vapidPrivateKey: 'priv', vapidSubject: 'mailto:a@b.c' },
-}));
+// made-up values of the sizes the service checks (65 and 32 bytes), new on every run
+vi.mock('@api/config', async () => {
+  const { randomBytes } = await import('node:crypto');
+  return {
+    config: {
+      vapidPublicKey: randomBytes(65).toString('base64url'),
+      vapidPrivateKey: randomBytes(32).toString('base64url'),
+      vapidSubject: 'mailto:a@b.c',
+    },
+  };
+});
 vi.mock('@api/lib/analytics-backend', () => ({
   analyticsWrite: async (_id: string, _onDo: unknown, pg: () => Promise<unknown>) => pg(),
 }));

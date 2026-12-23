@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '../../../../../components/ErrorState';
 import { apiGet, apiPut } from '../../../../../lib/api';
 
 import { Button } from '@/components/ui/Button';
@@ -17,15 +18,24 @@ export function GoldPaymentPolicyCard({ storeId, canEdit }: { storeId: string; c
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // A failed read: the box would show "off", and saving it would turn the real setting off.
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let live = true;
+    setLoadError(null);
     void apiGet<{ allowDeferred: boolean }>(url).then(r => {
-      if (live && r.data) setAllow(r.data.allowDeferred === true);
+      if (!live) return;
+      if (r.error) return setLoadError(r.error.message);
+      if (r.data) setAllow(r.data.allowDeferred === true);
+      setLoaded(true);
     });
     return () => {
       live = false;
     };
-  }, [url]);
+  }, [url, attempt]);
 
   const save = async () => {
     if (allow && !confirmed) {
@@ -40,6 +50,10 @@ export function GoldPaymentPolicyCard({ storeId, canEdit }: { storeId: string; c
     setSaving(false);
     setMsg(error ? { ok: false, text: t('failed') } : { ok: true, text: t('saved') });
   };
+
+  if (loadError !== null) {
+    return <ErrorState message={loadError} onRetry={() => setAttempt(n => n + 1)} />;
+  }
 
   return (
     <section className="rounded-md border bg-card p-4 shadow-sm sm:p-6">
@@ -84,7 +98,7 @@ export function GoldPaymentPolicyCard({ storeId, canEdit }: { storeId: string; c
       {canEdit && (
         <Button
           type="button"
-          disabled={saving}
+          disabled={saving || !loaded}
           onClick={() => void save()}
           variant="default"
           className="mt-4"

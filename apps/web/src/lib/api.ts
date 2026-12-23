@@ -1196,12 +1196,15 @@ class ApiClient {
     // leftover localStorage value would make it revoke that stale token and
     // leave the live cookie session standing.
     const refreshToken = legacyRefreshToken();
-    await this.request('/auth/logout', {
+    const result = await this.request('/auth/logout', {
       method: 'POST',
       body: JSON.stringify({ refreshToken }),
     });
+    // Not done: the session cookie may still be alive, so keep what says there is one (and what a retry needs).
+    if (!result.success) return false;
     dropLegacyTokens();
     clearSessionEvidence();
+    return true;
   }
 
   async getProfile() {

@@ -1719,7 +1719,9 @@ class ShippingCarrierService {
       // The order's delivered fan-out sends the customer notification
       // (dispatch-delivered); sending it here too told them twice.
       await orderMustFollow(() =>
-        setOrderStatusGuarded(prisma, shipment.storeId, shipment.orderId, 'delivered')
+        setOrderStatusGuarded(prisma, shipment.storeId, shipment.orderId, 'delivered', {
+          carrierCodAmount: shipment.codAmount ?? 0,
+        })
       );
     }
 
@@ -2255,7 +2257,7 @@ async function setOrderStatusGuarded(
   storeId: string,
   orderId: string,
   to: OrderStatus,
-  opts: { restoreInventory?: boolean; silentFanout?: boolean } = {}
+  opts: { restoreInventory?: boolean; silentFanout?: boolean; carrierCodAmount?: number } = {}
 ): Promise<void> {
   // the order lives in the store's backend (a Durable Object for a DO store); `client` stays for the Postgres callers' signature
   const current = await (
@@ -2265,8 +2267,11 @@ async function setOrderStatusGuarded(
     select: { status: true },
   });
   if (!current) throw new AppError(404, 'NOT_FOUND', 'Order not found for this store');
-  if (current.status === to) return;
-  assertValidTransition(current.status, to);
+  // The DO validates and can record an external delivery cash fact even when the order cannot transition.
+  if (opts.carrierCodAmount === undefined || !(await storeMoney(storeId))) {
+    if (current.status === to) return;
+    assertValidTransition(current.status, to);
+  }
   // The SAME transition every manual status change makes (ruling MONEYB-5):
   // deliveredAt + the order/delivered review request, the shipped email and
   // dispatch, loyalty earn and affiliate commission on delivery, the refund /

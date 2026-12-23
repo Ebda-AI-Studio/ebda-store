@@ -405,7 +405,9 @@ describe('order search by the phone on a REGISTERED shopper’s order', () => {
     const f = fx();
     f.order('x1', { store: 's2', ship: { phone: '+201099998888' } });
     f.order('x2', { customer: 'c9', ship: { phone: '+201099998888' }, deleted: true });
-    expect(searchOrderIds(f.db, 's1', '01099998888').phoneOrderIds).toEqual([]);
+    f.order('own', { customer: 'c9', ship: { phone: '01099998888' } });
+    expect(searchOrderIds(f.db, 's1', '01099998888').phoneOrderIds).toEqual(['own']);
+    expect(searchOrderIds(f.db, 's2', '01099998888').phoneOrderIds).toEqual(['x1']);
   });
 });
 

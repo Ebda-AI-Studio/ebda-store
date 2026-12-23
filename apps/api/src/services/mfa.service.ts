@@ -1,5 +1,5 @@
 import { authenticator } from 'otplib';
-import QRCode from 'qrcode';
+import { loadQRCode } from '../lib/lazy-modules';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { BRAND } from '@ebda/shared';
@@ -14,7 +14,7 @@ export class MfaService {
   }
 
   static async qrDataUrl(otpauthUrl: string): Promise<string> {
-    return QRCode.toDataURL(otpauthUrl);
+    return (await loadQRCode()).toDataURL(otpauthUrl);
   }
 
   static verifyCode(secret: string, token: string): boolean {

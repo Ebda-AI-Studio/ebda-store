@@ -11,6 +11,7 @@ import {
   takeAgentLinkQuota,
   LINK_CALLER_HOURLY_CAP,
 } from '../src/lib/agent-checkout/link';
+import { tamper } from '../../../tests/helpers/tamper';
 
 // AGENT-CHECKOUT-LINK-1 on a real StoreDO (workerd): two stores, one link per store, nothing held, nothing overwritten.
 vi.mock('../src/lib/derived-secret', () => ({ derivedSecret: () => Buffer.alloc(32, 7) }));
@@ -159,9 +160,9 @@ describe('agent checkout link on a real StoreDO', () => {
     });
     expect(await run(() => redeemAgentCheckout(A, r.token, 'sess-1'))).toMatchObject({ added: 0 });
     expect(await qtyIn(A, 'sess-1')).toBe(2);
-    expect(
-      await run(() => redeemAgentCheckout(A, r.token.slice(0, -3) + 'AAA', 'sess-2'))
-    ).toMatchObject({ redeemed: false });
+    expect(await run(() => redeemAgentCheckout(A, tamper(r.token), 'sess-2'))).toMatchObject({
+      redeemed: false,
+    });
     const chat = signCheckoutToken({
       storeId: A,
       items: [{ variantId: 'shop-a-p1', quantity: 1 }],

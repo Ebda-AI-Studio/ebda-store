@@ -3038,7 +3038,7 @@ export class AuthService {
       throw new AppError(
         409,
         'USER_OWNS_STORES',
-        `You still own ${owned.length} store(s). Delete or transfer them first.`
+        `You still own ${owned.length} store(s). Delete them first.`
       );
     await eraseIdentityUser(userId);
     await eraseHubUserData({ userId, email: acct.email });

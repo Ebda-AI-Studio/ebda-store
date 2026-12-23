@@ -449,15 +449,49 @@ describe('payment callback redirect (GET /payment/callback)', () => {
     }
   );
 
-  it('an unknown reference falls back to the platform web URL', async () => {
+  // The platform host serves no checkout page (it answered 404), so with no shop to return to the API answers itself.
+  it.each([
+    ['an unknown reference', '/payment/callback?order=ref-2'],
+    ['no reference at all', '/payment/callback'],
+    ['a reported error with no reference', '/payment/error?error=x'],
+  ])('%s: a plain page that says not to pay again, not a redirect to a 404', async (_n, url) => {
     m.resolveStore.mockResolvedValue(null);
-    m.getStatus.mockResolvedValue({ status: 'pending' });
-    const res = await request(app).get('/api/v1/webhooks/payment/callback?order=ref-2');
-    expect(res.status).toBe(302);
-    expect(m.storeFind).not.toHaveBeenCalled();
-    // no store: no status read at all (it could only be a Postgres lookup), the pending page polls
+    const res = await request(app).get(`/api/v1/webhooks${url}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.location).toBeUndefined();
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.text).toContain('متدفعش تاني');
+    expect(res.text).toContain('Do not pay again');
+    // no store: no status read at all (it could only be a Postgres lookup)
     expect(m.getStatus).not.toHaveBeenCalled();
-    expect(res.headers.location).toContain('/checkout/pending');
+  });
+
+  // The shop has no /checkout/pending page (it answered 404 on a live shop): a waiting payment goes to the success page.
+  it.each([
+    ['a shop on the platform domain', SLUG, 'shop-a'],
+    [
+      'a shop on its own domain',
+      { slug: 'shop-a', domain: 'shop.example.com' },
+      'shop.example.com',
+    ],
+  ])('a pending payment returns to %s, on the page that says so', async (_n, store, host) => {
+    m.storeFind.mockResolvedValue(store);
+    m.getStatus.mockResolvedValue({ status: 'pending' });
+    const res = await request(app).get('/api/v1/webhooks/payment/callback?order=ref-3');
+    const to = new URL(res.headers.location);
+    expect(to.host).toContain(host);
+    expect(to.pathname).toBe('/checkout/success');
+    expect(to.searchParams.get('state')).toBe('pending');
+  });
+
+  it('when the gateway cannot be asked, the shopper waits on their shop, not on an error', async () => {
+    m.getStatus.mockRejectedValue(new Error('gateway timeout'));
+    const res = await request(app).get('/api/v1/webhooks/payment/callback?order=ref-4');
+    const to = new URL(res.headers.location);
+    expect(to.host).toContain('shop-a');
+    expect(to.pathname).toBe('/checkout/success');
+    expect(to.searchParams.get('state')).toBe('pending');
   });
 });
 

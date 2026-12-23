@@ -350,6 +350,26 @@ const RESEND_LEASE_MS = 5 * 60_000;
 const GRACE_STAGES = BILLING_GRACE_REMINDER_KINDS;
 
 /**
+ * BILLING-SWEEPS-1221, shadow mode: how many claimed-but-unsent grace notices `resendUnsentGraceNotices` would pick up now. The same
+ * selection, read only: it takes no lease, stamps nothing and sends nothing.
+ */
+export async function countUnsentGraceNotices(now: Date = new Date()): Promise<number> {
+  if (!(await onD1())) return 0;
+  const rows = await d1All<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM billing_reminders
+     WHERE kind IN (${GRACE_STAGES.map(() => '?').join(', ')}) AND notice_sent_at IS NULL
+       AND created_at BETWEEN ? AND ? AND notice_attempts < ?
+       AND (notice_lease_until IS NULL OR notice_lease_until <= ?)`,
+    ...GRACE_STAGES,
+    now.getTime() - RESEND_GIVE_UP_MS,
+    now.getTime() - RESEND_AFTER_MS,
+    RESEND_MAX_ATTEMPTS,
+    now.getTime()
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/**
  * Re-send every grace stage claimed but not confirmed sent (see `deliverGraceStage`). A lease (`notice_lease_until` +
  * `notice_attempts`, taken with one conditional UPDATE so exactly one worker wins) keeps two workers from re-sending the
  * same row, and the attempts cap stops a notice that keeps failing. A stage whose moment has passed (the store paid, so the

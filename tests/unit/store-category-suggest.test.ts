@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   catCreate: vi.fn(),
   prodFindMany: vi.fn(),
   pcCreateMany: vi.fn(),
+  prodUpdate: vi.fn(),
   propose: vi.fn(),
   invalidate: vi.fn(),
   audit: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock('@ebda/database', async importOriginal => {
   const actual = await importOriginal<Record<string, unknown>>();
   const tx = {
     category: { count: m.catCount, findMany: m.catFindMany, create: m.catCreate },
-    product: { findMany: m.prodFindMany },
+    product: { findMany: m.prodFindMany, updateMany: m.prodUpdate },
     productCategory: { createMany: m.pcCreateMany },
   };
   return {
@@ -33,7 +34,7 @@ vi.mock('@ebda/database', async importOriginal => {
   };
 });
 vi.mock('@api/services/ai.service', () => ({ AIService: { proposeStoreCategories: m.propose } }));
-vi.mock('@api/lib/public-cache', () => ({ invalidateStoreCategoriesCaches: m.invalidate }));
+vi.mock('@api/lib/public-cache', () => ({ invalidateStoreProductCaches: m.invalidate }));
 vi.mock('@api/middleware/security', () => ({ auditLog: m.audit }));
 
 import {
@@ -130,6 +131,11 @@ describe('applyStoreCategories', () => {
       { productId: uuid(1), categoryId: m.catCreate.mock.calls[0][0].data.id, position: 0 },
     ]);
     expect(m.catCreate.mock.calls[0][0].data.id).toMatch(/^[0-9a-f-]{36}$/);
+    // a new collection is the merchant's choice: the product counts as edited (row 1058)
+    expect(m.prodUpdate).toHaveBeenCalledWith({
+      where: { id: { in: [uuid(1)] }, storeId: 's1' },
+      data: { updatedAt: expect.any(Date) },
+    });
     expect(m.invalidate).toHaveBeenCalledWith('s1');
     expect(m.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'category.created_from_ai_suggestion' })

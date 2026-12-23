@@ -94,6 +94,7 @@ describe('S3-M5: a store deletion keeps its tax records', () => {
     const { stub, orders } = await store('mv-del-closed');
     await settle(stub, orders);
     const before = await fiscal(stub);
+    expect(before).toHaveLength(3); // one document per order: "unchanged" below is about something
     const r = (await stub.closeIfNoMoneyInFlight('mv-del-closed')) as {
       ok: true;
       data: { closed?: true; token: string | null };
@@ -116,6 +117,7 @@ describe('S3-M5: a store deletion keeps its tax records', () => {
     const { stub, orders } = await store('mv-del-erase');
     await settle(stub, orders);
     const before = await fiscal(stub);
+    expect(before).toHaveLength(3);
     await stub.closeIfNoMoneyInFlight('mv-del-erase');
     const r = await stub.eraseSubject(merchant('mv-del-erase'));
     expect(r.refused).toBeUndefined();
@@ -125,6 +127,7 @@ describe('S3-M5: a store deletion keeps its tax records', () => {
       expect(Number(d.retain_until)).toBeGreaterThan(Date.now() + 5 * 365 * 86_400_000);
     // the receipt payload names no buyer (PDPL minimisation: a plain receipt carries no buyer data)
     const payloads = await rows<{ payload: string }>(stub, `SELECT payload FROM fiscal_documents`);
+    expect(payloads).toHaveLength(3);
     for (const p of payloads) expect(p.payload).not.toMatch(/Mona|01000000001/);
   });
 

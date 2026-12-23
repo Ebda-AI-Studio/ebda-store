@@ -74,7 +74,7 @@ describe('ProductService.restore', () => {
     expect(m.send.mock.calls[0][1].name).toBe('product.upserted');
   });
 
-  it('404s on a product that is not deleted (or belongs to another store) and writes nothing', async () => {
+  it('404s when the deleted-product lookup finds no match and writes nothing', async () => {
     m.findFirst.mockResolvedValue(null);
     await expect(ProductService.restore('s1', 'p1')).rejects.toMatchObject({ statusCode: 404 });
     expect(m.update).not.toHaveBeenCalled();

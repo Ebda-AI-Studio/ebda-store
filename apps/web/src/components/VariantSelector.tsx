@@ -134,8 +134,10 @@ export function VariantSelector({
     // feedback was that a single-axis product (e.g. "4 liters / 6 liters")
     // looked like a forced choice with no escape — they expected to be
     // able to deselect and see the base product again.
+    // An option with one value is no choice (SIZE-TAP-1222): the page picked it, and a tap keeps it.
+    const onlyValue = options.find(o => o.name === optionName)?.values.length === 1;
     setSelected(prev => {
-      if (prev[optionName] === value) {
+      if (prev[optionName] === value && !onlyValue) {
         const next = { ...prev };
         delete next[optionName];
         return next;

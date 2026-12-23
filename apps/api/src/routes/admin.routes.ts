@@ -122,6 +122,7 @@ import { revokeUserMerchantKeysD1 } from '../services/platform/platform-d1';
 import { ownedStoreIds, pageAcrossStores } from '../lib/cross-store';
 import { ALL_STORES, ownerFilter, type StoreOwner } from '../lib/store-owner';
 import { isDemoStore, platformKpiOrderWhere } from '../lib/demo-store';
+import { auditStoreNames } from '../lib/audit-store-names';
 import { auditTargetStoreId, firstRealStoreIds } from '../lib/platform-lists';
 import { planService } from '../services/plan.service';
 import { guardStatusChange } from '../services/store-opening';
@@ -2110,7 +2111,7 @@ router.delete(
             success: false,
             error: {
               code: 'USER_OWNS_STORES',
-              message: `User still owns ${owned.length} store(s) (${owned.map(s => s.name).join(', ')}). Reassign or delete those first.`,
+              message: `User still owns ${owned.length} store(s) (${owned.map(s => s.name).join(', ')}). Delete those first.`,
             },
           });
           return;
@@ -2198,7 +2199,7 @@ router.delete(
           success: false,
           error: {
             code: 'USER_OWNS_STORES',
-            message: `User still owns ${target.stores.length} store(s) (${names}). Reassign or delete those first.`,
+            message: `User still owns ${target.stores.length} store(s) (${names}). Delete those first.`,
           },
         });
         return;
@@ -2756,11 +2757,7 @@ router.get(
       // A platform-level row ("Changed something in a store (ID: 080fffa8)") carries no storeId: the store it changed is its resourceId.
       const targetStoreId = auditTargetStoreId;
       const logStoreIds = new Set(logs.map(targetStoreId).filter((v): v is string => !!v));
-      const storeNames = new Map<string, string>();
-      if (logStoreIds.size > 0) {
-        for (const s of await storeDirectory(d => logStoreIds.has(d.id)))
-          storeNames.set(s.id, s.name);
-      }
+      const storeNames = await auditStoreNames(logStoreIds);
 
       res.json({
         success: true,
@@ -2769,6 +2766,7 @@ router.get(
             const sid = targetStoreId(l);
             return {
               ...l,
+              storeId: sid,
               store:
                 sid && storeNames.has(sid) ? { id: sid, name: storeNames.get(sid)! } : undefined,
             };

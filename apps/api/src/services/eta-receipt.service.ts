@@ -17,7 +17,7 @@ import { parseInput } from '../lib/parse-input';
 import { encryption } from './encryption.service';
 import { featureService } from './feature.service';
 import { sendAlert } from './alerts.service';
-import QRCode from 'qrcode';
+import { loadQRCode } from '../lib/lazy-modules';
 import { etaQrPayload } from '../lib/eta/qr';
 import { EtaClient, type EtaCredentials } from '../lib/eta/client';
 import {
@@ -566,7 +566,10 @@ export const EtaReceiptService = {
             },
             orderBy: [{ id: 'asc' }],
           },
-          payments: { select: { provider: true }, take: 1 },
+          payments: {
+            select: { provider: true, method: true, status: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          },
         },
       })
     );
@@ -725,6 +728,14 @@ export const EtaReceiptService = {
     }
     const addr = (order.shippingAddress ?? {}) as Record<string, unknown>;
     const str = (k: string) => (typeof addr[k] === 'string' ? (addr[k] as string) : '');
+    // The payment that settled the order (refunded since or not), else one still open, else the first: a card attempt that
+    // failed before the cash or the transfer must not name the way it was paid.
+    const pay =
+      order.payments.find(p =>
+        ['completed', 'refunded', 'partially_refunded'].includes(p.status as string)
+      ) ??
+      order.payments.find(p => !['failed', 'cancelled', 'expired'].includes(p.status as string)) ??
+      order.payments[0];
     const input: EtaOrderInput = {
       orderNumber: order.orderNumber,
       createdAt: order.createdAt,
@@ -737,7 +748,8 @@ export const EtaReceiptService = {
       total: order.total,
       taxableAmount: order.taxableAmount,
       taxRateBps: order.taxRateBps,
-      paymentProvider: order.payments[0]?.provider ?? null,
+      paymentProvider: pay?.provider ?? null,
+      paymentMethod: pay?.method ?? null,
       buyer: {
         name: `${str('firstName')} ${str('lastName')}`.trim(),
         mobile: str('phone') || null,
@@ -840,7 +852,9 @@ export const EtaReceiptService = {
                 rin: doc.seller.rin,
               })
             : null;
-        const qrSvg = qr ? await QRCode.toString(qr, { type: 'svg', margin: 1 }) : null;
+        const qrSvg = qr
+          ? await (await loadQRCode()).toString(qr, { type: 'svg', margin: 1 })
+          : null;
         return { ...r, qr, qrSvg };
       })
     );

@@ -8,7 +8,7 @@ import logger from '../../logger';
 const CONTINUE_EVENT = 'closed-store-purge/continue';
 
 /**
- * Closed-store purge (Ruling NZ-D15B, plan N-24), daily. DRY RUN unless `CLOSED_STORE_PURGE_LIVE=true` AND the date is on or after
+ * Closed-store purge (Ruling NZ-D15B, plan N-24), daily. HELD: always a dry run (`PURGE_HELD`). Once lifted, a dry run unless `CLOSED_STORE_PURGE_LIVE=true` AND the date is on or after
  * PURGE_DRY_RUN_UNTIL (30 days after the ruling): it then exports + verifies but wipes nothing. Live, it wipes only stores that are
  * past their retention clock, were noticed NOTICE_DAYS ago, and whose archive read back identical. Every abort is a P1 alert.
  * One idempotent unit, no `step.run`; a failure of one store never stops the next (the core catches per store).

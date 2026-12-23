@@ -43,6 +43,8 @@ vi.mock('@/lib/api', () => ({
   apiFetch: (...a: unknown[]) => apiFetch(...a),
 }));
 
+vi.mock('next-intl', () => ({ useLocale: () => 'en' }));
+
 import { OwnerStoreLifecycle } from './OwnerStoreLifecycle';
 
 beforeEach(() => {
@@ -62,6 +64,21 @@ describe('OwnerStoreLifecycle', () => {
     const { container } = render(<OwnerStoreLifecycle storeId="s1" />);
     await waitFor(() => expect(apiGet).toHaveBeenCalled());
     expect(container.textContent).toBe('');
+  });
+
+  it('names the Cairo day a cancelled plan stops blocking', async () => {
+    const reason = {
+      code: 'STORE_HAS_BILLED_SUBSCRIPTION',
+      message: 'm',
+      details: { paidUntil: '2026-12-31T22:30:00.000Z' },
+    };
+    apiPost.mockResolvedValue({
+      data: null,
+      error: { code: reason.code, status: 409, message: 'm', details: { reasons: [reason] } },
+    });
+    render(<OwnerStoreLifecycle storeId="s1" />);
+    fireEvent.click(await screen.findByText('Delete this store', { selector: 'button' }));
+    expect(await screen.findByText(/1 January 2027/)).toBeTruthy();
   });
 
   it('shows named refusal reasons and no slug field when the guards refuse', async () => {

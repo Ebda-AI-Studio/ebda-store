@@ -1,6 +1,7 @@
 import { storeDb, storeWriter } from '../lib/repo-factory';
 import { AppError } from '../middleware/error-handler';
 import { invalidateStoreProductCaches } from '../lib/public-cache';
+import { markProductEdited } from '../lib/mark-product-edited';
 
 /**
  * Which tags sit on which products (the Tag / ProductTag rows the storefront filter chips read). There is no per-product tag
@@ -90,6 +91,7 @@ export async function applyProductTags(
           : [...have].filter(n => !want.has(n));
     const removeIds = toRemove.map(idOf).filter((x): x is string => !!x);
     const addIds = toAdd.map(idOf).filter((x): x is string => !!x);
+    if (removeIds.length + addIds.length > 0) await markProductEdited(storeId, c.productId);
     if (removeIds.length > 0) {
       await w.productTag.deleteMany({
         where: { productId: c.productId, tagId: { in: removeIds } },

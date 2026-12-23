@@ -315,6 +315,8 @@ failure alerts on main and cron runs; without them the notify jobs skip.
   `docs/rulings/DEPLOY-GAP-1222.md`.
 - **Numbered migrations** - the Migration ordering gate (Repo guards: every PR and every merge group) also fails when two
   `NNNN_*.sql` files in one `migrations` folder share a number.
+- **Defence mutation record** - regenerate it off the Mac with `gh workflow run defence-mutation-record.yml --ref <branch>`
+  (the branch must hold the workflow file: merge main first), then commit the file from the run's artifact.
 
 ## G56: PR head with no `CI` / gitleaks / blast-radius run
 

@@ -75,6 +75,11 @@ import { GovernorateAreaSelect } from './_components/GovernorateAreaSelect';
 import { checkoutPhoneError, serverPhoneError } from './_lib/phoneField';
 import { DeliverySection } from './_components/DeliverySection';
 import { saveCheckoutInfo, loadCheckoutInfo, clearCheckoutInfo } from './_lib/savedCheckout';
+import { rememberPendingOrder } from './_lib/pendingOrder';
+import { PAY_REFUSAL_WORDS } from '@/lib/pay-refusal';
+import { isLostAnswer } from '../../lib/lost-answer';
+import { OrderToPay } from './_components/OrderToPay';
+import { RetryPaymentButton } from './_components/RetryPaymentButton';
 import { isOtherPersonsCopy, mayShowStoredForm, useAccountPrefill } from './_lib/useAccountPrefill';
 import { handlePaymentCreateResult } from './_lib/paymentResult';
 import {
@@ -368,6 +373,12 @@ export default function CheckoutClient() {
     checkoutKeyRef.current = undefined;
     unansweredRef.current = [];
   };
+  // An order whose payment answer was lost: it is shown as it was placed and only paid, the form is gone.
+  const [keptOrder, setKeptOrder] = useState<{
+    orderId: string;
+    provider: string;
+    refused?: string;
+  } | null>(null);
   useEffect(() => {
     if (pixelFiredRef.current) return;
     if (!cartIsReady || (cartContextItems.length === 0 && cartContextBundles.length === 0)) return;
@@ -1333,7 +1344,9 @@ export default function CheckoutClient() {
       : { loyaltyDiscount: 0, pointsToSend: 0 };
 
   const discount = primaryDiscount + loyaltyDiscount;
-  const shipping = freeShipping ? 0 : shippingCost;
+  // A free-delivery coupon holds whatever an area quote says (the server waives the fee for it).
+  const deliveryFree = freeShipping || appliedCoupon?.type === 'free_shipping';
+  const shipping = deliveryFree ? 0 : shippingCost;
   // VAT — the SAME formula the API charges at order creation
   // (computeOrderAmounts, rulings M3-9 + MONEYB-2): the taxable base is
   // subtotal net of discount, plus shipping and the COD fee. `taxRatePercent` is already zeroed by the API
@@ -1821,6 +1834,7 @@ export default function CheckoutClient() {
       const paymentResult = await api.post<{
         paymentUrl?: string;
         cod?: boolean;
+        transactionId?: string;
         instruction?: { kind: string; code?: string; expiresAt?: string };
       }>('/payments/create', {
         orderId: order.id,
@@ -1853,6 +1867,9 @@ export default function CheckoutClient() {
             storeUrl(`/checkout/success?orderId=${order.id}&ref=${encodeURIComponent(code)}`)
           ),
         goToGateway: paymentUrl => {
+          // Only an order that really leaves for a gateway: cash and InstaPay return with their own order id.
+          const transaction = paymentResult.data?.transactionId;
+          if (store?.id && transaction) rememberPendingOrder(store.id, order.id, transaction);
           window.location.href = paymentUrl;
         },
       });
@@ -2316,6 +2333,11 @@ export default function CheckoutClient() {
             router.push(storeUrl(`/checkout/success?orderId=${createdOrderId}`));
           }
           break;
+        case 'PAYMENT_NOT_CONFIRMED':
+        case 'PAYMENT_IN_PROGRESS':
+          // PAY-CHECK-BEFORE-RETRY-1222: the earlier payment may still go through, so nothing new was opened.
+          friendly = t(...PAY_REFUSAL_WORDS[code]!);
+          break;
         case 'ORDER_NOT_PAYABLE':
           friendly = t(
             'This order was cancelled or refunded, so it cannot be paid. Please place a new order.',
@@ -2344,10 +2366,54 @@ export default function CheckoutClient() {
             'حصل خطأ واحنا بنجهّز طلبك. جرّب تاني أو كلّم الدعم لو المشكلة فضلت.'
           );
       }
+      // No answer about the payment of an order that exists: show that order and only pay it, never place a second one.
+      // PAY-CHECK-BEFORE-RETRY-1222: "not confirmed" also leaves an order behind, with the cart gone.
+      const refused = code && code in PAY_REFUSAL_WORDS ? code : undefined;
+      if (createdOrderId && (isLostAnswer(code) || refused)) {
+        setKeptOrder({ orderId: createdOrderId, provider: attempt.provider, refused });
+      }
       setCheckoutError(friendly);
       setIsProcessing(false);
     }
   };
+
+  // Before every cart state: the order took the cart, and the form could show another address or amount than the order's.
+  if (keptOrder) {
+    return (
+      <MinimalChrome label={checkoutLabelEn} labelAr={checkoutLabelAr}>
+        <div className="mx-auto max-w-md space-y-4 px-4 py-10">
+          <h1 className="text-2xl font-bold text-foreground">
+            {t('Your order is saved', 'طلبك محفوظ')}
+          </h1>
+          <p role="alert" className="text-muted-foreground">
+            {keptOrder.refused
+              ? t(...PAY_REFUSAL_WORDS[keptOrder.refused]!)
+              : keptOrder.provider.startsWith('cod')
+                ? t(
+                    'The connection dropped before your order was confirmed. Finish it below.',
+                    'الاتصال قطع قبل ما طلبك يتأكد. كمّله من هنا.'
+                  )
+                : t(
+                    'The connection dropped before payment opened. Pay for this order below.',
+                    'الاتصال قطع قبل ما الدفع يفتح. ادفع الطلب ده من هنا.'
+                  )}
+          </p>
+          <OrderToPay orderId={keptOrder.orderId}>
+            <RetryPaymentButton
+              orderId={keptOrder.orderId}
+              fallbackProvider={keptOrder.provider}
+              shownAbove={keptOrder.refused}
+              label={
+                keptOrder.provider.startsWith('cod')
+                  ? t('Confirm order', 'تأكيد الطلب')
+                  : t('Pay for this order', 'ادفع الطلب ده')
+              }
+            />
+          </OrderToPay>
+        </div>
+      </MinimalChrome>
+    );
+  }
 
   if (isLoading || !cartIsReady) {
     return (
@@ -2802,7 +2868,7 @@ export default function CheckoutClient() {
                                       'Delivery fee is set by the store',
                                       'التوصيل بيتحدد مع المتجر'
                                     )
-                                  : freeShipping
+                                  : deliveryFree
                                     ? t('Free', '\u0645\u062c\u0627\u0646\u064a')
                                     : shippingCost > 0
                                       ? formatPrice(shippingCost)
@@ -3007,7 +3073,8 @@ export default function CheckoutClient() {
                     isProcessing={
                       isProcessing || repricingShipping || shippingQuotePending || quotePending
                     }
-                    total={total}
+                    // what the shopper still pays: the server takes the wallet part off the charge
+                    total={total - walletApplied}
                     formatPrice={formatPrice}
                     belowMinimumOrder={belowMinimumOrder || goldPriceChanged}
                     isDemo={store.isDemo === true}
@@ -3058,7 +3125,7 @@ export default function CheckoutClient() {
               taxRatePercent={taxRatePercent}
               taxIncludedInPrice={taxIncludedInPrice}
               total={total}
-              freeShipping={freeShipping}
+              freeShipping={deliveryFree}
               shippingToConfirm={shippingToConfirm}
               shippingAreaChosen={Boolean(formData.area)}
               couponCode={couponCode}

@@ -17,6 +17,9 @@ vi.mock('../../i18n/useT', () => {
   return { useT: () => t };
 });
 
+const who = vi.hoisted(() => ({ role: 'store_admin' }));
+vi.mock('../../lib/auth', () => ({ useAuth: () => ({ user: { role: who.role } }) }));
+
 import { UpsellDialog, billingHref } from './UpsellDialog';
 
 afterEach(() => {
@@ -70,6 +73,21 @@ describe('UpsellDialog', () => {
     });
     const link = screen.getByRole('link', { name: 'seePlans' });
     expect(link.getAttribute('href')).toBe('/stores/s1/billing#plans');
+  });
+
+  it('offers staff no plan page', () => {
+    who.role = 'staff';
+    render(<UpsellDialog />);
+    fire({ code: 'PLAN_LIMIT_REACHED', message: 'm', upgradeTo: 'growth', limitKey: 'maxStaff' });
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('alertdialog').textContent).toContain('askOwner');
+    who.role = 'store_admin';
+  });
+
+  it('offers no plan page at a count no plan on sale raises', () => {
+    render(<UpsellDialog />);
+    fire({ code: 'PLAN_LIMIT_REACHED', message: 'm', upgradeTo: null, limitKey: 'maxProducts' });
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('falls back to /stores outside a store page, and dismisses with the button or Escape', () => {

@@ -34,6 +34,7 @@ import {
   hashConfirmArgs,
   CONFIRM_TOKEN_TTL_MS,
 } from '@api/mcp/merchant-confirm-token';
+import { tamper } from '../helpers/tamper';
 
 const base = {
   tool: 'admin_cancel_order',
@@ -77,8 +78,7 @@ describe('merchant MCP confirm token', () => {
 
   it('rejects a tampered or malformed token', () => {
     const token = signConfirmToken(base);
-    const tampered = token.slice(0, -4) + (token.endsWith('aaaa') ? 'bbbb' : 'aaaa');
-    expect(verifyConfirmToken(tampered, base)).toBe(false);
+    expect(verifyConfirmToken(tamper(token), base)).toBe(false);
     expect(verifyConfirmToken('not-a-token', base)).toBe(false);
     expect(verifyConfirmToken('', base)).toBe(false);
   });

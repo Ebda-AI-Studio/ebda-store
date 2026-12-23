@@ -18,6 +18,13 @@ import { assertGoldPaymentAllowed } from '../services/gold-rate/payment-policy';
 import { z } from 'zod/v3';
 import { CardTestingGuard } from '../services/card-testing-guard.service';
 import { PaymentService } from '../services/payment-providers/payment.factory';
+import {
+  checkEarlierAttempts,
+  claimPayLock,
+  paymentNotConfirmed,
+  sameLink,
+  type PayLock,
+} from '../services/payment-pay-check';
 import { PaymentProvider, Currency } from '../services/payment-providers/types';
 import { authenticate, optionalAuthenticate, rejectImpersonated } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
@@ -409,6 +416,9 @@ router.post(
     // provider holds a live invoice whose Payment row never became durable
     // (issue 2360).
     let acceptedInvoice: OrphanedProviderInvoice | null = null;
+    // The lock is freed BEFORE every answer (the Worker may drop work left after it, and the key would then live 120 s),
+    // and only once no call to the payment company is still running. `finally` is the backstop.
+    let payLock: PayLock | null = null;
 
     try {
       const data = createPaymentSchema.parse(req.body);
@@ -433,6 +443,8 @@ router.post(
       // SECURITY DEFINER lookup (strict RLS shows a contextless read nothing), then
       // every read happens inside that store's scope.
       const orderStoreId = await getOrderStoreId(data.orderId);
+      // taken before anything is read: a second tap must not act on the first one's old picture
+      payLock = orderStoreId ? await claimPayLock(orderStoreId, data.orderId) : null;
       const order = orderStoreId
         ? await readOrderForPayment(
             orderStoreId,
@@ -443,6 +455,7 @@ router.post(
         : null;
 
       if (!order) {
+        await payLock?.release();
         res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'Order not found' },
@@ -456,7 +469,23 @@ router.post(
       // checkout turns into the order's confirmation.
       const refusal = paymentRefusal(order);
       if (refusal) {
+        await payLock?.release();
         res.status(409).json({ success: false, error: refusal });
+        return;
+      }
+
+      // PAY-CHECK-BEFORE-RETRY-1222: the payment company is asked about every earlier online attempt first. It throws
+      // when nothing may open, before `rollbackContext` is set, so a refusal never cancels the order.
+      const earlier = await checkEarlierAttempts(order.storeId, order.id, payLock!);
+      if (earlier.waiting.length > 0) {
+        const link = sameLink(
+          earlier,
+          data.provider ?? (await PaymentService.getDefaultProvider(order.storeId)) ?? undefined
+        );
+        if (!link) throw paymentNotConfirmed();
+        await assertPaymentRoutable(order.storeId, link.paymentId);
+        await payLock?.release();
+        res.json({ success: true, data: link.data });
         return;
       }
 
@@ -481,6 +510,7 @@ router.post(
           existingPayment.status
         );
         if (settled) {
+          await payLock?.release();
           res.status(409).json({ success: false, error: ORDER_ALREADY_PAID });
           return;
         }
@@ -489,6 +519,7 @@ router.post(
           // Replay the original COD response — the fee was applied on the
           // first call and must not stack. (A Durable Object COD row carries the same metadata.)
           const meta = (existingPayment.metadata ?? {}) as Record<string, unknown>;
+          await payLock?.release();
           res.json({
             success: true,
             data: {
@@ -504,6 +535,7 @@ router.post(
           await assertPaymentRoutable(order.storeId, existingPayment.id);
           // Same InstaPay hold, same instructions: nothing is created twice.
           const view = await InstapayService.getInstructions(order.storeId, order.id);
+          await payLock?.release();
           res.json({
             success: true,
             data: {
@@ -519,12 +551,15 @@ router.post(
         ).instruction;
         if (
           existingPayment.provider === data.provider &&
-          (existingPayment.paymentUrl || existingInstruction)
+          (existingPayment.paymentUrl || existingInstruction) &&
+          // a link the company says is finished is never offered again
+          !earlier.dead.has(existingPayment.transactionId ?? '')
         ) {
           // the live invoice is handed out again only when its gateway reference routes (a webhook must find this store)
           await assertPaymentRoutable(order.storeId, existingPayment.id);
           // Same provider, live invoice already minted — hand back the
           // existing paymentUrl (or Fawry reference code) instead of creating a second invoice.
+          await payLock?.release();
           res.json({
             success: true,
             data: {
@@ -572,6 +607,7 @@ router.post(
       // gateway or courier collection. Refuse rather than mint an invoice for
       // money that has already been paid (a replayed or stale checkout).
       if (walletAmount > 0 && order.total - walletAmount <= 0) {
+        await payLock?.release();
         res.status(409).json({
           success: false,
           error: {
@@ -587,6 +623,7 @@ router.post(
       // that transaction's cap. Existing same-provider live retries returned
       // above remain compatible for legacy orders without the marker.
       if ((data.provider === 'cod' || data.provider === 'instapay') && !order.manualHoldAdmitted) {
+        await payLock?.release();
         res.status(409).json({
           success: false,
           error: {
@@ -994,6 +1031,7 @@ router.post(
 
       // Only now do the bytes go out, so a 200 here means the payment row is
       // durable and visible to every other connection.
+      await payLock?.release();
       res.status(paymentResponse.status).json(paymentResponse.body);
     } catch (error) {
       // Compensating rollback: if the order was committed (cart cleared,
@@ -1015,6 +1053,8 @@ router.post(
       // Independent of the rollback: an order that was not rolled back (no
       // session header) still has no Payment row behind a live invoice.
       if (acceptedInvoice) await alertOrphanedProviderInvoice(acceptedInvoice);
+      // after the rollback, so the next request never meets an order that is being undone
+      await payLock?.release();
       // A provider outage (or a gateway the merchant has not finished setting up) reaches the client
       // as a 503 with a code the checkout maps to "choose another method"; a gateway that REFUSED
       // the request is a 502 with a generic message (the gateway's own reason stays in the log).
@@ -1047,6 +1087,8 @@ router.post(
         return;
       }
       next(error);
+    } finally {
+      await payLock?.release();
     }
   }
 );
@@ -1531,14 +1573,39 @@ router.post(
         sessionId: req.headers['x-session-id'] as string | undefined,
       });
 
-      // No request transaction: the service reads in a short scope, calls the gateway with
-      // nothing held, then records in a short transaction.
-      const result = await PaymentService.retryPayment(paymentId, provider, payment.order.storeId);
+      // PAY-CHECK-BEFORE-RETRY-1222: ask the payment company about the earlier attempt before opening another.
+      const payLock = await claimPayLock(payment.order.storeId, payment.order.id);
+      try {
+        const earlier = await checkEarlierAttempts(
+          payment.order.storeId,
+          payment.order.id,
+          payLock
+        );
+        if (earlier.waiting.length > 0) {
+          const link = sameLink(earlier, provider ?? payment.provider);
+          if (!link) throw paymentNotConfirmed();
+          await payLock.release();
+          res.json({ success: true, data: link.data });
+          return;
+        }
 
-      res.json({
-        success: true,
-        data: result,
-      });
+        // No request transaction: the service reads in a short scope, calls the gateway with
+        // nothing held, then records in a short transaction.
+        const result = await PaymentService.retryPayment(
+          paymentId,
+          provider,
+          payment.order.storeId
+        );
+
+        await payLock.release();
+        res.json({
+          success: true,
+          data: result,
+        });
+      } finally {
+        // a throw reaches next() only after this has run
+        await payLock.release();
+      }
     } catch (error) {
       next(error);
     }

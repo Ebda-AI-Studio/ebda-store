@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../middleware/error-handler';
+import { dayAr } from './billing/cancelled-until';
 import {
   consumeConfirmToken,
   hashConfirmArgs,
@@ -60,7 +61,7 @@ interface GuardReason {
     | 'ERASURE_NOT_ENABLED'
     | 'FISCAL_ARCHIVE_FAILED';
   message: string;
-  details?: Record<string, number>;
+  details?: Record<string, number | string>;
 }
 
 /**
@@ -120,6 +121,8 @@ export interface DeletionDeps {
   /** Counts of money in flight, or null when there is none (or it cannot be read before execution, see the ruling). */
   moneyInFlight(storeId: string): Promise<Record<string, number> | null>;
   hasBilledSubscription(storeId: string): Promise<boolean>;
+  /** The day a CANCELLED subscription stops blocking; null while it is not cancelled. */
+  billedUntil?(storeId: string): Promise<Date | null>;
   isBillingParentWithSiblings(store: DeletionStore): Promise<boolean>;
   /** The OWNER's request runs the delete (not a super_admin): `requestId` names the request in the delete's own audit trail. */
   deleteStore(storeId: string, actorUserId: string, requestId: string): Promise<void>;
@@ -150,13 +153,13 @@ export interface DeletionDeps {
 
 const REASON_MESSAGES: Record<GuardReason['code'], string> = {
   STORE_SUSPENDED_BY_PLATFORM:
-    'المتجر ده موقوف من Ebda Store، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
+    'المتجر ده موقوف من ابدأ ستور، فمش هيتمسح غير لما فريقنا يوافق. كلّم الدعم.',
   STORE_HAS_MONEY_IN_FLIGHT:
     'المتجر لسه عليه فلوس في الطريق (طلبات مدفوعة ما اتسلمتش، تحويلات مستنية تأكيد، مرتجعات مفتوحة، دفع عند الاستلام ما اتسواش أو نزاع على دفع). خلّصها الأول وبعدين جرّب تاني.',
   STORE_HAS_BILLED_SUBSCRIPTION:
-    'اشتراك المتجر لسه شغال ومتحاسب عليه. الغي الاشتراك من صفحة الفوترة الأول وبعدين جرّب تاني.',
+    'اشتراك المتجر لسه شغال. لو لسه ما لغيتوش، الغيه من صفحة الفوترة ولما مدته تخلص جرّب تاني. ولو لغيته ومدته خلصت، ممكن يكون فيه إيصال لسه بنراجعه؛ جرّب تاني بعد ما نرد عليك.',
   STORE_IS_BILLING_PARENT:
-    'ده المتجر الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. انقل الفوترة لمتجر تاني الأول.',
+    'ده المتجر الرئيسي اللي بيتحاسب عليه وعندك متاجر تانية. عشان تمسحه لازم تمسح متاجرك التانية الأول، لأن الفوترة مش بتتنقل لمتجر تاني.',
   ERASURE_NOT_ENABLED:
     'حذف المتجر لسه ماتفعّلش على المنصة، فمحدش اتمسحله حاجة. هنكمّل طلبك مع الدعم أول ما يتفعّل.',
   FISCAL_ARCHIVE_FAILED:
@@ -198,9 +201,14 @@ async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise
     });
   }
   if (await deps.hasBilledSubscription(store.id)) {
+    // the day is a courtesy: a failed read still gives the reason
+    const until = (await deps.billedUntil?.(store.id).catch(() => null)) ?? null;
     reasons.push({
       code: 'STORE_HAS_BILLED_SUBSCRIPTION',
-      message: REASON_MESSAGES.STORE_HAS_BILLED_SUBSCRIPTION,
+      message: until
+        ? `اشتراك المتجر لسه شغال. انت لغيته ومدته بتخلص يوم ${dayAr(until)}؛ جرّب تاني بعد اليوم ده.`
+        : REASON_MESSAGES.STORE_HAS_BILLED_SUBSCRIPTION,
+      ...(until ? { details: { paidUntil: until.toISOString() } } : {}),
     });
   }
   if (await deps.erasureBlocked(store.id)) {

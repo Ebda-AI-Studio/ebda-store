@@ -333,6 +333,7 @@ describe('leaving the page while an add is under way (a full page load)', () => 
     await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
     expect(shown()).toEqual({ pA: 1 });
     expect(server).toEqual(new Map([['pA', 1]]));
+    expect(h.syncCart).not.toHaveBeenCalled();
     expect(h.addToCart).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(localStorage.getItem(`${KEY}:adding`)).toBeNull();

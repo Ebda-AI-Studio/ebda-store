@@ -570,7 +570,7 @@
       "emailPlaceholder": "john@example.com",
       "tempPasswordLabel": "Temporary Password",
       "tempPasswordPlaceholder": "Choose a temporary password",
-      "tempPasswordHint": "The owner will be prompted to change this on first login",
+      "tempPasswordHint": "A new owner sets their own password from the email we send. This one is not used to sign in.",
       "step3Heading": "Review & Create",
       "step3Subtitle": "Please review the details before creating the store",
       "reviewStoreName": "Name:",
@@ -614,7 +614,7 @@
       "deleting": "Closing…",
       "deletedToast": "Store closed",
       "deletedToastBody": "“{name}” is offline. Closing the store is not a permanent purge.",
-      "errBillingParent": "This store is the billing parent of other stores. Move their billing first, then close it.",
+      "errBillingParent": "This store is the billing parent of other stores. Close the owner’s other stores first, then close this one.",
       "errMoneyInFlight": "This store has money in flight (a payment or payout). Wait for it to settle and try again.",
       "errMfaRequired": "Turn on two-step verification for your account before closing a store.",
       "errSession": "Your session ended. Sign in again to continue.",
@@ -925,7 +925,7 @@
         "badgeLabelHint": "Free text shown as a chip on this product's card and page. Leave empty for no badge. Max 32 characters.",
         "searchTerms": "Search words",
         "searchTermsPlaceholder": "e.g. sneakers, kotshi, 3abaya",
-        "searchTermsHint": "Separate words with commas. Not shown in the store. Leave empty and AI Autopilot suggests them; if you cleared them yourself, press Switch to AI. Your own words are never replaced.",
+        "searchTermsHint": "Separate words with commas. Not shown in the store. Leave empty and AI Autopilot suggests them; if you cleared them yourself, press Have AI write it. Your own words are never replaced.",
         "searchTermsTruncated": "Words that will be cut to 60 characters: {count}",
         "searchTermsDropped": "Words that will not be saved (over the limit): {count}",
         "searchTermsAtLimit": "Limit reached",
@@ -1260,6 +1260,11 @@
         "defaultOptionName": "Variant",
         "parentSkuNote": "Per-variant SKUs are made for you: “{sku}-” and then the variant name.",
         "multiAxisLockNote": "Multi-axis names are locked — edit price, stock, or image only.",
+        "removeImageDialog": {
+          "object": "this variant picture",
+          "consequence": "The picture is taken off this variant. You can upload it again.",
+          "confirmLabel": "Remove picture"
+        },
         "deleteDialog": {
           "object": "Variant “{name}”",
           "consequence": "It will be removed from the product and cannot be restored.",
@@ -1288,11 +1293,11 @@
         "name": "Product name",
         "namePlaceholder": "Enter product name",
         "nameAr": "Product name",
-        "nameArPlaceholder": "ادخل اسم المنتج",
+        "nameArPlaceholder": "Product name in Arabic",
         "description": "Description in English",
         "descriptionPlaceholder": "Describe your product...",
         "descriptionAr": "Description in Arabic",
-        "descriptionArPlaceholder": "وصف المنتج...",
+        "descriptionArPlaceholder": "Describe the product in Arabic...",
         "badgeLabel": "Badge in English",
         "badgeLabelPlaceholder": "e.g. Offer",
         "badgeLabelAr": "Badge in Arabic",
@@ -1426,7 +1431,7 @@
       "hint": "Drag to rotate · scroll to zoom · arrow keys",
       "ar": "View in your space",
       "stats": "{mb} MB · {vertices} vertices · {materials} materials",
-      "warnLarge": "This file is large; it will load slowly on mobile data. Optimise it (see the help article).",
+      "warnLarge": "This file is large; it will load slowly on mobile data. Optimise it (help centre: “Add a 3D model to a product”).",
       "warnVertices": "This model is very detailed; older phones may struggle. Simplify it if you can.",
       "droppedBindings": "{count} colour/metal mappings were removed because the new model does not have their material.",
       "capturePoster": "Use current view as poster",
@@ -1560,6 +1565,11 @@
         "bulkMarkPaid": "Mark {count} order(s) as paid?",
         "markPaidTitle": "Mark Order as Paid",
         "markPaidDescription": "Confirm cash payment received for this order. This action cannot be undone.",
+        "howPaid": "How did the money come in?",
+        "howPaidDescription": "We will record this order as paid. This action cannot be undone.",
+        "paidCash": "Cash",
+        "paidInstapay": "InstaPay",
+        "paidBankTransfer": "Bank transfer",
         "bulkMarkPaidTitle": "Mark Orders as Paid",
         "bulkMarkPaidDescription": "Mark {count} order(s) as paid? This action cannot be undone.",
         "confirm": "Confirm",
@@ -1614,6 +1624,7 @@
         "invoiceLoadHttp": "The server returned error {status}. Try again.",
         "searchTooBroad": "That search matches too many orders. Type more of the name, order number or phone."
       },
+      "returnedInFull": "Returned in full",
       "agentBadge": "Agent",
       "newOrder": "New phone order",
       "moreMenu": "More order options"
@@ -1776,6 +1787,7 @@
       "web": "Web",
       "mobile": "Mobile",
       "pos": "POS",
+      "returnedInFull": "Returned in full",
       "agent": "Agent",
       "customer": "Customer",
       "phone": "Phone",
@@ -2155,7 +2167,7 @@
     "devices": {
       "title": "Notification devices",
       "subtitle": "Browsers and devices that receive push notifications for your account",
-      "empty": "No devices have enabled notifications yet. Visit any page in this admin to register this browser.",
+      "empty": "No devices have enabled notifications yet. Press “Turn on order alerts on this device” above to register this browser.",
       "registered": "Registered {date}",
       "remove": "Remove",
       "removeConfirmTitle": "Remove this device?",
@@ -2186,6 +2198,9 @@
       "linkCopied": "Link copied to clipboard",
       "clipboardError": "Could not access clipboard — copy the link manually",
       "issueFailed": "Failed to issue payment link",
+      "notConfirmed": "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+      "sameLink": "This is the link you already have. No new one was made.",
+      "inProgress": "This order is being processed. Wait a moment and try again.",
       "copyAria": "Copy payment link",
       "openAria": "Open payment link",
       "issueNewLink": "Issue a new link",
@@ -2202,7 +2217,7 @@
       "successGenerated": "✓ Payment link generated",
       "paymentUrlLabel": "Payment URL",
       "copyButton": "Copy",
-      "paidAutoUpdateNote": "The customer can pay anytime from this link. Once paid, the order's payment status updates automatically via webhook.",
+      "paidAutoUpdateNote": "The link works for a limited time (with Paymob and Kashier: 60 minutes from when it was made). Once the customer pays, the order's payment status updates by itself.",
       "doneButton": "Done"
     }
   },
@@ -2326,6 +2341,20 @@
       "statusRefunded": "Refunded",
       "refundedOn": "on",
       "refundedReason": "reason:",
+      "signIn": {
+        "title": "Sign-in",
+        "open": "This customer can sign in to their account.",
+        "blocked": "Blocked: this customer cannot sign in.",
+        "block": "Block sign-in",
+        "unblock": "Unblock",
+        "confirmTitle": "Block this customer's sign-in?",
+        "confirmStops": "They are signed out now and cannot sign in, so they cannot see their account or old orders there, or use any store credit.",
+        "confirmStill": "They can still browse your shop and order as a guest.",
+        "confirmUndo": "You can unblock them here at any time.",
+        "confirmBlock": "Yes, block",
+        "cancel": "Cancel",
+        "failed": "The change was not saved. Try again."
+      },
       "privacy": {
         "sectionTitle": "Privacy & data",
         "sectionSubtitle": "Merchant-initiated data-subject request handling",
@@ -6719,6 +6748,9 @@
     "idPrefix": "ID:",
     "actionOther": "Other action",
     "entityOther": "Item",
+    "storeLabel": "Store",
+    "storeUnavailable": "Store unavailable",
+    "noStore": "No store",
     "actionLabels": {
       "platform_viewed": "Opened the audit log",
       "audit_platform_viewed": "Opened the audit log",
@@ -6732,6 +6764,21 @@
       "gold_rate_confirmed": "Confirmed a gold rate",
       "gold_rate_rejected": "Rejected a gold rate",
       "page_deleted": "Deleted a page",
+      "page_saved": "Saved a page",
+      "store_page_published": "Published a page",
+      "store_page_rolled_back": "Restored a page version",
+      "store_page_updated": "Updated a page",
+      "accounting_refund_journal_repair": "Repaired a refund journal entry",
+      "accounting_refund_excess_repair": "Repaired an excess refund entry",
+      "billing_refund": "Recorded a billing refund",
+      "order_instapay_refund_replayed": "Replayed an InstaPay refund record",
+      "order_instapay_refund_recorded": "Recorded an InstaPay refund",
+      "refund_match_claim": "Matched a refund to a claim",
+      "order_refund_status_refreshed": "Refreshed an order refund status",
+      "order_refund_via_provider": "Requested a refund through the payment provider",
+      "order_partial_refund": "Recorded a partial order refund",
+      "payment_refund_failed": "Payment refund failed",
+      "payment_refunded": "Refunded a payment",
       "store_access": "Changed something in a store",
       "store_access_denied": "Was blocked from a store",
       "create": "Created",
@@ -6777,6 +6824,7 @@
       "bulk_export": "Exported data"
     },
     "entityLabels": {
+      "page": "Page",
       "store": "Store",
       "user": "User",
       "product": "Product",
@@ -7252,7 +7300,7 @@
         "focus": "Focus mode: orders only",
         "themeLight": "Theme: light",
         "themeDark": "Theme: dark",
-        "contact": "Talk to Ebda Store",
+        "contact": "Contact Ebda Store",
         "logout": "Log out"
       },
       "allStores": "All stores"
@@ -8282,6 +8330,32 @@
       "linesAdjusted": "{count, plural, one {{count} line adjusted.} other {{count} lines adjusted.}}",
       "sessionReconciledOn": "Session reconciled on {date}."
     },
+    "history": {
+      "title": "Stock history",
+      "description": "Every change to a product's stock: when, why, and the order behind it.",
+      "link": "Stock history",
+      "date": "When",
+      "product": "Product",
+      "change": "Change",
+      "stock": "Stock after",
+      "reason": "Reason",
+      "reference": "Order or document",
+      "loadFailed": "We can't load the stock history right now. Try again.",
+      "retry": "Try again",
+      "emptyState": "No stock changes yet.",
+      "more": "Show more",
+      "types": {
+        "manual_add": "Added by hand",
+        "manual_remove": "Removed by hand",
+        "sale": "Sold",
+        "return_stock": "Returned to stock",
+        "adjustment": "Stock count",
+        "damage": "Damaged",
+        "transfer_in": "Moved in",
+        "transfer_out": "Moved out",
+        "initial": "Starting stock"
+      }
+    },
     "adjustments": {
       "statuses": {
         "draft": "Draft",
@@ -9097,6 +9171,7 @@
     "loadFailedBody": "The connection dropped before we could load what your plan includes. Try again in a moment.",
     "retryCta": "Try again",
     "lockedBadge": "Locked",
+    "askOwner": "Only the store owner can change the plan or add features. Ask them.",
     "availableOn": "Available on the {plan} plan and above.",
     "upgradeCta": "Upgrade to {plan}",
     "seePlansCta": "See plans",
@@ -11001,6 +11076,7 @@
       "waiting": "Waiting for review",
       "revertedTitle": "The payment did not arrive",
       "revertedBody": "The payment did not arrive. Upload a correct receipt or pay by card before {date} so paid features do not pause.",
+      "revertedBodyNoCard": "The payment did not arrive. Upload a correct receipt before {date} so paid features do not pause.",
       "countdown": "{hours}h {minutes}m left",
       "graceOver": "The grace period is over.",
       "uploadReceipt": "Upload a receipt",
@@ -11785,7 +11861,7 @@
       "revertReason": "Why (3+ characters)",
       "revertSubmit": "Mark not received",
       "revertFailed": "Could not mark it not received.",
-      "reverted": "Marked not received. The store has 48 hours to upload a correct receipt or pay by card.",
+      "reverted": "Marked not received. The store has 48 hours to upload a correct receipt.",
       "noReasons": "All checks passed",
       "reasons": {
         "KILL_GLOBAL": "Auto-confirm is switched off",
@@ -12346,6 +12422,8 @@
     "publishing": "Publishing…",
     "published": "Published — your store shows the new page.",
     "publishFailed": "Publish failed. Your draft is saved; try again.",
+    "publishNotSaved": "Not published: your last change could not be saved. It is still here; try again.",
+    "nothingToPublish": "Nothing was published: there is no new change to publish.",
     "publishBlocked": {
       "title": "Not published yet. Your draft is saved. Fix these first:"
     },
@@ -12353,9 +12431,11 @@
     "status": {
       "loading": "Loading…",
       "saved": "Draft saved",
+      "savedHint": "Saved as a draft. Your store shows it only after you press Publish.",
       "dirty": "Unsaved changes",
       "saving": "Saving…",
       "error": "Not saved — fix the highlighted fields",
+      "notPublished": "Not published. Draft saved",
       "conflict": "Changed elsewhere"
     },
     "rejected": {
@@ -14343,7 +14423,8 @@
     "checking": "Checking that the store can be deleted…",
     "refusedTitle": "The store cannot be deleted yet",
     "reasonMoney": "There is money in flight: paid orders not delivered, transfers waiting for confirmation, open returns, cash on delivery not settled, or a payment in dispute. Settle them first.",
-    "reasonBilling": "The store subscription is still active and billed. Cancel it from the billing page first.",
+    "reasonBilling": "The store subscription is still running. If you have not cancelled it, cancel from the billing page and delete the store once its period ends. If you cancelled and the period has ended, a receipt may still be under review: try again after we answer you.",
+    "reasonBillingEnds": "You cancelled the subscription and its period ends on {date}. Delete the store after that date.",
     "reasonSuspended": "Ebda Store suspended this store, so our team has to approve the deletion first. Nothing is deleted until then. You can reach us at ahlan@ebda.app.",
     "reasonParent": "This is your main (billing) store and you have other stores. Delete the other stores first and this one last.",
     "reasonErasureNotEnabled": "Store deletion is not switched on yet, so nothing was deleted. Ebda Store support will finish your request once it is.",
@@ -14382,6 +14463,7 @@
   },
   "planLimits": {
     "upgradeCta": "Upgrade plan",
+    "topBody": "{used} of {limit} used. No available plan allows more. If you need more, contact Ebda Store.",
     "maxProducts": {
       "warnTitle": "You are close to your product limit",
       "warnBody": "{used} of {limit} products used. Upgrade before you hit the limit so you can keep adding products.",
@@ -14419,7 +14501,7 @@
   },
   "addons": {
     "title": "Add-ons",
-    "subtitle": "Add a feature or more AI requests to your store. Pay by card, it turns on right after the payment goes through.",
+    "subtitle": "Add a feature or more AI requests to your store. It turns on once your payment is confirmed.",
     "loading": "Loading add-ons...",
     "loadFailed": "Could not load the add-ons. Try again.",
     "cardOff": "Card payments are not available for your store yet, so add-ons cannot be bought here.",

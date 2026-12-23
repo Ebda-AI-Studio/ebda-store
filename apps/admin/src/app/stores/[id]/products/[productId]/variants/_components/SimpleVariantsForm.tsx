@@ -270,6 +270,14 @@ export function SimpleVariantsForm({
     setRows(prev => prev.map(r => (r.rowId === rowId ? { ...r, ...patch } : r)));
   }
 
+  /** Taking a picture off a variant asks first (it was one tap, and a slip lost the picture until the next reload). */
+  const confirmImageRemoval = () =>
+    askConfirm({
+      object: t('removeImageDialog.object'),
+      consequence: t('removeImageDialog.consequence'),
+      confirmLabel: t('removeImageDialog.confirmLabel'),
+    });
+
   async function removeRow(rowId: string) {
     const target = rows.find(r => r.rowId === rowId);
     if (!target) return;
@@ -615,6 +623,7 @@ export function SimpleVariantsForm({
                     <ImageUpload
                       value={row.swatchImageUrl || undefined}
                       onUpload={url => updateRow(row.rowId, { swatchImageUrl: url })}
+                      confirmRemove={confirmImageRemoval}
                       onRemove={() => updateRow(row.rowId, { swatchImageUrl: '' })}
                       folder="products"
                       storeId={storeId}
@@ -738,6 +747,7 @@ export function SimpleVariantsForm({
                   <ImageUpload
                     value={row.imageUrl || undefined}
                     onUpload={url => updateRow(row.rowId, { imageUrl: url })}
+                    confirmRemove={confirmImageRemoval}
                     onRemove={() => updateRow(row.rowId, { imageUrl: '' })}
                     folder="products"
                     storeId={storeId}

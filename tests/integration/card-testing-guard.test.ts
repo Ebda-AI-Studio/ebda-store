@@ -37,6 +37,8 @@ vi.mock('@ebda/database', () => ({
     order: { findFirst: (...a: unknown[]) => h.orderFindFirst(...a), update: vi.fn() },
     payment: {
       findFirst: (...a: unknown[]) => h.paymentFindFirst(...a),
+      // the pay check reads every earlier attempt before a new one; here the order has none
+      findMany: async () => [],
       create: (...a: unknown[]) => h.paymentCreate(...a),
     },
     paymentConfig: { findFirst: (...a: unknown[]) => h.paymentConfigFindFirst(...a) },

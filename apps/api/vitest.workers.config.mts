@@ -414,6 +414,11 @@ export default defineConfig(async () => {
                       return Response.json({ status: 'SUCCESS', body: { transactionId: id, status: 'SUCCESS', trxType: 'pay',
                         transactions: [{ transactionId: id, operation: 'pay', status: 'SUCCESS' }] } });
                     }
+                    // The pay check's status question (order search): "paid", only for the references money-path.test.ts marks
+                    // PC-; every other search stays the 503 outage below
+                    const asked = u.searchParams.get('search') || '';
+                    if (u.pathname === '/v3/payment/orders' && u.hostname.endsWith('kashier.io') && asked.startsWith('PC-'))
+                      return Response.json({ data: [{ merchantOrderId: asked, status: 'CAPTURED' }] });
                     // Kashier Test connection (workers-test/provider-activation-d1.test.ts): a Secret key that starts with
                     // "reject" is refused, any other pair is accepted
                     if (u.pathname.endsWith('/v2/merchants/validate-credentials') && request.method === 'POST') {

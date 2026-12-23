@@ -219,7 +219,7 @@ export default function WarehousesPage() {
       )}
 
       {/* Warehouse table */}
-      {!loading && warehouses && (
+      {!loading && warehouses && (!err || warehouses.length > 0) && (
         <DataTable<Warehouse>
           ariaLabel={t('title')}
           columns={[

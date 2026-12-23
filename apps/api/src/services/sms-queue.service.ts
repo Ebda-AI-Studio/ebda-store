@@ -513,17 +513,3 @@ class SmsQueueService {
 
 // Singleton instance
 export const smsQueue = new SmsQueueService();
-
-/**
- * Convenience function to queue an SMS
- */
-async function queueSms(message: {
-  storeId: string;
-  event: string;
-  recipientPhone: string;
-  messageText: string;
-  config: SmsConfig;
-  idempotencyKey: string;
-}): Promise<string> {
-  return smsQueue.enqueue(message);
-}

@@ -20,9 +20,28 @@ const h = vi.hoisted(() => ({
   orderFindFirst: vi.fn(),
   paymentFindFirst: vi.fn(),
   paymentCreate: vi.fn(),
+  paymentFindMany: vi.fn(),
+  lastError: undefined as unknown,
   paymentConfigFindFirst: vi.fn(),
   createPayment: vi.fn(),
   orphanAlert: vi.fn(),
+  guard: vi.fn(),
+  locks: new Map<string, string>(),
+  locksAtAnswer: -1,
+}));
+
+vi.mock('@api/services/redis.service', () => ({
+  redis: {
+    isAvailable: () => true,
+    getClient: () => ({
+      set: async (k: string, v: string) => (h.locks.has(k) ? null : (h.locks.set(k, v), 'OK')),
+      get: async (k: string) => h.locks.get(k) ?? null,
+      del: async (k: string) => void h.locks.delete(k),
+    }),
+  },
+}));
+vi.mock('@api/services/card-testing-guard.service', () => ({
+  CardTestingGuard: { assertAllowed: (...a: unknown[]) => h.guard(...a) },
 }));
 
 vi.mock('@ebda/database', () => ({
@@ -31,6 +50,7 @@ vi.mock('@ebda/database', () => ({
     payment: {
       findFirst: (...a: unknown[]) => h.paymentFindFirst(...a),
       create: (...a: unknown[]) => h.paymentCreate(...a),
+      findMany: (...a: unknown[]) => h.paymentFindMany(...a),
     },
     paymentConfig: { findFirst: (...a: unknown[]) => h.paymentConfigFindFirst(...a) },
     // the storefront is read beside the order (NEON-ZERO: a Durable Object order cannot join the Store row)
@@ -105,13 +125,29 @@ beforeAll(async () => {
   const { default: router } = await import('@api/routes/payment.routes');
   app = express();
   app.use(express.json());
+  // how many locks are still held at the moment an answer is sent
+  app.use((_req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = (body: unknown) => {
+      h.locksAtAnswer = h.locks.size;
+      return json(body);
+    };
+    next();
+  });
   app.use('/api/v1/payments', router);
-  app.use((_err: unknown, _req: any, res: any, _next: any) => res.status(500).end());
+  app.use((err: unknown, _req: any, res: any, _next: any) => {
+    h.lastError = err;
+    h.locksAtAnswer = h.locks.size;
+    res.status(500).end();
+  });
 });
 beforeEach(() => {
   vi.clearAllMocks();
   h.rollbackCalls = [];
   h.commitFails = false;
+  h.locks.clear();
+  h.locksAtAnswer = -1;
+  h.guard.mockResolvedValue(undefined);
   h.orderFindFirst.mockResolvedValue({
     id: ORDER_ID,
     storeId: 'store-1',
@@ -127,6 +163,7 @@ beforeEach(() => {
     store: { domain: null, slug: 'demo' },
   });
   h.paymentFindFirst.mockResolvedValue(null);
+  h.paymentFindMany.mockResolvedValue([]);
   h.paymentCreate.mockResolvedValue({ id: 'pay-1' });
   h.paymentConfigFindFirst.mockResolvedValue({ fixedFee: 0 });
   h.createPayment.mockResolvedValue({
@@ -217,10 +254,59 @@ describe('POST /payments/create — rollback survives a failed COMMIT (issue 230
     expect(h.rollbackCalls).toEqual([['store-1', ORDER_ID, 'sess-1']]);
   });
 
+  // PAY-CHECK-BEFORE-RETRY-1222: with no lock store here, an earlier attempt cannot be checked safely
+  it('a refusal opens nothing and leaves the order as it is', async () => {
+    h.paymentFindMany.mockResolvedValue([
+      { id: 'p0', provider: 'paymob', status: 'pending', transactionId: 'txn-0' },
+    ]);
+    const res = await create('paymob');
+    expect(h.createPayment).not.toHaveBeenCalled();
+    expect(h.rollbackCalls).toEqual([]);
+    expect(res.status).toBe(500); // this app's stub handler; the real one answers 409
+    expect(h.lastError).toMatchObject({ statusCode: 409, code: 'PAYMENT_NOT_CONFIRMED' });
+  });
+
   it('a committed payment is never rolled back (control)', async () => {
     const res = await create('paymob');
     expect(res.status).toBe(200);
     expect(h.rollbackCalls).toEqual([]);
     expect(h.orphanAlert).not.toHaveBeenCalled();
+  });
+});
+
+// The shop does not try again by itself: a lock still held when a refusal arrives is a 409 on the shopper's next choice.
+describe('POST /payments/create — when the pay lock is freed', () => {
+  it('a refusal before anything reaches the company frees it before the answer', async () => {
+    h.guard.mockRejectedValue(new Error('PAYMENT_RATE_LIMITED'));
+    await create('paymob');
+    expect(h.createPayment).not.toHaveBeenCalled();
+    expect(h.locksAtAnswer).toBe(0);
+  });
+
+  it('a company call that failed has ended: the lock is free before the answer', async () => {
+    h.createPayment.mockRejectedValue(new Error('gateway timeout'));
+    await create('paymob');
+    expect(h.locksAtAnswer).toBe(0);
+  });
+
+  it.each(['paymob', 'cod'])('a %s success frees it before the answer', async provider => {
+    const res = await create(provider);
+    expect(res.status).toBe(200);
+    expect(h.locksAtAnswer).toBe(0);
+  });
+
+  it('it is still held while the company is being called', async () => {
+    let heldDuringCall = -1;
+    h.createPayment.mockImplementation(async () => {
+      heldDuringCall = h.locks.size;
+      return { transactionId: 'txn-1', paymentUrl: 'https://gw.test/pay', provider: 'paymob' };
+    });
+    await create('paymob');
+    expect(heldDuringCall).toBe(1);
+  });
+
+  it('two taps one right after the other: the second is not told "in progress"', async () => {
+    expect((await create('paymob')).status).toBe(200);
+    expect((await create('paymob')).status).toBe(200);
   });
 });

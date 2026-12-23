@@ -25,6 +25,7 @@ import {
   type ApiError,
 } from '../../../../lib/api';
 import { FieldError } from '../../../../components/FieldError';
+import { LoadedList } from '../../../../components/LoadedList';
 import { useT } from '@/i18n/useT';
 import { useLocale } from 'next-intl';
 import { planNamesJoined } from '@/lib/plan-labels';
@@ -80,6 +81,7 @@ export default function WebhooksPage() {
   const base = `/api/v1/stores/${storeId}/webhooks`;
 
   const [endpoints, setEndpoints] = useState<Endpoint[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [needsUpgrade, setNeedsUpgrade] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -97,6 +99,7 @@ export default function WebhooksPage() {
 
   const [logFor, setLogFor] = useState<Endpoint | null>(null);
   const [log, setLog] = useState<Delivery[] | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
 
   // Event types carry dots ('webhook.test'); next-intl reads a dot as nesting, so the keys use underscores (QA-83).
   // An event type this build has no copy for shows as its raw type, never as a raw i18n key.
@@ -118,13 +121,13 @@ export default function WebhooksPage() {
   const load = useCallback(async () => {
     if (!storeId) return;
     const { data, error } = await apiGet<{ endpoints: Endpoint[] }>(base);
-    if (error) {
-      if (error.status === 402) setNeedsUpgrade(true);
-      else toastError(t('toast.loadFailedTitle'), error.message);
+    if (error?.status === 402) {
+      setNeedsUpgrade(true);
       return;
     }
+    setLoadError(error ? error.message : null);
     if (data) setEndpoints(data.endpoints);
-  }, [storeId, base, toastError, t]);
+  }, [storeId, base]);
 
   useEffect(() => {
     void load();
@@ -135,13 +138,10 @@ export default function WebhooksPage() {
       const { data, error } = await apiGet<{ deliveries: Delivery[] }>(
         `${base}/${ep.id}/deliveries`
       );
-      if (error) {
-        toastError(t('toast.loadFailedTitle'), error.message);
-        return;
-      }
-      setLog(data?.deliveries ?? []);
+      setLogError(error ? error.message : null);
+      if (!error) setLog(data?.deliveries ?? []);
     },
-    [base, toastError, t]
+    [base]
   );
 
   const openForm = (ep: Endpoint | null) => {
@@ -324,122 +324,129 @@ export default function WebhooksPage() {
               </p>
             </div>
 
-            {endpoints && endpoints.length === 0 ? (
-              <div className="rounded-lg border border-dashed p-8 text-center">
-                <p className="text-sm text-muted-foreground" dir="auto">
-                  {t('empty.body')}
-                </p>
-              </div>
-            ) : null}
+            <LoadedList
+              error={loadError}
+              onRetry={() => void load()}
+              hasRows={(endpoints?.length ?? 0) > 0}
+            >
+              {endpoints && endpoints.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-8 text-center">
+                  <p className="text-sm text-muted-foreground" dir="auto">
+                    {t('empty.body')}
+                  </p>
+                </div>
+              ) : null}
 
-            {endpoints?.map(ep => (
-              <div key={ep.id} className="space-y-2 rounded-lg border bg-card p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <code className="font-mono text-xs break-all text-foreground" dir="ltr">
-                    {ep.url}
-                  </code>
-                  <span
-                    className={`${badge} ${
-                      ep.active
-                        ? 'bg-success/10 text-success-ink'
-                        : 'bg-muted text-muted-foreground'
-                    }`}
-                    dir="auto"
-                  >
-                    {ep.active ? t('status.active') : t('status.off')}
-                  </span>
-                </div>
-                {ep.description ? (
-                  <p className="text-xs text-muted-foreground" dir="auto">
-                    {ep.description}
-                  </p>
-                ) : null}
-                {!ep.active && ep.disabledReason === 'consecutive_failures' ? (
-                  <p
-                    className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs text-warning-ink"
-                    dir="auto"
-                  >
-                    {t('status.autoOff')}
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap gap-1">
-                  {ep.events.map(ev => (
-                    <span key={ev} className={`${badge} bg-muted text-foreground`} dir="auto">
-                      {eventLabel(ev)}
+              {endpoints?.map(ep => (
+                <div key={ep.id} className="space-y-2 rounded-lg border bg-card p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="font-mono text-xs break-all text-foreground" dir="ltr">
+                      {ep.url}
+                    </code>
+                    <span
+                      className={`${badge} ${
+                        ep.active
+                          ? 'bg-success/10 text-success-ink'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
+                      dir="auto"
+                    >
+                      {ep.active ? t('status.active') : t('status.off')}
                     </span>
-                  ))}
+                  </div>
+                  {ep.description ? (
+                    <p className="text-xs text-muted-foreground" dir="auto">
+                      {ep.description}
+                    </p>
+                  ) : null}
+                  {!ep.active && ep.disabledReason === 'consecutive_failures' ? (
+                    <p
+                      className="rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs text-warning-ink"
+                      dir="auto"
+                    >
+                      {t('status.autoOff')}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-1">
+                    {ep.events.map(ev => (
+                      <span key={ev} className={`${badge} bg-muted text-foreground`} dir="auto">
+                        {eventLabel(ev)}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground" dir="auto">
+                    {t('table.lastSuccess')}: {fmt(ep.lastSuccessAt)}
+                    {ep.consecutiveFailures > 0
+                      ? ` · ${t('status.failures', { count: String(ep.consecutiveFailures) })}`
+                      : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      onClick={() => openForm(ep)}
+                    >
+                      {t('actions.edit')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      disabled={busy !== null}
+                      onClick={() => void sendTest(ep)}
+                    >
+                      {t('actions.test')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      onClick={() => {
+                        setLogFor(ep);
+                        setLog(null);
+                        setLogError(null);
+                        void loadLog(ep);
+                      }}
+                    >
+                      {t('actions.deliveries')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      disabled={busy !== null}
+                      onClick={() => void setActive(ep, !ep.active)}
+                    >
+                      {ep.active ? t('actions.disable') : t('actions.enable')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      onClick={() => setRotateTarget(ep)}
+                    >
+                      {t('actions.rotate')} ({'…'}
+                      {ep.secretHint})
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      onClick={() => setDeleteTarget(ep)}
+                    >
+                      {t('actions.delete')}
+                    </Button>
+                  </div>
                 </div>
-                <p className="text-xs text-muted-foreground" dir="auto">
-                  {t('table.lastSuccess')}: {fmt(ep.lastSuccessAt)}
-                  {ep.consecutiveFailures > 0
-                    ? ` · ${t('status.failures', { count: String(ep.consecutiveFailures) })}`
-                    : ''}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    onClick={() => openForm(ep)}
-                  >
-                    {t('actions.edit')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    disabled={busy !== null}
-                    onClick={() => void sendTest(ep)}
-                  >
-                    {t('actions.test')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    onClick={() => {
-                      setLogFor(ep);
-                      setLog(null);
-                      void loadLog(ep);
-                    }}
-                  >
-                    {t('actions.deliveries')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    disabled={busy !== null}
-                    onClick={() => void setActive(ep, !ep.active)}
-                  >
-                    {ep.active ? t('actions.disable') : t('actions.enable')}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    onClick={() => setRotateTarget(ep)}
-                  >
-                    {t('actions.rotate')} ({'…'}
-                    {ep.secretHint})
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    onClick={() => setDeleteTarget(ep)}
-                  >
-                    {t('actions.delete')}
-                  </Button>
-                </div>
-              </div>
-            ))}
+              ))}
+            </LoadedList>
           </>
         )}
       </div>
@@ -650,62 +657,69 @@ export default function WebhooksPage() {
           <p className="text-xs text-muted-foreground" dir="auto">
             {t('log.subtitle', { count: '50' })}
           </p>
-          {log && log.length === 0 ? (
-            <p className="text-sm text-muted-foreground" dir="auto">
-              {t('log.empty')}
-            </p>
-          ) : null}
-          <ul className="space-y-2">
-            {log?.map(d => (
-              <li key={d.id} className="rounded-lg border p-2 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-foreground" dir="auto">
-                    {eventLabel(d.eventType)}
-                    {d.isTest ? ` · ${t('log.test')}` : ''}
-                  </span>
-                  <span
-                    className={`${badge} ${
-                      d.status === 'success'
-                        ? 'bg-success/10 text-success-ink'
-                        : d.status === 'failed'
-                          ? 'border border-destructive/40 bg-destructive/5 text-foreground'
-                          : 'bg-muted text-muted-foreground'
-                    }`}
-                    dir="auto"
-                  >
-                    {t(`log.${d.status === 'retrying' ? 'retrying' : d.status}`)}
-                  </span>
-                </div>
-                <p className="mt-1 text-muted-foreground" dir="auto">
-                  {fmt(d.createdAt)} · {t('log.attempts')}: {d.attempts}
-                  {d.responseStatus
-                    ? ` · ${t('log.code', { status: String(d.responseStatus) })}`
-                    : ''}
-                  {d.error ? ` · ${d.error}` : ''}
-                </p>
-                {d.responseSnippet ? (
-                  <code
-                    className="mt-1 block font-mono text-xs break-all text-muted-foreground"
-                    dir="ltr"
-                  >
-                    {d.responseSnippet}
-                  </code>
-                ) : null}
-                <div className="mt-1 flex justify-end">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="max-md:min-h-11"
-                    disabled={busy !== null}
-                    onClick={() => logFor && void resend(logFor, d)}
-                  >
-                    {t('actions.resend')}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <LoadedList
+            compact
+            error={logError}
+            onRetry={() => logFor && void loadLog(logFor)}
+            hasRows={(log?.length ?? 0) > 0}
+          >
+            {log && log.length === 0 ? (
+              <p className="text-sm text-muted-foreground" dir="auto">
+                {t('log.empty')}
+              </p>
+            ) : null}
+            <ul className="space-y-2">
+              {log?.map(d => (
+                <li key={d.id} className="rounded-lg border p-2 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-foreground" dir="auto">
+                      {eventLabel(d.eventType)}
+                      {d.isTest ? ` · ${t('log.test')}` : ''}
+                    </span>
+                    <span
+                      className={`${badge} ${
+                        d.status === 'success'
+                          ? 'bg-success/10 text-success-ink'
+                          : d.status === 'failed'
+                            ? 'border border-destructive/40 bg-destructive/5 text-foreground'
+                            : 'bg-muted text-muted-foreground'
+                      }`}
+                      dir="auto"
+                    >
+                      {t(`log.${d.status === 'retrying' ? 'retrying' : d.status}`)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-muted-foreground" dir="auto">
+                    {fmt(d.createdAt)} · {t('log.attempts')}: {d.attempts}
+                    {d.responseStatus
+                      ? ` · ${t('log.code', { status: String(d.responseStatus) })}`
+                      : ''}
+                    {d.error ? ` · ${d.error}` : ''}
+                  </p>
+                  {d.responseSnippet ? (
+                    <code
+                      className="mt-1 block font-mono text-xs break-all text-muted-foreground"
+                      dir="ltr"
+                    >
+                      {d.responseSnippet}
+                    </code>
+                  ) : null}
+                  <div className="mt-1 flex justify-end">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="max-md:min-h-11"
+                      disabled={busy !== null}
+                      onClick={() => logFor && void resend(logFor, d)}
+                    >
+                      {t('actions.resend')}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </LoadedList>
           <div className="flex justify-end">
             <Button type="button" size="sm" onClick={() => setLogFor(null)}>
               {t('actions.close')}

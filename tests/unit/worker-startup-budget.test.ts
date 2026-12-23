@@ -383,7 +383,7 @@ describe('MQ-WEB-DRYRUN-1: admin startup CPU on a push to main is report-only (M
     expect(ci.match(/--cpu-report-only/g)).toHaveLength(1);
     expect(ci).toMatch(/--app admin --runs 5 --cpu-report-only --record/);
     expect(ci).not.toMatch(/--app (web|api) [^\n]*--cpu-report-only/);
-    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref origin\/main --record/);
+    expect(ci).toMatch(/--app admin --runs 5 --baseline-ref "\$base" --record/);
   });
 });
 

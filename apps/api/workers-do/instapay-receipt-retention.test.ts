@@ -74,7 +74,7 @@ const row = (stub: Stub, id: string) =>
   );
 
 describe('M-025 InstaPay receipt retention on the store DO', () => {
-  it('approved: the screenshot is due at once; rejected only after 30 days; abandoned drafts after 30 days', async () => {
+  it('approved: the screenshot is due at once; abandoned drafts after 30 days; a rejected one never', async () => {
     const store = 'mv-ret-images';
     const stub = await bound(store);
     const approved = await receipt(stub, store, { status: 'approved', reviewedAt: Date.now() });
@@ -96,7 +96,8 @@ describe('M-025 InstaPay receipt retention on the store DO', () => {
       createdAt: Date.now() - 31 * DAY,
     });
     const r = await sweep(stub, store);
-    expect(r.due).toEqual([approved, rejOld, voidOld, draftOld].sort());
+    expect(r.due).toEqual([approved, voidOld, draftOld].sort());
+    expect(r.due).not.toContain(rejOld);
     expect(r.due).not.toContain(rejNew);
     expect(r.due).not.toContain(draftNew);
   });

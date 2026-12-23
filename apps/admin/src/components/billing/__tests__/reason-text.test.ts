@@ -3,8 +3,8 @@ import { localizedReason } from '../reason-text';
 
 describe('billing reasons stored in English are shown as what they mean', () => {
   it('"rejected by owner" is OUR team decision (the route is super_admin only), never the merchant', () => {
-    expect(localizedReason('rejected by owner', 'ar')).toBe('فريق Ebda Store رفضه بعد المراجعة');
-    expect(localizedReason('Rejected by owner.', 'ar')).toBe('فريق Ebda Store رفضه بعد المراجعة');
+    expect(localizedReason('rejected by owner', 'ar')).toBe('فريق ابدأ ستور رفضه بعد المراجعة');
+    expect(localizedReason('Rejected by owner.', 'ar')).toBe('فريق ابدأ ستور رفضه بعد المراجعة');
     expect(localizedReason('  rejected by owner ', 'en')).toBe(
       'The Ebda Store team rejected it after review'
     );
@@ -37,7 +37,7 @@ describe('the rejected-receipt notice', () => {
         receiptReview: { receipt: null, rejected: { note, last: false } },
       } as never);
     const known = JSON.stringify(noticeText('receiptRejected', b('rejected by owner'), t, 'ar'));
-    expect(known).toContain('فريق Ebda Store رفضه بعد المراجعة');
+    expect(known).toContain('فريق ابدأ ستور رفضه بعد المراجعة');
     expect(known).not.toContain('صاحب المتجر');
     expect(known).not.toContain('rejected by owner');
     expect(JSON.stringify(noticeText('receiptRejected', b('blurry'), t, 'ar'))).toContain('blurry');

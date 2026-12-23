@@ -63,6 +63,7 @@ export default defineConfig({
       timeout: 240_000,
       reuseExistingServer: !process.env.CI,
       env: {
+        BUILDER_E2E_NO_DEV_BADGE: '1',
         NEXT_PUBLIC_API_URL: `http://localhost:${API_PORT}`,
         // The identity service is the stand-in too (mock-people.mjs): no spec asks the real one.
         NEXT_PUBLIC_ACCOUNTS_URL: `http://localhost:${API_PORT}/accounts`,
