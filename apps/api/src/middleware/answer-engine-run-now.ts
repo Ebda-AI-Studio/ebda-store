@@ -40,6 +40,15 @@ async function takeHour(storeId: string, kind: AnswerEngineRunKind): Promise<boo
   }
 }
 
+/** A scan whose call was refused or threw gives the owner the hour back. */
+export async function releaseScanHour(storeId: string): Promise<void> {
+  try {
+    await hourStore('scan').resetKey(storeId);
+  } catch (err) {
+    logger.warn({ err, storeId }, 'answer-engine run-now: could not give the hour back');
+  }
+}
+
 export function answerEngineRunNow(kind: AnswerEngineRunKind) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
