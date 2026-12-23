@@ -80,6 +80,31 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('stock count: a count that failed to open, then opened', () => {
+  it('keeps no message from the failed try', async () => {
+    let opens = 0;
+    apiGet.mockImplementation(async (url: string) => {
+      if (url.includes('status=closed')) return { data: [], error: null };
+      if (url.includes('status=open'))
+        return {
+          data: [{ ...session('open'), note: 'n', lineCount: 3 }],
+          error: null,
+        };
+      opens += 1;
+      return opens === 1
+        ? { data: null, error: { code: 'SERVER_ERROR', message: 'boom', status: 500 } }
+        : { data: session('open'), error: null };
+    });
+    render(<BarcodeScanPage />);
+    fireEvent.click(screen.getByText('modeCount'));
+    fireEvent.click(await screen.findByText('n'));
+    expect(await screen.findByText('counting.loadFailed')).toBeTruthy();
+    fireEvent.click(screen.getByText('n'));
+    expect(await screen.findByText('counting.closeSession')).toBeTruthy();
+    expect(screen.queryByText('counting.loadFailed')).toBeNull();
+  });
+});
+
 describe('stock count: close and reconcile confirmations', () => {
   it('closing names the number of counted lines and does nothing when declined', async () => {
     askConfirm.mockResolvedValue(false);

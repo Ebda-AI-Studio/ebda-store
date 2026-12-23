@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorState } from '@/components/ErrorState';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -29,6 +30,8 @@ export default function NewPayoutPage() {
   const t = useT('finance.payout');
 
   const [assets, setAssets] = useState<AccountRow[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
   const [fromId, setFromId] = useState('');
   const [bankId, setBankId] = useState('');
   const [gross, setGross] = useState('');
@@ -40,10 +43,12 @@ export default function NewPayoutPage() {
 
   useEffect(() => {
     if (!storeId) return;
-    apiGet<AccountsTree>(`/api/v1/stores/${storeId}/finance/accounts`).then(({ data }) => {
-      if (data?.assets) setAssets([...data.assets].sort((a, b) => a.code.localeCompare(b.code)));
+    setLoadError(null);
+    apiGet<AccountsTree>(`/api/v1/stores/${storeId}/finance/accounts`).then(({ data, error }) => {
+      if (!data) return setLoadError(error?.message ?? '');
+      if (data.assets) setAssets([...data.assets].sort((a, b) => a.code.localeCompare(b.code)));
     });
-  }, [storeId]);
+  }, [storeId, loadKey]);
 
   const sources = assets.filter(a => SOURCE_CODES.includes(a.code));
   const label = (a: AccountRow) => `${a.code} — ${a.nameAr ?? a.nameEn}`;
@@ -86,6 +91,9 @@ export default function NewPayoutPage() {
   return (
     <AdminLayout title={t('title')} subtitle={t('description')}>
       <div className="page-reading space-y-4">
+        {loadError !== null && (
+          <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />
+        )}
         <label className="block space-y-1">
           <span className="text-sm font-medium">{t('from')}</span>
           <select

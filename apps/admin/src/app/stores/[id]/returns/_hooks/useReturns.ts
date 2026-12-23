@@ -149,12 +149,14 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
     }
   }, [storeId, filter, meta.page, meta.limit, beginRequest]);
 
+  const [statsError, setStatsError] = useState<string | null>(null);
   const fetchStats = useCallback(async () => {
     if (!storeId) return;
     try {
-      const { data } = await apiGet<{ stats: ReturnsStats }>(
+      const { data, error } = await apiGet<{ stats: ReturnsStats }>(
         `/api/v1/stores/${storeId}/returns/admin/stats`
       );
+      setStatsError(error ? error.message : null);
       if (data) {
         setStats(data.stats);
       }
@@ -335,6 +337,8 @@ export function useReturns({ storeId, requestRejectReason, requestRefundMethod }
   return {
     returns,
     stats,
+    statsError,
+    fetchStats,
     isLoading,
     loadError,
     filter,

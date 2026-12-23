@@ -120,6 +120,8 @@ export default function ReturnsPage() {
   const {
     returns,
     stats,
+    statsError,
+    fetchStats,
     isLoading,
     loadError,
     filter,
@@ -175,6 +177,9 @@ export default function ReturnsPage() {
         </Button>
       </div>
 
+      {statsError !== null && (
+        <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
+      )}
       <StatsGrid stats={stats} />
 
       <ReturnStatusFilter value={filter} onChange={changeFilter} />

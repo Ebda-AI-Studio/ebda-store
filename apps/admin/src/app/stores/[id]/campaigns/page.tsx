@@ -27,6 +27,7 @@ import { apiGet, apiPost } from '../../../../lib/api';
 import { useRequireFeature } from '../../../../hooks/useRequireFeature';
 import { Button } from '@/components/ui/Button';
 import { CAMPAIGN_LAST_ERROR_KEYS } from './_components/campaignErrorKeys';
+import { ErrorState } from '@/components/ErrorState';
 
 type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -72,8 +73,12 @@ export default function CampaignsListPage() {
   const [audience, setAudience] = useState<AudienceInfo | null>(null);
   const [creating, setCreating] = useState(false);
 
+  const [audienceError, setAudienceError] = useState<string | null>(null);
   const fetchAudience = useCallback(async () => {
-    const { data } = await apiGet<AudienceInfo>(`/api/v1/stores/${storeId}/campaigns/audience`);
+    const { data, error: failed } = await apiGet<AudienceInfo>(
+      `/api/v1/stores/${storeId}/campaigns/audience`
+    );
+    setAudienceError(failed ? failed.message : null);
     if (data) setAudience(data);
   }, [storeId]);
 
@@ -165,6 +170,9 @@ export default function CampaignsListPage() {
       }
     >
       <div className="mx-auto page-full px-4 py-6">
+        {audienceError !== null && (
+          <ErrorState compact message={audienceError} onRetry={() => void fetchAudience()} />
+        )}
         {audience && (
           <div className="mb-4 rounded-md border border-border bg-muted/30 p-3 text-sm">
             <p className="font-medium text-foreground">

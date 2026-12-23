@@ -135,3 +135,16 @@ describe('loyalty members — post-award refetch reads the CURRENT tier (issues 
     expect(screen.queryByText('MEMBER-gold')).toBeNull();
   });
 });
+
+describe('loyalty: the stats read fails', () => {
+  it('says so with a retry', async () => {
+    const usual = apiGet.getMockImplementation()!;
+    apiGet.mockImplementation((url: string) =>
+      url.endsWith('/loyalty/stats')
+        ? Promise.resolve({ data: null, error: { code: 'X', message: 'boom', status: 500 } })
+        : usual(url)
+    );
+    render(<LoyaltySettingsPage />);
+    expect(await screen.findByText('boom')).toBeTruthy();
+  });
+});

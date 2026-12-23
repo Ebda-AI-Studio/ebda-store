@@ -157,14 +157,6 @@ export default function StoreCategoriesPage() {
     [storeId, showBestSellersTile, showError, toastSuccess, t]
   );
 
-  const fetchBestSellersImage = useCallback(async () => {
-    if (!storeId) return;
-    const { data } = await apiGet<{ image: string | null }>(
-      `/api/v1/stores/${storeId}/categories/best-sellers-image`
-    );
-    setBestSellersImage(data?.image ?? null);
-  }, [storeId]);
-
   const saveBestSellersImage = useCallback(
     async (image: string | null) => {
       if (!storeId) return;
@@ -274,6 +266,10 @@ export default function StoreCategoriesPage() {
     [persistOrder]
   );
 
+  const bestSellersLoad = useLoad<{ image: string | null }>(
+    storeId ? `/api/v1/stores/${storeId}/categories/best-sellers-image` : null,
+    data => setBestSellersImage(data?.image ?? null)
+  );
   const sizeChartsLoad = useLoad<{ sizeCharts: SizeChartOption[] }>(
     storeId ? `/api/v1/stores/${storeId}/size-charts` : null,
     data => setSizeCharts(data?.sizeCharts ?? [])
@@ -281,7 +277,6 @@ export default function StoreCategoriesPage() {
 
   useEffect(() => {
     fetchCategories();
-    fetchBestSellersImage();
     // Fetch store template (upload-size hint) + the Best Sellers tile flag
     // + the category count unit label (non-critical). All ride the same store GET.
     if (storeId) {
@@ -314,7 +309,7 @@ export default function StoreCategoriesPage() {
           setCountUnitError('');
         });
     }
-  }, [fetchCategories, fetchBestSellersImage, storeId, storeReadAttempt]);
+  }, [fetchCategories, storeId, storeReadAttempt]);
 
   // Bring the form into view whenever it opens or switches between add/edit.
   useEffect(() => {
@@ -574,6 +569,13 @@ export default function StoreCategoriesPage() {
               {t('bestSellersCoverTitle')}
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('bestSellersCoverHint')}</p>
+            {bestSellersLoad.loadError && (
+              <ErrorState
+                compact
+                message={bestSellersLoad.loadError}
+                onRetry={bestSellersLoad.retry}
+              />
+            )}
           </div>
           <div className="md:w-64">
             <ImageUpload
