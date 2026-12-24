@@ -44,9 +44,22 @@ vi.mock('@api/services/redis.service', () => ({
   },
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert }));
+const { dropMessages } = vi.hoisted(() => ({ dropMessages: vi.fn().mockResolvedValue(0) }));
+vi.mock('@api/lib/dead-letter', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  dropRecipientDeadLetters: dropMessages,
+}));
 
 vi.mock('@api/services/r2-cleanup.service', () => ({
   deleteR2ObjectIfOrphan: vi.fn().mockResolvedValue(undefined),
+}));
+
+const { purgeProducts } = vi.hoisted(() => ({
+  purgeProducts: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@api/lib/public-cache', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  invalidateStoreProductCaches: purgeProducts,
 }));
 
 // vi.mock factories are hoisted above top-level const declarations, so any
@@ -825,5 +838,47 @@ describe('WA-CONSENT-PROOF-1: account/erased carries a buyerKey only for a PROVE
     setup(true);
     await AuthService.eraseAccount(CUSTOMER.id);
     expect(erasedEvent().data.buyerKey).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+// Removing a failed mail or text is permanent, so it waits for the erasure to be final.
+describe('AuthService.eraseAccount — failed mails and texts', () => {
+  beforeEach(async () => {
+    const { redis } = await import('@api/services/redis.service');
+    vi.mocked(redis.isAvailable).mockReturnValue(true);
+    vi.mocked(redis.getClient).mockReturnValue({} as never);
+    mockPrisma.user.findUnique.mockResolvedValue({ ...CUSTOMER, email: 'a@b.co', phone: null });
+  });
+
+  it('removes them for that account in its store', async () => {
+    await AuthService.eraseAccount(CUSTOMER.id);
+    expect(dropMessages).toHaveBeenCalledExactlyOnceWith(
+      {},
+      { storeId: 'store-1', email: 'a@b.co', phone: null }
+    );
+  });
+
+  it('removes nothing when the erasure transaction fails', async () => {
+    // a write inside the erasure fails, so its transaction throws
+    mockPrisma.user.update.mockRejectedValueOnce(new Error('rolled back'));
+    await expect(AuthService.eraseAccount(CUSTOMER.id)).rejects.toThrow('rolled back');
+    expect(dropMessages).not.toHaveBeenCalled();
+  });
+});
+
+// The stored product page carries the reviewer's name, so an erasure has to drop that store's stored pages.
+describe('AuthService.eraseAccount — the stored product page loses the erased name', () => {
+  it('account deletion purges that one store', async () => {
+    await AuthService.eraseAccount(CUSTOMER.id, { actorId: CUSTOMER.id });
+    expect(purgeProducts).toHaveBeenCalledExactlyOnceWith('store-1');
+  });
+
+  it('a purge that fails never stops the erasure', async () => {
+    purgeProducts.mockRejectedValueOnce(new Error('cache down'));
+    await expect(AuthService.eraseAccount(CUSTOMER.id)).resolves.toMatchObject({
+      crmRowsScrubbed: 0,
+    });
+    expect(mockPrisma.review.updateMany).toHaveBeenCalled();
+    expect(sendMock).toHaveBeenCalled();
   });
 });

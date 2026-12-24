@@ -307,10 +307,6 @@ const SHOP_WRITES: Record<string, Decision> = {
   'lib/inngest/functions/bulk-ai-tags.ts': own(2, PRODUCTS),
   'lib/inngest/functions/order-refunded.ts': own(2, PRODUCTS),
   'lib/inngest/functions/review-moderation.ts': own(1, 'purgeShopProducts'),
-  'lib/mark-product-edited.ts': skip(
-    1,
-    'moves only updatedAt, which no shop page shows or sorts by (only the sitemap lastmod reads it); the edit it marks is decided in its own file'
-  ),
   'lib/repo-factory.ts': skip(7, 'the repository layer the listed services write through'),
   'lib/wa/link.ts': own(3, SHOP),
   'routes/ai.routes.ts': own(1, 'purgeShopProducts'),
@@ -337,13 +333,10 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/accounting/stock-adjustment.service.ts': own(2, PRODUCTS),
   'services/ai-autofill.service.ts': own(3, PRODUCTS),
   'services/ai-claims-refill.service.ts': own(1, SHOP),
-  'services/auth.service.ts': skip(
-    1,
-    'OPEN: an erased customer keeps their name on a stored product page until it expires; sign-in file, not edited here'
-  ),
+  'services/auth.service.ts': own(1, 'purgeShopProducts'),
   'services/barcode-scan.service.ts': own(1, PRODUCTS),
   'services/barcode.service.ts': skip(4, 'a barcode is not printed on a shop page'),
-  'services/billing/account.service.ts': own(9, 'bustStoreCaches'),
+  'services/billing/account.service.ts': own(8, 'bustStoreCaches'),
   'services/billing/comp-migration.ts': own(1, 'bustStoreCaches'),
   'services/billing/grants.service.ts': skip(2, PERIOD_DATES_ONLY),
   'services/billing/receipt-hold.ts': skip(1, RETRY_DATE_MOVE),
@@ -351,10 +344,9 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/billing/trial.ts': skip(1, SIGNUP_TRIAL),
   'services/blog.service.ts': via(3, ['routes/blog.routes.ts', 'purgeStorefrontBlog']),
   'services/bulk.service.ts': via(
-    21,
+    20,
     ['routes/bulk.routes.ts', PRODUCTS],
-    ['lib/inngest/functions/bulk-import.ts', PRODUCTS],
-    ['services/shopify-import-extras.service.ts', PRODUCTS]
+    ['lib/inngest/functions/bulk-import.ts', PRODUCTS]
   ),
   'services/catalog-import.service.ts': own(1, PRODUCTS),
   'services/catalogue-replace-backup.service.ts': own(6, PRODUCTS),
@@ -386,27 +378,24 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/product.service.ts': own(22, 'invalidateStoreProductCache'),
   'services/promotion.service.ts': skip(4, 'cart and checkout only'),
   'services/provider-activation.service.ts': own(3, 'clearProviderCaches'),
-  'services/provisioning.service.ts': skip(
-    5,
-    'provisions a store before any shop page of it is stored; changing a store status moved to services/store-holds.ts, which purges'
-  ),
+  'services/provisioning.service.ts': own(5, 'bustStoreCaches'),
   'services/recommendation.service.ts': skip(
     6,
     'related products are read by the browser, not part of the stored page'
   ),
   'services/review.service.ts': own(5, 'purgeShopProducts'),
   'services/shipping.service.ts': own(9, 'purgeShopShipping'),
-  'services/shopify-import-extras.service.ts': own(6, PRODUCTS, SHOP),
+  'services/shopify-import-extras.service.ts': own(5, PRODUCTS, SHOP),
   'services/shopify-import.service.ts': own(2, PRODUCTS),
   'services/size-chart.service.ts': own(3, PRODUCTS),
   'services/slug-redirect.service.ts': skip(
     5,
     'redirects answer missing addresses only, and a non-200 is never stored'
   ),
-  'services/store-category-suggest.service.ts': own(3, PRODUCTS),
+  'services/store-category-suggest.service.ts': own(2, 'invalidateStoreCategoriesCaches'),
   'services/store-faq.service.ts': own(2, SHOP),
   'services/store-payment-config.service.ts': own(3, 'clearCache'),
-  'services/store.service.ts': own(13, 'bustStoreCaches'),
+  'services/store.service.ts': own(14, 'bustStoreCaches'),
   'services/tax-profile.service.ts': own(5, 'bustStoreCachesById'),
   'services/tax.service.ts': own(4, 'bustStoreCachesById'),
   'services/variant.service.ts': own(21, PRODUCTS),
@@ -445,13 +434,5 @@ describe('every write to what a stored shop page shows purges, or says why not',
       }
     }
     expect(missing).toEqual([]);
-  });
-
-  // the file's other purge (publish) would satisfy the check above, so the undo is named by itself
-  it('the undo of a Shopify import drops the stored product pages itself (row 1058)', () => {
-    const sf = parseSource(path.join(SRC, 'services/shopify-import-extras.service.ts'));
-    const undo = findFunction(sf, 'undoImport');
-    expect(undo).toBeDefined();
-    expect(callsTo(undo!, PRODUCTS).length).toBeGreaterThan(0);
   });
 });

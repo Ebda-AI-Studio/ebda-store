@@ -46,9 +46,9 @@ vi.mock('@api/lib/repo-factory', () => {
   const money = {
     orderAnonymize: async (a: { cutoffMs: number; limit: number }) => {
       h.anonCalls.push(a);
-      const n = h.oldOrders;
-      h.oldOrders = 0; // the marker makes a scrubbed order stop matching
-      return { anonymized: n };
+      const n = Math.min(h.oldOrders, a.limit);
+      h.oldOrders -= n; // the marker makes a scrubbed order stop matching
+      return { anonymized: n, remaining: h.oldOrders };
     },
     receiptSweep: async () => {
       h.sweepCalls++;
@@ -71,13 +71,11 @@ vi.mock('@api/lib/repo-factory', () => {
 vi.mock('@api/lib/inngest/client', () => ({
   inngest: { createFunction: (options: unknown, handler: unknown) => ({ options, handler }) },
 }));
+vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock('@api/middleware/security', async () => ({
-  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
-  auditLog: vi.fn(async () => undefined),
-}));
+vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
 vi.mock('@api/services/auth.service', () => ({
   AuthService: { eraseAccount: async (id: string) => (h.erased.push(id), { crm: false }) },
   eraseNeedsCrmReview: () => false,
@@ -85,9 +83,6 @@ vi.mock('@api/services/auth.service', () => ({
 vi.mock('@api/services/search-log.service', () => ({
   SEARCH_LOG_RETENTION_DAYS: 90,
   purgeSearchLogAcrossStores: async () => (h.purged.push(DO_STORE), { purged: 5, failedStores: 0 }),
-}));
-vi.mock('@api/services/search-repeat-stats', () => ({
-  countRepeatedSearches: async () => ({ stores: 1, failedStores: 0, searches: 0, repeated: 0 }),
 }));
 vi.mock('@api/services/catalogue-replace-backup.service', () => ({
   purgeReplaceBackupsAcrossStores: async () => ({ purged: 0, failedStores: 0 }),
@@ -165,6 +160,26 @@ describe('order-anonymize-5y-monthly on a DO store', () => {
     const fiveYears = 365 * 5 * 24 * 3600 * 1000;
     expect(Math.abs(Date.now() - fiveYears - h.anonCalls[0].cutoffMs)).toBeLessThan(5000);
     expect(h.anonCalls[0].limit).toBe(500);
+  });
+  it('501 old orders: 500 as always, and the run says one still waits', async () => {
+    vi.stubEnv('ERASE_WHOLE_BACKLOG', '');
+    h.oldOrders = 501;
+    expect(await call(orderAnonymizeAtFiveYears, alarm)).toMatchObject({
+      anonymized: 500,
+      waiting: 1,
+      done: false,
+    });
+    expect(h.oldOrders).toBe(1);
+  });
+  it('501 old orders with ERASE_WHOLE_BACKLOG: all of them in one run', async () => {
+    vi.stubEnv('ERASE_WHOLE_BACKLOG', 'true');
+    h.oldOrders = 501;
+    expect(await call(orderAnonymizeAtFiveYears, alarm)).toMatchObject({
+      anonymized: 501,
+      waiting: 0,
+      done: true,
+    });
+    vi.stubEnv('ERASE_WHOLE_BACKLOG', '');
   });
 });
 

@@ -1,10 +1,9 @@
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
-vi.mock('../src/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
+import { beforeAll, describe, expect, it } from 'vitest';
 import { env, applyD1Migrations, runInDurableObject } from 'cloudflare:test';
 import { decodeRpc, encodeRpc } from '@ebda-src/repo';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { setCfBindings, type CfBindings } from '../src/cf/bindings';
+import { redis } from '../src/services/redis.service';
 import { StoreService } from '../src/services/store.service';
 import {
   loadArchive,
@@ -93,6 +92,7 @@ const directory = (id: string) =>
 
 beforeAll(async () => {
   setCfBindings(bindings(false));
+  await redis.connect(); // as the Worker entry does: the erasure clears the store's failed mails and texts there
   await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
   // production shape: platform families moved to D1, store creation on DO (a DO store has no Postgres row)
   process.env.STORE_CREATE_ON_DO = '1';
