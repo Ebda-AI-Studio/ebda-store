@@ -3572,7 +3572,12 @@ export class OrderService {
     return updatedOrder;
   }
 
-  /** The DO engine's refusals under the codes (and statuses) the Postgres path throws, so a client sees one contract. */
+  /**
+   * The DO engine's refusals under the codes (and statuses) the Postgres path throws, so a client sees one contract.
+   * `err.details` travels with the rename: the engine sends `{ productIds }` on PRODUCT_UNAVAILABLE and the cart page
+   * marks the offending lines with it (the Postgres throws at the top of this file pass the same field), so dropping it
+   * here would answer a 409 the client cannot act on.
+   */
   private static async translateDoRefusal<T>(run: () => Promise<T>): Promise<T> {
     const MAP: Record<string, [number, string]> = {
       OUT_OF_STOCK: [400, 'INSUFFICIENT_INVENTORY'],
@@ -3589,7 +3594,8 @@ export class OrderService {
       return await run();
     } catch (err) {
       const hit = err instanceof AppError ? MAP[err.code] : undefined;
-      if (err instanceof AppError && hit) throw new AppError(hit[0], hit[1], err.message);
+      if (err instanceof AppError && hit)
+        throw new AppError(hit[0], hit[1], err.message, err.details);
       throw err;
     }
   }

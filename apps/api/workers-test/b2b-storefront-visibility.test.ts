@@ -297,7 +297,10 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
       expect(r.json.error.message).toBe(unknown.json.error.message); // no existence oracle
     }
     const ok = await add(`sf-m-${Date.now()}`, id.ws, tok.member);
-    expect(ok.status, ok.text).toBe(201);
+    // 200, not 201: this is the storefront route (public.routes.ts POST /cart/items answers `res.json`);
+    // only the merchant route (/stores/:id/cart/items) answers 201. The Postgres original called
+    // CartService.addItem directly and asserted no status at all, so 201 was never part of this case.
+    expect(ok.status, ok.text).toBe(200);
     const items = ok.json.data.cart.items as Array<{ productId: string; unitPrice: number }>;
     expect(items.map(i => i.productId)).toEqual([id.ws]);
     expect(items[0]!.unitPrice).toBe(7_200); // 10% off 8000
@@ -317,7 +320,7 @@ describe('B2B Task 6 on the Worker: storefront visibility, public payload, buyer
       headers: H({ 'x-session-id': `sf-ladder-${Date.now()}` }),
       body: { productId: id.pub, quantity: 1 },
     });
-    expect(r.status, r.text).toBe(201);
+    expect(r.status, r.text).toBe(200); // the storefront route answers 200; see the cart-add case above
     const line = r.json.data.cart.items[0] as {
       priceSource: string;
       priceLadderTopMinQty: number | null;
