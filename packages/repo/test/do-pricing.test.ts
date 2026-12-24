@@ -400,6 +400,32 @@ describe('DO pricing: tenancy + hostile input', () => {
     ).toBe('PRODUCT_UNAVAILABLE');
   });
 
+  it('names every unsellable line in details.productIds, so the cart can mark them', () => {
+    // The checkout reads `details.productIds` as an array and marks those lines; a singular `productId` there is
+    // invisible to it. The Postgres path threw `{ productIds: [...] }` for the deleted-product case too, so the DO
+    // must not answer the everyday refusal in a shape the client cannot read.
+    const f = fixture();
+    f.product('p', 1000);
+    f.product('draft', 1000, { status: 'draft' });
+    f.product('gone', 1000);
+    f.raw.exec(`UPDATE products SET deleted_at = 1 WHERE id = 'gone'`);
+    const e = err(() =>
+      resolveCartPrices(
+        f.db,
+        f.ctx([
+          { key: 'a', productId: 'p', qty: 1 },
+          { key: 'b', productId: 'gone', qty: 1 },
+          { key: 'c', productId: 'draft', qty: 1 },
+          { key: 'd', productId: 'nope', qty: 1 },
+        ])
+      )
+    );
+    expect(e).toMatchObject({ code: 'PRODUCT_UNAVAILABLE', status: 409 });
+    expect((e.meta?.productIds as string[]).slice().sort()).toEqual(['draft', 'gone', 'nope']);
+    // one line that cannot be sold is enough: the sellable one is never dropped from the message
+    expect((e.meta?.productIds as string[]).includes('p')).toBe(false);
+  });
+
   it('rejects hostile quantities, ids and shapes before touching money', () => {
     const f = fixture();
     f.product('p', 1000);

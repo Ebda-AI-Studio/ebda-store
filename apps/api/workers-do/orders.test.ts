@@ -8,7 +8,9 @@ import type { StoreDO } from '../src/cf/store-do/store-do';
 // drive a wallet negative or exceed the hold cap, with NO row lock and no advisory lock.
 const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
 const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
-type Answer = { ok: true; json: string } | { ok: false; code: string; status: number };
+type Answer =
+  | { ok: true; json: string }
+  | { ok: false; code: string; status: number; meta?: Record<string, unknown> };
 const op = async (
   stub: ReturnType<typeof stubFor>,
   store: string,
@@ -55,11 +57,17 @@ describe('StoreDO.moneyOp orders', () => {
     const store = 'ord-archived';
     const stub = await seed(store, 5, "UPDATE products SET status = 'archived' WHERE id = 'p1'");
 
-    expect(await op(stub, store, 'createOrder', order())).toMatchObject({
+    const answer = await op(stub, store, 'createOrder', order());
+    expect(answer).toMatchObject({
       ok: false,
       status: 409,
       code: 'PRODUCT_UNAVAILABLE',
     });
+    // the answer carries the refused ids as an array, which is the shape the checkout marks lines with
+    // (repo-factory turns `meta` into AppError.details, and translateDoRefusal keeps it for this code)
+    expect(
+      answer.ok ? undefined : ((answer.meta as { productIds?: string[] })?.productIds ?? [])
+    ).toEqual(['p1']);
     expect(await num(stub, `SELECT count(*) AS n FROM orders`)).toBe(0);
     expect(await num(stub, `SELECT inventory AS n FROM products WHERE id = 'p1'`)).toBe(5);
   });
@@ -73,6 +81,20 @@ describe('StoreDO.moneyOp orders', () => {
     expect(await num(stub, `SELECT inventory AS n FROM products`)).toBe(0);
     expect(await num(stub, `SELECT count(*) AS n FROM orders`)).toBe(25);
     expect(await num(stub, `SELECT count(*) AS n FROM inventory_history`)).toBe(25);
+  });
+
+  it('inventory 1, 20 concurrent orders: exactly one wins, the count floors at 0, never negative', async () => {
+    // The Postgres file raced 20 concurrent decrements against a single unit; the DO does the check and the write in one
+    // step, so the same race must leave one order and a floor at zero.
+    const store = 'ord-last-unit';
+    const stub = await seed(store, 1);
+    const answers = await Promise.all(
+      Array.from({ length: 20 }, () => op(stub, store, 'createOrder', order()))
+    );
+    expect(codes(answers)).toEqual({ ok: 1, OUT_OF_STOCK: 19 });
+    expect(await num(stub, `SELECT inventory AS n FROM products`)).toBe(0);
+    expect(await num(stub, `SELECT count(*) AS n FROM orders`)).toBe(1);
+    expect(await num(stub, `SELECT count(*) AS n FROM inventory_history`)).toBe(1);
   });
 
   it('a coupon with 7 uses left, 40 concurrent orders: exactly 7 get it, usage_count never exceeds the limit', async () => {
@@ -169,6 +191,38 @@ describe('StoreDO.moneyOp orders', () => {
       await place(couponShop, 'ord-spelling-coupon', '+442079460959', once),
     ];
     expect(coupon.map(a => (a.ok ? 'ok' : a.code))).toEqual(['ok', 'COUPON_USER_LIMIT', 'ok']);
+  });
+
+  it('12 concurrent redemptions by ONE guest, the phone in three spellings: exactly one wins', async () => {
+    // The Postgres file raced 12 concurrent redemptions against a per-customer limit; on the DO the same race
+    // must still land on one order, because the count and the write are one step inside the DO.
+    const store = 'ord-coupon-race';
+    const stub = await seed(
+      store,
+      50,
+      `INSERT INTO coupons (id, store_id, code, name, type, value, usage_limit_per_user, scope_product_ids, scope_category_ids) VALUES ('c1', '$S', 'ONCE', 'x', 'fixed', 100, 1, '[]', '[]')`
+    );
+    // Egyptian spellings, which is what phoneVariants covers: +20..., 20... and the local 0... are one number
+    // (a foreign number's local form is not, by design - see phoneVariants in packages/shared/src/region).
+    const spellings = ['+201012345678', '201012345678', '01012345678'];
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        op(
+          stub,
+          store,
+          'createOrder',
+          order({
+            paymentMethod: 'cod',
+            couponCode: 'ONCE',
+            shippingAddress: { phone: spellings[i % spellings.length] },
+            holdCaps: { manual: 99 },
+          })
+        )
+      )
+    );
+    expect(codes(answers)).toEqual({ ok: 1, COUPON_USER_LIMIT: 11 });
+    expect(await num(stub, `SELECT count(*) AS n FROM orders WHERE coupon_code = 'ONCE'`)).toBe(1);
+    expect(await num(stub, `SELECT usage_count AS n FROM coupons`)).toBe(1);
   });
 
   // M11 (register row 1083): the remaining cases of the Postgres coupon-per-customer-limit file
