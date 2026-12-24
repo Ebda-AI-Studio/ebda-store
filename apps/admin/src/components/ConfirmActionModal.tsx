@@ -13,6 +13,11 @@ interface ConfirmActionModalProps {
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  /** Why the confirmed work failed: shown in place of the confirm button. */
+  error?: string;
+  /** a question the person has to answer before they can confirm */
+  children?: React.ReactNode;
+  confirmDisabled?: boolean;
 }
 
 /**
@@ -31,22 +36,33 @@ export function ConfirmActionModal({
   onConfirm,
   onClose,
   isLoading = false,
+  error,
+  children,
+  confirmDisabled = false,
 }: ConfirmActionModalProps) {
   return (
     <Modal isOpen={open} onClose={onClose} title={title} size="sm" layer="top">
       <p className="text-sm text-muted-foreground">{description}</p>
+      {children}
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-destructive-ink">
+          {error}
+        </p>
+      )}
       <div className="mt-6 flex justify-end gap-3">
         <Button variant="outline" onClick={onClose} disabled={isLoading}>
           {cancelLabel}
         </Button>
-        <Button
-          variant={variant === 'destructive' ? 'destructive' : 'default'}
-          onClick={onConfirm}
-          disabled={isLoading}
-          isLoading={isLoading}
-        >
-          {confirmLabel}
-        </Button>
+        {!error && (
+          <Button
+            variant={variant === 'destructive' ? 'destructive' : 'default'}
+            onClick={onConfirm}
+            disabled={isLoading || confirmDisabled}
+            isLoading={isLoading}
+          >
+            {confirmLabel}
+          </Button>
+        )}
       </div>
     </Modal>
   );

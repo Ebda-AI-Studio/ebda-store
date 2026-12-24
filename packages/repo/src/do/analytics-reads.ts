@@ -157,8 +157,13 @@ export function analyticsCustomersOp(db: SyncSql, storeId: string, a: Record<str
     num((db.all(sql, p)[0] as Record<string, unknown>).n);
   // A DO order's `customer_id` is the platform user id (the same id the Postgres `users` row had), so first-time / returning
   // buyers are counted over the orders, exactly as the Postgres query counts users that have orders.
-  const inWindow = `o.store_id = ?1 AND o.customer_id IS NOT NULL AND o.created_at >= ?2 AND o.created_at <= ?3`;
-  const earlier = `EXISTS (SELECT 1 FROM orders e WHERE e.store_id = ?1 AND e.customer_id = o.customer_id AND e.created_at < ?2)`;
+  // ... by the SAME orders as the sales (GROUP-A-1222 q50).
+  const sale = (a: string) =>
+    `${a}.deleted_at IS NULL AND ${revenueOrderPredicateSql(a, 'sqlite')}`;
+  const inWindow = `o.store_id = ?1 AND o.customer_id IS NOT NULL AND o.created_at >= ?2 AND o.created_at <= ?3 AND ${sale('o')}`;
+  // The `+` keeps SQLite on the (store, buyer) index. Without it the date range wins and every earlier order of the shop is
+  // walked for each order of the window (20,000 orders: seconds of rows per page load).
+  const earlier = `EXISTS (SELECT 1 FROM orders e WHERE e.store_id = ?1 AND e.customer_id = o.customer_id AND +e.created_at < ?2 AND ${sale('e')})`;
   const newCustomers = one(
     `SELECT COUNT(DISTINCT o.customer_id) AS n FROM orders o WHERE ${inWindow} AND NOT ${earlier}`,
     [storeId, start, end]
@@ -186,8 +191,9 @@ export function analyticsCustomersOp(db: SyncSql, storeId: string, a: Record<str
 /**
  * Buyer identities (QA98-ALIAS-1): orders grouped by (customer id, lowercased shipping email, shipping phone) with a count each,
  * so the API can fold guests into the ONE customer grouping (`CustomerGroups`) and count customers the way the list does.
- * `all` = not deleted, created in [startMs, endMs] (distinct customers); `paid` = paid since `sinceMs` (repeat buyers, the
- * the repeat-buyer population). Returns identity rows, never order rows.
+ * `all` = not deleted, created in [startMs, endMs], every state (the all-time count, as the Customers list shows people);
+ * `sales` = the same window, only the orders the sales count; `paid` = paid sales since `sinceMs` (repeat buyers).
+ * Returns identity rows, never order rows.
  */
 export function analyticsBuyerIdentitiesOp(
   db: SyncSql,
@@ -199,10 +205,11 @@ export function analyticsBuyerIdentitiesOp(
   let where: string;
   let params: unknown[];
   if (a.mode === 'paid') {
-    where = `o.store_id = ?1 AND o.payment_status = 'paid' AND o.created_at >= ?2`;
+    where = `o.store_id = ?1 AND o.deleted_at IS NULL AND ${revenueOrderPredicateSql('o', 'sqlite', { paidOnly: true })} AND o.created_at >= ?2`;
     params = [storeId, intArg(a.sinceMs, 'sinceMs')];
-  } else if (a.mode === 'all') {
+  } else if (a.mode === 'all' || a.mode === 'sales') {
     where = `o.store_id = ?1 AND o.deleted_at IS NULL AND o.created_at >= ?2 AND o.created_at <= ?3`;
+    if (a.mode === 'sales') where += ` AND ${revenueOrderPredicateSql('o', 'sqlite')}`;
     params = [storeId, intArg(a.startMs, 'startMs'), intArg(a.endMs, 'endMs')];
   } else throw new MoneyError('BAD_ARGS', 'mode', 400);
   return db
@@ -232,7 +239,7 @@ export function analyticsLowStockOp(db: SyncSql, storeId: string, a: Record<stri
       `SELECT p.id AS id, p.name AS name, p.name_ar AS nameAr, p.slug AS slug, p.sku AS sku, ${onHand} AS inventory, COUNT(*) OVER () AS totalMatches,
               (SELECT pi.url FROM product_images pi WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS imageUrl
          FROM products p
-        WHERE p.store_id = ?1 AND p.status = 'active' AND p.track_inventory = 1
+        WHERE p.store_id = ?1 AND p.deleted_at IS NULL AND p.status = 'active' AND p.track_inventory = 1
           AND ${onHand} <= ?2
         ORDER BY inventory ASC, p.id ASC LIMIT 20`,
       [storeId, threshold]

@@ -158,9 +158,9 @@ describe('every page exports metadata with a canonical', () => {
       // description; inner titles end in the short tail and stay SERP-length
       if (!studio)
         expect(meta.openGraph.description).toContain(
-          wa
-            ? 'Ebda Chat — ابدأ شات, by Ebda AI Studio (ebda.app)'
-            : 'Ebda Store — ابدأ ستور, by Ebda AI Studio (ebda.app)'
+          isEn
+            ? `${wa ? 'Ebda Chat — ابدأ شات' : 'Ebda Store — ابدأ ستور'}, by Ebda AI Studio (ebda.app)`
+            : `${wa ? 'ابدأ شات' : 'ابدأ ستور'}، من ابدأ ستوديو للذكاء الاصطناعي (ebda.app)`
         );
       // MKT-1130 (audit G6): no title carries the " (ebda.app)" suffix; an inner title ends in its product name
       expect(meta.title).not.toContain('(ebda.app)');
@@ -174,7 +174,8 @@ describe('every page exports metadata with a canonical', () => {
       expect(Object.keys(meta.alternates.languages).sort()).toEqual(['ar', 'en', 'x-default']);
       // the five /for/<vertical>/ pages carry their own card (scripts/make-og-verticals.mjs): 1200x630 PNG under 300 KB
       const vertical = page?.match(/^for\/(fashion|electronics|beauty|food|jewellery)$/)?.[1];
-      const card = vertical ? `/og/${vertical}.png` : wa ? '/og-whatsapp.png' : '/og.png';
+      const shared = isEn ? '/og-en.png' : '/og.png';
+      const card = vertical ? `/og/${vertical}.png` : wa ? '/og-whatsapp.png' : shared;
       expect(meta.openGraph.images[0].url).toBe(card);
       expect(meta.openGraph.videos).toBeUndefined();
       expect(meta.twitter.images[0]).toBe(meta.openGraph.images[0].url);

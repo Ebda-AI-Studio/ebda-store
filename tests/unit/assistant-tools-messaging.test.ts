@@ -30,7 +30,10 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));
@@ -438,6 +441,9 @@ describe('loyalty', () => {
     expect(t.inverse).toBeUndefined();
     expect(draft.payload).toMatchObject({ restore: { signupBonus: 100 } }); // the before value is still on the card
     void applied;
+    // row 3983: no birthday can be entered anywhere, so the bonus is not offered
+    expect(t.args.safeParse({ birthdayBonus: 900 }).success).toBe(false);
+    expect(t.description).not.toMatch(/birthday/i);
   });
 });
 

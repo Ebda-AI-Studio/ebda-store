@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { LoadedList } from '../../../../components/LoadedList';
 import { apiGet } from '../../../../lib/api';
 import { useFeatures } from '../../../../hooks/useFeatures';
 import { useT } from '@/i18n/useT';
@@ -33,11 +34,14 @@ export default function ShippingCarriersPage() {
 
   // Carrier configs state
   const [loading, setLoading] = useState(true);
-  const [configs, setConfigs] = useState<CarrierConfigRow[]>([]);
+  // null until the settings were read once: a card without them says "not connected", which a failed read does not prove.
+  const [configs, setConfigs] = useState<CarrierConfigRow[] | null>(null);
+  const [configsError, setConfigsError] = useState<string | null>(null);
 
   // Shipments state
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [shipmentsTotal, setShipmentsTotal] = useState(0);
+  const [shipmentsError, setShipmentsError] = useState<string | null>(null);
   const [shipmentsPage, setShipmentsPage] = useState(1);
   const shipmentsLimit = 10;
   const [carrierFilter, setCarrierFilter] = useState('all');
@@ -46,9 +50,10 @@ export default function ShippingCarriersPage() {
   // ─── Data Fetching ──────────────────────────────────────────────────────────
 
   const fetchConfigs = useCallback(async () => {
-    const { data } = await apiGet<{ configs: CarrierConfigRow[] }>(
+    const { data, error } = await apiGet<{ configs: CarrierConfigRow[] }>(
       `/api/v1/stores/${storeId}/shipping-carriers/configs`
     );
+    setConfigsError(error ? error.message : null);
     if (data?.configs) setConfigs(data.configs);
   }, [storeId]);
 
@@ -56,7 +61,12 @@ export default function ShippingCarriersPage() {
     const qs = new URLSearchParams({ page: String(shipmentsPage), limit: String(shipmentsLimit) });
     if (carrierFilter !== 'all') qs.set('carrier', carrierFilter);
     if (statusFilter !== 'all') qs.set('status', statusFilter);
-    const { data } = await apiGet<ShipmentsData>(`/api/v1/stores/${storeId}/shipments?${qs}`);
+    const { data, error } = await apiGet<ShipmentsData>(
+      `/api/v1/stores/${storeId}/shipments?${qs}`
+    );
+    setShipmentsError(error ? error.message : null);
+    // The rows on screen belong to the previous page or filter.
+    if (error) setShipments([]);
     if (data) {
       setShipments(
         (data.shipments || []).map(row => ({
@@ -109,17 +119,23 @@ export default function ShippingCarriersPage() {
             {tPage('intro')}
           </div>
 
-          {CARRIERS.map(entry => (
-            <CarrierConnectCard
-              key={entry.code}
-              entry={entry}
-              config={configs.find(c => c.carrier === entry.code)}
-              storeId={storeId}
-              onChanged={async () => {
-                await fetchConfigs();
-              }}
-            />
-          ))}
+          <LoadedList
+            error={configsError}
+            onRetry={() => void fetchConfigs()}
+            hasRows={configs !== null}
+          >
+            {CARRIERS.map(entry => (
+              <CarrierConnectCard
+                key={entry.code}
+                entry={entry}
+                config={configs?.find(c => c.carrier === entry.code)}
+                storeId={storeId}
+                onChanged={async () => {
+                  await fetchConfigs();
+                }}
+              />
+            ))}
+          </LoadedList>
 
           <ManualCarrierCard storeId={storeId} />
 
@@ -134,6 +150,8 @@ export default function ShippingCarriersPage() {
 
           <ShipmentsTable
             shipments={shipments}
+            error={shipmentsError}
+            onRetry={() => void fetchShipments()}
             total={shipmentsTotal}
             page={shipmentsPage}
             pages={shipmentsPages}

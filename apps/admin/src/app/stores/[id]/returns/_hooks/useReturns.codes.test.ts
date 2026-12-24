@@ -32,6 +32,11 @@ const NOT_ON_COMPLETION = new Set([
   // Merchant-opened return / partial refund only (STORE-QA-76): the order's store has no Durable Object, nothing left to refund.
   'RETURNS_NEED_DO_STORE',
   'NOTHING_REFUNDABLE',
+  // Amount-sized partial refund only (REFUND-LIKE-SHOPIFY-1221): translated under orders.detail.partialRefund.errors, not on completion.
+  'NO_REFUNDABLE_PAYMENT',
+  // Hand-booked partial refund without the typed amount: raised before complete(), worded in the partial refund window.
+  'REFUND_AMOUNT_UNCONFIRMED',
+  'STORE_CREDIT_OFF',
 ]);
 
 describe('return completion refusals are all translated (issue 2033)', () => {
@@ -56,6 +61,17 @@ describe('return completion refusals are all translated (issue 2033)', () => {
       c => !NOT_ON_COMPLETION.has(c) && !COMPLETE_ERROR_CODES.has(c)
     );
     expect(missing).toEqual([]);
+  });
+
+  it('staff without refund rights are told it needs the store owner, not to try again', () => {
+    const route = readFileSync(resolve(API, '../routes/return.routes.ts'), 'utf8');
+    expect(route).toContain("code: 'REFUND_PERMISSION_REQUIRED'");
+    expect(COMPLETE_ERROR_CODES.has('REFUND_PERMISSION_REQUIRED')).toBe(true);
+    type Cat = { returns: { messages: { completeErrors: Record<string, string> } } };
+    const text = (cat: unknown) =>
+      (cat as Cat).returns.messages.completeErrors.REFUND_PERMISSION_REQUIRED;
+    expect(text(en)).toBe('This step needs the store owner. Ask them to complete the return.');
+    expect(text(ar)).toBe('الخطوة دي محتاجة صاحب المتجر. اطلب منه يكمّل الإرجاع.');
   });
 
   it('every mapped code has copy in both locales', () => {

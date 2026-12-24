@@ -69,6 +69,8 @@ export function searchLogPurgeOp(
 
 export interface SearchInsightsResult {
   totals: { searches: number; zero: number };
+  /** Different terms in the window; `totals.searches - distinctTerms` is how many searches repeated one (row 4021). */
+  distinctTerms: number;
   terms: Array<{ term: string; searches: number; zero_results: number; last_result_count: number }>;
 }
 
@@ -83,7 +85,8 @@ export function searchInsightsOp(
   const zeroOnly = a.zeroOnly === true;
   const limit = intArg(a.limit ?? 50, 'limit', 1, 200);
   const t = db.all(
-    `SELECT COALESCE(SUM(searches), 0) AS searches, COALESCE(SUM(zero_results), 0) AS zero
+    `SELECT COALESCE(SUM(searches), 0) AS searches, COALESCE(SUM(zero_results), 0) AS zero,
+            COUNT(DISTINCT term) AS distinct_terms
        FROM search_query_daily WHERE store_id = ? AND date >= ?`,
     [storeId, since]
   )[0] as Record<string, unknown>;
@@ -101,6 +104,7 @@ export function searchInsightsOp(
   );
   return {
     totals: { searches: Number(t.searches ?? 0), zero: Number(t.zero ?? 0) },
+    distinctTerms: Number(t.distinct_terms ?? 0),
     terms: rows.map(r => ({
       term: String(r.term),
       searches: Number(r.searches),
@@ -392,8 +396,8 @@ export function analyticsImportFinishOp(
 /**
  * Wipe this store's five analytics tables and the copy ledger (including the done-marker) so the copy can start from a clean
  * slate. PRE-MARKER ONLY: before the D1 marker the DO's analytics tables hold nothing but copied rows (the API writes them to
- * Postgres until then), so nothing native is lost. The refusal after the marker is enforced where the D1 binding is: the
- * `__analytics` cutover route (apps/api/src/cf/cutover.ts) reads the marker and answers 409 before this op can run.
+ * Postgres until then), so nothing native is lost. The cutover is finished: the `__analytics` route (apps/api/src/cf/cutover.ts)
+ * no longer passes this op on (410).
  * `confirm` must equal the store id.
  */
 export function analyticsImportResetOp(

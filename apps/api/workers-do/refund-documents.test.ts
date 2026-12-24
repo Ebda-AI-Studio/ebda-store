@@ -186,10 +186,17 @@ async function seed(o: Opts = {}) {
     });
     for (const status of ['approved', 'received'])
       await op('returnStatus', { returnId, status, userId: 'u1' });
+    /** the figure the server gives the refund dialog for a refund outside the card (no delivery choice), read before paying */
+    const { outside } = await op('analyticsReturnFigures', { returnId });
     const args = { returnId, refundMethod: method, walletFeature };
     await op('returnClaim', args);
     const done = await op('returnFinish', { ...args, userId: 'u1' });
-    return { returnId: returnId as string, amount: done.refundAmount as number, which };
+    return {
+      returnId: returnId as string,
+      amount: done.refundAmount as number,
+      dialog: (outside.outside + outside.wallet) as number,
+      which,
+    };
   };
   type Ret = Awaited<ReturnType<typeof finishReturn>>;
   const wholeEvent = async () => {
@@ -354,7 +361,12 @@ describe('partial returns, and a full refund after them', () => {
       await f.returnEvent(a);
       expect((await f.docs()).map(d => d.total)).toEqual([5000, 7000]);
       const liability = code ? 12000 : 0;
-      if (code) expect(await f.net(code)).toBe(liability);
+      const expectLiability = async () =>
+        expect([await f.net('2150'), await f.net('2160')]).toEqual([
+          code === '2150' ? liability : 0,
+          code === '2160' ? liability : 0,
+        ]);
+      await expectLiability();
       expect(await f.cash()).toBe(SALE - (code ? 0 : 12000));
       // the kept shipping goes back last, in cash, as a refund of the whole order
       await f.op('refundBook', { orderId: f.oid });
@@ -362,7 +374,7 @@ describe('partial returns, and a full refund after them', () => {
       await f.wholeEvent();
       expect(await f.credited()).toBe(SALE);
       expect((await f.docs()).reduce((n, d) => n + d.vat, 0)).toBe(VAT);
-      if (code) expect(await f.net(code)).toBe(liability);
+      await expectLiability();
       expect(await f.cash()).toBe(liability); // the cash that became store credit was never paid out
       for (const c of ['4000', '4010', '2100', '4090', '5000']) expect(await f.net(c)).toBe(0);
       await f.balanced();
@@ -586,6 +598,22 @@ describe('a return of every line of an order with a coupon', () => {
       expect((await f.docs()).map(d => d.total)).toEqual([10000]);
       expect(await f.refunded()).toBe(10000);
       expect(await f.cash()).toBe(method === 'store_credit' ? 16000 : 6000);
+      await f.balanced();
+    });
+
+  // Row 3299: "the dialog says 180 while 120 is recorded" (18000 paid = 12000 of goods + 6000 delivery) and "a full cash return
+  // books the goods before the coupon". The dialog, the return, the receipt and the cash that left the books are one amount.
+  for (const [discount, back] of [
+    [0, 12000],
+    [2000, 10000],
+  ] as const)
+    it(`every line back in cash, coupon ${discount}: the figure given to the dialog, the record and the books all say ${back}`, async () => {
+      const f = await seed({ discount });
+      const r = await f.finishReturn(['a', 'b'], 'cash');
+      await f.returnEvent(r);
+      expect([r.dialog, r.amount]).toEqual([back, back]);
+      expect((await f.docs()).map(d => d.total)).toEqual([back]);
+      expect(f.total - (await f.cash())).toBe(back);
       await f.balanced();
     });
 

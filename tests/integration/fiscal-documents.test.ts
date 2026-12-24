@@ -17,7 +17,9 @@
  *     COD payment.
  *  8. Phones are stored as E.164.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import { prisma, runInTenantContext, withMoneyTx } from '@ebda/database';
 import { OrderService } from '@api/services/order.service';
 import { CartService } from '@api/services/cart.service';

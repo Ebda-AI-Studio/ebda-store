@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Souq pack, before asking for review.
 /**
  * Souq scenario matrix (Phase B2 Task 7): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs --template souq) x ar/en x the page list, per viewport
@@ -288,7 +289,8 @@ test('PLP fills the column: at 1280 the grid holds 4 cards of 200px or more, pho
   page,
 }) => {
   for (const store of LOOK_STORES) {
-    await open(page, store, 'en', '/products');
+    const catalogue = await open(page, store, 'en', '/products');
+    expect(catalogue.status(), `${store}: catalogue document`).toBe(200);
     const m = await page.evaluate(() => {
       const w = [...document.querySelectorAll('article[itemtype]')].map(a => {
         const r = a.getBoundingClientRect();
@@ -297,7 +299,7 @@ test('PLP fills the column: at 1280 the grid holds 4 cards of 200px or more, pho
       });
       return w;
     });
-    test.skip(m.length === 0, 'no cards');
+    expect(m.length, `${store}: seeded product cards`).toBeGreaterThanOrEqual(4);
     const vw = page.viewportSize()!.width;
     if (vw >= 1024) {
       for (const c of m) {
@@ -306,6 +308,10 @@ test('PLP fills the column: at 1280 the grid holds 4 cards of 200px or more, pho
       }
       // one row of cards shares one height (the CTA sits on the same baseline)
       const firstRow = m.filter(c => Math.abs(c.top - m[0]!.top) < 2);
+      expect(
+        firstRow.length,
+        `${store}: four cards fit in the first desktop row`
+      ).toBeGreaterThanOrEqual(4);
       expect(new Set(firstRow.map(c => Math.round(c.h))).size, `${store} row heights`).toBe(1);
     }
   }

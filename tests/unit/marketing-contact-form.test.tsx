@@ -42,7 +42,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
   const f = COPY[locale].contactPage.form;
 
   it('renders labelled, required fields, the three services, the privacy link and a real form action', () => {
-    const { container } = render(<ContactForm locale={locale} />);
+    const { container } = render(<ContactForm locale={locale} f={f} />);
     const form = container.querySelector('form')!;
     expect(form.getAttribute('method')).toBe('post');
     expect(form.getAttribute('action')).toBe(CONTACT_ENDPOINT);
@@ -79,7 +79,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
   });
 
   it('shows per-field errors with aria-describedby, focuses the first, and does not post', async () => {
-    const { container } = render(<ContactForm locale={locale} />);
+    const { container } = render(<ContactForm locale={locale} f={f} />);
     fireEvent.submit(container.querySelector('form')!);
     const name = container.querySelector<HTMLInputElement>('[name="name"]')!;
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'));
@@ -93,7 +93,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
   });
 
   it('rejects a bad phone and email locally with their own messages', async () => {
-    const { container } = render(<ContactForm locale={locale} />);
+    const { container } = render(<ContactForm locale={locale} f={f} />);
     fill(container, { phone: '123', email: 'nope' });
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() => expect(container.querySelector('.cf-err')).not.toBeNull());
@@ -104,7 +104,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
 
   it('posts JSON (honeypot + fill time included) and shows a role=status success with focus on it', async () => {
     reply(200, { success: true, data: { requestId: 'r1' } });
-    const { container } = render(<ContactForm locale={locale} />);
+    const { container } = render(<ContactForm locale={locale} f={f} />);
     fill(container);
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() => expect(container.querySelector('[aria-live="polite"] h3')).not.toBeNull());
@@ -127,7 +127,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
 
   it('never shows success when the API says the send failed; offers WhatsApp/email instead', async () => {
     reply(502, { success: false, error: { code: 'SEND_FAILED', message: 'x' } });
-    const { container } = render(<ContactForm locale={locale} />);
+    const { container } = render(<ContactForm locale={locale} f={f} />);
     fill(container);
     fireEvent.submit(container.querySelector('form')!);
     await waitFor(() => expect(container.querySelector('.cf-banner')).not.toBeNull());
@@ -144,7 +144,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
       success: false,
       error: { code: 'VALIDATION_ERROR', fields: { email: 'invalid_email' } },
     });
-    const a = render(<ContactForm locale={locale} />);
+    const a = render(<ContactForm locale={locale} f={f} />);
     fill(a.container);
     fireEvent.submit(a.container.querySelector('form')!);
     await waitFor(() =>
@@ -153,7 +153,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
     cleanup();
 
     reply(429, { success: false, error: { code: 'RATE_LIMITED' } });
-    const b = render(<ContactForm locale={locale} />);
+    const b = render(<ContactForm locale={locale} f={f} />);
     fill(b.container);
     fireEvent.submit(b.container.querySelector('form')!);
     await waitFor(() =>
@@ -162,7 +162,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
     cleanup();
 
     fetchMock.mockRejectedValue(new Error('offline'));
-    const c = render(<ContactForm locale={locale} />);
+    const c = render(<ContactForm locale={locale} f={f} />);
     fill(c.container);
     fireEvent.submit(c.container.querySelector('form')!);
     await waitFor(() =>
@@ -179,7 +179,7 @@ describe.each(['ar', 'en'] as const)('ContactForm (%s)', locale => {
   });
 
   it('has static no-JavaScript result panels for the redirect anchors', () => {
-    const { container } = render(<ContactForm locale={locale} />);
+    const { container } = render(<ContactForm locale={locale} f={f} />);
     expect(container.querySelector('#sent')!.textContent).toContain(f.sentH);
     expect(container.querySelector('#send-failed')!.textContent).toContain(f.failed);
   });

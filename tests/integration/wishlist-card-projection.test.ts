@@ -54,6 +54,9 @@ describe.skipIf(!hasDb)('public shared wishlist: card projection (C-01)', () => 
     expect(sized.variants).toHaveLength(2); // disabled one included: still a variant product
     expect(sized).toMatchObject({ inStock: true, acceptsBackorder: false });
     expect(sized.variants[0]).not.toHaveProperty('isActive');
+    // piastres, as stored (WISHLIST-UNIT-1222)
+    expect(sized.price).toBe(5000);
+    expect(sized.variants).toContainEqual(expect.objectContaining({ price: 5200 }));
 
     const out = byId.get(outId)!;
     expect(out.variants).toEqual([]);

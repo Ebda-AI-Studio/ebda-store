@@ -4,9 +4,8 @@ import { authenticate, authorize } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
 import { requireStoreAccess } from '../middleware/store-access';
 import { PagesService, canDeletePage } from '../services/pages.service';
-import { auditLog, publicLimiter } from '../middleware/security';
-import { revalidateStorefront } from '../lib/revalidate-storefront';
-import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
+import { auditLog, publicLimiter, writeLimiter } from '../middleware/security';
+import { purgeShopAfterWrite } from '../lib/shop-purge';
 import logger from '../lib/logger';
 import { tenantContext } from '../middleware/tenant-context';
 
@@ -22,14 +21,12 @@ const router = Router();
 router.param('storeId', tenantContext);
 
 /**
- * Drop the storefront's cached custom page and sitemap (both tagged pages:<storeId>) AFTER this request's write
- * commits: a purge fired inside the handler lets a storefront refetch that races it re-cache the old row
- * (60 s page TTL, 3600 s sitemap TTL). Same shape as PaymentService.clearCache.
+ * Drop the storefront's cached custom page and sitemap (both tagged pages:<storeId>) and the shop's stored pages, whose
+ * footer leaves out a page switched off. `purgeShopAfterWrite` runs AFTER this request's write commits: a purge fired
+ * inside the handler lets a storefront refetch that races it re-cache the old row (60 s page TTL, 3600 s sitemap TTL).
  */
 function purgePagesAfterCommit(storeId: string): void {
-  void deferAfterTenantCommit('pages.storefront-purge', async () =>
-    revalidateStorefront({ tags: [`pages:${storeId}`] })
-  );
+  void purgeShopAfterWrite(storeId, [`pages:${storeId}`]);
 }
 
 // Empty strings from controlled admin inputs are coerced to null so an
@@ -144,6 +141,29 @@ router.get(
   }
 );
 
+// POST /stores/:storeId/pages - create a NEW custom page, never overwriting (store_admin OK). Used to save the AI's page proposal after the
+// merchant reviewed it (register row 511). Saved unpublished unless `isPublished` is sent; an existing slug is 409 and untouched.
+const createSchema = upsertSchema.extend({ slug: z.string().trim().min(1).max(64) }).strict();
+router.post(
+  '/stores/:storeId/pages',
+  authenticate,
+  requireMfaEnrolled,
+  authorize('store_admin', 'super_admin'),
+  requireStoreAccess,
+  writeLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { storeId } = req.params;
+      const { slug, ...payload } = createSchema.parse(req.body);
+      const page = await PagesService.createOnly(storeId, slug, payload);
+      purgePagesAfterCommit(storeId);
+      res.status(201).json({ success: true, data: { page } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // PUT /stores/:storeId/pages/:slug - upsert a CMS page (store_admin OK)
 router.put(
   '/stores/:storeId/pages/:slug',
@@ -156,6 +176,17 @@ router.put(
       const { storeId, slug } = req.params;
       const payload = upsertSchema.parse(req.body);
       const page = await PagesService.upsert(storeId, slug, payload);
+      // PUT adds or edits a page; use one truthful verb for both outcomes.
+      // Like page.deleted, this goes to the platform feed with the authoritative route store in details.
+      await auditLog({
+        action: 'page.saved',
+        userId: req.user!.userId,
+        resourceType: 'page',
+        resourceId: page.slug,
+        details: { storeId, slug: page.slug },
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
       // Showing or editing a page (e.g. an imported hidden one) is visible at once, not after the TTL.
       purgePagesAfterCommit(storeId);
       res.json({ success: true, data: { page } });

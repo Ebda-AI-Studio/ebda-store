@@ -82,6 +82,21 @@ export const answerEngineProviderConfigs = sqliteTable('answer_engine_provider_c
 });
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const billingCycleRuns = sqliteTable(
+  'billing_cycle_runs',
+  {
+    day: text('day').notNull(),
+    mode: text('mode').notNull(),
+    startedAt: integer('started_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+    finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+    summaryJson: text('summary_json'),
+  },
+  t => [primaryKey({ columns: [t.day, t.mode] })]
+);
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const billingEvents = sqliteTable('billing_events', {
   id: text('id')
     .primaryKey()
@@ -726,6 +741,9 @@ export const stores = sqliteTable('stores', {
     .default('active'),
   billingSuspendedReason: text('billing_suspended_reason'),
   billingSuspendedAt: integer('billing_suspended_at', { mode: 'timestamp_ms' }),
+  platformSuspendedReason: text('platform_suspended_reason'),
+  platformSuspendedAt: integer('platform_suspended_at', { mode: 'timestamp_ms' }),
+  statusRevision: integer('status_revision').notNull().default(0),
   plan: text('plan', { enum: ['free', 'starter', 'professional', 'enterprise'] })
     .notNull()
     .default('starter'),

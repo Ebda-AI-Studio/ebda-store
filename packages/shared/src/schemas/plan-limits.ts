@@ -452,7 +452,9 @@ export function planLimitMessageKey(key: GatedLimitKey): string {
 export function planLimitMessage(
   key: GatedLimitKey,
   limit: number | boolean | null,
-  lang: 'en' | 'ar'
+  lang: 'en' | 'ar',
+  /** No plan on sale raises this count: say who to ask, never "upgrade". */
+  topPlan = false
 ): string {
   const n = typeof limit === 'number' ? String(limit) : '';
   const en: Record<GatedLimitKey, string> = {
@@ -488,7 +490,20 @@ export function planLimitMessage(
     wholesalePricing:
       'أسعار الجملة (شرائح الكمية وأسعار المجموعات وحسابات الجملة) غير متاحة في باقتك. قم بالترقية إلى باقة الأعمال لاستخدامها.',
   };
-  return (lang === 'ar' ? ar : en)[key];
+  const text = (lang === 'ar' ? ar : en)[key];
+  // at a count no plan raises: the whole line again, so the Arabic keeps one register
+  const stores = `store${n === '1' ? '' : 's'}`;
+  const top: Partial<Record<GatedLimitKey, [string, string]>> = {
+    maxProducts: [`${n} products`, `${n} منتج`],
+    maxStaff: [`${n} staff members`, `${n} عضو في الفريق`],
+    maxStorageMb: [`${n} MB of storage`, `${n} ميجا مساحة تخزين`],
+    maxStores: [`${n} ${stores}`, `${n} متجر`],
+  };
+  const what = topPlan ? top[key] : undefined;
+  if (!what) return text;
+  return lang === 'ar'
+    ? `باقتك بتسمح بـ ${what[1]} بالكتير. لو محتاج أكتر، كلّم ابدأ ستور.`
+    : `Your plan allows up to ${what[0]}. If you need more, contact Ebda Store.`;
 }
 
 const ANALYTICS_RANK: Record<string, number> = { basic: 0, standard: 1, advanced: 2 };

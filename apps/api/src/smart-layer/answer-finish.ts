@@ -36,6 +36,10 @@ type FinishDeps = {
   registry: RegistryView;
   sources: BindingSource[];
   domains: string[];
+  /** A sentence that names or links a screen this shop does not have (deferred-screens.ts). */
+  hides?: (sentence: string) => boolean;
+  /** Extra store figures for THIS sentence only, as ordinary facts: they never back a billing or legal claim (customer-figures.ts). */
+  alsoFacts?: (sentence: string) => string[];
 };
 export type Finished = { text: string; damaged: boolean };
 
@@ -217,6 +221,7 @@ function settle(
   slot: SlotCheck,
   inList: boolean
 ): string | null {
+  if (d.hides?.(s0)) return null;
   let s = s0;
   for (let i = 0; i < 8; i++) {
     if (slot(s)) return null;
@@ -236,7 +241,8 @@ function settle(
     } else if (allowLinks([{ kind: 'text', text: s }], d.domains).removed.length)
       next = plainAddress(s, ev);
     else {
-      const claim = checkBindingClaims(s, d.sources, ev.facts, ev.typedFacts).removed[0];
+      const facts = [...ev.facts, ...(d.alsoFacts?.(s) ?? [])];
+      const claim = checkBindingClaims(s, d.sources, facts, ev.typedFacts).removed[0];
       if (!claim) return s;
       next = claim.reason === 'policy_term' ? asInstruction(s, ev) : null;
       // asked about our plans, prices or terms: the engine's pointer to that page IS the honest answer, a whole sentence (in a list it would drop the step)
@@ -253,7 +259,7 @@ function unquoteAny(s: string, inner: string, ev: TurnEvidence): string | null {
 }
 
 const DANGLING =
-  /(?:\b(?:at|to|in|on|see|here|from|for|is|the|open|guide|page|reads?|named|called)|(?:^|\s)(?:في|من|على|هنا|شوف|افتح|اسمه|اسمها|الدليل ده|الصفحة دي))\s*[:：]?\s*[.,،!?؟]*\s*$/iu;
+  /(?:\b(?:at|to|in|on|see|here|from|for|is|the|open|guide|page|reads?|named|called|per|via|under)|(?:^|\s)(?:في|من|على|هنا|شوف|افتح|اسمه|اسمها|حسب|الدليل ده|الصفحة دي))\s*[:：]?\s*[.,،!?؟]*\s*$/iu;
 /** A sentence that only makes sense after the one before it. */
 const LEANS =
   /^(?:alternatively|otherwise|or|also|then|instead|after that|it|this|that|these|but|however)\b|^(?:أو|او|وكمان|كمان|وبعدين|بعدين|بعد كده|بدل كده|وإلا|والا|لكن|بس|وده|ودي|ده|دي)(?=[\s،,])/iu;

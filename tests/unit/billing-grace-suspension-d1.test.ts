@@ -42,7 +42,9 @@ vi.mock('../../apps/api/src/lib/definer', () => ({
   getEntityStoreId: async () => '11111111-1111-4111-8111-111111111111',
   getBillingRefundStoreId: async () => null,
 }));
-vi.mock('../../apps/api/src/middleware/security', () => ({
+vi.mock('../../apps/api/src/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn(async () => undefined),
 }));
 // The store row's own suspension (Postgres/DO side, bust caches, owner cascade) is account.service's job and is covered
@@ -53,6 +55,12 @@ vi.mock('../../apps/api/src/services/billing/account.service', () => ({
   suspendForBilling: (id: string) => h.suspend!(id),
   restoreFromBilling: (id: string, reason: string) => {
     h.restored.push(`${id}:${reason}`);
+    return h.restore!(id);
+  },
+  // The cycle now reopens through reconcileStoreAccess, which ends the pause for the store and its covered shops. Without this
+  // the import is undefined here and the cycle's per-subscription catch swallowed it, so `restored` stayed empty.
+  reconcileStoreAccess: (id: string) => {
+    h.restored.push(`${id}:unpaid`);
     return h.restore!(id);
   },
 }));

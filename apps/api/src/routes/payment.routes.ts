@@ -15,9 +15,17 @@ import {
   storefrontOrigin,
 } from '@ebda/shared';
 import { assertGoldPaymentAllowed } from '../services/gold-rate/payment-policy';
+import { redactPaymentForCustomer } from '../services/gold-rate/public';
 import { z } from 'zod/v3';
 import { CardTestingGuard } from '../services/card-testing-guard.service';
 import { PaymentService } from '../services/payment-providers/payment.factory';
+import {
+  checkEarlierAttempts,
+  claimPayLock,
+  paymentNotConfirmed,
+  sameLink,
+  type PayLock,
+} from '../services/payment-pay-check';
 import { PaymentProvider, Currency } from '../services/payment-providers/types';
 import { authenticate, optionalAuthenticate, rejectImpersonated } from '../middleware/auth';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
@@ -30,6 +38,7 @@ import {
   auditLogStrict,
   uploadLimiter,
   dailyUploadLimiter,
+  adminReadLimiter,
 } from '../middleware/security';
 import { config } from '../config';
 import { getAuthUser, resolvePublicStoreId } from '../utils/store-helpers';
@@ -70,7 +79,7 @@ import { enabledMethods, METHOD_LABELS } from '../services/payment-providers/pro
 import { PaymentProviderError } from '../services/payment-providers/types';
 import { paymentWebhookUrl } from '../services/payment-providers/webhook-url';
 import { customersById, runInStoreCtx } from '../lib/jobs/store-db';
-import { idempotencyKeyOf, withIdempotencyKey } from '../lib/money-idempotency';
+import { idempotencyKeyOf, opKey, withIdempotencyKey } from '../lib/money-idempotency';
 import { refundMayHaveExecuted } from '../services/payment-providers/refund-outcome';
 const router = Router();
 
@@ -222,6 +231,9 @@ async function readPayment<T>(
 // ==========================================
 // Routes
 // ==========================================
+
+/** The gateway's own references go to the merchant's side only; every other role reads the shopper's copy. */
+const seesGatewayRefs = (role: string) => role === 'super_admin' || role === 'store_admin';
 
 /**
  * GET /payments/config
@@ -409,6 +421,9 @@ router.post(
     // provider holds a live invoice whose Payment row never became durable
     // (issue 2360).
     let acceptedInvoice: OrphanedProviderInvoice | null = null;
+    // The lock is freed BEFORE every answer (the Worker may drop work left after it, and the key would then live 120 s),
+    // and only once no call to the payment company is still running. `finally` is the backstop.
+    let payLock: PayLock | null = null;
 
     try {
       const data = createPaymentSchema.parse(req.body);
@@ -433,6 +448,8 @@ router.post(
       // SECURITY DEFINER lookup (strict RLS shows a contextless read nothing), then
       // every read happens inside that store's scope.
       const orderStoreId = await getOrderStoreId(data.orderId);
+      // taken before anything is read: a second tap must not act on the first one's old picture
+      payLock = orderStoreId ? await claimPayLock(orderStoreId, data.orderId) : null;
       const order = orderStoreId
         ? await readOrderForPayment(
             orderStoreId,
@@ -443,6 +460,7 @@ router.post(
         : null;
 
       if (!order) {
+        await payLock?.release();
         res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'Order not found' },
@@ -456,7 +474,23 @@ router.post(
       // checkout turns into the order's confirmation.
       const refusal = paymentRefusal(order);
       if (refusal) {
+        await payLock?.release();
         res.status(409).json({ success: false, error: refusal });
+        return;
+      }
+
+      // PAY-CHECK-BEFORE-RETRY-1222: the payment company is asked about every earlier online attempt first. It throws
+      // when nothing may open, before `rollbackContext` is set, so a refusal never cancels the order.
+      const earlier = await checkEarlierAttempts(order.storeId, order.id, payLock!);
+      if (earlier.waiting.length > 0) {
+        const link = sameLink(
+          earlier,
+          data.provider ?? (await PaymentService.getDefaultProvider(order.storeId)) ?? undefined
+        );
+        if (!link) throw paymentNotConfirmed();
+        await assertPaymentRoutable(order.storeId, link.paymentId);
+        await payLock?.release();
+        res.json({ success: true, data: link.data });
         return;
       }
 
@@ -481,6 +515,7 @@ router.post(
           existingPayment.status
         );
         if (settled) {
+          await payLock?.release();
           res.status(409).json({ success: false, error: ORDER_ALREADY_PAID });
           return;
         }
@@ -489,6 +524,7 @@ router.post(
           // Replay the original COD response — the fee was applied on the
           // first call and must not stack. (A Durable Object COD row carries the same metadata.)
           const meta = (existingPayment.metadata ?? {}) as Record<string, unknown>;
+          await payLock?.release();
           res.json({
             success: true,
             data: {
@@ -504,6 +540,7 @@ router.post(
           await assertPaymentRoutable(order.storeId, existingPayment.id);
           // Same InstaPay hold, same instructions: nothing is created twice.
           const view = await InstapayService.getInstructions(order.storeId, order.id);
+          await payLock?.release();
           res.json({
             success: true,
             data: {
@@ -519,12 +556,15 @@ router.post(
         ).instruction;
         if (
           existingPayment.provider === data.provider &&
-          (existingPayment.paymentUrl || existingInstruction)
+          (existingPayment.paymentUrl || existingInstruction) &&
+          // a link the company says is finished is never offered again
+          !earlier.dead.has(existingPayment.transactionId ?? '')
         ) {
           // the live invoice is handed out again only when its gateway reference routes (a webhook must find this store)
           await assertPaymentRoutable(order.storeId, existingPayment.id);
           // Same provider, live invoice already minted — hand back the
           // existing paymentUrl (or Fawry reference code) instead of creating a second invoice.
+          await payLock?.release();
           res.json({
             success: true,
             data: {
@@ -572,6 +612,7 @@ router.post(
       // gateway or courier collection. Refuse rather than mint an invoice for
       // money that has already been paid (a replayed or stale checkout).
       if (walletAmount > 0 && order.total - walletAmount <= 0) {
+        await payLock?.release();
         res.status(409).json({
           success: false,
           error: {
@@ -587,6 +628,7 @@ router.post(
       // that transaction's cap. Existing same-provider live retries returned
       // above remain compatible for legacy orders without the marker.
       if ((data.provider === 'cod' || data.provider === 'instapay') && !order.manualHoldAdmitted) {
+        await payLock?.release();
         res.status(409).json({
           success: false,
           error: {
@@ -994,6 +1036,7 @@ router.post(
 
       // Only now do the bytes go out, so a 200 here means the payment row is
       // durable and visible to every other connection.
+      await payLock?.release();
       res.status(paymentResponse.status).json(paymentResponse.body);
     } catch (error) {
       // Compensating rollback: if the order was committed (cart cleared,
@@ -1015,6 +1058,8 @@ router.post(
       // Independent of the rollback: an order that was not rolled back (no
       // session header) still has no Payment row behind a live invoice.
       if (acceptedInvoice) await alertOrphanedProviderInvoice(acceptedInvoice);
+      // after the rollback, so the next request never meets an order that is being undone
+      await payLock?.release();
       // A provider outage (or a gateway the merchant has not finished setting up) reaches the client
       // as a 503 with a code the checkout maps to "choose another method"; a gateway that REFUSED
       // the request is a 502 with a generic message (the gateway's own reason stays in the log).
@@ -1047,6 +1092,8 @@ router.post(
         return;
       }
       next(error);
+    } finally {
+      await payLock?.release();
     }
   }
 );
@@ -1187,6 +1234,7 @@ router.post(
 router.get(
   '/status/:transactionId',
   authenticate,
+  adminReadLimiter, // each call asks the gateway
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { transactionId } = req.params;
@@ -1252,7 +1300,7 @@ router.get(
 
       res.json({
         success: true,
-        data: status,
+        data: seesGatewayRefs(user.role) ? status : redactPaymentForCustomer(status),
       });
     } catch (error) {
       next(error);
@@ -1276,13 +1324,16 @@ router.post(
       const data = refundSchema.parse(req.body);
       const user = getAuthUser(req);
       // Same Idempotency-Key -> the first answer again, never a second refund (review M-8, Ruling NZ-MONEY-3). The key is
-      // scoped to the caller and the transaction, so another payment or another user never collides with it.
+      // scoped to the caller and the transaction, so another payment or another user never collides with it. REQUIRED, as on
+      // the order refund (#628): without one a repeated partial refund reads as a new one.
       const idem = idempotencyKeyOf(req.header('idempotency-key'));
       const out = await withIdempotencyKey(
         `refund:${user.userId}:${data.transactionId}`,
         idem,
-        () => refundOnce(data, user, req),
-        refundMayHaveExecuted
+        // the claim also carries the key, so a second claim under it is refused even if the key store lost it
+        () => refundOnce(data, user, req, opKey(`payments-refund:${data.transactionId}`, idem!)),
+        refundMayHaveExecuted,
+        { required: true }
       );
       res.json({ success: true, data: { refund: out.value } });
     } catch (error) {
@@ -1295,7 +1346,8 @@ router.post(
 async function refundOnce(
   data: z.infer<typeof refundSchema>,
   user: ReturnType<typeof getAuthUser>,
-  req: Request
+  req: Request,
+  attemptKey: string
 ) {
   // Bootstrap lookup OUTSIDE runInTenantContext: the store is not known yet and a
   // contextless read shows nothing under strict RLS, so the definer maps the provider
@@ -1399,6 +1451,7 @@ async function refundOnce(
           transactionId: data.transactionId,
           amount: data.amount,
           reason: data.reason,
+          attemptKey,
         },
         data.provider,
         refundStoreId
@@ -1517,6 +1570,13 @@ router.post(
         return;
       }
 
+      // a closed order hands out no link or pay code, a waiting attempt's included
+      const refusal = paymentRefusal(payment.order);
+      if (refusal) {
+        res.status(409).json({ success: false, error: refusal });
+        return;
+      }
+
       // A retry is another online attempt: same card-testing budgets as /create.
       await CardTestingGuard.assertAllowed({
         storeId: payment.order.storeId,
@@ -1526,14 +1586,42 @@ router.post(
         sessionId: req.headers['x-session-id'] as string | undefined,
       });
 
-      // No request transaction: the service reads in a short scope, calls the gateway with
-      // nothing held, then records in a short transaction.
-      const result = await PaymentService.retryPayment(paymentId, provider, payment.order.storeId);
+      // PAY-CHECK-BEFORE-RETRY-1222: ask the payment company about the earlier attempt before opening another.
+      const payLock = await claimPayLock(payment.order.storeId, payment.order.id);
+      try {
+        const earlier = await checkEarlierAttempts(
+          payment.order.storeId,
+          payment.order.id,
+          payLock
+        );
+        if (earlier.waiting.length > 0) {
+          const link = sameLink(earlier, provider ?? payment.provider);
+          if (!link) throw paymentNotConfirmed();
+          await payLock.release();
+          res.json({ success: true, data: link.data });
+          return;
+        }
 
-      res.json({
-        success: true,
-        data: result,
-      });
+        // No request transaction: the service reads in a short scope, calls the gateway with
+        // nothing held, then records in a short transaction.
+        const result = await PaymentService.retryPayment(
+          paymentId,
+          provider,
+          payment.order.storeId
+        );
+
+        await payLock.release();
+        // a shopper's route: the new hosted link is theirs to follow, the gateway's invoice reference is not
+        const { invoiceId: _invoiceId, ...shown } = result;
+        void _invoiceId;
+        res.json({
+          success: true,
+          data: shown,
+        });
+      } finally {
+        // a throw reaches next() only after this has run
+        await payLock.release();
+      }
     } catch (error) {
       next(error);
     }
@@ -1547,6 +1635,7 @@ router.post(
 router.get(
   '/order/:orderId',
   authenticate,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orderId } = req.params;
@@ -1586,7 +1675,12 @@ router.get(
 
       res.json({
         success: true,
-        data: { payment },
+        data: {
+          payment:
+            !payment || seesGatewayRefs(user.role)
+              ? payment
+              : redactPaymentForCustomer(payment, order),
+        },
       });
     } catch (error) {
       next(error);
@@ -1619,54 +1713,59 @@ async function resolvePaymentEventsStoreD1(
   return access.ok ? { storeId, paymentId } : null;
 }
 
-router.get('/:id/events', authenticate, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const user = getAuthUser(req);
-    const { id: paymentId } = req.params;
+router.get(
+  '/:id/events',
+  authenticate,
+  adminReadLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = getAuthUser(req);
+      const { id: paymentId } = req.params;
 
-    // The payment's store is found by a GUARDED definer (an active super_admin, or the owner /
-    // staff of that payment's store; anyone else sees "not found"), then the events are read
-    // inside that store's scope. Under strict RLS a contextless read would see no row at all.
-    // After the `access` cutover the Postgres definer's staff branch reads a frozen/emptied copy, so access is decided from
-    // D1 instead: the payment's store by exact id, then the same gate every admin route uses (owner, live staff, super_admin).
-    const owner = (await onAccessD1())
-      ? await resolvePaymentEventsStoreD1(user, paymentId)
-      : await resolvePaymentEventsStore({ actorUserId: user.userId, paymentId });
-    if (!owner) {
-      res.status(404).json({
-        success: false,
-        error: { code: 'NOT_FOUND', message: 'Payment not found' },
-      });
-      return;
+      // The payment's store is found by a GUARDED definer (an active super_admin, or the owner /
+      // staff of that payment's store; anyone else sees "not found"), then the events are read
+      // inside that store's scope. Under strict RLS a contextless read would see no row at all.
+      // After the `access` cutover the Postgres definer's staff branch reads a frozen/emptied copy, so access is decided from
+      // D1 instead: the payment's store by exact id, then the same gate every admin route uses (owner, live staff, super_admin).
+      const owner = (await onAccessD1())
+        ? await resolvePaymentEventsStoreD1(user, paymentId)
+        : await resolvePaymentEventsStore({ actorUserId: user.userId, paymentId });
+      if (!owner) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Payment not found' },
+        });
+        return;
+      }
+
+      const events = await readPayment(owner.storeId, db =>
+        db.paymentEvent.findMany({
+          where: { storeId: owner.storeId, paymentId: owner.paymentId },
+          orderBy: { occurredAt: 'desc' },
+          select: {
+            id: true,
+            eventType: true,
+            fromStatus: true,
+            toStatus: true,
+            provider: true,
+            // providerPayload is intentionally omitted from the LIST shape —
+            // payloads can be large + may contain PII. The single-event
+            // endpoint below returns it gated to super_admin.
+            details: true,
+            triggeredByUserId: true,
+            occurredAt: true,
+            createdAt: true,
+          },
+          take: 200,
+        })
+      );
+
+      res.json({ success: true, data: { events } });
+    } catch (error) {
+      next(error);
     }
-
-    const events = await readPayment(owner.storeId, db =>
-      db.paymentEvent.findMany({
-        where: { storeId: owner.storeId, paymentId: owner.paymentId },
-        orderBy: { occurredAt: 'desc' },
-        select: {
-          id: true,
-          eventType: true,
-          fromStatus: true,
-          toStatus: true,
-          provider: true,
-          // providerPayload is intentionally omitted from the LIST shape —
-          // payloads can be large + may contain PII. The single-event
-          // endpoint below returns it gated to super_admin.
-          details: true,
-          triggeredByUserId: true,
-          occurredAt: true,
-          createdAt: true,
-        },
-        take: 200,
-      })
-    );
-
-    res.json({ success: true, data: { events } });
-  } catch (error) {
-    next(error);
   }
-});
+);
 
 /**
  * GET /payments/events/:eventId/payload
@@ -1678,6 +1777,7 @@ router.get('/:id/events', authenticate, async (req: Request, res: Response, next
 router.get(
   '/events/:eventId/payload',
   authenticate,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const user = getAuthUser(req);

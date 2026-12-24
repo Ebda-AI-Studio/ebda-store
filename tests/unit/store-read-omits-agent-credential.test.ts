@@ -23,13 +23,15 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { findUniqueMock, findManyMock, countMock, redisGetMock, redisSetMock } = vi.hoisted(() => ({
-  findUniqueMock: vi.fn(),
-  findManyMock: vi.fn(),
-  countMock: vi.fn(),
-  redisGetMock: vi.fn(),
-  redisSetMock: vi.fn(),
-}));
+const { findUniqueMock, findManyMock, countMock, redisGetMock, redisSetMock, productCountMock } =
+  vi.hoisted(() => ({
+    productCountMock: vi.fn(async (_args: unknown) => 0),
+    findUniqueMock: vi.fn(),
+    findManyMock: vi.fn(),
+    countMock: vi.fn(),
+    redisGetMock: vi.fn(),
+    redisSetMock: vi.fn(),
+  }));
 
 vi.mock('@ebda/database', () => ({
   prisma: {
@@ -47,7 +49,7 @@ vi.mock('@ebda/database', () => ({
     fn({
       // the transaction client is the same fake client, plus the zero counts
       ...(await import('@ebda/database')).prisma,
-      product: { count: async () => 0 },
+      product: { count: productCountMock },
       category: { count: async () => 0 },
       order: { count: async () => 0 },
     }),
@@ -83,6 +85,7 @@ vi.mock('../../apps/api/src/services/accounting/account.service', () => ({
   seedCoaForStore: vi.fn(),
 }));
 
+import { ALL_STORES } from '../../apps/api/src/lib/store-owner';
 import { StoreService } from '../../apps/api/src/services/store.service';
 
 const STORE_ID = '11111111-1111-1111-1111-111111111111';
@@ -112,8 +115,16 @@ describe('StoreService never selects the StoreCredential row at a wide read', ()
     noCredentials(findUniqueMock.mock.calls[0]);
   });
 
+  // Row 3304's class: the product count the store list (and the assistant's "my stores") shows leaves deleted products out.
+  it('getById counts products without the deleted ones', async () => {
+    await StoreService.getById(STORE_ID);
+    expect(productCountMock).toHaveBeenCalledWith({
+      where: { storeId: STORE_ID, deletedAt: null },
+    });
+  });
+
   it('list does not ask Prisma for the credential row', async () => {
-    await StoreService.list({});
+    await StoreService.list({ ownerId: ALL_STORES });
     noCredentials(findManyMock.mock.calls[0]);
   });
 

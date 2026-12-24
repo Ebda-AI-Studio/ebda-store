@@ -17,6 +17,9 @@ export interface UserRow {
   mfa_backup_codes: string;
   mfa_last_step: number | null;
   token_version: number;
+  updated_at: string;
+  /** Epoch ms, set by a database trigger on every password write; null = unchanged since migration 0011. */
+  password_changed_at: number | null;
 }
 
 export interface SessionRow {
@@ -251,8 +254,17 @@ export async function revokeAllForUser(
   userId: string,
   reason: string
 ): Promise<void> {
+  await db.batch(revokeAllStatements(db, userId, reason));
+}
+
+/** The same sign-out, as statements for a batch that does more. */
+function revokeAllStatements(
+  db: D1Database,
+  userId: string,
+  reason: string
+): D1PreparedStatement[] {
   const now = nowMs();
-  await db.batch([
+  return [
     db
       .prepare(
         `UPDATE sessions SET revoked_at = ?2, revoked_reason = ?3 WHERE user_id = ?1 AND revoked_at IS NULL`
@@ -263,7 +275,33 @@ export async function revokeAllForUser(
         `UPDATE refresh_tokens SET revoked_at = ?2, revoked_reason = COALESCE(revoked_reason, ?3) WHERE user_id = ?1 AND revoked_at IS NULL`
       )
       .bind(userId, iso(now), reason),
-  ]);
+  ];
+}
+
+/**
+ * The same sign-out, as statements for a batch that also closes a lost-device request: they act only when that batch closed it at
+ * `now`, so the factor is never gone while a session from before it lives on.
+ */
+export function revokeAllIfRecoveredStatements(
+  db: D1Database,
+  userId: string,
+  reason: string,
+  requestId: string,
+  now: number
+): D1PreparedStatement[] {
+  const closed = `EXISTS (SELECT 1 FROM mfa_recovery_requests WHERE id = ?4 AND completed_at = ?5)`;
+  return [
+    db
+      .prepare(
+        `UPDATE sessions SET revoked_at = ?2, revoked_reason = ?3 WHERE user_id = ?1 AND revoked_at IS NULL AND ${closed}`
+      )
+      .bind(userId, now, reason, requestId, now),
+    db
+      .prepare(
+        `UPDATE refresh_tokens SET revoked_at = ?2, revoked_reason = COALESCE(revoked_reason, ?3) WHERE user_id = ?1 AND revoked_at IS NULL AND ${closed}`
+      )
+      .bind(userId, iso(now), reason, requestId, now),
+  ];
 }
 
 /** Sign out every session of the user EXCEPT `keepSid` (the one that just made a security change), refresh tokens included. */
@@ -316,14 +354,22 @@ export async function isSessionRevoked(db: D1Database, sid: string): Promise<boo
 /**
  * Strip every second factor and credential an attacker could have planted before the mailbox owner proved control of
  * the address (pre-hijacking), and end every session. Run on the first email verification of a previously unverified
- * account, on a password reset of such an account, and when a new signup overwrites it.
+ * account and on a password reset of such an account.
+ *
+ * `markVerified` is the update that sets `email_verified`. It is part of the batch: were it saved alone and the clean-up then
+ * failed, the next try would find a verified account and leave what was planted.
  */
 export async function purgeCredentials(
   db: D1Database,
   userId: string,
-  reason: string
+  reason: string,
+  markVerified: D1PreparedStatement
 ): Promise<void> {
+  // One batch, sessions first: with a gap in either order, a live session could register a new passkey after the delete, or a
+  // planted passkey could open a new session after the sign-out.
   await db.batch([
+    markVerified,
+    ...revokeAllStatements(db, userId, reason),
     db.prepare(`DELETE FROM passkey_credentials WHERE user_id = ?1`).bind(userId),
     db
       .prepare(
@@ -332,7 +378,6 @@ export async function purgeCredentials(
       .bind(userId),
     db.prepare(`DELETE FROM challenges WHERE user_id = ?1`).bind(userId),
   ]);
-  await revokeAllForUser(db, userId, reason);
 }
 
 /** Single-use TOTP step: true only for the first acceptance of a step newer than the last one accepted. */
@@ -379,9 +424,12 @@ async function remainingFor(db: D1Database, userId: string, email: string | null
       .first<{ n: number }>();
     n += a?.n ?? 0;
   }
-  // admin_audit keeps the event (Ruling ID-20) but never the erased address.
+  // The audit trails keep the event (Ruling ID-20) but never the erased address.
   const au = await db
-    .prepare(`SELECT count(*) AS n FROM admin_audit WHERE user_id = ?1 AND email <> 'erased'`)
+    .prepare(
+      `SELECT (SELECT count(*) FROM admin_audit WHERE user_id = ?1 AND email <> 'erased')
+            + (SELECT count(*) FROM mfa_recovery_audit WHERE user_id = ?1 AND email <> 'erased') AS n`
+    )
     .bind(userId)
     .first<{ n: number }>();
   n += au?.n ?? 0;
@@ -409,6 +457,7 @@ export async function eraseIdentity(
     db.prepare(`DELETE FROM users WHERE id = ?1`).bind(userId),
     // The platform-admin audit trail survives an erasure, pseudonymised (Ruling ID-20).
     db.prepare(`UPDATE admin_audit SET email = 'erased' WHERE user_id = ?1`).bind(userId),
+    db.prepare(`UPDATE mfa_recovery_audit SET email = 'erased' WHERE user_id = ?1`).bind(userId),
   ];
   if (email)
     statements.push(
@@ -453,7 +502,8 @@ export async function exportIdentity(
       `SELECT id, credential_id, transports, device_type, backed_up, rp_id, name, created_at, last_used_at FROM passkey_credentials WHERE user_id = ?1 ORDER BY created_at`
     ),
     admin_audit: await all(
-      `SELECT event, email, actor, at, detail FROM admin_audit WHERE user_id = ?1 ORDER BY at`
+      `SELECT event, email, actor, at, detail FROM admin_audit WHERE user_id = ?1
+       UNION ALL SELECT event, email, actor, at, detail FROM mfa_recovery_audit WHERE user_id = ?1 ORDER BY at`
     ),
   };
 }

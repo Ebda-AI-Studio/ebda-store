@@ -71,6 +71,8 @@ const SAFE_CALL = /^(mask|redact|hash)/i;
  * adding a line.
  */
 const REVIEWED_SPREADS: Record<string, string> = {
+  'apps/api/src/cf/store-do/store-do.ts|message':
+    'booksFault(): every caller passes a fixed string, or an order id with a try count and a result code, plus the raw error of the books run (database and ledger errors; bound values are not part of them): no name, email or phone',
   'apps/api/src/lib/inngest/functions/weekly-summary.ts|counts':
     'per-outcome store counts (a Record<StoreOutcome, number> built from numbers only): no store name, id, email or phone',
   'apps/api/src/lib/inngest/sweep-run-log.ts|numbers':

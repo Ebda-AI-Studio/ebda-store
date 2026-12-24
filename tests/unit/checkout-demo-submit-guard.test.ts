@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import ts from 'typescript';
 import { join } from 'node:path';
 import {
+  callsTo,
   code,
   containsCall,
+  enclosingFunctionName,
   findFunction,
   hasTopLevelReturn,
   indexOfStatement,
@@ -26,12 +28,19 @@ describe('CheckoutClient.handleSubmit on a demo store', () => {
   it('returns before createOrder, after step 1 may advance', () => {
     const advance = indexOfStatement(statements, s => containsCall(s, 'setStep', '2'));
     const guard = indexOfStatement(statements, s => isIfWithCondition(s, 'store.isDemo'));
-    const order = indexOfStatement(statements, s => containsCall(s, 'api.createOrder'));
+    const order = indexOfStatement(statements, s => containsCall(s, 'sendOrder'));
     expect(advance).toBeGreaterThan(-1);
     expect(guard).toBeGreaterThan(advance);
     expect(order).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(order);
     const g = statements[guard] as ts.IfStatement;
     expect(hasTopLevelReturn(thenStatements(g)), code(g)).toBe(true);
+  });
+
+  it('no other way to the order API: a finish only repeats an attempt that already passed the guard', () => {
+    const callers = (callee: string) => callsTo(sf, callee).map(enclosingFunctionName);
+    expect(callers('api.createOrder')).toEqual(['sendOrder']);
+    expect(callers('sendOrder').sort()).toEqual(['finishFirstOrder', 'handleSubmit']);
+    expect(callers('unansweredRef.current.push')).toEqual(['sendOrder']);
   });
 });

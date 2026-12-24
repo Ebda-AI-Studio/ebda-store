@@ -59,11 +59,16 @@ export const LATE_COLUMN_MIGRATIONS = {
   20: 'subscription_cancel_requested_at',
   21: 'provider_activation_claim_token',
   23: 'store_feature_expiry',
+  31: 'store_platform_hold',
+  33: 'store_status_revision',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
 // (0001 is emitted without them, the numbered migration adds each once), exactly like an `extraColumns` entry. `{ Model: { field: n } }`.
 export const latePrismaColumns = {
+  // The platform hold and the status revision reached production D1 as 0031 and 0033: a fresh database gets each from
+  // its numbered file, never twice (0001 is generated without any column listed here).
+  Store: { platformSuspendedReason: 31, platformSuspendedAt: 31, statusRevision: 33 },
   // Ruling RECEIPT-THEN-CANCEL-1: when the merchant last pressed cancel (before or after an InstaPay receipt).
   StoreSubscription: { pendingBillingInterval: 19, cancelRequestedAt: 20 },
   // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the
@@ -76,12 +81,19 @@ export const latePrismaColumns = {
 };
 
 // The same for the store's own database (one Durable Object per store): numbers of `migrations/store`, each applied once by the StoreDO.
-export const STORE_LATE_COLUMN_MIGRATIONS = { 13: 'order_delivery_unset', 15: 'newsletter_welcome_email_status' };
+export const STORE_LATE_COLUMN_MIGRATIONS = {
+  13: 'order_delivery_unset',
+  15: 'newsletter_welcome_email_status',
+  19: 'ai_write_marks',
+};
 export const lateStorePrismaColumns = {
   // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.
   Order: { deliveryUnset: 13 },
   // Row 3638: the outcome of the signup welcome mail (sent / failed / skipped) and when it was recorded. NULL = before this was kept.
   NewsletterSubscriber: { welcomeEmailStatus: 15, welcomeEmailAt: 15 },
+  // Row 1058: what only the AI wrote on a product, so the undo of an import does not take it for the merchant's edit. NULL = not known.
+  Product: { aiOnlyUpdatedAt: 19 },
+  ProductCategory: { source: 19 },
 };
 
 export const extraColumns = {
@@ -255,6 +267,46 @@ export const extraModels = {
       ],
       uniques: [],
       indexes: [{ fields: [{ field: 'doneAt' }, { field: 'nextAttemptAt' }], map: null }],
+    },
+    {
+      name: 'BooksOutbox',
+      dbName: 'books_outbox',
+      note: 'Money facts whose books entry is still to be posted (BOOKS-SELF-CORRECT-1 step 1): written by the triggers of store/0018 while do_flags.books_self_correct = 1, posted and deleted by the DO alarm.',
+      id: null,
+      fields: [
+        f('id', 'String', { id: true }),
+        f('kind', 'String', { kind: 'enum', enumValues: ['sale', 'refund'] }),
+        f('orderId', 'String'),
+        f('createdAt', 'DateTime'),
+        f('dueAt', 'DateTime'),
+        f('attempts', 'Int', { default: '0' }),
+        f('lastCode', 'String', { optional: true }),
+        f('alertedAt', 'DateTime', { optional: true }),
+      ],
+      uniques: [],
+      indexes: [
+        { fields: [{ field: 'dueAt' }], map: null },
+        { fields: [{ field: 'orderId' }], map: null },
+      ],
+    },
+    {
+      name: 'BackorderFill',
+      dbName: 'backorder_fills',
+      note: 'Register 3903: one row per delivery that filled part of a backorder line, written with the fill. The books post only (unit_cost - estimate_unit_cost) x qty from it, also when the event was lost.',
+      id: null,
+      fields: [
+        f('id', 'String', { id: true }),
+        f('storeId', 'String'),
+        f('backorderLineId', 'String'),
+        f('poId', 'String'),
+        f('poItemId', 'String'),
+        f('qty', 'Int'),
+        f('unitCost', 'Int', { note: 'piastres, what the delivery cost' }),
+        f('estimateUnitCost', 'Int', { note: 'piastres, what the sale booked; 0 = none' }),
+        f('receivedAt', 'DateTime'),
+      ],
+      uniques: [],
+      indexes: [{ fields: [{ field: 'storeId' }, { field: 'poId' }], map: null }],
     },
   ],
   d1: [

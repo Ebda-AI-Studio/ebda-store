@@ -125,7 +125,11 @@ vi.mock('./_components/SizesAndOptionsCard', () => ({
 }));
 vi.mock('./_components/ViewInStoreLink', () => ({ ViewInStoreLink: () => null }));
 vi.mock('./_components/GoldPricingCard', () => ({ GoldPricingCard: () => null }));
-vi.mock('./_components/WholesalePricingCard', () => ({ WholesalePricingCard: () => null }));
+vi.mock('./_components/WholesalePricingCard', () => ({
+  WholesalePricingCard: ({ vatBasis }: { vatBasis: string | null }) => (
+    <span data-testid="vat-basis">{vatBasis}</span>
+  ),
+}));
 vi.mock('./_components/ProductFaqSection', () => ({
   ProductFaqSection: forwardRef(function ProductFaqSectionStub() {
     return null;
@@ -514,5 +518,20 @@ describe('a product that does not open', () => {
     expect(await screen.findByText('notFoundTitle')).toBeTruthy();
     expect(screen.getByText('notFoundBody')).toBeTruthy();
     expect(screen.queryByText('retry')).toBeNull();
+  });
+});
+
+describe('the wholesale VAT note', () => {
+  it('reads the tax settings in the shape the API sends', async () => {
+    const usual = api.apiGet.getMockImplementation()!;
+    api.apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/tax/settings')
+        ? { data: { settings: { taxEnabled: true, taxIncludedInPrice: true } } }
+        : usual(url)
+    );
+    renderPage();
+    await screen.findByTestId('product-section-wholesale');
+    fireEvent.click(sectionButton('wholesale'));
+    await waitFor(() => expect(screen.getByTestId('vat-basis').textContent).toBe('inclusive'));
   });
 });

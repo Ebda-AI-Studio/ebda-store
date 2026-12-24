@@ -26,7 +26,9 @@ vi.mock('@api/services/platform/billing-d1', () => ({}));
 vi.mock('@api/services/platform/cutover', () => ({}));
 vi.mock('@api/lib/definer', () => ({}));
 vi.mock('@api/lib/savepoint', () => ({}));
-vi.mock('@api/middleware/security', () => ({}));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+}));
 vi.mock('@api/services/billing/billing-notify', () => ({ runBillingEffects: h.effects }));
 vi.mock('@api/services/payment-providers/instapay-receipt.service', () => ({
   InstapayReceiptService: { markReviewed: h.markReviewed },

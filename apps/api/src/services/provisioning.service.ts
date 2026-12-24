@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { inviteIdentity } from '../lib/identity-client';
 import { hubFanout, hubOnD1, hubOwners, hubStorePage } from '../lib/platform-hub';
+import { ownerFilter, type StoreOwner } from '../lib/store-owner';
 import bcrypt from 'bcryptjs';
 import {
   prisma,
@@ -13,12 +14,10 @@ import {
   withStore,
 } from '@ebda/database';
 import { ensureAdminUser, storeIdByDomain, storeIdBySlug } from '../lib/definer';
-import { bustStoreCaches } from './store.service';
 import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial, type TrialChoice } from './billing/trial';
 import { netRevenue } from './revenue.service';
-import { guardStatusChange } from './store-opening';
 import { assertStoreSlug, deriveStoreSlug } from '../lib/store-slug';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
@@ -37,7 +36,7 @@ import {
   defaultNewStoreLook,
   isBuiltSkin,
 } from '@ebda/shared';
-import { storeDb, storeUpdate, storeWriter } from '../lib/repo-factory';
+import { storeDb, storeWriter } from '../lib/repo-factory';
 import { newStoreSettings } from '../lib/new-store-settings';
 import {
   finishDoStoreCreate,
@@ -502,23 +501,28 @@ export class ProvisioningService {
   /**
    * List all stores (admin only)
    */
-  static async listStores(
-    options: {
-      page?: number;
-      limit?: number;
-      status?: string;
-      search?: string;
-      /** When set, only stores owned by this user are returned (store_admin scoping). */
-      ownerId?: string;
-    } = {}
-  ) {
-    const { page = 1, limit = 20, status, search, ownerId } = options;
+  static async listStores(options: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+    /** A user id returns only that owner's stores (store_admin scoping); `ALL_STORES` the whole platform. */
+    ownerId: StoreOwner;
+  }) {
+    const { page = 1, limit = 20, status, search } = options;
+    const ownerId = ownerFilter(options.ownerId);
     const skip = (page - 1) * limit;
 
     // NEON-ZERO (Ruling NZ-C-4): one D1 page of the directory, the owners from the identity service and the per-store counts
     // from each store's own backend (bounded pool, at most one page = `limit` <= 100 stores).
     if (await hubOnD1()) {
-      const { rows, total } = await hubStorePage({ search, status, ownerId, skip, take: limit });
+      const { rows, total } = await hubStorePage({
+        search,
+        status,
+        ownerId: options.ownerId,
+        skip,
+        take: limit,
+      });
       const [owners, counts] = await Promise.all([
         hubOwners(rows.map(s => s.ownerId)),
         hubFanout(
@@ -634,33 +638,6 @@ export class ProvisioningService {
       customers: customerCount,
       revenue: revenueResult.revenue,
     };
-  }
-
-  /**
-   * Update store status
-   */
-  static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
-    const change = await guardStatusChange(storeId, status);
-    const store = await withStore(storeId, tx =>
-      storeUpdate(tx, {
-        where: { id: storeId },
-        data: { status: change.status },
-      })
-    );
-    // Account status is NEVER-stale (adversarial audit P1-7) — bust the
-    // public resolve/slug/id caches + fire the storefront revalidate purge
-    // on EVERY status writer, or a suspended store keeps serving the cached
-    // active storefront for up to the TTL.
-    await bustStoreCaches(store.id, store.slug, store.domain);
-    await change.written();
-    return store;
-  }
-
-  /**
-   * Delete store (soft delete by suspending)
-   */
-  static async suspendStore(storeId: string) {
-    return this.updateStoreStatus(storeId, 'suspended');
   }
 
   /**

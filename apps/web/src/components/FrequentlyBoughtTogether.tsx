@@ -112,8 +112,10 @@ export function FrequentlyBoughtTogether({ storeId, productId }: FrequentlyBough
     const needVariant = orderable.filter(p => hasVariants(p));
 
     // Sequential awaits so each addItem sees the post-previous-add cart state.
+    // A refused add resolves false; the cart context has already named it in its own toast, so it is not counted here.
+    let added = 0;
     for (const p of simple) {
-      await addItem({
+      const ok = await addItem({
         id: p.id,
         name: p.name,
         nameAr: p.nameAr,
@@ -121,12 +123,13 @@ export function FrequentlyBoughtTogether({ storeId, productId }: FrequentlyBough
         slug: p.slug,
         image: p.images?.[0]?.url,
       });
+      if (ok) added += 1;
     }
 
-    if (simple.length > 0) {
+    if (added > 0) {
       toastSuccess(
         t('Added to cart', 'اتضاف للسلة'),
-        t(countText('en', simple.length, ITEMS_ADDED), countText('ar', simple.length, ITEMS_ADDED))
+        t(countText('en', added, ITEMS_ADDED), countText('ar', added, ITEMS_ADDED))
       );
     }
 

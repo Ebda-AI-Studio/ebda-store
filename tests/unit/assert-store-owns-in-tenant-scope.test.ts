@@ -9,6 +9,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 let ambient = false;
 const order: string[] = [];
+const products = [
+  { id: 'p-1', storeId: 'store-1' },
+  { id: 'p-foreign', storeId: 'store-2' },
+];
 
 const mockRunInTenantContext = vi.fn(async (_s: string, fn: () => Promise<unknown>) => {
   order.push('runInTenantContext');
@@ -18,9 +22,13 @@ const mockRunInTenantContext = vi.fn(async (_s: string, fn: () => Promise<unknow
 vi.mock('@ebda/database', () => ({
   prisma: {
     product: {
-      findMany: vi.fn(async () => {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] }; storeId?: string } }) => {
         order.push('product.findMany');
-        return [{ id: 'p-1' }];
+        return products
+          .filter(
+            p => where.id.in.includes(p.id) && (!where.storeId || p.storeId === where.storeId)
+          )
+          .map(p => ({ id: p.id }));
       }),
     },
   },
@@ -53,6 +61,9 @@ describe('assertStoreOwnsInTenantScope', () => {
 
   it('still 404s a foreign id on the ambient path', async () => {
     ambient = true;
+    await expect(
+      assertStoreOwnsInTenantScope('store-2', { productIds: ['p-foreign'] })
+    ).resolves.toBeUndefined();
     await expect(
       assertStoreOwnsInTenantScope('store-1', { productIds: ['p-1', 'p-foreign'] })
     ).rejects.toMatchObject({ statusCode: 404 });

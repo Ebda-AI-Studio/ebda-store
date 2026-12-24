@@ -38,6 +38,8 @@ export interface OrderLineItem {
 }
 
 export interface Order {
+  /** Every unit came back and nothing is left to refund (label only; the status does not change). */
+  returnedInFull?: boolean;
   id: string;
   orderNumber?: string;
   customer?: OrderCustomer | null;

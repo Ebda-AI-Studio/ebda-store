@@ -10,6 +10,7 @@
  * suspend sequence can never be swallowed by the consumer's dedupe of an earlier identical envelope.
  */
 import { withStore, type ModelWriteEvent } from '@ebda/database';
+import { heldByPlatform } from '../platform-hold';
 import { storeRepo } from '../repo-factory';
 import { sendEventAfterCommit } from '../inngest/send-after-commit';
 import logger from '../logger';
@@ -18,7 +19,12 @@ import type { StoreEventInput } from './events';
 export const STANDING_CHANGED_EVENT = 'store/standing-changed';
 
 /** The Store columns whose write can change whether a store stands (live, suspended, deleted). */
-const STANDING_KEYS = new Set(['status', 'deletedAt', 'billingSuspendedReason']);
+const STANDING_KEYS = new Set([
+  'status',
+  'deletedAt',
+  'billingSuspendedReason',
+  'platformSuspendedReason',
+]);
 
 function keysOf(data: unknown): string[] {
   return data && typeof data === 'object' ? Object.keys(data as Record<string, unknown>) : [];
@@ -66,12 +72,13 @@ type StandingRow = {
   status: string;
   deletedAt: Date | null;
   billingSuspendedReason: string | null;
+  platformSuspendedReason: string | null;
 };
 
 /**
  * The envelope input for a store's CURRENT standing. A store with no row (deleted) or a `deletedAt` is `store.deleted`; `suspended`
- * is `store.suspended` with the billing reason (`unpaid`, `over_store_limit`) or `admin` (a super admin's suspension, no billing
- * reason); `active` and `inactive` (paused by its merchant, not a spend risk) are `store.reactivated`. A read error throws (the job
+ * is `store.suspended` with `admin` (the platform holds it, whatever billing says too) or the billing reason (`unpaid`,
+ * `over_store_limit`); `active` and `inactive` (paused by its merchant, not a spend risk) are `store.reactivated`. A read error throws (the job
  * retries): an unreadable store is never reported as deleted.
  */
 export async function standingInput(
@@ -80,7 +87,12 @@ export async function standingInput(
 ): Promise<{ input: StoreEventInput; seed: string; deleted: boolean }> {
   const now = opts.now ?? new Date();
   const at = now.toISOString();
-  const select = { status: true, deletedAt: true, billingSuspendedReason: true } as const;
+  const select = {
+    status: true,
+    deletedAt: true,
+    billingSuspendedReason: true,
+    platformSuspendedReason: true,
+  } as const;
   const row: StandingRow | null = opts.deleted
     ? null
     : ((await storeRepo(storeId).then(repo =>
@@ -98,7 +110,8 @@ export async function standingInput(
   }
   if (row.status === 'suspended') {
     const reason =
-      row.billingSuspendedReason === 'unpaid' || row.billingSuspendedReason === 'over_store_limit'
+      !heldByPlatform(row) &&
+      (row.billingSuspendedReason === 'unpaid' || row.billingSuspendedReason === 'over_store_limit')
         ? row.billingSuspendedReason
         : 'admin';
     return {

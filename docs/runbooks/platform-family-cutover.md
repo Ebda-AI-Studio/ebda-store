@@ -1,5 +1,7 @@
 # Platform table family cutover (Postgres -> D1)
 
+The cutover is finished; the `/cutover/` write calls in this runbook answer 410.
+
 NEON-ZERO-1 item N-10. Run by the CONTROLLER (this repo never holds production credentials). Plan: `docs/plans/2026-11-02-neon-zero.md`
 (N-10, Rulings NZ-10-1..4). First family: `billing` = `plans`, `store_subscriptions`, `billing_events`, `billing_grants`,
 `billing_referrals`, `billing_reminders`, `billing_webhook_events`, `store_lifecycle_emails`.
@@ -80,7 +82,7 @@ to D1 after the flip are not in Postgres. After real traffic the answer is forwa
 
 `--family audit` has its own flow. There is no write freeze: from the moment it starts, new store-less audit rows are written to D1 (the sink reads `platform_freeze.audit` as "new home"), so no audit write is ever refused or lost. It then drains (45 s), copies EVERY Postgres store-less `audit_logs` row into `platform_audit_log` (upsert by id), verifies the rows older than the start instant by count + digest, writes `platform_cutover.audit`, settles, lifts the redirect and re-counts Postgres on a new connection (exit 2 = a write bypassed the sink). Before the flip it also re-imports every Postgres audit row of each DO store into its StoreDO (`POST /cutover/stores/<id>/__auditimport`, the one write a sealed store accepts: INSERT OR IGNORE by id, so a re-run is safe) and verifies per store that the DO holds every row; needs `--do-url` and `CUTOVER_IMPORT_SECRET`. Prod measure 2026-11-04: 48 such rows, all for one store. Stores on their DO write their audit rows to the StoreDO from the deploy of this code (no marker): they were already READ from the DO.
 
-Audit writes that fail are retried through the jobs queue (`audit-write-retry`); a dead letter is parked at R2 `audit-dead-letter/<id>.json` and pages P1. After the flip the audit viewer reads D1 (`GET /admin/audit-logs?storeId=` for one DO store).
+Audit writes that fail are retried through the jobs queue (`audit-write-retry`); a dead letter is parked at R2 `audit-dead-letter/<id>.json` and pages P1. To put parked rows back, a super admin calls `POST /api/v1/admin/audit-dead-letter/reapply` (`?id=<audit id>` for one row, otherwise 20 per call with `?cursor=`): without `apply=1` it only reports, with `apply=1` it writes each missing row once and answers `applied`, `partly_applied`, `already_there`, `conflict`, `too_old`, `store_deleted`, `unreadable` or `failed` per id, with the homes written and the homes that refused. `too_old` = older than the 90 days the audit log keeps rows: the row may be in `audit-archive/` already, so check there by id. A person erased meanwhile stays erased, and a row of a deleted or unknown store is never written back. It never deletes the parked file. After the flip the audit viewer reads D1 (`GET /admin/audit-logs?storeId=` for one DO store).
 
 ## `payments` order of operations
 

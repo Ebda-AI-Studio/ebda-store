@@ -51,6 +51,19 @@ async function seed(store: string, stock: number, extra = '') {
 }
 
 describe('StoreDO.moneyOp orders', () => {
+  it('refuses a stale checkout for an archived product without writing an order or taking stock', async () => {
+    const store = 'ord-archived';
+    const stub = await seed(store, 5, "UPDATE products SET status = 'archived' WHERE id = 'p1'");
+
+    expect(await op(stub, store, 'createOrder', order())).toMatchObject({
+      ok: false,
+      status: 409,
+      code: 'PRODUCT_UNAVAILABLE',
+    });
+    expect(await num(stub, `SELECT count(*) AS n FROM orders`)).toBe(0);
+    expect(await num(stub, `SELECT inventory AS n FROM products WHERE id = 'p1'`)).toBe(5);
+  });
+
   it('60 concurrent orders for the last 25 items: exactly 25 succeed, stock ends at 0, one ledger row each', async () => {
     const stub = await seed('ord-stock', 25);
     const answers = await Promise.all(

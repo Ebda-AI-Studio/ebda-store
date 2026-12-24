@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { formatLegalDate, type PendingLegalNotice } from '@ebda/shared';
 import { apiGet, apiPost } from '../../lib/api';
+import { readAgainIfItFails } from '../../lib/retry-read';
 import { useT } from '../../i18n/useT';
 
 /**
@@ -34,14 +35,17 @@ export function LegalNoticeBanner({ storeId }: { storeId: string }) {
   useEffect(() => {
     alive.current = true;
     let cancelled = false;
-    void load().then(list => {
-      if (!cancelled) setNotices(list ?? []);
+    void readAgainIfItFails(
+      () => apiGet<{ notices: PendingLegalNotice[] }>('/api/v1/me/legal-notices'),
+      () => cancelled
+    ).then(({ data }) => {
+      if (!cancelled) setNotices(data?.notices ?? []);
     });
     return () => {
       cancelled = true;
       alive.current = false;
     };
-  }, [storeId, load]);
+  }, [storeId]);
 
   const acknowledge = async () => {
     setSaving(true);

@@ -24,8 +24,9 @@ name: CI
 # workflow that runs on pull requests falls back to a hosted machine, so that code of a fork never reaches our own one (Ruling PR-FALLBACK-HOSTED-1;
 # the repo is public, hosted minutes are free). tests/unit/workflow-hosted-runners-only.test.ts pins that.
 #
-# No setup-node here has a `cache:` input: it restores/saves the GitHub Actions cache over the network (1.5-2.5 min per restore, a 10 min hanging
-# post-step save, 14 GB pulled once), while ~/.npm already persists locally on the Mac runners.
+# No setup-node here has a `cache:` input: from a self-hosted runner the GitHub Actions cache is slow (1.5-2.5 min per restore, a 10 min hanging
+# post-step save, 14 GB pulled once) and ~/.npm persists locally there. Hosted jobs of this workflow keep npm's download cache through
+# .github/actions/npm-ci (CI-FREE-SPEED-1222).
 on:
   push:
     # main-only: worktree -> PR -> CI -> main is the only flow.
@@ -43,6 +44,9 @@ on:
     # so required checks never reported and branch protection blocked the PR.
     # The `changes` job gates the expensive jobs instead.
     branches: [main]
+    # DRAFT-LANE-1222: the three default types plus `ready_for_review`. A draft runs a lighter lane (scripts/ci-affected.mjs draftLane), so
+    # marking it ready must start the full pull-request run on the same head; it also cancels the draft's run (same concurrency group).
+    types: [opened, synchronize, reopened, ready_for_review]
   # MERGE-QUEUE-1 (draft, inert until a merge queue ruleset is enabled): GitHub runs the FULL lane once per queued group on a
   # temp branch gh-readonly-queue/main/... (main + the PRs ahead). Without this trigger a required check never reports and
   # every queued PR would be removed. The full-lane jobs select on `event_name != 'pull_request'`, so no job needs a rewrite.
@@ -72,7 +76,7 @@ concurrency:
 env:
   # wrangler >= 4.110 needs Node >= 22, and cf-deploy runs wrangler on 22.
   NODE_VERSION: '22'
-  # npm on the Umbra runner (2026-10-25: `npm ci` sat 22 min with no output on a loaded guest, then the job was
+  # npm on a slow runner (2026-10-25: `npm ci` sat 22 min with no output on a loaded guest, then the job was
   # cancelled): use the runner's local ~/.npm first, skip the post-install audit and funding round-trips (each is
   # a registry request that can stall), and bound a stalled fetch instead of waiting out the job.
   NPM_CONFIG_PREFER_OFFLINE: 'true'
@@ -109,6 +113,7 @@ jobs:
       accounts_tests: ${{ steps.affected.outputs.accounts_tests }}
       workers: ${{ steps.affected.outputs.workers }}
       has_workers: ${{ steps.affected.outputs.has_workers }}
+      workerd_integration: ${{ steps.affected.outputs.workerd_integration }}
       build_apps: ${{ steps.affected.outputs.build_apps }}
       has_build_apps: ${{ steps.affected.outputs.has_build_apps }}
       integration: ${{ steps.affected.outputs.integration }}
@@ -128,7 +133,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -143,7 +148,14 @@ jobs:
         env:
           # GitHub-controlled SHA (not user text); bound via env per workflow-injection hygiene.
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # DRAFT-LANE-1222: a draft leaves the app builds and integration jobs for "ready for review"
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
         run: node scripts/ci-affected.mjs --base "$BASE_SHA"
+      # Register 4143: judged on the ready-for-review plan; a draft defers the integration and workerd jobs on purpose
+      - name: Every changed test runs on this pull request or is declared
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci/changed-tests-run.mjs --base "$BASE_SHA"
       # CI-LEAN-1: the PR unit run is RELATED tests only (changed files + the tests that import or text-reference them); the merge queue
       # runs the whole suite on latest main. Fails closed to `full` (root/config/prisma change, unreadable diff, > 400 referencing tests).
       - id: unit-select
@@ -218,7 +230,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -322,7 +334,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -365,7 +377,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -389,7 +401,7 @@ jobs:
       - name: Type check (affected workspaces)
         env:
           TSCONFIGS: ${{ needs.changes.outputs.typecheck }}
-          # 4 GB, not the 2 GB default: a fold-sized affected set ran tsc out of heap on Umbra (#367).
+          # 4 GB, not the 2 GB default: a fold-sized affected set ran tsc out of heap on a CI runner (#367).
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           status=0
@@ -433,7 +445,7 @@ jobs:
         # job, sets UNIT_SHARDS and is the count `unit-gate` requires.
         shard: ${{ fromJSON(((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '3' && '[1,2,3]' || ((needs.changes.outputs.all == 'true' && needs.changes.outputs.unit_mode != 'related') && '3' || needs.changes.outputs.unit_shards) == '2' && '[1,2]' || '[1]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    # 35, not 20: on a congested Umbra runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
+    # 35, not 20: on a congested runner the SETUP (npm ci, builds, chromium) took 16.5 of the 20 minutes and
     # the job was CANCELLED while its 3.7 minutes of tests were still running (#253, #256: cancelled, not failed).
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 45 || 95 }} # 35 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
@@ -441,7 +453,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -468,7 +480,7 @@ jobs:
 
       - name: Install Chromium and its system dependencies
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
-        # The unit suite measures chart layout in a real browser, including on Umbra.
+        # The unit suite measures chart layout in a real browser, including on a loaded runner.
         run: bash scripts/ci/install-chromium.sh
 
       - name: Fetch the base branch (admin design ratchet compares baselines against it)
@@ -494,10 +506,23 @@ jobs:
             related=()
             while IFS= read -r f; do [ -n "$f" ] && related+=("$f"); done <<<"$UNIT_RELATED"
             if [ "${#related[@]}" -eq 0 ]; then echo "::notice::the selector chose no unit test for this diff (one shard, nothing to run)"; exit 0; fi
-            npx vitest related --run "${related[@]}" --shard=${{ matrix.shard }}/$UNIT_SHARDS --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --retry=0
+            # RETRO-1222 item 3: the wrapper re-runs only the failed files once and records a pass-on-retry as a flake; its exit code is the first run's.
+            # It reuses the --outputFile.json report below (read by changed-tests-ran), so the JSON file is the first run's.
+            node scripts/ci/flake-retry.mjs -- npx vitest related --run "${related[@]}" --shard=${{ matrix.shard }}/$UNIT_SHARDS --config scripts/ci/vitest.pr-related.config.ts --passWithNoTests --reporter=verbose --reporter=json --outputFile.json=.vitest-json/unit-${{ matrix.shard }}.json --retry=0
           else
-            npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --retry=0
+            node scripts/ci/flake-retry.mjs -- npx vitest run $UNIT_PATHS --shard=${{ matrix.shard }}/$UNIT_SHARDS --reporter=verbose --reporter=json --outputFile.json=.vitest-json/unit-${{ matrix.shard }}.json --retry=0
           fi
+
+      # OPTIMIZE-1221 #3: the shard's vitest JSON report, read by `changed-tests-ran` (proves every changed test file ran)
+      - name: Upload unit JSON report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-json-pr-${{ matrix.shard }}
+          path: .vitest-json/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
 
       # The editor control matrix and the classic-builder parity ratchet (plan 2026-10-22-visual-editor,
       # Task 5): the committed docs/ebda/templates/editor-matrix.* must be current and every not-wired row
@@ -574,18 +599,18 @@ jobs:
   # the editor paths (BUILDER_E2E_PATHS). Run it locally before a PR with
   # `npx playwright test -c playwright.builder.config.ts`.
   builder-e2e:
-    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/2', matrix.shard) }}
+    name: ${{ format('Builder E2E (ar/en x 390/820/1280) shard {0}/4', matrix.shard) }}
     # CRITICAL-PATH-1: it does not wait for Build (the job installs and builds what it needs itself, no artifact comes from Build), so it starts with the
-    # unit shards instead of after an 11 min Build; 2 shards of the 192 tests (Playwright --shard) halve its 18.5 min. The job id stays for the
+    # unit shards instead of after an 11 min Build; 4 shards of the tests (Playwright --shard) split its run time. The job id stays for the
     # `Merge queue gate`; the check names are not branch-ruleset requirements (only Repo guards, API Worker boots on workerd and the gate are).
     # BUILDER-E2E-PR-1: also on a PULL REQUEST whose diff is on BUILDER_E2E_PATHS (scripts/ci-affected.mjs, output `builder_e2e` of the `changes` job);
     # otherwise skipped on a PR. `always()` because `changes` only exists on a PR (skipped elsewhere); every other event keeps its old condition.
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && (needs.changes.outputs.builder_e2e == 'true' || needs.changes.outputs.router_proof == 'true')) || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && ((github.event_name == 'pull_request' && needs.changes.outputs.router_proof == 'true') || (github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false' && (github.event_name != 'merge_group' || needs.tested-tree.outputs.builder != 'false')))
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4] # CI-SPEED-1: 4, not 2 (15 to 17 min per shard was the merge-queue critical path)
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     # 35, not 25: the green run 42827770627 took 20m03s for 192 tests on one worker (hosted 2 vCPU), 80% of the old
     # cap; a slow runner would cancel a passing suite.
@@ -595,7 +620,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -619,9 +644,9 @@ jobs:
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
         run: bash scripts/ci/install-chromium.sh
       - name: Run builder E2E
-        # on a PR that only matched the router-proof paths the builder suite has nothing to prove
-        if: github.event_name != 'pull_request' || needs.changes.outputs.builder_e2e == 'true'
-        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/2
+        # CI-SPEED-2 (D06-005): the builder suite runs on merge_group, main and dispatch only; a PR that matched the router-proof paths runs just the router proof below
+        if: github.event_name != 'pull_request'
+        run: npx playwright test -c playwright.builder.config.ts --shard=${{ matrix.shard }}/4
         env:
           CI: 'true'
       # ROUTER-PROOF-1: the emailed one-time links against Next's real app router (scripts/ci-affected.mjs ROUTER_PROOF_PATHS). Pull request
@@ -648,24 +673,24 @@ jobs:
   # Storefront tap-target guard (docs/plans/2026-11-30-storefront-tap-targets.md): every template pack's key pages in a real Chromium at
   # 390 / 500 px, Arabic and English, against a local Postgres seeded with the five showroom stores, the API (node) and `next dev` of
   # apps/web; fails on any interactive element whose MEASURED hit area is under 44 px (allow-list with named reasons in the suite).
-  # TAP-TARGETS-PR-1: PULL REQUEST only, and only when the diff is on TAP_TARGETS_PATHS (scripts/ci-affected.mjs, output `tap_targets` of
-  # the `changes` job). Not in the main lane or the merge queue gate: a storefront change that regresses a tap target is caught on its PR.
-  # TAP-PARTS-1: one worker took 32 min for the 42 cases, so hosted runners split them into 4 parallel parts (TAP_PART, dealt out case by case in
+  # CI-SPEED-2: runs on heavy merge groups, the nightly and a manual dispatch; never on a pull request or a push to main. A storefront change that
+  # regresses a tap target is caught in the merge queue.
+  # TAP-PARTS-1: one worker took 32 min for the 42 cases, so hosted runners split them into 3 parallel parts (TAP_PART, dealt out case by case in
   # tests/tap-targets/part.ts; Playwright's --shard keeps a single file whole). The Mac runs one part: its parts would only queue on the heavy
   # lock. tests/unit/ci-tap-targets-on-pr.test.ts lists the real suite per part and fails when a case is in no part or in two.
   # `Storefront tap targets (44 px)` is the final job below (tap-targets-gate).
   # Register row 902: it ALSO runs on the nightly schedule (both crons), against main, so a regression that reached main another way is seen;
   # tap-targets-gate is in notify-failure's needs, so a red nightly pages and opens the ci-main-red issue. A push to main does not run it.
-  # It ALSO runs on a merge group (when mq-scope says heavy): the queued tree, not only the PR head, is measured. It is NOT a dependency of
-  # `Merge queue gate` (a red one fails the run and is visible, it does not eject the group); making it a gate dependency is a separate ruling.
+  # It runs on every heavy merge group (mq-scope) and IS a dependency of `Merge queue gate`: since CI-SPEED-2 no pull request runs it, so a red
+  # one must eject the group, or nothing would stop it.
   tap-targets:
     name: ${{ format('Tap targets part {0}', matrix.part) }}
     needs: [tested-tree, changes]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
+        part: ${{ fromJSON(contains(vars.EBDA_RUNS_ON, 'ubuntu') && '["1/3","2/3","3/3"]' || '["1/1"]') }}
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 50 || 110 }} # 40 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     services:
@@ -786,7 +811,7 @@ jobs:
   tap-targets-gate:
     name: Storefront tap targets (44 px)
     needs: [tested-tree, changes, tap-targets]
-    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'pull_request' && needs.changes.outputs.tap_targets == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
+    if: always() && !cancelled() && needs.tested-tree.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false')
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 2
     steps:
@@ -825,10 +850,12 @@ jobs:
         include: ${{ fromJSON(github.event_name == 'push' && '[{"app":"web"},{"app":"admin"}]' || '[]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the startup budget steps measure against the first parent of the PR merge commit (scripts/ci/startup-base.sh)
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -874,13 +901,13 @@ jobs:
         run: bash scripts/cf-build.sh ${{ matrix.app }}
 
       # marketing (static export) and api build with their own script; status's
-      # build script IS its dry-run, so it needs no second one.
+      # build script IS its dry-run, so it needs no second one. docs and help: the legs of a light merge group (mq-scope lightBuildApps).
       - name: Build ${{ matrix.app }}
-        if: contains(fromJSON('["marketing","api","status","accounts"]'), matrix.app)
+        if: contains(fromJSON('["marketing","api","status","accounts","docs","help"]'), matrix.app)
         run: npm run build -w apps/${{ matrix.app }}
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000
-          # 4 GB, not the 2 GB default: the integrated api tsc ran out of heap on Umbra (#367).
+          # 4 GB, not the 2 GB default: the integrated api tsc ran out of heap on a CI runner (#367).
           NODE_OPTIONS: --max-old-space-size=4096
 
       # Marketing performance budget (marketing-levelup P2): up-front JS/CSS/HTML weight per page, no browser, fails the PR.
@@ -896,6 +923,11 @@ jobs:
         run: |
           bash scripts/ci/install-chromium.sh
           node scripts/ci/marketing-perf-budget.mjs --lcp
+
+      # Script weight (row 3701): warns from 95 % of the limit in script-weight.json, fails above it.
+      - name: Storefront script weight
+        if: matrix.app == 'web'
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
       - name: Dry-run the ${{ matrix.app }} deploy (wrangler starts on the deploy's Node)
         if: matrix.app != 'status' && matrix.app != 'accounts'
@@ -924,9 +956,13 @@ jobs:
         timeout-minutes: 10
         # PRs: compare with main's bundle profiled in this same job (a starved shared runner slows both
         # alike; the absolute 140 ms ceiling flaked at 189 ms on one). main/nightly: absolute ceiling.
+        # "main" is the main commit inside the tested commit, not the tip (scripts/ci/startup-base.sh).
+        env:
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget.json"
+            base="$(bash scripts/ci/startup-base.sh)"
+            node scripts/ci/worker-startup-budget.mjs --runs 15 --baseline-ref "$base" --record "$RUNNER_TEMP/worker-startup-budget.json"
           else
             node scripts/ci/worker-startup-budget.mjs --runs 5 --record "$RUNNER_TEMP/worker-startup-budget.json"
           fi
@@ -935,10 +971,13 @@ jobs:
       - name: Web Worker startup budget (startup CPU and bundle size)
         if: matrix.app == 'web'
         timeout-minutes: 20
+        env:
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
-            node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-web.json"
+            base="$(bash scripts/ci/startup-base.sh)"
+            node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --baseline-ref "$base" --record "$RUNNER_TEMP/worker-startup-budget-web.json"
           else
             node scripts/ci/worker-startup-budget.mjs --app web --runs 5 --record "$RUNNER_TEMP/worker-startup-budget-web.json"
           fi
@@ -947,10 +986,13 @@ jobs:
       - name: Admin Worker startup budget (startup CPU and bundle size)
         if: matrix.app == 'admin'
         timeout-minutes: 25
+        env:
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           # a merge group is measured against main like a pull request (the group as a whole: two PRs that each fit but together do not fail here)
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ github.event_name }}" = "merge_group" ]; then
-            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref origin/main --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
+            base="$(bash scripts/ci/startup-base.sh)"
+            node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --baseline-ref "$base" --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
           else
             # main push / nightly (M02): the admin CPU reading is REPORT-ONLY here (one noisy runner must not turn main red); the size ceilings stay blocking
             node scripts/ci/worker-startup-budget.mjs --app admin --runs 5 --cpu-report-only --record "$RUNNER_TEMP/worker-startup-budget-admin.json"
@@ -1029,6 +1071,9 @@ jobs:
       - name: Build ${{ matrix.app }} (static site) - the deploy's build command
         if: contains(fromJSON('["marketing","docs","help"]'), matrix.app)
         run: npm run build -w apps/${{ matrix.app }}
+      - name: Storefront script weight
+        if: matrix.app == 'web'
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
   # The ONE required check for the app builds: runs on every PR, passes when no app needed building, fails when any app
   # build failed or was cancelled. (A matrix job that is legitimately skipped cannot itself be a required check.)
@@ -1068,7 +1113,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1159,17 +1204,17 @@ jobs:
   workerd-integration:
     name: Integration on local workerd (DO + D1 + R2)
     needs: [changes, tested-tree]
-    # PR: only when a Worker changed. Full lane: always (`changes` is skipped there, hence always()).
-    if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.has_workers == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
+    # PR: only when a Worker changed, and not on a draft. Full lane: always (`changes` is skipped there, hence always()).
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workerd_integration == 'true') && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
     runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    # 30, not 15: the job timeout also covers the Umbra throttle-slot wait (775s on #322, tests then took 6s).
+    # 30, not 15: the job timeout also covers the runner queue wait (775s on #322, tests then took 6s).
     timeout-minutes: ${{ contains(vars.EBDA_RUNS_ON, 'ubuntu') && 40 || 90 }} # 30 run + 60 heavy-lock wait (Ruling HOST-RUNNERS-4)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1186,6 +1231,10 @@ jobs:
         # The rpc codec reads Prisma.Decimal; without a generated client the stub has no Decimal.
         run: npm run db:generate
       - name: StoreDO / D1 / R2 integration tests
+        # A stall costs 22 minutes, not the job's 40, and stays a FAILURE (no continue-on-error, no automatic re-run).
+        # 16 was hit by a healthy, slow machine on 12-22 (149 of 152 files done, no test failed; the same files took about 10 min
+        # on the PR run). The log's "[file start]" lines name the stuck file.
+        timeout-minutes: 22
         run: npm run cf:test:do -w apps/api
       # Decision 10 / D09-033 MUTATION PROOF: removes each layer of the store scope from the real source and requires the two-store tests
       # (workers-do/two-store-isolation + tenant-unresolved-id) to FAIL, on workerd with real StoreDO SQLite + D1. A scope that can be deleted
@@ -1220,7 +1269,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1259,6 +1308,9 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000
 
+      - name: Storefront script weight
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
+
   # CI-SHARD-1: the full unit suite is sharded 3 ways (hosted 2 vCPU ran it 17-28 min as one job). Each shard writes a
   # vitest blob report with coverage; `test-unit` below merges them and enforces the coverage threshold once.
   test-unit-shard:
@@ -1279,7 +1331,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1306,7 +1358,7 @@ jobs:
 
       - name: Install Chromium and its system dependencies
         timeout-minutes: 10 # CI-FAILFAST-1: a hung mirror fails fast (install-chromium.sh also bounds each attempt)
-        # The unit suite measures chart layout in a real browser, including on Umbra.
+        # The unit suite measures chart layout in a real browser, including on a loaded runner.
         run: bash scripts/ci/install-chromium.sh
 
       - name: Fetch the base branch (admin design ratchet compares baselines against it)
@@ -1335,15 +1387,15 @@ jobs:
         # windows, company-host routing, llms.txt, ProductDetailBody) shipped
         # outside `src/lib` and silently never ran in CI. Widened to the whole
         # `apps/web` tree (still pure/no-DB — verified no prisma/DATABASE_URL
-        # import in any apps/web test file); the `orphan-tests` job below now
+        # import in any apps/web test file); the orphan-test step of `test-unit` now
         # fails the build on any future gap instead of relying on this comment.
         #
         # 2026-09-07: `apps/orders` added — the fulfilment app's colocated
-        # `ItemsCard.test.ts` (bundle-box grouping) was the orphan-tests job's
+        # `ItemsCard.test.ts` (bundle-box grouping) was the orphan-test check's
         # first real catch: vitest collected it locally, no CI job glob ran it.
         # Pure grouping logic, no DOM/DB (the root config's `node` environment
         # is all it needs), so it belongs in this job like the other colocated
-        # suites. Keep the `orphan-tests` covered-tests list below in sync.
+        # suites. Keep the covered-tests list of the orphan-test step below in sync.
         #
         # Adding a colocated test outside these paths = a test that does not run.
         # Prefer tests/unit; if you must colocate, add the directory here.
@@ -1351,7 +1403,7 @@ jobs:
         # --retry=0 (#1248): explicit, not just inherited from vitest.config.ts's
         # default, so a future config change can't silently re-mask
         # order-dependent state pollution on this required merge gate.
-        run: npx vitest run tests/unit packages/shared/src packages/database/src packages/ui/src packages/cf-schema packages/cf-migrate packages/repo apps/web apps/admin/src apps/orders --shard=${{ matrix.shard }}/3 --coverage --reporter=blob --reporter=verbose --maxWorkers=2 --retry=0
+        run: npx vitest run tests/unit packages/shared/src packages/database/src packages/ui/src packages/cf-schema packages/cf-migrate packages/repo apps/web apps/admin/src apps/orders --shard=${{ matrix.shard }}/3 --coverage --reporter=blob --reporter=verbose --reporter=json --outputFile.json=.vitest-json/full-${{ matrix.shard }}.json --maxWorkers=2 --retry=0
         env:
           NODE_OPTIONS: --max-old-space-size=2048
 
@@ -1374,6 +1426,16 @@ jobs:
           name: unit-blob-${{ matrix.shard }}
           path: .vitest-reports/
           include-hidden-files: true
+          retention-days: 1
+      # OPTIMIZE-1221 #3: the shard's vitest JSON report, read by `changed-tests-ran`
+      - name: Upload unit JSON report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-json-full-${{ matrix.shard }}
+          path: .vitest-json/
+          include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 1
       - name: Release the heavy-job host lock
         if: always()
@@ -1432,56 +1494,12 @@ jobs:
           name: unit-test-coverage
           path: coverage/
           retention-days: 7
-
-  orphan-tests:
-    name: Orphan test coverage
-    # P1-5 (2026-09-02): vitest.config.ts's root `include` is a broad glob, so
-    # ANY colocated *.test.ts/*.spec.ts anywhere in the repo passes locally —
-    # but only runs in CI if its directory is named in one of the job globs
-    # below. This already recurred once: the Unit Tests job's own comment
-    # documents a 2026-07-05 fix for 18 such orphans, and by 2026-09-02 four
-    # MORE had shipped outside it (apps/web/src/app + apps/web root) and never
-    # ran in CI. That fix only froze a list; it didn't stop the list from going
-    # stale again. This job is the thing that stops it: it diffs the full test
-    # universe vitest would collect (root config, same as `tests/smoke`'s own
-    # exclusion) against the UNION of every directory/file the unit,
-    # integration, RLS-proof and e2e jobs pass to `vitest run`, and fails on
-    # any file present in the first set but not the second. A gate that cannot
-    # fail must not report success — this one can, and does today if a colocated
-    # test lands outside every job's glob again.
-    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
-    timeout-minutes: 15
-    needs: [tested-tree]
-    if: github.event_name != 'pull_request' && needs.tested-tree.outputs.skip != 'true' && needs.tested-tree.outputs.heavy != 'false'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Private TMPDIR per runner
-        # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
-        # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
-        # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
-        run: |
-          mkdir -p "$RUNNER_TEMP/tmp"
-          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
-          echo "runner=$RUNNER_NAME TMPDIR=$RUNNER_TEMP/tmp"
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Install dependencies
-        uses: ./.github/actions/npm-ci
-
-      - name: Generate Prisma Client
-        run: npm run db:generate
-
-      - name: Build database package
-        run: npm run build -w packages/database
-
-      - name: Build shared package
-        run: npm run build -w packages/shared
-
+      # Orphan test coverage (P1-5, 2026-09-02): vitest.config.ts's root `include` is a broad glob, so a colocated test anywhere passes
+      # locally but runs in CI only if its directory is named in a job glob. This step diffs everything vitest would collect against the
+      # union of the directories the unit, integration and e2e jobs pass to `vitest run`, and fails on a file in the first set only.
+      # A step of this job since CI-FREE-SPEED-1222 (one install less); it needs no build and runs on heavy runs only, as before.
       - name: Diff vitest's full test universe against CI job coverage
+        if: needs.tested-tree.outputs.heavy != 'false'
         # KEEP THE PATH LIST BELOW IN SYNC with what test-unit / test-integration /
         # test-e2e actually pass to `vitest run` (this is
         # intentionally a hand-copied list, not derived from the other jobs, so a
@@ -1610,7 +1628,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1622,6 +1640,7 @@ jobs:
         env:
           CI_PG_PORT: ${{ job.services.postgres.ports['5432'] }}
           CI_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+          CI_PG_LOCK_LOG: '1' # QUEUE-RED-ROOTS: log_lock_waits + deadlock_timeout=1s; the failure step below prints who waited
         run: bash scripts/ci/ci-services.sh up
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -1764,6 +1783,8 @@ jobs:
             targets="$INTEGRATION_PATHS"   # only the integration tests the planner selected for this PR
           fi
           echo "integration targets: $targets"
+          # register 4143: a selected tests/e2e file gets the two extra variables the E2E job gives it
+          case " $targets " in *" tests/e2e/"*) export WEB_URL=http://localhost:3000 ADMIN_URL=http://localhost:3001 ;; esac
           PLANNER_EXCLUDES="$(bash scripts/ci/planner-lane.sh excludes)"
           # --passWithNoTests: a narrowed PR run can select ONLY planner-lane files (payment-outage-isolation), which
           # PLANNER_EXCLUDES removes from this parallel pass; they run in the serial pass below, so an empty parallel
@@ -1808,6 +1829,13 @@ jobs:
             echo '--- api server log tail ---'
             tail -100 "$RUNNER_TEMP"/api-server.log
           fi
+      # QUEUE-RED-ROOTS: who held the lock a 30 s order-create transaction waited on (log_lock_waits is on, see ci-services.sh).
+      - name: Postgres lock waits and deadlocks (service container log)
+        if: failure()
+        run: |
+          cid="$(docker ps -q --filter 'ancestor=pgvector/pgvector:0.8.0-pg17' | head -1)"
+          [ -n "$cid" ] || { echo "no postgres service container on this runner"; exit 0; }
+          docker logs "$cid" 2>&1 | grep -E -B1 -A6 'still waiting|deadlock detected|acquired .*Lock after' | tail -300 || true
       - name: Drop the per-job test database (Mac runner)
         if: always()
         run: bash scripts/ci/ci-services.sh down
@@ -1853,7 +1881,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -1935,7 +1963,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -2040,7 +2068,7 @@ jobs:
       - name: Private TMPDIR per runner
         # Two runners on one VM share /tmp, and concurrent vitest runs collided on Vite's temp cache (ENOENT
         # /tmp/<random>/client/..., hundreds of files failing at startup with 0 assertion failures, #150 / #202).
-        # The runner's own .env now sets TMPDIR per runner (umbra runner harden); this makes the job independent
+        # The runner's own .env now sets TMPDIR per runner (runner setup); this makes the job independent
         # of that: point TMPDIR at this runner's private RUNNER_TEMP (cleaned by the runner between jobs).
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
@@ -2082,6 +2110,14 @@ jobs:
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
 
+  # Register 4145: marketing page layout and the InstaPay card. Merge queue and manual / `full-ci`
+  # dispatch only; every merge group, because a marketing-only group is "light" and is exactly what the page checks are for.
+  queue-browser:
+    name: Queue browser checks
+    needs: [tested-tree]
+    if: always() && !cancelled() && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/queue-browser-checks.yml
+
   # The path of a new shop, in the full lane and on EVERY merge group: no scope may skip it, so the gate below takes nothing but a
   # success from it. A push to main whose exact tree a merge group proved skips it, like the other heavy jobs. On a pull request the
   # same workflow runs by itself when the diff touches the path.
@@ -2092,6 +2128,48 @@ jobs:
     if: always() && !cancelled() && github.event_name != 'pull_request' && (github.event_name == 'merge_group' || needs.tested-tree.outputs.skip != 'true')
     uses: ./.github/workflows/first-shop-journey.yml
 
+  # OPTIMIZE-1221 #3: every test file this change ADDED or CHANGED must have run, executed at least one test and passed. A green shard says
+  # nothing about a test no shard collected. Reads the shards' vitest JSON reports (PR lane `unit`, full lane `test-unit-shard`) and fails on a
+  # changed unit-scope test that is missing from every report, ran 0 tests, or failed (scripts/ci/check-changed-tests-ran.mjs). A needed
+  # dependency of `merge-queue-gate`, so on a merge group a changed test that never ran blocks the queue.
+  changed-tests-ran:
+    name: Changed tests ran
+    needs: [tested-tree, unit, test-unit-shard]
+    if: always() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Private TMPDIR per runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Download the shards' JSON reports
+        # no report at all (every shard skipped) is not an error here: the checker decides from the diff
+        if: needs.unit.result != 'skipped' || needs.test-unit-shard.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unit-json-*
+          path: .vitest-json
+          merge-multiple: true
+      - name: Changed test files ran
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          MQ_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          TREE_PROVEN: ${{ github.event_name == 'merge_group' && needs.tested-tree.outputs.skip == 'true' && 'true' || 'false' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = merge_group ]; then base="$MQ_BASE_SHA"; else git fetch --no-tags origin "$BASE_REF:refs/remotes/origin/$BASE_REF"; base="origin/$BASE_REF"; fi
+          flags=""
+          [ "$TREE_PROVEN" = true ] && flags="--tree-proven"
+          node scripts/ci/check-changed-tests-ran.mjs --base "$base" --reports .vitest-json $flags
+
   # MERGE-QUEUE-1: the ONE check a queue ruleset requires besides `Repo guards` and `API Worker boots on workerd` (the other full-lane and
   # pull-request-lane jobs cannot be required: GitHub matches required checks by name on the pull request AND the merge group, and
   # each lane only reports on its own event). On a pull request it is an instant success; on a merge group it is green only when every
@@ -2099,7 +2177,9 @@ jobs:
   # (one that runs on a merge group) must be listed in `needs`: tests/unit/merge-queue-gate.test.ts fails when one is missing.
   merge-queue-gate:
     name: Merge queue gate
-    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    # A superseded PR run must end at once: with a bare always() this job outlived the cancel, waited for a runner and held the PR's
+    # concurrency group, so the NEW push's run could not start (2026-12-21). In the queue it still runs on a cancelled group, and fails it.
+    if: always() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && !cancelled()))
     needs:
       [
         guards,
@@ -2108,11 +2188,13 @@ jobs:
         workerd-integration,
         build,
         test-unit,
-        orphan-tests,
         test-integration,
         test-e2e,
         builder-e2e,
+        tap-targets-gate,
         first-shop,
+        queue-browser,
+        changed-tests-ran,
         security,
         tested-tree,
       ]
@@ -2122,6 +2204,7 @@ jobs:
       contents: read
       actions: read # the PR quality run of the queued head
       pull-requests: read # the queued PR's head sha
+      statuses: read # its `PR body sections (status)`
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'
@@ -2164,7 +2247,6 @@ jobs:
         security,
         test-unit,
         test-unit-shard,
-        orphan-tests,
         test-integration,
         test-e2e,
         builder-e2e,
@@ -2203,7 +2285,6 @@ jobs:
           BUILD_RES: ${{ needs.build.result }}
           SECURITY_RES: ${{ needs.security.result }}
           UNIT_RES: ${{ needs.test-unit.result }}
-          ORPHAN_RES: ${{ needs.orphan-tests.result }}
           INT_RES: ${{ needs.test-integration.result }}
           E2E_RES: ${{ needs.test-e2e.result }}
           BUILDER_E2E_RES: ${{ needs.builder-e2e.result }}
@@ -2221,7 +2302,7 @@ jobs:
           # Collect which jobs failed (vs which skipped vs passed) so Ahmad
           # can see what to look at without clicking through.
           FAILED_JOBS=""
-          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "orphan-tests:$ORPHAN_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "first-shop:$FIRST_SHOP_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
+          for entry in "guards:$GUARDS_RES" "build:$BUILD_RES" "security:$SECURITY_RES" "unit:$UNIT_RES" "integration:$INT_RES" "e2e:$E2E_RES" "builder-e2e:$BUILDER_E2E_RES" "first-shop:$FIRST_SHOP_RES" "workerd:$WORKERD_RES" "workerd-do:$WORKERD_DO_RES" "worker-dry-run:$DRYRUN_RES" "mutation:$MUTATION_RES"; do
             name="${entry%:*}"
             res="${entry#*:}"
             if [ "$res" = "failure" ]; then

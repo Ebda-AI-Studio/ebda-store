@@ -9,10 +9,11 @@ import type { PublicShippingZone } from './structured-data';
  * delivery". Never throws, like the browser read (`shipping-public.ts`, which the delivery chip uses and which must
  * not carry a deadline: see its header).
  */
-async function fetchJson(url: string): Promise<unknown> {
+async function fetchJson(url: string, storeId: string): Promise<unknown> {
   try {
     const res = await fetchWithDeadline(url, {
-      next: { revalidate: 3600 },
+      // The tag a delivery-price save purges (API lib/shop-purge.ts).
+      next: { revalidate: 3600, tags: [`shipping:${storeId}`] },
       deadlineMs: OPTIONAL_READ_DEADLINE_MS,
     });
     if (!res.ok) return null;
@@ -25,5 +26,5 @@ async function fetchJson(url: string): Promise<unknown> {
 export async function fetchPublicShippingZonesServer(
   storeId: string
 ): Promise<PublicShippingZone[]> {
-  return readShippingZones(API_URL, storeId, fetchJson);
+  return readShippingZones(API_URL, storeId, url => fetchJson(url, storeId));
 }

@@ -20,6 +20,7 @@ import { config } from '../config';
 import logger from '../lib/logger';
 
 import { minorToDecimalString } from '@ebda/shared';
+import { orderAlertUserIds } from './order-alert-audience';
 const ENDPOINT = 'https://onesignal.com/api/v1/notifications';
 
 interface NotifyOrderInput {
@@ -71,6 +72,8 @@ interface NotifyOrdersAppInput {
   orderId: string;
   orderNumber: string;
   storeId: string;
+  /** Shown in the heading; left out when unknown. */
+  storeName?: string;
   total: number; // piastres
   currency: string;
   customerName: string;
@@ -262,13 +265,11 @@ export class OneSignalService {
    * `notifyAdminsOfOrder` (admin PWA, store.ebda.app) — a different
    * device set + a different OneSignal app, so the two never double-send.
    *
-   * Targeting is TAG-BASED: the Orders app tags each subscribed device with
-   * `store_id = <selectedStoreId>` at enable time, and we filter on that tag
-   * here. No DB player-id storage and no server-side subscribe POST — that
-   * avoids the 403 server-subscribe path the old VAPID flow tripped on.
+   * Targeting is BY PERSON: the server names the shop's current owner and staff (`orderAlertUserIds`), and OneSignal
+   * delivers to the phones the Orders app linked to those ids. No DB player-id storage and no server-side subscribe POST.
    *
-   * Fire-and-forget: failures are logged but never propagate to the caller
-   * because order creation must not roll back over a notification glitch.
+   * A failed send is logged and never propagates, because order creation must not roll back over a notification
+   * glitch. A failed READ of the members does throw, so the queued step is retried.
    * Skips silently when the Orders OneSignal app isn't configured.
    */
   static async notifyOrdersAppOfOrder(input: NotifyOrdersAppInput): Promise<void> {
@@ -286,6 +287,12 @@ export class OneSignalService {
     const url = ordersAppOrderUrl(input.orderId, input.storeId);
     const moneyText = formatMoney(input.total, input.currency);
 
+    const userIds = await orderAlertUserIds(input.storeId);
+    if (userIds.length === 0) {
+      logger.warn({ storeId: input.storeId }, 'orders-app push: the shop has nobody to tell');
+      return;
+    }
+
     const body = {
       app_id: config.onesignalOrdersAppId,
       url,
@@ -295,19 +302,22 @@ export class OneSignalService {
         orderId: input.orderId,
         storeId: input.storeId,
       },
-      headings: { en: 'New order', ar: 'طلب جديد' },
+      // A person in several shops gets all their shops' alerts: the heading says which one.
+      headings: input.storeName
+        ? { en: `New order at ${input.storeName}`, ar: `طلب جديد في ${input.storeName}` }
+        : { en: 'New order', ar: 'طلب جديد' },
       contents: {
         en: `${input.orderNumber} — ${input.customerName} — ${moneyText}`,
         ar: `${input.orderNumber} — ${input.customerName} — ${moneyText}`,
       },
-      // Tag-based targeting — the Orders app sets `store_id` on enable. Only
-      // devices tagged with THIS store's id receive the push, so one store's
-      // staff never sees another tenant's orders.
-      filters: [{ field: 'tag', key: 'store_id', relation: '=', value: input.storeId }],
+      // Only this shop's people, so one store's staff never sees another tenant's orders.
+      include_aliases: { external_id: userIds },
+      target_channel: 'push',
     };
 
     try {
-      const res = await fetch(ENDPOINT, {
+      // The address OneSignal documents for sending by person (`include_aliases`).
+      const res = await fetch('https://api.onesignal.com/notifications?c=push', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -323,9 +333,9 @@ export class OneSignalService {
         );
         return;
       }
-      // 2xx ≠ delivered. OneSignal returns 200 with `recipients: 0` when the
-      // tag filter matches no devices — log the count so a missing push has a
-      // clear cause (no staff enabled / store_id tag not set).
+      // 2xx ≠ delivered. OneSignal returns 200 with `recipients: 0` when
+      // none of the people has a linked phone — log the count so a missing push
+      // has a clear cause (nobody turned alerts on, or the phone was never linked).
       let parsed: { id?: string; recipients?: number; errors?: unknown } = {};
       try {
         parsed = JSON.parse(responseText);
@@ -339,10 +349,11 @@ export class OneSignalService {
         recipients,
         errors: parsed.errors,
       };
-      if (recipients === 0) {
+      // No id means nothing was created (no linked phone among these people).
+      if (recipients === 0 || !parsed.id) {
         logger.warn(
           meta,
-          'OneSignal orders-app push delivered to 0 devices — check that staff enabled notifications and the store_id tag is set'
+          'OneSignal orders-app push delivered to 0 devices — check that staff turned notifications on in the Orders app'
         );
       } else {
         logger.info(meta, 'OneSignal orders-app push sent');
@@ -922,6 +933,71 @@ export class OneSignalService {
     } catch (err) {
       logger.error({ err }, 'OneSignal wholesale application push threw');
     }
+  }
+
+  /**
+   * Platform billing: a store paid EBDA by InstaPay and the receipt waits for review. Super admins only: a merchant never sees another
+   * store's payment, and their own store's team cannot approve it.
+   *
+   * Unlike the order pushes this one THROWS when OneSignal does not take it, so the job step retries; `idempotency_key` (the claim id)
+   * makes a retry of a send that did arrive a no-op. Answers what happened, for the run's own record.
+   */
+  static async notifySuperAdminsOfPlatformPayment(input: {
+    storeId: string;
+    claimId: string;
+    storeName: string;
+    amountMinor: number;
+    addon: boolean;
+    url: string;
+  }): Promise<'sent' | 'no_devices' | 'not_configured'> {
+    if (!isAdminConfigured()) {
+      logger.warn('Admin OneSignal not configured - skipping platform payment notification');
+      return 'not_configured';
+    }
+    const money = formatMoney(input.amountMinor, 'EGP');
+    const playerIds = await this.getAdminPlayerIds({
+      role: 'super_admin',
+      ownsStoreId: input.storeId,
+    });
+    const res = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Key ${config.onesignalAdminRestApiKey}`,
+      },
+      body: JSON.stringify({
+        app_id: config.onesignalAdminAppId,
+        idempotency_key: input.claimId,
+        url: input.url,
+        data: {
+          type: 'billing.instapay_receipt_waiting',
+          storeId: input.storeId,
+          claimId: input.claimId,
+        },
+        headings: { en: 'InstaPay receipt to review', ar: 'إيصال إنستاباي مستني مراجعتك' },
+        contents: {
+          en: `${input.storeName} paid ${money} for ${input.addon ? 'an add-on' : 'its plan'}. Check the receipt and approve or reject it.`,
+          ar: `${input.storeName} دفع ${money} تمن ${input.addon ? 'إضافة' : 'الباقة'}. راجع الإيصال ووافق أو ارفض.`,
+        },
+        ...(playerIds.length > 0
+          ? { include_player_ids: playerIds }
+          : { filters: [{ field: 'tag', key: 'role', relation: '=', value: 'super_admin' }] }),
+      }),
+    });
+    if (!res.ok) {
+      logger.error({ status: res.status }, 'OneSignal platform payment push failed');
+      throw new Error(`OneSignal platform payment push: ${res.status}`);
+    }
+    // 2xx is not delivered: with no reachable device OneSignal answers 200 with no notification id
+    const answer = (await res.json().catch(() => ({}))) as { id?: string; errors?: unknown };
+    if (!answer.id) {
+      logger.warn(
+        { errors: answer.errors, devices: playerIds.length },
+        'OneSignal platform payment push reached 0 super admin devices'
+      );
+      return 'no_devices';
+    }
+    return 'sent';
   }
 
   /**

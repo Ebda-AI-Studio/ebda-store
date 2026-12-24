@@ -1819,15 +1819,44 @@ export class BulkService {
   }
 
   /**
-   * Bulk delete products
+   * Bulk delete products. `onlyWhere` (soft delete only) is part of the ONE write statement: a product that stopped matching since
+   * the caller looked at it stays, and is missing from `deleted`.
    */
   static async bulkDelete(
     storeId: string,
     productIds: string[],
-    permanent: boolean = false
+    permanent: boolean = false,
+    onlyWhere: Prisma.ProductWhereInput = {},
+    /**
+     * Soft delete only: a condition of each row's own (what the caller read of THAT row), on top of `onlyWhere`, and the
+     * `deletedAt` to write, so the caller can tell its delete from anybody else's.
+     */
+    own?: { where: Map<string, Prisma.ProductWhereInput>; deletedAt: Date }
   ): Promise<{ deleted: number; failed: number; errors: string[] }> {
     if (productIds.length === 0) {
       return { deleted: 0, failed: 0, errors: [] };
+    }
+
+    if (own && !permanent) {
+      // one statement per row (a DO statement takes 100 parameters), all in one transaction
+      const w = await storeWriter(storeId);
+      // an id the caller read nothing of is NOT deleted (it counts as failed)
+      const results = (await w.$transaction(
+        productIds.flatMap(id => {
+          const row = own.where.get(id);
+          return row
+            ? [
+                w.product.updateMany({
+                  where: { ...onlyWhere, ...row, id, storeId },
+                  data: { deletedAt: own.deletedAt },
+                }),
+              ]
+            : [];
+        })
+      )) as Array<{ count: number }>;
+      const deleted = results.reduce((n, r) => n + r.count, 0);
+      if (deleted > 0) await requestStoreReindex(storeId, 'bulk-delete');
+      return { deleted, failed: productIds.length - deleted, errors: [] };
     }
 
     if (permanent) {
@@ -1875,7 +1904,7 @@ export class BulkService {
     const result = await (
       await storeWriter(storeId)
     ).product.updateMany({
-      where: { id: { in: productIds }, storeId },
+      where: { ...onlyWhere, id: { in: productIds }, storeId },
       data: { deletedAt: new Date() },
     });
     // Deleted products leave the search index (vectors pruned; review M5). A hard delete cascades.

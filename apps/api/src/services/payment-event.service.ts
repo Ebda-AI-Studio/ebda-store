@@ -125,19 +125,3 @@ export async function recordPaymentEventForStore(input: RecordPaymentEventInput)
     );
   }
 }
-
-/**
- * Resolve storeId from a Payment id by joining through orders.
- * Convenience for call sites that have the paymentId but not the
- * orderId/storeId in scope (webhook handler, admin routes).
- */
-async function lookupPaymentContext(
-  paymentId: string
-): Promise<{ orderId: string; storeId: string } | null> {
-  const payment = await prisma.payment.findUnique({
-    where: { id: paymentId },
-    select: { orderId: true, order: { select: { storeId: true } } },
-  });
-  if (!payment?.order?.storeId) return null;
-  return { orderId: payment.orderId, storeId: payment.order.storeId };
-}

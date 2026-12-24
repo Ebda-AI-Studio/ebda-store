@@ -3,7 +3,7 @@ import { z } from 'zod/v3';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireFeature } from '../middleware/feature-gate';
-import { writeLimiter } from '../middleware/security';
+import { adminReadLimiter, writeLimiter } from '../middleware/security';
 
 import { uniqueViolationTarget } from '../lib/prisma-errors';
 import { storeDb } from '../lib/repo-factory';
@@ -48,6 +48,7 @@ const createSchema = z.object({
 router.get(
   '/:storeId/stock-adjustments',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.bulk_adjustments'),
@@ -77,6 +78,7 @@ router.get(
 router.get(
   '/:storeId/stock-adjustments/:id',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.bulk_adjustments'),

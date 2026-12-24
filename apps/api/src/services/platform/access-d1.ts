@@ -20,6 +20,7 @@
  * failed seat check never burns the invitation.
  */
 import { prisma, withStore, type StoreStatus } from '@ebda/database';
+import { resolveStoreTimeZone } from '@ebda/shared';
 import { cfBindings } from '../../cf/bindings';
 import { AppError } from '../../middleware/error-handler';
 import logger from '../../lib/logger';
@@ -68,6 +69,7 @@ export interface GateStore {
   name: string;
   status: StoreStatus;
   billingSuspendedReason: string | null;
+  platformSuspendedReason: string | null;
   createdAt: Date | null;
   /** Set once a deletion retired the directory row (the data is retained, the store no longer resolves). */
   deletedAt: Date | null;
@@ -88,6 +90,7 @@ export async function gateRead(
     name: string;
     status: string;
     billing_suspended_reason: string | null;
+    platform_suspended_reason: string | null;
     created_at: number | null;
     deleted_at: number | null;
     staff_id: string | null;
@@ -95,7 +98,7 @@ export async function gateRead(
   try {
     row = await raw()
       .prepare(
-        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.created_at, s.deleted_at, m.id AS staff_id
+        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.platform_suspended_reason, s.created_at, s.deleted_at, m.id AS staff_id
            FROM stores s
            LEFT JOIN store_staff m ON m.store_id = s.id AND m.user_id = ?2
           WHERE s.id = ?1`
@@ -115,6 +118,7 @@ export async function gateRead(
       name: row.name,
       status: row.status as StoreStatus,
       billingSuspendedReason: row.billing_suspended_reason,
+      platformSuspendedReason: row.platform_suspended_reason,
       createdAt: row.created_at === null ? null : new Date(Number(row.created_at)),
       deletedAt: row.deleted_at == null ? null : new Date(Number(row.deleted_at)),
     },
@@ -138,7 +142,7 @@ export async function liveStoreIdsD1(ids: string[]): Promise<Set<string>> {
   return out;
 }
 
-/** Directory facts of live stores for a staff member's store list (name, Arabic name, logo, slug, status), id order. */
+/** Directory facts of live stores for a staff member's store list (name, Arabic name, logo, slug, status, time zone), id order. */
 export async function storeBriefsD1(ids: string[]): Promise<
   Array<{
     id: string;
@@ -147,6 +151,7 @@ export async function storeBriefsD1(ids: string[]): Promise<
     logo: string | null;
     slug: string;
     status: string;
+    timezone: string;
   }>
 > {
   const out: Array<{
@@ -156,13 +161,14 @@ export async function storeBriefsD1(ids: string[]): Promise<
     logo: string | null;
     slug: string;
     status: string;
+    timezone: string;
   }> = [];
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     const marks = chunk.map((_, j) => `?${j + 1}`).join(', ');
     const r = await raw()
       .prepare(
-        `SELECT id, name, name_ar, logo, slug, status FROM stores WHERE deleted_at IS NULL AND id IN (${marks}) ORDER BY id`
+        `SELECT id, name, name_ar, logo, slug, status, timezone FROM stores WHERE deleted_at IS NULL AND id IN (${marks}) ORDER BY id`
       )
       .bind(...chunk)
       .all<{
@@ -172,6 +178,7 @@ export async function storeBriefsD1(ids: string[]): Promise<
         logo: string | null;
         slug: string;
         status: string;
+        timezone: string | null;
       }>();
     for (const x of r.results ?? [])
       out.push({
@@ -181,6 +188,7 @@ export async function storeBriefsD1(ids: string[]): Promise<
         logo: x.logo,
         slug: x.slug,
         status: x.status,
+        timezone: resolveStoreTimeZone(x.timezone),
       });
   }
   return out;
@@ -298,7 +306,15 @@ export async function eraseUserAccess(userId: string, email: string | null): Pro
       .map(b => b.toString(16).padStart(2, '0'))
       .join('');
     logger.info({ pseudonym, subjectHash }, '[erasure] consent evidence pseudonym recorded');
-  } catch {
+  } catch (e) {
+    // The caller only sees a retry answer, so the cause is logged here. A database message may quote a value: the person's id and
+    // address are cut out first.
+    let cause = e instanceof Error ? e.message : String(e);
+    for (const value of [userId, email]) {
+      const pattern = value?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (pattern) cause = cause.replace(new RegExp(pattern, 'gi'), '[person]');
+    }
+    logger.error({ cause }, '[erasure] platform access cleanup failed');
     throw new AppError(
       503,
       'ERASURE_ACCESS_INCOMPLETE',

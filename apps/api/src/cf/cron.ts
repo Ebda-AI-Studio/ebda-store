@@ -27,11 +27,10 @@ import { runBackupSweep, type SweepEnv } from './ops/backup-sweep';
 import { allJobCronStrings, runScheduledJobs } from '../lib/jobs/schedule';
 import { syncStoreSchedules } from '../lib/jobs/store-schedule';
 import { runRequestBudgetAlert } from '../lib/request-budget-alert';
+import { runRequestCostRollup } from '../lib/request-cost-rollup';
 import { runEntityIndexHealthCron } from '../lib/entity-index-health';
 import { reconcileStoreDirectory } from '../lib/store-directory-reconcile';
 import { checkSuperAdminInvariant } from '../lib/super-admin-invariant';
-import { ensureHelpIndex, helpDeps } from '../smart-layer/help-index';
-import { weeklyUnanswered } from '../smart-layer/weekly-report';
 import { isSweepCron, writesFrozen } from '../lib/jobs/freeze';
 import type { LegacyCronMessage } from '../lib/jobs/start';
 
@@ -55,10 +54,11 @@ export const CRON_SCHEDULE: Record<string, CronJob[]> = {
     // The assistant's help index: re-embed the bundled help corpus when its hash changed (a KV read when nothing changed; never throws into the cron).
     {
       name: 'assistant-help-index',
+      // dynamic import (LAZY-LOAD-COST-STANDARD-1221): the Smart Layer engine loads when this cron runs, not at Worker boot
       run: () =>
-        ensureHelpIndex(helpDeps()).catch(err =>
-          logger.warn({ err }, '[assistant] help index failed')
-        ),
+        import('../smart-layer/help-index.js')
+          .then(m => m.ensureHelpIndex(m.helpDeps()))
+          .catch(err => logger.warn({ err }, '[assistant] help index failed')),
     },
   ],
   // Money and payment reconciliation stays every 15 minutes (COST-LIMITS-1216: only the abandoned-cart sweep moved to 30).
@@ -86,11 +86,15 @@ export const CRON_SCHEDULE: Record<string, CronJob[]> = {
   // Loyalty: birthday bonuses + point expiry (was every 24 h).
   '0 3 * * *': [
     { name: 'loyalty-daily', run: () => loyaltyAutomationService.runDailyAutomation() },
+    // LAZY-LOAD-COST-STANDARD-1221: the day's D1 rows, DO calls per request class against the class budgets, and the cost per 100 stores per month.
+    { name: 'request-cost-rollup', run: () => runRequestCostRollup() },
     // The assistant's weekly digest of questions the help guides could not answer (Monday UTC only, once per ISO week, info level).
     {
       name: 'assistant-weekly-unanswered',
       run: () =>
-        weeklyUnanswered().catch(err => logger.warn({ err }, '[assistant] weekly report failed')),
+        import('../smart-layer/weekly-report.js')
+          .then(m => m.weeklyUnanswered())
+          .catch(err => logger.warn({ err }, '[assistant] weekly report failed')),
     },
     // Ruling ID-20: P1 when the identity service has no active super_admin, or none that can act (second factor).
     { name: 'super-admin-invariant', run: () => checkSuperAdminInvariant() },

@@ -8,11 +8,13 @@
  */
 
 import { intlLocaleForUi } from '@/lib/format';
+import { storeTimeZone } from '@/lib/store-time';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { apiGet } from '../../../../../lib/api';
 import { useT } from '@/i18n/useT';
 import { withNumerals } from '@ebda/shared';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/Button';
 
 // ---------------------------------------------------------------------------
@@ -124,6 +126,23 @@ interface TagsResult {
 // Root component
 // ---------------------------------------------------------------------------
 
+type PanelKey =
+  | 'translate'
+  | 'seo'
+  | 'faqs'
+  | 'howtos'
+  | 'metaAeo'
+  | 'categorize'
+  | 'imageAlt'
+  | 'excerpt'
+  | 'tags';
+
+/** The localized reason a panel's read failed; null when it worked. */
+function failureOf(r: PromiseSettledResult<{ error: { message: string } | null }>): string | null {
+  if (r.status === 'rejected') return '';
+  return r.value.error ? r.value.error.message : null;
+}
+
 export function AiSweepResultsPanels({ storeId }: { storeId: string }) {
   const t = useT('aiTools.sweepResults');
   const [loading, setLoading] = useState(false);
@@ -138,6 +157,7 @@ export function AiSweepResultsPanels({ storeId }: { storeId: string }) {
   const [imageAlt, setImageAlt] = useState<ImageAltResult | null>(null);
   const [excerpt, setExcerpt] = useState<ExcerptResult | null>(null);
   const [tags, setTags] = useState<TagsResult | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<PanelKey, string | null>>>({});
 
   const fetchAll = useCallback(async () => {
     if (!storeId) return;
@@ -163,9 +183,30 @@ export function AiSweepResultsPanels({ storeId }: { storeId: string }) {
     if (ia.status === 'fulfilled' && ia.value.data) setImageAlt(ia.value.data);
     if (ex.status === 'fulfilled' && ex.value.data) setExcerpt(ex.value.data);
     if (tg.status === 'fulfilled' && tg.value.data) setTags(tg.value.data);
+    const failed = {
+      translate: failureOf(t),
+      seo: failureOf(s),
+      faqs: failureOf(f),
+      howtos: failureOf(h),
+      metaAeo: failureOf(m),
+      categorize: failureOf(c),
+      imageAlt: failureOf(ia),
+      excerpt: failureOf(ex),
+      tags: failureOf(tg),
+    };
+    setErrors(failed);
     setLoading(false);
-    setLastFetched(new Date());
+    // The time is a promise about every panel: it moves only when all of them were read.
+    if (Object.values(failed).every(e => e === null)) setLastFetched(new Date());
   }, [storeId]);
+
+  /** A panel that has nothing to show yet: still loading, or its read failed. */
+  const pending = (key: PanelKey) =>
+    !loading && errors[key] != null ? (
+      <ErrorState compact message={errors[key]} onRetry={() => void fetchAll()} />
+    ) : (
+      <Loading />
+    );
 
   useEffect(() => {
     fetchAll();
@@ -188,7 +229,10 @@ export function AiSweepResultsPanels({ storeId }: { storeId: string }) {
       {lastFetched && (
         <p className="mb-3 text-xs text-muted-foreground">
           {t('lastFetched', {
-            time: lastFetched.toLocaleTimeString(intlLocaleForUi(), withNumerals()),
+            time: lastFetched.toLocaleTimeString(
+              intlLocaleForUi(),
+              withNumerals({ timeZone: storeTimeZone() })
+            ),
           })}
         </p>
       )}
@@ -199,63 +243,67 @@ export function AiSweepResultsPanels({ storeId }: { storeId: string }) {
           title={t('panels.translate.title')}
           badge={translate ? `${pct(translate.products.fillRate)}% products` : undefined}
         >
-          {translate ? <TranslatePanel data={translate} storeId={storeId} /> : <Loading />}
+          {translate ? <TranslatePanel data={translate} storeId={storeId} /> : pending('translate')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.seo.title')}
           badge={seo ? `${pct(seo.products.fillRate)}% products` : undefined}
         >
-          {seo ? <SeoPanel data={seo} storeId={storeId} /> : <Loading />}
+          {seo ? <SeoPanel data={seo} storeId={storeId} /> : pending('seo')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.faq.title')}
           badge={faqs ? `${faqs.count} FAQ${faqs.count !== 1 ? 's' : ''}` : undefined}
         >
-          {faqs ? <FaqPanel data={faqs} storeId={storeId} /> : <Loading />}
+          {faqs ? <FaqPanel data={faqs} storeId={storeId} /> : pending('faqs')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.howto.title')}
           badge={howtos ? `${howtos.count} guide${howtos.count !== 1 ? 's' : ''}` : undefined}
         >
-          {howtos ? <HowtoPanel data={howtos} storeId={storeId} /> : <Loading />}
+          {howtos ? <HowtoPanel data={howtos} storeId={storeId} /> : pending('howtos')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.metaAeo.title')}
           badge={metaAeo ? `${pct(metaAeo.products.fillRate)}% products` : undefined}
         >
-          {metaAeo ? <MetaAeoPanel data={metaAeo} storeId={storeId} /> : <Loading />}
+          {metaAeo ? <MetaAeoPanel data={metaAeo} storeId={storeId} /> : pending('metaAeo')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.categorize.title')}
           badge={categorize ? `${pct(categorize.products.fillRate)}% products` : undefined}
         >
-          {categorize ? <CategorizePanel data={categorize} storeId={storeId} /> : <Loading />}
+          {categorize ? (
+            <CategorizePanel data={categorize} storeId={storeId} />
+          ) : (
+            pending('categorize')
+          )}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.imageAlt.title')}
           badge={imageAlt ? `${pct(imageAlt.images.fillRate)}% images` : undefined}
         >
-          {imageAlt ? <ImageAltPanel data={imageAlt} storeId={storeId} /> : <Loading />}
+          {imageAlt ? <ImageAltPanel data={imageAlt} storeId={storeId} /> : pending('imageAlt')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.excerpt.title')}
           badge={excerpt ? `${pct(excerpt.products.fillRate)}% products` : undefined}
         >
-          {excerpt ? <ExcerptPanel data={excerpt} storeId={storeId} /> : <Loading />}
+          {excerpt ? <ExcerptPanel data={excerpt} storeId={storeId} /> : pending('excerpt')}
         </CollapsiblePanel>
 
         <CollapsiblePanel
           title={t('panels.tags.title')}
           badge={tags ? `${pct(tags.products.fillRate)}% products` : undefined}
         >
-          {tags ? <TagsPanel data={tags} storeId={storeId} /> : <Loading />}
+          {tags ? <TagsPanel data={tags} storeId={storeId} /> : pending('tags')}
         </CollapsiblePanel>
       </div>
     </div>
@@ -821,7 +869,9 @@ function FillRateCard({
     <div className="rounded-lg border bg-muted/30 px-3 py-2.5 text-center">
       <div className={`text-2xl font-bold ${color}`}>{percentage}%</div>
       <div className="mt-0.5 text-xs text-muted-foreground">
-        {filled}/{total}
+        <bdi dir="ltr">
+          {filled}/{total}
+        </bdi>
       </div>
       <div className="mt-1 text-xs font-medium text-foreground">{label}</div>
       {/* Thin fill-rate bar */}

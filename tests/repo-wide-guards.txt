@@ -1,8 +1,10 @@
 # Repo-wide guards (FLOW-OPT-1 / REPO-WIDE-GUARDS-1/2): tests that read the repo from disk, so neither the import graph nor a text search
 # finds them from the file that breaks them. Every code PR runs them in CI (scripts/ci/pr-unit-select.mjs, even in related mode) and
 # scripts/ci/preflight.sh runs them on the Mac. One path per line.
-# EVERY unit test that lists directories or the git tree is here or in tests/repo-wide-slow.txt (tests/unit/repo-scanning-guards-listed.test.ts
-# fails otherwise). Measured 2026-12-17 on the Mac (2 workers, test time only): 340 scanners, about 65 s, the slowest 3.2 s. On a hosted runner
+# DO NOT ADD A LINE HERE for a new test: give the test its own line `// @repo-wide-guard` (scripts/ci/guard-marks.mjs), so PRs do not collide.
+# The one exception: a guard that must also run on a docs-only PR still goes here, in the core part above the marker line below.
+# EVERY unit test that lists directories or the git tree has that line, or is here or in tests/repo-wide-slow.txt
+# (tests/unit/repo-scanning-guards-listed.test.ts fails otherwise). Measured 2026-12-17 on the Mac (2 workers, test time only): 340 scanners, about 65 s, the slowest 3.2 s. On a hosted runner
 # (1 worker, plus import and set-up per file) the unit step of a PR that runs them took 287 s.
 # A docs-only PR runs only the CORE entries (above the marker line below: the set main ran before this list grew) plus the narrow scanners;
 # a code PR runs every entry. Add a new scanner anywhere BELOW the marker.
@@ -22,21 +24,63 @@ tests/unit/foundation-parity.test.ts
 tests/unit/legal-followups-1130.test.tsx
 tests/unit/admin-i18n-route-namespaces.test.ts
 # == every other scanner (code PRs only; a docs-only PR does not run these) ==
+# scanners through a module or script they import or run (about 32 s of test time together, read from a full CI run)
+tests/unit/env-docs-parity.test.ts
+tests/unit/api-money-leaves-in-piastres.test.ts
+tests/unit/ops/host-lock.test.ts
+tests/unit/clear-on-empty-gate.test.ts
+tests/unit/admin-i18n-literal-gate.test.ts
+tests/unit/ci-tap-targets-on-pr.test.ts
+tests/unit/route-inventory-script.test.ts
+tests/unit/ops/prepush-scanner-cache.test.ts
+tests/unit/editor-matrix.test.ts
+tests/unit/worker-startup-budget-relative.test.ts
+tests/unit/preflight-script.test.ts
+tests/unit/mq-scope.test.ts
+tests/unit/merge-i18n-fragments.test.ts
+tests/unit/live-check.test.ts
+tests/unit/ci-planner-lane.test.ts
+tests/unit/cf-web-deploy-vars.test.ts
+tests/unit/worker-startup-budget.test.ts
+tests/unit/merge-queue-gate.test.ts
+tests/unit/do-not-on-do-guard.test.ts
+tests/unit/ci-api-smoke-scope.test.ts
+tests/unit/editor-audit-manifest.test.ts
+tests/unit/ci-builder-e2e-on-pr.test.ts
+tests/unit/ops/api-startup-lazy-modules.test.ts
+tests/unit/api-deploy-verify-wired.test.ts
+tests/unit/cf-repo-modules-shim.test.ts
+tests/unit/ci-router-proof-on-pr.test.ts
+tests/unit/visual-gate.test.ts
+tests/unit/deploy-order.test.ts
+tests/unit/review-provenance-ci.test.ts
+tests/unit/workers-test-lane.test.ts
+tests/unit/workers-test-split.test.ts
+tests/unit/check-changed-tests-ran.test.ts
+tests/unit/ci-draft-lane.test.ts
 apps/admin/src/app/__tests__/admin-chrome-early-return.test.ts
+apps/admin/src/app/__tests__/no-centred-tab-scroll.test.ts
+apps/admin/src/app/__tests__/search-request-guard.test.ts
 packages/cf-migrate/test/tmp-files.test.ts
+tests/unit/account-navigation-mock.test.ts
+tests/unit/deploy-gap.test.ts
+tests/unit/deploy-plan-alerts.test.ts
 tests/unit/ai-review-credential.test.ts
 tests/unit/ai-review-verdict.test.mjs
 tests/unit/cf-routes-store-zone.test.ts
+tests/unit/cf-runtime-tables-classified.test.ts
 tests/unit/chat-guide-start.test.ts
 tests/unit/check-action-pins.test.ts
 tests/unit/ci-affected-integration.test.ts
 tests/unit/ci-api-node-load.test.ts
+tests/unit/ci-fanout-budget.test.ts
 tests/unit/ci-install-chromium.test.ts
 tests/unit/ci-scheduled-notify.test.ts
 tests/unit/ci-unit-shards.test.ts
 tests/unit/demo-assets-publish.test.ts
 tests/unit/ebda-api-deploy-config.test.ts
 tests/unit/ebda-cf-generated-routes.test.ts
+tests/unit/generated-files-registry.test.ts
 tests/unit/gold-provider-name-gate.test.ts
 tests/unit/marketing-perf-budget.test.ts
 tests/unit/ops/api-bundle-slimming.test.ts
@@ -52,6 +96,7 @@ tests/unit/status-deploy-secrets.test.ts
 tests/unit/store-directory-no-hard-delete.test.ts
 tests/unit/store-zone-deploy-wiring.test.ts
 tests/unit/storefront-arabic-register.test.ts
+tests/unit/storefront-public-fetch-names-shop.test.ts
 tests/unit/support-sites-surface-css.test.ts
 tests/unit/tested-tree.test.ts
 tests/unit/unit-merge-blobs.test.ts
@@ -88,6 +133,7 @@ packages/shared/src/__tests__/guest-return.test.ts
 tests/unit/abandoned-cart-copy-behaviour.test.ts
 tests/unit/access-d1.test.ts
 tests/unit/across-stores-isolation.test.ts
+tests/unit/activity-log-arabic.test.ts
 tests/unit/admin-a11y-names.test.ts
 tests/unit/admin-action-placement.test.ts
 tests/unit/admin-api-calls-use-v1-prefix.test.ts
@@ -95,11 +141,15 @@ tests/unit/admin-api-prefix.test.ts
 tests/unit/admin-dates-follow-ui-locale.test.ts
 tests/unit/admin-i18n-keys-resolve.test.ts
 tests/unit/admin-intl-no-replace-placeholders.test.ts
+tests/unit/admin-list-error-not-empty.test.ts
 tests/unit/admin-list-refetch-routes-through-effect.test.ts
+tests/unit/admin-merchant-tables-1280.test.ts
 tests/unit/admin-no-emoji-in-controls.test.ts
 tests/unit/admin-no-onesignal.test.ts
 tests/unit/admin-one-money-and-date-format.test.ts
+tests/unit/admin-refusal-arabic.test.ts
 tests/unit/admin-route-feature-gates.test.ts
+tests/unit/admin-rtl-ratios-and-terms.test.ts
 tests/unit/admin-search-no-pii-in-url.test.ts
 tests/unit/admin-sibling-meta-lists-use-apigetpage.test.ts
 tests/unit/admin-tint-ink-contrast.test.ts
@@ -109,12 +159,14 @@ tests/unit/ai-prompt-money-guard.test.ts
 tests/unit/ai-quota-atomic-slice.test.ts
 tests/unit/ai-quota-every-model-call.test.ts
 tests/unit/ai-review-diff-base.test.ts
+tests/unit/ai-review-import-facts.test.ts
 tests/unit/ai-review-risky-paths.test.mjs
 tests/unit/ai-run-estimate.test.ts
 tests/unit/ai-true-facts-wiring.test.ts
 tests/unit/ai-writers-use-guarded-write.test.ts
 tests/unit/api-cache-keys-tenant-scoped.test.ts
 tests/unit/api-error-envelope-registry.test.ts
+tests/unit/api-shop-redirects-exist.test.ts
 tests/unit/arabic-accessible-names.test.tsx
 tests/unit/assistant-tools-products-confirm.test.ts
 tests/unit/audit-meta-redaction.test.ts
@@ -136,6 +188,7 @@ tests/unit/builder-no-text-glyphs.test.ts
 tests/unit/bulk-ai-no-placeholder-publish.test.ts
 tests/unit/bundle-items-cart-bundles-rls.test.ts
 tests/unit/bundle-schema.test.ts
+tests/unit/bundles-one-name.test.ts
 tests/unit/can-buy-now.test.tsx
 tests/unit/carrier-ssrf.test.ts
 tests/unit/catalog-import-no-auto-publish.test.ts
@@ -175,6 +228,7 @@ tests/unit/effective-inventory.test.ts
 tests/unit/email-client-safe-layout.test.ts
 tests/unit/email-domain-allowlist.test.ts
 tests/unit/embed-doc-callers.test.ts
+tests/unit/erased-person-never-raw.test.ts
 tests/unit/export-formula-injection-sweep.test.ts
 tests/unit/external-fetch-has-timeout.test.ts
 tests/unit/finance-tz-lookup-no-extra-tx.test.ts
@@ -186,8 +240,10 @@ tests/unit/form-field-input-boundary.test.ts
 tests/unit/forms-ready-guard.test.ts
 tests/unit/foundation-legal.test.ts
 tests/unit/gold-gate-every-order-path.test.ts
+tests/unit/headers-live-wired.test.ts
 tests/unit/heavy-lock-wait-budget.test.ts
 tests/unit/pdp-link-hit-areas.test.ts
+tests/unit/shop-360-card-and-sort.test.ts
 tests/unit/help-docs-old-addresses.test.ts
 tests/unit/i18n-messages-no-duplicate-keys.test.ts
 tests/unit/inngest-plan-limits.test.ts
@@ -197,6 +253,7 @@ tests/unit/jasmine-pack.test.tsx
 tests/unit/job-store-record-fields.test.ts
 tests/unit/jobs-map.test.ts
 tests/unit/jobs-workflow-safety.test.ts
+tests/unit/journal-line-memo.test.ts
 tests/unit/jwt-verification-lens.test.ts
 tests/unit/landmarks-gate.test.ts
 tests/unit/layout-save-purges-storefront-cache.test.ts
@@ -205,6 +262,7 @@ tests/unit/lifecycle-emails-0025-lossless-copy.test.ts
 tests/unit/like-term-guard.test.ts
 tests/unit/list-page-size-cap.test.ts
 tests/unit/marketing-chat-name.test.ts
+tests/unit/marketing-clear-faults.test.tsx
 tests/unit/marketing-contact-page-and-csp.test.tsx
 tests/unit/marketing-content-consistency.test.ts
 tests/unit/marketing-home-flow-and-links.test.tsx
@@ -248,7 +306,9 @@ tests/unit/ops/cf-backup.test.ts
 tests/unit/ops/zod-root-alias.test.ts
 tests/unit/order-event-labels.test.ts
 tests/unit/order-tax-resolver-gating.test.ts
+tests/unit/orders-erased-customer-name.test.ts
 tests/unit/password-policy.test.ts
+tests/unit/payment-pay-check.test.ts
 tests/unit/payment-settings-purge-storefront.test.ts
 tests/unit/pending-change-set.test.ts
 tests/unit/phone-field-class.test.ts
@@ -276,6 +336,7 @@ tests/unit/rate-limit-redis-at-boot.test.ts
 tests/unit/raw-sql-escape-hatch-lens.test.ts
 tests/unit/raw-sql-no-uuid-cast-on-text-ids.test.ts
 tests/unit/readme-hosts.test.ts
+tests/unit/recommendation-live-products.test.ts
 tests/unit/refund-paths-permission-sweep.test.ts
 tests/unit/reindex-write-paths.test.ts
 tests/unit/req-user-typed-gate.test.ts
@@ -286,7 +347,9 @@ tests/unit/rtl-no-double-reversal.test.ts
 tests/unit/rulings-index.test.ts
 tests/unit/sale-badge-default-contrast.test.ts
 tests/unit/sentry-query-scrub-wiring.test.ts
+tests/unit/r2-store-image-refs.test.ts
 tests/unit/shared-node-loaded-exports.test.ts
+tests/unit/shared-side-effects.test.ts
 tests/unit/sheet-single-primitive.test.ts
 tests/unit/signed-number-guard.test.ts
 tests/unit/signup-funnel-card-d1.test.ts
@@ -296,8 +359,10 @@ tests/unit/smooth-scroll-route-reset.test.ts
 tests/unit/souq-look-tokens.test.ts
 tests/unit/souq-stop2-a11y.test.tsx
 tests/unit/status-independence.test.ts
+tests/unit/status-deploy-paths.test.ts
 tests/unit/step-up-guarded-routes.test.ts
 tests/unit/stepper-minus-glyph.test.ts
+tests/unit/stock-typed-numbers-guard.test.ts
 tests/unit/storage-gate-every-upload.test.ts
 tests/unit/store-create-do.test.ts
 tests/unit/store-looping-jobs-gone-store-guard.test.ts
@@ -317,6 +382,7 @@ tests/unit/storefront-form-control-font-size.test.ts
 tests/unit/storefront-header-touch-target.test.ts
 tests/unit/storefront-html-cache-invalidation.test.ts
 tests/unit/storefront-listing-links-no-fanout-prefetch.test.ts
+tests/unit/storefront-lists-ask-no-facets.test.ts
 tests/unit/storefront-login-no-body-tokens.test.ts
 tests/unit/storefront-min-text-size.test.ts
 tests/unit/storefront-no-blind-auth-me.test.ts
@@ -329,9 +395,11 @@ tests/unit/support-sites-no-ornament.test.ts
 tests/unit/support-surfaces-live.test.ts
 tests/unit/support-wa-docs-drift.test.ts
 tests/unit/support-wa-help-drift.test.ts
+tests/unit/tap-area-not-clipped.test.ts
 tests/unit/trial-end-text.test.ts
 tests/unit/trust-requests-d1-filter.test.ts
 tests/unit/ui-client-hooks-marked.test.ts
+tests/unit/unit-mock-names-a-real-file.test.ts
 tests/unit/update-payload-server-null-parity.test.ts
 tests/unit/vitest-git-env-scrub.test.ts
 tests/unit/w3-polish-gates.test.ts
@@ -370,6 +438,7 @@ tests/unit/marketing-404.test.tsx
 tests/unit/marketing-jsonld-route-walk.test.tsx
 tests/unit/marketing-meta-lengths.test.ts
 tests/unit/marketing-seo.test.ts
+tests/unit/marketing-csp-report-only.test.ts
 tests/unit/b2b-raw-product-sql-visibility.test.ts
 tests/unit/capability-baselines-write.test.ts
 tests/unit/capability-help-guard.test.ts
@@ -382,8 +451,24 @@ tests/unit/smart-layer-bypass-guard.test.ts
 tests/unit/storefront-raw-writes-guard.test.ts
 tests/unit/ops/api-bundle-ajv-stub.test.ts
 tests/unit/ops/api-bundle-semver-stub.test.ts
+tests/unit/billing-sweeps.test.ts
 tests/unit/ai-call-meter.test.ts
 tests/unit/ai-neuron-report.test.ts
+tests/unit/ci-no-umbra-no-mac-fallback.test.ts
 tests/unit/payment-event-insert-sites.test.ts
 tests/unit/layout-cache-writers.test.ts
+tests/unit/zone-probe-adoption.test.ts
 tests/unit/webkit-pin-matches-playwright.test.ts
+tests/unit/admin-times-in-store-zone.test.ts
+apps/web/src/contexts/CartContext.add-pixel.test.tsx
+tests/unit/web-first-load-sdks.test.ts
+tests/unit/api-boot-lazy-packages.test.ts
+tests/unit/accounts-log-no-message.test.ts
+tests/unit/workers-do-outbound.test.ts
+tests/unit/workflow-retention.test.ts
+tests/unit/ci-affected-changed-tests.test.ts
+tests/unit/design-scale-ratchet.test.ts
+tests/unit/customers-truncated-notice.test.ts
+tests/unit/mail-product-names.test.ts
+tests/unit/admin-write-errors.test.ts
+tests/unit/admin-settings-save-after-failed-load.test.ts

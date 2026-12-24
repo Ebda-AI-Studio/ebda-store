@@ -196,7 +196,7 @@ interface DocumentSectionBodyProps {
   showPrice: boolean;
   layout: ReturnType<typeof definitionToLayout>;
   stagePriority: boolean;
-  onAddToCart: (productId: string) => Promise<void>;
+  onAddToCart: (productId: string) => Promise<boolean | void>;
 }
 
 /**
@@ -519,8 +519,8 @@ export function PageRenderer({
 
   const handleAddToCart = async (productId: string) => {
     const product = productById.get(productId);
-    if (!product) return;
-    addItem(
+    if (!product) return false;
+    return addItem(
       {
         id: product.id,
         name: product.name,

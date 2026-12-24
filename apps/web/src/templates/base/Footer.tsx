@@ -90,7 +90,10 @@ export default function MinimalFooter({
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Single-row layout: logo · links · copyright */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+        <div
+          data-footer-row=""
+          className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8"
+        >
           {displayLogo && !hideFooterLogoMobile && (
             <ResponsiveImg
               src={displayLogo}
@@ -151,27 +154,33 @@ export default function MinimalFooter({
             )}
           </div>
 
-          {/* Navigation links — horizontal, minimal */}
-          {allLinks.length > 0 && (
-            <nav className="flex flex-wrap gap-x-6 gap-y-2">
-              {allLinks.map(({ label, href }) => (
-                <StoreAnchor
-                  key={href}
-                  href={href}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm tracking-wide text-muted-foreground hover:text-foreground transition-colors duration-200"
-                >
-                  {label}
-                </StoreAnchor>
-              ))}
-            </nav>
-          )}
+          {/* ONE middle cluster: the links and the WhatsApp line sit together, so justify-between on the
+              row has three items (brand, cluster, social) and no wide gap opens between the links and WhatsApp. */}
+          {(allLinks.length > 0 || (contact.whatsapp && view.whatsappLine)) && (
+            <div data-footer-cluster="" className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              {/* Navigation links — horizontal, minimal */}
+              {allLinks.length > 0 && (
+                <nav className="flex flex-wrap gap-x-6 gap-y-2">
+                  {allLinks.map(({ label, href }) => (
+                    <StoreAnchor
+                      key={href}
+                      href={href}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm tracking-wide text-muted-foreground hover:text-foreground transition-colors duration-200"
+                    >
+                      {label}
+                    </StoreAnchor>
+                  ))}
+                </nav>
+              )}
 
-          {/* S-02: the store's WhatsApp, named (the social row only has an icon). */}
-          {contact.whatsapp && view.whatsappLine && (
-            <FooterWhatsApp
-              whatsapp={contact.whatsapp}
-              className="text-sm tracking-wide text-muted-foreground hover:text-foreground transition-colors duration-200"
-            />
+              {/* S-02: the store's WhatsApp, named (the social row only has an icon). */}
+              {contact.whatsapp && view.whatsappLine && (
+                <FooterWhatsApp
+                  whatsapp={contact.whatsapp}
+                  className="text-sm tracking-wide text-muted-foreground hover:text-foreground transition-colors duration-200"
+                />
+              )}
+            </div>
           )}
 
           {/* Social — only render the row when at least one social link is

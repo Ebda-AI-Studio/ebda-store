@@ -1,5 +1,29 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { descriptionLabel, tierLabel, typeLabel } from './loyalty-words';
+
+describe('every loyalty ledger type has an English and an Arabic label (a raw key reached a shopper, 2026-12-21)', () => {
+  const schema = readFileSync(
+    path.resolve(__dirname, '../../../../../../packages/database/prisma/schema.prisma'),
+    'utf8'
+  );
+  const body = /enum LoyaltyTransactionType \{([\s\S]*?)\n\}/.exec(schema)?.[1] ?? '';
+  const types = body
+    .split('\n')
+    .map(l => l.replace(/\/\/.*/, '').trim())
+    .filter(Boolean);
+  it('the enum was read (not an empty list)', () => {
+    expect(types.length).toBeGreaterThanOrEqual(11);
+    expect(types).toContain('tier_changed');
+  });
+  it.each(types)('%s: English label is not the raw key, Arabic label is Arabic', type => {
+    const en = typeLabel(type, 'en');
+    const ar = typeLabel(type, 'ar');
+    expect(en).not.toBe(type.replace(/_/g, ' '));
+    expect(ar).toMatch(/[\u0600-\u06FF]/);
+  });
+});
 
 describe('points page words (register 3356)', () => {
   it('names the tier in the shop language', () => {

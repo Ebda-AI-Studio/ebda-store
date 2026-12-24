@@ -12,39 +12,39 @@ import path from 'node:path';
 const HELP = path.resolve(__dirname, '../../apps/help');
 const PINNED_SHA256: Record<string, string> = {
   'ar/01-verify-your-business-on-meta.md':
-    '8b2a8d892528180a45aa259ea5352805be234f1b272bcac766dda8d1f5eca50b',
+    '0db56ec432a749d9b4207abbe32d31b49a9f9eea8b158f87d2de00bb3658d5db',
   'ar/02-connect-your-own-number.md':
-    '54c2184ccec50bd3c2afc7980706ce667868b3e3f8cbec6e4aa74b80c2d56abb',
+    '3703f4a57c059387734011ef678ee1fdb7c47dfa3aca2eeab0e358f9b68a50e2',
   'ar/03-use-the-shared-number.md':
-    '5127580ca0150ef29930dfeb3099211fde1a3acfdc4a3ac11f6b17effdcf88b2',
+    '153688528193a23deb4d6dd050d1c673097c5e0430f33d8795655d342745fa8a',
   'ar/04-templates-and-the-24-hour-window.md':
-    'd68d950a95de56c951a4a312b94f714646ab5a2447238133c018bb57badae0cf',
-  'ar/05-cod-confirmations.md': '6f41ab63cfd3278c2f356dd56fe56ae7a76482aa3620546258e36f8282641dec',
+    'f3586a832276dcbb7885468a057691bacf00f9030dc621df213bb5ad22104757',
+  'ar/05-cod-confirmations.md': '7cc80e8e0dfe9991cd93e43b50b902742e69950090f110976e8d08a80b8a608f',
   'ar/06-instapay-orders-in-whatsapp.md':
-    '0af88aafe37a7c02213d426e964642188ee96ba1e9f5928d59216074376c568c',
-  'ar/07-ai-agent.md': 'f5bd979b569e19a7c2440dab343fbc68c584059667a99cc348d7b39570f61be8',
+    '222f57a964e2902d926a5c3125f17eae375d2a833bd58c0ca72af7c3895dd569',
+  'ar/07-ai-agent.md': 'b15c530e94893b42ae798b24724662fc2b8dbdd35764b7d3fc0b8da1f8040bda',
   'ar/08-campaigns-and-opt-out.md':
     '7f9e117c3649335cf68d23258d474c82982345071b2dc7118b60e850623a545b',
   'ar/09-wallet-top-ups-and-refunds.md':
-    'b9795ac9934070563c264da687cab52eaf92509c8c31c741887960e504146fb3',
+    '568a663b7af842f3861e14bc755bae43b3a011dabe94cf16e8d53fe128e92b82',
   'ar/10-meta-fees-explained.md':
-    '36d9b375852ce894e95f7f6f373b1c36b6e204da144e2b6ffcddbe4dce73826f',
+    '721e543bcf8840a0df717649c021660341c39fc866d99ea3f934ecd3227d7b86',
   'ar/11-service-menu-hours-and-location.md':
     '778b6d30d6cdc26f9649aa5f3c45038c239070910e66b3c9b45ca50ee283c4c6',
   'ar/12-delete-your-workspace.md':
-    '4efe2199028d4c9a6669a10a4582673f28a6cc54012a4eea79f7d9c117906937',
+    'b0e28ada7310f7fc092add38d16068cfecd3b1213ff17a97a4e52d11d245e732',
   'ar/13-your-customers-data.md':
     '76d0b4fe85a964ea7c8d614108ac143717078ed5dd9a6e90385141bad7866c99',
   'ar/14-team-members-and-seats.md':
-    'a4aa8d62aea37440a4c2a0269da25765121abb48e136e2863f49608d2fb88449',
+    '7fc46a61d18597d7b00bc930ce87da7a8dc8180eeebcde3435370c48960650c4',
   'ar/15-your-products-on-whatsapp.md':
     '6d92b917e75421bf02ddbc3a966eed284e1a1ce7faca2294776e3301a34abf9e',
   'ar/16-write-and-submit-a-template.md':
-    '98d687763d3117a737ce6b5ae897012b13e0a12906804f3a59a79782e5b80d6a',
+    'ea9fd6c2b06ea5a87fd8746e5d1fb743e01bdecb8a01d67365dd22d17ae5caf9',
   'ar/17-template-review-and-rejections.md':
-    '58499968fcebd5e3d1212437dd0cb063cd9b746da0be960c2f6388acf9ae30c2',
+    'abfb457306a26afec97a85f187584f725ec035dde154a4d6cc8e5c2ddde8113e',
   'ar/18-sign-in-language-and-sign-out.md':
-    '1a8260083eafb3cb565a36c299f1e0f27e06180435582befe1306d57191956e9',
+    'a98ef2ff0929239d05730f6efc055c8ac95fcb099940d4dad876e8afe57758ec',
   'ar/19-find-your-conversations.md':
     'b4bc7e98759149f99d9e92b2e8961f29310e7c8c5cd603c9123062ada868e4fa',
   'ar/20-read-a-conversation-and-live-updates.md':
@@ -53,17 +53,17 @@ const PINNED_SHA256: Record<string, string> = {
   'ar/22-failed-messages-and-sending-limits.md':
     '52cce12b3d087fd4c8ffa4690158f7cd281a629b33d854f41d3f0150f97c981d',
   'ar/23-notes-tags-and-quick-replies.md':
-    'c4b0c4250bccc8451f730eb979e72d80fa10237b551dbb5f5e229a4b01c38459',
-  'ar/24-weekly-summary.md': 'e01b8141c0cdd862865b02ab36635da7ae23aa45ccc5a008c4969987dd46d243',
-  'ar/25-alerts-and-notices.md': '53d1c16045eb777c299601286dc87e0a655af7fb717a38573163877010b5d3bb',
+    '507f6a6d436bb864225d7570776ad0d44d9f9a404589a20550d214f97f4f3f1d',
+  'ar/24-weekly-summary.md': 'a18535d4a6d03de315ee7f351c08e38f5713ce5e35bfced446801914f8217a1f',
+  'ar/25-alerts-and-notices.md': '39f0faae428d091aeecefc1bf8554afd1d8d98eb432ecf417d8b1002328a440a',
   'ar/26-verification-codes-on-whatsapp.md':
-    '4b3a3e97a5bcbba2aadec6c61bac90baee7be59ec60298753c43efc146f7ee60',
+    '5438bf97978bfab6154df8d83b1d9e74069e2ce02c8d086b19b5628ab20ae89b',
   'ar/27-connect-your-systems.md':
-    '651cd9d0f9cb8864af380cf7c7dfc7873f9873571a972c2ea370c5210ef78701',
+    '53571ccf8986f7f6f4f871fa030a2a643caa43eb8eeab71a7ccf329be6b783ac',
   'ar/28-terms-privacy-and-meta-data-deletion.md':
-    'a662cddd5d11f51f6ab4ad1d010f9c9fa82d7746b1aa5abe91890b7e0a571931',
+    '41ea4975c56d0aeab01a4a596116a3e1436a96662ccc841c5ff82666cb2bd561',
   'ar/29-all-ebda-chat-guides.md':
-    '466b4b82e53a68a2986965e8ff09bde555d5313a67e8ed02a462681a485cc5d5',
+    'e0bd6883db0b536622a880361e50b7c5fec641800bd5aad10b88230973a95f75',
   'en/01-verify-your-business-on-meta.md':
     'fee1d100d32e6a34012f8f6e1af1d36d2ec153cce8fbf40f651568b8e3c52509',
   'en/02-connect-your-own-number.md':

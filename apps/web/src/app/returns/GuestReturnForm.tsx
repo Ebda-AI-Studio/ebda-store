@@ -2,8 +2,10 @@
 
 import { useState } from 'react';
 import { Button } from '@ebda/ui';
+import { ReadyForm } from '@ebda/ui/ready-form';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { api } from '../../lib/api';
+import { FINAL_RETURN_REFUSALS, isUnanswered } from './return-refusals';
 
 /**
  * A guest's return request: order number plus the phone OR email left at checkout (Foundation criterion 19,
@@ -31,7 +33,7 @@ export default function GuestReturnForm() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!orderNumber.trim() || !contact.trim() || !reason) {
+    if (!orderNumber.trim() || !contact.trim()) {
       setError(t('Please fill in every field.', 'املأ كل الخانات.'));
       return;
     }
@@ -65,16 +67,33 @@ export default function GuestReturnForm() {
                   'The return period for this order has ended. Please contact the store.',
                   'مدة الإرجاع للطلب ده خلصت. كلّم المتجر.'
                 )
-              : t(
-                  'This order is not eligible for a return request.',
-                  'الطلب ده مينفعش يتقدم له طلب إرجاع.'
-                )
+              : // The items already have an open return: the whole order was asked for, so it names the order.
+                code === 'INVALID_QUANTITY'
+                ? t(
+                    'This order may already have a return request. Contact the store.',
+                    'ممكن يكون فيه طلب إرجاع للطلب ده قبل كده. كلّم المتجر.'
+                  )
+                : // Only an answer about THIS order says it cannot be returned; a request that did not get through does not.
+                  FINAL_RETURN_REFUSALS.includes(code ?? '')
+                  ? t(
+                      'This order is not eligible for a return request.',
+                      'الطلب ده مينفعش يتقدم له طلب إرجاع.'
+                    )
+                  : isUnanswered(code)
+                    ? t(
+                        'We could not confirm that your return request arrived. Check your connection and try again.',
+                        'معرفناش نتأكد إن طلب الإرجاع وصل. اتأكد من اتصالك وجرّب تاني.'
+                      )
+                    : t(
+                        'Failed to submit return request. Please try again.',
+                        'طلب الإرجاع متبعتش. جرّب تاني.'
+                      )
       );
     } catch {
       setError(
         t(
-          'Failed to submit return request. Please check your connection.',
-          'طلب الإرجاع متبعتش. اتأكد من اتصالك.'
+          'We could not confirm that your return request arrived. Check your connection and try again.',
+          'معرفناش نتأكد إن طلب الإرجاع وصل. اتأكد من اتصالك وجرّب تاني.'
         )
       );
     } finally {
@@ -97,7 +116,10 @@ export default function GuestReturnForm() {
           </p>
         )}
         <p className="mt-2 text-sm text-muted-foreground">
-          {t('We will review your request and contact you shortly.', 'هنراجع طلبك ونكلّمك قريب.')}
+          {t(
+            'The shop will review your request and contact you.',
+            'المحل هيراجع طلبك ويتواصل معاك.'
+          )}
         </p>
       </div>
     );
@@ -105,7 +127,7 @@ export default function GuestReturnForm() {
 
   const field = 'mt-1 w-full rounded-md border bg-background px-3 py-2 text-base text-foreground';
   return (
-    <form onSubmit={submit} className="mt-6 space-y-4 border-t pt-6" noValidate>
+    <ReadyForm onSubmit={submit} className="mt-6 space-y-4 border-t pt-6" noValidate>
       <h3 className="font-semibold text-foreground">
         {t('Ordered without an account?', 'طلبت من غير حساب؟')}
       </h3>
@@ -138,7 +160,7 @@ export default function GuestReturnForm() {
         />
       </label>
       <label className="block text-sm font-medium text-foreground">
-        {t('Reason', 'السبب')}
+        {t('Reason (optional)', 'السبب (اختياري)')}
         <select className={field} value={reason} onChange={e => setReason(e.target.value)}>
           <option value="">{t('Select a reason', 'اختار السبب')}</option>
           {REASONS.map(([value, en, ar]) => (
@@ -156,6 +178,6 @@ export default function GuestReturnForm() {
       <Button type="submit" disabled={busy}>
         {busy ? t('Submitting...', 'بيتبعت...') : t('Request a return', 'اطلب إرجاع')}
       </Button>
-    </form>
+    </ReadyForm>
   );
 }

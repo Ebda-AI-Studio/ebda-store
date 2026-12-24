@@ -41,6 +41,7 @@ import { warnMissingStoreResolveBindings } from './middleware/store-resolve-nati
 import { runWithWaitUntil, setCfBindings, type CfBindings } from './cf/bindings';
 import { instrumentBindings, newIoTally, runWithIoTally } from './lib/io-tally';
 import { recordEdgePoint } from './lib/request-budget';
+import { noteDeploymentOnce } from './lib/deploy-window';
 import { dispatchedEvents, trackDispatches } from './lib/jobs/dispatch';
 import { handleQueueBatch, type MessageBatchLike } from './cf/queues';
 import { parkIfFrozen, type ParkableBatch } from './cf/queue-freeze';
@@ -306,6 +307,7 @@ async function floodGuard(
 async function handle(incoming: Request, env: CfBindings, ctx: Ctx): Promise<Response> {
   // The backend of a store is server-side state only (Ruling CF-BACKEND-1): the retired Phase 0 opt-in header never gets in.
   // Ruling RL-SSR-IP-6: the forward headers never reach Express; X-Forwarded-For is the one address limiters key on.
+  noteDeploymentOnce(env, ctx);
   const secret =
     (env as { REVALIDATE_SECRET?: unknown }).REVALIDATE_SECRET ?? process.env.REVALIDATE_SECRET;
   if (shouldWarnNoSecret(secret)) {

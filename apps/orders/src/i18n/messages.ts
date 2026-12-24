@@ -27,6 +27,10 @@ export interface Messages {
     invalidCode: string;
     serverError: string;
     signInBusy: string;
+    passkeyRequired: string;
+    passkeySignIn: string;
+    passkeyOr: string;
+    signOutPending: string;
     signInAgain: string;
     adminOnly: string;
     rememberMe: string;
@@ -53,6 +57,7 @@ export interface Messages {
     mfaAction: string;
     refresh: string;
     items: string;
+    oneItem: string;
     newOrderToast: string;
   };
   dateRange: {
@@ -95,6 +100,7 @@ export interface Messages {
     stillMissing: string;
     stillMissingNote: string;
     retryFailed: string;
+    loadFailed: string;
   };
   perPage: {
     label: string;
@@ -200,10 +206,22 @@ export interface Messages {
       cancelled: string;
       types: Record<string, string>;
     };
+    cancelDialog: {
+      object: string;
+      consequence: string;
+      confirmLabel: string;
+      keepLabel: string;
+    };
     actions: {
       processed: string;
       cancel: string;
       markPaid: string;
+      howPaid: string;
+      howPaidDescription: string;
+      back: string;
+      paidCash: string;
+      paidInstapay: string;
+      paidBankTransfer: string;
       paymentLink: string;
       paymentLinkExisting: string;
       issueNewLink: string;
@@ -218,6 +236,9 @@ export interface Messages {
       paymentUrl: string;
       done: string;
       issueLinkFailed: string;
+      linkNotConfirmed: string;
+      linkInProgress: string;
+      sameLink: string;
       refreshPayment: string;
       refreshChecking: string;
       refreshFailed: string;
@@ -253,6 +274,17 @@ export interface Messages {
       manualRefundReferenceLabel: string;
       manualRefundReferencePlaceholder: string;
       manualRefundFailed: string;
+      amountLabel: string;
+      amountUpTo: string;
+      amountInvalid: string;
+      amountLoweredCard: string;
+      amountLoweredHand: string;
+      amountConfirm: string;
+      amountAboveCap: string;
+      amountUnconfirmed: string;
+      amountDefaultReason: string;
+      amountSent: string;
+      amountAlready: string;
     };
   };
   connection: {
@@ -282,6 +314,8 @@ export interface Messages {
     swNotReady: string;
     serverError: string;
     iosHint: string;
+    off: string;
+    offReopen: string;
   };
   notFound: {
     line: string;
@@ -313,6 +347,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       serverError: 'Something went wrong on our side. Try again in a moment.',
       signInBusy:
         'Another open page of your store is still busy signing in. Wait a few seconds and try again.',
+      passkeyRequired:
+        'This account has a passkey, so the password alone does not sign in. Use “Sign in with a passkey”.',
+      passkeySignIn: 'Sign in with a passkey',
+      passkeyOr: 'or',
+      signOutPending:
+        'The last sign-out has not gone through yet. Check your connection and try again.',
       signInAgain: 'Please sign in again to continue.',
       adminOnly: 'This app is for store staff. Customer accounts cannot sign in here.',
       rememberMe: 'Remember me',
@@ -340,6 +380,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       mfaAction: 'Set up now',
       refresh: 'Refresh',
       items: 'items',
+      oneItem: '1 item',
       newOrderToast: 'New order received',
     },
     dateRange: {
@@ -383,6 +424,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       stillMissing: 'Receipts still not issued: {count}.',
       stillMissingNote: 'The orders stay paid. Ebda Store tries again every hour.',
       retryFailed: 'The retry did not go through. Check your connection and try again.',
+      loadFailed: 'Could not check for paid orders without a receipt.',
     },
     perPage: {
       label: 'per page',
@@ -517,10 +559,22 @@ export const MESSAGES: Record<Locale, Messages> = {
           billing_record: 'Archived subscription billing record',
         },
       },
+      cancelDialog: {
+        object: 'Order {number}',
+        consequence: 'The order is cancelled and its status cannot be restored.',
+        confirmLabel: 'Cancel the order',
+        keepLabel: 'Keep the order',
+      },
       actions: {
         processed: 'Mark processed',
         cancel: 'Cancel',
         markPaid: 'Mark as paid',
+        howPaid: 'How did the money come in?',
+        howPaidDescription: 'We will record this order as paid. This action cannot be undone.',
+        back: 'Back',
+        paidCash: 'Cash',
+        paidInstapay: 'InstaPay',
+        paidBankTransfer: 'Bank transfer',
         paymentLink: 'Payment link',
         paymentLinkExisting: 'Payment link',
         issueNewLink: 'Issue a new link',
@@ -535,6 +589,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'Payment URL',
         done: 'Done',
         issueLinkFailed: 'Failed to issue payment link',
+        linkNotConfirmed:
+          "The customer's earlier payment is not confirmed yet, so no new link was made. Try again in a few minutes. If the customer says they paid, check your payment provider's dashboard first.",
+        sameLink: 'This is the link you already have. No new one was made.',
+        linkInProgress: 'This order is being processed. Wait a moment and try again.',
         refreshPayment: 'Refresh payment',
         refreshChecking: 'Checking…',
         refreshFailed: 'Refresh failed',
@@ -580,6 +638,20 @@ export const MESSAGES: Record<Locale, Messages> = {
         manualRefundReferenceLabel: 'Reference (optional)',
         manualRefundReferencePlaceholder: 'Transfer number or a short note',
         manualRefundFailed: 'Could not record the refund. Please try again.',
+        amountLabel: 'Amount to refund ({currency})',
+        amountUpTo: 'Up to {amount}',
+        amountInvalid: 'Type an amount up to {amount}',
+        amountLoweredCard:
+          'Only this amount is sent. Nothing goes back into stock, the coupon stays and the customer gets no email. Loyalty points are taken back in proportion.',
+        amountConfirm: 'I am recording {amount}, and this figure is right.',
+        amountAboveCap: 'That is more than can be refunded. Nothing was recorded.',
+        amountUnconfirmed:
+          'The amount to confirm has changed, or this page is old. Reload the page, check the figure and try again. Nothing was recorded.',
+        amountLoweredHand:
+          'Only this amount is recorded. The order keeps its status, nothing goes back into stock, the coupon stays and the customer gets no email. Loyalty points are taken back in proportion.',
+        amountDefaultReason: 'Part refund',
+        amountSent: 'Refund of {amount} requested',
+        amountAlready: 'A refund of {amount} was already recorded from this window.',
       },
     },
     connection: {
@@ -610,6 +682,9 @@ export const MESSAGES: Record<Locale, Messages> = {
         "Couldn't start the app's background worker. Fully close the app and reopen it, then try again.",
       serverError: 'The server rejected the subscription. Please try again, or contact support.',
       iosHint: 'Install the app first (Share → Add to Home Screen), then open it to enable alerts.',
+      off: "Order alerts are off on this phone. We're trying again. Check your internet, and look here for new orders until alerts are back.",
+      offReopen:
+        'Order alerts are off on this phone. Close the app and open it again. Until alerts are back, look here for new orders.',
     },
     notFound: {
       line: "The page you're looking for can't be found.",
@@ -638,10 +713,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       invalidCode: 'الكود غلط أو خلص وقته. جرّب تاني.',
       serverError: 'حصلت مشكلة من عندنا. جرّب تاني بعد شوية.',
       signInBusy: 'في صفحة تانية مفتوحة من متجرك لسه بتكمّل تسجيل الدخول. استنى ثواني وجرّب تاني.',
+      passkeyRequired:
+        'الحساب ده عليه مفتاح مرور، فكلمة السر لوحدها مش كفاية. استخدم «ادخل بمفتاح المرور».',
+      passkeySignIn: 'ادخل بمفتاح المرور',
+      passkeyOr: 'أو',
+      signOutPending: 'تسجيل الخروج الأخير لسه ماكملش. راجع الاتصال بالإنترنت وجرّب تاني.',
       signInAgain: 'سجّل دخولك تاني عشان تكمّل.',
       adminOnly: 'التطبيق ده لفريق المتجر. حسابات العملاء مش بتدخل هنا.',
       rememberMe: 'تذكّرني',
-      mfaTitle: 'المصادقة الثنائية',
+      mfaTitle: 'التحقق بخطوتين',
       mfaSubtitle: 'اكتب الكود المكوّن من 6 أرقام من تطبيق المصادقة (أو كود احتياطي).',
       mfaCodeLabel: 'رمز المصادقة',
       mfaVerify: 'تحقّق',
@@ -664,6 +744,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       mfaAction: 'فعّله الآن',
       refresh: 'تحديث',
       items: 'منتجات',
+      oneItem: 'منتج واحد',
       newOrderToast: 'تم استلام طلب جديد',
     },
     dateRange: {
@@ -693,9 +774,9 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     missingReceipts: {
       title: 'طلبات مدفوعة من غير إيصال: {count}',
-      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. Ebda Store بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
+      body: 'الفلوس متسجلة، بس الإيصال ما اتصدرش. منصة ابدأ ستور بتجرّب تاني كل ساعة، وتقدر تجرّب دلوقتي.',
       outOfReach:
-        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق Ebda Store.',
+        'طلبات اتدفعت من أكتر من {days} يوم: {count}. إعادة المحاولة مش هتقدر تصدّر إيصالاتها. الطلبات لسه متسجلة مدفوعة. لو محتاج إيصال، افتح لوحة إدارة المتجر وابعت رقم الطلب لفريق ابدأ ستور.',
       show: 'اعرض الطلبات',
       hide: 'اخفي الطلبات',
       retry: 'جرّب تاني دلوقتي',
@@ -705,8 +786,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       newestOnly: 'معروض أحدث {shown} من {total}.',
       issued: 'إيصالات اتصدرت: {count}',
       stillMissing: 'إيصالات لسه ما اتصدرتش: {count}.',
-      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، وEbda Store بتجرّب تاني كل ساعة.',
+      stillMissingNote: 'الطلبات لسه متسجلة مدفوعة، ومنصة ابدأ ستور بتجرّب تاني كل ساعة.',
       retryFailed: 'إعادة المحاولة ما تمّتش. اتأكد من النت وجرّب تاني.',
+      loadFailed: 'معرفناش نشوف لو فيه طلبات مدفوعة من غير إيصال.',
     },
     perPage: {
       label: 'لكل صفحة',
@@ -841,10 +923,22 @@ export const MESSAGES: Record<Locale, Messages> = {
           billing_record: 'سجل فاتورة اشتراك مؤرشف',
         },
       },
+      cancelDialog: {
+        object: 'الطلب {number}',
+        consequence: 'الطلب هيتلغي ومش هتقدر ترجّع حالته.',
+        confirmLabel: 'ألغي الطلب',
+        keepLabel: 'سيب الأوردر',
+      },
       actions: {
         processed: 'تعليم كمُجهَّز',
         cancel: 'إلغاء',
         markPaid: 'تعليم كمدفوع',
+        howPaid: 'الفلوس وصلت إزاي؟',
+        howPaidDescription: 'هنسجّل إن الطلب ده اتدفع، ومش هتقدر ترجّع الخطوة دي.',
+        back: 'رجوع',
+        paidCash: 'كاش',
+        paidInstapay: 'إنستاباي',
+        paidBankTransfer: 'تحويل بنكي',
         paymentLink: 'رابط الدفع',
         paymentLinkExisting: 'رابط الدفع',
         issueNewLink: 'إصدار رابط جديد',
@@ -859,6 +953,10 @@ export const MESSAGES: Record<Locale, Messages> = {
         paymentUrl: 'رابط الدفع',
         done: 'تم',
         issueLinkFailed: 'فشل إصدار رابط الدفع',
+        linkNotConfirmed:
+          'دفع العميل اللي فات لسه متأكدش، عشان كده معملناش رابط جديد. جرّب تاني بعد كام دقيقة. لو العميل قال إنه دفع، راجع لوحة مزوّد الدفع الأول.',
+        sameLink: 'ده نفس الرابط اللي عندك، ومعملناش رابط جديد.',
+        linkInProgress: 'الطلب ده بيتعالج دلوقتي. استنى لحظة وجرّب تاني.',
         refreshPayment: 'تحديث الدفع',
         refreshChecking: 'جارٍ التحقّق…',
         refreshFailed: 'فشل التحديث',
@@ -866,14 +964,14 @@ export const MESSAGES: Record<Locale, Messages> = {
         providerStatusNoChange: 'حالة الدفع لم تتغيّر',
         refundViaProvider: 'استرداد عبر المزوّد',
         refundChecking: 'جارٍ الاسترداد…',
-        refundModalTitle: 'استرداد الطلب {order}؟',
+        refundModalTitle: 'ترجّع فلوس الطلب {order}؟',
         refundModalDesc:
-          'سيُرسل طلب استرداد بقيمة {amount} إلى مزوّد الدفع. عادةً ما يظهر على بطاقة العميل خلال 1–3 أيام عمل.',
+          'هنبعت لمزوّد الدفع طلب استرداد بمبلغ {amount}. غالبًا بيظهر على كارت العميل خلال 1–3 أيام عمل.',
         refundModalEffects:
-          'ستتم إعادة المخزون، وخصم استخدام الكوبون، وعكس نقاط الولاء، وإشعار العميل بالبريد. لا يمكن التراجع عن هذا.',
-        refundReasonLabel: 'السبب (اختياري، يظهر للعميل)',
-        refundReasonPlaceholder: 'نفاد المخزون، طلب العميل، رسم مكرّر…',
-        refundNow: 'استرداد الآن',
+          'البضاعة هترجع للمخزون، واستخدام الكوبون ونقط الولاء هيترجعوا، والعميل هيوصله إيميل. مش هتقدر ترجّع الخطوة دي.',
+        refundReasonLabel: 'السبب (اختياري، العميل هيشوفه)',
+        refundReasonPlaceholder: 'خلص من المخزن، العميل طلب، اتخصم مرتين…',
+        refundNow: 'استرد دلوقتي',
         refunding: 'جارٍ الاسترداد…',
         refundRequested: 'تم طلب استرداد {amount} عبر {provider} — يظهر خلال 1–3 أيام عمل',
         refundFailed: 'فشل الاسترداد',
@@ -888,21 +986,35 @@ export const MESSAGES: Record<Locale, Messages> = {
         emailInvoiceNoEmail: 'لا يوجد بريد عميل مسجّل للطلب',
         emailInvoiceFailed: 'تعذّرت جدولة إرسال الفاتورة',
         invoiceOpenFailed: 'تعذّر فتح الفاتورة',
-        manualRefundTitle: 'تعليم الطلب كمسترد؟',
+        manualRefundTitle: 'تسجّل إن الطلب اترد؟',
         manualRefundDesc:
-          'أكّد فقط بعد أن تكون قد أعدت المبلغ إلى العميل فعلاً. سيُبلَّغ العميل بأنه تم إصدار استرداده. هذا الإجراء يسجّل الاسترداد ولا يرسل أي مبلغ.',
-        manualRefundConfirm: 'تعليم كمسترد',
-        manualRefundMethodLabel: 'كيف أعدت المبلغ إلى العميل؟',
+          'أكّد بس بعد ما ترجّع للعميل فلوسه فعلًا. العميل هيتبلّغ إن الاسترداد اتعمل. ده بيسجّل الاسترداد ومش بيبعت أي مبلغ.',
+        manualRefundConfirm: 'سجّل إنه اترد',
+        manualRefundMethodLabel: 'رجّعت المبلغ للعميل إزاي؟',
         manualRefundMethods: {
-          cash: 'نقداً',
+          cash: 'كاش',
           instapay: 'إنستاباي',
           bank_transfer: 'تحويل بنكي',
           store_credit: 'رصيد في المتجر',
-          other: 'أخرى',
+          other: 'طريقة تانية',
         },
-        manualRefundReferenceLabel: 'المرجع (اختياري)',
+        manualRefundReferenceLabel: 'رقم مرجعي (اختياري)',
         manualRefundReferencePlaceholder: 'رقم التحويل أو ملاحظة قصيرة',
-        manualRefundFailed: 'تعذّر تسجيل الاسترداد. حاول مرة أخرى.',
+        manualRefundFailed: 'معرفناش نسجّل الاسترداد. جرّب تاني.',
+        amountLabel: 'المبلغ اللي هيترد ({currency})',
+        amountUpTo: 'بحد أقصى {amount}',
+        amountInvalid: 'اكتب مبلغ لحد {amount}',
+        amountLoweredCard:
+          'المبلغ ده بس اللي هيتبعت. مفيش حاجة هترجع للمخزون، والكوبون هيفضل، والعميل مش هيوصله إيميل. نقط الولاء بتتخصم بنفس النسبة.',
+        amountConfirm: 'هسجّل {amount}، والرقم ده صح.',
+        amountAboveCap: 'المبلغ أكبر من اللي ينفع يترد. مفيش حاجة اتسجّلت.',
+        amountUnconfirmed:
+          'الرقم المطلوب تأكيده اتغيّر أو الصفحة قديمة. حدّث الصفحة وراجع الرقم وجرّب تاني. مفيش حاجة اتسجّلت.',
+        amountLoweredHand:
+          'المبلغ ده بس اللي هيتسجّل. حالة الطلب هتفضل زي ما هي، ومفيش حاجة هترجع للمخزون، والكوبون هيفضل، والعميل مش هيوصله إيميل. نقط الولاء بتتخصم بنفس النسبة.',
+        amountDefaultReason: 'استرداد جزئي',
+        amountSent: 'طلبنا استرداد {amount}',
+        amountAlready: 'اتسجّل قبل كده استرداد {amount} من الشاشة دي.',
       },
     },
     connection: {
@@ -933,6 +1045,9 @@ export const MESSAGES: Record<Locale, Messages> = {
         'تعذّر تشغيل خدمة التطبيق في الخلفية. أغلق التطبيق تمامًا ثم أعد فتحه وحاول مجددًا.',
       serverError: 'رفض الخادم الاشتراك. حاول مرة أخرى أو تواصل مع الدعم.',
       iosHint: 'ثبّت التطبيق أولًا (مشاركة ← إضافة إلى الشاشة الرئيسية) ثم افتحه لتفعيل التنبيهات.',
+      off: 'تنبيهات الطلبات واقفة على الموبايل ده. بنجرّب تاني. اتأكد من النت، وتابع الطلبات الجديدة من هنا لحد ما التنبيهات ترجع.',
+      offReopen:
+        'تنبيهات الطلبات واقفة على الموبايل ده. اقفل التطبيق وافتحه تاني. ولحد ما التنبيهات ترجع، تابع الطلبات الجديدة من هنا.',
     },
     notFound: {
       line: 'الصفحة اللي بتدوّر عليها مش موجودة.',

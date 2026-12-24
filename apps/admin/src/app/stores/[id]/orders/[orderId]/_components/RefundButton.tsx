@@ -5,10 +5,13 @@ import { useToast } from '@ebda/ui';
 import { PortalModal } from './PortalModal';
 import { Button } from '@/components/ui/Button';
 import { apiRequest } from '../../../../../../lib/api';
+import { currencyLabel } from '../../../../../../lib/format';
 import { useT } from '@/i18n/useT';
 
 import { minorToDecimalString } from '@ebda/shared';
 import { TEXTAREA_CLASSES } from '@/components/ui/tokens';
+import { useOrderRefundQuote } from '@/components/refund/useOrderRefundQuote';
+import { RefundAmountField, readRefundAmount } from '@/components/refund/RefundAmountField';
 interface RefundButtonProps {
   storeId: string;
   orderId: string;
@@ -41,10 +44,11 @@ export function RefundButton({
   orderId,
   orderNumber,
   total,
-  currency,
+  currency: currencyCode,
   onRefunded,
   disabled = false,
 }: RefundButtonProps) {
+  const currency = currencyLabel(currencyCode);
   const t = useT('orders.detail.refundViaProvider');
   const tCommon = useT('common');
   const [open, setOpen] = useState(false);
@@ -54,10 +58,20 @@ export function RefundButton({
   // answers the first result or refuses; a new dialog is a new refund.
   const [attemptKey, setAttemptKey] = useState(() => crypto.randomUUID());
   const { success: toastSuccess, error: toastError } = useToast();
+  // REFUND-FIXES-1222: the amount, never more than what is left (the payment's remainder and the order's one balance). No quote
+  // (it could not be read) = no box, the whole refund as before.
+  const [amountText, setAmountText] = useState<string | null>(null);
+  const tAmount = useT('orders.detail.refundAmount');
+  const { quote, loading } = useOrderRefundQuote(storeId, open ? orderId : null, null);
+  const cap = quote ? Math.max(0, Math.min(total, quote.refundable)) : null;
+  const amount = cap === null ? null : readRefundAmount(amountText, cap);
+  // less than the whole payment: that exact part goes through the part-refund door
+  const part = amount !== null && (amount.lowered || cap! < total);
 
   const closeIfIdle = () => {
     if (busy) return;
     setReason('');
+    setAmountText(null);
     setOpen(false);
   };
 
@@ -65,30 +79,43 @@ export function RefundButton({
     setBusy(true);
     try {
       const { data, error } = await apiRequest<{
-        refundId: string;
         refundAmount: number;
-        provider: string;
-        status: string;
-      }>(`/api/v1/stores/${storeId}/orders/${orderId}/refund-via-provider`, {
-        method: 'POST',
-        headers: { 'Idempotency-Key': attemptKey },
-        body: JSON.stringify({ reason: reason.trim() || undefined }),
-      });
+        provider?: string;
+      }>(
+        `/api/v1/stores/${storeId}/orders/${orderId}/${part ? 'partial-refund' : 'refund-via-provider'}`,
+        {
+          method: 'POST',
+          headers: { 'Idempotency-Key': attemptKey },
+          body: JSON.stringify(
+            part
+              ? {
+                  items: [],
+                  amount: amount!.minor,
+                  refundMethod: 'original_payment',
+                  reason: reason.trim() || tAmount('defaultReason'),
+                }
+              : { reason: reason.trim() || undefined }
+          ),
+        }
+      );
       if (error || !data) {
         toastError(t('toastFailedTitle'), error?.message ?? '');
         return;
       }
       // A gateway may queue or review a refund, so "issued" is misleading —
       // the customer's card hasn't necessarily moved yet.
+      const sent = {
+        amount: minorToDecimalString(data.refundAmount),
+        currency,
+      };
       toastSuccess(
-        t('toastSuccessBody', {
-          amount: minorToDecimalString(data.refundAmount),
-          currency,
-          provider: data.provider,
-        })
+        data.provider
+          ? t('toastSuccessBody', { ...sent, provider: data.provider })
+          : tAmount('sent', sent)
       );
       onRefunded?.();
       setReason('');
+      setAmountText(null);
       setOpen(false);
     } catch (e) {
       toastError(
@@ -133,11 +160,23 @@ export function RefundButton({
         <p className="text-sm text-muted-foreground">
           {t.rich('modalBodyIntro', {
             b: chunks => <strong className="text-foreground">{chunks}</strong>,
-            amount: minorToDecimalString(total),
+            amount: minorToDecimalString(amount && !amount.invalid ? amount.minor : total),
             currency,
           })}
         </p>
-        <p className="mt-2 text-sm text-muted-foreground">{t('modalBodySideEffects')}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {part ? tAmount('loweredCard') : t('modalBodySideEffects')}
+        </p>
+
+        {cap !== null && (
+          <RefundAmountField
+            cap={cap}
+            currency={currency}
+            text={amountText}
+            onChange={setAmountText}
+            disabled={busy}
+          />
+        )}
 
         <div className="mt-4">
           <label htmlFor="refund-reason" className="block text-sm font-medium text-foreground mb-1">
@@ -159,7 +198,12 @@ export function RefundButton({
           <Button variant="outline" onClick={closeIfIdle} disabled={busy}>
             {tCommon('cancel')}
           </Button>
-          <Button variant="destructive" onClick={handleRefund} disabled={busy} isLoading={busy}>
+          <Button
+            variant="destructive"
+            onClick={handleRefund}
+            disabled={busy || loading || amount?.invalid === true}
+            isLoading={busy}
+          >
             {busy ? t('refundingButton') : t('refundNowButton')}
           </Button>
         </div>

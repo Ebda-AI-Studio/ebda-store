@@ -215,7 +215,7 @@ export default function AccountDashboardClient() {
                   <p className="font-medium text-foreground">#{order.orderNumber}</p>
                   <p className="text-sm text-muted-foreground">{formatDate(order.createdAt)}</p>
                 </div>
-                <div className="text-right">
+                <div className="text-end">
                   <span
                     className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${
                       statusColors[order.status] || 'bg-muted text-foreground'

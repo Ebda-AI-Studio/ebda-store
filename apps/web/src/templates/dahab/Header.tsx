@@ -11,7 +11,8 @@
  * scrolled, a translucent backdrop.
  */
 import { useEffect, useRef, useState } from 'react';
-import Link from '../../components/StoreLink';
+import Link, { StoreAnchor } from '../../components/StoreLink';
+import { usePageReady } from '@ebda/ui/ready-form';
 import type { HeaderProps } from '../types';
 import { useTabBarShown, HEADER_MENU_WITH_TAB_BAR } from '../shared/tab-bar-visibility';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -51,6 +52,7 @@ export default function DahabHeader({
   const [scrolled, setScrolled] = useState(false);
   // The field is always mounted (only `hidden`), so `autoFocus` never fires on opening: focus it when the search opens (QA 2026-12-14).
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pageReady = usePageReady();
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
   }, [searchOpen]);
@@ -150,16 +152,27 @@ export default function DahabHeader({
 
         {/* inline end */}
         <div className="flex items-center justify-end gap-0.5 sm:gap-1">
-          <button
-            type="button"
-            className={ICON_BTN}
-            onClick={() => setSearchOpen(o => !o)}
-            aria-label={t('Search', 'بحث')}
-            aria-expanded={searchOpen}
-            aria-controls="dahab-search"
-          >
-            <SearchIcon className="h-[22px] w-[22px]" />
-          </button>
+          {/* Before the script this cannot open anything: a link to the search page until then (row 3901). */}
+          {pageReady ? (
+            <button
+              type="button"
+              className={ICON_BTN}
+              onClick={() => setSearchOpen(o => !o)}
+              aria-label={t('Search', 'بحث')}
+              aria-expanded={searchOpen}
+              aria-controls="dahab-search"
+            >
+              <SearchIcon className="h-[22px] w-[22px]" />
+            </button>
+          ) : (
+            <StoreAnchor
+              href={`${urlPrefix}/search`}
+              className={ICON_BTN}
+              aria-label={t('Search', 'بحث')}
+            >
+              <SearchIcon className="h-[22px] w-[22px]" />
+            </StoreAnchor>
+          )}
           <Link
             href={`${urlPrefix}/account`}
             className={cx(ICON_BTN, 'hidden sm:flex')}

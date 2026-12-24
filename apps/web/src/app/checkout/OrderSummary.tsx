@@ -298,20 +298,36 @@ export function OrderSummary({
               className="flex items-center justify-between bg-success/10 p-3 sm:p-4 rounded-lg"
             >
               <div>
-                <span className="text-sm font-medium text-success-ink">{appliedCoupon.code}</span>
+                {/* <bdi>: without it Arabic runs a code ending in digits into the amount ("SAVE1010%"). */}
+                <bdi className="text-sm font-medium text-success-ink">{appliedCoupon.code}</bdi>
                 <span className="text-sm text-success-ink ms-2">
-                  {appliedCoupon.type === 'percentage'
-                    ? `${localize(appliedCoupon.value)}% ${t('off', 'خصم')}`
-                    : appliedCoupon.type === 'free_shipping'
-                      ? t('Free shipping', 'شحن مجاني')
-                      : `${formatPrice(appliedCoupon.value)} ${t('off', 'خصم')}`}
+                  {appliedCoupon.type === 'percentage' ? (
+                    <>
+                      <bdi dir="ltr">{`${localize(appliedCoupon.value)}%`}</bdi> {t('off', 'خصم')}
+                    </>
+                  ) : appliedCoupon.type === 'free_shipping' ? (
+                    t('Free shipping', 'شحن مجاني')
+                  ) : (
+                    <>
+                      <bdi>{formatPrice(appliedCoupon.value)}</bdi> {t('off', 'خصم')}
+                    </>
+                  )}
                 </span>
               </div>
+              {/* 44 px to tap; the negative margins keep the box height and the icon's place. */}
               <button
+                type="button"
                 onClick={onRemoveCoupon}
-                className="text-success-ink hover:text-success-ink/80"
+                aria-label={t('Remove coupon code', 'إزالة كود الخصم')}
+                className="-my-3 -me-3.5 flex h-11 w-11 flex-shrink-0 items-center justify-center text-success-ink hover:text-success-ink/80"
               >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg
+                  aria-hidden="true"
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"

@@ -65,8 +65,10 @@ import { applyFamilyForLook, previewFamilyForLook } from './page-builder.service
 import { deferAfterTenantCommit } from '../lib/after-tenant-commit';
 import { redis } from './redis.service';
 import { invalidateCached, invalidateCachedPrefix } from '../lib/public-cache';
+import { allInvalidations } from '../lib/all-invalidations';
 import { layoutCacheKey } from '../lib/demo-layout-cache-key';
 import logger from '../lib/logger';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
 import {
   deleteStoreClients,
   eraseIdentityUser,
@@ -77,6 +79,7 @@ import {
 } from '../lib/identity-client';
 import { platformFamilyOnD1 } from './platform/cutover';
 import { pageDirectoryStoreIds } from './platform/directory-d1';
+import { ownerFilter, type StoreOwner } from '../lib/store-owner';
 import { cleanupRemovedImages, deleteR2ObjectIfOrphan } from './r2-cleanup.service';
 import { sendAlert } from './alerts.service';
 import { StorageService } from './storage.service';
@@ -98,7 +101,7 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
-import { guardStatusChange } from './store-opening';
+import { setStatusAsAdmin } from './store-holds';
 import {
   claimOwnerTrial,
   ownerEmailOf,
@@ -130,53 +133,72 @@ export async function bustStoreCaches(
   slug: string | null,
   domain?: string | null,
   /** The values BEFORE a slug / domain change: the old address must stop resolving to this store. */
-  previous: { slug?: string | null; domain?: string | null } = {}
+  previous: { slug?: string | null; domain?: string | null } = {},
+  /** Other tagged storefront reads the same write changes (`pages:<id>`): sent in the one purge call. */
+  extraTags: string[] = []
 ): Promise<void> {
   // NEON-SCALE-1 rule 1: the cached store directory (slug / domain / id -> status) is event-invalidated here, BEFORE the
   // payload caches are busted (so a refill cannot read a stale directory entry) and AGAIN at the end (a refill that raced
   // the first pass is dropped).
   await invalidateStoreDirectory(storeId, slug, domain, previous);
-  await invalidateCached(`public:store:${storeId}`);
-  if (slug) {
-    await invalidateCached(`public:store:${slug}`);
-    // `<slug>.ebda.app` resolves by slug and is cached under its HOST.
-    await invalidateCached(`public:store:resolve:${storeHost(slug)}`);
-  }
-  if (domain) await invalidateCached(`public:store:resolve:${domain}`);
-  // The credentialed-CORS trust for the domain depends on the store's status
-  // too (#1214), so it is busted on the same writes.
-  if (domain) bustCorsCache(domain);
-  if (slug) bustCorsCache(storeHost(slug));
-  await invalidateCached(`public:categories:${storeId}`);
-  await invalidateCachedPrefix(`public:products:${storeId}:`);
-  // The demo showroom's layout response cache (a no-op key for a real store): every publish / rollback / layout PUT /
-  // look apply ends here, so a published home shows at once (Ruling DEMO-LAYOUT-PURGE-1).
-  await invalidateCached(layoutCacheKey(storeId));
-  // Purge the storefront's Next data cache too (fire-and-forget, no-op if the
-  // STOREFRONT_REVALIDATE_URL / REVALIDATE_SECRET env pair isn't configured) so
-  // a merchant's edit shows on the live storefront within ~a second.
-  // `layout:<storeId>` is the tag on every storefront fetch of the page-builder
-  // layout (`GET /public/stores/:id/layout`); without it a layout save could not
-  // reach the Next data cache and stayed stale for the 60s revalidate window.
   // The OLD address must stop resolving at once too (domain ownership is NEVER-stale, Ruling RESOLVE-BULLETPROOF-1):
   // its API resolve key, its CORS trust and its storefront tags (the storefront resolve cache and edge HTML are
   // epoch-invalidated per host). Before this, a removed/changed domain was purged only by the 120s TTL.
   const oldSlug = previous.slug && previous.slug !== slug ? previous.slug : null;
   const oldDomain = previous.domain && previous.domain !== domain ? previous.domain : null;
+  // The credentialed-CORS trust for the domain depends on the store's status
+  // too (#1214), so it is busted on the same writes.
+  if (domain) bustCorsCache(domain);
+  if (slug) bustCorsCache(storeHost(slug));
   const previousTags: string[] = [];
   if (oldSlug) {
-    await invalidateCached(`public:store:${oldSlug}`);
-    await invalidateCached(`public:store:resolve:${storeHost(oldSlug)}`);
     bustCorsCache(storeHost(oldSlug));
     previousTags.push(`store-slug:${oldSlug}`, `store-domain:${storeHost(oldSlug)}`);
   }
   if (oldDomain) {
-    await invalidateCached(`public:store:resolve:${oldDomain}`);
     bustCorsCache(oldDomain);
     previousTags.push(`store-domain:${oldDomain.toLowerCase().replace(/^www\./, '')}`);
   }
-  revalidateStorefront({ slug, domain, tags: [`layout:${storeId}`, ...previousTags] });
-  await invalidateStoreDirectory(storeId, slug, domain, previous);
+  try {
+    // Disjoint entries, so all together: one after another the merchant's save waited for each (5 to 11 s).
+    // `<slug>.ebda.app` resolves by slug and is cached under its HOST.
+    await allInvalidations([
+      invalidateCached(`public:store:${storeId}`),
+      ...(slug
+        ? [
+            invalidateCached(`public:store:${slug}`),
+            invalidateCached(`public:store:resolve:${storeHost(slug)}`),
+          ]
+        : []),
+      ...(domain ? [invalidateCached(`public:store:resolve:${domain}`)] : []),
+      ...(oldSlug
+        ? [
+            invalidateCached(`public:store:${oldSlug}`),
+            invalidateCached(`public:store:resolve:${storeHost(oldSlug)}`),
+          ]
+        : []),
+      ...(oldDomain ? [invalidateCached(`public:store:resolve:${oldDomain}`)] : []),
+      invalidateCached(`public:categories:${storeId}`),
+      invalidateCachedPrefix(`public:products:${storeId}:`),
+      // The demo showroom's layout response cache (a no-op key for a real store): every publish / rollback / layout PUT /
+      // look apply ends here, so a published home shows at once (Ruling DEMO-LAYOUT-PURGE-1).
+      invalidateCached(layoutCacheKey(storeId)),
+    ]);
+  } finally {
+    // Also after a failed clear: the storefront purge and the second directory pass still run, then the error comes out.
+    // Purge the storefront's Next data cache too (fire-and-forget, no-op if the
+    // STOREFRONT_REVALIDATE_URL / REVALIDATE_SECRET env pair isn't configured) so
+    // a merchant's edit shows on the live storefront within ~a second.
+    // `layout:<storeId>` is the tag on every storefront fetch of the page-builder
+    // layout (`GET /public/stores/:id/layout`); without it a layout save could not
+    // reach the Next data cache and stayed stale for the 60s revalidate window.
+    revalidateStorefront({
+      slug,
+      domain,
+      tags: [`layout:${storeId}`, ...previousTags, ...extraTags],
+    });
+    await invalidateStoreDirectory(storeId, slug, domain, previous);
+  }
 }
 
 /**
@@ -248,7 +270,10 @@ export async function updateStoreThrough<T>(
  * previously called `invalidateStoreProductCaches(storeId)`, which busts the
  * wrong namespace entirely for store-level content.
  */
-export async function bustStoreCachesById(storeId: string): Promise<void> {
+export async function bustStoreCachesById(
+  storeId: string,
+  extraTags: string[] = []
+): Promise<void> {
   const store = await withStore(storeId, tx =>
     tx.store.findUnique({
       where: { id: storeId },
@@ -256,7 +281,7 @@ export async function bustStoreCachesById(storeId: string): Promise<void> {
     })
   );
   if (!store) return;
-  await bustStoreCaches(storeId, store.slug, store.domain);
+  await bustStoreCaches(storeId, store.slug, store.domain, {}, extraTags);
 }
 
 /**
@@ -335,7 +360,7 @@ async function countStoreRows(
     order: { count(a: object): Promise<number> };
   }) => {
     const [products, categories, orders] = await Promise.all([
-      db.product.count({ where: { storeId } }),
+      db.product.count({ where: { storeId, deletedAt: null } }),
       db.category.count({ where: { storeId } }),
       opts.orders ? db.order.count({ where: { storeId } }) : Promise.resolve(undefined),
     ]);
@@ -493,7 +518,8 @@ export class StoreService {
     }
   }
 
-  static async list(options: { page?: number; limit?: number; ownerId?: string } = {}) {
+  static async list(options: { page?: number; limit?: number; ownerId: StoreOwner }) {
+    const ownerId = ownerFilter(options.ownerId);
     const page = Math.max(1, options.page || 1);
     const limit = Math.min(100, Math.max(1, options.limit || 20));
     const skip = (page - 1) * limit;
@@ -511,7 +537,7 @@ export class StoreService {
           const db = await storeDb(id);
           const [st, products, orders] = await Promise.all([
             db.store.findUnique({ where: { id } }),
-            db.product.count({ where: { storeId: id } }),
+            db.product.count({ where: { storeId: id, deletedAt: null } }),
             db.order.count({ where: { storeId: id } }),
           ]);
           return st ? { st, products, orders } : null;
@@ -534,7 +560,7 @@ export class StoreService {
       };
     }
 
-    const where = options.ownerId ? { ownerId: options.ownerId } : {};
+    const where = ownerId ? { ownerId } : {};
 
     const [stores, total] = await Promise.all([
       prisma.store.findMany({
@@ -557,7 +583,9 @@ export class StoreService {
       (
         await acrossStores(
           async storeId => ({
-            products: await (await storeDb(storeId)).product.count({ where: { storeId } }),
+            products: await (
+              await storeDb(storeId)
+            ).product.count({ where: { storeId, deletedAt: null } }),
             orders: await prisma.order.count({ where: { storeId } }),
           }),
           { storeIds: stores.map(st => st.id), abortOnError: true }
@@ -595,13 +623,9 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
-    const change = await guardStatusChange(storeId, status);
-    const store = await updateStoreThrough(storeId, tx =>
-      tx.store.update({
-        where: { id: storeId },
-        data: { status: change.status },
-      })
-    );
+    const change = await setStatusAsAdmin(storeId, status);
+    const store = await withStore(storeId, tx => tx.store.findUnique({ where: { id: storeId } }));
+    if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
     await bustStoreCaches(store.id, store.slug, store.domain);
     await change.written();
     return store;
@@ -1082,6 +1106,14 @@ export class StoreService {
      */
     opts?: { ownerRequest?: { requestId: string } }
   ) {
+    if (storeDeletionHeld()) {
+      logger.warn({ storeId, actorUserId }, '[STORE] delete refused: shop deletion is on hold');
+      throw new AppError(
+        409,
+        'STORE_DELETION_ON_HOLD',
+        'مسح المتاجر متوقف دلوقتي على المنصة، فمفيش أي حاجة اتمسحت.'
+      );
+    }
     // Decided BEFORE the Postgres delete (Ruling NZ-D14): the post-commit teardown must know whether the store lived on its DO.
     const wasOnDo = await storeWritesToDo(storeId);
     // N-18 (Ruling NZ-D14): a store created on D1 + its DO has NO Postgres row, so the Postgres phase (getById, the raw SQL deletes)
@@ -1133,7 +1165,7 @@ export class StoreService {
         throw new AppError(
           409,
           'STORE_IS_BILLING_PARENT',
-          'This is the main (billing) store and the owner has other stores. Move billing to another store first.'
+          'This is the main (billing) store and the owner has other stores. Delete the other stores first.'
         );
       }
     }

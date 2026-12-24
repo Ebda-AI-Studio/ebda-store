@@ -4,12 +4,15 @@ import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWorkflow, requiredChecks } from '../../../scripts/ci/merge-gate-required.mjs';
+// @ts-expect-error plain .mjs without types
+import { CONTEXT } from '../../../.github/ai-review/target.mjs';
 
 const ROOT = join(__dirname, '../../..');
 const GATE = join(ROOT, 'scripts/ci/merge-gate.sh');
 const WF = join(ROOT, '.github/workflows');
 const REQ = [
-  // Ruling PR-TARGET-1: the review request and the three PR quality checks; an absent one keeps the gate waiting, never green
+  // Ruling PR-TARGET-1: the review, its request and the three PR quality checks; an absent one keeps the gate waiting, never green
+  'AI review',
   'AI review request',
   'Capability baselines',
   'PR body sections',
@@ -208,6 +211,21 @@ describe('merge-gate.sh', () => {
     expect(r.status).toBe(0);
     expect(r.merged).not.toBeNull();
   });
+  it('a ready PR whose AI review never started, or whose only request is the one skipped as a draft, waits (derived list)', () => {
+    const without = run(
+      green.filter(c => c.name !== 'AI review'),
+      { derive: true }
+    );
+    expect(without.status).toBe(2);
+    expect(without.merged).toBeNull();
+    expect(without.out).toContain('without an explicit SUCCESS: AI review');
+    const draft = run(
+      green.map(c => (c.name === 'AI review request' ? { ...c, conclusion: 'SKIPPED' } : c)),
+      { derive: true }
+    );
+    expect(draft.merged).toBeNull();
+    expect(draft.out).toContain('without an explicit SUCCESS: AI review request');
+  });
   it('blast-radius, when it does run and FAILS, still refuses (not required is not ignored)', () => {
     const r = run([...green, { name: 'blast-radius', conclusion: 'FAILURE' }]);
     expect(r.status).toBe(1);
@@ -380,10 +398,20 @@ describe('a PR that edits the review gate needs a controller stamp (Ruling PR-TA
     '.pr-quality.json',
     'scripts/foundation/merge-gate.sh',
     'scripts/foundation/merge-gate-required.mjs',
+    'scripts/foundation/protected-provenance-policy.mjs',
+    'scripts/ci/protected-review.mjs',
+    'scripts/ci/review-policy-github.mjs',
+    'scripts/ci/review-provenance.mjs',
+    'scripts/ci/test-native-review-target.mjs',
+    'scripts/ci/test-review-policy-github.mjs',
+    'scripts/ci/test-review-provenance.mjs',
+    'tests/unit/review-provenance-ci.test.ts',
     'scripts/ci/merge-gate-required.mjs',
     'scripts/ci/merge-queue-gate.mjs',
     'scripts/ci/merge-queue-enqueue.sh',
     'scripts/ci/mq-scope.mjs',
+    'scripts/ci/guard-marks.mjs',
+    'scripts/ci/changed-tests-run.mjs',
     'scripts/ci/tested-tree.mjs',
     'scripts/ci-affected.mjs',
     'tests/unit/ops/merge-gate.test.ts',
@@ -452,8 +480,8 @@ describe('merge-gate-required.mjs: the required list is derived, so it cannot dr
   it('derives exactly the always-on PR checks of the real workflows', () => {
     expect(requiredChecks(WF)).toEqual([...REQ].sort());
   });
-  it('every derived name is a real job name in a workflow that runs on pull_request', () => {
-    const names = new Set<string>();
+  it('every name is a real job in a workflow that runs on pull_request, or the status the review writes', () => {
+    const names = new Set<string>([CONTEXT]);
     for (const f of readdirSync(WF).filter(f => f.endsWith('.yml'))) {
       const { onPr, jobs } = parseWorkflow(readFileSync(join(WF, f), 'utf8'));
       if (onPr)

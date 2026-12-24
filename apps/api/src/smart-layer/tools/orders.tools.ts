@@ -5,6 +5,7 @@
  * Not here: `order.invoice-packing`. Both generators (InvoiceService.generateInvoice, PackingSlipService.generateDetailed) only render HTML for the
  * browser on request; they write no document row and send nothing, so there is no change to preview, apply or undo. The merchant opens the screen.
  */
+import { activePersonalisation } from '@ebda/shared';
 import type { ToolSpec, TurnCtx } from '@ebda/shared/smart-layer';
 import { assertValidTransition, OrderService } from '../../services/order.service';
 import { AppError } from '../../middleware/error-handler';
@@ -211,7 +212,7 @@ type PhoneArgs = {
   address: string;
   city: string;
   notes?: string;
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; quantity: number; note?: string }>;
 };
 const phoneOrder = change<PhoneArgs>({
   name: 'order_create_phone',
@@ -230,6 +231,10 @@ const phoneOrder = change<PhoneArgs>({
           {
             productId: f.id('Product id.'),
             quantity: f.int('Quantity.', { min: 1, max: 999 }),
+            note: f.text(
+              'The buyer\u2019s own text (a name to embroider) for a product that asks for one.',
+              { max: 200 }
+            ),
           },
           ['productId', 'quantity']
         ),
@@ -250,25 +255,30 @@ const phoneOrder = change<PhoneArgs>({
       await storeDb(ctx.storeId)
     ).product.findMany({
       where: { id: { in: ids }, storeId: ctx.storeId },
-      select: { id: true, name: true, price: true },
+      select: { id: true, name: true, price: true, personalisation: true },
     });
     if (rows.length !== ids.length) throw new AppError(404, 'NOT_FOUND', 'Product not found');
     return rows.sort((x, y) => (x.id < y.id ? -1 : 1));
   },
   describe: (_ctx, a, st) => {
     const prods = new Map(
-      (st as Array<{ id: string; name: string; price: number }>).map(p => [p.id, p])
+      (st as Array<{ id: string; name: string; price: number; personalisation?: unknown }>).map(
+        p => [p.id, p]
+      )
     );
     let subtotal = 0;
     const lines = a.items.map(i => {
       const p = prods.get(i.productId)!;
+      // refused on the card, by name, not only when the confirmed order reaches the engine
+      if (activePersonalisation(p.personalisation)?.required && !i.note?.trim())
+        throw new AppError(
+          400,
+          'PERSONALISATION_REQUIRED',
+          `${p.name} needs your personalisation. The order cannot be placed without it.`
+        );
       subtotal += p.price * i.quantity;
-      return row(
-        `${p.name} × ${i.quantity}`,
-        `${p.name} × ${i.quantity}`,
-        null,
-        egp(p.price * i.quantity)
-      );
+      const label = `${p.name} × ${i.quantity}${i.note ? ` «${i.note}»` : ''}`;
+      return row(label, label, null, egp(p.price * i.quantity));
     });
     return {
       summary: pair(

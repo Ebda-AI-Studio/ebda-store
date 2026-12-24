@@ -17,7 +17,10 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));
@@ -132,10 +135,10 @@ describe('seo tools', () => {
         m.row = c.row;
         await expect(
           tool(c.name).preview!(ctx('staff'), parse(c.name, c.args))
-        ).rejects.toBeInstanceOf(MerchantForbidden);
+        ).rejects.toBeInstanceOf(ToolForbidden);
         await expect(
           tool(c.name).preview!(ctx('super_admin'), parse(c.name, c.args))
-        ).rejects.toBeInstanceOf(MerchantForbidden);
+        ).rejects.toBeInstanceOf(ToolForbidden);
       });
 
       it('the seo plan feature off is refused at PREVIEW too (mutation: delete the feature gate)', async () => {

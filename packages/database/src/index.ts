@@ -54,6 +54,8 @@ export {
 export {
   TenantScopeViolation,
   assertTenantScoped,
+  scopeForD1,
+  type D1ScopeResult,
   assertRawScoped,
   storeIdModels,
   TENANT_CHILD_MODELS,
@@ -64,6 +66,7 @@ export {
   setModelWriteObserver,
   notifyModelWrite,
   setRoutedModelGuard,
+  assertStoreReadNotForeign,
   type ModelWriteEvent,
 } from './tenant-guard';
 export { ambientScope, type AmbientScope, type TenantGuardHatch } from './tenant-scope';
@@ -717,6 +720,16 @@ export async function withTenantContext<T>(
  */
 export function runInUserScope<T>(userId: string, fn: () => Promise<T>): Promise<T> {
   return storeScope.run({ userId }, () => settleInScope(fn));
+}
+
+/**
+ * `runInUserScope` plus the 'platform-operator' hatch, for Workers where Postgres is gone: the operator reads and writes OTHER
+ * users' rows (legal acceptances, notice deliveries), which a plain user scope refuses or silently narrows to the operator's own.
+ * It proves nothing itself: the only caller is `asOperator` (apps/api lib/platform-scope), after the identity service confirmed
+ * an ACTIVE super_admin (guarded by tests/unit/no-rls-bypass-in-runtime.test.ts).
+ */
+export function runInOperatorScope<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  return runInUserScope(userId, () => guardHatch.run('platform-operator', () => settleInScope(fn)));
 }
 
 /**

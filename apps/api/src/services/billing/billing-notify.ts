@@ -27,6 +27,17 @@ import {
 import { ensureEmailBarcode } from '../barcode-image.service';
 import type { EmailBarcode } from '../email-templates/_barcode';
 import { notReceivedText } from '../email-templates/subscription-billing';
+import { resolveBillingProviderName } from './index';
+
+/** Resolving the provider throws exactly when no card can be charged (BILLING_PROVIDER=none, or unset in production). */
+function cardBillingOff(): boolean {
+  try {
+    resolveBillingProviderName();
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 export type BillingEffect =
   | { kind: 'plan_changed'; storeId: string }
@@ -130,10 +141,23 @@ async function storeContext(storeId: string) {
 
 export async function runBillingEffects(effects: BillingEffect[]): Promise<void> {
   for (const effect of effects) {
-    try {
-      await runOne(effect);
-    } catch (err) {
-      logger.warn({ err, kind: effect.kind, storeId: effect.storeId }, '[billing] effect failed');
+    // These two carry the reopening of a store that paid (PAY-REOPENS-NOW-1222): a failure is tried again here, then told to us.
+    const tries = effect.kind === 'payment_recorded' || effect.kind === 'plan_changed' ? 3 : 1;
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      try {
+        await runOne(effect);
+        break;
+      } catch (err) {
+        logger.warn({ err, kind: effect.kind, storeId: effect.storeId }, '[billing] effect failed');
+        if (attempt === tries && tries > 1)
+          await sendAlert({
+            level: 'p1',
+            source: 'billing.reopen',
+            throttleBy: effect.storeId,
+            title: 'A store paid or changed plan and may still be closed',
+            body: `Store ${effect.storeId}: its access could not be updated after ${tries} tries. Check the store and reopen it if its bill is paid.`,
+          }).catch(() => undefined);
+      }
     }
   }
 }
@@ -319,7 +343,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
     socketService.notifyStore(effect.storeId, {
       type: 'billing_instapay_not_received',
       title: lang === 'ar' ? 'الدفع ما وصلش' : 'Your payment did not arrive',
-      message: notReceivedText(graceOn, lang),
+      message: notReceivedText(graceOn, lang, cardBillingOff()),
       data: { storeId: effect.storeId, url, graceUntil: effect.graceUntil.toISOString() },
       createdAt: new Date(),
     });
@@ -334,6 +358,7 @@ async function runOne(effect: BillingEffect): Promise<void> {
           amountMinor: 0,
           billingUrl: `${config.adminUrl ?? ''}${url}`,
           graceUntil: graceOn,
+          cardsOff: cardBillingOff(),
           whatsappUrl: supportContact(store.name).whatsappUrl,
           supportEmail: supportContact(store.name).email,
         },

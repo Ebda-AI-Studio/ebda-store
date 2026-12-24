@@ -457,7 +457,7 @@ describe('BACKUP_EXPORT_SECRET opens only the read-only actions', () => {
   it('passes auth for __export / __tables, refuses __import / __seal / __unseal', async () => {
     expect((await call('__export', 'POST', secret))!.status).toBe(503); // past auth: STORE_DO is not bound in this test
     expect((await call('__tables', 'GET', secret))!.status).toBe(503);
-    for (const a of ['__import', '__seal', '__unseal', '__rebase', '__auth', '__verify'])
+    for (const a of ['__import', '__seal', '__unseal', '__auth', '__verify'])
       expect((await call(a, 'POST', secret))!.status).toBe(401);
   });
   it('a wrong bearer, or no secret on the Worker, refuses __export', async () => {

@@ -7,6 +7,7 @@ import { ANALYTICS_PERIOD_PRESETS } from '@ebda/shared';
 import type { Period, ResolvedDateRange } from '../app/stores/[id]/analytics/_components/types';
 import { resolveDateRange } from '../app/stores/[id]/analytics/_components/types';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { storeEndOfDay, storeIsoDay, storeStartOfDay } from '@/lib/store-time';
 
 interface DateRangePickerProps {
   period: Period;
@@ -37,22 +38,13 @@ const PRESET_LABELS: Record<Period, { en: string; ar: string }> = {
   year: { en: 'This year', ar: 'هذه السنة' },
 };
 
-function toInputDate(d: Date): string {
-  // yyyy-mm-dd in local time (HTML date input format).
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
+// A range holds instants; the inputs show their day on the store's calendar.
+const toInputDate = storeIsoDay;
 
 function fromInputDate(s: string): Date | null {
   const match = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0, 0);
-}
-
-function endOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 }
 
 /**
@@ -93,7 +85,7 @@ export function DateRangePicker({ period, custom, onChange, exclude = [] }: Date
     if (p === 'custom') {
       const s = fromInputDate(customStart);
       const e = fromInputDate(customEnd);
-      if (s && e) onChange('custom', { startDate: s, endDate: endOfDay(e) });
+      if (s && e) onChange('custom', { startDate: storeStartOfDay(s), endDate: storeEndOfDay(e) });
       else onChange('custom');
     } else {
       onChange(p);
@@ -106,7 +98,7 @@ export function DateRangePicker({ period, custom, onChange, exclude = [] }: Date
     const s = fromInputDate(nextStart);
     const e = fromInputDate(nextEnd);
     if (s && e && s.getTime() <= e.getTime()) {
-      onChange('custom', { startDate: s, endDate: endOfDay(e) });
+      onChange('custom', { startDate: storeStartOfDay(s), endDate: storeEndOfDay(e) });
     }
   };
 

@@ -4,7 +4,7 @@
  * returns' refund_amount, sum of its payments.refunded_amount) - one refund is recorded on both, so they are never added.
  * Works on Postgres and on a StoreDO store (`db` is `storeDb(storeId)`).
  */
-import type { storeDb } from './repo-factory';
+import { storeDb } from './repo-factory';
 import {
   latestPaymentIsOnline,
   NON_REVENUE_ORDER_STATUSES,
@@ -164,4 +164,56 @@ export async function topCustomersNet(
     .map(([customerId, v]) => ({ customerId, _sum: { total: v.total }, _count: v.count }))
     .sort((a, b) => b._sum.total - a._sum.total)
     .slice(0, limit);
+}
+
+/**
+ * Orders that came back IN FULL, for a label only (row 4240): every unit is on a completed return or refund AND the money given
+ * back reaches the total. The same rule as the order page's `nothingLeftToRefund`. An exchanged unit never came back, and a
+ * delivery fee that was kept leaves money, so neither counts. Money is read only for orders whose units are all back.
+ */
+export async function returnedInFullIds(
+  storeId: string,
+  orders: ReadonlyArray<{
+    id: string;
+    total: number;
+    status: string;
+    paymentStatus: string;
+    items?: ReadonlyArray<{ id: string; quantity: number }> | null;
+  }>
+): Promise<Set<string>> {
+  // money that was never taken cannot have been given back: the order page reads refunds for these payment states only
+  const open = orders.filter(
+    o =>
+      o.status !== 'refunded' &&
+      o.status !== 'cancelled' &&
+      ['paid', 'refunded', 'disputed'].includes(o.paymentStatus) &&
+      (o.items?.length ?? 0) > 0
+  );
+  if (open.length === 0) return new Set();
+  const db = await storeDb(storeId);
+  const rows = (await db.return.findMany({
+    where: {
+      storeId,
+      orderId: { in: open.map(o => o.id) }, // one page of the order list, never the whole store
+      status: 'completed',
+      type: { in: ['return', 'refund'] },
+    },
+    select: { orderId: true, items: { select: { orderItemId: true, quantity: true } } },
+  })) as Array<{
+    orderId: string;
+    items?: Array<{ orderItemId: string; quantity: number }> | null;
+  }>;
+  const back = new Map<string, number>();
+  for (const i of rows.flatMap(r => r.items ?? []))
+    back.set(i.orderItemId, (back.get(i.orderItemId) ?? 0) + Number(i.quantity));
+  const unitsBack = open.filter(o =>
+    (o.items ?? []).every(i => (back.get(i.id) ?? 0) >= Number(i.quantity))
+  );
+  if (unitsBack.length === 0) return new Set();
+  const given = await refundedTotalByOrder(
+    db,
+    storeId,
+    unitsBack.map(o => o.id)
+  );
+  return new Set(unitsBack.filter(o => (given.get(o.id) ?? 0) >= o.total).map(o => o.id));
 }

@@ -49,11 +49,15 @@ for (const [width, height] of SIZES) {
         const { bad, seen } = await coveredRows(page);
         expect(seen).toBeGreaterThanOrEqual(10);
         expect(bad).toEqual([]);
-        // edge to edge, and the button stands at the outer edge of the bar
+        // edge to edge, and the button stands at the outer edge of the bar. Edge = the layout width: where the scrollbar
+        // takes room (Linux CI, a desktop window) `scrollbar-gutter: stable` keeps it while the Menu is open.
+        // Read from a box the layout produced: clientWidth may not subtract a reserved gutter that holds no scrollbar.
+        const edge = await page.evaluate(() => document.body.getBoundingClientRect().width);
+        expect(width - edge).toBeLessThanOrEqual(20); // a scrollbar, not a narrowed page
         const box = (await page.locator(panel).boundingBox())!;
-        expect([box.x, box.width]).toEqual([0, width]);
+        expect([box.x, box.width]).toEqual([0, edge]);
         const b = (await page.locator(button).boundingBox())!;
-        const gap = path.startsWith('/en') ? width - (b.x + b.width) : b.x;
+        const gap = path.startsWith('/en') ? edge - (b.x + b.width) : b.x;
         expect(gap).toBeLessThanOrEqual(16);
       });
     }

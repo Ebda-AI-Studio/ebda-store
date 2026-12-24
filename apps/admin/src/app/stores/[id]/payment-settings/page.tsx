@@ -7,7 +7,10 @@ import { useLocale } from 'next-intl';
 import { BRAND, PROVIDER_CATALOG, providerRequestMailto } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
+import { ErrorState } from '../../../../components/ErrorState';
 import { apiGet, apiPost, apiPut } from '../../../../lib/api';
+import { Alert } from '../../../../components/Alert';
+import { closeConfirm, failConfirm } from '@/hooks/useConfirm';
 import { selfActivateProvider } from '../../../../lib/provider-self-activation';
 import { useConfirm } from '@/hooks/useConfirm';
 import {
@@ -55,6 +58,8 @@ export default function StorePaymentSettingsPage() {
   const [configs, setConfigs] = useState<AnyConfig[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Until one load has worked, the cards would show every method as never set up, and a save would overwrite it.
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const [forms, setForms] = useState<Record<string, StorePaymentConfig>>({});
   const [saving, setSaving] = useState<string | null>(null);
@@ -62,6 +67,8 @@ export default function StorePaymentSettingsPage() {
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [gatewayBusy, setGatewayBusy] = useState<string | null>(null);
+  const [turningOn, setTurningOn] = useState<string | null>(null);
+  const [turnedOn, setTurnedOn] = useState<string | null>(null);
 
   const fetchConfigs = useCallback(async () => {
     if (!storeId) return;
@@ -90,6 +97,7 @@ export default function StorePaymentSettingsPage() {
         initialForms[p.id] = existing ? { ...existing } : emptyConfig(p.id);
       });
       setForms(initialForms);
+      setHasLoaded(true);
     } catch {
       setError(t('errors.connectionError'));
     } finally {
@@ -209,7 +217,9 @@ export default function StorePaymentSettingsPage() {
   // runs the check, the merchant confirms; the old /toggle refuses an unconfirmed ON.
   async function toggleGateway(code: string, enabled: boolean) {
     setGatewayBusy(code);
+    setTurnedOn(null);
     if (enabled) {
+      setTurningOn(code);
       const entry = GATEWAYS.find(g => g.code === code);
       const r = await selfActivateProvider(storeId, code, async ({ mode }) =>
         askConfirm({
@@ -219,12 +229,25 @@ export default function StorePaymentSettingsPage() {
           }),
           confirmLabel: t('connect.enable.confirmLabel'),
           tone: 'default',
+          busyLabel: t('connect.enable.testing'),
         })
-      );
+      ).catch(() => ({ status: 'error' as const, code: 'UNKNOWN', message: '' }));
+      // the window stays until the switch behind it is right
+      if (r.status !== 'cancelled') await fetchConfigs();
+      if (r.status === 'error') failConfirm(r.message || t('errors.loadFailed'));
+      else closeConfirm();
       setGatewayBusy(null);
+      setTurningOn(null);
+      if (r.status === 'activated') {
+        setTurnedOn(
+          r.unverifiedConnection
+            ? t('connect.enable.activatedUnverified')
+            : t('connect.enable.activated')
+        );
+      }
+      // after the reload, which clears the page's error line
       if (r.status === 'failed') setError(isAr ? r.triage.ar : r.triage.en);
       else if (r.status === 'error') setError(r.message || t('errors.loadFailed'));
-      await fetchConfigs();
       return;
     }
     const { error: toggleError } = await apiPost(
@@ -232,8 +255,8 @@ export default function StorePaymentSettingsPage() {
       { enabled }
     );
     setGatewayBusy(null);
-    if (toggleError) setError(toggleError.message || t('errors.loadFailed'));
     await fetchConfigs();
+    if (toggleError) setError(toggleError.message || t('errors.loadFailed'));
   }
 
   const stripRows: ActiveMethodRow[] = [
@@ -254,13 +277,22 @@ export default function StorePaymentSettingsPage() {
           name: isAr ? g.name.ar : g.name.en,
           enabled: Boolean(c?.isEnabled),
           busy: gatewayBusy === g.code,
+          busyLabel: turningOn === g.code ? t('connect.enable.testing') : undefined,
           onToggle: (on: boolean) => toggleGateway(g.code, on),
         },
       ];
     }),
   ];
 
-  if (isLoading) {
+  if (!isLoading && !hasLoaded && error) {
+    return (
+      <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
+        <ErrorState message={error} onRetry={fetchConfigs} />
+      </AdminLayout>
+    );
+  }
+
+  if (isLoading || !hasLoaded) {
     return (
       <AdminLayout title={t('page.title')} subtitle={t('page.subtitle')}>
         <div className="space-y-4">
@@ -287,6 +319,8 @@ export default function StorePaymentSettingsPage() {
         <p className="font-medium text-foreground">{t('page.intro')}</p>
         <p className="mt-1.5 text-xs">{t('page.testModeNote')}</p>
       </div>
+
+      {turnedOn && <Alert compact variant="success" description={turnedOn} />}
 
       <ActiveMethodsStrip rows={stripRows} />
 

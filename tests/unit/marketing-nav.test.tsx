@@ -57,6 +57,8 @@ describe('header nav and footer links', () => {
     const anchorIds: Record<string, Set<string>> = {
       [pagePath(l, '').replace(/\/$/, '')]: ids(pages['']),
       [pagePath(l, 'whatsapp')]: ids(pages.whatsapp),
+      // the Templates link points at /features#looks (HOME-SHORTER-1221)
+      [pagePath(l, 'features').replace(/\/$/, '')]: ids(pages.features),
     };
     for (const [name, html] of Object.entries(pages)) {
       it(`${l} ${name || 'home (the Store page)'}: the studio bar, product bar and footer links all resolve`, () => {
@@ -103,7 +105,7 @@ describe('the home is the Ebda Store page (Ruling HOME-IS-STORE-1)', () => {
     const html = renderToStaticMarkup(<Home locale={l} />);
     it(`${l}: the Store sign-up in the hero, Ebda Chat only through the menu and footer, CRM/ERP nowhere`, () => {
       const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-      expect(main).toContain('href="https://store.ebda.app/signup"');
+      expect(main).toContain(`href="https://store.ebda.app/signup${l === 'en' ? '?lang=en' : ''}"`);
       // Chat has its own page: no link, section or teaser for it inside the page body
       expect(main).not.toContain(`href="${pagePath(l, 'whatsapp')}"`);
       expect(main).not.toMatch(/id="chat"|wa-teaser|chat-line/);

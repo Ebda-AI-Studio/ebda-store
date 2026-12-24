@@ -293,6 +293,7 @@ const MAX_ORDERS_SCANNED = 20000;
  * such user into the aggregation — and the whole result into one Redis value —
  * on each cache miss. Overflow sets `truncated`.
  */
+// pq-allow(unused-export): test seam, imported by tests/unit/customers-list-summary-segment.test.ts
 export const MAX_ZERO_ORDER_CUSTOMERS = 5000;
 
 /**
@@ -354,6 +355,10 @@ export interface OrderWithItems {
 export interface CustomerAggregateScope {
   orderWhere: Prisma.OrderWhereInput;
   zeroOrderUserIds: string[];
+  /** The store-wide guest grouping, when the scoped orders alone would split a guest the Customers page shows as one row. */
+  groups?: CustomerGroups;
+  /** Skip the shoppers who never ordered. */
+  buyersOnly?: boolean;
 }
 
 /**
@@ -482,7 +487,7 @@ async function aggregateCustomersUncached(
 
   const map = new Map<string, AggregatedCustomer>();
   // QA98-ALIAS-1: guests who share an email or a phone (transitively) are ONE row, addressed by the group's smallest key.
-  const groups = CustomerGroups.fromOrders(orders);
+  const groups = scope?.groups ?? CustomerGroups.fromOrders(orders);
   for (const order of orders) {
     const shipping = (order.shippingAddress ?? null) as ShippingAddressShape | null;
     // A guest is an order with no customer ACCOUNT on it (customerId null), not one whose account row failed to join.
@@ -618,6 +623,8 @@ async function aggregateCustomersUncached(
   // reads, never silently dropped.
   // N-9: a DO-served store's registered customers are its DO's. "Never ordered" is decided against the store's own orders
   // (also the DO's), in bounded batches over the newest sign-ups, so the cap and the truncation flag keep their meaning.
+  // the Durable Object answers the newest sign-ups only: one past the cap says there are more than were looked at
+  let doSignupsCut = false;
   const zeroOrderViaDo = async () => {
     const route = await customerAuthRoute(storeId, { write: false });
     if (route.kind !== 'do') return null;
@@ -636,7 +643,11 @@ async function aggregateCustomersUncached(
         lastName: string;
         phone: string | null;
       }>
-    >('newest', { limit: 5000, ...(scope ? { ids: scope.zeroOrderUserIds.slice(0, 500) } : {}) });
+    >('newest', {
+      limit: MAX_ZERO_ORDER_CUSTOMERS + 1,
+      ...(scope ? { ids: scope.zeroOrderUserIds.slice(0, 500) } : {}),
+    });
+    doSignupsCut = batch.length > MAX_ZERO_ORDER_CUSTOMERS;
     const odb = await storeDb(storeId);
     for (let i = 0; i < batch.length && out.length <= MAX_ZERO_ORDER_CUSTOMERS; i += 200) {
       const chunk = batch.slice(i, i + 200);
@@ -653,7 +664,8 @@ async function aggregateCustomersUncached(
     return out.slice(0, MAX_ZERO_ORDER_CUSTOMERS + 1);
   };
   const zeroOrderFetched =
-    (await zeroOrderViaDo()) ??
+    // a list of buyers reads no zero-order shopper
+    (scope?.buyersOnly ? [] : await zeroOrderViaDo()) ??
     (await prisma.user.findMany({
       where: {
         storeId,
@@ -666,8 +678,9 @@ async function aggregateCustomersUncached(
       orderBy: { createdAt: 'desc' },
       take: MAX_ZERO_ORDER_CUSTOMERS + 1,
     }));
-  const zeroOrderTruncated = zeroOrderFetched.length > MAX_ZERO_ORDER_CUSTOMERS;
-  const zeroOrderUsers = zeroOrderTruncated
+  const zeroOrderOverflow = zeroOrderFetched.length > MAX_ZERO_ORDER_CUSTOMERS;
+  const zeroOrderTruncated = doSignupsCut || zeroOrderOverflow;
+  const zeroOrderUsers = zeroOrderOverflow
     ? zeroOrderFetched.slice(0, MAX_ZERO_ORDER_CUSTOMERS)
     : zeroOrderFetched;
   for (const user of zeroOrderUsers) {
@@ -1230,4 +1243,18 @@ export async function aggregateCustomersMatching(storeId: string, search: string
     zeroOrderUserIds: m.userIds,
   });
   return { ...r, truncated: r.truncated || m.truncated, searchTruncated: m.truncated };
+}
+
+/**
+ * The customers who bought in a window, highest spend first: the Customers page's own aggregation over the orders PLACED in it (a refund
+ * counts against its order's window), with the page's guest grouping. Someone with only cancelled or fully refunded orders did not buy.
+ */
+export async function aggregateCustomersBetween(storeId: string, from: Date, to: Date) {
+  const r = await aggregateCustomersUncached(storeId, {
+    orderWhere: { createdAt: { gte: from, lte: to } },
+    zeroOrderUserIds: [],
+    buyersOnly: true,
+    groups: await loadCustomerGroups(storeId),
+  });
+  return { customers: r.customers.filter(c => c.totalSpent > 0), truncated: r.ordersTruncated };
 }

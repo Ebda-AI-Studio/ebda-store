@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Lamma pack or the demo bar, before asking for review.
 /**
  * The Lamma showroom (`storedemo-lamma`, Ruling B4-10): bar, ?look= preview, link persistence,
  * template switch to the other demo hosts with their looks, closed ordering, catalogue isolation,

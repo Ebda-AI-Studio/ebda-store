@@ -19,6 +19,9 @@ import { createPrismaClient, runWithRequestDb, type AppPrismaClient } from '@ebd
 import { config } from '@api/config';
 import { awaitDeferredWork } from '@api/lib/after-tenant-commit';
 import paymentRoutes from '@api/routes/payment.routes';
+import { OrderService } from '@api/services/order.service';
+import { redactOrderForCustomer } from '@api/services/gold-rate/public';
+import { withStore } from '@ebda/database';
 import { errorHandler } from '@api/middleware/error-handler';
 import { PaymentService } from '@api/services/payment-providers/payment.factory';
 import { redis } from '@api/services/redis.service';
@@ -40,12 +43,14 @@ const asApp = <T>(fn: () => Promise<T>) =>
   runWithRequestDb(() => createPrismaClient({ connectionString: appUrl(), max: 3 }), fn, {
     beforeDisconnect: () => awaitDeferredWork(5000),
   });
-const token = (userId: string, role: string) =>
-  jwt.sign({ userId, email: `${userId}@example.test`, role, tv: 0 }, config.jwtSecret, {
-    expiresIn: '30m',
-    issuer: 'ebda-api',
-    audience: 'ebda-app',
-  });
+// A customer token is bound to one store (Ruling S11-1): the middleware refuses a customer token
+// with no storeId as TOKEN_INVALID, so the shopper tokens below must name the store they are for.
+const token = (userId: string, role: string, storeId?: string) =>
+  jwt.sign(
+    { userId, email: `${userId}@example.test`, role, tv: 0, ...(storeId ? { storeId } : {}) },
+    config.jwtSecret,
+    { expiresIn: '30m', issuer: 'ebda-api', audience: 'ebda-app' }
+  );
 
 describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', () => {
   let owner: AppPrismaClient;
@@ -191,6 +196,7 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
     const ok = await asApp(async () =>
       http()
         .post('/api/v1/payments/refund')
+        .set('Idempotency-Key', 'scope-owner-0001')
         .set('Authorization', `Bearer ${a.jwt}`)
         .send({ transactionId: a.tx })
     );
@@ -200,9 +206,92 @@ describe.skipIf(!hasDb)('payment routes resolve their store under strict RLS', (
     const other = await asApp(async () =>
       http()
         .post('/api/v1/payments/refund')
+        .set('Idempotency-Key', 'scope-other-0001')
         .set('Authorization', `Bearer ${b.jwt}`)
         .send({ transactionId: a.tx })
     );
     expect(other.status).toBe(404);
+  });
+
+  it("a shopper's payment read holds no gateway reference; the store owner still has it", async () => {
+    const shopper = await owner.user.create({
+      data: {
+        email: `prs-shopper-${run}@test.local`,
+        passwordHash: 'x',
+        firstName: 'P',
+        lastName: 'shopper',
+        role: 'customer',
+        emailVerified: true,
+      },
+    });
+    userIds.push(shopper.id);
+    const session = `kcs_test_${run}`;
+    await owner.order.update({ where: { id: a.orderId }, data: { customerId: shopper.id } });
+    await owner.payment.updateMany({
+      where: { orderId: a.orderId },
+      data: { invoiceId: session, paymentUrl: `https://pay.example.test/${session}` },
+    });
+    const read = (jwtOfReader: string) =>
+      asApp(async () =>
+        http()
+          .get(`/api/v1/payments/order/${a.orderId}`)
+          .set('Authorization', `Bearer ${jwtOfReader}`)
+      );
+
+    const mine = await read(token(shopper.id, 'customer', a.id));
+    expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+    expect(mine.body.data.payment.transactionId).toBe(a.tx);
+    expect(JSON.stringify(mine.body)).not.toContain(session);
+
+    const merchants = await read(a.jwt);
+    expect(merchants.body.data.payment.invoiceId).toBe(session);
+  });
+
+  it('a Fawry code leaves no shopper read once its end has passed or the order is closed', async () => {
+    const shopperId = userIds[userIds.length - 1]!;
+    const code = `9${run}`;
+    const store = storeIds[0]!;
+    const until = (expiresAt: string) => ({ instruction: { kind: 'reference-code', expiresAt } });
+    const set = async (order: object, expiresAt: string) => {
+      await owner.order.update({ where: { id: a.orderId }, data: order });
+      await owner.payment.updateMany({
+        where: { orderId: a.orderId },
+        data: { provider: 'fawry', status: 'pending', invoiceId: code, metadata: until(expiresAt) },
+      });
+    };
+    const orderRead = () =>
+      asApp(() =>
+        withStore(store, async () =>
+          redactOrderForCustomer(await OrderService.getById(store, a.orderId, { forShopper: true }))
+        )
+      );
+    const paymentRead = () =>
+      asApp(async () =>
+        http()
+          .get(`/api/v1/payments/order/${a.orderId}`)
+          .set('Authorization', `Bearer ${token(shopperId, 'customer', a.id)}`)
+      );
+    const open = { status: 'pending', paymentStatus: 'unpaid' };
+    const ahead = new Date(Date.now() + 86_400_000).toISOString();
+
+    await set(open, ahead);
+    expect(JSON.stringify(await orderRead())).toContain(code);
+    expect((await paymentRead()).body.data.payment.fawryPayCode).toBe(code);
+
+    await set(open, '2000-01-01T00:00:00Z');
+    expect(JSON.stringify(await orderRead())).not.toContain(code);
+    expect(JSON.stringify((await paymentRead()).body)).not.toContain(code);
+
+    await set({ status: 'cancelled' }, ahead);
+    expect(JSON.stringify(await orderRead())).not.toContain(code);
+    expect(JSON.stringify((await paymentRead()).body)).not.toContain(code);
+    const rows = await owner.payment.findMany({ where: { orderId: a.orderId } });
+    const retry = await asApp(async () =>
+      http()
+        .post(`/api/v1/payments/retry/${rows[0]!.id}`)
+        .set('Authorization', `Bearer ${token(shopperId, 'customer', a.id)}`)
+    );
+    expect(retry.status).toBe(409);
+    expect(JSON.stringify(retry.body)).not.toContain(code);
   });
 });

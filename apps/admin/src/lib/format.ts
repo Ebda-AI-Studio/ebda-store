@@ -4,8 +4,10 @@ import {
   minorToDecimalString,
   signedText,
   tryToMinor,
+  REGION,
 } from '@ebda/shared';
 import { defaultLocale } from '../i18n/config';
+import { storeTimeZone } from './store-time';
 
 /**
  * The admin UI language, read where the UI declares it (`<html lang>`). Money, dates and counts follow it (audit G-5:
@@ -18,6 +20,16 @@ function uiLocale(): 'ar' | 'en' {
     if (lang === 'en' || lang === 'ar') return lang;
   }
   return defaultLocale;
+}
+
+/** The currency as the UI language writes it («ج.م» / "EGP"); a code we hold no symbol for stays as it is. */
+export function currencyLabel(code: string): string {
+  return code === REGION.currency ? REGION.currencySymbol[uiLocale()] : code;
+}
+
+/** A catalogue name in the UI language: the Arabic one in Arabic when there is one. */
+export function localName(name: string, nameAr: string | null | undefined): string {
+  return uiLocale() === 'ar' && nameAr ? nameAr : name;
 }
 
 /**
@@ -64,12 +76,16 @@ export function formatPrice(
   });
 }
 
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/;
+
 export function formatDate(date: string | null | undefined): string {
   if (!date) return '—';
   return new Date(date).toLocaleDateString(intlLocaleForUi(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    // A calendar date (no time, or stored as UTC midnight) must not move a day west of UTC.
+    timeZone: CALENDAR_DATE.test(date) ? 'UTC' : storeTimeZone(),
   });
 }
 
@@ -83,6 +99,8 @@ export function formatDateTime(date: string | null | undefined): string {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
+    // The store's clock, not the browser's: the printed receipt uses it too (register 3812).
+    timeZone: storeTimeZone(),
   });
 }
 

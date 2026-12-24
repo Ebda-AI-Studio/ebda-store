@@ -24,7 +24,11 @@ import {
   withPageSettings,
 } from '../../builder/render/PageDocument';
 import { BundleLine } from '../../components/BundleLine';
-import { CartLineUnavailableNotice } from '../../templates/shared/CartLineUnavailable';
+import {
+  CartLineStockNotice,
+  CartLineUnavailableNotice,
+} from '../../templates/shared/CartLineUnavailable';
+import { hasShortStock } from '../../contexts/cart-lines';
 import { pageSurfaceStyle } from '@/lib/page-surface';
 import {
   couponQuoteBasis,
@@ -68,9 +72,13 @@ import {
 import { useDeliverySummary } from '../../hooks/useDeliverySummary';
 import { CART_CHECKOUT_CTA } from '../../lib/checkout-cta';
 import { couponErrorCopy } from '../../lib/coupon-errors';
+import { isLostAnswer } from '../../lib/lost-answer';
 import { ArrowIcon } from '../../templates/shared/icons';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { CartSkeleton } from './CartSkeleton';
+
+/** How long the cart must hold still before the applied code is priced again. */
+const QUOTE_SETTLE_MS = 500;
 
 export default function CartClient() {
   const {
@@ -108,9 +116,12 @@ export default function CartClient() {
   // promised a discount the order would never receive. Identical to
   // `cartTotal` for a cart with no bundle.
   const couponBasis = useMemo(() => couponQuoteBasis(cartItems), [cartItems]);
-  // #1766: lines whose product the merchant deleted — listed (so they can be
+  // #1766: lines and boxes checkout refuses — listed (so they can be
   // removed), marked, and already excluded from `cartTotal` by CartContext.
-  const unavailableItems = useMemo(() => cartItems.filter(i => i.unavailable), [cartItems]);
+  const unavailableItems = useMemo(
+    () => [...cartItems, ...cartBundles].filter(i => i.unavailable),
+    [cartItems, cartBundles]
+  );
   // Standalone Cart-page typography (page-builder → Cart page). Resolved to
   // inline styles below so they beat the cart's Tailwind size classes.
   //   heading     → page title + "Order summary" heading
@@ -312,6 +323,12 @@ export default function CartClient() {
         ...couponQuoteLooseFields(cartItems),
       });
       if (result.success && result.data) {
+        quoteTurnRef.current += 1; // older answers about another code are not shown
+        quotedKeyRef.current = JSON.stringify([
+          couponBasis,
+          couponQuoteCartItems(cartItems),
+          couponQuoteLooseFields(cartItems),
+        ]);
         setPromoApplied(true);
         setPromoDiscount(result.data.discount);
         setPromoName(result.data.coupon.name);
@@ -334,6 +351,15 @@ export default function CartClient() {
             `اتطبّق خصم ${result.data.coupon.name}`
           )
         );
+      } else if (isLostAnswer(result.error?.code)) {
+        // No answer is not "invalid code".
+        errorToast(
+          t('Error', 'خطأ'),
+          t(
+            'Failed to validate promo code. Please try again.',
+            'معرفناش نتأكد من كود الخصم. جرّب تاني.'
+          )
+        );
       } else {
         // a11y re-audit P1-N1: copy from the error code, in the page language.
         const message = couponErrorCopy(result.error?.code, t);
@@ -352,20 +378,33 @@ export default function CartClient() {
     }
   }, [promoCode, isValidating, store.id, couponBasis, cartItems, success, info, errorToast, t]);
 
-  // Re-apply a previously validated promo code once the cart has hydrated.
-  // The server is still the source of truth for the discount amount; if the
-  // stored code is no longer valid we silently drop it.
-  const autoAppliedRef = useRef(false);
+  // Price the stored code once the cart has hydrated, and AGAIN whenever what it was priced on changes: the discount on
+  // screen is the server's answer for the lines on screen.
+  const quoteKey = JSON.stringify([
+    couponBasis,
+    couponQuoteCartItems(cartItems),
+    couponQuoteLooseFields(cartItems),
+  ]);
+  const quotedKeyRef = useRef<string | null>(null);
+  const quoteTurnRef = useRef(0);
+  const quoteTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Taste re-audit P2-3: the sticky total waits until the summary checkout button leaves view.
   const summaryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (autoAppliedRef.current) return;
+    if (quotedKeyRef.current === quoteKey) return;
     if (!cartIsReady || !store.id || cartTotal === 0) return;
     if (typeof window === 'undefined') return;
     const stored = window.sessionStorage.getItem(`force-promo-${store.id}`);
     if (!stored) return;
-    autoAppliedRef.current = true;
-    (async () => {
+    const shownBefore = quotedKeyRef.current !== null;
+    quotedKeyRef.current = quoteKey;
+    const turn = ++quoteTurnRef.current;
+    // No answer is not a refusal: keep the code, show no discount we cannot vouch for, ask again on the next change.
+    const unanswered = () => {
+      quotedKeyRef.current = null;
+      setPromoApplied(false);
+    };
+    const ask = async () => {
       try {
         const result = await api.post<{
           coupon: { id: string; code: string; name: string; type: string; value: number };
@@ -378,6 +417,7 @@ export default function CartClient() {
           // A free-shipping code is judged on the whole loose cart (Ruling B2B-M2).
           ...couponQuoteLooseFields(cartItems),
         });
+        if (turn !== quoteTurnRef.current) return; // a later cart was asked about meanwhile
         if (result.success && result.data) {
           setPromoCode(result.data.coupon.code);
           setPromoApplied(true);
@@ -385,14 +425,26 @@ export default function CartClient() {
           setPromoName(result.data.coupon.name);
           setPromoType(result.data.coupon.type);
           setPromoValue(result.data.coupon.value);
+        } else if (isLostAnswer(result.error?.code)) {
+          unanswered();
         } else {
           window.sessionStorage.removeItem(`force-promo-${store.id}`);
+          setPromoApplied(false);
+          // A discount that was on screen does not vanish without a word.
+          if (shownBefore) {
+            info(t('Invalid code', 'كود غير صالح'), couponErrorCopy(result.error?.code, t));
+          }
         }
       } catch {
-        // Silent -- user can re-enter the code manually.
+        if (turn === quoteTurnRef.current) unanswered();
       }
-    })();
-  }, [cartIsReady, cartTotal, couponBasis, cartItems, store.id]);
+    };
+    // Taps on the quantity come in bursts and the route is limited: ask once they stop. The first price is not delayed.
+    clearTimeout(quoteTimerRef.current);
+    if (shownBefore) quoteTimerRef.current = setTimeout(() => void ask(), QUOTE_SETTLE_MS);
+    else void ask();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartIsReady, cartTotal, quoteKey, store.id]);
 
   // All amounts are in piastres (1 EGP = 100 piastres) so they can be passed directly to formatPrice
   const subtotal = cartTotal;
@@ -488,10 +540,12 @@ export default function CartClient() {
     }))
   );
   const moqMessage = moqCartMessage(moqShort, language === 'ar' ? 'ar' : 'en');
-  const checkoutBlocked = belowMinimumOrder || hasUnavailableLines || !!moqMessage;
+  // Out of stock, or more asked than is left: the order would be refused, so the button closes here and says what to do.
+  const stockShort = hasShortStock(cartItems, cartBundles);
+  const checkoutBlocked = belowMinimumOrder || hasUnavailableLines || stockShort || !!moqMessage;
   // Ruling B4-6: a look with chrome.cartBar shows the minimum as progress, not a one-line notice.
   const minimumProgress = getLook(store?.look)?.chrome?.cartBar === 'total' && belowMinimumOrder;
-  const minimumProgressOnly = minimumProgress && !hasUnavailableLines && !moqMessage;
+  const minimumProgressOnly = minimumProgress && !hasUnavailableLines && !stockShort && !moqMessage;
   const checkoutBlockedMessage =
     minimumOrderMessage ??
     (hasUnavailableLines
@@ -499,7 +553,12 @@ export default function CartClient() {
           'Remove the unavailable items to check out.',
           'شيل المنتجات اللي مش متوفرة عشان تكمّل الطلب.'
         )
-      : moqMessage);
+      : stockShort
+        ? t(
+            'Some items do not have enough stock. Fix the marked lines to check out.',
+            'فيه منتجات الكمية المتاحة منها مش كفاية. عدّل السطور المعلّمة عشان تكمّل الطلب.'
+          )
+        : moqMessage);
 
   const around = pageSectionsAround(pageDoc, {
     // Under the cart: shown on all screen sizes, only with items in the cart.
@@ -551,7 +610,8 @@ export default function CartClient() {
             >
               {t('Shopping cart', '\u0633\u0644\u0629 \u0627\u0644\u062a\u0633\u0648\u0642')}
             </h1>
-            {(cartItems.length > 0 || cartBundles.length > 0) && (
+            {/* The count leaves unavailable lines out: with only those left, say nothing, not "0 items". */}
+            {cartCount > 0 && (
               <p className="mt-2 text-muted-foreground" style={cartZoneStyle(cartLabelZone)}>
                 {countText(lang, cartCount, ITEMS, localize(cartCount))}{' '}
                 {t('in your cart', 'في سلتك')}
@@ -707,6 +767,7 @@ export default function CartClient() {
                             quantity={bundle.quantity}
                             total={bundle.total}
                             available={bundle.available}
+                            unavailable={bundle.unavailable}
                             isRtl={language === 'ar'}
                             onRemove={() =>
                               handleRemoveBundle(
@@ -751,6 +812,7 @@ export default function CartClient() {
                           variantTitleAr: item.variantTitleAr,
                           note: item.note,
                           unavailable: item.unavailable,
+                          stockLeft: item.stockLeft,
                         }))}
                         isRtl={language === 'ar'}
                         currency={store.currency}
@@ -836,6 +898,9 @@ export default function CartClient() {
                                     className="mt-0.5 text-sm text-muted-foreground"
                                   />
                                   {item.unavailable && <CartLineUnavailableNotice />}
+                                  {item.stockLeft !== undefined && (
+                                    <CartLineStockNotice left={item.stockLeft} />
+                                  )}
                                   {/* Taste re-audit P2-2: at quantity 1 the line total already says it. */}
                                   {item.quantity > 1 && (
                                     <p
@@ -1069,8 +1134,14 @@ export default function CartClient() {
                                       d="M5 13l4 4L19 7"
                                     />
                                   </svg>
-                                  {promoCode.toUpperCase()} — {formatPrice(couponDiscount)}{' '}
-                                  {t('off', 'خصم')}
+                                  {/* A free-delivery code takes nothing off the goods: never "0 off". */}
+                                  {promoCode.toUpperCase()} —{' '}
+                                  {promoType === 'free_shipping'
+                                    ? t('Free delivery', 'توصيل مجاني')
+                                    : t(
+                                        `${formatPrice(couponDiscount)} off`,
+                                        `${formatPrice(couponDiscount)} خصم`
+                                      )}
                                 </p>
                               )}
                               {promoApplied && cartBundles.length > 0 && (
@@ -1166,7 +1237,14 @@ export default function CartClient() {
                                     </svg>
                                     {promoCode.toUpperCase()}
                                     <Sep />
-                                    {promoName} ({formatPrice(couponDiscount)} off)
+                                    {promoName} (
+                                    {promoType === 'free_shipping'
+                                      ? t('Free delivery', 'توصيل مجاني')
+                                      : t(
+                                          `${formatPrice(couponDiscount)} off`,
+                                          `${formatPrice(couponDiscount)} خصم`
+                                        )}
+                                    )
                                   </p>
                                 )}
                                 {promoApplied && cartBundles.length > 0 && (

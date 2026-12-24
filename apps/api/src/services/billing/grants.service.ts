@@ -21,6 +21,7 @@ import crypto from 'crypto';
 import {
   prisma,
   acrossStores,
+  runInStoreScope,
   runInTenantContext,
   storeDirectory,
   withStore,
@@ -321,7 +322,10 @@ export async function createGrantsForPayment(
           beneficiaryId: link.referrerStoreId,
           counterpartId: paidStoreId,
           key: `referral:${paidStoreId}:referrer`,
-          valueMinor: await monthValueMinor(tx, link.referrerStoreId),
+          // the referrer's own subscription: another tenant, so on D1 it is read in the referrer's scope
+          valueMinor: d1
+            ? await inOwnTx(link.referrerStoreId, own => monthValueMinor(own, link.referrerStoreId))
+            : await monthValueMinor(tx, link.referrerStoreId),
           source,
           cap: {
             kind: 'referral_referrer',
@@ -524,7 +528,9 @@ export async function restoreRevokedGrants(now = new Date()): Promise<number> {
 const inOwnTx = async <T>(storeId: string, fn: (tx: Tx) => Promise<T>): Promise<T> => {
   // NEON-ZERO (Ruling NZ-ACCT-1): billing is served from D1 and every atomic piece is one D1 statement/batch, so
   // there is no Postgres transaction to open (the Worker has no Postgres: runInTenantContext would throw).
-  if (await onD1()) return fn(prisma as unknown as Tx);
+  // The store scope still changes: a referrer is another tenant than the paying store the caller may be scoped to, and
+  // the D1 tenant scope (D1-SCOPE-1) refuses its rows under the paying store's scope.
+  if (await onD1()) return runInStoreScope(storeId, () => fn(prisma as unknown as Tx));
   return runInTenantContext(storeId, () => fn(prisma as unknown as Tx));
 };
 
@@ -543,6 +549,15 @@ export async function awardGrantsAfterPayment(
     // The daily sweep (sweepFreeMonthGrants) re-creates and re-applies anything this missed.
     logger.error({ err, paidStoreId }, '[billing] awarding free-month grants failed');
   }
+}
+
+/** The stores with a pending free month: what the grant sweep applies, and what its shadow count (BILLING-SWEEPS-1221) counts. Read only. */
+export function pendingGrantBeneficiaries(): Promise<Array<{ beneficiaryId: string }>> {
+  return prisma.billingGrant.findMany({
+    where: { status: 'pending' },
+    distinct: ['beneficiaryId'],
+    select: { beneficiaryId: true },
+  });
 }
 
 /**
@@ -585,11 +600,7 @@ export async function sweepFreeMonthGrants(
     }).catch(err => logger.error({ err, sourceStoreId }, '[billing] grant revocation scan failed'));
   }
   await restoreRevokedGrants(now);
-  const pending = await prisma.billingGrant.findMany({
-    where: { status: 'pending' },
-    distinct: ['beneficiaryId'],
-    select: { beneficiaryId: true },
-  });
+  const pending = await pendingGrantBeneficiaries();
   for (const { beneficiaryId } of pending)
     applied += await inOwnTx(beneficiaryId, tx => applyPendingGrants(tx, beneficiaryId, now)).catch(
       err => (logger.error({ err, beneficiaryId }, '[billing] grant apply failed'), 0)

@@ -1,7 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { doSyncSql, encodeRpc, runSmartLayerOp, SMART_LAYER_OPS } from '@ebda-src/repo';
-import { runSmartLayerStorageContract } from '@ebda/shared/smart-layer';
+import {
+  runSmartLayerStorageContract,
+  undoApplied,
+  UNDO_WINDOW_MS,
+} from '@ebda/shared/smart-layer';
 import { doStorage } from '../src/smart-layer/storage-do';
 import { storeTables } from '../src/cf/store-do/tables';
 import type { StoreDO } from '../src/cf/store-do/store-do';
@@ -145,5 +149,105 @@ describe('assistant journal on the StoreDO: the bound RPC path', () => {
       JSON.stringify(['sl-store-e', 'c1', 10])
     );
     expect(r.ok && (JSON.parse(r.json) as Array<{ id: string }>).map(x => x.id)).toEqual(['new']);
+  });
+});
+
+// SMART-LAYER-B-1221 (docs/plans/2026-12-21-smart-layer-phase-b.md, gap 1): the 24 h undo window and the owner check, through the engine's own
+// `undoApplied` on the REAL StoreDO journal (the engine's unit tests run it on memory storage only).
+describe('24 h undo on the real StoreDO journal', () => {
+  const T0 = 1_800_000_000_000;
+  const DAY = UNDO_WINDOW_MS;
+  const ctxAt = (storeId: string, now: number, userId = 'u1') =>
+    ({
+      product: 'store',
+      storeId,
+      userId,
+      role: 'store_admin',
+      locale: 'en',
+      now,
+      conversationId: 'c',
+      releaseId: 'r',
+    }) as never;
+  const setup = () => {
+    const stub = fresh();
+    const storage = doStorage((op, args) => inDo(stub, op, args));
+    const ran: unknown[] = [];
+    const tool = {
+      name: 'rename',
+      capabilityId: 'product.edit',
+      policy: 'preview',
+      undo: 'reversible',
+      args: { safeParse: (x: unknown) => ({ success: true, data: x }) },
+      preview: async () => ({
+        summary: { ar: 'a', en: 'a' },
+        rows: [],
+        affectedCount: 1,
+        etag: 'e1',
+        payload: null,
+      }),
+      apply: async () => ({ ok: true, etagAfter: 'e1' }),
+    };
+    const adapter = {
+      product: 'store',
+      tools: () => [tool],
+      storage,
+      registry: () => ({
+        caps: new Map([
+          [
+            'product.edit',
+            { id: 'product.edit', status: 'live', policy: 'preview', undo: 'reversible' },
+          ],
+        ]),
+      }),
+      controls: async () => ({
+        killGlobal: false,
+        killProduct: false,
+        killedTools: new Set(),
+        mode: 'act',
+        shadow: false,
+      }),
+    } as never;
+    (tool as { apply: unknown }).apply = async (_c: unknown, a: unknown) => (
+      ran.push(a),
+      { ok: true, etagAfter: 'e1' }
+    );
+    return { storage, adapter, ran };
+  };
+  const journal = (storage: ReturnType<typeof setup>['storage'], storeId = 'S1') =>
+    storage.putApplied({
+      id: 'ap1',
+      storeId,
+      previewId: 'pv1',
+      userId: 'u1',
+      tool: 'rename',
+      inverse: { tool: 'rename', args: { back: true } },
+      undo: 'reversible',
+      etagAfter: 'e1',
+      appliedAt: T0,
+    } as never);
+
+  it('one millisecond inside the window undoes; the inverse ran once', async () => {
+    const { storage, adapter, ran } = setup();
+    await journal(storage);
+    expect((await undoApplied(adapter, ctxAt('S1', T0 + DAY), 'ap1')).status).toBe('undone');
+    expect(ran).toEqual([{ back: true }]);
+  });
+
+  it('one millisecond past the window is expired and nothing runs', async () => {
+    const { storage, adapter, ran } = setup();
+    await journal(storage);
+    expect((await undoApplied(adapter, ctxAt('S1', T0 + DAY + 1), 'ap1')).status).toBe('expired');
+    expect(ran).toEqual([]);
+  });
+
+  it("another store cannot see or undo this store's applied change, and another user in the same store cannot either", async () => {
+    const { storage, adapter, ran } = setup();
+    await journal(storage);
+    expect((await undoApplied(adapter, ctxAt('S2', T0 + 1000), 'ap1')).status).toBe('not_found');
+    expect((await undoApplied(adapter, ctxAt('S1', T0 + 1000, 'u2'), 'ap1')).status).toBe(
+      'not_found'
+    );
+    expect(ran).toEqual([]);
+    expect((await undoApplied(adapter, ctxAt('S1', T0 + 1000), 'ap1')).status).toBe('undone');
   });
 });

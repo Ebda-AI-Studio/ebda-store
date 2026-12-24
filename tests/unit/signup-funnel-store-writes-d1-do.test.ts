@@ -20,6 +20,8 @@
  * deleted: the same flows are exercised end to end without a bypass everywhere in this file.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import type { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 
@@ -86,6 +88,18 @@ vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: vi.fn(async () => undefined) }));
+/** Runs after going live has passed its last check and before it writes. */
+const race = vi.hoisted(() => ({ afterChecks: null as (() => Promise<unknown>) | null }));
+vi.mock('@api/services/store-opening', async importOriginal => {
+  const real = await importOriginal<typeof import('../../apps/api/src/services/store-opening')>();
+  return {
+    ...real,
+    assertDeliveryBeforeOpening: async (storeId: string) => {
+      await real.assertDeliveryBeforeOpening(storeId);
+      await race.afterChecks?.();
+    },
+  };
+});
 
 import { prisma } from '@ebda/database';
 import {
@@ -129,7 +143,7 @@ import { lifecycleTemplate } from '../../apps/api/src/services/email-templates/l
 import { subscriptionBillingTemplate } from '../../apps/api/src/services/email-templates/subscription-billing';
 import { optOut } from '../../apps/api/src/services/lifecycle-emails.service';
 import { planService } from '../../apps/api/src/services/plan.service';
-import { ProvisioningService } from '../../apps/api/src/services/provisioning.service';
+import { changeStatusAsAdmin } from '../../apps/api/src/services/admin-store-status';
 import { ShippingService } from '../../apps/api/src/services/shipping.service';
 import { StoreService } from '../../apps/api/src/services/store.service';
 import express from 'express';
@@ -531,6 +545,64 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
     }
   });
 
+  it('a suspension that lands between the checks and the write is not undone by going live', async () => {
+    const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
+    const { storeId } = await trialStore('goliverace');
+    const adminId = crypto.randomUUID();
+    h.accounts.set(adminId, { role: 'super_admin', email: `admin-${adminId}@test.local` });
+    await chooseInstapay(storeId);
+    race.afterChecks = async () => {
+      race.afterChecks = null;
+      await changeStatusAsAdmin({
+        storeId,
+        status: 'suspended',
+        reason: 'a test suspension',
+        actor: { userId: adminId },
+      });
+    };
+    await expect(goLive(storeId)).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'STORE_SUSPENDED',
+    });
+    expect(race.afterChecks).toBeNull();
+    expect(storeRow(storeId).status).toBe('suspended');
+    expect(send.mock.calls.flatMap(([e]) => e).filter(e => e.name === 'store/went-live')).toEqual(
+      []
+    );
+    send.mockRestore();
+  });
+
+  it('a second press finishes an opening whose store object write failed', async () => {
+    const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
+    const { storeId } = await trialStore('goliveretry');
+    await chooseInstapay(storeId);
+    const real = h.doStub;
+    race.afterChecks = async () => {
+      race.afterChecks = null;
+      h.doStub = id =>
+        new Proxy(real(id) as object, {
+          get(target, key) {
+            if (key === 'applySettings')
+              return async () => {
+                h.doStub = real;
+                throw new Error('store object write failed');
+              };
+            const value = Reflect.get(target, key) as unknown;
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+    };
+    const announced = () =>
+      send.mock.calls.flatMap(([e]) => e).filter(e => e.name === 'store/went-live');
+    await expect(goLive(storeId)).rejects.toThrow('store object write failed');
+    expect(announced()).toEqual([]);
+    await expect(goLive(storeId)).resolves.toMatchObject({ status: 'active' });
+    expect(storeRow(storeId).status).toBe('active');
+    expect((await inStore(storeId, () => OnboardingService.goLive(storeId))).status).toBe('active');
+    expect(announced()).toHaveLength(1);
+    send.mockRestore();
+  });
+
   it('opening a store starts the mails to its owner: not when it is made, once when it opens, not again after a pause', async () => {
     const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
     const started = () =>
@@ -570,11 +642,16 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
         inStore(storeId, async () => {
           if (way.startsWith('PATCH /stores')) return StoreService.setStatus(storeId, status);
           if (way.startsWith('PATCH /admin'))
-            return ProvisioningService.updateStoreStatus(storeId, status);
+            return changeStatusAsAdmin({
+              storeId,
+              status,
+              reason: 'a test suspension',
+              actor: { userId: adminId },
+            });
           const res = await request(app)
             .put(`/api/v1/admin/stores/${storeId}`)
             .set('x-test-user', adminId)
-            .send({ status });
+            .send(status === 'suspended' ? { status, reason: 'a test suspension' } : { status });
           expect(res.status, JSON.stringify(res.body)).toBe(200);
         });
       await inStore(storeId, () => ShippingService.setOneDeliveryPrice(storeId, 0));

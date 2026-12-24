@@ -3,10 +3,12 @@ import { Prisma, withStore } from '@ebda/database';
 import {
   FeatureKey,
   FEATURE_KEYS_ARRAY,
+  LOCKED_FEATURES,
   PLAN_BASELINE,
   isOverrideExpired,
   type StorePlan,
 } from '@ebda/shared';
+import { AppError } from '../middleware/error-handler';
 import { redis } from './redis.service';
 import { bustStoreCaches } from './store.service';
 import logger from '../lib/logger';
@@ -579,6 +581,11 @@ class FeatureService {
      */
     meta?: { expiresAt?: Date | null; reason?: string | null }
   ): Promise<Record<FeatureKey, boolean>> {
+    // The one door every switch goes through: a locked feature (LOCKED_FEATURES) can be switched off, never on
+    for (const [key, enabled] of Object.entries(updates)) {
+      const why = LOCKED_FEATURES[key as FeatureKey];
+      if (enabled && why) throw new AppError(409, 'FEATURE_LOCKED', why, { feature: key });
+    }
     const now = new Date();
 
     // Run upserts AND the post-write read in a single interactive

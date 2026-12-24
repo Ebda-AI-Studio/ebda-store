@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { CartService, resolveLineNote } from '@api/services/cart.service';
-import { prisma } from '@ebda/database';
+import { prisma, Prisma } from '@ebda/database';
 
 // Mock Prisma
 // Gold-rate pricing is proven in gold-*.test.ts and tests/integration/gold-checkout.test.ts; this suite
@@ -64,6 +64,11 @@ vi.mock('@ebda/database', () => ({
     }),
   },
   Prisma: {
+    PrismaClientKnownRequestError: class extends Error {
+      constructor(readonly code: string) {
+        super(code);
+      }
+    },
     TransactionIsolationLevel: {
       Serializable: 'Serializable',
       ReadCommitted: 'ReadCommitted',
@@ -174,21 +179,39 @@ describe('CartService', () => {
       expect(result.subtotal).toBe(0);
     });
 
+    it('after losing a create race takes the newest of the session cart and the own cart', async () => {
+      const guest = { ...mockCart, id: 'guest', updatedAt: new Date(1_000) };
+      const own = {
+        ...mockCart,
+        id: 'own',
+        customerId: mockCustomerId,
+        updatedAt: new Date(2_000),
+      };
+      let lookups = 0;
+      vi.mocked(prisma.cart.findFirst).mockImplementation((async ({ where }: any) => {
+        if (lookups++ < 2) return null; // the first round finds nothing, so a create is tried
+        return where.sessionId ? guest : own;
+      }) as any);
+      vi.mocked(prisma.cart.create).mockRejectedValue(
+        new (Prisma as any).PrismaClientKnownRequestError('P2002')
+      );
+
+      const result = await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId);
+
+      expect(result.id).toBe('own');
+      vi.mocked(prisma.cart.findFirst).mockReset();
+      vi.mocked(prisma.cart.create).mockReset();
+    });
+
     it('should search by customerId when provided', async () => {
       vi.mocked(prisma.cart.findFirst).mockResolvedValue(mockCart as any);
 
       await CartService.getOrCreate(mockStoreId, mockSessionId, mockCustomerId);
 
-      expect(prisma.cart.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            OR: expect.arrayContaining([
-              { sessionId: mockSessionId },
-              { customerId: mockCustomerId },
-            ]),
-          }),
-        })
-      );
+      for (const where of [{ sessionId: mockSessionId }, { customerId: mockCustomerId }])
+        expect(prisma.cart.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: expect.objectContaining(where) })
+        );
     });
 
     it('row 432: a guest cart found by session is attached to the customer who signs in, so the abandoned-cart job can see it', async () => {
@@ -230,8 +253,18 @@ describe('CartService', () => {
       const cartWithMultipleItems = {
         ...mockCart,
         items: [
-          { id: 'item-1', productId: 'prod-1', quantity: 2, product: { price: 5000 } },
-          { id: 'item-2', productId: 'prod-2', quantity: 3, product: { price: 3000 } },
+          {
+            id: 'item-1',
+            productId: 'prod-1',
+            quantity: 2,
+            product: { price: 5000, status: 'active' },
+          },
+          {
+            id: 'item-2',
+            productId: 'prod-2',
+            quantity: 3,
+            product: { price: 3000, status: 'active' },
+          },
         ],
       };
       vi.mocked(prisma.cart.findFirst).mockResolvedValue(cartWithMultipleItems as any);
@@ -250,13 +283,13 @@ describe('CartService', () => {
             id: 'item-1',
             productId: 'prod-1',
             quantity: 2,
-            product: { price: 5000, deletedAt: null },
+            product: { price: 5000, status: 'active', deletedAt: null },
           },
           {
             id: 'item-2',
             productId: 'prod-gone',
             quantity: 3,
-            product: { price: 3000, deletedAt: new Date('2026-09-20T00:00:00Z') },
+            product: { price: 3000, status: 'active', deletedAt: new Date('2026-09-20T00:00:00Z') },
           },
         ],
       };
@@ -273,6 +306,63 @@ describe('CartService', () => {
       for (const item of result.items) expect(item.product).not.toHaveProperty('deletedAt');
       // The line is still listed — the customer has to be able to remove it.
       expect(result.items).toHaveLength(2);
+    });
+
+    it('row 3691: keeps an archived line removable but flags it and excludes it from the cart subtotal', async () => {
+      const active = mockCartWithItems.items[0]!;
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({
+        ...mockCartWithItems,
+        items: [
+          active,
+          {
+            ...active,
+            id: 'item-archived',
+            productId: 'prod-archived',
+            product: { ...mockProduct, id: 'prod-archived', status: 'archived', deletedAt: null },
+          },
+        ],
+      } as any);
+
+      const result = await CartService.view(mockStoreId, mockSessionId);
+
+      expect(result?.items).toMatchObject([
+        { id: active.id, unavailable: false },
+        { id: 'item-archived', unavailable: true },
+      ]);
+      expect(result?.subtotal).toBe(10000);
+      const args = vi.mocked(prisma.cart.findFirst).mock.calls[0][0] as any;
+      expect(args.include.items.include.product.select.status).toBe(true);
+    });
+
+    const readLineWithStatus = async (status: 'draft' | 'archived' | 'active') => {
+      vi.mocked(prisma.cart.findFirst).mockResolvedValue({
+        ...mockCartWithItems,
+        items: [{ ...mockCartWithItems.items[0]!, product: { ...mockProduct, status } }],
+      } as any);
+      return CartService.view(mockStoreId, mockSessionId);
+    };
+
+    it.each([
+      ['draft', true, 0],
+      ['archived', true, 0],
+      ['active', false, 10000],
+    ] as const)(
+      'row 3837: a %s product in the cart has unavailable=%s and subtotal %i',
+      async (status, unavailable, subtotal) => {
+        const result = await readLineWithStatus(status);
+
+        expect(result?.items).toMatchObject([{ unavailable }]);
+        expect(result?.subtotal).toBe(subtotal);
+      }
+    );
+
+    it('row 3837: a product put back to active while in the cart is a normal line again', async () => {
+      const whileDraft = await readLineWithStatus('draft');
+      expect(whileDraft?.items).toMatchObject([{ unavailable: true }]);
+
+      const putBack = await readLineWithStatus('active');
+      expect(putBack?.items).toMatchObject([{ unavailable: false }]);
+      expect(putBack?.subtotal).toBe(10000);
     });
 
     it('#1766 — the cart read selects deletedAt so the flag can be derived', async () => {

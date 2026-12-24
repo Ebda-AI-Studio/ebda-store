@@ -7,7 +7,7 @@
  * Exit 0 ok / not applicable, 1 = a protected change and the label is missing.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +23,8 @@ export function protectedChanges(changes, readAdded = () => '', removedLines = (
   const out = [];
   for (const { file, status } of changes) {
     if (any(CONFIG.testFile, file)) continue;
+    // the gold-rate FEED is not money (one list: `notMoney` in deploy-change-paths.json); nothing else in it matches a feed file
+    if (any(CONFIG.notMoney ?? [], file)) continue;
     if (status === 'D') {
       // A deleted (or renamed-away: --no-renames reports the old path as D) money/auth file is as protected as an edited one.
       if (any(CONFIG.money, file)) out.push({ file, kind: 'money' });
@@ -84,6 +86,11 @@ export function changedFiles(cwd, base) {
     });
 }
 
+/** A step output for the workflow (no-op outside Actions). */
+function writeOutput(key, value) {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${value}\n`);
+}
+
 function main(argv) {
   const val = k => (argv.includes(`--${k}`) ? argv[argv.indexOf(`--${k}`) + 1] : undefined);
   const base = val('base');
@@ -99,6 +106,24 @@ function main(argv) {
       .filter(l => l.startsWith('-') && !l.startsWith('---'))
       .join('\n');
   const r = check(changes, labels, readAdded, removedLines);
+  if (!r.ok && argv.includes('--pending-status')) {
+    // Retro 2026-12-22 item 2: waiting for a human is not a failure. The job stays green and the workflow posts a PENDING commit status
+    // (the merge gate waits on a pending status and never merges past it); the label event re-runs this and posts SUCCESS.
+    const kinds = [...new Set(r.changed.map(c => c.kind))].join(' / ');
+    console.log(
+      `::notice::waiting for the "${LABEL}" label: this PR touches ${kinds} (${r.changed.map(c => c.file).join(', ')})`
+    );
+    writeOutput('state', 'pending');
+    writeOutput(
+      'description',
+      `waiting for the ${LABEL} label (${kinds}): a human reads the diff first`
+    );
+    return 0;
+  }
+  if (r.ok) {
+    writeOutput('state', 'success');
+    writeOutput('description', r.changed.length ? `${LABEL} label present` : 'no protected change');
+  }
   if (!r.ok) {
     console.error(
       `::error::this PR touches ${[...new Set(r.changed.map(c => c.kind))].join(' / ')} (${r.changed.map(c => c.file).join(', ')}) and has no "${LABEL}" label. Add the label after a human has read the diff. Only money, auth, destructive migrations and infra deletes need it (scripts/ci/deploy-change-paths.json).`

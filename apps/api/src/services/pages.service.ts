@@ -351,6 +351,49 @@ export class PagesService {
   }
 
   /**
+   * Create a NEW custom page and nothing else (register row 511: the AI "create a page" proposal is saved through this). Unlike
+   * `upsert` it never patches: a slug the store already has is 409 PAGE_EXISTS and the existing page is untouched; a standard page's
+   * slug (home, privacy, ...) is 400 PAGE_SLUG_RESERVED (those are edited, not created). Saved UNPUBLISHED unless the caller says otherwise.
+   */
+  static async createOnly(storeId: string, slugRaw: string, payload: StorePagePayload) {
+    const slug = normalizeSlug(slugRaw);
+    assertValidSlug(slug);
+    if (PROTECTED_PAGE_SLUGS.includes(slug))
+      throw new AppError(
+        400,
+        'PAGE_SLUG_RESERVED',
+        'This is a standard page: edit it instead of creating it'
+      );
+    const exists = () =>
+      new AppError(
+        409,
+        'PAGE_EXISTS',
+        'A page with this address already exists. Nothing was saved.'
+      );
+    if (await PagesService.get(storeId, slug)) throw exists();
+    const w = await storeWriter(storeId);
+    try {
+      return await w.storePage.create({
+        data: {
+          storeId,
+          slug,
+          title: payload.title ?? null,
+          titleAr: payload.titleAr ?? null,
+          contentBlocks: (payload.contentBlocks ?? null) as never,
+          contentBlocksAr: (payload.contentBlocksAr ?? null) as never,
+          coverImage: null,
+          isPublished: payload.isPublished ?? false,
+          position: payload.position ?? 0,
+        },
+      });
+    } catch (err) {
+      // two creates of one slug at once: the second hits the (store, slug) unique key
+      if (await PagesService.get(storeId, slug)) throw exists();
+      throw err;
+    }
+  }
+
+  /**
    * Delete a page. Reserved for super_admin per the route layer - we
    * don't want a store_admin nuking a critical legal page by accident.
    */

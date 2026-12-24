@@ -13,6 +13,8 @@ import { arrayMove } from '@dnd-kit/sortable';
 import { type DragEndEvent } from '@dnd-kit/core';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { ImageUpload } from '../../../../components/ImageUpload';
+import { ErrorState } from '../../../../components/ErrorState';
+import { LoadedList } from '../../../../components/LoadedList';
 import { SearchInput } from '../../../../components/SearchInput';
 import { Toggle } from '../../../../components/Toggle';
 import { apiGet, apiPost, apiPut, apiDelete, fieldErrorsFrom } from '../../../../lib/api';
@@ -21,6 +23,7 @@ import { CategoryForm, type CategoryFormData } from './CategoryForm';
 import { CategoryTable, type Category } from './CategoryTable';
 import { CategorySuggestionPanel } from './CategorySuggestionPanel';
 import { useT } from '@/i18n/useT';
+import { useLoad } from '@/hooks/useLoad';
 import { RowActions } from '../../../../components/RowActions';
 import type { SizeChartOption } from '../../../../components/SizeChartSelect';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -105,6 +108,10 @@ export default function StoreCategoriesPage() {
   const [countUnitEn, setCountUnitEn] = useState('pieces');
   const [countUnitAr, setCountUnitAr] = useState('قطعة');
   const [savingCountUnit, setSavingCountUnit] = useState(false);
+  // Until the saved words were read, the fields show the defaults and Save would write them over the shop's own.
+  const [countUnitLoaded, setCountUnitLoaded] = useState(false);
+  const [countUnitError, setCountUnitError] = useState<string | null>(null);
+  const [storeReadAttempt, setStoreReadAttempt] = useState(0);
 
   const saveCountUnit = useCallback(
     async (en: string, ar: string) => {
@@ -149,14 +156,6 @@ export default function StoreCategoriesPage() {
     },
     [storeId, showBestSellersTile, showError, toastSuccess, t]
   );
-
-  const fetchBestSellersImage = useCallback(async () => {
-    if (!storeId) return;
-    const { data } = await apiGet<{ image: string | null }>(
-      `/api/v1/stores/${storeId}/categories/best-sellers-image`
-    );
-    setBestSellersImage(data?.image ?? null);
-  }, [storeId]);
 
   const saveBestSellersImage = useCallback(
     async (image: string | null) => {
@@ -267,16 +266,17 @@ export default function StoreCategoriesPage() {
     [persistOrder]
   );
 
+  const bestSellersLoad = useLoad<{ image: string | null }>(
+    storeId ? `/api/v1/stores/${storeId}/categories/best-sellers-image` : null,
+    data => setBestSellersImage(data?.image ?? null)
+  );
+  const sizeChartsLoad = useLoad<{ sizeCharts: SizeChartOption[] }>(
+    storeId ? `/api/v1/stores/${storeId}/size-charts` : null,
+    data => setSizeCharts(data?.sizeCharts ?? [])
+  );
+
   useEffect(() => {
     fetchCategories();
-    fetchBestSellersImage();
-    if (storeId) {
-      apiGet<{ sizeCharts: SizeChartOption[] }>(`/api/v1/stores/${storeId}/size-charts`)
-        .then(({ data }) => setSizeCharts(data?.sizeCharts ?? []))
-        .catch(() => {
-          // non-critical — the picker just lists no charts
-        });
-    }
     // Fetch store template (upload-size hint) + the Best Sellers tile flag
     // + the category count unit label (non-critical). All ride the same store GET.
     if (storeId) {
@@ -290,7 +290,10 @@ export default function StoreCategoriesPage() {
           };
         };
       }>(`/api/v1/admin/stores/${storeId}`)
-        .then(({ data }) => {
+        .then(({ data, error: failed }) => {
+          setCountUnitError(failed ? failed.message : null);
+          if (failed) return;
+          setCountUnitLoaded(true);
           if (data?.store?.template) setStoreTemplate(data.store.template);
           const lang = data?.store?.settings?.defaultLanguage;
           if (lang === 'ar' || lang === 'en') setStoreLang(lang);
@@ -303,9 +306,10 @@ export default function StoreCategoriesPage() {
         })
         .catch(() => {
           // non-critical — falls back to base recommended size + tile shown
+          setCountUnitError('');
         });
     }
-  }, [fetchCategories, fetchBestSellersImage, storeId]);
+  }, [fetchCategories, storeId, storeReadAttempt]);
 
   // Bring the form into view whenever it opens or switches between add/edit.
   useEffect(() => {
@@ -492,16 +496,6 @@ export default function StoreCategoriesPage() {
         />
       </div>
 
-      {/* Error */}
-      {error && (
-        <div className="mb-6 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive-ink">
-          {error}
-          <button type="button" className="ms-4 font-medium underline" onClick={fetchCategories}>
-            {t('retry')}
-          </button>
-        </div>
-      )}
-
       {/* A store with no categories: let the assistant propose some from its products. */}
       {!isLoading && !error && categories.length === 0 && (
         <CategorySuggestionPanel storeId={storeId} onCreated={fetchCategories} />
@@ -510,6 +504,9 @@ export default function StoreCategoriesPage() {
       {/* Add/Edit Form */}
       {showForm && (
         <div ref={formRef} className="scroll-mt-24">
+          {sizeChartsLoad.loadError && (
+            <ErrorState compact message={sizeChartsLoad.loadError} onRetry={sizeChartsLoad.retry} />
+          )}
           <CategoryForm
             editingId={editingId}
             form={form}
@@ -544,19 +541,21 @@ export default function StoreCategoriesPage() {
             ? t('reorderFailedStale')
             : ''}
       </p>
-      <div className="mb-4 rounded-md border bg-card shadow-sm overflow-hidden">
-        <CategoryTable
-          categories={filteredCategories}
-          isLoading={isLoading}
-          deletingId={deletingId}
-          storeId={storeId}
-          onEdit={openEditForm}
-          onDelete={setDeleteTarget}
-          onAddFirst={openAddForm}
-          onDragEnd={search.trim() ? undefined : handleDragEnd}
-          reordering={reordering}
-        />
-      </div>
+      <LoadedList error={error} onRetry={fetchCategories} hasRows={categories.length > 0}>
+        <div className="mb-4 rounded-md border bg-card shadow-sm overflow-hidden">
+          <CategoryTable
+            categories={filteredCategories}
+            isLoading={isLoading}
+            deletingId={deletingId}
+            storeId={storeId}
+            onEdit={openEditForm}
+            onDelete={setDeleteTarget}
+            onAddFirst={openAddForm}
+            onDragEnd={search.trim() ? undefined : handleDragEnd}
+            reordering={reordering}
+          />
+        </div>
+      </LoadedList>
 
       {/* Best Sellers virtual category cover. The storefront treats
           Best Sellers like any other category tile, so the merchant
@@ -570,6 +569,13 @@ export default function StoreCategoriesPage() {
               {t('bestSellersCoverTitle')}
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('bestSellersCoverHint')}</p>
+            {bestSellersLoad.loadError && (
+              <ErrorState
+                compact
+                message={bestSellersLoad.loadError}
+                onRetry={bestSellersLoad.retry}
+              />
+            )}
           </div>
           <div className="md:w-64">
             <ImageUpload
@@ -612,6 +618,13 @@ export default function StoreCategoriesPage() {
           <h3 className="text-base font-semibold text-foreground">{t('countUnitTitle')}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">{t('countUnitHint')}</p>
         </div>
+        {countUnitError !== null && (
+          <ErrorState
+            compact
+            message={countUnitError}
+            onRetry={() => setStoreReadAttempt(n => n + 1)}
+          />
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label
@@ -653,7 +666,7 @@ export default function StoreCategoriesPage() {
         <div className="mt-3 flex items-center gap-3">
           <Button
             type="button"
-            disabled={savingCountUnit}
+            disabled={savingCountUnit || !countUnitLoaded}
             onClick={() => saveCountUnit(countUnitEn, countUnitAr)}
             variant="default"
             size="sm"

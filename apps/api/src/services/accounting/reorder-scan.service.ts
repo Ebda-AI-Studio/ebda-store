@@ -34,9 +34,11 @@
  */
 
 import { prisma, withStore } from '@ebda/database';
+import { localizeVariantTitle } from '@ebda/shared';
 import { storeDb, storeMoney } from '../../lib/repo-factory';
 import logger from '../../lib/logger';
 import { callGemini } from './gemini-ai.service';
+import { ruleSupplierId } from './reorder-rule-supplier';
 import { promptData } from '../../smart-layer/money';
 import { EGYPTIAN_ARABIC_REGISTER } from '../../lib/ai/arabic-register';
 import { cleanArabicReasoning } from '../../lib/ai/arabic-sentence-check';
@@ -109,7 +111,7 @@ export async function pickLastSupplierForProduct(
 ): Promise<string | null> {
   const client = tx ?? prisma;
   const lastItem = await client.purchaseOrderItem.findFirst({
-    where: { productId },
+    where: { productId, po: { supplier: { deletedAt: null } } },
     orderBy: { createdAt: 'desc' },
     include: { po: { select: { supplierId: true } } },
   });
@@ -418,6 +420,7 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
             leadTimeDays: true,
             safetyStockDays: true,
             preferredSupplierId: true,
+            preferredSupplier: { select: { deletedAt: true } },
           },
         },
       },
@@ -461,7 +464,9 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
         product,
         variantId: v.id,
         name: `${product.name} — ${v.title}`,
-        nameAr: product.nameAr ? `${product.nameAr} — ${v.titleAr ?? v.title}` : null,
+        nameAr: product.nameAr
+          ? `${product.nameAr} — ${localizeVariantTitle(v.title, v.titleAr, true)}`
+          : null,
         sku: v.sku ?? product.sku,
         // Variant rows are floored at 0 (inventory-model.md).
         onHand: Math.max(v.inventory ?? 0, 0),
@@ -536,8 +541,11 @@ export async function runReorderScan(storeId: string): Promise<ReorderScanResult
         if (rule !== null) {
           // A rule always takes priority over the supplier's lead time.
           leadTimeDays = rule.leadTimeDays;
-          // Supplier for the suggestion: prefer rule's explicit preferred supplier.
-          resolvedSupplierId = rule.preferredSupplierId ?? (await lastSupplierFor(product.id, tx));
+          // Supplier for the suggestion: the variant rule's, else the product rule's (the draft PO asks the same function),
+          // else the last PO's. Lead time and quantities stay the unit's own rule's.
+          resolvedSupplierId =
+            ruleSupplierId(product.reorderRules, variantId) ??
+            (await lastSupplierFor(product.id, tx));
         } else {
           // No rule: resolve the supplier first (last PO), then use its leadTimeDays.
           resolvedSupplierId = await lastSupplierFor(product.id, tx);

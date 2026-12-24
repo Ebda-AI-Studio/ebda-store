@@ -12,14 +12,26 @@ import {
   findOutstandingRefundClaims,
   reconcileOutstandingRefundClaims,
 } from './payment-providers/payment.factory';
-import { refundMayHaveExecuted } from './payment-providers/refund-outcome';
+import {
+  markRefundMayHaveExecuted,
+  refundMayHaveExecuted,
+} from './payment-providers/refund-outcome';
 import logger from '../lib/logger';
+import { sendAlert } from './alerts.service';
+import { alertUnbookedRefund } from './payment-providers/unbooked-refund-alert';
 import {
   allocatePartialReturn,
   splitByPaymentMix,
   type AllocationLine,
 } from './accounting/posting/partial-return-allocation';
-import { GATEWAY_REFUND_METHODS, REFUND_METHODS } from '../lib/refund-methods';
+import {
+  GATEWAY_REFUND_METHODS,
+  REFUND_METHODS,
+  isGatewayRefundMethod,
+} from '../lib/refund-methods';
+import { lookupRefundTarget } from './order-provider-refund.service';
+import { runInStoreCtx } from '../lib/jobs/store-db';
+import { sizeRefund, handRefundRefusal } from '../lib/refund-sizing';
 import {
   loadBackorderCancelledQty,
   loadPriorReversedQty,
@@ -27,7 +39,7 @@ import {
 import { featureService } from './feature.service';
 import { WalletService } from './wallet.service';
 import { evaluateReturnWindow } from '../lib/return-window';
-import { opKey } from '../lib/money-idempotency';
+import { opKey, withIdempotencyKey } from '../lib/money-idempotency';
 import { orderContact, orderMailLanguage } from '../lib/order-contact';
 import { storeDb, storeMoney, type MoneyClient } from '../lib/repo-factory';
 
@@ -298,6 +310,17 @@ export function guestFactorEquals(onOrder: string, given: string): boolean {
   return equal && onOrder.length > 0 && given.length > 0;
 }
 
+/** REFUND-AMOUNT-CONFIRM-1223: money handed back is recorded only at the figure the merchant confirmed. */
+function assertConfirmed(confirmed: number | undefined, figure: number): void {
+  if (confirmed !== figure)
+    throw new AppError(
+      409,
+      'REFUND_AMOUNT_UNCONFIRMED',
+      `Confirm the amount you are recording: ${minorToDecimalString(figure)}. Nothing was recorded.`,
+      { amount: figure }
+    );
+}
+
 /** The contact a guest left on the order (`shipping_address` JSON): the only identity a guest return has. */
 function contactOfOrder(order: { shippingAddress?: unknown }): { email: string; name: string } {
   const a =
@@ -402,20 +425,22 @@ export class ReturnService {
       shippingAddress: order?.shippingAddress,
     });
     const customerName = contact.name;
-    void deferAfterTenantCommit('email.returnConfirmation', () =>
-      EmailService.sendReturnConfirmation(
-        storeId,
-        {
-          email: contact.email,
-          customerName,
-          storeName: store?.name ?? '',
-          returnNumber: returnRequest.returnNumber,
-          orderNumber: order?.orderNumber ?? '',
-          type: data.type,
-        },
-        orderLocale
-      )
-    ).catch(err => logger.error({ err }, 'Failed to send return confirmation email'));
+    // it promises a decision by mail, and a deleted, erased or suspended account gets none (N-9)
+    if (data.guest || !data.customerId || customer)
+      void deferAfterTenantCommit('email.returnConfirmation', () =>
+        EmailService.sendReturnConfirmation(
+          storeId,
+          {
+            email: contact.email,
+            customerName,
+            storeName: store?.name ?? '',
+            returnNumber: returnRequest.returnNumber,
+            orderNumber: order?.orderNumber ?? '',
+            type: data.type,
+          },
+          orderLocale
+        )
+      ).catch(err => logger.error({ err }, 'Failed to send return confirmation email'));
     try {
       socketService.newReturnNotification(storeId, {
         returnId,
@@ -573,6 +598,8 @@ export class ReturnService {
           // bundleGroupIds expansion), tied together only via this join.
           items: {
             include: {
+              // the order line snapshots the English name; the Arabic admin reads the product's
+              product: { select: { nameAr: true } },
               orderItem: {
                 select: { bundleGroupId: true, bundleName: true, bundleNameAr: true },
               },
@@ -634,6 +661,7 @@ export class ReturnService {
               select: {
                 id: true,
                 name: true,
+                nameAr: true,
                 images: { take: 1, orderBy: { position: 'asc' } },
               },
             },
@@ -725,13 +753,52 @@ export class ReturnService {
       reason: string;
       refundMethod: string;
       items: Array<{ orderItemId: string; quantity: number; restock?: boolean }>;
+      /** REFUND-LIKE-SHOPIFY-1221: the TOTAL to pay back (piastres); a request, the server clamps it */
+      amount?: number;
+      /** REFUND-LIKE-SHOPIFY-1221: delivery fee: all that is left, or a typed amount (a request, clamped) */
+      shipping?: { mode: 'full' } | { mode: 'amount'; amount: number };
+      /** every line plus the whole delivery fee: the whole order, so it takes the return path and everything is restocked */
+      wholeOrder?: true;
+      /** REFUND-AMOUNT-CONFIRM-1223: the figure the merchant confirmed; required for money handed back outside a card */
+      confirmAmount?: number;
     },
     idempotencyKey: string
-  ) {
+  ): Promise<object> {
     const money = await storeMoney(storeId);
     if (!money)
       throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Returns for this store are not available');
-    const quote = await money.analyticsRefundQuote({ orderId: data.orderId, items: data.items });
+    // a retry of an attempt that already booked is answered from that booking: today's quote no longer describes it
+    const booked = await ReturnService.resumeAmountRefund(storeId, data.orderId, idempotencyKey);
+    if (booked) return booked;
+    const quote = await money.analyticsRefundQuote({
+      orderId: data.orderId,
+      items: data.items.length > 0 ? data.items : undefined,
+      refundKey: `refund:adm-${idempotencyKey.slice(0, 100)}`,
+    });
+    // REFUND-LIKE-SHOPIFY-1221: the figure this refund really pays back. The ticked lines' value is the starting point; the merchant
+    // may lower it (never raise it above what is refundable) and may add the delivery fee. The SERVER decides every number.
+    const size = sizeRefund({
+      goods: data.items.length > 0 ? (quote.estimate ?? 0) : 0,
+      hasLines: data.items.length > 0,
+      shippingLeft: quote.shippingRefundable ?? 0,
+      shipping: data.shipping,
+      amount: data.amount,
+      refundable: quote.refundable,
+    });
+    // The path comes from the REQUEST alone, as the dialog states it: ticked lines with no typed amount and no delivery fee are the
+    // unchanged returns path below (return document, restock); anything else is booked by amount. A figure that moves once a refund
+    // is booked (what the lines are worth, the fee left) must never send a retry of one path down the other: that pays twice.
+    const unchangedRequest =
+      data.items.length > 0 &&
+      data.amount === undefined &&
+      (data.wholeOrder ? data.shipping?.mode !== 'amount' : data.shipping === undefined);
+    if (!unchangedRequest)
+      return ReturnService.adminAmountRefund(storeId, userId, money, quote, data, {
+        final: size.final,
+        requested: size.requested,
+        shipping: size.shipping,
+        idempotencyKey,
+      });
     // Ruling REFUND-GATE-1: refunding MONEY is never plan-gated, the returns WORKFLOW (restock) is. Decided on the SERVER from
     // the order's own lines, never from what the client sent: only a TRACKED-inventory line can restock (an untracked one -
     // digital / service - never does, whatever its flag says or whether the key is missing). Without the `returns` feature an
@@ -763,12 +830,34 @@ export class ReturnService {
       throw new AppError(409, 'NOTHING_REFUNDABLE', 'This order has nothing left to refund.');
     // A refund of every line takes the whole-order reversal, which restocks everything and cannot skip a line: on a plan without
     // `returns` that is this existing refusal (use refund-via-provider or the Refunded flow for such a refund).
+    // said to be the whole order, and it is not (the order moved under the dialog): nothing is paid on a guess
+    if (data.wholeOrder && !quote.coversWholeOrder)
+      throw new AppError(
+        409,
+        'INVALID_QUANTITY',
+        'These lines are not the whole order any more. Reopen the window and try again.'
+      );
     if (quote.coversWholeOrder && items.some(i => i.restock === false))
       throw new AppError(
         409,
         'FULL_RETURN_RESTOCK_ALL',
         'Refunding every line restocks every line. Leave one unit out, or restock all lines.'
       );
+    if (!isGatewayRefundMethod(data.refundMethod)) {
+      // the figure the return below pays back, as the window shows it
+      const byFee = quote.coversWholeOrder
+        ? quote.feeFigures?.[
+            data.wholeOrder && data.shipping?.mode === 'full' ? 'returned' : 'kept'
+          ]
+        : null;
+      const figure = (byFee ?? quote.figures)?.[
+        data.refundMethod === 'store_credit' ? 'storeCredit' : 'outside'
+      ];
+      assertConfirmed(
+        data.confirmAmount,
+        figure ? figure.outside + figure.wallet : (quote.estimate ?? 0)
+      );
+    }
     const created = await ReturnService.adminCreate(
       storeId,
       {
@@ -785,7 +874,21 @@ export class ReturnService {
         await ReturnService.updateStatusOnDo(money, storeId, returnId, 'approved', userId);
       if (created.status === 'pending' || created.status === 'approved')
         await ReturnService.updateStatusOnDo(money, storeId, returnId, 'received', userId);
-      return await ReturnService.complete(storeId, returnId, userId, data.refundMethod);
+      return await ReturnService.complete(
+        storeId,
+        returnId,
+        userId,
+        data.refundMethod,
+        {},
+        // every line back with NO delivery fee chosen: store credit would give the fee back by default, so it is told to keep it
+        data.wholeOrder && data.shipping?.mode === 'full'
+          ? 'returned'
+          : quote.coversWholeOrder &&
+              data.shipping === undefined &&
+              data.refundMethod === 'store_credit'
+            ? 'kept'
+            : undefined
+      );
     } catch (err) {
       const indeterminate =
         refundMayHaveExecuted(err) ||
@@ -823,11 +926,15 @@ export class ReturnService {
           const row = await ReturnService.getById(storeId, returnId);
           return { ...row, needsAttention: true, attentionReason: 'post_refund_effects_failed' };
         }
-        if (err instanceof AppError && err.code === 'PROVIDER_REFUND_INDETERMINATE') throw err;
-        throw new AppError(
-          502,
-          'PROVIDER_REFUND_INDETERMINATE',
-          'The refund was recorded but this return could not be finished. Do NOT refund it again: check the provider dashboard, then complete this return with "Already refunded - record only".'
+        // marked: the route keeps the attempt's key, so the same click can never run this again
+        if (err instanceof AppError && err.code === 'PROVIDER_REFUND_INDETERMINATE')
+          throw markRefundMayHaveExecuted(err);
+        throw markRefundMayHaveExecuted(
+          new AppError(
+            502,
+            'PROVIDER_REFUND_INDETERMINATE',
+            'The refund was recorded but this return could not be finished. Do NOT refund it again: check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded - record only". With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
+          )
         );
       }
       await ReturnService.updateStatusOnDo(
@@ -844,6 +951,344 @@ export class ReturnService {
         )
       );
       throw err;
+    }
+  }
+
+  /**
+   * REFUND-LIKE-SHOPIFY-1221: a refund the merchant sized by AMOUNT (lowered, goodwill with no lines, or with the delivery fee). One
+   * DO section books it (`refundBook`: the ceilings, the wallet credit, the loyalty clawback in proportion to the amount, the
+   * shipping part on its event); the credit note and the books follow from the `order/refunded` event (`amountOnly`, ONE fiscal
+   * document keyed on `refundKey`). It restocks nothing, and the ticked lines are closed by it: to have the goods back on the
+   * shelf, refund the lines at full value instead.
+   * A refund to the original payment goes through the provider (its own booking), then the same effects.
+   */
+  private static async adminAmountRefund(
+    storeId: string,
+    userId: string,
+    money: MoneyClient,
+    quote: import('@ebda-src/repo').OrderRefundQuote,
+    data: {
+      orderId: string;
+      reason: string;
+      refundMethod: string;
+      items: Array<{ orderItemId: string; quantity: number }>;
+      amount?: number;
+      shipping?: { mode: 'full' } | { mode: 'amount'; amount: number };
+      confirmAmount?: number;
+    },
+    f: { final: number; requested: number; shipping: number; idempotencyKey: string }
+  ) {
+    if (f.final < 1 || quote.refundable <= 0)
+      throw new AppError(409, 'NOTHING_REFUNDABLE', 'This order has nothing left to refund.');
+    const method = data.refundMethod;
+    const refundKey = `refund:adm-${f.idempotencyKey.slice(0, 100)}`;
+    // the ticked lines are closed by this refund (nothing restocked): the same units can never be refunded again
+    const claimItems = data.items.map(i => ({
+      orderItemId: i.orderItemId,
+      quantity: i.quantity,
+    }));
+    const body = (extra: object) => ({
+      amountPath: true as const,
+      refundKey,
+      refundAmount: f.final,
+      requestedAmount: f.requested,
+      clamped: f.final < f.requested,
+      shippingRefunded: f.shipping,
+      goodsRefunded: f.final - f.shipping,
+      walletAmount: method === 'store_credit' ? f.final : 0,
+      ...extra,
+    });
+    if (isGatewayRefundMethod(method)) {
+      const target = await lookupRefundTarget(storeId, data.orderId);
+      if (target.kind !== 'ok')
+        throw new AppError(
+          409,
+          'NO_REFUNDABLE_PAYMENT',
+          'This order has no online payment to refund. Pick cash, bank transfer or store credit.'
+        );
+      // The fee and the ticked lines are recorded BEFORE the money leaves, and given up only when this attempt surely sent nothing.
+      // A hold that may be left behind with nothing paid: alert only, never release (an earlier try may own it).
+      const holdMayStick = (what: string) =>
+        sendAlert({
+          level: 'p1',
+          source: 'refund.hold',
+          throttleBy: data.orderId,
+          title: 'A card refund may have left its fee or lines held',
+          body: `Store ${storeId}, order ${data.orderId}, ${refundKey}: ${what}. If no money went out, the delivery fee or lines cannot be refunded again until the hold is cleared.`,
+        }).catch(() => undefined);
+      let held = false;
+      const holding = f.shipping > 0 || claimItems.length > 0;
+      if (holding)
+        try {
+          held = (
+            await money.refundFeeHold({
+              orderId: data.orderId,
+              refundKey,
+              shipping: f.shipping,
+              ...(claimItems.length ? { items: claimItems } : {}),
+              attemptKey: opKey(`refund-via-provider:${storeId}:${data.orderId}`, f.idempotencyKey),
+            })
+          ).held;
+        } catch (err) {
+          // a refusal wrote nothing; anything else may have committed before the answer was lost
+          if (!(err instanceof AppError && err.statusCode < 500))
+            await holdMayStick('the hold got no answer and the provider was not asked');
+          throw err;
+        }
+      try {
+        const done = await ReturnService.sendAmountToProvider(
+          storeId,
+          data,
+          target.payment.transactionId,
+          f
+        );
+        return body({ provider: true, providerRefundId: done.refundId });
+      } catch (err) {
+        if (holding && !held && !refundMayHaveExecuted(err))
+          await holdMayStick('the provider refused a retry, and an earlier try holds it');
+        if (held && !refundMayHaveExecuted(err))
+          await money
+            .refundFeeRelease({ orderId: data.orderId, refundKey })
+            .catch(async releaseErr => {
+              logger.error(
+                { releaseErr, storeId, orderId: data.orderId, refundKey, needsAttention: true },
+                '[ReturnService] delivery fee or lines stayed held after a refund that sent nothing'
+              );
+              await sendAlert({
+                level: 'p1',
+                source: 'refund.hold',
+                throttleBy: data.orderId,
+                title: 'A card refund sent nothing but its fee or lines stayed held',
+                body: `Store ${storeId}, order ${data.orderId}, ${refundKey}: the delivery fee or lines of this refund cannot be refunded again until the hold is cleared.`,
+              }).catch(() => undefined);
+            });
+        throw err;
+      }
+    }
+    if (method === 'store_credit') {
+      if (!quote.customerId)
+        throw new AppError(
+          409,
+          'GUEST_STORE_CREDIT',
+          'This order was placed as a guest and has no wallet, so it cannot be refunded as store credit. Choose cash or bank transfer.'
+        );
+      if (!(await featureService.isFeatureEnabled(storeId, 'customer_wallet')))
+        throw new AppError(
+          409,
+          'STORE_CREDIT_OFF',
+          'Store credit (the customer wallet) is not on for this store.'
+        );
+    }
+    const refusal = handRefundRefusal({
+      final: f.final,
+      shipping: f.shipping,
+      hasLines: claimItems.length > 0,
+      estimate: quote.estimate ?? 0,
+      refundable: quote.refundable,
+      shippingLeft: quote.shippingRefundable ?? 0,
+      amount: data.amount,
+      typedShipping: data.shipping?.mode === 'amount' ? data.shipping.amount : undefined,
+    });
+    if (refusal)
+      throw new AppError(
+        409,
+        refusal.code,
+        refusal.code === 'REFUND_ABOVE_CAP'
+          ? `That is more than can be refunded: the most is ${minorToDecimalString(refusal.figure)}. Nothing was recorded.`
+          : `The ticked items are due ${minorToDecimalString(refusal.figure)} in all. A lower amount cannot be recorded for them. Nothing was recorded.`,
+        { amount: refusal.figure }
+      );
+    assertConfirmed(data.confirmAmount, f.final);
+    let booked;
+    try {
+      booked = await money.refundBook(
+        {
+          orderId: data.orderId,
+          refundKey,
+          method,
+          ...(method === 'store_credit' ? { walletCredit: f.final } : { amount: f.final }),
+          ...(f.shipping > 0 ? { shipping: f.shipping } : {}),
+          ...(claimItems.length ? { claimItems } : {}),
+        },
+        opKey('admin-amount-refund', f.idempotencyKey)
+      );
+    } catch (err) {
+      // a refusal wrote nothing; anything else may have committed before the answer was lost
+      if (err instanceof AppError && err.statusCode < 500) throw err;
+      throw await ReturnService.unfinishedRefund(err, storeId, data.orderId, refundKey, false);
+    }
+    await ReturnService.finishAmountRefund(storeId, data.orderId, refundKey, f.final);
+    logger.info(
+      { storeId, orderId: data.orderId, userId, refundKey, final: f.final, method },
+      '[ReturnService] amount refund booked'
+    );
+    return body({ replayed: booked.replayed === true });
+  }
+
+  /**
+   * The amount refund this attempt (its Idempotency-Key) already booked, its effects run again, or null. The route asks BEFORE its
+   * own replay guard: that guard keeps the key once money may have moved, and the credit note and books entry still have to be made.
+   * Running the effects again is safe: one document and one journal entry per `refundKey`.
+   */
+  static async resumeAmountRefund(storeId: string, orderId: string, idempotencyKey: string) {
+    const refundKey = `refund:adm-${idempotencyKey.slice(0, 100)}`;
+    const events = await (
+      await storeDb(storeId)
+    ).orderEvent.findMany({
+      where: { storeId, orderId, toStatus: 'partial_refund_recorded' },
+      select: { metadata: true },
+    });
+    const meta = events
+      .map(e => e.metadata as Record<string, unknown> | null)
+      .find(m => m?.refundKey === refundKey);
+    if (!meta) return null;
+    const wallet = Number(meta.walletCredit ?? 0);
+    const final = Number(meta.amount ?? 0) + wallet;
+    const shipping = Number(meta.shipping ?? 0);
+    await ReturnService.finishAmountRefund(storeId, orderId, refundKey, final);
+    return {
+      amountPath: true as const,
+      refundKey,
+      refundAmount: final,
+      requestedAmount: final,
+      clamped: false,
+      shippingRefunded: shipping,
+      goodsRefunded: final - shipping,
+      walletAmount: wallet,
+      replayed: true,
+    };
+  }
+
+  /**
+   * "I paid this back" (REFUND-FIXES-1222): the DO records it once per cancelled line and books it, then the same effects as any
+   * amount refund (credit note, journal). A second press changes no figure and runs those effects again with the RECORDED amount,
+   * so a first press that failed after the booking is finished by it.
+   */
+  static async backorderPaidBack(
+    storeId: string,
+    data: {
+      orderId: string;
+      lineId: string;
+      amount: number;
+      method: 'cash' | 'bank_transfer';
+      reference: string | null;
+    }
+  ) {
+    const money = await storeMoney(storeId);
+    if (!money)
+      throw new AppError(409, 'RETURNS_NEED_DO_STORE', 'Refunds by line are not available here');
+    const recorded = await money.backorderPaidBack(data);
+    await ReturnService.finishAmountRefund(
+      storeId,
+      data.orderId,
+      recorded.refundKey,
+      recorded.amount
+    );
+    return recorded;
+  }
+
+  private static async finishAmountRefund(
+    storeId: string,
+    orderId: string,
+    refundKey: string,
+    amount: number
+  ) {
+    try {
+      await OrderService.applyRefundEffects(storeId, orderId, {
+        restoreInventory: false,
+        fireRefundNotification: false,
+        reverseWallet: false,
+        partial: { items: [], refundKey, refundAmount: amount, amountOnly: true },
+      });
+    } catch (err) {
+      // the booking exists: the same button finishes it (resumeAmountRefund)
+      throw await ReturnService.unfinishedRefund(err, storeId, orderId, refundKey, true);
+    }
+  }
+
+  /** Money moved (or may have) and something after it failed: never a plain error that reads as "try a new refund". */
+  private static async unfinishedRefund(
+    err: unknown,
+    storeId: string,
+    orderId: string,
+    refundKey: string,
+    /** a second press of the same button finishes it; otherwise that press is refused (409) */
+    retryFinishes: boolean
+  ) {
+    logger.error(
+      { err, storeId, orderId, refundKey, needsAttention: true },
+      '[ReturnService] amount refund NEEDS ATTENTION: failed at or after its booking'
+    );
+    // completion must not depend on the merchant pressing again: a person is told
+    await alertUnbookedRefund({
+      kind: 'partial_no_gl',
+      store: { id: storeId, name: storeId },
+      orderRef: orderId,
+      body: `Order ${orderId}: a refund by amount failed at or after its booking, so its credit note or ledger entry may be missing. Check the order before refunding anything again.`,
+      context: { orderId, refundKey },
+    }).catch(() => undefined);
+    return markRefundMayHaveExecuted(
+      new AppError(
+        502,
+        'PROVIDER_REFUND_INDETERMINATE',
+        retryFinishes
+          ? 'The refund is recorded but could not be finished. Do NOT start a new refund: press the button again in this window.'
+          : 'The refund may already be recorded or paid but could not be finished. Do NOT refund again: check the order timeline and contact support.',
+        // one code, two instructions: the dialog shows its own sentence for each, never the provider one
+        { unfinished: retryFinishes ? 'press_again' : 'check_timeline' }
+      )
+    );
+  }
+
+  /**
+   * The card half of an amount refund. `itemLevel`: it restocks nothing and must never reverse the whole order, even when the amount
+   * is everything left on the card (a wallet part would otherwise go back on top of what the merchant typed).
+   */
+  private static async sendAmountToProvider(
+    storeId: string,
+    data: { orderId: string; reason: string },
+    transactionId: string,
+    f: { final: number; idempotencyKey: string }
+  ) {
+    const scope = `refund-via-provider:${storeId}:${data.orderId}`;
+    try {
+      return (
+        await withIdempotencyKey(
+          scope,
+          f.idempotencyKey,
+          () =>
+            runInStoreCtx(storeId, async () =>
+              PaymentService.refund(
+                {
+                  transactionId,
+                  amount: f.final,
+                  reason: data.reason,
+                  attemptKey: opKey(scope, f.idempotencyKey),
+                  itemLevel: true,
+                },
+                undefined,
+                storeId
+              )
+            ),
+          refundMayHaveExecuted,
+          { required: true }
+        )
+      ).value;
+    } catch (err) {
+      if (refundMayHaveExecuted(err)) {
+        if (err instanceof AppError) throw err;
+        throw await ReturnService.unfinishedRefund(err, storeId, data.orderId, scope, false);
+      }
+      if (err instanceof AppError && err.statusCode < 500) throw err;
+      logger.error(
+        { err, storeId, orderId: data.orderId, amount: f.final },
+        '[ReturnService] card amount refund failed'
+      );
+      throw new AppError(
+        502,
+        'REFUND_FAILED',
+        err instanceof Error ? err.message : 'Unknown refund error'
+      );
     }
   }
 
@@ -1206,31 +1651,34 @@ export class ReturnService {
     // A guest return (GUEST-RET-1) has no customer row: its status mail goes to the contact on the order.
     // Gated explicitly on the `guest:<orderId>` marker (GUEST-RETURN-MARKER-1), never on whether a customer happened to resolve.
     const isGuest = isGuestReturnCustomer(updatedReturn.customerId);
-    const guestContact = !isGuest
-      ? null
-      : contactOfOrder(
-          (await (
-            await storeDb(storeId)
-          ).order.findFirst({
-            where: { id: updatedReturn.orderId, storeId },
-            select: { shippingAddress: true },
-          })) ?? {}
-        );
+    const onOrder = (await (
+      await storeDb(storeId)
+    ).order.findFirst({
+      where: { id: updatedReturn.orderId, storeId },
+      select: { shippingAddress: true },
+    })) ?? { shippingAddress: null };
+    // One address for both return mails, the one the confirmation used: typed at checkout, else the account's. A deleted, erased
+    // or suspended account is not mailed (N-9); `undefined` = not DO-served, the include above is the account.
+    const row = isGuest ? undefined : await customerRow(storeId, updatedReturn.customerId);
+    const account =
+      row === undefined ? updatedReturn.customer : row && isLiveCustomer(row) ? row : null;
+    const contact = isGuest
+      ? contactOfOrder(onOrder)
+      : account
+        ? orderContact({ customer: account, shippingAddress: onOrder.shippingAddress })
+        : null;
 
     // Status was updated — same post-commit deferral as sendReturnConfirmation
     // above; this path was broken in exactly the same way.
     // a guest return mails the contact on the order (the shopper asked for it); no account, so never a socket push
-    const statusEmail = isGuest ? guestContact?.email : updatedReturn.customer?.email;
+    const statusEmail = contact?.email;
     if (statusEmail) {
       void deferAfterTenantCommit('email.returnStatusUpdate', () =>
         EmailService.sendReturnStatusUpdate(
           storeId,
           {
             email: statusEmail,
-            customerName: isGuest
-              ? guestContact?.name || 'Customer'
-              : `${updatedReturn.customer?.firstName ?? ''} ${updatedReturn.customer?.lastName ?? ''}`.trim() ||
-                'Customer',
+            customerName: contact.name || 'Customer',
             storeName: updatedReturn.store.name,
             returnNumber: updatedReturn.returnNumber,
             status,
@@ -1319,7 +1767,9 @@ export class ReturnService {
     /** B2B Task 8b: per return item id, the refund the merchant chose instead of the computed one (with a reason). */
     refundOverrides: RefundOverrides = {},
     /** D8: whether the delivery fee goes back on a refund of every line paid outside the provider; absent = the method's default. */
-    deliveryFee?: 'returned' | 'kept'
+    deliveryFee?: 'returned' | 'kept',
+    /** "record only" of a card refund already sent: the merchant saw it at the payment company. */
+    seenAtProvider?: boolean
   ) {
     const returnRequest = await this.getById(storeId, returnId);
 
@@ -1332,7 +1782,8 @@ export class ReturnService {
         _userId,
         refundMethod,
         refundOverrides,
-        deliveryFee
+        deliveryFee,
+        seenAtProvider
       );
 
     if (returnRequest.status !== 'received' && returnRequest.status !== 'inspecting') {
@@ -1563,7 +2014,7 @@ export class ReturnService {
             throw new AppError(
               502,
               'PROVIDER_REFUND_INDETERMINATE',
-              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard, then complete this return with "Already refunded — record only" so it is recorded without a second refund.'
+              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded — record only" so it is recorded without a second refund. With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
             );
           }
           // Refused before anything was sent (a refund already issued for this
@@ -1790,7 +2241,8 @@ export class ReturnService {
     userId: string,
     refundMethod: string,
     refundOverrides: RefundOverrides,
-    deliveryFee?: 'returned' | 'kept'
+    deliveryFee?: 'returned' | 'kept',
+    seenAtProvider?: boolean
   ) {
     const walletFeature =
       refundMethod === 'store_credit' &&
@@ -1801,9 +2253,11 @@ export class ReturnService {
       refundOverrides,
       walletFeature,
       ...(deliveryFee ? { deliveryFee } : {}),
+      ...(seenAtProvider ? { seenAtProvider } : {}),
     };
     const plan = await money.returnClaim(claimArgs);
-    let providerRefundExecuted = false;
+    // "record only" of money the card was already sent keeps the claim whatever fails: released, it could be paid again
+    let providerRefundExecuted = plan.recordsSentCard === true;
     try {
       let gatewayRanFullEffects = false;
       let gatewayAmount: number | undefined;
@@ -1843,7 +2297,7 @@ export class ReturnService {
             throw new AppError(
               502,
               'PROVIDER_REFUND_INDETERMINATE',
-              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard, then complete this return with "Already refunded — record only" so it is recorded without a second refund.'
+              'The refund reached the payment provider but this return could not be completed. Do NOT refund it again: check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded — record only" so it is recorded without a second refund. With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
             );
           if (err instanceof AppError && err.statusCode < 500) throw err;
           throw new AppError(
@@ -1854,10 +2308,19 @@ export class ReturnService {
         }
       }
       const done = await money.returnFinish(
-        { ...claimArgs, userId, gatewayAmount, gatewayRanFullEffects },
-        `return-finish:${returnId}`
+        {
+          ...claimArgs,
+          userId,
+          gatewayAmount,
+          gatewayRanFullEffects,
+          ...(plan.recordsSentCard ? { recordingSent: true } : {}),
+        },
+        // no marker key when recording: a second click must be answered "replayed", not the first answer again
+        plan.recordsSentCard ? undefined : `return-finish:${returnId}`
       );
-      if (plan.isInventoryRestoring && plan.orderId && !gatewayRanFullEffects) {
+      // recording a sent card refund: a second click, and an order that refund already reversed, run no effects again
+      const effectsDone = plan.recordsSentCard && (done.replayed || done.alreadyReversed);
+      if (plan.isInventoryRestoring && plan.orderId && !gatewayRanFullEffects && !effectsDone) {
         if (plan.isFullReturn) {
           await OrderService.applyRefundEffects(storeId, plan.orderId);
         } else {
@@ -1878,7 +2341,8 @@ export class ReturnService {
       const [shown] = await withRefundMoney(storeId, [row!]);
       return { ...shown, tierCarryWaived: done.tierCarryWaived };
     } catch (err) {
-      if (providerRefundExecuted) {
+      // the one case where a recording claim is released: the card claim itself was given back, so nothing was paid
+      if (providerRefundExecuted && (err as { code?: string }).code !== 'CARD_REFUND_RELEASED') {
         logger.error(
           { storeId, returnId },
           '[ReturnService] completion failed AFTER the provider refund executed — claim not released so a retry cannot refund twice; reconcile manually'
@@ -2101,6 +2565,9 @@ export class ReturnService {
       }
     }
 
+    // too early to record a card refund the company has not answered about
+    if (figures?.recordFrom !== undefined) gateway.alreadyPaidToCustomer = false;
+
     if (gateway.available && figures?.original)
       gateway = {
         ...gateway,
@@ -2114,6 +2581,14 @@ export class ReturnService {
       type: returnRequest.type,
       isFullReturn,
       recordedAmount: figures?.outside?.outside ?? recordedAmount,
+      /** "Record only" after the card was sent records this, not `recordedAmount`; absent when nothing was sent. */
+      ...(figures?.sentToCard !== undefined ? { sentToCard: figures.sentToCard } : {}),
+      /** what that same step gives back to the customer's wallet */
+      ...(figures?.recordWallet !== undefined ? { recordWallet: figures.recordWallet } : {}),
+      /** the company has not answered: "record only" is offered from this moment, not before */
+      ...(figures?.recordFrom !== undefined
+        ? { recordFrom: new Date(figures.recordFrom).toISOString() }
+        : {}),
       /** Cash, bank, record only, credit the shop keeps: what the customer wallet gets back first, on top of `recordedAmount`. */
       walletBack: figures?.outside?.wallet ?? 0,
       storeCreditToWallet:
@@ -2440,7 +2915,7 @@ export class ReturnService {
       throw new AppError(
         409,
         'REFUND_ALREADY_ISSUED',
-        'A refund for this return was already sent to the payment provider. Check the provider dashboard, then complete this return with "Already refunded — record only" so it is recorded without refunding again.'
+        'A refund for this return was already sent to the payment provider. Check the provider dashboard. If it shows the refund as done, complete this return with "Already refunded — record only" so it is recorded without refunding again. With no answer from the company, that is allowed at once for Kashier and 3 days after the refund was sent for any other.'
       );
     }
   }

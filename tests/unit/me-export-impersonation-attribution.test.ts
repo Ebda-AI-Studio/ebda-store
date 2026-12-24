@@ -41,7 +41,9 @@ vi.mock('@api/services/auth.service', () => ({
   AuthService: { exportAccount: h.exportAccount },
   GENERIC_RESEND_VERIFICATION_RESULT: { success: true, message: '' },
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   exportLimiter: (_q: any, _s: any, n: any) => n(),
   adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: (_req: any, _res: any, next: any) => next(),

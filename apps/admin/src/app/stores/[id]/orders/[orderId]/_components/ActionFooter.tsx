@@ -71,7 +71,10 @@ export function ActionFooter({
   // cancelled order's only option is `refunded` (PR #770), so `cancelled` is
   // not final here; before #1947 it was, and this page offered no way to
   // record that refund. The page confirms a `refunded` pick before sending it.
-  const transitions = statusOptionsForRole(order, canRefund);
+  // Refunds belong to the store's own team, like shipping and the workflow: the API refuses a platform super-admin (FORBIDDEN), so the
+  // refund actions are not offered to one (a note says why).
+  const refundAllowed = canRefund && userRole !== 'super_admin';
+  const transitions = statusOptionsForRole(order, refundAllowed);
   // ORDER-MONEY-SUPERADMIN: the order workflow belongs to the store's own team (store_admin + staff); the API refuses
   // a super admin, so the workflow buttons are not offered to one.
   const canRunWorkflow = userRole !== 'super_admin';
@@ -97,11 +100,13 @@ export function ActionFooter({
   const {
     showMarkPaid,
     showPaymentLink,
-    showManualMarkPaid,
+    showManualMarkPaid: orderTakesMarkPaid,
     showConfirmInstapay,
     showRefundViaProvider,
     showRefreshRefundStatus,
   } = orderActionVisibility(order);
+  // Marking paid is the store team's: the API refuses a platform super-admin.
+  const showManualMarkPaid = canRunWorkflow && orderTakesMarkPaid;
   // InstaPay refund RECORD: the store owner only, for a paid InstaPay payment.
   const instapayPayment = (order.payments ?? []).find(
     p =>
@@ -112,13 +117,23 @@ export function ActionFooter({
   const instapayRemaining = instapayPayment
     ? Math.max(0, instapayPayment.amount - (instapayPayment.refundedAmount ?? 0))
     : 0;
+  // With no primary action the bar holds only «…»: it then sits in the page instead of floating over it.
+  const hasPrimaryAction =
+    (showConfirmInstapay && !!onConfirmInstapay && userRole !== 'super_admin') ||
+    (!!nextStatus && !isFinal) ||
+    showPaymentLink ||
+    showManualMarkPaid;
 
   return (
     // Lifted above the fixed MobileBottomNav (h-14 = 56px) on mobile so the
     // action buttons aren't hidden behind it — rule 6 "fixed-bottom UI" recipe.
     // md:bottom-0 because the nav is md:hidden (desktop = sidebar).
     <div
-      className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-4 mt-6 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:bg-card sm:p-3 print:hidden"
+      className={
+        hasPrimaryAction
+          ? 'sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-4 mt-6 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:bg-card sm:p-3 print:hidden'
+          : 'mt-6 print:hidden'
+      }
       role="toolbar"
       aria-label={t('toolbarLabel')}
     >
@@ -275,9 +290,14 @@ export function ActionFooter({
                   onRecorded={onPaymentRefreshed}
                 />
               )}
+              {userRole === 'super_admin' &&
+                (order.paymentStatus === 'paid' ||
+                  order.paymentStatus === 'partially_refunded') && (
+                  <p className="px-2 text-sm text-muted-foreground">{t('refundTeamOnly')}</p>
+                )}
               {/* Partial refund (STORE-QA-76): chosen lines + quantities, per-line restock, any method. Delivered + paid orders;
                     the server re-checks everything (refundable balance, line quantities, permission per method). */}
-              {canRefund &&
+              {refundAllowed &&
                 order.status === 'delivered' &&
                 // A refund through a return leaves paymentStatus "paid": the recorded money says when nothing is left.
                 orderPaymentSummary(order).state !== 'refunded' &&
@@ -292,7 +312,7 @@ export function ActionFooter({
                     onRefunded={onPaymentRefreshed}
                   />
                 )}
-              {showRefundViaProvider && canRefund && (
+              {showRefundViaProvider && refundAllowed && (
                 <RefundButton
                   storeId={storeId}
                   orderId={order.id}

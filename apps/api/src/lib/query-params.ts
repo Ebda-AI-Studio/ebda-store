@@ -66,6 +66,8 @@ export const PUBLIC_PRODUCT_LIST_QUERY_KEYS = [
   'ids',
   // Opt-in: `withPriceMax=1` adds `meta.priceMax` (the storefront price filter sizes its slider from it).
   'withPriceMax',
+  // Opt-out: `facets=0` leaves `facets` empty, for a caller that shows no filter sidebar.
+  'facets',
 ] as const;
 
 /** The `sort` values of GET /public/products. */

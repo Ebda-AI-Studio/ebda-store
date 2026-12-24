@@ -41,6 +41,10 @@ const RUNTIME_TABLES = {
   payment_event_log:
     'provider, event_id, payment_id, outcome, applied_at: webhook dedupe keys only',
   vector_usage: 'store_id, day, texts: a per-day embedding counter',
+  _analytics_import:
+    'batch_id, tbl, row_count, at: which batches of the analytics copy were applied',
+  cf_import_ledger: 'batch, tbl, page, rows, body hash, applied_at: which import pages were applied',
+  cf_import_state: 'k, v: the import seal marker and its time',
 };
 /**
  * Runtime tables of the assistant's journal (Smart Layer, Ruling SL-STORE-1; packages/repo do/smart-layer.ts). They are store-owned (no customer subject key), kept 90 days
@@ -88,7 +92,12 @@ RUNTIME_PII_TABLES.erasure_ledger = {
   match: { userId: 'user_id' },
   action: 'delete',
 };
-const PII_JSON_LIKE = /address|_raw|json/i;
+RUNTIME_PII_TABLES.erasure_retry = {
+  // backoff state of a stuck shopper closure, keyed by the user id (packages/repo/src/do/customer-auth.ts)
+  match: { userId: 'user_id' },
+  action: 'delete',
+};
+const PII_JSON_LIKE =/address|_raw|json/i;
 
 export async function generate() {
   const db = new DatabaseSync(':memory:');

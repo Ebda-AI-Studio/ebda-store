@@ -292,6 +292,40 @@ type TrackingWindow = Window & {
 };
 
 /**
+ * The vendor globals on the page, each call isolated. A vendor script (or a merchant's GTM override) that throws must never
+ * reach the shopper's action (add to cart, checkout, purchase) or stop the other networks. `delivered()` says whether at
+ * least one call went through.
+ */
+function safeTrackers(): { w: Partial<TrackingWindow>; delivered: () => boolean } {
+  const real = window as TrackingWindow;
+  let sent = false;
+  const guard =
+    <A extends unknown[]>(send: (...args: A) => void) =>
+    (...args: A) => {
+      try {
+        send(...args);
+        sent = true;
+      } catch {
+        // A vendor's own fault: the shopper's action and the other networks go on.
+      }
+    };
+  const { fbq, ttq, snaptr, gtag, twq, pintrk } = real;
+  return {
+    w: {
+      fbq: fbq && guard((...a) => fbq(...a)),
+      ttq: ttq && {
+        track: guard((event: string, params?: Record<string, unknown>) => ttq.track(event, params)),
+      },
+      snaptr: snaptr && guard((...a) => snaptr(...a)),
+      gtag: gtag && guard((...a) => gtag(...a)),
+      twq: twq && guard((...a) => twq(...a)),
+      pintrk: pintrk && guard((...a) => pintrk(...a)),
+    },
+    delivered: () => sent,
+  };
+}
+
+/**
  * Track View Content event (product view)
  */
 export function trackViewContent(params: {
@@ -305,7 +339,7 @@ export function trackViewContent(params: {
   currency?: string;
 }) {
   if (typeof window === 'undefined' || !pixelEventsArmed) return;
-  const w = window as TrackingWindow;
+  const { w } = safeTrackers();
 
   w.fbq?.('track', 'ViewContent', {
     content_ids: [params.contentId],
@@ -351,7 +385,7 @@ export function trackAddToCart(params: {
   currency?: string;
 }) {
   if (typeof window === 'undefined' || !pixelEventsArmed) return;
-  const w = window as TrackingWindow;
+  const { w } = safeTrackers();
 
   w.fbq?.('track', 'AddToCart', {
     content_ids: [params.contentId],
@@ -397,7 +431,7 @@ export function trackInitiateCheckout(params: {
   currency?: string;
 }) {
   if (typeof window === 'undefined' || !pixelEventsArmed) return;
-  const w = window as TrackingWindow;
+  const { w } = safeTrackers();
 
   w.fbq?.('track', 'InitiateCheckout', {
     content_ids: params.contentIds,
@@ -455,8 +489,7 @@ export function trackPurchase(params: {
   currency?: string;
 }): boolean {
   if (typeof window === 'undefined' || !pixelEventsArmed) return false;
-  const w = window as TrackingWindow;
-  const anyTrackerPresent = Boolean(w.fbq || w.ttq || w.snaptr || w.gtag || w.twq || w.pintrk);
+  const { w, delivered } = safeTrackers();
 
   // eventID = orderId enables Meta CAPI deduplication (server event uses same id).
   w.fbq?.(
@@ -511,7 +544,7 @@ export function trackPurchase(params: {
   w.twq?.('track', 'Purchase', { value: params.value, num_items: params.numItems });
   w.pintrk?.('track', 'checkout', { value: params.value, order_id: params.orderId });
 
-  return anyTrackerPresent;
+  return delivered();
 }
 
 /**
@@ -524,7 +557,7 @@ export function trackPurchase(params: {
  */
 export function trackSearch(params: { searchString: string }) {
   if (typeof window === 'undefined' || !pixelEventsArmed) return;
-  const w = window as TrackingWindow;
+  const { w } = safeTrackers();
   const term = isPersonalDataTerm(params.searchString) ? undefined : params.searchString;
   const withTerm = <K extends string>(key: K) =>
     term === undefined ? {} : ({ [key]: term } as Record<K, string>);
@@ -547,7 +580,7 @@ export function trackAddToWishlist(params: {
   currency?: string;
 }) {
   if (typeof window === 'undefined' || !pixelEventsArmed) return;
-  const w = window as TrackingWindow;
+  const { w } = safeTrackers();
 
   w.fbq?.('track', 'AddToWishlist', {
     content_ids: [params.contentId],
@@ -574,7 +607,7 @@ export function trackAddToWishlist(params: {
  */
 export function trackLead(params?: { contentName?: string; value?: number; currency?: string }) {
   if (typeof window === 'undefined' || !pixelEventsArmed) return;
-  const w = window as TrackingWindow;
+  const { w } = safeTrackers();
 
   w.fbq?.('track', 'Lead', { content_name: params?.contentName, value: params?.value });
   w.ttq?.track('SubmitForm', { content_name: params?.contentName });

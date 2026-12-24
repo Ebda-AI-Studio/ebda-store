@@ -1,5 +1,6 @@
 import { cfBindings } from '../cf/bindings';
 import { eraseStorePlatformData, type D1Like } from '../cf/erasure/platform-subject';
+import { paymentsSurface } from '../cf/erasure/surfaces';
 import { paymentsErasurePort } from '../services/billing/payments-erasure';
 import { purgeStoreVectors } from './search/purge-store-vectors';
 import { purgeTaxChangeRecords } from './tax-change-purge';
@@ -51,7 +52,14 @@ export function storeErasureDeps(
       const d1 = (cfBindings() as { PLATFORM_DB?: D1Like } | undefined)?.PLATFORM_DB;
       if (d1) await eraseStorePlatformData(d1, id);
     },
-    erasePayments: (id, requestId) => paymentsErasurePort.scrub([id], requestId),
+    // the surface scrubs, then counts what is left; anything above 0 fails the step
+    erasePayments: (id, requestId) =>
+      paymentsSurface(paymentsErasurePort, async () => [id]).eraseSubject({
+        kind: 'merchant',
+        requestId,
+        storeId: id,
+        ownerUserId: opts.ownerUserId,
+      }),
     purgeVectors: id => purgeStoreVectors(id),
     purgeTaxChange: id => purgeTaxChangeRecords(id),
     purgeMedia: (id, requestId) => purgeStoreMedia(id, requestId, opts.ownerUserId),

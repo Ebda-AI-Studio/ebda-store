@@ -29,6 +29,9 @@ export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 // restores rows verbatim from the former source of truth, so inside its own transaction it raises the same
 // do_flags.gold_reprice flag the repricer raises, and clears it before the transaction ends.
 const GOLD_GUARDED = new Set(['products', 'product_variants']);
+// Triggers on these tables (store/0018) queue a books entry for every new money fact while the store's switch is on. Imported
+// rows are history: do_flags.books_load keeps the triggers silent inside the import's own transaction, as a restore does.
+const BOOKS_FACTS = new Set(['orders', 'returns', 'order_events']);
 const IDENT = /^[a-z][a-z0-9_]*$/;
 
 const json = (body, status = 200) =>
@@ -175,16 +178,21 @@ async function doImport(request, { sql, transactionSync }) {
   // (categories.parent_id) within one page; ACROSS tables the caller must send parents first: GET __fks gives the dependency order.
   sql.exec('PRAGMA foreign_keys = OFF');
   try {
-    const gold =
-      GOLD_GUARDED.has(table) &&
+    const flags =
+      (GOLD_GUARDED.has(table) || BOOKS_FACTS.has(table)) &&
       sql.exec(`SELECT 1 FROM pragma_table_info('do_flags')`).toArray().length > 0;
+    const gold = flags && GOLD_GUARDED.has(table);
+    const books = flags && BOOKS_FACTS.has(table);
     transactionSync(() => {
       sql.exec('PRAGMA defer_foreign_keys = ON');
       if (gold)
         sql.exec(
           `INSERT INTO do_flags (name, value) VALUES ('gold_reprice', 1) ON CONFLICT (name) DO UPDATE SET value = 1`
         );
+      if (books)
+        sql.exec(`INSERT OR REPLACE INTO do_flags (name, value) VALUES ('books_load', 1)`);
       for (const r of rows) sql.exec(stmt, ...r);
+      if (books) sql.exec(`DELETE FROM do_flags WHERE name = 'books_load'`);
       if (gold) sql.exec(`UPDATE do_flags SET value = 0 WHERE name = 'gold_reprice'`);
       sql.exec(
         `INSERT INTO cf_import_ledger (batch, tbl, page, rows, body_sha256, applied_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -406,6 +414,25 @@ async function doDiff({ sql }) {
   return json({ ok: true, total, tables: out });
 }
 
+/**
+ * Empty `tables`. The BEFORE DELETE guards (append-only history, retained documents) on the tables named in `liftGuardsOf` are
+ * dropped first and re-created last, from their own SQL. The CALLER must hold ONE transaction around this call: a failure then rolls
+ * back the rows AND the guards, and no other code ever runs while a guard is down. There is deliberately no flag that switches a
+ * guard off, because a flag could be raised by normal code or left raised by a crash (APPEND-ONLY-1222).
+ */
+export function wipeTables(sql, tables, liftGuardsOf) {
+  const lift = new Set(liftGuardsOf);
+  const guards = sql
+    .exec(`SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name`)
+    .toArray()
+    .filter(g => lift.has(g.tbl_name) && /\bBEFORE\s+DELETE\b/i.test(g.sql));
+  // rows reference each other (and cycle): the foreign keys are checked once, at commit, when every table is empty
+  sql.exec('PRAGMA defer_foreign_keys = ON');
+  for (const g of guards) sql.exec(`DROP TRIGGER ${q(g.name)}`);
+  for (const t of tables) sql.exec(`DELETE FROM ${q(t)}`);
+  for (const g of guards) sql.exec(g.sql);
+}
+
 // UNSEAL wipes every application row and all bookkeeping so the store can be imported afresh. Only for a
 // retry AFTER a verified rollback; refuses without the exact confirmation string.
 function doUnseal(request, { sql, transactionSync }, body) {
@@ -415,9 +442,12 @@ function doUnseal(request, { sql, transactionSync }, body) {
   sql.exec('PRAGMA foreign_keys = OFF');
   try {
     transactionSync(() => {
-      // rows reference each other (and cycle): check the foreign keys once, at commit, when every table is empty
-      sql.exec('PRAGMA defer_foreign_keys = ON');
-      for (const t of appTables(sql)) sql.exec(`DELETE FROM ${q(t.table)}`);
+      // Only the gold_rates guard is lifted: retained fiscal documents and commerce_outcomes still refuse an unseal, as before.
+      wipeTables(
+        sql,
+        appTables(sql).map(t => t.table),
+        ['gold_rates']
+      );
       sql.exec('DELETE FROM cf_import_ledger');
       sql.exec('DELETE FROM cf_import_state');
       sql.exec('DROP TABLE IF EXISTS cf_seal_baseline');

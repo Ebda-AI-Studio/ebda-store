@@ -16,6 +16,25 @@ import {
   urlsInString,
 } from './r2-references';
 
+/** The `stores` columns the store database keeps in `store_config`; every other one is in `store_profile`. */
+const STORE_CONFIG_COLUMNS = new Set(['loyalty_settings', 'pwa_settings', 'settings']);
+
+/**
+ * What to read from one store database. The registry's `stores` table is not a table of it: the shop's own images (logo,
+ * favicon, app icon, share image ...) sit in `store_profile` and `store_config` (row 4087). The other platform tables are not
+ * in it at all.
+ */
+function storeDatabaseColumns() {
+  return [...columnsByTable()].flatMap(([table, cols]) => {
+    if (table === 'stores')
+      return [
+        ['store_profile', cols.filter(c => !STORE_CONFIG_COLUMNS.has(c.column))],
+        ['store_config', cols.filter(c => STORE_CONFIG_COLUMNS.has(c.column))],
+      ] as const;
+    return PLATFORM_R2_TABLES.includes(table) ? [] : [[table, cols] as const];
+  });
+}
+
 /** `null` when the store is not on its Durable Object (its Postgres rows are the truth, read elsewhere). */
 export async function collectDoStoreReferencedKeys(
   storeId: string,
@@ -32,8 +51,7 @@ export async function collectDoStoreReferencedKeys(
     const key = toKey(url);
     if (key) keys.add(key);
   };
-  const tables = [...columnsByTable()].filter(([t]) => !PLATFORM_R2_TABLES.includes(t));
-  for (const [table, cols] of tables) {
+  for (const [table, cols] of storeDatabaseColumns()) {
     let after: string | undefined;
     do {
       const page = await money.r2References({
@@ -66,5 +84,20 @@ export async function collectDoStoreReferencedKeys(
       after = page.last ?? undefined;
     } while (after);
   }
+  // The shopper avatar lives in the sign-in table, outside the registry (row 4089). A store that never had a shopper
+  // account has no such table, which means no avatar.
+  let after: string | undefined;
+  do {
+    const page = await money.r2References({
+      table: '_cauth_users',
+      columns: ['avatar'],
+      after,
+      limit: 1000,
+    });
+    if (page.missing) break;
+    for (const row of page.rows) if (row.avatar) add(row.avatar);
+    if (stopAtKey !== undefined && keys.has(stopAtKey)) return keys;
+    after = page.last ?? undefined;
+  } while (after);
   return keys;
 }

@@ -10,6 +10,7 @@
  * PersonalisationConfig via `personalisationPayload`.
  */
 
+import { useId } from 'react';
 import { Input } from '@ebda/ui';
 import { PERSONALISATION_NOTE_MAX, type PersonalisationConfig } from '@ebda/shared';
 import { Toggle } from '@/components/Toggle';
@@ -97,6 +98,7 @@ interface Props {
 export function PersonalisationCard({ value, onChange, bare = false }: Props) {
   const t = useT('products.edit.personalisation');
   const isAr = useLocale() === 'ar';
+  const switchId = useId();
   const set = (patch: Partial<PersonalisationForm>) => onChange({ ...value, ...patch });
 
   return (
@@ -108,10 +110,20 @@ export function PersonalisationCard({ value, onChange, bare = false }: Props) {
         </p>
       </div>
 
-      <label className="flex min-h-11 items-center justify-between gap-4">
-        <span className="text-sm font-medium text-foreground">{t('allow')}</span>
-        <Toggle checked={value.enabled} onChange={enabled => set({ enabled })} label={t('allow')} />
-      </label>
+      <div className="flex min-w-0 items-center gap-4">
+        <label
+          htmlFor={switchId}
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center text-sm font-medium text-foreground"
+        >
+          {t('allow')}
+        </label>
+        <Toggle
+          id={switchId}
+          aria-label={t('allow')}
+          checked={value.enabled}
+          onChange={enabled => set({ enabled })}
+        />
+      </div>
 
       {value.enabled && (
         <div className="mt-5 space-y-4">
@@ -170,7 +182,7 @@ export function PersonalisationCard({ value, onChange, bare = false }: Props) {
                 onChange={e => set({ maxLength: e.target.value })}
               />
             </div>
-            <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
+            <label className="relative flex min-w-11 cursor-pointer items-center gap-2 pb-2 text-sm text-foreground before:absolute before:inset-x-0 before:top-1/2 before:h-11 before:-translate-y-1/2">
               <input
                 type="checkbox"
                 checked={value.required}

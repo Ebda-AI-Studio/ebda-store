@@ -13,6 +13,7 @@
  */
 import {
   REDACTED_QUERY_VALUE,
+  SENSITIVE_QUERY_PARAMS,
   scrubPostHogCapture as foundationScrubPostHogCapture,
   scrubSentryBreadcrumb as foundationScrubSentryBreadcrumb,
   scrubSentryEvent as foundationScrubSentryEvent,
@@ -39,14 +40,12 @@ const SECRET_PARAM_VALUE_RE = /(^|[?&;#])([^=&#?\s;]+)=([^&#\s"';]*)/g;
 const FRAGMENT_CODE_RE = /^(?:code|otp)$/i;
 
 /**
- * Editor preview credentials carried in the storefront PAGE address inside the admin editor iframe: `_builder` (the canvas
- * token, which also opens a CLOSED shop's catalogue to its owner: CLOSED-SHOP-OWNER-PREVIEW-1) and `_layoutDraft` (the
- * layout-draft token). Their values never reach Sentry, PostHog or a log, and an ad pixel stays off such a page. Store-side
- * until the foundation `url-scrub` list carries them (the vendored file is byte-pinned).
+ * The editor preview credentials in a storefront page address (`_builder`, `_layoutDraft`): the foundation names them, and
+ * they are the underscore keys of its list. Read from it here so this layer's own strings scrub them too.
  */
-const PREVIEW_CREDENTIAL_PARAMS = new Set(['_builder', '_layoutdraft']);
-/** The request header the storefront forwards the canvas token in (apps/web/middleware.ts). */
-const PREVIEW_CREDENTIAL_HEADER = 'x-builder-preview-token';
+const PREVIEW_CREDENTIAL_PARAMS = new Set<string>(
+  SENSITIVE_QUERY_PARAMS.filter(k => k.startsWith('_'))
+);
 
 function isPreviewCredential(key: string): boolean {
   return PREVIEW_CREDENTIAL_PARAMS.has(decodeKey(key).toLowerCase());
@@ -64,7 +63,7 @@ export function urlCarriesSensitiveQuery(
   if (foundationUrlCarriesSensitiveQuery(search)) return true;
   if (!search) return false;
   const keys = typeof search === 'string' ? new URLSearchParams(search).keys() : search.keys();
-  return Array.from(keys).some(k => isFormFieldParam(k) || isPreviewCredential(k));
+  return Array.from(keys).some(k => isFormFieldParam(k));
 }
 
 /**
@@ -184,12 +183,7 @@ function walk(value: unknown, depth: number, memo: WeakMap<object, unknown>): un
   const obj = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   memo.set(value, out);
-  for (const key of Object.keys(obj))
-    out[key] =
-      // a recorded request-header map (any case): the canvas token never leaves in clear
-      key.toLowerCase() === PREVIEW_CREDENTIAL_HEADER && obj[key]
-        ? REDACTED_QUERY_VALUE
-        : walk(obj[key], depth + 1, memo);
+  for (const key of Object.keys(obj)) out[key] = walk(obj[key], depth + 1, memo);
   const qs = out.query_string;
   if (qs && typeof qs === 'object' && !Array.isArray(qs)) {
     // `qs` is already a clone of the input's object (nothing shared with the input); redact its secret-keyed values

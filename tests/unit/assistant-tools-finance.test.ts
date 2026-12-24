@@ -18,7 +18,10 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));
@@ -167,8 +170,8 @@ describe('expense_add', () => {
 
   it('staff and a platform super admin get NO card at preview, and a store without the feature gets none either', async () => {
     const args = parse(good);
-    await expect(t().preview!(ctx('staff'), args)).rejects.toBeInstanceOf(MerchantForbidden);
-    await expect(t().preview!(ctx('super_admin'), args)).rejects.toBeInstanceOf(MerchantForbidden);
+    await expect(t().preview!(ctx('staff'), args)).rejects.toBeInstanceOf(ToolForbidden);
+    await expect(t().preview!(ctx('super_admin'), args)).rejects.toBeInstanceOf(ToolForbidden);
     const d = await t().preview!(ctx(), args);
     await expect(t().apply!(ctx('super_admin'), args, d)).rejects.toBeInstanceOf(ToolForbidden);
     m.featureEnabled.mockResolvedValue(false);

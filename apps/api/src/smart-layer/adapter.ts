@@ -5,6 +5,8 @@
  */
 import {
   BUDGET,
+  NOT_COVERED_REPLY,
+  checkBindingClaims,
   resolveModels,
   francoToArabic,
   type AiBinding,
@@ -24,7 +26,10 @@ import { aggregateCustomers } from '../services/customer-aggregate.service';
 import { planService } from '../services/plan.service';
 import { guardAssistantAi, hasEmptySlot, isFranco, plainAnswer, questionPart } from './ai-guard';
 import { evidenceOf, finishAnswer, guideSteps } from './answer-finish';
+import { cancellableOrder } from './cancel-chip';
 import { storeControls } from './controls';
+import { withCustomerFigures } from './customer-figures';
+import { hiddenScreens, namesHidden, openReadTools } from './deferred-screens';
 import { storeHandoff } from './handoff';
 import type { TurnMeter } from './token-budget';
 import {
@@ -42,7 +47,7 @@ import { doStorage } from './storage-do';
 import { isProven } from './proven-changes';
 import { changeTools } from './tools/change-tools';
 import { forUndoing } from './tools/kit';
-import { readTools, type ToolDeps } from './tools/read.tools';
+import type { ToolDeps } from './tools/read.tools';
 
 // pq-allow(unused-export): imported by tests/unit/assistant-adapter.test.ts
 export const ASSISTANT_CAPABILITY = 'ai.merchant-assistant';
@@ -82,6 +87,8 @@ export type StoreAdapterDeps = {
   checkRef?: (storeId: string, r: RefCheck) => Promise<boolean>;
   /** The guard gave the plain "could not answer" sentence this turn (the route records the turn as failed). */
   onFallback?: () => void;
+  /** The order whose cancel chip the guard kept this turn (cancel-chip.ts): the route fills the screen path with it. */
+  onCancelChip?: (orderId: string) => void;
   /** The turn's output-token meter (token-budget.ts): checked before every model call. */
   meter?: TurnMeter;
 };
@@ -126,19 +133,28 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
       locale,
       d.corpus
     );
-  const tools = [
-    ...readTools({
+  const reads = withCustomerFigures(
+    openReadTools({
       helpSearch: searchHelp,
       registry,
       assistantCapability: ASSISTANT_CAPABILITY,
       ...(d.tools ?? {}),
-    }),
+    })
+  );
+  const tools = [
+    ...reads.tools,
     // Off by default: only the changes on the proven list exist for a turn, a card and a confirm (proven-changes.ts).
     ...(d.changeTools ??
       (d.undoing
         ? changeTools().map(forUndoing)
         : changeTools().filter(t => t.policy === 'free' || isProven(t.name)))),
   ];
+  // read once: the adapter lives for one request
+  let hidden: ReturnType<typeof hiddenScreens> | undefined;
+  const notOpen = () => (hidden ??= hiddenScreens(d.storeId, registry));
+  // A customer's sum is never a source for a charge: set by `finish` when a sentence it kept would pass the engine's claim check only on such a
+  // sum without being about a customer; the engine then gets no customer figure at all this turn.
+  let sumBacksAFee = false;
   const finish = async (
     text: string,
     inputs: Record<string, unknown>,
@@ -149,19 +165,49 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
     const asked = msgs.filter(m => m.role === 'user').at(-1)?.content;
     const ctx = { storeId: d.storeId } as TurnCtx;
     // A source that cannot be read backs nothing (the engine takes the same view).
-    const [sources, domains] = await Promise.all([
+    const [all, domains] = await Promise.all([
       adapter.bindingSources(ctx).catch(() => []),
       adapter.merchantDomains(ctx).catch(() => []),
     ]);
     const trustOf = (name: string) => tools.find(t => t.name === name)?.resultTrust;
-    return finishAnswer(
+    const closed = await notOpen();
+    let droppedHidden = false;
+    const hides = (s: string) => {
+      const hit = namesHidden(s, closed);
+      droppedHidden ||= hit;
+      return hit;
+    };
+    // Customer sums back a sentence about a customer and nothing else.
+    const theirs = reads.source();
+    const sources = all.filter(s => !theirs.some(t => t.key === s.key));
+    const ev = evidenceOf(msgs, questionPart(typeof asked === 'string' ? asked : ''), trustOf);
+    const alsoFacts = reads.factsFor;
+    const done = finishAnswer(
       text,
-      { registry, sources, domains },
-      evidenceOf(msgs, questionPart(typeof asked === 'string' ? asked : ''), trustOf),
+      { registry, sources, domains, hides, alsoFacts },
+      ev,
       locale,
       hasEmptySlot,
       truncated
     );
+    // The engine takes the sums as SOURCES, for the whole answer, and a source also backs billing and legal claims. If a sentence that stayed
+    // would pass that way but not on the sums as ordinary facts about a customer, the engine gets no customer sum at all.
+    if (theirs.length) {
+      const cut = (s: string, from: BindingSource[], facts: string[]) =>
+        checkBindingClaims(s, from, facts, ev.typedFacts).removed.length;
+      const borrows = done.text
+        .split(/(?<=[.!?؟])(?=\s)|\n/)
+        .some(
+          s =>
+            cut(s, [...sources, ...theirs], ev.facts) <
+            cut(s, sources, [...ev.facts, ...alsoFacts(s)])
+        );
+      if (borrows) sumBacksAFee = true;
+    }
+    // asked only about a screen the shop does not have: say we have nothing on it, in the engine's own words, never "could not finish"
+    return done.damaged && droppedHidden
+      ? { text: NOT_COVERED_REPLY[locale], damaged: false }
+      : done;
   };
   const adapter: SmartLayerAdapter = {
     product: 'store',
@@ -192,6 +238,7 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
           values: [String(BUDGET.freeTurnsPerStorePerDay)],
         },
         ...(await helpFigureSources(d.corpus)),
+        ...(sumBacksAFee ? [] : reads.source()),
       ];
     },
     async merchantDomains(ctx) {
@@ -238,6 +285,9 @@ export function storeAdapter(d: StoreAdapterDeps): SmartLayerAdapter {
           ].filter(c => registry.caps.get(c)?.appPaths.length);
         },
         capOfTool: name => tools.find(t => t.name === name)?.capabilityId,
+        hiddenCaps: async () => (await notOpen()).caps,
+        cancelOrder: ids => cancellableOrder(d.storeId, ids),
+        onCancelChip: d.onCancelChip,
         finish,
         stepsOf: async (id, inputs, locale) => {
           const doc = (d.corpus ?? (await helpCorpus())).docs.find(

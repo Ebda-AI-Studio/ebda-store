@@ -7,3 +7,11 @@
 export function visibleProductWhere(): { audience: 'public' } {
   return { audience: 'public' };
 }
+
+/**
+ * For a related-product relation filter: the shopper may see it AND can open it. An archived, draft or deleted product has
+ * no page (its link answers 404), so it is never recommended.
+ */
+export function liveProductWhere(): { audience: 'public'; status: 'active'; deletedAt: null } {
+  return { ...visibleProductWhere(), status: 'active', deletedAt: null };
+}

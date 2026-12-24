@@ -24,7 +24,10 @@ vi.mock('@api/lib/logger', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: m.insertAuditLog }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.featureEnabled },
 }));
@@ -314,6 +317,20 @@ describe('order_create_phone', () => {
     ).rejects.toThrow(/not found/i);
   });
 
+  it('a product that needs its own text is refused at preview, by name, when the text is missing', async () => {
+    const personalisation = {
+      enabled: true,
+      required: true,
+      label: 'Name',
+      labelAr: 'الاسم',
+      maxLength: 12,
+    };
+    m.products = ['P1', 'P2'].map(id => ({ id, name: `Mug ${id}`, price: 100, personalisation }));
+    await expect(
+      tool('order_create_phone').preview!(ctx(), parse('order_create_phone', args))
+    ).rejects.toThrow(/Mug P1.*needs your personalisation/);
+  });
+
   it('apply creates a COD guest order through the service as the assistant, and the inverse cancels it', async () => {
     const t = tool('order_create_phone');
     const a = parse('order_create_phone', args);
@@ -333,6 +350,15 @@ describe('order_create_phone', () => {
       tool: 'order_cancel',
       args: { orderId: 'O9' },
     });
+  });
+
+  it('keeps the merchant text internal: it never becomes the note the shopper sees', async () => {
+    const t = tool('order_create_phone');
+    const a = parse('order_create_phone', { ...args, notes: 'refused the last parcel' });
+    await t.apply!(ctx(), a, await t.preview!(ctx(), a));
+    const data = m.svc.createAdminOrder.mock.calls[0][2];
+    expect(data.notes).toBe('refused the last parcel');
+    expect(data).not.toHaveProperty('customerNotes');
   });
 
   it('a user without the route role gets ToolForbidden', async () => {

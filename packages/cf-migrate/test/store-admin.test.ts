@@ -1,7 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TableDigest } from '../src/canon.mjs';
 import { authorizeCutover, handleStoreAdmin } from '../src/store-admin.mjs';
-import { ndjson, storeDo } from './helpers';
+import { ndjson, SCHEMA, storeDo } from './helpers';
 
 const URL_ = 'https://do.test/cutover/stores/s1';
 const post = (
@@ -191,6 +193,56 @@ describe('__import', () => {
     ).toThrow(/GOLD_PRICE_MANAGED/);
   });
 
+  it('imported paid orders are history: a store that posts its own books entries queues none of them, a new payment it does', async () => {
+    const ctx = storeDo();
+    ctx.db.exec(`INSERT INTO do_flags (name, value) VALUES ('books_self_correct', 1)`);
+    const cols = [
+      'id',
+      'store_id',
+      'order_number',
+      'status',
+      'payment_status',
+      'subtotal',
+      'total',
+      'shipping_address',
+      'billing_address',
+    ];
+    const order = (id: string, pay: string) => [
+      id,
+      's1',
+      `ORD-${id}`,
+      'delivered',
+      pay,
+      100,
+      100,
+      '{}',
+      '{}',
+    ];
+    const head = { batch: 'cut-books-1', table: 'orders', page: 0, columns: cols, pk: ['id'] };
+    const r = await post(
+      ctx,
+      '__import',
+      ndjson(head, [order('o1', 'paid'), order('o2', 'unpaid')])
+    );
+    expect(r.status, JSON.stringify(await r.clone().json())).toBe(200);
+    // the same rows again in a new batch: the update path (unpaid -> paid) is silent too
+    const again = await post(
+      ctx,
+      '__import',
+      ndjson({ ...head, batch: 'cut-books-2' }, [order('o1', 'paid'), order('o2', 'paid')])
+    );
+    expect(again.status).toBe(200);
+    const queued = () => ctx.db.prepare('SELECT kind, order_id FROM books_outbox').all();
+    expect(queued()).toEqual([]);
+    expect(ctx.db.prepare('SELECT name, value FROM do_flags').all()).toEqual([
+      { name: 'books_self_correct', value: 1 },
+    ]);
+    // the flag is down again: a live payment is queued
+    ctx.db.exec(`UPDATE orders SET payment_status = 'unpaid' WHERE id = 'o2'`);
+    ctx.db.exec(`UPDATE orders SET payment_status = 'paid' WHERE id = 'o2'`);
+    expect(queued()).toEqual([{ kind: 'sale', order_id: 'o2' }]);
+  });
+
   it('refuses every import after __seal (the DO is live)', async () => {
     const ctx = storeDo();
     await post(ctx, '__import', ndjson(headOf(), [['c1', 's1', 'A', 'a', null]]));
@@ -316,6 +368,48 @@ describe('__seal baseline, __diff, __unseal (rollback safety, Audit DB-1)', () =
     expect(
       (await post(ctx, '__import', ndjson(headOf({ batch: 'cut-retry-1' }), rows))).status
     ).toBe(200);
+  });
+});
+
+describe('__unseal of a store with append-only history (APPEND-ONLY-1222)', () => {
+  const unseal = (ctx: ReturnType<typeof storeDo>) =>
+    post(ctx, '__unseal', JSON.stringify({ confirm: 'wipe-and-unseal' }), 'application/json');
+  const goldStore = () => {
+    const ctx = storeDo();
+    ctx.db.exec(
+      fs.readFileSync(path.join(SCHEMA, '0016_gold_rates_append_only.sql'), 'utf8') // not in the shared rig
+    );
+    ctx.db.exec(
+      `INSERT INTO gold_rates (id, store_id, karat, rate_per_gram, source, status) VALUES ('gr1', 's1', 21, 576323, 'manual', 'applied')`
+    );
+    return ctx;
+  };
+  const rates = (ctx: ReturnType<typeof storeDo>) =>
+    ctx.db.prepare('SELECT COUNT(*) AS n FROM gold_rates').get();
+
+  it('wipes the gold rates and puts the delete guard back', async () => {
+    const ctx = goldStore();
+    expect(() => ctx.db.exec('DELETE FROM gold_rates')).toThrow(/append-only/);
+    expect((await unseal(ctx)).status).toBe(200);
+    expect(rates(ctx)).toEqual({ n: 0 });
+    ctx.db.exec(
+      `INSERT INTO gold_rates (id, store_id, karat, rate_per_gram, source, status) VALUES ('gr2', 's1', 21, 580000, 'manual', 'applied')`
+    );
+    expect(() => ctx.db.exec('DELETE FROM gold_rates')).toThrow(/append-only/);
+  });
+
+  it('still refuses a store with other append-only records, and rolls the rows AND the guard back', async () => {
+    const ctx = goldStore();
+    ctx.db.exec(
+      `INSERT INTO commerce_outcomes (id, store_id, kind, occurred_at) VALUES ('co1', 's1', 'delivered', 1)`
+    );
+    const r = await unseal(ctx).then(
+      x => x.status,
+      () => 500
+    );
+    expect(r).toBeGreaterThanOrEqual(400);
+    expect(rates(ctx)).toEqual({ n: 1 });
+    expect(() => ctx.db.exec('DELETE FROM gold_rates')).toThrow(/append-only/);
   });
 });
 

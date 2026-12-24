@@ -44,6 +44,9 @@ vi.mock('@ebda/database', async () => {
   });
   return {
     ...actual,
+    // The router scopes every D1 call (D1-SCOPE-1): the real pure function, with no ambient store or user here.
+    scopeForD1: (await import('../../packages/database/src/tenant-guard')).scopeForD1,
+    ambientScope: () => ({}),
     notifyModelWrite: vi.fn(),
     setModelRouter: vi.fn(),
     setRoutedModelGuard: vi.fn(),

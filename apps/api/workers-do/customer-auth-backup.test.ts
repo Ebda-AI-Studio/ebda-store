@@ -5,6 +5,7 @@ import { env, runInDurableObject } from 'cloudflare:test';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { backupKey, decryptBlob, encryptBlob } from '../src/cf/store-do/backup';
 import { TEST_PASSWORD_HASH } from '../workers-test/fixtures/test-password-hash';
+import { tamper } from '../../../tests/helpers/tamper';
 
 const e = env as unknown as {
   STORE_BACKUPS: R2Bucket;
@@ -92,9 +93,7 @@ describe('customer credentials in the backup', () => {
     const other = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)));
     await expect(decryptBlob(other, good)).rejects.toThrow();
     const [iv, ct] = good.split('.');
-    await expect(
-      decryptBlob(e.CUSTOMER_AUTH_BACKUP_KEY, `${iv}.${ct.slice(0, -4)}AAAA`)
-    ).rejects.toThrow();
+    await expect(decryptBlob(e.CUSTOMER_AUTH_BACKUP_KEY, `${iv}.${tamper(ct)}`)).rejects.toThrow();
     await expect(encryptBlob(undefined, 'x')).rejects.toThrow(/32 bytes/);
     // no customers -> no customer-auth file, backup still works with the key irrelevant
     const E = 'cab-empty';

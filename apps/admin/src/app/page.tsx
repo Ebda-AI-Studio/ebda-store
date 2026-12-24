@@ -16,12 +16,19 @@ import { RecentOrders } from './_components/RecentOrders';
 import { QuickActions } from './_components/QuickActions';
 import { ReferralCard } from './_components/ReferralCard';
 import type { PlatformStats, RecentStore, RecentOrder } from './_components/types';
+import { ErrorState } from '@/components/ErrorState';
 
 export default function DashboardPage() {
   const t = useT('dashboard.super');
   const router = useRouter();
   const { user } = useAuth();
-  const { selectedStoreId, stores: globalStores, isLoading: storesLoading } = useStore();
+  const {
+    selectedStoreId,
+    stores: globalStores,
+    isLoading: storesLoading,
+    loadError: storesError,
+    reload: reloadStores,
+  } = useStore();
   const storeName =
     selectedStoreId !== 'all' ? globalStores.find(s => s.id === selectedStoreId)?.name : null;
   const [stats, setStats] = useState<PlatformStats | null>(null);
@@ -29,6 +36,7 @@ export default function DashboardPage() {
   const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Store admins shouldn't see the platform-wide super-admin dashboard.
   // As soon as their store list resolves, redirect them to their store
@@ -38,14 +46,15 @@ export default function DashboardPage() {
     if (!isStoreScopedRole(user?.role)) return;
     // A self-serve merchant who has not created a store yet lands in the
     // onboarding stepper, not on an empty platform dashboard.
-    if (!storesLoading && globalStores.length === 0) {
+    // `== null`, not falsy: a failure with no readable words is '', and it is still a failure.
+    if (!storesLoading && storesError == null && globalStores.length === 0) {
       router.replace('/onboarding');
       return;
     }
     if (globalStores.length === 0) return;
     const target = globalStores[0];
     if (target?.id) router.replace(`/stores/${target.id}`);
-  }, [user?.role, globalStores, storesLoading, router]);
+  }, [user?.role, globalStores, storesLoading, storesError, router]);
 
   useEffect(() => {
     // Don't fetch the platform dashboard while we're about to redirect
@@ -60,12 +69,14 @@ export default function DashboardPage() {
         const params = new URLSearchParams();
         if (selectedStoreId !== 'all') params.append('storeId', selectedStoreId);
         const qs = params.toString() ? `?${params}` : '';
-        const { data } = await apiGet<{
+        // apiGet answers a failure in `error`, it does not throw: unread, a refusal showed "no stores, no orders".
+        const { data, error: apiError } = await apiGet<{
           stats: PlatformStats;
           referrals?: PlatformStats['referrals'];
           recentStores: RecentStore[];
           recentOrders: RecentOrder[];
         }>(`/api/v1/admin/dashboard${qs}`);
+        if (apiError) setHasError(true);
         if (data) {
           setStats({ ...data.stats, referrals: data.referrals ?? null });
           setRecentStores(data.recentStores || []);
@@ -79,20 +90,22 @@ export default function DashboardPage() {
       }
     }
     fetchData();
-  }, [selectedStoreId, user?.role]);
+  }, [selectedStoreId, user?.role, attempt]);
+
+  if (storesError != null && !storesLoading && isStoreScopedRole(user?.role)) {
+    return (
+      <AdminLayout title={t('title')} subtitle={t('subtitleAll')}>
+        <ErrorState message={storesError} onRetry={() => reloadStores?.()} />
+      </AdminLayout>
+    );
+  }
 
   if (hasError) {
     return (
       <AdminLayout title={t('title')} subtitle={t('subtitleAll')}>
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <p className="text-muted-foreground mb-4">{t('loadFailed')}</p>
-          <Button
-            type="button"
-            onClick={() => {
-              setHasError(false);
-              setIsLoading(true);
-            }}
-          >
+          <Button type="button" onClick={() => setAttempt(n => n + 1)}>
             {t('retry')}
           </Button>
         </div>
@@ -125,6 +138,9 @@ export default function DashboardPage() {
     >
       {/* Stats Grid */}
       <StatsGrid stats={stats} isLoading={isLoading} />
+      {stats?.storesTruncated && !isLoading ? (
+        <p className="mt-2 text-sm text-warning-ink">{t('partialStores')}</p>
+      ) : null}
 
       <ReferralCard referrals={stats?.referrals} />
 

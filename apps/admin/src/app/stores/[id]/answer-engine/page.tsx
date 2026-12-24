@@ -65,6 +65,15 @@ export default function AnswerEnginePage() {
       ) : (
         <div className="space-y-6">
           <CheckNowButton storeId={storeId} kind="scan" />
+          {summary.lastFailure && (
+            <p
+              className="text-sm text-destructive-ink"
+              role="status"
+              data-testid="citations-check-failed"
+            >
+              {t('lastCheckFailed', { date: formatDate(summary.lastFailure.at) })}
+            </p>
+          )}
           {summary.lastRunAt && (
             <p className="text-xs text-muted-foreground">
               {t('lastRunAt', {

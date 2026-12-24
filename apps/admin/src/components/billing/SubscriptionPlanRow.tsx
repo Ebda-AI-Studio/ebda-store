@@ -31,7 +31,7 @@ export function useStorePlan(storeId: string, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    apiGet<{ plan?: StorePlanInfo | null }>(`/api/v1/stores/${storeId}/billing`).then(
+    apiGet<{ plan?: StorePlanInfo | null }>(`/api/v1/stores/${storeId}/billing?view=plan`).then(
       ({ data, error }) => {
         if (!live) return;
         if (error || !data?.plan) setFailed(true);

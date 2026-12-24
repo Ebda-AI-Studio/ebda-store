@@ -108,6 +108,18 @@ describe('InstapayReceiptReview', () => {
     expect(apiFetch).not.toHaveBeenCalled();
   });
 
+  it('a locked picture is not asked for and is not called deleted', () => {
+    render(
+      <InstapayReceiptReview
+        receipt={receipt({ status: 'approved', imageLocked: true })}
+        imageEndpoint="/img/1"
+      />
+    );
+    expect(screen.getByTestId('instapay-image-locked').textContent).toBe('imageLocked');
+    expect(screen.queryByTestId('instapay-image-deleted')).toBeNull();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
   it('a 410 (deleted between the list and the picture) is "deleted", not a fault', async () => {
     apiFetch.mockResolvedValue({ ok: false, status: 410 });
     render(

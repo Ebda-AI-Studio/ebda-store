@@ -54,7 +54,9 @@ vi.mock('@api/services/payment-event.service', () => ({
   recordPaymentEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn().mockResolvedValue(undefined),
 }));
 

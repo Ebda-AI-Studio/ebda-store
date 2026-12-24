@@ -2,7 +2,7 @@
 /**
  * Ruling CI-BUDGET-2: should THIS app's push deploy run? A cf-<app>-deploy.yml `paths:` trigger is coarse (a lockfile or
  * shared-script edit starts every app, and so does an edit to a deploy workflow itself). The first job of each deploy
- * workflow runs this on the pushed range and skips the real deploy job, in seconds, when the app's deployable output
+ * workflow runs this on the range from the LIVE commit to the push (Ruling DEPLOY-GAP-1222) and skips the real deploy job, in seconds, when the app's deployable output
  * cannot have changed. The workflow's own `paths:` list stays the single source of what an app is built from; this
  * only refines it:
  *   - a file under `.github/` never deploys (config-only); a deploy is forced by workflow_dispatch or `[force-deploy]` in the SUBJECT of
@@ -10,12 +10,13 @@
  *   - `scripts/ci/deploy-guard.mjs` and `scripts/ci/workerd-smoke.*` are the deploy's own checks, not bundle inputs;
  *   - `package-lock.json` deploys the app only if a lock entry its dependency closure reaches changed;
  *   - any other file matching the app's paths deploys it. Anything unreadable fails OPEN (deploy).
- * Usage: node scripts/ci/deploy-plan.mjs --app web --event push --before <sha> --sha <sha>
+ * Usage: node scripts/ci/deploy-plan.mjs --app web --event push --sha <sha>   (GITHUB_TOKEN for the apps without a /health commit)
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { liveCommit } from './deploy-live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOCK = 'package-lock.json';
@@ -150,24 +151,38 @@ export function planDeploy({ paths, files, force = false, readLocks }) {
 export const git = (...args) =>
   execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
 
-/** The verdict for one app and one push, with git injected only through the module-level helper. */
-export function computePlan({ app, event, before, sha }) {
-  const text = readFileSync(path.join(ROOT, '.github/workflows', `cf-${app}-deploy.yml`), 'utf8');
-  const paths = triggerPaths(text);
+/** Make sure git knows a commit: the live one can be NEWER than this checkout (a re-run of an old push). Throws when it cannot be had. */
+export function ensureCommit(sha, run = git) {
   try {
-    if (event === 'workflow_dispatch' || wantsForce(git('log', '-1', '--format=%B', sha))) {
-      return planDeploy({ paths, files: [], force: true });
-    }
-    if (!before || /^0+$/.test(before)) {
-      return { deploy: true, reason: 'no previous commit to diff against; deploying' };
-    }
-    const files = git('diff', '--name-only', before, sha).split('\n');
+    run('cat-file', '-e', `${sha}^{commit}`);
+  } catch {
+    run('fetch', '--no-tags', '--filter=blob:none', 'origin', sha);
+  }
+}
+
+/** Is `a` the same commit as `b`, or an ancestor of it? Throws when git cannot answer (an unknown commit), never guesses. */
+export function isAncestor(a, b, run = git) {
+  try {
+    run('merge-base', '--is-ancestor', a, b);
+    return true;
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw e;
+  }
+}
+
+/** Does `app` differ between two commits? Ignores [force-deploy]. Anything unreadable = deploy. */
+export function planRange({ app, before, sha }, run = git) {
+  try {
+    const paths = triggerPaths(
+      readFileSync(path.join(ROOT, '.github/workflows', `cf-${app}-deploy.yml`), 'utf8')
+    );
     return planDeploy({
       paths,
-      files,
+      files: run('diff', '--name-only', '--no-renames', before, sha).split('\n'),
       readLocks: () => ({
-        before: JSON.parse(git('show', `${before}:${LOCK}`)),
-        after: JSON.parse(git('show', `${sha}:${LOCK}`)),
+        before: JSON.parse(run('show', `${before}:${LOCK}`)),
+        after: JSON.parse(run('show', `${sha}:${LOCK}`)),
       }),
     });
   } catch (e) {
@@ -178,15 +193,42 @@ export function computePlan({ app, event, before, sha }) {
   }
 }
 
-function main(argv) {
+/**
+ * Ruling DEPLOY-GAP-1222: the verdict for one app and one push, compared from the commit the app SERVES, not from the push's own `before`.
+ * GitHub keeps one waiting run per deploy group: when push B replaces the waiting run of push A, only B's run is left, and a diff of B alone
+ * said "nothing changed" while A never went live (#1582). An unknown live commit, or one off this history, deploys.
+ */
+export async function computePlan({ app, event, sha }, deps = {}) {
+  const run = deps.git ?? git;
+  try {
+    const forced = planDeploy({ paths: [], files: [], force: true });
+    if (event === 'workflow_dispatch') return forced;
+    const force = wantsForce(run('log', '-1', '--format=%B', sha));
+    const live = await (deps.liveCommit ?? liveCommit)(app);
+    if (!live.commit)
+      return { deploy: true, reason: `live commit unknown (${live.detail}); deploying to be safe` };
+    ensureCommit(live.commit, run);
+    const from = `live is ${live.commit.slice(0, 10)}`;
+    // [force-deploy] may ship the live commit again, never an older one (a re-run of an old push)
+    if (isAncestor(sha, live.commit, run) && !(force && sha === live.commit))
+      return { deploy: false, reason: `${from}, which already contains this commit` };
+    if (force) return forced;
+    if (!isAncestor(live.commit, sha, run))
+      return { deploy: true, reason: `${from}, not on this history; deploying to be safe` };
+    const r = planRange({ app, before: live.commit, sha }, run);
+    return { ...r, reason: `${from}; ${r.reason}` };
+  } catch (e) {
+    return {
+      deploy: true,
+      reason: `could not compare with the live commit (${e.message}); deploying to be safe`,
+    };
+  }
+}
+
+async function main(argv) {
   const arg = n => argv[argv.indexOf(`--${n}`) + 1];
   const app = arg('app');
-  const result = computePlan({
-    app,
-    event: arg('event'),
-    before: arg('before'),
-    sha: arg('sha') || 'HEAD',
-  });
+  const result = await computePlan({ app, event: arg('event'), sha: arg('sha') || 'HEAD' });
   const line = `${result.deploy ? 'DEPLOY' : 'SKIP'} ${app}: ${result.reason}`;
   console.log(line);
   if (process.env.GITHUB_OUTPUT)

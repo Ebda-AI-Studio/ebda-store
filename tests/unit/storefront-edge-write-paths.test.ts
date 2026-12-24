@@ -226,3 +226,78 @@ describe('write-path guard: every storefront-visible writer purges the edge (sou
     expect(admin.slice(at, at + 600)).toContain('invalidateStoreProductCaches(req.params.id)');
   });
 });
+
+// Register G-SHOP part two (b) + (c).
+describe('a page built around a purge never keeps the old state for the stale window', () => {
+  it('built between the write and the purge: the purge drops it', async () => {
+    const stale = await get(); // the write has committed, but this render still reads the old answer
+    expect(stale.state).toBe('MISS');
+    clock += 2_000;
+    await invalidateStoreProductCaches(ID); // the purge lands after that render started
+    await deliverPurges();
+    price = '120 EGP';
+    clock += 5_000;
+    const r = await get();
+    expect(r.state).toBe('MISS');
+    expect(r.body).toContain('120 EGP');
+  });
+
+  it('built just after the purge from a lagging API: served for the settle window, then rendered again', async () => {
+    await invalidateStoreProductCaches(ID);
+    await deliverPurges();
+    clock += 5_000;
+    expect((await get()).body).toContain('100 EGP'); // the API's KV copy still lags: the old price is stored
+    clock += 60_000;
+    expect((await get()).state).toBe('HIT'); // no extra cold render inside the window
+    price = '120 EGP';
+    clock += 300_000;
+    const r = await get();
+    expect(r.state).toBe('MISS');
+    expect(r.body).toContain('120 EGP');
+  });
+
+  it('a page built after the window is kept as before', async () => {
+    await invalidateStoreProductCaches(ID);
+    await deliverPurges();
+    clock += 400_000;
+    await get();
+    clock += 2 * 3600 * 1000;
+    expect((await get()).state).toBe('STALE');
+  });
+});
+
+describe('a delivery price or a page switch purges that one store', () => {
+  it('pages: and shipping: tags move only the store they name', () => {
+    expect(epochKeysForTag(`shipping:${ID}`)).toEqual([`id/${ID}`]);
+    expect(epochKeysForTag(`pages:${ID}`)).toEqual([`id/${ID}`]);
+  });
+
+  it('purgeShopShipping -> the stored product page is rendered again', async () => {
+    const { purgeShopShipping } = await import('../../apps/api/src/lib/shop-purge');
+    await get();
+    clock += 5_000;
+    await purgeShopShipping(ID);
+    await deliverPurges();
+    clock += 5_000;
+    expect((await get()).state).toBe('MISS');
+  });
+
+  it('the server read of delivery prices carries the tag that purge names', () => {
+    const src = readFileSync(
+      path.resolve(__dirname, '../../apps/web/src/lib/shipping-public-server.ts'),
+      'utf8'
+    );
+    expect(src).toContain('tags: [`shipping:${storeId}`]');
+  });
+
+  it('a purge that fails never fails the save that already committed', async () => {
+    vi.doMock('../../apps/api/src/services/store.service', () => ({
+      bustStoreCachesById: async () => {
+        throw new Error('store read failed');
+      },
+    }));
+    const { purgeShopAfterWrite } = await import('../../apps/api/src/lib/shop-purge');
+    await expect(purgeShopAfterWrite(ID)).resolves.toBeUndefined();
+    vi.doUnmock('../../apps/api/src/services/store.service');
+  });
+});

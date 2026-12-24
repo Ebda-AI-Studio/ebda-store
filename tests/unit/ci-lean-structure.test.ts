@@ -38,10 +38,11 @@ const MAIN_LANE = [
   'build',
   'test-unit',
   'test-unit-shard',
-  'orphan-tests',
   'test-e2e',
   'builder-e2e',
   'first-shop',
+  // register 4145: merge queue and manual dispatch only
+  'queue-browser',
   'security',
   'mutation',
 ];
@@ -52,6 +53,8 @@ const PR_LANE = [
   'typecheck',
   'unit',
   'unit-gate',
+  // OPTIMIZE-1221 #3: proves every added or changed test file ran (PR and merge queue only)
+  'changed-tests-ran',
   'worker-dry-run',
   // TAP-TARGETS-PR-1: PR only, and only when the diff is on TAP_TARGETS_PATHS
   'tap-targets',
@@ -221,6 +224,7 @@ describe('ci.yml lanes', () => {
     'typecheck',
     'unit',
     'unit-gate',
+    'changed-tests-ran',
     'app-build',
     'app-builds',
     // TAP-TARGETS-PR-1: a PR guard on the storefront paths (row 902: also a merge group and the nightly; never a push)
@@ -230,7 +234,17 @@ describe('ci.yml lanes', () => {
   const FULL_LANE = Object.keys(ci.jobs)
     // merge-queue-gate (MERGE-QUEUE-1) runs on pull_request and merge_group only, never on push / schedule / dispatch
     .filter(j => !PR_ONLY.includes(j) && j !== 'mutation' && j !== 'merge-queue-gate')
+    // register 4145: not on a push or a cron; merge group and manual dispatch only (its own case below)
+    .filter(j => j !== 'queue-browser')
     .sort();
+
+  it('the queue browser checks run on a merge group and a manual dispatch, never a push, cron or pull request', () => {
+    for (const event of ['merge_group', 'workflow_dispatch'])
+      expect(runsOn(event), event).toContain('queue-browser');
+    for (const event of ['push', 'pull_request'])
+      expect(runsOn(event), event).not.toContain('queue-browser');
+    expect(runsOn('schedule', '17 1 * * 1-6')).not.toContain('queue-browser');
+  });
 
   it('a push to main runs the FULL lane except mutation (build, unit, integration, workerd, e2e, audit)', () => {
     expect(runsOn('push')).toEqual(FULL_LANE);
@@ -243,7 +257,6 @@ describe('ci.yml lanes', () => {
       'security',
       'api-workerd-smoke',
       'workerd-integration',
-      'orphan-tests',
       'notify-failure',
     ])
       expect(runsOn('push'), j).toContain(j);
@@ -276,11 +289,12 @@ describe('ci.yml lanes', () => {
   });
 
   it('the nightly cron runs the full lane, the Sunday cron adds mutation, neither depends on EBDA_RUNS_ON', () => {
-    // register row 902: the storefront tap-target guard also runs on both crons (not on a push, not on a manual dispatch)
+    // register row 902: the storefront tap-target guard also runs on both crons and a manual dispatch (not on a push)
     const TAP = ['tap-targets', 'tap-targets-gate'];
     expect(runsOn('schedule', '17 1 * * 1-6')).toEqual([...FULL_LANE, ...TAP].sort());
     expect(runsOn('schedule', '17 1 * * 0')).toEqual([...FULL_LANE, ...TAP, 'mutation'].sort());
-    expect(runsOn('workflow_dispatch')).toEqual(FULL_LANE);
+    // CI-SPEED-2 (D06-005): a manual dispatch runs the tap-target guard too
+    expect(runsOn('workflow_dispatch')).toEqual([...FULL_LANE, ...TAP, 'queue-browser'].sort());
     // Ruling CI-HOSTED-1's scheduled no-op is retired
     expect(raw).not.toMatch(/vars\.EBDA_RUNS_ON != ''/);
   });
@@ -391,8 +405,16 @@ describe('scripts/ci-affected.mjs', () => {
     expect(r.lint).toEqual(['-w apps/admin']);
     expect(r.typecheck).toEqual(['apps/admin/tsconfig.json']);
     expect(r.unit).toEqual(['tests/unit', 'apps/admin/src']);
-    // Ordinary source changes do not dry-run the Worker (~9 billed minutes)...
-    expect(r.workers).toEqual([]);
+    // Ordinary source changes do not dry-run the Worker (~9 billed minutes)... except the merchant admin (CI-SPEED-1, below)
+    expect(r.workers).toEqual(['admin']);
+    expect(run('apps/web/src/app/page.tsx').workers).toEqual([]);
+  });
+
+  it('CI-SPEED-1: a PR that reaches apps/admin dry-runs the admin Worker, as the merge queue does (and never web or orders from it)', () => {
+    expect(run('apps/admin/src/app/page.tsx').workers).toEqual(['admin']);
+    expect(run('packages/ui/src/button.tsx').workers).toEqual(['admin']);
+    expect(run('apps/api/src/x.ts').workers).not.toContain('admin');
+    expect(run('tests/unit/x.test.ts').workers).toEqual([]);
   });
 
   it('...but a change to the Worker own config does', () => {

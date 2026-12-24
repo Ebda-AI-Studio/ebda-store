@@ -1,9 +1,10 @@
 name: PR quality
 
 # Anti-slop gate. Copy of ebda-foundation/.github/workflows/pr-quality.yml (foundation Ruling AIR-3 applies: switch to `uses:` once the
-# foundation's Actions access is `organization`). Everything under `jobs:` must stay identical.
+# foundation's Actions access is `organization`). Keep `jobs:` identical, except the Store's own parts: the paginated file list, and for the
+# PR body status the job-level permissions, the fork condition and the adoption skip.
 # Ruling PR-TARGET-1: `pull_request`, never `pull_request_target` (GitHub blocks that event on public repos, so this gate did not start at all
-# after 2026-12-02). Read-only token, no secret. The guard scripts, the baseline and the eslint suppressions still come from the BASE branch
+# after 2026-12-02). Read-only token except `statuses: write` on the PR body job, no secret. The guard scripts, the baseline and the eslint suppressions still come from the BASE branch
 # (foundation PRQ-3) and the PR is only read as data; forks are checked, not skipped (PRQ-5). On this event THIS FILE comes from the PR, so
 # scripts/ci/merge-gate.sh refuses a PR that edits the gate unless its head carries a controller review stamp.
 # Keep the trigger without a path filter and the jobs without an `if`: that is what puts all three checks on the merge gate's required list.
@@ -26,6 +27,12 @@ jobs:
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     # fork-guard-exempt: forks must be checked too (a skipped check is a pass); only the base branch's scripts run, the PR body is data
+    # statuses: write is for the `PR body sections (status)` commit status; this job runs only base-branch scripts
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +41,11 @@ jobs:
         with:
           node-version: 22
       - name: Check Verified / Not verified / Cost-if-wrong, fix and review-finding rules (warn-only until bodyCheckEnforceFrom)
+        id: body
         env:
+          # RETRO-1222: missing sections are PENDING (green job + commit status), never a red run. A fork's token cannot write a status, so a
+          # fork PR keeps the red run.
+          PR_BODY_PENDING_STATUS: ${{ github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -47,6 +58,23 @@ jobs:
           CHANGED_FILES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')"
           export CHANGED_FILES
           node .github/pr-quality/pr-body-check.mjs
+      - name: Post the PR body status (pending while the sections are missing; fails closed if it cannot be written)
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          STATE: ${{ steps.body.outputs.state }}
+          DESCRIPTION: ${{ steps.body.outputs.description }}
+        run: |
+          set -euo pipefail
+          # the script comes from the BASE branch: until it writes a state there is nothing to post, and it still fails a bad body itself
+          if ! grep -q PR_BODY_PENDING_STATUS .github/pr-quality/pr-body-check.mjs; then
+            echo "::notice::the base branch's body check writes no state yet (the PR that adds it); nothing to post"
+            exit 0
+          fi
+          [ -n "$STATE" ] || { echo "::error::the body check wrote no state, so no status can be posted (a missing status must not read as green)"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$STATE" -f context="PR body sections (status)" -f description="$DESCRIPTION" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       # Canon M06 (register rows 1106, 1069): a PR touching a visual path (.github/pr-quality/visual-paths.json) needs `Direction: <id>` and
       # `Side-by-side: <https link>` in its body (foundation #216). A step of this job, not a job of its own, so the merge gate's required
       # checks stay the same. WARN-ONLY until the repo variable EBDA_VISUAL_GATE_ENFORCE is "true" (flipping it makes every visual PR without

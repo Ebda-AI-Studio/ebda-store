@@ -74,7 +74,10 @@ vi.mock('@api/lib/inngest/client', () => ({
 vi.mock('@api/lib/logger', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/auth.service', () => ({
   AuthService: { eraseAccount: async (id: string) => (h.erased.push(id), { crm: false }) },
   eraseNeedsCrmReview: () => false,
@@ -83,11 +86,17 @@ vi.mock('@api/services/search-log.service', () => ({
   SEARCH_LOG_RETENTION_DAYS: 90,
   purgeSearchLogAcrossStores: async () => (h.purged.push(DO_STORE), { purged: 5, failedStores: 0 }),
 }));
+vi.mock('@api/services/search-repeat-stats', () => ({
+  countRepeatedSearches: async () => ({ stores: 1, failedStores: 0, searches: 0, repeated: 0 }),
+}));
 vi.mock('@api/services/catalogue-replace-backup.service', () => ({
   purgeReplaceBackupsAcrossStores: async () => ({ purged: 0, failedStores: 0 }),
 }));
 vi.mock('@api/services/ai-call-meter-rollup', () => ({
   rollUpAiCallMeter: async () => ({ days: 0, rows: 0, deleted: 0, failedStores: 0 }),
+}));
+vi.mock('@api/services/push-shopper-count', () => ({
+  countPushShoppersAcrossStores: async () => ({}),
 }));
 vi.mock('@api/services/storage.service', () => ({ StorageService: {} }));
 vi.mock('@api/lib/ai/instapay-receipt-reader', () => ({ readInstapayReceipt: vi.fn() }));

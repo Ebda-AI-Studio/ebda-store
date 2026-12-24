@@ -81,7 +81,10 @@ vi.mock('@api/services/billing/billing-notify', () => ({
   // the `suspended` notice goes through the outbox (BILL-NOTICE-3) when the grace-over path claimed the stage
   deliverBillingEffect: h.delivered,
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/lib/repo-factory', () => ({ storeUpdate: h.storeUpdate }));
 
 import {

@@ -669,6 +669,7 @@ describe('buildCodRemittanceEntry (pure)', () => {
   it('DR = CR, integers, no zero lines, for 1000 random batches', () => {
     let seed = 7;
     const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+    let accepted = 0;
     for (let i = 0; i < 1000; i++) {
       const lines = Array.from({ length: 1 + rnd(8) }, (_, k) => {
         const gross = rnd(3) === 0 ? 0 : rnd(100000);
@@ -679,9 +680,10 @@ describe('buildCodRemittanceEntry (pure)', () => {
       });
       const plan = buildCodRemittanceEntry(lines);
       if (!plan.ok) {
-        expect(['negative_net_batch', 'zero_batch']).toContain(plan.reason);
+        expect(plan.reason).toBe('zero_batch');
         continue;
       }
+      accepted++;
       const dr = plan.lines.reduce((s, l) => s + l.debit, 0);
       const cr = plan.lines.reduce((s, l) => s + l.credit, 0);
       expect(dr).toBe(cr);
@@ -692,6 +694,8 @@ describe('buildCodRemittanceEntry (pure)', () => {
       }
       expect(plan.applied + plan.unapplied).toBe(lines.reduce((s, l) => s + l.gross, 0));
     }
+    // the seed is fixed: 994 of the 1000 batches carry money (the other 6 are all-zero lines), so a plan that refuses cannot pass
+    expect(accepted).toBe(994);
   });
   it('an applied amount above gross is clamped to gross', () => {
     const p = buildCodRemittanceEntry([
@@ -703,7 +707,7 @@ describe('buildCodRemittanceEntry (pure)', () => {
 
 describe('account template parity', () => {
   it('the DO heal rows equal the COA_TEMPLATE rows for every code they share (name, Arabic name, type)', () => {
-    for (const code of ['1020', '1030', '2170', '2180', '5700', '5810']) {
+    for (const code of ['1020', '1030', '2170', '2180', '5700', '5810', '5920']) {
       const t = COA_TEMPLATE.find(x => x.code === code)!;
       expect(HEALABLE_ACCOUNT_CODES[code], code).toEqual({
         nameEn: t.nameEn,

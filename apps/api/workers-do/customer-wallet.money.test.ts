@@ -662,7 +662,7 @@ describe('customer wallet on the store DO', () => {
   // CRM row has its OWN id, so the data-portability export of a shopper whose CRM row id differs from the user id leaves the wallet
   // and its ledger out. The Postgres file asserted the export carried them. `it.fails` keeps the gap visible and goes red the day it
   // is fixed (then change it to `it`).
-  it.fails('GAP: the export carries the wallet when the CRM row has its own id', async () => {
+  it('the export carries the wallet when the CRM row has its own id', async () => {
     const s = await shop();
     const c = await newCustomer(s);
     await s.q('UPDATE customers SET email = ? WHERE user_id = ?', `${c}@example.test`, c);

@@ -7,7 +7,7 @@
 // CLI env: PR_QUALITY_CONFIG (path of the BASE branch's .pr-quality.json: `bodyCheckEnforceFrom` = ISO date before which problems are only
 //   warnings, so adopting the check does not turn every open PR red), PR_BODY, PR_TITLE, PR_BRANCH, CHANGED_FILES (newline list), GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL.
 // Exit 1 + one line per problem. Anything unreadable (issue lookup failing) is a failure: unknown is not pass.
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export const SECTIONS = ['Verified', 'Not verified', 'Cost-if-wrong'];
@@ -100,8 +100,17 @@ async function fromDependabot({ PR, GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_
   } catch { return false; }
 }
 
+// PR_BODY_PENDING_STATUS=1 (RETRO-1222 item 2, foundation #403): a body that still lacks its sections is WAITING, not broken. The job stays
+// green and the workflow posts the commit status from $GITHUB_OUTPUT (pending until the body is complete, then success); the merge gates wait
+// on a pending status and refuse a failed one. An unreadable issue lookup is not a body problem: it still fails the job (unknown is not pass).
+const pending = () => process.env.PR_BODY_PENDING_STATUS === '1';
+const out = (state, description) => {
+  if (pending() && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${state}\ndescription=${description.replace(/[\r\n]+/g, ' ').slice(0, 130)}\n`);
+};
+
 async function main() {
   if (await fromDependabot(process.env)) {
+    out('success', 'Dependabot: no description rules');
     console.log('pr-body: opened and written by Dependabot alone: no description rules');
     return;
   }
@@ -123,8 +132,17 @@ async function main() {
     const from = enforceFrom(process.env.PR_QUALITY_CONFIG);
     const grace = from !== null && Date.now() < from;
     for (const p of problems) console.error(grace ? `::warning::pr-body (warn-only until ${new Date(from).toISOString().slice(0, 10)}): ${p}` : `pr-body: ${p}`);
-    process.exit(grace ? 0 : 1);
+    if (grace) {
+      out('success', 'warn-only until the enforce date');
+      process.exit(0);
+    }
+    if (pending() && !problems.some((p) => p.startsWith('cannot read issue'))) {
+      out('pending', problems[0]);
+      process.exit(0);
+    }
+    process.exit(1);
   }
+  out('success', 'PR body sections complete');
   for (const w of preflightWarnings({ body: PR_BODY })) console.log(`::warning::pr-body (Preflight, warn-only): ${w}`);
   console.log('pr-body: ok');
 }

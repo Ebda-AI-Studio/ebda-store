@@ -205,6 +205,16 @@ describe('order number lookup', () => {
     expect(searchOrderNumbers(f.db, 's1', '')).toEqual([]);
   });
 
+  it('bounds the timestamp prefix and excludes deleted and other-store orders', () => {
+    const f = fx();
+    f.order('hit', { number: 'ORD-TPQ30Y-9V0L8' });
+    f.order('adjacent', { number: 'ORD-TPQ30Z-9V0L8' });
+    f.order('deleted', { number: 'ORD-TPQ30Y-DELET', deleted: true });
+    f.order('other-store', { number: 'ORD-TPQ30Y-OTHER', store: 's2' });
+    expect(searchOrderNumbers(f.db, 's1', 'ord-tpq30y')).toEqual(['hit']);
+    expect(searchOrderNumbers(f.db, 's2', 'ORD-TPQ30Y')).toEqual(['other-store']);
+  });
+
   it('an order number search is complete up to its one limit, and says so above it', () => {
     const f = fx();
     f.customer('c1', 'Mona', 'Adel'); // a registered buyer: no guest index row per order, so the test stays quick
@@ -395,7 +405,9 @@ describe('order search by the phone on a REGISTERED shopper’s order', () => {
     const f = fx();
     f.order('x1', { store: 's2', ship: { phone: '+201099998888' } });
     f.order('x2', { customer: 'c9', ship: { phone: '+201099998888' }, deleted: true });
-    expect(searchOrderIds(f.db, 's1', '01099998888').phoneOrderIds).toEqual([]);
+    f.order('own', { customer: 'c9', ship: { phone: '01099998888' } });
+    expect(searchOrderIds(f.db, 's1', '01099998888').phoneOrderIds).toEqual(['own']);
+    expect(searchOrderIds(f.db, 's2', '01099998888').phoneOrderIds).toEqual(['x1']);
   });
 });
 

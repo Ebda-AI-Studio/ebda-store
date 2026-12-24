@@ -191,22 +191,25 @@ export function ProductReorderPage({
           ))}
         </div>
       ) : products.length === 0 ? (
-        <div className="rounded-md border bg-card p-12 shadow-sm text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-lg bg-muted">
-            {emptyIcon}
+        // A failed load is not "no products": the banner above says so and offers the retry.
+        error ? null : (
+          <div className="rounded-md border bg-card p-12 shadow-sm text-center">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-lg bg-muted">
+              {emptyIcon}
+            </div>
+            <p className="font-semibold text-foreground">{t.empty}</p>
+            <p className="mt-1 max-w-md mx-auto text-sm text-muted-foreground">
+              {t.emptyDescription}
+            </p>
+            {t.goToProducts && (
+              <Link href={backHref} className="mt-4 inline-block">
+                <Button type="button" variant="outline" size="sm">
+                  {t.goToProducts}
+                </Button>
+              </Link>
+            )}
           </div>
-          <p className="font-semibold text-foreground">{t.empty}</p>
-          <p className="mt-1 max-w-md mx-auto text-sm text-muted-foreground">
-            {t.emptyDescription}
-          </p>
-          {t.goToProducts && (
-            <Link href={backHref} className="mt-4 inline-block">
-              <Button type="button" variant="outline" size="sm">
-                {t.goToProducts}
-              </Button>
-            </Link>
-          )}
-        </div>
+        )
       ) : (
         <div className="rounded-md border bg-card shadow-sm overflow-hidden">
           {isDirty && (

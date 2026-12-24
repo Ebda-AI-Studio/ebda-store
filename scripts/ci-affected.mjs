@@ -35,7 +35,7 @@
  * package.json / wrangler / next / open-next config (and its Worker entry), the web budget json (a budget change must run its own check), or
  * the root manifest/lockfile and the cf-* scripts (which hit every Worker app).
  * Ordinary source changes are covered by lint/typecheck/unit; the deploy path
- * dry-runs the Worker itself.
+ * dry-runs the Worker itself. CI-SPEED-1 exception: apps/admin also dry-runs when the diff reaches it (adminReached).
  * Exception: apps/marketing (a static export, no OpenNext build) dry-runs on any
  * change to its src/public/scripts or the page-weight budget, so its budget gate
  * runs on the PR that moves it.
@@ -82,6 +82,7 @@ export const UNIT_PATHS = {
   'packages/cf-schema': ['packages/cf-schema'],
   'packages/cf-migrate': ['packages/cf-migrate'],
   'packages/repo': ['packages/repo'],
+  'packages/ui': ['packages/ui/src'],
   'apps/web': ['apps/web'],
   'apps/admin': ['apps/admin/src'],
   'apps/orders': ['apps/orders'],
@@ -242,7 +243,10 @@ const DOCS_ONLY = /^(docs\/|.*\.md$|\.github\/ISSUE_TEMPLATE\/|\.vscode\/|\.edit
 const OWN_JOB_INTEGRATION = new Set([]);
 /** More affected test files than this and the whole tier runs (a list that long is "everything" anyway). */
 const INTEGRATION_ALL_ABOVE = 40;
+/** Import targets (extensionless, root-relative) of the mounted router table. */
+const ROUTER_TABLE = new Set(['apps/api/src/routes/index', 'apps/api/src/routes']);
 const SRC_EXT = ['.ts', '.tsx', '.mts', '/index.ts'];
+const COLOCATED_OR_E2E = /^(apps\/api\/src|tests\/e2e)\/.*\.(test|spec)\.tsx?$/;
 
 function walkTests(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -279,6 +283,9 @@ export function integrationPlan(files, root = ROOT) {
     if (/^tests\/integration\/.*\.test\.ts$/.test(f)) {
       // a test the change DELETES is in `git diff --name-only` but not in the PR head: never emit it (vitest exits 1 on "No test files found")
       if (!OWN_JOB_INTEGRATION.has(f) && existsSync(path.join(root, f))) run.add(f);
+    } else if (COLOCATED_OR_E2E.test(f)) {
+      // register 4143: these need the integration job's Postgres, and no other PR job runs them
+      if (existsSync(path.join(root, f))) run.add(f);
     } else if (
       f.startsWith('tests/integration/') || // fixtures, snapshots, golden files, stubs
       f.startsWith('tests/helpers/') ||
@@ -307,11 +314,27 @@ export function integrationPlan(files, root = ROOT) {
           run.add(tr);
           break;
         }
+        // CI-SPEED-1: a test that mounts the REAL router table (apps/api/src/routes/index) reaches every route and middleware file by import
+        // chain, which this one-hop scan cannot see (export-response-lifecycle ejected five queue runs after a route-only PR passed its lane).
+        if (
+          ROUTER_TABLE.has(target) &&
+          [...srcChanged].some(c => /^apps\/api\/src\/(routes|middleware)\//.test(c))
+        ) {
+          run.add(tr);
+          break;
+        }
       }
     }
   }
 
-  if (all || run.size > INTEGRATION_ALL_ABOVE) return { integration: true, paths: 'all' };
+  if (all || run.size > INTEGRATION_ALL_ABOVE) {
+    // 'all' is tests/integration + apps/api/src in ci.yml; a changed e2e file is in neither, so it is listed with them
+    const e2e = [...run].filter(f => f.startsWith('tests/e2e/')).sort();
+    return {
+      integration: true,
+      paths: e2e.length ? ['apps/api/src', 'tests/integration', ...e2e] : 'all',
+    };
+  }
   return { integration: run.size > 0, paths: [...run].sort() };
 }
 
@@ -423,10 +446,32 @@ export function classify(files, workspaces) {
     statusTests: all || direct.has('apps/status'),
     accountsTests: all || direct.has('apps/accounts'),
     workers: workspaces
-      .filter(w => workerTouched.has(w.dir) && w.hasWrangler)
+      .filter(w => (workerTouched.has(w.dir) || adminReached(w.dir, ws)) && w.hasWrangler)
       .map(w => w.dir.slice(5)),
     buildApps: ws.filter(w => BUILD_APPS.includes(w.dir)).map(w => w.dir.slice(5)),
     changedFiles: codeFiles,
+  };
+}
+
+/**
+ * CI-SPEED-1: the merchant-admin Worker dry-run also runs on a PR whose diff reaches apps/admin (its own source, or a package it imports).
+ * The merge queue already ran it for exactly that diff (mq-scope webAdminNeeded) and 12 of 23 red queue runs were its startup-CPU / size
+ * budget, found 25 minutes after the PR went green. Web is NOT added here (it would add ~9 billed minutes to most PRs); admin only.
+ */
+function adminReached(dir, ws) {
+  return dir === 'apps/admin' && ws.some(w => w.dir === 'apps/admin');
+}
+
+/**
+ * DRAFT-LANE-1222: what a DRAFT pull request leaves for "ready for review" (ci.yml starts a full PR run on `ready_for_review`): the app builds,
+ * the Worker dry-runs except the API's, the workerd integration job and the selected Postgres integration tests. Each of these runs again on
+ * every merge group that can move it (mq-scope.mjs), so a draft's lighter run can never let one through. The API dry-run stays: its size and
+ * startup budget has no leg in the queue. The always-on checks, lint, typecheck and unit tests are unchanged.
+ */
+export function draftLane(r, integration) {
+  return {
+    r: { ...r, workers: r.workers.filter(w => w === 'api'), buildApps: [] },
+    integration: { ...integration, integration: false, paths: [] },
   };
 }
 
@@ -434,7 +479,13 @@ function git(...args) {
   return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 }
 
-function formatOutputs(r, integration = { integration: false, paths: [] }, files = []) {
+export function formatOutputs(
+  full,
+  plan = { integration: false, paths: [] },
+  files = [],
+  draft = false
+) {
+  const { r, integration } = draft ? draftLane(full, plan) : { r: full, integration: plan };
   const lines = {
     code: String(r.code),
     all: String(r.all),
@@ -445,6 +496,7 @@ function formatOutputs(r, integration = { integration: false, paths: [] }, files
     accounts_tests: String(r.accountsTests),
     workers: JSON.stringify(r.workers),
     has_workers: String(r.workers.length > 0),
+    workerd_integration: String(!draft && r.workers.length > 0),
     build_apps: JSON.stringify(r.buildApps),
     has_build_apps: String(r.buildApps.length > 0),
     affected: r.workspaces.join(' '),
@@ -476,7 +528,13 @@ function main(argv) {
       files = git('diff', '--name-only', base, arg('head') ?? 'HEAD').split('\n');
     }
   }
-  const lines = formatOutputs(classify(files, loadWorkspaces()), integrationPlan(files), files);
+  // only an explicit `true` is a draft: anything else runs the full pull-request lane
+  const draft = process.env.PR_DRAFT === 'true';
+  const full = classify(files, loadWorkspaces());
+  const plan = integrationPlan(files);
+  const lines = formatOutputs(full, plan, files, draft);
+  if (draft)
+    console.error('draft pull request: app builds and integration run at "ready for review"');
   console.log(lines.join('\n'));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
 }

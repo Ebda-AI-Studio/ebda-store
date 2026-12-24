@@ -5,6 +5,7 @@ import { reportRangeQueryString } from '@ebda/shared';
 import { apiGet } from '../../../../lib/api';
 import { useLatestRequest } from '../../../../hooks/useLatestRequest';
 import { resolveDateRange, type Period } from '../analytics/_components/types';
+import { storeTzOffset } from '../../../../lib/store-time';
 
 /** The four presets the dashboard offers; the full picker lives on the analytics page. */
 export const PULSE_PERIODS = [
@@ -109,7 +110,7 @@ export function useStorePulse(storeId: string, period: PulsePeriod) {
     const isLatest = beginRequest();
     const base = `/api/v1/stores/${storeId}/analytics`;
     const rangeQs = reportRangeQueryString(resolveDateRange(period));
-    const tzOffset = -new Date().getTimezoneOffset();
+    const tzOffset = storeTzOffset();
     const set = <K extends keyof StorePulse>(key: K, value: StorePulse[K]) => {
       if (isLatest()) setPulse(prev => ({ ...prev, [key]: value }));
     };
@@ -123,8 +124,9 @@ export function useStorePulse(storeId: string, period: PulsePeriod) {
     void apiGet<{ sales: PulseSalesPoint[] }>(
       `${base}/sales?period=${period}&${rangeQs}&tzOffset=${tzOffset}`
     ).then(({ data, error }) => set('sales', error || !data ? 'error' : data.sales));
-    void apiGet<{ products: PulseTopProduct[] }>(`${base}/top-products?limit=5&${rangeQs}`).then(
-      ({ data, error }) => set('topProducts', error || !data ? 'error' : data.products)
+    void apiGet<{ products?: PulseTopProduct[] }>(`${base}/top-products?limit=5&${rangeQs}`).then(
+      ({ data, error }) =>
+        set('topProducts', !error && Array.isArray(data?.products) ? data.products : 'error')
     );
     void apiGet<{ waiting?: { orders: number; amount: number } }>(
       `${base}/payment-status?${rangeQs}`

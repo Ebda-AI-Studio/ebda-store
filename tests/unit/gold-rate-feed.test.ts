@@ -260,3 +260,73 @@ describe('quote freshness', () => {
     expect(f.reference.quotedAt).toBe(NOW.toISOString()); // today's file counts as now
   });
 });
+
+describe('one retry per leg (GOLD-FEED-RETRY-1221)', () => {
+  /** Fails `failTimes` times with `first`, then answers like ALL_OK. */
+  const flaky = (url: string, failTimes: number, first: Route) => {
+    let n = 0;
+    const calls: string[] = [];
+    const base = fakeFetch(ALL_OK, calls);
+    const fetchImpl = async (u: string) => {
+      // a failed call is a call: it is recorded in the same list
+      if (u === url && n++ < failTimes) return fakeFetch({ [u]: first }, calls)(u);
+      return base(u);
+    };
+    return { fetchImpl, calls };
+  };
+  const go = (fetchImpl: (u: string) => Promise<unknown>) =>
+    goldFeed({ fetchImpl: fetchImpl as never, now: () => NOW }).fetch(new AbortController().signal);
+
+  it('a 503 on the spot leg is retried once and the primary quote comes through', async () => {
+    const { fetchImpl, calls } = flaky(GOLD_SPOT_URL, 1, { status: 503 });
+    expect(ok(await go(fetchImpl)).source).toBe('primary');
+    expect(calls.filter(c => c === GOLD_SPOT_URL)).toHaveLength(2);
+  });
+
+  it('a dropped connection is retried once', async () => {
+    const { fetchImpl, calls } = flaky(GOLD_SPOT_URL, 1, 'throw');
+    expect(ok(await go(fetchImpl)).source).toBe('primary');
+    expect(calls.filter(c => c === GOLD_SPOT_URL)).toHaveLength(2);
+  });
+
+  it('a leg that keeps failing is tried exactly twice, never more, and the reason is the last attempt', async () => {
+    const { fetchImpl, calls } = flaky(GOLD_SPOT_URL, 9, { status: 502 });
+    const r = await go(fetchImpl);
+    expect(calls.filter(c => c === GOLD_SPOT_URL)).toHaveLength(2);
+    expect(ok(r).source).toBe('fallback');
+  });
+
+  it('a 429, a stale quote and a bad body are NOT retried', async () => {
+    for (const first of [
+      { status: 429 },
+      { ...XAU, price: 0 },
+      { ...XAU, updatedAt: '2020-01-01T00:00:00Z' },
+    ] as Route[]) {
+      const { fetchImpl, calls } = flaky(GOLD_SPOT_URL, 9, first);
+      await go(fetchImpl);
+      expect(
+        calls.filter(c => c === GOLD_SPOT_URL),
+        JSON.stringify(first)
+      ).toHaveLength(1);
+    }
+  });
+
+  it('the fallback leg is retried as a whole when both mirrors fail transiently', async () => {
+    const calls: string[] = [];
+    let round = 0;
+    const base = fakeFetch(
+      { [GOLD_SPOT_URL]: 'throw', [USD_RATES_URL]: 'throw', [FALLBACK_URLS[0]]: FB_JS },
+      calls
+    );
+    const fetchImpl = async (u: string) => {
+      if (u === FALLBACK_URLS[0] && round++ === 0) {
+        calls.push(u);
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      if (u === FALLBACK_URLS[1]) return { ok: false, status: 500, json: async () => ({}) };
+      return base(u);
+    };
+    expect(ok(await go(fetchImpl)).source).toBe('fallback');
+    expect(calls.filter(c => c === FALLBACK_URLS[0])).toHaveLength(2);
+  });
+});

@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
-import { groupOrderLinesForDisplay } from '@ebda/shared';
+import { groupOrderLinesForDisplay, voidedCodPayment } from '@ebda/shared';
 import { useT } from '@/i18n/useT';
+import { shownEmail, useCustomerName } from '@/lib/people';
 import { orderActionKey } from './order-action';
 import { OrderStatusBadge } from '@/components/OrderStatusBadge';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
@@ -19,6 +20,8 @@ interface OrdersTableProps {
   selectedOrders: Set<string>;
   /** False for staff: the "Refunded" status needs orders:refund, so it is not offered. */
   canRefund: boolean;
+  /** True for a platform super-admin: the API refuses marking a store's order paid. */
+  hideMarkPaid?: boolean;
   onStatusChange: (order: Order, newStatus: string) => void;
   onMarkPaid: (orderId: string) => void;
   onOpenInvoice: (orderId: string) => void;
@@ -81,6 +84,7 @@ export function OrdersTable({
   updatingId,
   selectedOrders,
   canRefund,
+  hideMarkPaid,
   onStatusChange,
   onMarkPaid,
   onOpenInvoice,
@@ -89,6 +93,7 @@ export function OrdersTable({
   const t = useT('orders.list');
   const tAction = useT('orders.action');
   const tStatus = useT('orders.status');
+  const customerName = useCustomerName();
   const locale = useLocale();
   const params = useParams();
   const router = useRouter();
@@ -146,11 +151,10 @@ export function OrdersTable({
         // Guest orders have no `customer` row — fall back to the name/email the
         // shopper entered in the shipping address so the cell is never blank.
         const addr = order.shippingAddress;
-        const custName =
-          `${order.customer?.firstName ?? ''} ${order.customer?.lastName ?? ''}`.trim();
+        const custName = customerName(order.customer);
         const guestName = `${addr?.firstName ?? ''} ${addr?.lastName ?? ''}`.trim();
         const displayName = custName || guestName || '—';
-        const displayEmail = order.customer?.email || addr?.email || '';
+        const displayEmail = shownEmail(order.customer?.email || addr?.email);
         return (
           <div>
             <p className="font-medium text-foreground">{displayName}</p>
@@ -191,17 +195,30 @@ export function OrdersTable({
             family="orderSource"
           />
         );
+        const fullBadge = order.returnedInFull && (
+          <OrderStatusBadge
+            status="returned_in_full"
+            family="orderReturn"
+            label={t('returnedInFull')}
+          />
+        );
+        // a phone card gives this cell no width limit, so three items would run over the order number
+        const statusCell = fullBadge
+          ? 'flex max-w-64 flex-wrap items-center justify-end gap-2 md:max-w-none md:justify-start'
+          : 'flex items-center gap-2';
         if (transitions.length === 0) {
           return (
-            <div className="flex items-center gap-2">
+            <div className={statusCell}>
               <OrderStatusBadge status={order.status} />
+              {fullBadge}
               {agentBadge}
             </div>
           );
         }
         return (
-          <div className="flex items-center gap-2">
+          <div className={statusCell}>
             <OrderStatusBadge status={order.status} />
+            {fullBadge}
             {agentBadge}
             <select
               aria-label={t('actions.updateStatusLabel')}
@@ -248,29 +265,33 @@ export function OrdersTable({
         const isCodUnpaid =
           order.paymentStatus === 'unpaid' &&
           !['cancelled', 'refunded'].includes(order.status) &&
-          order.payments?.some(p => p.provider === 'cod');
+          order.payments?.some(p => p.provider === 'cod') &&
+          !voidedCodPayment(order.payments);
         return (
           <div className="flex items-center gap-2 md:justify-end md:flex-wrap">
             {isCodUnpaid && (
               <div className="flex items-center gap-2" data-row-stop>
                 <RowCheckbox
+                  oneHanded
                   ariaLabel={t('actions.selectOrderLabel', {
                     order: order.orderNumber || order.id,
                   })}
                   checked={selectedOrders.has(order.id)}
                   onChange={next => onToggleSelected(order.id, next)}
                 />
-                <Button
-                  type="button"
-                  onClick={() => onMarkPaid(order.id)}
-                  disabled={isUpdating}
-                  title={t('actions.markPaidTitle')}
-                  variant="outline"
-                  size="sm"
-                  className="gap-1"
-                >
-                  {t('actions.markPaid')}
-                </Button>
+                {!hideMarkPaid && (
+                  <Button
+                    type="button"
+                    onClick={() => onMarkPaid(order.id)}
+                    disabled={isUpdating}
+                    title={t('actions.markPaidTitle')}
+                    variant="outline"
+                    size="sm"
+                    className="gap-1"
+                  >
+                    {t('actions.markPaid')}
+                  </Button>
+                )}
               </div>
             )}
             <Button

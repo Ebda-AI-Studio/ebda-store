@@ -174,6 +174,10 @@ export class InventoryService {
       stockFilter?: 'all' | 'in_stock' | 'low_stock' | 'out_of_stock';
       sortBy?: 'name' | 'inventory' | 'sku';
       sortOrder?: 'asc' | 'desc';
+      /** Product status (active, draft, archived). */
+      status?: string;
+      /** Only products that track inventory: an untracked product has no stock to rank or to run out of. */
+      trackedOnly?: boolean;
     }
   ): Promise<{
     products: ProductInventory[];
@@ -194,6 +198,8 @@ export class InventoryService {
             (r.nameAr ?? '').toLowerCase().includes(needle) ||
             (r.sku ?? '').toLowerCase().includes(needle)
         );
+      if (options?.status) rows = rows.filter(r => r.status === options.status);
+      if (options?.trackedOnly) rows = rows.filter(r => r.trackInventory);
       const f = options?.stockFilter;
       if (f === 'out_of_stock') rows = rows.filter(r => r.onHand <= 0);
       else if (f === 'low_stock')
@@ -245,8 +251,14 @@ export class InventoryService {
       options?.sortBy === 'name' ? 'p.name' : options?.sortBy === 'sku' ? 'p.sku' : 'on_hand';
     const sortDir = options?.sortOrder === 'desc' ? 'DESC' : 'ASC';
 
+    // conditions of the one statement below, switched by their parameters rather than by more SQL fragments
+    const status = options?.status ?? null;
+    const anyTracking = !options?.trackedOnly;
+
     const where = Prisma.sql`
       WHERE p.store_id = ${storeId} AND p.deleted_at IS NULL ${searchSql} ${stockSql}
+        AND (${status}::text IS NULL OR p.status::text = ${status})
+        AND (${anyTracking} OR p.track_inventory = true)
     `;
 
     const [rows, [{ count }]] = await Promise.all([
@@ -1119,7 +1131,10 @@ export class InventoryService {
     const db = await storeDb(storeId);
     const items = await db.wishlistItem.findMany({
       where: { productId, wishlist: { storeId } },
-      select: { wishlist: { select: { userId: true } }, product: { select: { slug: true } } },
+      select: {
+        wishlist: { select: { userId: true } },
+        product: { select: { slug: true, nameAr: true } },
+      },
     });
     const userIds = [...new Set(items.map(i => i.wishlist.userId))];
     const customers = userIds.length
@@ -1155,7 +1170,7 @@ export class InventoryService {
       const store = await withStore(storeId, tx =>
         tx.store.findUnique({
           where: { id: storeId },
-          select: { name: true, slug: true, domain: true },
+          select: { name: true, nameAr: true, slug: true, domain: true },
         })
       );
 
@@ -1184,7 +1199,7 @@ export class InventoryService {
                   },
                 },
                 product: {
-                  select: { slug: true },
+                  select: { slug: true, nameAr: true },
                 },
               },
             });
@@ -1202,8 +1217,8 @@ export class InventoryService {
       for (const item of wishlistItems) {
         const user = item.wishlist.user;
         const productUrl = `${storeBase}/products/${item.product.slug}`;
-        const customerName =
-          [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Valued Customer';
+        // Empty when unnamed: the message template greets in its own language.
+        const customerName = [user.firstName, user.lastName].filter(Boolean).join(' ');
 
         notificationDispatcher.dispatch(storeId, 'back_in_stock', {
           customerName,
@@ -1215,7 +1230,9 @@ export class InventoryService {
           dedupeKey: `${productId}_${user.id}_${new Date().toISOString().slice(0, 10)}`,
           storeId,
           storeName: store.name,
+          storeNameAr: store.nameAr,
           productName,
+          productNameAr: item.product.nameAr,
           productUrl,
         });
       }

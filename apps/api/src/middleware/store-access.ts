@@ -5,7 +5,9 @@ import { AppError } from './error-handler';
 import { assertStaffSecondFactor } from './require-mfa';
 import { auditLog } from './security';
 import { gateRead, onAccessD1 } from '../services/platform/access-d1';
+import { isBillingPause } from '../services/store-suspender';
 import { sendOnboardingHelpToCi } from '../lib/ci/emit';
+import { heldByPlatform, mayGiveMoneyBack } from '../lib/platform-hold';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,6 +36,21 @@ export function isStoreSupportRoute(method: string, path: string): boolean {
 }
 
 /**
+ * Ruling ACCOUNT-CLOSE-2: an account closes only once no store is left, so the owner of a suspended store reaches the deletion
+ * request. Passing this gate deletes nothing: the recent sign-in, the typed address, the money and billing checks and the 14 days
+ * still stand, and store-deletion.service refuses a store WE suspended (`heldByPlatform`) and says to contact us. Taking a
+ * request back is open for a billing pause only.
+ */
+const OWNER_LEAVING: Record<string, RegExp> = {
+  POST: /^(?:\/api\/v\d+)?\/stores\/[^/]+\/deletion(?:\/preview)?\/?$/i,
+  DELETE: /^(?:\/api\/v\d+)?\/stores\/[^/]+\/deletion\/?$/i,
+};
+// pq-allow(unused-export): exported for unit tests
+export function isOwnerLeavingRoute(method: string, path: string): boolean {
+  return OWNER_LEAVING[method.toUpperCase()]?.test(path) ?? false;
+}
+
+/**
  * Ruling SUSPEND-REFUND-1: a suspension never strands a CUSTOMER's money. The routes that send money back to customers (a
  * refund, recording or settling one, cancelling an order) stay open during a BILLING suspension (unpaid, over limit); a
  * PLATFORM suspension (abuse / fraud) blocks them for the merchant, and a super admin refunds on the store's behalf
@@ -41,7 +58,7 @@ export function isStoreSupportRoute(method: string, path: string): boolean {
  * a refund in the body.
  */
 const ORDER_MONEY_BACK_RE =
-  /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/(?:refund-via-provider|instapay-refund|refund-match-claim|refresh-refund-status)\/?$/i;
+  /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/(?:refund-via-provider|partial-refund|instapay-refund|refund-match-claim|refresh-refund-status|backorder-paybacks\/[^/]+)\/?$/i;
 const ORDER_STATUS_RE = /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/status\/?$/i;
 // pq-allow(unused-export): exported for unit tests
 export function isCustomerMoneyBackRoute(method: string, path: string, body?: unknown): boolean {
@@ -77,7 +94,11 @@ export const STORE_SUSPENDED_MESSAGES = {
  */
 // pq-allow(unused-export): exported for unit tests
 export function suspendedWriteBlock(
-  store: { status: string; billingSuspendedReason?: string | null },
+  store: {
+    status: string;
+    billingSuspendedReason?: string | null;
+    platformSuspendedReason?: string | null;
+  },
   role: string,
   method: string,
   fullPath: string,
@@ -90,12 +111,21 @@ export function suspendedWriteBlock(
   if (READ_METHODS.includes(method.toUpperCase())) return null;
   if (isStoreSupportRoute(method, fullPath)) return null;
   const billingReason = store.billingSuspendedReason ?? null;
+  if (
+    isOwnerLeavingRoute(method, fullPath) &&
+    (method.toUpperCase() === 'POST' || isBillingPause(billingReason))
+  )
+    return null;
   if (billingReason && isStoreBillingRoute(fullPath)) return null;
+  // Held by the platform with a bill open too: the owner may pay (above), but gets the platform's rules and answer for the rest:
+  // no refunds of their own when an admin suspended it (SUSPEND-REFUND-1), and never "pay to bring it back".
+  const held = heldByPlatform(store);
   // SUSPEND-REFUND-1: a billing suspension never blocks money going back to customers.
-  if (billingReason && (moneyBack || isCustomerMoneyBackRoute(method, fullPath, body))) return null;
-  const m = billingReason ? STORE_SUSPENDED_MESSAGES.billing : STORE_SUSPENDED_MESSAGES.platform;
+  if (mayGiveMoneyBack(store) && (moneyBack || isCustomerMoneyBackRoute(method, fullPath, body)))
+    return null;
+  const m = held ? STORE_SUSPENDED_MESSAGES.platform : STORE_SUSPENDED_MESSAGES.billing;
   return new AppError(403, 'STORE_SUSPENDED', m.en, {
-    reason: billingReason ?? 'platform',
+    reason: held ? 'platform' : billingReason,
     messageEn: m.en,
     messageAr: m.ar,
   });
@@ -176,6 +206,7 @@ export async function requireStoreAccess(
           name: true,
           status: true,
           billingSuspendedReason: true,
+          platformSuspendedReason: true,
         });
 
     if (!store) {
@@ -194,18 +225,28 @@ export async function requireStoreAccess(
     if (
       user.role !== 'super_admin' &&
       store.billingSuspendedReason === 'over_store_limit' &&
+      // held by the platform too: an upgrade does not bring it back (`refuseIfSuspended` answers)
+      !heldByPlatform(store) &&
       !READ_METHODS.includes(req.method) &&
       !isStoreBillingRoute(`${req.baseUrl}${req.path}`) &&
+      !isOwnerLeavingRoute(req.method, `${req.baseUrl}${req.path}`) &&
       // SUSPEND-REFUND-1: money going back to customers is never blocked by a billing gate
       !isCustomerMoneyBackRoute(req.method, `${req.baseUrl}${req.path}`, req.body)
     ) {
-      const messageEn =
-        'This store is read-only: your plan covers fewer stores. Upgrade to Business to edit it again.';
-      const messageAr =
-        'المتجر ده للقراءة بس: باقتك فيها متاجر أقل. اعمل ترقية لباقة الأعمال عشان تعدّله تاني.';
+      // "upgrade" only when a plan on sale holds more stores than this owner's allowance already does
+      const allowance = await import('../services/billing/account.service.js')
+        .then(m => m.ownerStoreAllowance(store.ownerId as string))
+        .catch(() => 1);
+      const upgradeTo = upgradePlanFor('maxStores', allowance + 1);
+      const messageEn = upgradeTo
+        ? 'This store is read-only: your plan covers fewer stores. Upgrade to Business to edit it again.'
+        : 'This store is read-only: you have more stores than your plan covers. Use Contact Ebda Store to edit it again.';
+      const messageAr = upgradeTo
+        ? 'المتجر ده للقراءة بس: باقتك فيها متاجر أقل. اعمل ترقية لباقة الأعمال عشان تعدّله تاني.'
+        : 'المتجر ده للقراءة بس: عندك متاجر أكتر من اللي باقتك بتسمح بيه. كلّم ابدأ ستور عشان تعدّله تاني.';
       throw new AppError(402, 'STORE_OVER_PLAN_LIMIT', messageEn, {
         limitKey: 'maxStores',
-        upgradeTo: upgradePlanFor('maxStores', 2),
+        upgradeTo,
         messageEn,
         messageAr,
       });
@@ -367,6 +408,7 @@ type StoreAccessResult =
         ownerId: string;
         status: string;
         billingSuspendedReason?: string | null;
+        platformSuspendedReason?: string | null;
       };
     }
   | { ok: false; status: number; code: string; message: string };
@@ -384,6 +426,7 @@ async function decideStoreAccess(
         ownerId: true,
         status: true,
         billingSuspendedReason: true,
+        platformSuspendedReason: true,
       });
   if (!store || ('deletedAt' in store && store.deletedAt)) {
     return { ok: false, status: 404, code: 'STORE_NOT_FOUND', message: 'Store not found' };

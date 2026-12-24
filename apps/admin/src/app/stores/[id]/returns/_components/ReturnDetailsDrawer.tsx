@@ -8,8 +8,10 @@ import { useT } from '@/i18n/useT';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { ReturnLifecycleTimeline } from '../../../../../components/return-timeline/ReturnLifecycleTimeline';
 import type { ReturnItem, ReturnRecord } from './types';
+import { returnReason } from './returnReason';
 
-import { formatPrice } from '@/lib/format';
+import { formatPrice, localName } from '@/lib/format';
+import { shownEmail, useCustomerName } from '@/lib/people';
 function formatCurrency(amount: number) {
   return formatPrice(amount);
 }
@@ -95,6 +97,8 @@ export function ReturnDetailsDrawer({
 }: ReturnDetailsDrawerProps) {
   const t = useT('returns.details');
   const tType = useT('returns.type');
+  const tReason = useT('returns.reasons');
+  const customerName = useCustomerName();
 
   if (!open || !record) return null;
   const { refund } = record;
@@ -145,11 +149,9 @@ export function ReturnDetailsDrawer({
           <div>
             <h3 className="font-medium text-foreground mb-2">{t('customer')}</h3>
             <p className="text-sm text-muted-foreground">
-              {record.customer
-                ? `${record.customer.firstName} ${record.customer.lastName}`.trim()
-                : '-'}
+              {record.customer ? customerName(record.customer) : '-'}
             </p>
-            <p className="text-sm text-muted-foreground">{record.customer?.email}</p>
+            <p className="text-sm text-muted-foreground">{shownEmail(record.customer?.email)}</p>
             {record.customer?.phone ? (
               <p dir="ltr" className="text-sm text-muted-foreground">
                 {record.customer.phone}
@@ -157,14 +159,18 @@ export function ReturnDetailsDrawer({
             ) : null}
           </div>
 
-          {/* Reason */}
-          <div>
-            <h3 className="font-medium text-foreground mb-2">{t('reason')}</h3>
-            <p className="text-sm text-muted-foreground">{record.reason}</p>
-            {record.reasonDetail && (
-              <p className="text-sm text-muted-foreground mt-1">{record.reasonDetail}</p>
-            )}
-          </div>
+          {/* Reason: a shopper need not give one (RETURN-REASON-88-1222) */}
+          {(record.reason || record.reasonDetail) && (
+            <div>
+              <h3 className="font-medium text-foreground mb-2">{t('reason')}</h3>
+              <p className="text-sm text-muted-foreground">
+                {returnReason(tReason, record.reason)}
+              </p>
+              {record.reasonDetail && (
+                <p className="text-sm text-muted-foreground mt-1">{record.reasonDetail}</p>
+              )}
+            </div>
+          )}
 
           {/* Items — a bundle box's components are grouped under the
               box's name (see `groupReturnItems`); returns are atomic, so
@@ -305,7 +311,9 @@ function ReturnItemRow({ item }: { item: ReturnItem }) {
         </div>
       )}
       <div className="flex-1">
-        <p className="font-medium text-foreground">{item.productName}</p>
+        <p className="font-medium text-foreground">
+          {localName(item.productName, item.product?.nameAr)}
+        </p>
         <p className="text-sm text-muted-foreground">
           {t('itemMeta', {
             qty: item.quantity,

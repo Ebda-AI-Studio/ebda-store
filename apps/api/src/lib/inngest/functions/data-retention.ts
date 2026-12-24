@@ -12,12 +12,14 @@ import { shippingAddressNotAnonymized } from './order-anonymize-where';
 import { inngest } from '../client';
 import { sweepPendingErasures } from '../../../services/pending-erasure-sweep';
 import { rollUpAiCallMeter } from '../../../services/ai-call-meter-rollup';
+import { countPushShoppersAcrossStores } from '../../../services/push-shopper-count';
 import { auditLog } from '../../../middleware/security';
 import { purgeReplaceBackupsAcrossStores } from '../../../services/catalogue-replace-backup.service';
 import {
   purgeSearchLogAcrossStores,
   SEARCH_LOG_RETENTION_DAYS,
 } from '../../../services/search-log.service';
+import { countRepeatedSearches } from '../../../services/search-repeat-stats';
 
 /**
  * Data retention crons (iceberg item #15 / applicable GCC data-protection
@@ -139,6 +141,17 @@ export const searchLogPurge: JobDef = inngest.createFunction(
       { purged, failedStores, skippedClosed, retentionDays: SEARCH_LOG_RETENTION_DAYS },
       'search-log-purge: completed'
     );
+    // Row 4021: numbers only, read after the purge, so the window is the 90 days the log keeps.
+    const repeats = await step.run('count-search-repeats', () => countRepeatedSearches());
+    logger.info(
+      {
+        stores: repeats.stores,
+        failedStores: repeats.failedStores,
+        searches: repeats.searches,
+        repeated: repeats.repeated,
+      },
+      'search-repeat-count: completed'
+    );
     // The AI replace undo history rides this daily run (Ruling AITOOLS-5, 90 days, batch-bounded per store).
     const replace = await step.run('purge-ai-replace-backups', () =>
       purgeReplaceBackupsAcrossStores()
@@ -162,6 +175,21 @@ export const searchLogPurge: JobDef = inngest.createFunction(
       },
       'ai-call-meter-rollup: completed'
     );
+    // TEMPORARY (GROUP-A-1222): totals to read before the web push switch is fixed. After the purges, and never fails the run.
+    try {
+      const push = await step.run('count-push-shoppers', () => countPushShoppersAcrossStores());
+      logger.info(
+        {
+          shopsOn: push.shopsOn,
+          shopsWithDevices: push.shopsWithDevices,
+          shopperDevices: push.shopperDevices,
+          unreadShops: push.unreadShops,
+        },
+        'push-shopper-count: completed'
+      );
+    } catch (err) {
+      logger.warn({ err: (err as Error)?.name }, 'push-shopper-count: failed');
+    }
     // Loud, after every other store was purged: the run fails, so the failure watch sees it.
     if (failedStores > 0 || replace.failedStores > 0 || meter.failedStores > 0) {
       throw new Error(
@@ -173,14 +201,13 @@ export const searchLogPurge: JobDef = inngest.createFunction(
 );
 
 /**
- * InstaPay receipt retention (M-025): screenshots deleted (approved: right away, a missed delete is retried here;
- * rejected / voided: 30 days after the decision; drafts: 30 days after upload) and the personal fields scrubbed 180 days
- * after a final decision. Daily (a missed delete is retried the next day); per store, in the store's own scope. See docs/RETENTION.md.
+ * InstaPay receipt retention (M-025): the personal fields are scrubbed 180 days after a final decision; no screenshot is
+ * deleted, whatever its status. Daily; per store, in the store's own scope. See docs/RETENTION.md.
  */
 export const instapayReceiptRetention: JobDef = inngest.createFunction(
   {
     id: 'instapay-receipt-retention-daily',
-    name: 'Delete InstaPay receipt screenshots and scrub receipt personal fields on schedule',
+    name: 'Scrub InstaPay receipt personal fields on schedule',
     retries: 1,
     triggers: [{ cron: '30 4 * * *' }],
   },

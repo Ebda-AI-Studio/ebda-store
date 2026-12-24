@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLocale } from 'next-intl';
 import { useT } from '../../i18n/useT';
+import { useAuth } from '../../lib/auth';
 import type { UpsellEventDetail } from '../../lib/api';
 
 /**
@@ -30,7 +31,10 @@ export function billingHref(pathname: string, planCode: string | null): string {
  */
 export function UpsellDialog() {
   const t = useT('upsell');
+  const tGate = useT('featureUpgrade');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
+  // billing is the owner's: a staff member reads the reason and gets no plan button
+  const isStaff = useAuth().user?.role === 'staff';
   const [event, setEvent] = useState<UpsellEventDetail | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -73,6 +77,11 @@ export function UpsellDialog() {
         : null;
   const planName = target?.name ?? null;
   const href = billingHref(window.location.pathname, target?.code ?? null);
+  // a count with no plan above it: the plan page sells nothing that helps
+  const nothingToBuy =
+    isStaff ||
+    (!target &&
+      ['maxProducts', 'maxStaff', 'maxStorageMb', 'maxStores'].includes(event.limitKey ?? ''));
 
   return (
     <div
@@ -88,10 +97,13 @@ export function UpsellDialog() {
       <p id="upsell-body" className="mt-1 text-sm text-muted-foreground">
         {event.message}
       </p>
+      {isStaff && <p className="mt-1 text-sm font-medium text-foreground">{tGate('askOwner')}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Link href={href} onClick={close} className={buttonVariants()}>
-          {planName ? t('upgradeTo', { plan: planName }) : t('seePlans')}
-        </Link>
+        {!nothingToBuy && (
+          <Link href={href} onClick={close} className={buttonVariants()}>
+            {planName ? t('upgradeTo', { plan: planName }) : t('seePlans')}
+          </Link>
+        )}
         <Button variant="outline" ref={closeRef} type="button" onClick={close}>
           {t('dismiss')}
         </Button>

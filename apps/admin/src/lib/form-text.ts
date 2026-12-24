@@ -1,5 +1,5 @@
 /**
- * Empty-text handling for admin form payloads.
+ * Empty-text handling for admin form payloads. Dates are read and shown on the store's clock (`./store-time`).
  *
  * Every write endpoint follows Prisma's convention on a nullable column:
  *   - `null`      → clear the stored value
@@ -17,6 +17,8 @@
  * Pass the value ALREADY trimmed when the caller trims (this helper does not
  * trim, so it never changes what a non-empty field sends).
  */
+import { fromStoreInput, toStoreInput } from './store-time';
+
 export type TextFieldIntent = 'create' | 'update';
 
 export function textFieldValue(
@@ -80,8 +82,8 @@ export function numericFieldValue(
  * datetime-local input: sends an ISO string on a value, `null` to clear on
  * update, `undefined` (omitted key) on create.
  *
- * A datetime-local value carries no zone, so it is read as the browser's LOCAL
- * time. Hydrate the input with {@link dateTimeLocalValue} — its exact inverse —
+ * A datetime-local value carries no zone, so it is read on the STORE's clock
+ * (`lib/store-time`). Hydrate the input with {@link dateTimeLocalValue} — its exact inverse —
  * or every edit-save shifts the stored instant by the UTC offset (#1570).
  */
 export function dateFieldValue(
@@ -97,16 +99,16 @@ export function dateFieldValue(
   raw: string | null | undefined,
   intent: TextFieldIntent
 ): string | null | undefined {
-  if (raw) return new Date(raw).toISOString();
+  if (raw) return fromStoreInput(raw).toISOString();
   return intent === 'update' ? null : undefined;
 }
 
 /**
  * The value to hydrate a `datetime-local` input with from a stored ISO
- * instant: the instant's LOCAL wall-clock time, `YYYY-MM-DDTHH:mm`.
+ * instant: the instant's wall-clock time on the STORE's clock, `YYYY-MM-DDTHH:mm`.
  *
  * `iso.slice(0, 16)` renders the UTC wall-clock instead, which
- * {@link dateFieldValue} then re-reads as local — in Egypt (UTC+3) each
+ * {@link dateFieldValue} then re-reads on another clock — in Egypt (UTC+3) each
  * edit-save walked a coupon's expiry three hours earlier (#1570). This is the
  * inverse that makes stored → hydrate → save return the same instant.
  */
@@ -114,9 +116,5 @@ export function dateTimeLocalValue(iso: string | null | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  );
+  return toStoreInput(d);
 }

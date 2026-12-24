@@ -12,7 +12,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/cashew">كاجو</a>
+<a tabindex="-1" href="/products/cashew">
+<span>كاجو</span>
+</a>
 </h3>
 <p>
 <span>250 ج.م</span>
@@ -40,7 +42,9 @@
 </div>
 <div>
 <h3>
-<a tabindex="-1" href="/products/cashew">Cashew</a>
+<a tabindex="-1" href="/products/cashew">
+<span>Cashew</span>
+</a>
 </h3>
 <p>
 <span>EGP 250</span>

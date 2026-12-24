@@ -41,7 +41,13 @@ const SOURCE = ALL.filter(
 );
 // foundation/vectors = vendored cross-product test vectors that deliberately contain Arabic-Indic input
 const COPY = ALL.filter(
-  f => /\.(json|mdx|md|html|hbs)$/.test(f) && !isTest(f) && !/\/foundation\/vectors\//.test(f)
+  f =>
+    /\.(json|mdx|md|html|hbs)$/.test(f) &&
+    !isTest(f) &&
+    !/\/foundation\/vectors\//.test(f) &&
+    // the vendored snapshot of this Store's own assistant tool descriptions (model-facing test data of the foundation coverage test, not copy);
+    // the descriptions are scanned at their source (the tool .ts files and capabilities/*.capability.json)
+    !f.endsWith('smart-layer/plan/select-tools.fixture.json')
 );
 
 const ARABIC_INDIC = /[٠-٩۰-۹]/;

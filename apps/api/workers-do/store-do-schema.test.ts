@@ -5,6 +5,8 @@ import { Prisma } from '@prisma/client';
 import type { StoreDO } from '../src/cf/store-do/store-do';
 import { MIGRATIONS, SCHEMA_VERSION, runMigrations } from '../src/cf/store-do/migrations';
 import meta from '@ebda-src/prisma-meta';
+// @ts-expect-error plain .mjs, no types
+import { DO_RUNTIME_TABLES } from '../../../packages/cf-migrate/src/coverage.mjs';
 
 // INFRA-CF-1 PR C: the real StoreDO carries the FULL generated cf-schema, versioned and idempotent, bound to ONE store,
 // and answers prisma-lite reads for the API Worker. Real workerd, real Durable Object SQLite.
@@ -49,6 +51,22 @@ describe('StoreDO schema: full generated cf-schema, versioned, idempotent', () =
       expect(have.has('product_search_fts')).toBe(true);
       expect(have.has('payment_event_log')).toBe(true);
     });
+  });
+
+  // A table created only on first use is in the backup of every store that used it, and `__import` refuses a table the target
+  // lacks: a restore into a fresh store then fails (erasure_retry, the weekly real drill, December 2026).
+  it('a fresh Durable Object has every table its code can create later, so any backup restores into it', async () => {
+    const stub = stubFor('schema-runtime-tables');
+    // Asked the way the restore asks: `__tables` is what `restoreStoreOverHttp` checks the dump against.
+    const res = await stub.fetch('https://do.test/cutover/stores/schema-runtime-tables/__tables');
+    const have = new Set(((await res.json()) as { tables: string[] }).tables);
+    const own = Object.keys(DO_RUNTIME_TABLES as Record<string, unknown>).filter(
+      // premium_ai_budget_* lives in its own Durable Object class; `_` tables are not in the backup; the search
+      // indexes are derived and never listed.
+      t => !t.startsWith('_') && !t.startsWith('premium_ai_budget_')
+    );
+    expect(own).toContain('erasure_retry');
+    expect(own.filter(t => !have.has(t))).toEqual([]);
   });
 
   it('re-running the migrations on a migrated Durable Object changes nothing', async () => {

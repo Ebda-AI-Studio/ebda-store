@@ -9,6 +9,8 @@ vi.mock('@api/middleware/security', async () => {
     await vi.importActual<typeof import('express-rate-limit')>('express-rate-limit')
   ).default;
   return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
     makeRateLimitStore: () => undefined,
     rateLimitRedisClient: () => null,
     // the order-status limiter is a PLANNED limiter (PERF-BATCH-1): here the real express-rate-limit with its in-memory store and the SAME options
@@ -63,7 +65,16 @@ const row = {
     city: 'المعادي',
     country: 'EG',
   },
-  items: [{ productName: 'Shirt', variantName: 'Large', variantNameAr: 'كبير', quantity: 2 }],
+  items: [
+    {
+      productName: 'Shirt',
+      product: { nameAr: 'قميص' },
+      variantName: 'Large',
+      variantNameAr: 'كبير',
+      quantity: 2,
+    },
+    { productName: 'Scarf', variantName: 'Small', variantNameAr: null, quantity: 1 },
+  ],
 };
 
 function app(limiter?: ReturnType<typeof orderStatusLimiter>) {
@@ -129,7 +140,10 @@ describe('GET /public/order-status/:token', () => {
       total: 75_050,
       currency: 'EGP',
       area: 'المعادي',
-      items: [{ name: 'Shirt', variant: 'كبير', quantity: 2 }],
+      items: [
+        { name: 'قميص', variant: 'كبير', quantity: 2 },
+        { name: 'Scarf', variant: 'صغير', quantity: 1 },
+      ],
     });
   });
   it('G54: an InstaPay order waiting for the transfer is payable from the page; any other order is not', async () => {
@@ -155,6 +169,17 @@ describe('GET /public/order-status/:token', () => {
       select: { id: true },
       take: 1,
     });
+  });
+  it('says only whether the order belongs to an account, never which one', async () => {
+    const t = signOrderStatusLinkToken(STORE, ORDER);
+    h.order.mockResolvedValue({ ...row, customerId: null });
+    expect((await get(t)).body.data.accountOrder).toBe(false);
+    const account = '44444444-4444-4444-8444-444444444444';
+    h.order.mockResolvedValue({ ...row, customerId: account });
+    const res = await get(t);
+    expect(res.body.data.accountOrder).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain(account);
+    expect(h.order.mock.calls.at(-1)?.[0].select.customerId).toBe(true);
   });
   it('no phone, email, street or name anywhere in the response', async () => {
     const res = await get(signOrderStatusLinkToken(STORE, ORDER));

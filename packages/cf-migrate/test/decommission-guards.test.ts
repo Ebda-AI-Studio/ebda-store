@@ -116,12 +116,15 @@ describe('decommission-neon guards', () => {
   // depends on the repo state, so it holds both before and after the code cleanup lands
   const residueClean = () => /^0 file\(s\)/.test(run(['residue']).stdout);
 
-  it('remove-bindings refuses while code still names Postgres (it would take the API down)', () => {
-    if (residueClean()) return;
-    const r = run(['remove-bindings', '--manifest', manifest(), '--yes']);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/code cleanup is not finished/);
-  });
+  // skipped, visibly, once no residue is left: the refusal under test then has nothing to refuse
+  it.skipIf(residueClean())(
+    'remove-bindings refuses while code still names Postgres (it would take the API down)',
+    () => {
+      const r = run(['remove-bindings', '--manifest', manifest(), '--yes']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/code cleanup is not finished/);
+    }
+  );
 
   it("delete-neon needs Ahmad's approval reference", () => {
     expect(run(['delete-neon', '--manifest', manifest()]).stderr).toMatch(/--ahmad-yes/);

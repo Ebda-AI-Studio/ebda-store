@@ -18,11 +18,13 @@ every later one ended as `startup_failure`, which puts no check on the pull requ
 - **An approval by hand is for one commit.** The controller stamps the exact sha, then a person adds `ai-review-passed` (which starts the
   review workflow again). The label alone approves nothing. A pull request from a fork writes no verdict on a commit that is also the head of
   a pull request of this repository.
-- **A missing check blocks.** The three PR quality checks and `AI review request` are on the merge gate's derived required list, and the
+- **Drafts are not reviewed (2026-12-22).** Their request is skipped, which starts no runner; marking the pull request ready sends the real
+  request. A new head cancels the review of the head it replaced.
+- **A missing check blocks.** The three PR quality checks, `AI review request` and the `AI review` status are on the merge gate's list, and the
   `Merge queue gate` check fails a merge group whose pull request has no green PR quality run on its head
   (`scripts/ci/pr-quality-on-head.mjs`). Only a run of that pull request counts; with a second pull request from the same branch at the same
-  commit the runs cannot be told apart, and the queue asks for a new commit. A missing `AI review` status does not block yet: first the
-  workflow has to be seen working from the default branch.
+  commit the runs cannot be told apart, and the queue asks for a new commit. The `AI review` status blocks when it is missing since
+  2026-12-22 (`scripts/ci/merge-gate-required.mjs`); before that a ready pull request whose review never started looked green.
 
 Options not taken: allowing the event by policy (removes a protection); the secret on a `pull_request` job (the pull request's own workflow
 file would run next to it); handing the diff over as an artifact (untrusted input for no gain, the diff can be fetched).

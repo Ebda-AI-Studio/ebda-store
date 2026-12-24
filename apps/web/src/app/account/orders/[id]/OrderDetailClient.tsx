@@ -25,6 +25,7 @@ import {
   storeNumerals,
   intlLocale,
   orderLineVariantTitle,
+  gatewayTransactionId,
 } from '@ebda/shared';
 import {
   orderStatusLabel,
@@ -33,8 +34,8 @@ import {
   paymentMethodLabel,
 } from '@/lib/order-labels';
 import { shopperStatusChange } from '@/lib/shopper-order-status';
+import { datedDeliveryLine } from '@/lib/delivery-line';
 import { useOrderTimeline } from './useOrderTimeline';
-import { shopperVariantTitle } from './shopper-variant-title';
 import { WaMeOrderQuestionButton } from '../../../../templates/shared/WaMeButtons';
 import { CartLineNote } from '../../../../components/commerce/CartLineNote';
 import { goldSnapshotLine } from '@/lib/gold-display';
@@ -73,7 +74,8 @@ interface OrderDetail {
   walletAmount?: number;
   /** Piastres that went back to the shopper, over every channel, computed by the API. */
   refundedTotal?: number | null;
-  notes?: string;
+  /** The delivery day and window picked at checkout, or null. */
+  deliveryLine?: string | null;
   customerNotes?: string;
   /** Carrier tracking number, populated when the order is shipped */
   trackingNumber?: string;
@@ -144,7 +146,7 @@ interface OrderDetail {
     amount: number;
     refundedAmount?: number | null;
     transactionId?: string;
-    invoiceId?: string;
+    fawryPayCode?: string;
     paidAt?: string;
   }[];
   customer?: {
@@ -178,7 +180,7 @@ function GoldLine({
 }
 
 function ShopperVariantLabel({ item, ar }: { item: OrderDetail['items'][number]; ar: boolean }) {
-  const title = shopperVariantTitle(orderLineVariantTitle(item, ar), ar, item.variantNameAr);
+  const title = orderLineVariantTitle(item, ar);
   if (!title) return null;
   return (
     <p className="text-xs text-muted-foreground">
@@ -492,11 +494,11 @@ export default function OrderDetailClient() {
         <div className="hidden sm:block">
           <table className="w-full">
             <thead>
-              <tr className="border-b text-left text-sm text-muted-foreground">
-                <th className="px-4 py-3 font-medium">{t('Product', 'المنتج')}</th>
+              <tr className="border-b text-start text-sm text-muted-foreground">
+                <th className="px-4 py-3 text-start font-medium">{t('Product', 'المنتج')}</th>
                 <th className="px-4 py-3 font-medium text-center">{t('Qty', 'الكمية')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Price', 'السعر')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Total', 'الإجمالي')}</th>
+                <th className="px-4 py-3 font-medium text-end">{t('Price', 'السعر')}</th>
+                <th className="px-4 py-3 font-medium text-end">{t('Total', 'الإجمالي')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -560,10 +562,10 @@ export default function OrderDetailClient() {
                       </div>
                     </td>
                     <td className="px-4 py-4 text-center text-foreground">{quantity}</td>
-                    <td className="px-4 py-4 text-right text-foreground">
+                    <td className="px-4 py-4 text-end text-foreground">
                       {row.kind === 'bundle' ? '—' : formatPrice(row.item.price)}
                     </td>
-                    <td className="px-4 py-4 text-right font-medium text-foreground">
+                    <td className="px-4 py-4 text-end font-medium text-foreground">
                       {formatPrice(total)}
                     </td>
                   </tr>
@@ -804,6 +806,12 @@ export default function OrderDetailClient() {
                 {t('Phone', 'رقم الموبايل')}: {shippingAddr.phone}
               </p>
             )}
+            {order.deliveryLine && order.status !== 'cancelled' && (
+              <p className="pt-2" data-testid="order-delivery-pick">
+                <span className="text-muted-foreground">{t('Delivery time', 'معاد التوصيل')}:</span>{' '}
+                <bdi>{datedDeliveryLine(order.deliveryLine, order.createdAt, store.timezone)}</bdi>
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -819,7 +827,11 @@ export default function OrderDetailClient() {
           <div className="p-4">
             <div className="space-y-4">
               {order.payments.map(payment => {
-                const providerLabel = paymentProviderLabel(payment.provider, language);
+                const providerLabel = paymentProviderLabel(
+                  payment.provider,
+                  language,
+                  payment.method
+                );
                 const methodLabel = payment.method && paymentMethodLabel(payment.method, language);
                 // For COD the provider already names the method; the badge should say whether it's pending.
                 const status = payment.status === 'cod_pending' ? 'pending' : payment.status;
@@ -846,16 +858,16 @@ export default function OrderDetailClient() {
                           {paymentStatusLabel(status, language)}
                         </span>
                       </div>
-                      {payment.transactionId && (
+                      {gatewayTransactionId(payment.transactionId) && (
                         <p className="text-muted-foreground">
                           {t('Transaction ID', 'رقم المعاملة')}:{' '}
                           <span className="font-mono text-foreground">{payment.transactionId}</span>
                         </p>
                       )}
-                      {payment.invoiceId && (
+                      {payment.fawryPayCode && (
                         <p className="text-muted-foreground">
-                          {t('Invoice ID', 'رقم الفاتورة')}:{' '}
-                          <span className="font-mono text-foreground">{payment.invoiceId}</span>
+                          {t('Fawry pay code', 'كود الدفع في فوري')}:{' '}
+                          <span className="font-mono text-foreground">{payment.fawryPayCode}</span>
                         </p>
                       )}
                       {payment.paidAt && (
@@ -876,28 +888,16 @@ export default function OrderDetailClient() {
       )}
 
       {/* Notes */}
-      {(order.notes || order.customerNotes) && (
+      {order.customerNotes && (
         <div className="rounded-xl border bg-card shadow-sm overflow-hidden">
           <div className="border-b bg-muted px-4 py-3">
             <h2 className="font-semibold text-foreground">{t('Notes', 'ملاحظات')}</h2>
           </div>
-          <div className="p-4 text-sm text-foreground space-y-3">
-            {order.customerNotes && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
-                  {t('Your Notes', 'ملاحظاتك')}
-                </p>
-                <p>{order.customerNotes}</p>
-              </div>
-            )}
-            {order.notes && (
-              <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
-                  {t('Store Notes', 'ملاحظات المتجر')}
-                </p>
-                <p>{order.notes}</p>
-              </div>
-            )}
+          <div className="p-4 text-sm text-foreground">
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              {t('Your Notes', 'ملاحظاتك')}
+            </p>
+            <p>{order.customerNotes}</p>
           </div>
         </div>
       )}
@@ -978,6 +978,8 @@ export default function OrderDetailClient() {
                 // The session cookie rides along (same-origin relay); no token is read from localStorage (row 765).
                 const res = await fetch(`${API_URL}/public/orders/${order.id}/invoice`, {
                   credentials: 'include',
+                  // Without the shop the API answers 400 STORE_NOT_RESOLVED (the relay gives it none).
+                  headers: { 'X-Store-ID': order.storeId },
                 });
                 if (!res.ok) {
                   alert(

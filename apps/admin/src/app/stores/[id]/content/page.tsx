@@ -10,6 +10,7 @@ import { Modal, useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { AdminLayout } from '../../../../components/AdminLayout';
 import { apiDelete, apiGet } from '../../../../lib/api';
+import { LoadedList } from '@/components/LoadedList';
 import { useConfirm } from '@/hooks/useConfirm';
 import { getStoreHref } from '@/lib/store-url';
 import { useCurrentStore } from '@/hooks/useCurrentStore';
@@ -64,6 +65,8 @@ export default function ContentListPage() {
   const { store } = useCurrentStore(storeId);
   const origin = store?.slug ? getStoreHref(store) : null;
   const [isLoading, setIsLoading] = useState(true);
+  // A failed load is not "no custom pages", and not six built-in pages on their default text.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchPages = useCallback(async () => {
     if (!storeId) return;
@@ -71,13 +74,10 @@ export default function ContentListPage() {
     const { data, error } = await apiGet<{ pages: StorePageRow[] }>(
       `/api/v1/stores/${storeId}/pages`
     );
-    if (error) {
-      toastError(t('loadError'));
-    } else if (data?.pages) {
-      setPages(data.pages);
-    }
+    setLoadError(error ? error.message || t('loadError') : null);
+    if (data?.pages) setPages(data.pages);
     setIsLoading(false);
-  }, [storeId, t, toastError]);
+  }, [storeId, t]);
 
   useEffect(() => {
     fetchPages();
@@ -212,7 +212,11 @@ export default function ContentListPage() {
             …
           </div>
         ) : (
-          <>
+          <LoadedList
+            error={loadError}
+            onRetry={() => void fetchPages()}
+            hasRows={pages.length > 0}
+          >
             <h2 className="mb-3 text-lg font-semibold text-foreground">{t('builtInsHeading')}</h2>
             <ul className="mb-8 space-y-3">
               {BUILT_IN_SLUGS.map(b => {
@@ -272,7 +276,7 @@ export default function ContentListPage() {
                 ))}
               </ul>
             )}
-          </>
+          </LoadedList>
         )}
       </div>
     </AdminLayout>

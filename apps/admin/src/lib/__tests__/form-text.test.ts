@@ -134,10 +134,8 @@ describe('dateFieldValue — update (edit forms)', () => {
     expect(dateFieldValue('', 'update')).toBeNull();
   });
 
-  it('converts a real value to an ISO string', () => {
-    expect(dateFieldValue('2026-12-01T00:00', 'update')).toBe(
-      new Date('2026-12-01T00:00').toISOString()
-    );
+  it("converts a real value to an ISO string on the store's clock", () => {
+    expect(dateFieldValue('2026-12-01T00:00', 'update')).toBe('2026-11-30T22:00:00.000Z');
   });
 
   it('treats a null/undefined form value as empty (clear)', () => {
@@ -152,9 +150,7 @@ describe('dateFieldValue — create (new-record forms)', () => {
   });
 
   it('converts a real value to an ISO string unchanged', () => {
-    expect(dateFieldValue('2026-12-01T00:00', 'create')).toBe(
-      new Date('2026-12-01T00:00').toISOString()
-    );
+    expect(dateFieldValue('2026-12-01T00:00', 'create')).toBe('2026-11-30T22:00:00.000Z');
   });
 });
 
@@ -167,14 +163,14 @@ describe('dateTimeLocalValue — the inverse of dateFieldValue (#1570)', () => {
   let savedTz: string | undefined;
   beforeAll(() => {
     savedTz = process.env.TZ;
-    process.env.TZ = 'Africa/Cairo';
+    process.env.TZ = 'America/New_York'; // the browser's zone must not matter (register 3812)
   });
   afterAll(() => {
     if (savedTz === undefined) delete process.env.TZ;
     else process.env.TZ = savedTz;
   });
 
-  it('renders the LOCAL wall-clock time of the stored instant', () => {
+  it("renders the store's wall-clock time of the stored instant", () => {
     // Cairo is UTC+2 in December (no DST) and UTC+3 in July (DST): both must hold.
     expect(dateTimeLocalValue('2026-12-01T00:00:00.000Z')).toBe('2026-12-01T02:00');
     expect(dateTimeLocalValue('2026-07-01T00:00:00.000Z')).toBe('2026-07-01T03:00');

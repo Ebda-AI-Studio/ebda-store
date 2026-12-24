@@ -68,17 +68,23 @@ export function parseProbe(text) {
   return probe;
 }
 
+/** Nobody owns this name. */
 const PROBE_SHOP = 'ebda-deploy-probe';
+/** Our own demo shop: it exists, so its old address shows whether the redirect works. */
+const REAL_SHOP = 'storedemo';
+/** Its Arabic home page on the old address, answered there and not redirected away. */
+const REAL_SHOP_SERVES = `${storeAddress(REAL_SHOP, 'false')}/ar|200`;
 
 /**
- * An unknown shop must end in 404 (Ruling OLD-SHOP-REDIRECT-1). Both values are read exactly like the Worker reads them:
+ * An unknown shop must end in 404 (Ruling OLD-SHOP-REDIRECT-1), directly and without a redirect first: the Worker asks the resolver before it
+ * redirects an old address, so only a shop that exists can show the redirect. Both values are read exactly like the Worker reads them:
  * zone = EBDA_STORE_ZONE_ENABLED (`true` = on, anything else = off), mode = LEGACY_STORE_HOST_REDIRECT (`temporary` = 302, `true` = 301, else off).
  *
- *   zone  redirect    old address `<slug>.ebda.app`                        store zone
- *   on    off         404                                                  404
- *   on    temporary   302 to the same name, path and query on the zone     404
- *   on    true        301 to the same                                      404
- *   off   any         404 (the Worker has nowhere to redirect to)          not asked: the deploy takes its route away
+ *   zone  redirect    unknown shop, old address   unknown shop, store zone   real shop, old address
+ *   on    off         404                         404                        not asked
+ *   on    temporary   404                         404                        302 to the same name, path and query on the zone
+ *   on    true        404                         404                        301 to the same
+ *   off   any         404                         not asked (no route)       200: it answers by itself
  *
  * The last row is the documented way back (docs/DEPLOYMENT.md, Rollback): switching the zone off is enough, whatever the redirect says.
  * With the zone on, a redirect value the Worker does not know would silently mean "off": refused. With it off the redirect is not read at
@@ -89,27 +95,32 @@ export function unknownShopProbes(mode, zone) {
     throw new Error('--unknown-shop and --store-zone are needed together');
   const paths = ['/', '/products?probe=1'];
   const oldHost = storeAddress(PROBE_SHOP, 'false');
-  if (zone !== 'true') return paths.map(p => `${oldHost}${p}|404`);
+  const unknownOld = paths.map(p => `${oldHost}${p}|404`);
+  if (zone !== 'true') return [...unknownOld, REAL_SHOP_SERVES];
   if (!['', 'false', 'temporary', 'true'].includes(mode))
     throw new Error(
       `LEGACY_STORE_HOST_REDIRECT is "${mode}": use false (off), temporary (302) or true (301)`
     );
   const newHost = storeAddress(PROBE_SHOP, 'true');
   const status = mode === 'true' ? 301 : mode === 'temporary' ? 302 : null;
+  const realOld = storeAddress(REAL_SHOP, 'false');
+  const realNew = storeAddress(REAL_SHOP, 'true');
   return [
-    ...paths.map(p =>
-      status ? `${oldHost}${p}|${status}|location=${newHost}${p}` : `${oldHost}${p}|404`
-    ),
+    ...unknownOld,
     ...paths.map(p => `${newHost}${p}|404`),
+    ...(status ? paths.map(p => `${realOld}${p}|${status}|location=${realNew}${p}`) : []),
   ];
 }
 
 /**
  * After an automatic rollback the previous version carries its own two values, while the routes are those of the failed deploy. Zone on: the store
  * zone is a 404 for an unknown shop in every mode. Zone off: the zone has no route any more, so a previous version that still redirects there is
- * not a restored service; the old address must answer by itself.
+ * not a restored service; the old address must answer by itself, and only the real shop shows that.
  */
-export const unknownShopRollbackProbes = zone => [`${storeAddress(PROBE_SHOP, zone)}/|404`];
+export const unknownShopRollbackProbes = zone => [
+  `${storeAddress(PROBE_SHOP, zone)}/|404`,
+  ...(zone === 'true' ? [] : [REAL_SHOP_SERVES]),
+];
 
 /** One probe, one verdict. Never throws: an unreachable host is a failed probe. */
 export async function runProbe(probe, deps) {

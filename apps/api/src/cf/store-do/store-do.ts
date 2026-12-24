@@ -26,7 +26,10 @@ import { DurableObject } from 'cloudflare:workers';
 import { wipeClosedStoreStorage } from './closed-store-wipe';
 import { threwOf, type Threw } from './batch-threw';
 import { publishIndexHealth } from './index-health';
-import { handleStoreAdmin } from '../../../../../packages/cf-migrate/src/store-admin.mjs';
+import {
+  handleStoreAdmin,
+  wipeTables,
+} from '../../../../../packages/cf-migrate/src/store-admin.mjs';
 import {
   createPrismaLite,
   doSqlRunner,
@@ -41,6 +44,9 @@ import {
   nextOutboxAttempt,
   deadLetterReport,
   ensureMoneyOpsSchema,
+  claimBooksDue,
+  nextBooksDue,
+  settleBooksDue,
   type MoneyAnswer,
   applyStoreSettings,
   patchStoreSettings,
@@ -58,6 +64,9 @@ import {
   runSmartLayerOp,
   SMART_LAYER_RETENTION_MS,
   type SmartLayerAnswer,
+  answerAddressOp,
+  type AddressAnswer,
+  type AddressBookClient,
   purgeCustomerAuth,
   type AuthAnswer,
   ensureIdempotencySchema,
@@ -65,6 +74,10 @@ import {
   scrubReceiptsForOrders,
   moneyInFlightOnDo,
   isStoreClosed,
+  unfinishedRestore,
+  markRestoreUnfinished,
+  clearUnfinishedRestore,
+  lowerGoldReprice,
   closeStore,
   closeIfNoMoneyInFlight,
   reopenAfterFailedDelete,
@@ -147,6 +160,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const INDEX_DRAIN_TIMEOUT_MS = 3000;
 /** Ruling NZ-MONEY-2: the earliest index-retry alarm after a failed write (env STORE_DO_INDEX_RETRY_MS overrides it). */
 const INDEX_RETRY_FLOOR_MS = 30_000;
+/** Orders whose books one alarm posts; the rest follow in the next one, at once. */
+const BOOKS_PER_ALARM = 25;
+/** One line in the Worker's log for a books fault: this object has no logger, the console is its log (as everywhere in this file). */
+function booksFault(message: string, err?: unknown): void {
+  // eslint-disable-next-line no-console
+  console.error(message, err ?? '');
+}
 /** An alarm this close to the backup due date runs the backup (an alarm fires a little early or late). */
 const BACKUP_DUE_SLACK_MS = 60_000;
 
@@ -162,6 +182,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   private readonly sync: SyncSql;
   private liteClient?: Record<string, unknown>;
   private boundStore?: string;
+  private restoring = false;
 
   constructor(ctx: ConstructorParameters<typeof DurableObject>[0], env: Record<string, unknown>) {
     super(ctx, env);
@@ -337,11 +358,13 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       });
       if (closed) return closed;
       // Prisma null sentinels arrive tagged (they cannot be structured-cloned, Ruling PRISMA-NULL-RPC-1)
-      return await runWrites(
+      const answer = await runWrites(
         await this.lite(storeId),
         doSqlRunner(this.ctx.storage),
         revivePrismaNulls(m)
       );
+      this.armBooks();
+      return answer;
     } catch (e) {
       if (e instanceof StoreMismatch)
         return { ok: false, code: 'STORE_MISMATCH', message: e.message };
@@ -369,7 +392,9 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       message: 'store is closed',
     });
     if (closed) return closed;
-    return answerStockOp(this.sync, storeId, op, argsJson, key);
+    const answer = answerStockOp(this.sync, storeId, op, argsJson, key);
+    this.armBooks();
+    return answer;
   }
 
   /**
@@ -429,6 +454,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     if (closed) return closed;
     const before = outboxHighWater(this.sync);
     const answer = answerMoneyOp(this.sync, storeId, op, argsJson, key);
+    this.armBooks();
     // The section above queued the id -> store rows of what it created (orders, payments, gateway references) in `d1_outbox`.
     // They are written to D1 `entity_index` BEFORE the answer, so the shopper's next call (POST /payments/create by order id)
     // and the gateway's webhook (by reference) resolve this store (Ruling NZ-MONEY-2).
@@ -596,6 +622,56 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     if (!cur || cur > at) await this.ctx.storage.setAlarm(at);
   }
 
+  /**
+   * Books rows wait (BOOKS-SELF-CORRECT-1): bring the alarm forward to the first due one. Called with NO `await` after the operation,
+   * so the money, its row and the alarm are saved together. The pending alarm is not read (that would await): the time set is the
+   * earliest of everything an alarm serves, so nothing else is delayed. Switch off = one read, nothing set. Never throws: the
+   * money is recorded, and the next operation or the hourly job arms it again.
+   */
+  private armBooks(): void {
+    try {
+      const books = nextBooksDue(this.sync);
+      if (books === null) return;
+      const now = Date.now();
+      // the backup keeps its own due date: an alarm brought forward for the books must not be taken for the nightly one
+      if (this.backupDueAt() === null) this.setBackupDueAt(now + DAY_MS);
+      // the index retry keeps its floor: a row that D1 refuses must not wake the store in a loop
+      const index = nextOutboxAttempt(this.sync);
+      const at = Math.min(
+        books,
+        this.backupDueAt() ?? books,
+        index === null ? books : Math.max(index, now + INDEX_RETRY_FLOOR_MS)
+      );
+      this.ctx.storage
+        .setAlarm(Math.max(at, now))
+        .catch((err: unknown) => booksFault('books alarm not set', err));
+    } catch (err) {
+      booksFault('books alarm not set', err);
+    }
+  }
+
+  /**
+   * The ONLY place that posts from `books_outbox`: at the end of `alarm()`, after the backup and with the next alarm already set.
+   * Each try is saved before its work, so an order that kills the object backs off and the others go on. Never throws.
+   */
+  private async runBooks(): Promise<void> {
+    try {
+      const storeId = this.boundStoreId();
+      if (!storeId || isStoreClosed(this.sync)) return;
+      for (let i = 0; i < BOOKS_PER_ALARM; i++) {
+        const due = claimBooksDue(this.sync);
+        if (!due) break;
+        await this.ctx.storage.sync();
+        const r = settleBooksDue(this.sync, storeId, due.orderId);
+        if (!r.ok)
+          booksFault(`books: order ${due.orderId}, try ${due.attempts}: ${r.code}`, r.error);
+      }
+      this.armBooks();
+    } catch (err) {
+      booksFault('books run failed', err);
+    }
+  }
+
   /** When the next nightly backup is due (epoch ms) or null when never recorded (a DO armed before the due date existed). */
   private backupDueAt(): number | null {
     const row = this.ctx.storage.sql
@@ -656,6 +732,24 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
   }
 
   /**
+   * A shopper's address book (packages/repo/src/do/address-book.ts): one named write = one transaction, which also decides the single
+   * default address. A refusal is an ANSWER. A closed store refuses every write.
+   */
+  async addressOp(storeId: string, op: string, argsJson: string): Promise<AddressAnswer> {
+    try {
+      this.bind(storeId);
+    } catch (e) {
+      if (e instanceof StoreMismatch)
+        return { ok: false, code: 'STORE_MISMATCH', status: 403, message: e.message };
+      return { ok: false, code: 'STORE_NOT_FOUND', status: 404, message: 'store not found' };
+    }
+    if (isStoreClosed(this.sync))
+      return { ok: false, code: 'STORE_CLOSED', status: 410, message: 'store is closed' };
+    const client = (await this.lite(storeId)) as unknown as AddressBookClient;
+    return answerAddressOp(client, op, argsJson);
+  }
+
+  /**
    * The settings copy (Ruling CF-WRITES-2): the API writes the authoritative `Store` row first, then sends the changed
    * fields here as an RPC JSON string. Applied to `store_profile` / `store_config`; D1-only fields are reported, not stored.
    */
@@ -667,11 +761,22 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       this.bind(storeId);
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
       const meta = (await prismaMeta()) as Meta;
-      const fields = decodeRpc<Record<string, unknown>>(fieldsJson);
-      return {
-        ok: true,
-        data: applyStoreSettings(doSqlRunner(this.ctx.storage), meta, storeId, fields),
-      };
+      const { statusRevision, ...fields } = decodeRpc<Record<string, unknown>>(fieldsJson);
+      // SUSPEND-TWO-HOLDS-1222: two status copies can arrive in the wrong order. An older one than the DO holds loses its status
+      // and reasons; the rest of it still lands. A storage read keeps other requests out, so read, write and note are one step.
+      let held = 0;
+      if (typeof statusRevision === 'number') {
+        held = (await this.ctx.storage.get<number>('statusRevision')) ?? 0;
+        if (statusRevision < held) {
+          delete fields.status;
+          delete fields.billingSuspendedReason;
+          delete fields.platformSuspendedReason;
+        }
+      }
+      const data = applyStoreSettings(doSqlRunner(this.ctx.storage), meta, storeId, fields);
+      if (typeof statusRevision === 'number' && statusRevision > held)
+        await this.ctx.storage.put('statusRevision', statusRevision);
+      return { ok: true, data };
     } catch (e) {
       if (e instanceof StoreMismatch) return { ok: false, code: 'STORE_MISMATCH', status: 403 };
       const err = e as { code?: string };
@@ -975,6 +1080,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
       await this.ctx.storage.setAlarm(this.backupDueAt() ?? now + DAY_MS);
       // and the index retry, when rows are still queued (it only ever moves the alarm EARLIER)
       await this.armIndexRetry();
+      await this.runBooks();
     }
   }
 
@@ -983,14 +1089,40 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     sourceStoreId: string,
     day: string
   ): Promise<Result<Record<string, { rows: number; sha256: string; ok: boolean }>>> {
+    // Two loads into one instance would each wipe the other's rows. In memory on purpose: it must not outlive this instance.
+    if (this.restoring) return { ok: false, code: 'restore already running', status: 409 };
+    this.restoring = true;
     try {
       this.bind(sourceStoreId); // the restored rows carry the source store's id: this instance now serves that store
+      // Before the wipe: a closed store keeps its rows for the retention period, so nothing is deleted and the marker stays.
+      // A copy of a CLOSED store that died after its `closed` flag was loaded is refused too: restore into a fresh target.
       if (isStoreClosed(this.sync)) return { ok: false, code: 'STORE_CLOSED', status: 410 };
+      const torn = unfinishedRestore(this.ctx.storage.sql);
+      if (torn) {
+        this.wipePartialRestore(torn.withAuth);
+        await this.ctx.storage.sync(); // restorePaged switches a pragma that is a no-op while writes are uncommitted
+      }
       return { ok: true, data: await this.restoreFromUnsafe(sourceStoreId, day) };
     } catch (e) {
       // Returned, not thrown: a refused restore is an answer, not a Durable Object fault.
       return { ok: false, code: (e as Error).message, status: 409 };
+    } finally {
+      this.restoring = false;
     }
+  }
+
+  /**
+   * Empty every table a failed or interrupted restore wrote (the live tables AND, when it carried them, the `_cauth_*` credential
+   * tables, which `storeTables` does not list), all or nothing. Reached only for a target that was verified empty before the load,
+   * so the rows are copies: the append-only and retention delete guards are lifted inside this one transaction and nowhere else.
+   */
+  private wipePartialRestore(withAuth: boolean): void {
+    const sql = this.ctx.storage.sql;
+    const written = restoreWrittenTables(storeTables(sql), withAuth);
+    this.ctx.storage.transactionSync(() => {
+      wipeTables(sql, written, written);
+      clearUnfinishedRestore(sql);
+    });
   }
 
   private async restoreFromUnsafe(
@@ -1036,7 +1168,7 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
         loadBackup(this.ctx.storage.sql, files, tables);
         if (authDump) loadCustomerAuth(this.ctx.storage.sql, authDump);
       });
-    else await this.restorePaged(r2, sourceStoreId, day, manifest, tables, [...live], authDump);
+    else await this.restorePaged(r2, sourceStoreId, day, manifest, tables, authDump);
     // Re-export the restored DO with the same canonical serialization and compare to the manifest.
     const got: Record<string, { rows: number; sha256: string }> = paged
       ? await exportChunked(this.ctx.storage.sql, async () => {}, this.restorePartRows(manifest))
@@ -1060,7 +1192,8 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
 
   /**
    * Restore a paged backup part by part (P2-4): one R2 read and one transaction per part, so memory is one part. Atomicity is
-   * compensating, not transactional: the target was verified EMPTY, so a failure at any point deletes every row again. Foreign keys
+   * compensating, not transactional: the target was verified EMPTY, so a failure at any point deletes every row again, in one
+   * transaction, and an instance that died mid-load is wiped by the next restoreFrom (`restore_incomplete`). Foreign keys
    * are switched off for the load (parts arrive in table order, a child can precede its parent) and verified with
    * `foreign_key_check` before the flag is cleared; `PRAGMA foreign_keys` is a no-op inside a transaction, hence outside each one.
    */
@@ -1070,12 +1203,15 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
     day: string,
     manifest: BackupManifest,
     tables: string[],
-    live: string[],
     authDump: Awaited<ReturnType<typeof readCustomerAuthBackup>> | undefined
   ): Promise<void> {
     const sql = this.ctx.storage.sql;
-    sql.exec('PRAGMA foreign_keys = OFF');
-    const gold = beginLoad(sql, tables);
+    sql.exec('PRAGMA foreign_keys = OFF'); // before any write of this turn: the pragma is a no-op after one
+    // Committed with the first rows: if this instance dies mid-load, the next restoreFrom knows the rows are a torn restore.
+    const gold = this.ctx.storage.transactionSync(() => {
+      markRestoreUnfinished(sql, !!authDump);
+      return beginLoad(sql, tables);
+    });
     let backupFlag: unknown;
     try {
       for (const t of tables) {
@@ -1101,12 +1237,21 @@ export class StoreDO extends DurableObject<Record<string, unknown>> {
         throw new Error(
           `restore left ${bad.length} dangling foreign key(s), first in ${String(bad[0].table)}`
         );
-      endLoad(sql, gold, backupFlag);
+      this.ctx.storage.transactionSync(() => {
+        endLoad(sql, gold, backupFlag);
+        clearUnfinishedRestore(sql);
+      });
     } catch (e) {
-      // Compensating rollback: the target was empty, so empty it again (a half-restored store must never serve).
-      // (every table the restore wrote: the live tables AND the `_cauth_*` credential tables, which `storeTables` does not list)
-      for (const t of new Set([...live, ...restoreWrittenTables(tables, !!authDump)]))
-        sql.exec(`DELETE FROM "${t}"`);
+      try {
+        this.wipePartialRestore(!!authDump);
+      } catch (w) {
+        // The rows stay, so the marker stays too: the next restoreFrom wipes them first. Never leave the price flag raised.
+        lowerGoldReprice(sql);
+        throw new Error(
+          `${(e as Error).message} (and the clean-up failed: ${(w as Error).message})`,
+          { cause: e }
+        );
+      }
       throw e;
     } finally {
       // The pragma is a no-op while this turn still has uncommitted writes (measured on workerd): flush, set, then READ IT BACK.

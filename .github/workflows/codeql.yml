@@ -1,0 +1,67 @@
+name: CodeQL
+
+# CODEQL-AFTER-MERGE-1222: scans `main` after a merge and once a week. No pull request or merge group runs it (CodeQL is not a required
+# check). It replaces the repository's default setup, which cannot be on at the same time: GitHub refuses the upload of one of the two.
+#
+# `cancel-in-progress: false` is on purpose. A scan takes about 25 minutes and merges land every few minutes, so cancelling the running
+# one could leave `main` unscanned for hours. GitHub keeps the running scan plus the newest waiting one and drops an older waiting one.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '31 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'never = scan without uploading (while the default setup is still on)'
+        type: choice
+        options: [always, never]
+        default: always
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          upload: ${{ inputs.upload || 'always' }}
+          upload-database: ${{ inputs.upload != 'never' }}
+
+  notify-failure:
+    name: Notify on scheduled failure
+    needs: [analyze]
+    # A red scan of main must reach the owner (tests/unit/ci-scheduled-notify.test.ts). Off main a manual run only dry-runs the alert.
+    if: always() && !cancelled() && (github.event_name == 'schedule' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: CodeQL
+      result: ${{ needs.analyze.result }}
+      dry-run: ${{ github.ref != 'refs/heads/main' }}
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

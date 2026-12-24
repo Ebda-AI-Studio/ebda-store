@@ -22,6 +22,7 @@
  * in. `authorize` is wrapped only to TAG the middleware it returns with the
  * roles it was built for; nothing here executes a handler.
  */
+import { loadApiRoutes } from '../helpers/resolve-lazy-routers';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { staleIsFailure } from '../helpers/ratchet';
 
@@ -130,7 +131,7 @@ let routes: FoundRoute[] = [];
 let markers: Markers;
 
 beforeAll(async () => {
-  const { default: apiRoutes } = await import('@api/routes');
+  const apiRoutes = await loadApiRoutes();
   const { requireStoreAccess } = await import('@api/middleware/store-access');
   const { authenticate } = await import('@api/middleware/auth');
   markers = { requireStoreAccess, authenticate };

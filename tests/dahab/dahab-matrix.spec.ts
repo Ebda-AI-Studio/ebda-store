@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Dahab pack, before asking for review.
 /**
  * Dahab scenario matrix (Phase B5 Task 6): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs --template dahab) x ar/en x the page list, per viewport

@@ -538,9 +538,29 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     ] as const) {
       const m = await readyButDelivery(label);
       const set = (status: string) =>
-        call(`/${path.replace(':id', m.storeId)}`, { method: verb, token: su, body: { status } });
+        call(`/${path.replace(':id', m.storeId)}`, {
+          method: verb,
+          token: su,
+          body: status === 'suspended' ? { status, reason: `reason of ${label}` } : { status },
+        });
+      // every way asks for the reason, and the merchant reads it (SUSPEND-TWO-HOLDS-1222)
+      const bare = await call(`/${path.replace(':id', m.storeId)}`, {
+        method: verb,
+        token: su,
+        body: { status: 'suspended' },
+      });
+      expect([bare.status, bare.json?.error?.code], path).toEqual([
+        400,
+        'SUSPENSION_REASON_REQUIRED',
+      ]);
+      expect(await statusOf(m), path).toBe('inactive');
       const down = await set('suspended');
       expect(down.status, down.text).toBe(200);
+      const read = await call(`/stores/${m.storeId}/suspension`, { token: m.token });
+      expect(read.json?.data, path).toMatchObject({
+        kind: 'policy',
+        reason: `reason of ${label}`,
+      });
       expect((await delivery(m, { mode: 'free' })).status, 'read-only while suspended').toBe(403);
       const lifted = await set('active');
       expect(lifted.status, lifted.text).toBe(200);
@@ -629,7 +649,11 @@ describe.skipIf(e.E2E_DB === '1')('delivery price before the shop opens', () => 
     await doDeleteMany(m.storeId, 'ShippingAreaRate', { storeId: m.storeId });
     expect((await goLive(m)).status).toBe(200);
     const set = (status: string) =>
-      call(`/stores/${m.storeId}/status`, { method: 'PATCH', token: su, body: { status } });
+      call(`/stores/${m.storeId}/status`, {
+        method: 'PATCH',
+        token: su,
+        body: status === 'suspended' ? { status, reason: 'a test suspension' } : { status },
+      });
     expect((await set('suspended')).status).toBe(200);
     const back = await set('active');
     expect(back.status, back.text).toBe(200);

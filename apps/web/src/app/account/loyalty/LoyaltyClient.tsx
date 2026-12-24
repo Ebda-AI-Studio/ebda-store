@@ -441,7 +441,7 @@ export default function LoyaltyClient() {
                 />
               </div>
               {loyaltyPoints.tier && (
-                <div className="text-right">
+                <div className="text-end">
                   <p className="text-sm text-muted-foreground mb-1">
                     {t('Membership Tier', 'مستوى العضوية')}
                   </p>
@@ -505,19 +505,19 @@ export default function LoyaltyClient() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm max-sm:[&_td:first-child]:whitespace-normal max-sm:[&_td]:px-2 max-sm:[&_th]:px-2">
               <thead>
-                <tr className="border-b bg-muted text-left">
-                  <th className="px-6 py-3 font-medium text-muted-foreground">
+                <tr className="border-b bg-muted text-start">
+                  <th className="px-6 py-3 text-start font-medium text-muted-foreground">
                     {t('Date', 'التاريخ')}
                   </th>
-                  <th className="px-6 py-3 font-medium text-muted-foreground">
+                  <th className="px-6 py-3 text-start font-medium text-muted-foreground">
                     {t('Type', 'النوع')}
                   </th>
-                  <th className="px-6 py-3 font-medium text-muted-foreground">
+                  <th className="px-6 py-3 text-start font-medium text-muted-foreground">
                     {t('Description', 'الوصف')}
                   </th>
-                  <th className="px-6 py-3 text-right font-medium text-muted-foreground">
+                  <th className="px-6 py-3 text-end font-medium text-muted-foreground">
                     {t('Points', 'النقط')}
                   </th>
                 </tr>
@@ -531,7 +531,7 @@ export default function LoyaltyClient() {
                         {formatDate(txn.createdAt)}
                       </td>
                       <td className="px-6 py-4">
-                        <span className="inline-block rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
+                        <span className="inline-block whitespace-nowrap rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">
                           {typeLabel(txn.type, language === 'ar' ? 'ar' : 'en')}
                         </span>
                       </td>
@@ -539,7 +539,7 @@ export default function LoyaltyClient() {
                         {descriptionLabel(txn.description, language === 'ar' ? 'ar' : 'en')}
                       </td>
                       <td
-                        className={`px-6 py-4 text-right font-semibold ${
+                        className={`px-6 py-4 text-end font-semibold ${
                           isPositive ? 'text-success-ink' : 'text-destructive-ink'
                         }`}
                       >

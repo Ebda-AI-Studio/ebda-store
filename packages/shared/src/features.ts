@@ -61,6 +61,9 @@ export const FEATURE_KEYS_ARRAY = [
   // Egypt ETA e-receipt connector (2026-10-26, Ruling ETA-1). Per-store, OFF by default, in NO plan
   // baseline: a super-admin StoreFeature override turns it on for a VAT-registered merchant.
   'eta_ereceipt',
+  // Card-company payout import (2026-12-22, row 629, Ruling PAYOUT-PAPERS-1): the file formats are not proven against a real
+  // settlement file yet, so it is in NO baseline (see BUSINESS_BASELINE_EXCLUSIONS) and only a super-admin override opens it.
+  'accounting.gateway_payouts',
   // Customer Intelligence hints (2026-10-29, CI-3, Ruling CI-10). Advise-never-block hints from the
   // store's own outcomes and the opted-in cohort: COD risk band on an order, a courier suggestion when
   // booking, a COD-amount suggestion card. In NO plan baseline: OFF for every store until the merchant
@@ -169,6 +172,15 @@ export interface FeatureDefinition {
 /** Filtered view of the registry: only features that are actually
  *  toggleable from the admin UI. Use this when rendering the features
  *  page or the "Coming soon" gates so dead toggles don't appear. */
+/**
+ * Features nobody can switch on yet, a super-admin included, with what must be built first. The switch refuses to turn on and
+ * the gated routes refuse every caller. Remove a key in the change that closes its last open point.
+ */
+export const LOCKED_FEATURES: Partial<Record<FeatureKey, string>> = {
+  'accounting.gateway_payouts':
+    'Card payout import stays off until it is approved for a first shop (PAYOUTS-OFF-MERGE-1223, register row 629).',
+};
+
 /** Super-admin matrix view: merchant-visible features plus the hidden ones
  *  explicitly marked `superAdminToggleable`. */
 export function getSuperAdminFeatures(): FeatureDefinition[] {
@@ -764,6 +776,21 @@ export const FEATURE_REGISTRY: Record<FeatureKey, FeatureDefinition> = {
     descriptionAr:
       'للتجار المسجّلين في ضريبة القيمة المضافة: إرسال كل طلب مدفوع لمصلحة الضرائب المصرية ' +
       'كإيصال إلكتروني باستخدام بيانات الدخول الخاصة بك.',
+    category: 'operations',
+    tier: 'extra',
+    hidden: true,
+    superAdminToggleable: true,
+  },
+  'accounting.gateway_payouts': {
+    key: 'accounting.gateway_payouts',
+    name: 'Accounting — Card payout import (unproven formats)',
+    nameAr: 'المحاسبة — استيراد تحويلات شركة الدفع (صيغ لم تُؤكد)',
+    description:
+      "Records a card company's payout file in the books: bank, fees and the card sales it settles. " +
+      'The file formats are not checked against a real file yet, so switch it on for a test store only.',
+    descriptionAr:
+      'تسجيل كشف تحويلات شركة الدفع في الدفاتر: البنك والرسوم ومبيعات الكروت اللي اتسوّت. ' +
+      'صيغ الملفات لسه ما اتأكدتش على ملف حقيقي، فشغّلها لمتجر تجريبي بس.',
     category: 'operations',
     tier: 'extra',
     hidden: true,

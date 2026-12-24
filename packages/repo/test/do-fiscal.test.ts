@@ -427,6 +427,65 @@ describe('COD-RECEIPT-ATOMIC-1: the cash flip and the receipt are one unit, and 
   });
 });
 
+describe('WORDS-HAND-PAID-1222: the sale document says how a payment recorded by hand was made', () => {
+  const methods = (r: ReturnType<typeof rig>) =>
+    (
+      r.raw
+        .prepare('SELECT doc_type t, payload FROM fiscal_documents ORDER BY rowid')
+        .all() as any[]
+    ).map(d => [d.t, JSON.parse(d.payload).paymentMethod]);
+
+  it.each([
+    ['bank_transfer', 'bank_transfer'],
+    ['cash', 'cash'],
+    ['instapay', 'instapay'],
+  ])('%s: the receipt and its refund receipt carry %s', (method, stored) => {
+    const r = rig();
+    ensurePaymentSchema(r.db);
+    const o = r.order();
+    r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [o], method }));
+    r.db.transactionSync(() =>
+      issueRefundDocument(r.db, { storeId: 's1', orderId: o, refundRef: 'r1', amount: 500, now: 2 })
+    );
+    expect(methods(r)).toEqual([
+      ['receipt', stored],
+      ['refund_receipt', stored],
+    ]);
+  });
+
+  it('cash collected on delivery stays cash on delivery', () => {
+    const r = rig();
+    const o = r.order();
+    r.raw
+      .prepare(
+        `INSERT INTO payments (id, order_id, provider, method, status, amount, currency, created_at, updated_at) VALUES ('p', ?, 'cod', 'cod', 'cod_pending', 1140, 'EGP', 1, 1)`
+      )
+      .run(o);
+    r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [o] }));
+    expect(methods(r)).toEqual([['receipt', 'cod']]);
+  });
+
+  it('a document issued before keeps what it says, also in its refund', () => {
+    const r = rig();
+    ensurePaymentSchema(r.db);
+    const o = r.order();
+    r.db.transactionSync(() =>
+      codMarkPaidOp(r.db, 's1', { orderIds: [o], method: 'bank_transfer' })
+    );
+    r.raw
+      .prepare(`UPDATE fiscal_documents SET payload = json_set(payload, '$.paymentMethod', 'cod')`)
+      .run();
+    r.db.transactionSync(() => codMarkPaidOp(r.db, 's1', { orderIds: [o] }));
+    r.db.transactionSync(() =>
+      issueRefundDocument(r.db, { storeId: 's1', orderId: o, refundRef: 'r1', amount: 500, now: 2 })
+    );
+    expect(methods(r)).toEqual([
+      ['receipt', 'cod'],
+      ['refund_receipt', 'cod'],
+    ]);
+  });
+});
+
 describe('COD-RECEIPT-ATOMIC-1: every DO path that turns a COD order paid issues the receipt', () => {
   const codRow = (r: ReturnType<typeof rig>, orderId: string) =>
     r.raw
@@ -461,7 +520,10 @@ describe('COD-RECEIPT-ATOMIC-1: every DO path that turns a COD order paid issues
       },
       confirmed: null,
     });
-    expect(out.alerts ?? []).toEqual([]);
+    // the one alert is the merchant's "paid online, do not collect cash" (LOOK-PAY-CHECK-1222): the order was a cash order
+    expect(out.alerts.map((a: { kind: string; orderId: string }) => [a.kind, a.orderId])).toEqual([
+      ['paid_online_cash_chosen', o],
+    ]);
     expect(r.docs().map(d => [d.order_id, d.number])).toEqual([[o, 'RCT-000001']]);
     // a replayed webhook issues nothing more
     op(r, 'paymentWebhook', {

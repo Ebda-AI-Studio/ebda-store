@@ -15,7 +15,10 @@
     "GET /stores/:storeId/shopify-import/:jobId",
     "GET /stores/:storeId/shopify-import/:jobId/items",
     "POST /stores/:storeId/shopify-import/:jobId/cancel",
-    "POST /stores/:storeId/shopify-import/:jobId/publish"
+    "POST /stores/:storeId/shopify-import/:jobId/publish",
+    "POST /stores/:storeId/shopify-import/:jobId/undo",
+    "GET /stores/:storeId/shopify-import/:jobId/removed",
+    "POST /stores/:storeId/shopify-import/:jobId/restore"
   ],
   "mcpTool": null,
   "planGate": "feature bulk_operations",
@@ -45,6 +48,6 @@
   ],
   "gaps": [
     "Help article comes later",
-    "No undo of a whole import: cancel stops a run, published products are unpublished by hand"
+    "Undo of a whole import soft-deletes only the draft products nobody changed (the removed route lists what can still come back, for 30 days, and the restore route brings one back with the usual plan, SKU and barcode checks; no screen shows them); a product that is published, sold, named in an offer or edited is kept and listed. Text and a category that only the AI filled in do not count as an edit. Collections and pages are never deleted: they stay as they are, hidden ones stay hidden and are listed, and a later import of the same shop uses them again. It has no button in the dashboard yet"
   ]
 }

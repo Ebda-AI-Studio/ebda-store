@@ -113,6 +113,16 @@ describe('LiveStep checklist', () => {
     expect(apiPost).toHaveBeenCalledWith('/api/v1/onboarding/stores/s1/go-live');
   });
 
+  it('after publishing the store link is the hero of the screen: large, not boxed (row 820, B2.5)', async () => {
+    setup({ productCount: 0 });
+    published();
+    fireEvent.click(screen.getByRole('button', { name: 'onboarding.flow.live.publish' }));
+    await screen.findByText('onboarding.flow.live.doneTitle');
+    const link = screen.getByTestId('live-link');
+    expect(link.className).toContain('text-2xl');
+    expect(link.parentElement!.className).not.toContain('border ');
+  });
+
   it('after publishing it offers the order-alerts button, and the iPhone step only on an iPhone (row 3245)', async () => {
     const ua = vi.spyOn(window.navigator, 'userAgent', 'get');
     try {
@@ -217,7 +227,7 @@ describe('LiveStep after publish', () => {
     const link = screen.getByText('mona.ebda.app');
     expect(link.tagName).toBe('BDI');
     expect(link.getAttribute('dir')).toBe('ltr');
-    expect(link.className).toContain('text-xl');
+    expect(link.className).toContain('text-2xl');
     const dash = screen.getByRole('link', { name: 'onboarding.flow.live.dashboard' });
     expect(dash.getAttribute('href')).toBe('/stores/s1');
     expect(dash.className).toContain('bg-primary');

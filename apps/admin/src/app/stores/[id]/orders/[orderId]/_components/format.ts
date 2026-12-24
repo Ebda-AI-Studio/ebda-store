@@ -1,6 +1,7 @@
 import type { AddressJson } from './types';
 
 import { formatMoney as formatMoneyShared, REGION } from '@ebda/shared';
+import { storeTimeZone } from '@/lib/store-time';
 
 /**
  * One money format for the admin order pages and the storefront (QA-D4): `4,850 ج.م` in Arabic,
@@ -187,5 +188,6 @@ export function formatDateTime(iso: string | null | undefined, locale: string): 
     hour: 'numeric',
     minute: '2-digit',
     numberingSystem: 'latn', // Latin digits in both locales (issue 1971)
+    timeZone: storeTimeZone(),
   });
 }

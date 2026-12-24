@@ -64,6 +64,10 @@ const h = vi.hoisted(() => ({
         failed: Array<{ orderId: string; orderNumber: string; error: string }>;
       }> => ({ repaired: [], failed: [] })
     ),
+    booksPlan: vi.fn(async (a: { allowed: boolean }) => a),
+    booksAlertsSent: vi.fn(async (_a: { stuckOrderIds: string[]; trimmedIds: string[] }) => ({
+      confirmed: 1,
+    })),
     journalStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
     codReceiptStaleCount: vi.fn(async () => ({ missing: 0, countedAt: Date.now() })),
     codReceiptRepair: vi.fn(
@@ -119,11 +123,13 @@ const h = vi.hoisted(() => ({
   reconcileSku: vi.fn(async () => ({ reconciled: false, diff: 0 })),
   userRow: null as Record<string, unknown> | null,
   sendConfirmation: vi.fn(async () => undefined),
+  sendPaymentSuccess: vi.fn(async () => undefined),
   sendShipped: vi.fn(async () => undefined),
   sendRefunded: vi.fn(async () => undefined),
   createShipment: vi.fn(async () => ({ id: 'sh1', status: 'created' })),
   send: vi.fn(async () => undefined),
   sendAlert: vi.fn(async () => 'sent'),
+  featureEnabled: vi.fn(async (_storeId: string, _key: string) => true),
   sendStoreEvents: vi.fn(async () => undefined),
   handleWebhook: vi.fn(async () => ({ success: true, status: 'completed', orderId: 'o1' })),
   inbox: {
@@ -183,7 +189,7 @@ vi.mock('@api/lib/wa/events', () => ({
   sendStoreEvents: h.sendStoreEvents,
 }));
 vi.mock('@api/services/feature.service', () => ({
-  featureService: { isFeatureEnabled: async () => true },
+  featureService: { isFeatureEnabled: h.featureEnabled },
 }));
 vi.mock('@api/services/sentry.service', () => ({
   SentryService: { captureException: vi.fn(), captureMessage: vi.fn() },
@@ -218,6 +224,7 @@ vi.mock('@api/services/onesignal.service', () => ({
 vi.mock('@api/services/email.service', () => ({
   EmailService: {
     sendOrderConfirmation: h.sendConfirmation,
+    sendPaymentSuccess: h.sendPaymentSuccess,
     sendOrderShipped: h.sendShipped,
     sendOrderRefunded: h.sendRefunded,
     sendOrderCancelledNotCharged: vi.fn(async () => undefined),
@@ -447,6 +454,81 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
     await handleOrderCreatedStuckSweep(step, alarm);
     expect(h.sendAlert).not.toHaveBeenCalled();
   });
+  it('an entry the store could not post by itself pages P1 with the order and the reason (row 3361)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    const booksStuck = [{ orderId: 'o1', attempts: 3, code: 'ACCOUNT_MISSING' }];
+    h.money.journalRepairSales.mockResolvedValueOnce({
+      repaired: [],
+      failed: [],
+      booksStuck,
+    } as never);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(1);
+    expect(h.sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: 'p1',
+        source: 'books.outbox.stuck',
+        context: expect.objectContaining({ orders: booksStuck }),
+      })
+    );
+    expect(h.money.booksAlertsSent).toHaveBeenCalledWith({
+      stuckOrderIds: ['o1'],
+      trimmedIds: [],
+    });
+  });
+  it('a books alert that was not delivered is not marked as told: the next hourly run sends it again (row 3361)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    // the store reports both until `booksAlertsSent` names them (proved on workerd: books-outbox.test.ts)
+    const report = {
+      repaired: [],
+      failed: [],
+      booksStuck: [{ orderId: 'o1', attempts: 3, code: 'ACCOUNT_MISSING' }],
+      booksTrimmed: [{ id: 't1', kind: 'refund_journal_clamped', orderId: 'o2', body: 'trimmed' }],
+    };
+    h.money.journalRepairSales.mockResolvedValueOnce(report as never);
+    // `sendAlert` answers 'failed', it does not throw; a throw counts the same
+    h.sendAlert.mockResolvedValueOnce('failed').mockRejectedValueOnce(new Error('network'));
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(2);
+    expect(h.money.booksAlertsSent).not.toHaveBeenCalled();
+
+    h.money.journalRepairSales.mockResolvedValueOnce(report as never);
+    await handleOrderCreatedStuckSweep(step, alarm);
+    expect(h.sendAlert).toHaveBeenCalledTimes(4);
+    expect(h.money.booksAlertsSent).toHaveBeenCalledTimes(1);
+    expect(h.money.booksAlertsSent).toHaveBeenCalledWith({
+      stuckOrderIds: ['o1'],
+      trimmedIds: ['t1'],
+    });
+  });
+  it('a store that posts its own books follows its plan; a store without the switch is not asked (row 3361)', async () => {
+    h.doDb.order.findMany.mockResolvedValue([]);
+    const seen = (booksPlanOff?: boolean) =>
+      h.money.journalRepairSales.mockResolvedValueOnce({
+        repaired: [],
+        failed: [],
+        ...(booksPlanOff === undefined ? {} : { booksPlanOff }),
+      } as never);
+    const run = () => handleOrderCreatedStuckSweep(step, alarm);
+    seen();
+    await run();
+    expect(h.featureEnabled).not.toHaveBeenCalled();
+    h.featureEnabled.mockResolvedValueOnce(false);
+    seen(false);
+    await run();
+    expect(h.featureEnabled).toHaveBeenCalledWith(DO_STORE, 'accounting.basic');
+    expect(h.money.booksPlan).toHaveBeenLastCalledWith({ allowed: false });
+    seen(true);
+    await run();
+    expect(h.money.booksPlan).toHaveBeenLastCalledWith({ allowed: true });
+    // nothing changed, and a failed look-up: nothing is written
+    seen(false);
+    await run();
+    h.featureEnabled.mockRejectedValueOnce(new Error('platform down'));
+    seen(false);
+    await run();
+    expect(h.money.booksPlan).toHaveBeenCalledTimes(2);
+  });
   it('store credit that was never booked pages P1 once a day and repairs nothing (row 3322)', async () => {
     h.doDb.order.findMany.mockResolvedValue([]);
     const counted = (countedAt: number) =>
@@ -470,6 +552,11 @@ describe('order-created-stuck-sweep: journal reconcile (Ruling JOURNAL-RECONCILE
       })
     );
     expect(h.money.journalRefund).not.toHaveBeenCalled();
+    // row 3466: the repair books store-credit returns since #1606, so the alert sends the person there and says what it leaves
+    const { body } = h.sendAlert.mock.calls[0]![0] as unknown as { body: string };
+    expect(body).toContain('/admin/accounting/refund-journal-repair');
+    expect(body).toContain('given without a return is not booked by it');
+    expect(body).not.toContain('Nothing is repaired automatically');
     // the keyed replay later the same day does not page again
     h.sendAlert.mockClear();
     h.money.journalStaleCount.mockResolvedValueOnce(counted(Date.now() - 60 * 60_000));
@@ -1128,6 +1215,30 @@ describe('a typed-in order (no language of its own) is told in the right languag
     expect(h.sendConfirmation.mock.calls[0]![2]).toBe(expected);
     expect((dispatch.mock.calls[0]![2] as { locale?: string }).locale).toBe(expected);
   });
+
+  // A phone order gets its first confirmation when the merchant marks it paid: a hand-made payment (cash, bank transfer) carries
+  // the cash on delivery provider, but nothing is left to collect and the shopper has nothing to confirm.
+  it.each([
+    ['still to be collected', 'unpaid', true],
+    ['already paid', 'paid', false],
+  ])(
+    'order confirmation, cash on delivery %s: asks to confirm = %s',
+    async (_n, paymentStatus, asks) => {
+      h.userRow = buyer('ar');
+      h.doDb.order.findUnique.mockResolvedValue({ ...base, status: 'confirmed', paymentStatus });
+      h.money.orderNotifyClaim.mockResolvedValueOnce({ claimed: true });
+      await (orderCreated as unknown as Handler).handler({
+        event: {
+          name: 'order/created',
+          data: { orderId: 'o1', storeId: DO_STORE, paymentMethod: 'cod' },
+        },
+        step,
+      });
+      expect((h.sendConfirmation.mock.calls[0]![1] as { isCod?: boolean }).isCod).toBe(asks);
+      // The money is in: the shopper also gets the one "payment received" mail (PAID-MAIL-ONCE-1222).
+      expect(h.sendPaymentSuccess).toHaveBeenCalledTimes(paymentStatus === 'paid' ? 1 : 0);
+    }
+  );
 
   it.each(cases)('order shipped, %s', async (_n, account, expected) => {
     const dispatch = vi.mocked(notificationDispatcher.dispatch);

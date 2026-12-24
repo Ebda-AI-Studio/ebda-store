@@ -2,6 +2,16 @@
   "$comment": "Spec for scripts/defence-mutation-record.mjs. Each entry removes ONE security defence and names the single test that must then fail. `find` must occur EXACTLY once in `source` — the runner errors out otherwise, so a refactor that moves a defence breaks this loudly instead of silently scoring it green.",
   "defences": [
     {
+      "id": "d1-platform-router-tenant-scope",
+      "domain": "tenant / RLS",
+      "tier": "unit",
+      "why": "the platform router answers D1 models before RLS and the Prisma tenant guard, so without scopeForD1 an unfiltered read under store A returns every store's rows",
+      "source": "apps/api/src/services/platform/router.ts",
+      "find": "const callArgs = scoped.args === args[0] ? args : [scoped.args, ...args.slice(1)];",
+      "replace": "const callArgs = args;",
+      "test": "tests/unit/d1-scope-for-d1.test.ts"
+    },
+    {
       "id": "r2-cleanup-isstillreferenced-rls-bypass",
       "domain": "tenant / RLS",
       "tier": "unit",
@@ -1047,7 +1057,7 @@
       "tier": "unit",
       "why": "the admin mount check posts a credential-less /auth/refresh for every anonymous /login load again, draining the shared <ip>-refresh-anon and IP-wide refresh buckets the signed-in sessions behind the same office/carrier IP renew from (#2095, #2163)",
       "source": "apps/admin/src/lib/api.ts",
-      "find": "  if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };",
+      "find": "  if (!isLeftover && !hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };",
       "replace": "",
       "test": "tests/unit/anonymous-visitor-no-refresh.test.ts"
     },
@@ -1057,7 +1067,7 @@
       "tier": "unit",
       "why": "same as admin-anon-mount-no-refresh, on the orders PWA — the third frontend that must not diverge (Ruling P2-B2-5)",
       "source": "apps/orders/src/lib/api.ts",
-      "find": "  if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };",
+      "find": "  if (!isLeftover && !hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };",
       "replace": "",
       "test": "tests/unit/anonymous-visitor-no-refresh.test.ts"
     },
@@ -1774,20 +1784,20 @@
     {
       "id": "money-provider-toggle-enable-gate",
       "domain": "money / payment / refund",
-      "tier": "integration",
+      "tier": "unit",
       "why": "the store toggle route enables a gateway without a current passing Test connection",
       "source": "apps/api/src/routes/payment-settings.routes.ts",
-      "find": "        assertEnableAllowed(existing, {\n          storeActivated: await isProviderActivatedForStore(storeId, existing.provider),\n        });",
+      "find": "        assertEnableAllowed(existing);",
       "replace": "        void existing;",
-      "test": "tests/integration/provider-connect-routes.test.ts"
+      "test": "tests/unit/provider-connect-routes-on-do.test.ts"
     },
     {
       "id": "money-webhook-per-store-url-crosscheck",
       "domain": "money / payment / refund",
       "tier": "integration",
-      "why": "a valid delivery posted to another store's per-store webhook URL is processed as if that store's URL were authoritative",
+      "why": "a validly signed delivery that names another store's payment is answered differently from an unknown payment, so a caller can tell which references exist in other stores",
       "source": "apps/api/src/routes/webhook.routes.ts",
-      "find": "    if (urlStoreId && urlStoreId !== storeIdForWebhook) {",
+      "find": "    if (!owner || owner !== urlStoreId) {",
       "replace": "    if (false) {",
       "test": "tests/integration/egypt-gateway-webhooks.test.ts"
     },
@@ -1937,8 +1947,8 @@
       "tier": "integration",
       "why": "forgot-password answers a registered address differently from an unknown one, so the reset form becomes an account-existence oracle for every merchant and shopper",
       "source": "apps/api/src/routes/auth.routes.ts",
-      "find": "            details: { email: maskEmail(parsed.data.email) },\n            ip: req.ip,\n            userAgent: req.headers['user-agent'],\n          });\n        }",
-      "replace": "            details: { email: maskEmail(parsed.data.email) },\n            ip: req.ip,\n            userAgent: req.headers['user-agent'],\n          });\n          res.json({ success: true, data: { message: 'Reset link sent.' } });\n          return;\n        }",
+      "find": "              logger.warn({ err, userId: found.userId }, 'password-reset audit row failed')\n            )\n          );\n        }",
+      "replace": "              logger.warn({ err, userId: found.userId }, 'password-reset audit row failed')\n            )\n          );\n          res.json({ success: true, data: { message: 'Reset link sent.' } });\n          return;\n        }",
       "test": "tests/integration/merchant-password-reset.test.ts"
     },
     {
@@ -1947,8 +1957,8 @@
       "tier": "integration",
       "why": "Kashier's signature does not cover `event`, so a relabelled genuine delivery (pay -> refund) would be applied as the label says instead of as Kashier records it",
       "source": "apps/api/src/services/payment-providers/payment.factory.ts",
-      "find": "    if (p.confirmWebhook) {",
-      "replace": "    if (false as boolean) {",
+      "find": "    if (p.confirmWebhook) {\n      webhookData = await confirmBeforeApply(",
+      "replace": "    if (false as boolean) {\n      webhookData = await confirmBeforeApply(",
       "test": "tests/integration/egypt-gateway-webhooks.test.ts"
     },
     {
@@ -1974,12 +1984,12 @@
     {
       "id": "shipment-pickup-claim-race-recovery",
       "domain": "idempotency",
-      "tier": "integration",
+      "tier": "unit",
       "why": "two concurrent pickup requests would surface a raw unique violation instead of returning the one live pickup (and a retry could book a second courier)",
       "source": "apps/api/src/services/shipment-pickup.service.ts",
       "find": "      if (winner) return { pickup: winner, created: false };",
       "replace": "      if (false as boolean && winner) return { pickup: winner!, created: false };",
-      "test": "tests/integration/shipment-pickup.test.ts"
+      "test": "tests/unit/shipment-pickup-on-do.test.ts"
     },
     {
       "id": "kashier-guest-customer-reference",
@@ -2014,12 +2024,12 @@
     {
       "id": "consent-legal-ack-rejects-impersonation",
       "domain": "consent",
-      "tier": "integration",
+      "tier": "unit",
       "why": "a support super admin impersonating a merchant records a `notice_ack` LEGAL acceptance in the merchant's name: consent the merchant never gave (Ruling LEGAL-4, amendment A5)",
       "source": "apps/api/src/routes/legal-policy.routes.ts",
       "find": "  '/ack',\n  authenticate,\n  rejectImpersonated,\n",
       "replace": "  '/ack',\n  authenticate,\n",
-      "test": "tests/integration/legal-notices.test.ts"
+      "test": "tests/unit/legal-notices-on-d1.test.ts"
     },
     {
       "id": "consent-legal-ack-material-only",
@@ -2747,8 +2757,8 @@
       "tier": "integration",
       "why": "the cart stops storing the server-read quote, so the \"price updated\" notice and the PRICE_CHANGED refusal can never fire",
       "source": "apps/api/src/services/cart.service.ts",
-      "find": "            ...(quote ?? {}),\n          },\n        });\n      }\n    };\n\n    if (hasTenantContext()) {\n      // Already inside the request-scoped tenant transaction opened by\n      // `tenantContext` middleware.",
-      "replace": "          },\n        });\n      }\n    };\n\n    if (hasTenantContext()) {\n      // Already inside the request-scoped tenant transaction opened by\n      // `tenantContext` middleware.",
+      "find": "            quantity,\n            ...(quote ?? {}),\n",
+      "replace": "            quantity,\n",
       "test": "tests/integration/gold-checkout.test.ts"
     },
     {
@@ -2957,7 +2967,7 @@
       "tier": "unit",
       "why": "the spot quote's own timestamp is no longer checked, so a frozen feed counts as a live price",
       "source": "apps/api/src/services/gold-rate/feed/gold-api.ts",
-      "find": "if (!isFreshQuoteTime(atMs, nowMs, MAX_QUOTE_AGE_MS)) return null;",
+      "find": "if (!isFreshQuoteTime(atMs, nowMs, MAX_QUOTE_AGE_MS))\n      return rejectQuote(report, { code: 'quote-time' });",
       "replace": "",
       "test": "tests/unit/gold-rate-feed.test.ts"
     },
@@ -2967,7 +2977,7 @@
       "tier": "unit",
       "why": "the USD/EGP file's own timestamp is no longer checked, so a frozen currency file counts as current",
       "source": "apps/api/src/services/gold-rate/feed/er-api.ts",
-      "find": "if (!isFreshQuoteTime(atMs, nowMs, MAX_FX_AGE_MS)) return null;",
+      "find": "if (!isFreshQuoteTime(atMs, nowMs, MAX_FX_AGE_MS))\n      return rejectQuote(report, { code: 'quote-time' });",
       "replace": "",
       "test": "tests/unit/gold-rate-feed.test.ts"
     },

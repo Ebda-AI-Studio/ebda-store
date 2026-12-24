@@ -56,6 +56,9 @@ async function openBuilder(page: Page) {
   await page.goto(`/stores/${STORE_ID}/builder`);
   await expect(page.getByTestId('builder')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('html')).toHaveAttribute('dir', locale() === 'ar' ? 'rtl' : 'ltr');
+  // `next dev` paints its own badge (<nextjs-portal>) over the bottom corner, and keeps the "Issues" one even with
+  // devIndicators off. It is not admin UI and it takes clicks on the controls under it at 390 and 820 px.
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
 }
 
 async function structure(page: Page) {
@@ -386,9 +389,6 @@ test('section design: typography and dividers are editors in the panel, never a 
   await page.getByTestId('tree-select-categories').click();
   await settings(page);
   await page.getByRole('tab', { name: L('التصميم', 'Design') }).click();
-  // `next dev` paints its own indicator (<nextjs-portal>) over the page. It is not admin UI, and with Next 16.5 it took the
-  // click on the row below at 390 and 820 px ("nextjs-portal ... intercepts pointer events"), so hide it as the tap-target suite does.
-  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
   // typography and dividers sit in the collapsed "Advanced" group of the design tab (#397): open it
   await page.getByTestId('advanced-design').getByRole('button').first().click();
   await expect(page.getByTestId('section-typography-field')).toBeVisible();
@@ -875,6 +875,8 @@ test('page settings: filters on the collection page start from the baseline, car
   await expect(page.getByTestId('page-settings-cartPage')).toBeVisible();
   await expect(page.getByTestId('page-settings-checkoutPage')).toBeVisible();
   // the cards belong to the home page: this page points there
+  // hide the `next dev` indicator (not admin UI), as above: it takes the click on this link at 390
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
   await page.getByTestId('page-settings-to-home').click();
   await expect(page).not.toHaveURL(/page=/);
   await expect(page.getByTestId('builder')).toBeVisible();
@@ -1005,4 +1007,80 @@ test('Leave in the unsaved-changes dialog really leaves the editor', async ({ pa
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: L('اخرج من غير حفظ', 'Leave without saving') }).click();
   await expect(page).not.toHaveURL(/\/builder/);
+});
+
+// Register 3552/3408: a real browser delivers a burst of keys with no yield between them. A state write per keystroke was a
+// nested update per key, so React stopped at 50 (#185) and the 53rd letter vanished from the slide's text.
+test('a slide text field keeps every letter of a long burst of keystrokes', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', m => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', e => errors.push(e.message));
+  await openBuilder(page);
+  await structure(page);
+  await page.locator('[data-testid^="tree-block-hero-"] button').first().click();
+  await settings(page);
+  const field = page.getByTestId('field-alt');
+  const text = 'Grey ring on soft grey velvet cushion with studio light, seen from above';
+  await field.evaluate((el, value) => {
+    const input = el as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    for (const ch of Array.from(value)) {
+      set.call(input, input.value + ch);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }, text);
+  await expect(field).toHaveValue(text);
+  // and as real key events with no pause between them
+  await field.fill('');
+  await field.pressSequentially(text, { delay: 0 });
+  await expect(field).toHaveValue(text);
+  expect(errors.filter(e => /Maximum update depth|#185/.test(e))).toEqual([]);
+});
+
+test('a message raised while the gallery is open shows above it and can be closed', async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await openLookPane(page);
+  await pickVitrine(page);
+  await page.route(`**/stores/${STORE_ID}/look/preview`, r =>
+    r.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: { code: 'INTERNAL', message: 'no' } }),
+    })
+  );
+  await page.getByTestId('look-preview').click();
+  const message = page.locator('[data-toast-region] [role="alert"]');
+  await expect(message).toBeVisible();
+  // a real click: it fails when the dialog covers the message or leaves it inert
+  await message.getByRole('button').click({ timeout: 4_000 });
+  await expect(message).toHaveCount(0);
+  await expect(page.getByTestId('look-preview')).toBeVisible();
+});
+
+test('a sign-in step-up asked over the gallery opens on top of it and can be answered', async ({
+  page,
+}) => {
+  await openBuilder(page);
+  await openLookPane(page);
+  await pickVitrine(page);
+  await page.route(`**/stores/${STORE_ID}/look/preview`, r =>
+    r.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: false, error: { code: 'STEP_UP_REQUIRED', message: 'no' } }),
+    })
+  );
+  await page.getByTestId('look-preview').click();
+  const password = page.locator('#stepup-password');
+  // typing and clicking both fail while the gallery covers the prompt or leaves it inert
+  await password.click({ timeout: 8_000 });
+  await password.fill('x');
+  await expect(password).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(password).toHaveCount(0);
+  await expect(page.getByTestId('look-preview')).toBeVisible();
 });

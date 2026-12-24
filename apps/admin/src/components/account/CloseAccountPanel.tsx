@@ -1,5 +1,6 @@
 'use client';
 
+import { storeDeletionHeld } from '@ebda/shared';
 import { useState } from 'react';
 import { Input, useToast } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
@@ -9,8 +10,8 @@ import { useT } from '../../i18n/useT';
 /**
  * Security settings: the merchant / staff "close my account" button (M-024, Ruling M024-1, plan row 33 / S2c). It calls
  * `POST /auth/me/close-account`, which runs the PDPL erasure job when `PDPL_CF_ERASURE_ENABLED` is on. Irreversible, so the
- * button stays disabled until the person types the confirmation word. The server owns every refusal (live billed store,
- * money in flight, flag off = 503 ERASURE_NOT_ENABLED with an honest bilingual message) and its message is shown as is; a
+ * button stays disabled until the person types the confirmation word. The server owns every refusal (a store still
+ * owned, flag off = 503 ERASURE_NOT_ENABLED with an honest bilingual message) and its message is shown as is; a
  * success ends the session (the server already cleared the cookies).
  */
 export function CloseAccountPanel({ onClosed }: { onClosed: () => void }) {
@@ -41,7 +42,9 @@ export function CloseAccountPanel({ onClosed }: { onClosed: () => void }) {
       <h2 id="close-account-title" className="text-lg font-semibold">
         {t('title')}
       </h2>
-      <p className="text-sm text-muted-foreground">{t('description')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(storeDeletionHeld() ? 'heldDescription' : 'description')}
+      </p>
       <div className="grid gap-2 sm:max-w-sm">
         <label className="text-sm" htmlFor="close-account-confirm">
           {t('confirmLabel', { word: t('confirmWord') })}

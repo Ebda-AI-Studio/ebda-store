@@ -1,3 +1,4 @@
+import { localizedName } from '@ebda/shared';
 import { escapeHtml } from './_util';
 import { EMAIL_THUMB_SIZE, emailImage } from './_layout';
 
@@ -38,7 +39,7 @@ export const reviewRequestTemplate = {
       ? `<p style="text-align:center;margin:16px 0;">
            ${emailImage({
              src: headline.productImage,
-             alt: headline.productName,
+             alt: localizedName(headline.productName, headline.productNameAr, false),
              width: EMAIL_THUMB_SIZE + 16,
              height: EMAIL_THUMB_SIZE + 16,
              radius: 10,
@@ -56,7 +57,7 @@ export const reviewRequestTemplate = {
                  item =>
                    `<li style="margin:8px 0;">
                       <a href="${escapeHtml(item.reviewLink)}" style="color:var(--brand);">
-                        Review ${escapeHtml(item.productName)}
+                        Review ${escapeHtml(localizedName(item.productName, item.productNameAr, false))}
                       </a>
                     </li>`
                )
@@ -71,7 +72,7 @@ export const reviewRequestTemplate = {
       ${headlineImg}
       <p style="margin:24px 0;">
         <a href="${escapeHtml(headline.reviewLink)}" class="button">
-          Review ${escapeHtml(headline.productName)}
+          Review ${escapeHtml(localizedName(headline.productName, headline.productNameAr, false))}
         </a>
       </p>
       ${additionalItems}
@@ -84,7 +85,7 @@ export const reviewRequestTemplate = {
   ar: (d: ReviewRequestData, _storeName: string) => {
     const headline = d.items[0];
     const rest = d.items.slice(1);
-    const headlineName = headline.productNameAr || headline.productName;
+    const headlineName = localizedName(headline.productName, headline.productNameAr, true);
 
     const headlineImg = headline.productImage
       ? `<p style="text-align:center;margin:16px 0;">
@@ -105,7 +106,7 @@ export const reviewRequestTemplate = {
            <ul style="padding-inline-start:20px;">
              ${rest
                .map(item => {
-                 const name = item.productNameAr || item.productName;
+                 const name = localizedName(item.productName, item.productNameAr, true);
                  return `<li style="margin:8px 0;">
                            <a href="${escapeHtml(item.reviewLink)}" style="color:var(--brand);">
                              قيّم ${escapeHtml(name)}

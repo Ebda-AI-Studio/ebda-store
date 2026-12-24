@@ -81,6 +81,11 @@ describe('scheduled workflows alert on failure', () => {
       const needs = (text.match(/needs:\s*\[([^\]]*)\]/) ?? [])[1] ?? '';
       for (const o of others) expect(needs, `${f}: notifier does not need ${o}`).toContain(o);
       expect(text, 'least privilege').toMatch(/issues:\s*write/);
+      // a called workflow sees only the secrets it is handed: without these two it opens an issue and never pages
+      for (const s of ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_ALERT_CHAT_ID'])
+        expect(text, `${f}: the notifier is not given ${s}`).toContain(
+          `${s}: \${{ secrets.${s} }}`
+        );
     });
   }
 

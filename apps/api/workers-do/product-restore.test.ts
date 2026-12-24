@@ -1,14 +1,38 @@
-import { describe, expect, it } from 'vitest';
-import { env, runInDurableObject } from 'cloudflare:test';
+import { describe, expect, it, vi } from 'vitest';
+import { applyD1Migrations, env, runInDurableObject } from 'cloudflare:test';
 import { createDoClient, encodeRpc } from '@ebda-src/repo';
+import { setCfBindings, type CfBindings } from '../src/cf/bindings';
 import type { StoreDO } from '../src/cf/store-do/store-do';
+import { ProductService } from '../src/services/product.service';
+
+// Keep the real store resolution and product writes; the plan and post-write effects are not under test here.
+vi.mock('../src/services/plan-limit.service', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  assertWithinLimit: async () => undefined,
+}));
+vi.mock('../src/lib/public-cache', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  invalidateStoreProductCaches: async () => undefined,
+}));
+vi.mock('../src/lib/search/reindex', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  requestStoreReindex: async () => undefined,
+}));
+vi.mock('../src/lib/inngest/send-after-commit', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  sendEventAfterCommit: async () => undefined,
+}));
 
 // The admin's Undo after a product delete (ProductService.restore) on the REAL store DO (SQLite). The service reads and
 // writes through the same prisma-lite client used here: (1) the lookup is tenant-scoped, so store B's id is invisible to
 // store A; (2) `deletedAt: { not: null }` finds only a soft-deleted row; (3) SKU uniqueness is PARTIAL (live rows only), so
 // a live product can hold the deleted one's SKU, and clearing deletedAt then violates the index: the reason restore
 // checks for a live holder first (409 SKU_TAKEN) instead of surfacing a raw SQLite error.
-const e = env as unknown as { STORE_DO: DurableObjectNamespace<StoreDO> };
+const e = env as unknown as {
+  STORE_DO: DurableObjectNamespace<StoreDO>;
+  PLATFORM_DB: D1Database;
+  TEST_PLATFORM_MIGRATIONS: unknown[];
+};
 const A = 'restore-a';
 const B = 'restore-b';
 const stubFor = (name: string) => e.STORE_DO.get(e.STORE_DO.idFromName(name));
@@ -47,6 +71,45 @@ async function seed(store: string) {
 }
 
 describe('product restore on the store DO', () => {
+  it('returns 404 to store A without reviving B’s deleted product; B can restore that exact ID', async () => {
+    const a = crypto.randomUUID();
+    const b = crypto.randomUUID();
+    const deletedAt = '2026-11-01T00:00:00.000Z';
+    setCfBindings(e as unknown as CfBindings);
+    await applyD1Migrations(e.PLATFORM_DB, e.TEST_PLATFORM_MIGRATIONS as never);
+    for (const store of [a, b]) {
+      await e.PLATFORM_DB.prepare(
+        `INSERT INTO stores (id, name, slug, owner_id, storage_backend, status, created_at, updated_at)
+         VALUES (?1, 'Shop', ?1, ?2, 'do', 'active', ?3, ?3)`
+      )
+        .bind(store, `owner-${store}`, Date.now())
+        .run();
+      await seed(store);
+    }
+
+    const id = `del-${b}`;
+    const readDeletedRow = (store: string) =>
+      runInDurableObject(stubFor(store), (_i, state) =>
+        state.storage.sql
+          .exec('SELECT id, store_id, deleted_at FROM products WHERE id = ?', `del-${store}`)
+          .one()
+      );
+    // The other DO tests need the SKU conflict; free B's SKU so the owner restore is a positive control.
+    await runInDurableObject(stubFor(b), (_i, state) => {
+      state.storage.sql.exec('UPDATE products SET sku = NULL WHERE id = ?', `live-${b}`);
+    });
+
+    await expect(ProductService.restore(a, id)).rejects.toMatchObject({
+      statusCode: 404,
+      code: 'NOT_FOUND',
+    });
+    expect(await readDeletedRow(b)).toEqual({ id, store_id: b, deleted_at: deletedAt });
+
+    await expect(ProductService.restore(b, id)).resolves.toEqual({ name: 'Deleted' });
+    expect(await readDeletedRow(b)).toEqual({ id, store_id: b, deleted_at: null });
+    expect(await readDeletedRow(a)).toEqual({ id: `del-${a}`, store_id: a, deleted_at: deletedAt });
+  });
+
   it('finds only a soft-deleted row of its own store; store B cannot see store A rows; a live row is not found', async () => {
     await seed(A);
     await seed(B);

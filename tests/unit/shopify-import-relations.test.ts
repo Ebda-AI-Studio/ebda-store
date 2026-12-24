@@ -5,7 +5,7 @@ import {
   IMPORTER_OR_SYSTEM_RELATIONS,
   MERCHANT_RELATIONS,
   TO_ONE_RELATIONS,
-} from '../../apps/api/src/services/shopify-import.service';
+} from '../../apps/api/src/lib/shopify/product-relations';
 
 // The Shopify importer deletes a half-made draft only when nothing of the merchant's is attached to it. "Attached" is every relation
 // of the Product model. This test reads the relations from schema.prisma and fails when one is added (or removed) and the importer's

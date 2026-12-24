@@ -51,3 +51,27 @@ export async function clearSent(key: string): Promise<void> {
     throw new SentinelStoreUnavailableError(err);
   }
 }
+
+const FEED_OK_KEY = 'gold:feed:last-ok';
+/** Past this since the last answered fetch the "every source is down" alert pages; before it, it is information (GOLD-FEED-PAGE-12H-1221). */
+export const FEED_PAGE_AFTER_MS = 12 * 60 * 60 * 1000;
+
+/** Remember when the feed last answered (ok or disagree). Never throws: a missing store only means the next down run pages. */
+export async function markFeedOk(nowMs: number): Promise<void> {
+  try {
+    await client().set(FEED_OK_KEY, String(nowMs), 'EX', TTL_SECONDS);
+  } catch {
+    /* unknown last-ok = the next down run pages, which is the safe side */
+  }
+}
+
+/** When the feed last answered, or null when unknown (no store, no key, a bad value). */
+export async function lastFeedOkAt(): Promise<number | null> {
+  try {
+    const v = await client().get(FEED_OK_KEY);
+    const n = v === null ? NaN : Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}

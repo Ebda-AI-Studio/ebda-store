@@ -22,6 +22,7 @@ import { ServiceWorkerRegistration } from '../components/ServiceWorkerRegistrati
 import { SkipLink } from '../components/SkipLink';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { PushNotificationPrompt } from '../components/PushNotificationPrompt';
+import { InstallAppMessage } from '../components/InstallAppMessage';
 import { TypographyProbe } from '../components/TypographyProbe';
 import { SnowMount } from '../components/SnowMount';
 import { AffiliateTracker } from '../components/AffiliateTracker';
@@ -702,6 +703,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                               {store.isDemo && <DemoLookBar activeLook={store.look} />}
                               <div id="main-content">{children}</div>
                               <PushNotificationPrompt />
+                              <InstallAppMessage />
                               {/* Seasonal snow (SNOW-EFFECT-1216): renders nothing unless the merchant turned it on and
                               every gate holds; the layer is a separate chunk loaded after idle. */}
                               <SnowMount />

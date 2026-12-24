@@ -45,7 +45,7 @@ export function ReorderRow({
   titleAr?: string;
   limit?: number;
   pack: TemplateId;
-  onAddToCart: (productId: string) => Promise<void>;
+  onAddToCart: (productId: string) => Promise<boolean | void>;
   /** The wrapping <section> the page gives every row (spacing classes, background, data attribute). */
   sectionProps: React.HTMLAttributes<HTMLElement> & Record<string, unknown>;
 }) {
@@ -67,7 +67,11 @@ export function ReorderRow({
         const idsRes = await api.getReorderProductIds();
         const ids = idsRes.success ? (idsRes.data?.productIds ?? []) : [];
         if (ids.length === 0) return live && setProducts(null);
-        const listRes = await api.getProducts({ ids: ids.join(','), limit: String(ids.length) });
+        const listRes = await api.getProducts({
+          ids: ids.join(','),
+          limit: String(ids.length),
+          facets: '0',
+        });
         const list = listRes.success ? (listRes.data?.products ?? []) : [];
         const row = orderedBuyable(ids, list)
           .slice(0, limit ?? 12)

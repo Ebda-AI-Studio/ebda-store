@@ -28,6 +28,10 @@ export interface AuditEntry {
   details?: unknown;
   ip?: string | null;
   userAgent?: string | null;
+  /** Fixed by the caller (`fixedAuditId`) when the same fact can be written twice: the second write lands on the first row. */
+  id?: string;
+  /** Epoch ms the fact happened, when that is not now (a repeat that finishes a missing record). */
+  createdAt?: number;
 }
 
 /** An entry with its identity fixed: what is queued and replayed. `createdAt` is epoch ms. */
@@ -182,7 +186,11 @@ export async function appendAudit(
   entry: AuditEntry,
   pgInsert: (row: AuditRow) => Promise<void>
 ): Promise<void> {
-  const row: AuditRow = { ...entry, id: randomUUID(), createdAt: Date.now() };
+  const row: AuditRow = {
+    ...entry,
+    id: entry.id ?? randomUUID(),
+    createdAt: entry.createdAt ?? Date.now(),
+  };
   let targets: Target[];
   try {
     targets = await withCap(auditTargets(row));

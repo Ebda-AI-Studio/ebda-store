@@ -9,10 +9,10 @@
  * 2026-10-15). Stock flags come from `enrichStockFlags`, the same function the
  * listing uses, so a wishlist card and a listing card never disagree.
  *
- * Prices stay in this surface's own unit (major, via `fromMinor`), variant
- * prices included, so the card's "From <min>" headline compares like with like.
+ * Prices are piastres, as in every storefront payload: the shop's one price
+ * formatter takes piastres. This projection used to send pounds, so a 250 EGP
+ * scarf read 2.50 (WISHLIST-UNIT-1222).
  */
-import { fromMinor } from '@ebda/shared';
 import { enrichStockFlags } from './effective-inventory';
 
 /** Include/select fragment for the product relation of a wishlist item. */
@@ -74,8 +74,8 @@ export function wishlistCardProduct(p: WishlistProductRow) {
     name: p.name,
     nameAr: p.nameAr ?? undefined,
     slug: p.slug,
-    price: fromMinor(p.price),
-    compareAtPrice: p.compareAtPrice ? fromMinor(p.compareAtPrice) : undefined,
+    price: p.price,
+    compareAtPrice: p.compareAtPrice || undefined,
     // Merchant-authored card badge — the wishlist grid renders through
     // T.ProductGrid → the theme ProductCards, so this projection must
     // carry it or the badge silently disappears on this one surface.
@@ -87,8 +87,8 @@ export function wishlistCardProduct(p: WishlistProductRow) {
     acceptsBackorder: active && stock.acceptsBackorder,
     variants: p.variants.map(v => ({
       id: v.id,
-      price: v.price == null ? null : fromMinor(v.price),
-      compareAtPrice: v.compareAtPrice == null ? null : fromMinor(v.compareAtPrice),
+      price: v.price,
+      compareAtPrice: v.compareAtPrice,
     })),
     options: p.options,
     facts: p.facts,

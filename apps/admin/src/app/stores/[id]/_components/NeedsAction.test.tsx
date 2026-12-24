@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 
 const apiGet = vi.fn();
 vi.mock('../../../../lib/api', () => ({ apiGet: (...a: unknown[]) => apiGet(...a) }));
@@ -18,20 +18,39 @@ vi.mock('next/link', () => ({
   ),
 }));
 
-const feed = vi.hoisted(() => ({ items: [] as unknown[] }));
+const feed = vi.hoisted(() => ({
+  items: [] as unknown[],
+  loaded: true,
+  failed: false,
+  refresh: vi.fn(),
+}));
 vi.mock('../../../../hooks/useAttention', () => ({
-  useAttention: () => ({ items: feed.items, loaded: true, actionCount: feed.items.length }),
+  useAttention: () => ({ ...feed, actionCount: feed.items.length }),
 }));
 vi.mock('next-intl', () => ({ useLocale: () => 'ar' }));
+const plan = vi.hoisted(() => ({ seo: true, loadFailed: false }));
+vi.mock('../../../../hooks/useFeatures', () => ({
+  useFeatures: () => ({
+    // like the real hook: with no flags it answers true for everything
+    isEnabled: (k: string) => (k === 'seo' && !plan.loadFailed ? plan.seo : true),
+    isLoading: false,
+    loadFailed: plan.loadFailed,
+  }),
+}));
 
 import { NeedsAction } from './NeedsAction';
 
 const ok = (data: unknown) => Promise.resolve({ data, error: null });
-const fail = () =>
-  Promise.resolve({ data: null, error: { message: 'x', status: 500, code: 'SERVER_ERROR' } });
+const fail = (status = 500) =>
+  Promise.resolve({ data: null, error: { message: 'x', status, code: 'SERVER_ERROR' } });
 
 beforeEach(() => {
   feed.items = [];
+  feed.loaded = true;
+  feed.failed = false;
+  feed.refresh.mockReset();
+  plan.seo = true;
+  plan.loadFailed = false;
   apiGet.mockReset();
   cleanup();
 });
@@ -95,7 +114,7 @@ describe('dashboard "needs action" row', () => {
 
   it('says all clear when every count is zero', async () => {
     apiGet.mockImplementation(() =>
-      ok({ meta: { total: 0 }, products: [], stats: { pending: 0 } })
+      ok({ meta: { total: 0 }, products: [], stats: { pending: 0 }, metaTitle: 'x' })
     );
     render(<NeedsAction storeId="s1" />);
     await waitFor(() => expect(screen.getByText('allClear')).toBeTruthy());
@@ -109,14 +128,123 @@ describe('dashboard "needs action" row', () => {
     expect(screen.queryByText('allClear')).toBeNull();
   });
 
-  it('one failing count (a plan without returns) hides that tile only', async () => {
+  it.each([402, 403])(
+    'a count refused with %i (not in the plan) hides that tile and can still be all clear',
+    async status => {
+      apiGet.mockImplementation((url: string) =>
+        url.includes('returns/admin/stats')
+          ? fail(status)
+          : ok({ meta: { total: 0 }, products: [], metaTitle: 'x' })
+      );
+      render(<NeedsAction storeId="s1" />);
+      await waitFor(() => expect(screen.getByText('allClear')).toBeTruthy());
+      expect(screen.queryByText('returns')).toBeNull();
+      expect(screen.queryByText('loadFailed')).toBeNull();
+    }
+  );
+
+  it('two failed counts and a failed feed make ONE box, naming none of them', async () => {
     apiGet.mockImplementation((url: string) =>
-      url.includes('returns/admin/stats') ? fail() : ok({ meta: { total: 1 }, products: [{}] })
+      url.includes('returns/admin/stats') || url.includes('low-stock')
+        ? fail()
+        : ok({ meta: { total: 0 }, products: [], stats: { pending: 0 }, metaTitle: 'x' })
+    );
+    feed.loaded = false;
+    feed.failed = true;
+    render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(screen.getByText('loadFailed')).toBeTruthy());
+    expect(screen.getAllByText('loadFailed')).toHaveLength(1);
+    expect(screen.getAllByText('retry')).toHaveLength(1);
+    expect(screen.queryByText('returns')).toBeNull();
+    expect(screen.queryByText(/^lowStock/)).toBeNull();
+  });
+
+  it('a count that could not be read says so, with a retry, and is not all clear', async () => {
+    let broken = true;
+    apiGet.mockImplementation((url: string) =>
+      url.includes('returns/admin/stats') && broken
+        ? fail()
+        : ok({ meta: { total: 0 }, products: [], stats: { pending: 0 }, metaTitle: 'x' })
     );
     render(<NeedsAction storeId="s1" />);
-    await waitFor(() => expect(screen.getByText('orders')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('loadFailed')).toBeTruthy());
+    // the tile's label claims something is waiting, which nobody knows
     expect(screen.queryByText('returns')).toBeNull();
+    expect(screen.queryByText('allClear')).toBeNull();
+    broken = false;
+    fireEvent.click(screen.getByText('retry'));
+    await waitFor(() => expect(screen.getByText('allClear')).toBeTruthy());
+  });
+
+  it('STORE-QA-29: reads the flat answer GET /stores/:id/seo really sends', async () => {
+    apiGet.mockImplementation((url: string) =>
+      url.endsWith('/seo')
+        ? ok({ metaTitle: null, metaTitleAr: null, metaDescription: null, metaDescriptionAr: null })
+        : ok({ meta: { total: 0 }, products: [], stats: { pending: 0 } })
+    );
+    render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(screen.getByText('seoMissing')).toBeTruthy());
     expect(screen.queryByText('loadFailed')).toBeNull();
+    expect(screen.queryByText('1')).toBeNull(); // yes/no job: a "1" counts nothing
+  });
+
+  const zero = () =>
+    apiGet.mockImplementation(() =>
+      ok({ meta: { total: 0 }, products: [], stats: { pending: 0 }, metaTitle: 'x' })
+    );
+
+  it('is not all clear while the attention feed has not arrived', async () => {
+    zero();
+    feed.loaded = false;
+    render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(apiGet).toHaveBeenCalled());
+    await new Promise(r => setTimeout(r, 0));
+    expect(screen.queryByText('allClear')).toBeNull();
+    expect(screen.queryByText('loadFailed')).toBeNull();
+  });
+
+  it('says it could not load when the attention feed failed, and retries it', async () => {
+    zero();
+    feed.loaded = false;
+    feed.failed = true;
+    render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(screen.getByText('loadFailed')).toBeTruthy());
+    expect(screen.queryByText('allClear')).toBeNull();
+    fireEvent.click(screen.getByText('retry'));
+    expect(feed.refresh).toHaveBeenCalled();
+  });
+
+  it('every count refused (nothing is theirs to see): no error box, no "all clear", nothing', async () => {
+    apiGet.mockImplementation(() => fail(403));
+    plan.seo = false;
+    const { container } = render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(container.textContent).toBe(''));
+  });
+
+  it('a plan without SEO gets no SEO job it could not save', async () => {
+    zero();
+    apiGet.mockImplementation((url: string) =>
+      url.endsWith('/seo')
+        ? ok({ metaTitle: null, metaTitleAr: null })
+        : ok({ meta: { total: 0 }, products: [], stats: { pending: 0 } })
+    );
+    plan.seo = false;
+    render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(screen.getByText('allClear')).toBeTruthy());
+    expect(screen.queryByText('seoMissing')).toBeNull();
+  });
+
+  it('an unread plan offers no SEO job either: the shop may not be able to save it', async () => {
+    zero();
+    apiGet.mockImplementation((url: string) =>
+      url.endsWith('/seo')
+        ? ok({ metaTitle: null, metaTitleAr: null })
+        : ok({ meta: { total: 0 }, products: [], stats: { pending: 0 } })
+    );
+    plan.loadFailed = true;
+    render(<NeedsAction storeId="s1" />);
+    await waitFor(() => expect(screen.getByText('allClear')).toBeTruthy());
+    expect(screen.queryByText('seoMissing')).toBeNull();
   });
 
   it('money and setup blockers from the attention feed show as tiles, even with nothing else waiting', async () => {

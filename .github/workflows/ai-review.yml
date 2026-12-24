@@ -16,10 +16,8 @@ name: AI review
 # `controller/review` or `controller/money-review` from an allowed account (AI_REVIEW_STAMP_CREATORS, default voidengineer-911; newest wins);
 # otherwise it fails. Stamp, then RE-RUN this workflow's run: a status added afterwards does not retrigger it.
 # Risky + any infra problem (no secret, CLI crash, bad JSON) = FAIL, never pass.
-# Credential (Ruling AI-REVIEW-CI-1): the repo variable AI_REVIEW_CREDENTIAL picks it. Unset, empty or `subscription` = secret
-# CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`); `api` = secret ANTHROPIC_API_KEY (API credit). Any other value, or a missing secret of the
-# chosen mode, fails; there is no fallback from one to the other, and only the chosen one reaches `claude`.
-# Differs from ebda-foundation/.github/workflows/ai-review.yml until the foundation takes over the same split (docs/rulings/PR-TARGET-1.md).
+# The legacy Claude path uses the existing subscription. Protected review uses GitHub evidence.
+
 run-name: AI review ${{ github.event.workflow_run.head_repository.full_name }} ${{ github.event.workflow_run.head_sha }}
 
 on:
@@ -31,13 +29,16 @@ permissions: {}
 
 concurrency:
   # one at a time per head: a label or body edit during a review waits, then finds the verdict and keeps it
-  group: ai-review-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_sha }}
+  # a skipped request (draft) gets a group of its own: GitHub keeps one waiting run per group, and it must not push out a real one
+  group: ai-review-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.conclusion == 'skipped' && github.run_id || github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:
   target:
     name: AI review target
     # fork-guard-exempt: forks are handled here (held for a maintainer); no secret, only default-branch code and API reads
+    # skipped = a draft. A PR that fakes this gets no `AI review` status, and the merge gate waits for one.
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
     permissions:
@@ -50,6 +51,7 @@ jobs:
       mode: ${{ steps.target.outputs.mode }}
       reason: ${{ steps.target.outputs.reason }}
       pr: ${{ steps.target.outputs.pr }}
+      head: ${{ steps.target.outputs.head }}
       drop_label: ${{ steps.target.outputs.drop_label }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,7 +71,7 @@ jobs:
     needs: target
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 5
-    if: github.event.workflow_run.head_repository.full_name == github.repository && needs.target.outputs.mode == 'review'
+    if: github.event.workflow_run.head_repository.full_name == github.repository && (needs.target.outputs.mode == 'review' || needs.target.outputs.mode == 'protected')
     permissions:
       contents: read
       pull-requests: write
@@ -90,7 +92,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ needs.target.outputs.pr }}
           BASE_REF: ${{ github.event.repository.default_branch }}
-          HEAD: ${{ github.event.workflow_run.head_sha }}
+          HEAD: ${{ needs.target.outputs.head }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "+refs/pull/$PR/head:refs/pr/head"
@@ -110,6 +112,9 @@ jobs:
             gh pr edit "$PR" --remove-label risky-path 2>/dev/null || true
             echo "all-safe diff (docs, markdown, newly added tests only): review not required"
           fi
+          # last, so that a replaced head stops here and its `review` job never starts: that job would cancel the review of the new head
+          now="$(gh pr view "$PR" --json headRefOid --jq .headRefOid)"
+          [ "$now" = "$HEAD" ] || { echo "::error::the PR moved to $now; the new head has its own run"; exit 1; }
 
   review:
     name: AI review
@@ -117,6 +122,12 @@ jobs:
     # light (Ruling HOST-RUNNERS-3): one CLI install + one tool-less `claude -p`; no heavy lock, no database
     runs-on: ${{ fromJSON(vars.EBDA_LIGHT_RUNS_ON || vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
     timeout-minutes: 20
+    # A new head of the PR cancels the review of the head it replaced, and only at the moment its own review job exists, so a cancelled review
+    # always has a successor. Not on the whole run: requests can finish out of order, and a late one of an old head would cancel the new head's
+    # run; here it has already stopped in `target` or `classify`. A job re-run by hand may be of an old head, so a re-run waits, never cancels.
+    concurrency:
+      group: ai-review-pr-${{ needs.target.outputs.pr }}
+      cancel-in-progress: ${{ github.run_attempt == 1 }}
     # the only job with the secret: never for a fork (GitHub's own head_repository, not a value from the PR)
     if: github.event.workflow_run.head_repository.full_name == github.repository && needs.target.outputs.mode == 'review' && needs.classify.outputs.risky == 'true'
     permissions:
@@ -137,27 +148,16 @@ jobs:
         env:
           AI_REVIEW_CREDENTIAL: ${{ vars.AI_REVIEW_CREDENTIAL }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           mode="${AI_REVIEW_CREDENTIAL:-subscription}"
-          case "$mode" in
-            subscription)
-              if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-                echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set (AI_REVIEW_CREDENTIAL is unset or 'subscription'). This PR cannot merge unreviewed. Ahmad: run 'claude setup-token', then 'gh secret set CLAUDE_CODE_OAUTH_TOKEN -R <owner>/<repo>' (it asks for the value; or once at org level). To use API credit instead, set the repo variable AI_REVIEW_CREDENTIAL to 'api'."
-                exit 1
-              fi
-              ;;
-            api)
-              if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
-                echo "::error::ANTHROPIC_API_KEY is not set (AI_REVIEW_CREDENTIAL is 'api'). This PR cannot merge unreviewed and there is no fallback to the subscription token. Ahmad: run 'gh secret set ANTHROPIC_API_KEY -R <owner>/<repo>' (it asks for the value), or set the repo variable AI_REVIEW_CREDENTIAL back to 'subscription'."
-                exit 1
-              fi
-              ;;
-            *)
-              echo "::error::AI_REVIEW_CREDENTIAL must be 'api', 'subscription' or unset. Fix the repo variable; there is no fallback."
-              exit 1
-              ;;
-          esac
+          if [ "$mode" != subscription ]; then
+            echo "::error::AI_REVIEW_CREDENTIAL must be 'subscription' or unset."
+            exit 1
+          fi
+          if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set."
+            exit 1
+          fi
           echo "AI review credential mode: $mode"
       - name: Install the Claude CLI (pinned)
         # Into this job's RUNNER_TEMP, never --global: a global install writes into the shared Mac host's Homebrew prefix.
@@ -170,6 +170,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/claude-cli/bin" && ln -sf "$bin" "$RUNNER_TEMP/claude-cli/bin/claude"
           echo "$RUNNER_TEMP/claude-cli/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/claude-cli/bin/claude" --version
+      - name: Install the TypeScript parser (pinned)
+        # AI-REVIEW-IMPORTS-1222: imports.mjs parses the PR's source files as text; this job runs no `npm ci`
+        run: npm install --prefix "$RUNNER_TEMP/ts-parser" --no-save --ignore-scripts typescript@5.9.3
       - name: Build the diff (fail closed when it is too large)
         id: diff
         env:
@@ -177,7 +180,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ needs.target.outputs.pr }}
           BASE_REF: ${{ github.event.repository.default_branch }}
-          HEAD: ${{ github.event.workflow_run.head_sha }}
+          HEAD: ${{ needs.target.outputs.head }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin "+refs/pull/$PR/head:refs/pr/head"
@@ -195,27 +198,32 @@ jobs:
             echo "::error::The diff is $size bytes (limit 400000). A partial review would pass what it never read, so a controller review is required for diffs over 400 KB: the controller stamps this head (commit status controller/review or controller/money-review, success) and then RE-RUNS this AI review run (a stamp added afterwards does not retrigger it). Labels are left untouched. Splitting the PR is the better fix."
             exit 1
           fi
+          # The imports of the changed source files at the head, so a name imported outside the diff is not reported missing (#1799).
+          # Read with git from the fetched ref, never checked out. It goes FIRST: no diff line can stand before the first "diff --git".
+          TS_DIR="$RUNNER_TEMP/ts-parser" node .github/ai-review/imports.mjs "origin/$BASE_REF...refs/pr/head" refs/pr/head > imports.txt
+          cat imports.txt pr.diff > review-input.txt
       - name: Review the diff
         if: steps.diff.outputs.size_stamped != 'true'
         env:
           AI_REVIEW_CREDENTIAL: ${{ vars.AI_REVIEW_CREDENTIAL }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           CLAUDE_OUTPUT: ${{ runner.temp }}/claude-out.json
         run: |
           set -euo pipefail
-          # only the chosen credential reaches the CLI: the other is UNSET (not empty); no fallback from one to the other
+          unset ANTHROPIC_API_KEY
           mode="${AI_REVIEW_CREDENTIAL:-subscription}"
-          case "$mode" in
-            subscription) unset ANTHROPIC_API_KEY; [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || { echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set"; exit 1; } ;;
-            api) unset CLAUDE_CODE_OAUTH_TOKEN; [ -n "${ANTHROPIC_API_KEY:-}" ] || { echo "::error::ANTHROPIC_API_KEY is not set"; exit 1; } ;;
-            *) echo "::error::AI_REVIEW_CREDENTIAL must be 'api', 'subscription' or unset"; exit 1 ;;
-          esac
+          if [ "$mode" != subscription ]; then
+            echo "::error::AI_REVIEW_CREDENTIAL must be 'subscription' or unset."
+            exit 1
+          fi
+          if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "::error::CLAUDE_CODE_OAUTH_TOKEN is not set."
+            exit 1
+          fi
           echo "AI review credential mode: $mode"
           # diff on stdin as data, rules as the prompt; NO tools (--tools "": the reviewer reads, it cannot act). The verdict is
           # forced through --json-schema (the CLI's own structured-output call), so the model cannot answer in prose or tool markup.
-          # (Denying every tool by name also denied that call; on API credit the model then wrote tool markup as text: #1444, #1442.)
           model=(); [ -n "${AI_REVIEW_MODEL:-}" ] && model=(--model "$AI_REVIEW_MODEL")
           schema="$(cat .github/ai-review/verdict.schema.json)"
           prompt="$(cat .github/ai-review/prompt.md)"
@@ -225,7 +233,7 @@ jobs:
           # Fail closed: two failed attempts fail the step and no label is applied.
           for attempt in 1 2; do
             rc=0
-            timeout 480 claude -p "$prompt" "${model[@]}" --output-format json --max-turns 3 --tools "" --json-schema "$schema" < pr.diff > "$CLAUDE_OUTPUT" || rc=$?
+            timeout 480 claude -p "$prompt" "${model[@]}" --output-format json --max-turns 3 --tools "" --json-schema "$schema" < review-input.txt > "$CLAUDE_OUTPUT" || rc=$?
             if [ "$rc" -eq 0 ] && node .github/ai-review/verdict.mjs "$CLAUDE_OUTPUT"; then exit 0; fi
             echo "::warning::review attempt $attempt failed (exit $rc; 124 = cut at 8 min; or the output was not a valid verdict)"
             prompt="$(cat .github/ai-review/prompt.md)
@@ -239,7 +247,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.target.outputs.pr }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ needs.target.outputs.head }}
           FAIL_CLOSED: 'true'
           CLAUDE_OUTPUT: ${{ runner.temp }}/claude-out.json
         run: node .github/ai-review/review.mjs
@@ -257,7 +265,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ needs.target.outputs.pr }}
-          HEAD: ${{ github.event.workflow_run.head_sha }}
+          HEAD: ${{ needs.target.outputs.head }}
         run: |
           set -euo pipefail
           # a push does not cancel this run, so the label must not land on a head that was not reviewed
@@ -302,6 +310,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           MODE: ${{ needs.target.outputs.mode }}
+          HEAD: ${{ needs.target.outputs.head }}
+          PR: ${{ needs.target.outputs.pr }}
           REASON: ${{ needs.target.outputs.reason }}
           CLASSIFY: ${{ needs.classify.result }}
           RISKY: ${{ needs.classify.outputs.risky }}

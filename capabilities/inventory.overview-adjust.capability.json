@@ -5,7 +5,7 @@
   "version": 1,
   "versionDate": "2026-11-14",
   "titleAr": "المخزون وتعديل الكميات",
-  "titleEn": "Stock levels, quick adjust and set exact stock",
+  "titleEn": "Stock levels, quick adjust and exact stock counts",
   "screens": ["/stores/[id]/stock/inventory", "/stock/dashboard"],
   "api": [
     "GET /stores/:storeId/inventory/stats",
@@ -28,9 +28,15 @@
       "ازاي اغير كمية المخزون؟",
       "خلص المنتج وانا معايا 5",
       "مخزوني بيسالب",
-      "شوف تاريخ حركة المخزون"
+      "شوف تاريخ حركة المخزون",
+      "ازاي ارفع المخزون",
+      "نقّص المخزون وكمية المخزون 10"
     ],
-    "en": ["How do I update stock?", "Why is my stock negative?"]
+    "en": [
+      "How do I update stock?",
+      "Why is my stock negative?",
+      "Raise or increase a product's stock by 1, reduce it, or change the stock quantity to 10"
+    ]
   },
   "steps": ["Stock > Inventory."],
   "edgeCases": [

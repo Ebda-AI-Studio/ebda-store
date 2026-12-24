@@ -9,7 +9,7 @@
  *   price change      -> invalidateStoreProductCaches   (variant-cache-invalidation, product-model-routes, on-sale-cache-class)
  *   stock change      -> invalidateStoreProductCaches / ...AfterOrder (warehouse-stock-write-retry, order-rollback-bundle-restore)
  *   gold reprice      -> purgeGoldPrices -> invalidateStoreProductCaches (gold-rate-cache-layers)
- *   store suspend     -> bustStoreCaches (ProvisioningService.updateStoreStatus, admin PUT, billing suspend)
+ *   store suspend     -> bustStoreCaches (StoreService.setStatus, billing suspend)
  *   theme publish     -> bustStoreCaches (page-builder publish, layout-save-purges-storefront-cache)
  *   category write    -> invalidateStoreCategoriesCaches (this PR; source guard at the bottom)
  * Mutation-proof: drop a tag from an invalidator, or map a tag to the wrong epoch key, and the matching case reddens.

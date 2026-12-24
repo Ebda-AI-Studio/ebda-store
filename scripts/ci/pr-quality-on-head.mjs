@@ -32,6 +32,28 @@ export function judge(runs, jobs) {
   return { ok: true, wait: false, message: `PR quality passed on this head (run ${run.id})` };
 }
 
+export const BODY_STATUS = 'PR body sections (status)';
+
+/**
+ * A body without its sections leaves the `PR body sections` job green and this status pending (RETRO-1222), so the job alone no longer says
+ * the description is complete. `statuses`: the latest status per context on the head; `run`: the run `judge()` accepted. A status belongs to
+ * the commit, not the PR (another branch can sit on the same commit), so it counts only when this run posted it. Returns a refusal, or null.
+ * No status at all passes: that run (a fork, or an older workflow) still fails the job itself.
+ */
+export function judgeBody(statuses, run) {
+  const s = (statuses ?? []).find(x => x.context === BODY_STATUS);
+  if (!s) return null;
+  const refuse = why => ({ ok: false, wait: false, message: `${BODY_STATUS} ${why}` });
+  if (!s.target_url?.endsWith(`/actions/runs/${run.id}`))
+    return refuse(
+      'was not posted by this PR quality run: edit the PR description, then queue again'
+    );
+  if (s.state === 'success') return null;
+  return refuse(
+    `is ${s.state} (${s.description ?? 'no description'}): complete the PR description, then queue again`
+  );
+}
+
 export const newest = runs =>
   (runs ?? [])
     .filter(r => r.event === 'pull_request')
@@ -87,7 +109,9 @@ async function look(pr) {
     run?.status === 'completed'
       ? (await api(`/actions/runs/${run.id}/jobs?per_page=100`)).jobs
       : [];
-  return judge(runs, jobs);
+  const verdict = judge(runs, jobs);
+  if (!verdict.ok) return verdict;
+  return judgeBody((await api(`/commits/${sha}/status?per_page=100`)).statuses, run) ?? verdict;
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

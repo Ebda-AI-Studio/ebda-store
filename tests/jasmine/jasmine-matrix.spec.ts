@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Jasmine pack, before asking for review.
 /**
  * Jasmine scenario matrix (Phase B3 Task 6): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs --template jasmine) x ar/en x the page list, per viewport
@@ -323,12 +324,44 @@ test('checkout data flow: a Shade x Size lipstick placed as a COD order, the var
       shadeName.split(',')[0].trim()
     );
     const cod = page.locator('input[type="radio"][value="cod"]');
-    if (await cod.count()) await cod.check();
-    await page
-      .getByRole('button', { name: /Place order|تأكيد الطلب/ })
-      .first()
-      .click();
+    await expect(cod, `${store}: the Jasmine fixture offers COD`).toHaveCount(1);
+    await cod.check();
+    await expect(cod).toBeChecked();
+    const [placed, loaded] = await Promise.all([
+      page.waitForResponse(
+        r => r.request().method() === 'POST' && /\/public\/orders$/.test(new URL(r.url()).pathname),
+        { timeout: 60_000 }
+      ),
+      page.waitForResponse(
+        r =>
+          r.request().method() === 'GET' &&
+          /\/public\/orders\/[^/]+$/.test(new URL(r.url()).pathname),
+        { timeout: 60_000 }
+      ),
+      page
+        .getByRole('button', { name: /Place order|تأكيد الطلب/ })
+        .first()
+        .click(),
+    ]);
+    expect(placed.status(), `${store}: create order`).toBe(201);
+    const { expectedTotal, paymentMethod } = placed.request().postDataJSON();
+    expect(paymentMethod).toBe('cod');
+    expect(Number.isSafeInteger(expectedTotal)).toBe(true);
+    expect(expectedTotal).toBeGreaterThan(0);
+    const {
+      data: { order: placedOrder },
+    } = await placed.json();
+    expect(placedOrder.total).toBe(expectedTotal);
     await page.waitForURL(/\/checkout\/success/, { timeout: 60000, waitUntil: 'commit' });
+    expect(loaded.status(), `${store}: receipt order read-back`).toBe(200);
+    const {
+      data: { order },
+    } = await loaded.json();
+    expect(order).toMatchObject({
+      id: placedOrder.id,
+      total: expectedTotal,
+      payments: [expect.objectContaining({ provider: 'cod', amount: expectedTotal })],
+    });
     await page.waitForTimeout(4000);
     const receipt = await page.locator('main').innerText();
     expect(receipt, `${store}: shade on the receipt`).toContain(shadeName.split(',')[0].trim());
@@ -339,7 +372,19 @@ test('checkout data flow: a Shade x Size lipstick placed as a COD order, the var
 test('Apothecary on white-background merchant photos: no white rectangle on the olive ground', async ({
   page,
 }) => {
-  await open(page, 'jasmine-white-photos', 'en', '/products');
+  const catalogue = await open(page, 'jasmine-white-photos', 'en', '/products');
+  expect(catalogue.status()).toBe(200);
+  // This scenario seeds one white-photo.svg on every product, not just a sample card.
+  const cards = page.locator('main article[itemtype="https://schema.org/Product"]');
+  expect(await cards.count(), 'seeded catalogue cards').toBeGreaterThanOrEqual(4);
+  for (const card of await cards.all()) {
+    const photo = card.locator('img[src*="white-photo.svg"]');
+    await expect(photo).toBeVisible();
+    await photo.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => photo.evaluate(img => (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+  }
   const bad = await page.evaluate(() => {
     const out: string[] = [];
     for (const img of document.querySelectorAll<HTMLImageElement>('img[src*="white-photo"]')) {

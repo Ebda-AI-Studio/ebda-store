@@ -9,7 +9,6 @@
  * the courier collects, `order.total − wallet`.
  */
 import { storeDb } from '../../lib/repo-factory';
-import { prisma } from '@ebda/database';
 import { type CodFeeConfig } from '@ebda/shared';
 import { assertChargeable } from './provider-call';
 import {

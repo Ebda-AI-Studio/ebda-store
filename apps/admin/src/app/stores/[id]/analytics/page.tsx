@@ -100,13 +100,15 @@ export default function AnalyticsPage() {
             </div>
           )}
 
-          <RevenueChart
-            salesData={salesData}
-            granularity={salesGranularity}
-            period={period}
-            chartType={chartType}
-            onChartTypeChange={setChartType}
-          />
+          {(error === null || salesData.length > 0) && (
+            <RevenueChart
+              salesData={salesData}
+              granularity={salesGranularity}
+              period={period}
+              chartType={chartType}
+              onChartTypeChange={setChartType}
+            />
+          )}
 
           {/* Inventory snapshot + Cashflow trend side by side */}
           {(stockSnapshot || cashflow.length > 0 || cashflowLocked) && (
@@ -138,9 +140,16 @@ export default function AnalyticsPage() {
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <TopProductsTable products={topProducts} />
-            <RecentOrdersCard orders={recentOrders} />
-            <LowStockAlertsCard products={lowStockProducts} />
+            {/* With a failed load, an empty card would say "none": the alert above carries it. */}
+            {(error === null || topProducts.length > 0) && (
+              <TopProductsTable products={topProducts} />
+            )}
+            {(error === null || recentOrders.length > 0) && (
+              <RecentOrdersCard orders={recentOrders} />
+            )}
+            {(error === null || lowStockProducts.length > 0) && (
+              <LowStockAlertsCard products={lowStockProducts} />
+            )}
           </div>
 
           <PriceSourceCard storeId={storeId} rangeQs={rangeQs} />

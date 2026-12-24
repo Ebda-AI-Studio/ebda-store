@@ -122,6 +122,9 @@ export const pageDefinitionSchema = z
     /** The look whose mix last composed this document (`applyFamilyForLook`): the outgoing look of
      *  the next switch, so a discarded draft never leaves a wrong baseline (Ruling B1-3). */
     appliedLook: z.string().regex(LOOK_TAG_RE).optional(),
+    /** Set by the server on a published revision until the store row is written: a hash of each value the publish
+     *  replaces (`page-publish-parts.ts`). Never sent to the editor or the storefront. */
+    publishBase: z.record(z.string()).optional(),
     legacy: z
       .object({
         /** The raw saved `sectionOrder` (kept so an unedited round trip is byte-identical). */

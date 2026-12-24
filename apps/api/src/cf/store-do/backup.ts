@@ -3,6 +3,7 @@
  * restore used by the drill. Phase 0 (Ruling INFRA-CF-1). Serialization is canonical (rows ORDER BY primary key,
  * one JSON array per line of column values) so the checksum of a restored DO equals the manifest's.
  */
+import { holdBooksTriggers } from '@ebda-src/repo';
 import { exportOrder, storeTables } from './tables';
 
 interface BackupPart {
@@ -229,6 +230,8 @@ export function goldFlagOf(body: string | undefined): unknown {
 export function beginLoad(sql: SqlLike, tables: string[]): boolean {
   // Tables arrive in any order: foreign keys are checked at COMMIT, not per row (the caller's transaction).
   sql.exec('PRAGMA defer_foreign_keys = ON');
+  // Restored rows are history, not new money facts: the books triggers (store/0018) stay silent until `endLoad`.
+  holdBooksTriggers(sql, true);
   const gold = tables.includes('products') || tables.includes('product_variants');
   if (gold)
     sql.exec(
@@ -239,6 +242,7 @@ export function beginLoad(sql: SqlLike, tables: string[]): boolean {
 /** The flag row's state after the load is the backup's own (a row the backup lacked is deleted again, so the restored do_flags
  * re-export equals the manifest). */
 export function endLoad(sql: SqlLike, gold: boolean, backupFlag: unknown): void {
+  holdBooksTriggers(sql, false);
   if (!gold) return;
   if (backupFlag === undefined) sql.exec(`DELETE FROM do_flags WHERE name = 'gold_reprice'`);
   else sql.exec(`UPDATE do_flags SET value = ? WHERE name = 'gold_reprice'`, backupFlag);

@@ -145,10 +145,10 @@ function UsageHistoryInner() {
       header: t('table.products'),
       alignEnd: true,
       cell: r => (
-        <span className="tabular-nums">
+        <bdi dir="ltr" className="tabular-nums">
           {r.productsActive.toLocaleString(intlLocaleForUi(), withNumerals())} /{' '}
           {r.products.toLocaleString(intlLocaleForUi(), withNumerals())}
-        </span>
+        </bdi>
       ),
     },
     {

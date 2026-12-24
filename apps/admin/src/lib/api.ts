@@ -30,6 +30,7 @@ import {
   isPlanGateError,
 } from './route-feature-gates';
 import { registerPlanGate } from './plan-gate-registry';
+import { linkRefusal } from './link-refusal';
 import {
   isAccountRefused,
   isClearSessionRefusal,
@@ -46,6 +47,7 @@ import { AccountsError, accountsLogout, accountsToken, establishApiSession } fro
 import { armProactiveRefresh, disarmProactiveRefresh, grantExpiryMs } from './proactive-refresh';
 import { FOCUS_MODE_STORAGE_KEY } from './focus-mode-key';
 import { handleSessionEnded } from './session-ended';
+import { ATTENTION_REFRESH_EVENT } from './store-written';
 import { bodyIsResendable, requestStepUp } from './step-up';
 import { isImpersonationSession, tokenSubject } from './token-claims';
 
@@ -552,7 +554,8 @@ export async function checkSession(
   }
   if (first.status !== 401 && !isLeftover) return { status: 'unavailable' };
   if (options.mayRenew === false) return { status: 'signed-out' };
-  if (!hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
+  // A Store session of another account is evidence by itself: somebody signed in on another Ebda page and came back here.
+  if (!isLeftover && !hasSessionEvidence() && !claimSessionProbe()) return { status: 'signed-out' };
 
   const outcome = await (options.once ? refreshSession() : refreshSessionWaitingOutThrottle());
   if (stale()) return { status: 'superseded' };
@@ -620,8 +623,7 @@ export async function checkSessionWithMountRetries(
  * Authentication is handled automatically via the HTTP-only cookie sent
  * by the browser when `credentials: 'include'` is set.
  */
-/** Fired after a successful write to a store resource: "needs attention" refetches so a fixed issue clears its badge at once. */
-export const ATTENTION_REFRESH_EVENT = 'ebda:attention-refresh';
+export { ATTENTION_REFRESH_EVENT };
 
 export async function apiRequest<T = unknown>(
   endpoint: string,
@@ -1165,6 +1167,8 @@ export function fieldErrorsFrom(
 function bilingualOrRaw(message: string, details: Record<string, unknown> | undefined): string {
   // Any code whose details carry both-language text is localized (plan limits,
   // subscription gates, go-live gates, ...). apiRequest applies its own gates + the map after this.
+  const link = linkRefusal(details, adminUiLocale());
+  if (link) return link;
   const text = adminUiLocale() === 'ar' ? details?.messageAr : details?.messageEn;
   return typeof text === 'string' && text ? text : message;
 }

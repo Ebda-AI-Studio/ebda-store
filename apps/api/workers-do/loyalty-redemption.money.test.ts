@@ -255,6 +255,40 @@ describe('loyalty redemption on the store DO', () => {
     expect(row.total).toBe(10_000);
   });
 
+  // The checkout page keeps its Idempotency-Key after a refusal and presses again without the points: the refused try must
+  // not have stored the key, or the second press (a changed body under a known key) would be an IDEMPOTENCY_CONFLICT.
+  it('after a refused redemption the same key places the changed order, once', async () => {
+    const s = await shop();
+    await s.givePoints(500); // the shopper asks for more than is left
+    const { CartService } = await import('../src/services/cart.service');
+    const sessionId = `sess-${crypto.randomUUID()}`;
+    const key = crypto.randomUUID();
+    await inRequest(() => CartService.addItem(s.store, sessionId, s.productId, 1, s.customerId));
+    const press = (extra: object) =>
+      inRequest(
+        async () =>
+          (await OrderService.create(
+            s.store,
+            s.customerId,
+            sessionId,
+            { ...baseOrderData, ...extra } as never,
+            undefined,
+            { idempotencyKey: key }
+          )) as Row
+      );
+
+    await expect(press({ pointsToRedeem: 1000 })).rejects.toMatchObject({
+      code: 'LOYALTY_POINTS_ALREADY_USED',
+    });
+    const order = await press({});
+
+    const rows = await s.q('SELECT * FROM orders WHERE customer_id = ?', s.customerId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: order.id, total: 10_000, loyalty_discount: 0 });
+    expect(rows[0]!.idempotency_key).toBeTruthy();
+    expect((await s.balance())?.points).toBe(500); // nothing was burned
+  });
+
   it('concurrent double-redeem race: only one succeeds, balance never negative', async () => {
     const s = await shop();
     await s.givePoints(1000); // only enough for ONE 1000-point redeem
@@ -269,14 +303,19 @@ describe('loyalty redemption on the store DO', () => {
         shippingAddress: { name: 'A', phone },
       });
     const results = await Promise.all([place('+201001111111'), place('+201002222222')]);
-    // On the DO a redemption the balance can no longer cover is not applied (the shopper is told why, the order is not lost):
-    // both orders are placed, ONE of them takes the discount (the Postgres file saw the second one refused).
-    expect(results.every(r => r.ok)).toBe(true);
-    const discounts = results.map(
-      r => decodeRpc<Row>((r as { json: string }).json).loyaltyDiscount
-    );
-    expect(discounts.filter(d => d === 1000)).toHaveLength(1);
-    expect(discounts.filter(d => d === 0)).toHaveLength(1);
+    // DOUBLE-REDEEM-REFUSE-1222: the shopper saw a total WITH the redemption; the order whose points were already spent is
+    // REFUSED (409 LOYALTY_POINTS_ALREADY_USED, "refresh the total"), never placed at full price. The Postgres file saw the
+    // same refusal; the DO had been placing the second order with discount 0.
+    const placed = results.filter(r => r.ok);
+    const refused = results.filter(r => !r.ok) as Array<{ code: string; status: number }>;
+    expect(placed).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ code: 'LOYALTY_POINTS_ALREADY_USED', status: 409 });
+    expect(decodeRpc<Row>((placed[0] as { json: string }).json).loyaltyDiscount).toBe(1000);
+    // the refused order left nothing behind: one order row, not two
+    expect(
+      (await s.q('SELECT COUNT(*) AS n FROM orders WHERE customer_id = ?', s.customerId))[0]!.n
+    ).toBe(1);
     const balance = await s.balance();
     expect(balance?.points).toBe(0); // exactly one 1000-point burn
     expect(balance?.points).toBeGreaterThanOrEqual(0); // never negative

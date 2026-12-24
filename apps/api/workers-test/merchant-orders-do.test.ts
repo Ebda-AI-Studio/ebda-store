@@ -952,7 +952,7 @@ describe.skipIf(e.E2E_DB === '1')(
         api(`/stores/${storeId}/status`, {
           method: 'PATCH',
           headers: { authorization: `Bearer ${su}` },
-          body: JSON.stringify({ status: to }),
+          body: JSON.stringify({ status: to, reason: 'SUSPEND-AI-1' }),
         });
       const ai = async (headers: Record<string, string> = merchant) => {
         const r = await api(`/stores/${storeId}/ai/seo`, {

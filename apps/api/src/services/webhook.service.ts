@@ -100,7 +100,11 @@ async function pruneLog(db: StoreTx, storeId: string, endpointId: string): Promi
   }
 }
 
-/** Create one delivery row per active, subscribed endpoint. Returns the NEW delivery ids. */
+/**
+ * Create one delivery row per active, subscribed endpoint. Returns the delivery ids to dispatch: the new ones, and
+ * those already there that were never tried (a run that failed after writing them must not lose them). Dispatching
+ * an id twice starts one run only (`webhook-deliver` idempotency).
+ */
 export async function fanoutWebhookEvent(storeId: string, ev: FanoutEvent): Promise<string[]> {
   const { db, onDo } = await storeRwClient(storeId);
   // The subscription test is done here, not in the query: a scalar-list filter is Postgres-only, and a store has a handful of endpoints.
@@ -113,15 +117,12 @@ export async function fanoutWebhookEvent(storeId: string, ev: FanoutEvent): Prom
   // Skip what already exists up front (a replay, or an endpoint that was already served), then
   // create the rest inside a SAVEPOINT: a lost unique race must never abort the surrounding tenant
   // transaction (Postgres 25P02 would fail every later insert and roll the whole fan-out back).
-  const existing = new Set(
-    (
-      await db.webhookDelivery.findMany({
-        where: { storeId, dedupeKey: ev.dedupeKey, endpointId: { in: endpoints.map(e => e.id) } },
-        select: { endpointId: true },
-      })
-    ).map(r => r.endpointId)
-  );
-  const created: string[] = [];
+  const rows = await db.webhookDelivery.findMany({
+    where: { storeId, dedupeKey: ev.dedupeKey, endpointId: { in: endpoints.map(e => e.id) } },
+    select: { id: true, endpointId: true, status: true },
+  });
+  const existing = new Set(rows.map(r => r.endpointId));
+  const created: string[] = rows.filter(r => r.status === 'pending').map(r => r.id);
   for (const ep of endpoints) {
     if (existing.has(ep.id)) continue;
     const eventId = stableEventId(storeId, ev.dedupeKey);
