@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   billingOnD1: true,
   accessOnD1: true,
   runInTenantContext: vi.fn(),
+  runInStoreScope: vi.fn(),
   owners: {} as Record<string, string | null>,
   createMany: vi.fn(),
   withStore: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock('@ebda/database', () => {
     runInTenantContext: (...a: unknown[]) => h.runInTenantContext(...a),
     withStore: (...a: unknown[]) => h.withStore(...a),
     withRlsBypass: vi.fn(),
-    runInStoreScope: vi.fn(),
+    runInStoreScope: (...a: unknown[]) => h.runInStoreScope(...a),
     Prisma: {},
   };
 });
@@ -66,6 +67,8 @@ beforeEach(() => {
   h.owners = { 'store-of-ref': 'owner-a', 'store-new': 'owner-b' };
   h.runInTenantContext.mockReset();
   h.runInTenantContext.mockImplementation(async (_id: string, fn: () => unknown) => fn());
+  h.runInStoreScope.mockReset();
+  h.runInStoreScope.mockImplementation(async (_id: string, fn: () => unknown) => fn());
   h.createMany.mockReset();
   h.createMany.mockResolvedValue({ count: 1 });
   h.withStore.mockReset();
@@ -75,6 +78,8 @@ describe('grants on D1', () => {
   it('awardGrantsAfterPayment opens no Postgres transaction when billing is on D1', async () => {
     await awardGrantsAfterPayment('store-new');
     expect(h.runInTenantContext).not.toHaveBeenCalled();
+    // the store's own scope is still opened (D1-SCOPE-1)
+    expect(h.runInStoreScope).toHaveBeenCalledWith('store-new', expect.any(Function));
   });
 
   it('a store still on Postgres keeps its own transaction per beneficiary', async () => {
