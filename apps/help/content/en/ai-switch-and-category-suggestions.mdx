@@ -1,6 +1,6 @@
 ---
 title: Turn AI on or off, and let it suggest your categories
-description: One switch for every AI feature in your store, and how the assistant proposes categories from your products.
+description: One switch for every AI feature in your store, and how AI proposes categories from your products.
 section: Settings
 order: 22
 appPath: /stores
@@ -15,7 +15,7 @@ capabilities:
 
 Open **AI usage** (or **AI tools**) in your store and use **Use AI features**. When it is off:
 
-- no AI request is made for your store: translation, SEO text, product tags, campaign drafts, review replies and the page assistant are all paused;
+- no AI request is made for your store: translation, SEO text, product tags, campaign drafts, review replies, the page assistant and the Ebda Store assistant are all paused;
 - the automatic fill that runs when you add a product leaves your products alone;
 - the switch itself stays available, so you can turn AI back on any time.
 
@@ -25,11 +25,11 @@ Your existing content is never changed by turning it on or off.
 
 AI tools run on any paid plan and during your free trial. If your store is on the free plan, or your subscription was canceled, AI requests are refused with a message asking you to upgrade. Your content stays as it is, and AI works again as soon as you subscribe.
 
-## Let the assistant suggest your categories
+## Let AI suggest your categories
 
 If your store has **no categories yet**, the **Categories** page offers **Suggest categories**.
 
-1. The assistant reads your product names and descriptions (nothing about your customers or orders) and proposes a grouping.
+1. The AI reads your product names and descriptions (nothing about your customers or orders) and proposes a grouping.
 2. You can rename each category in English and Arabic, remove a category, or untick products inside it.
 3. Nothing exists until you press **Create these categories**.
 
@@ -39,18 +39,16 @@ If you already have categories, or no products yet, the suggestion is not offere
 
 The texts the AI writes for you (search title and description, product questions and answers, summaries, image descriptions, search words) use only what is in your store: your product names and descriptions, your categories and, when you set up delivery, the countries you deliver to. They never state a delivery area, speed, fee or free delivery, a material, a quality grade, a warranty, a returns promise, a discount, a price or who the product is for unless you wrote it yourself. If a text would say something that is not in your store, the AI tries once more, and if it still does, that text is left empty instead of being saved. Delivery fees, delivery times and return windows are not repeated in automatic texts, so they never go out of date when you change them; your shipping and returns pages show them. A text you wrote or edited yourself is never changed.
 
+This writing runs when you add a product, and once a day. The daily run fills empty texts and also rewrites text the AI wrote on products you have not changed for 30 days. Turning off the AI switch stops it.
+
 ## See what a run will use before you press Run
 
 On **AI tools**, every tool shows a line above its button such as **Up to 12 AI calls for this run**. It is counted from your catalogue right now, so you can compare it with your daily and monthly allowance before you start. It is a ceiling: tools that only fill blanks may use fewer calls, never more.
 
 ## Replace what's already there, and undo it
 
-On **AI tools**, the translation, category and image description tools have a **Replace what's already there** tick. Off (the default), they only fill what is empty. On, they redo the ones that already have a value.
+On **AI tools**, some tools, such as search titles and descriptions, product summaries and product tags, have a **Replace what's already there** tick. Off (the default), they only fill what is empty. On, they redo the ones that already have a value. The translation, category and image description tools have no such tick and only fill what is empty.
 
-Before anything is replaced, the old value is saved. Open **Undo history** on the same page to put it back:
+If a replacement cannot be undone, the tool says **This can't be undone.** before you run it. The language fix for product fields can be undone: **Undo last fix** restores both languages on the products changed by the last fix.
 
-- **Undo this run** restores everything that run replaced;
-- **Show changes** lists each product and field with the before and after, and each one has its own **Undo**;
-- on a product's edit page, **AI changes you can undo** lists what the AI replaced on that product.
-
-If you edited a field after the AI run, Undo leaves your edit alone and tells you. To undo two runs on the same field, undo the newer one first.
+On a product's edit page, **AI changes you can undo** lists the values an AI run replaced on that product in the last 90 days. Each one has its own **Undo**. If you edited a field after the run, Undo leaves your edit alone and tells you.

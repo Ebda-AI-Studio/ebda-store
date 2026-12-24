@@ -24,6 +24,8 @@ tests/unit/foundation-parity.test.ts
 tests/unit/legal-followups-1130.test.tsx
 tests/unit/admin-i18n-route-namespaces.test.ts
 # == every other scanner (code PRs only; a docs-only PR does not run these) ==
+tests/unit/help-links-resolve.test.ts
+tests/unit/marketing-looks-targets.test.ts
 # scanners through a module or script they import or run (about 32 s of test time together, read from a full CI run)
 tests/unit/env-docs-parity.test.ts
 tests/unit/api-money-leaves-in-piastres.test.ts

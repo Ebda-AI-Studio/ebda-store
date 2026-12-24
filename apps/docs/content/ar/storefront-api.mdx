@@ -17,7 +17,7 @@ order: 30
 | `GET`   | `/categories`         | شجرة الأقسام                                                                                                                                                                                                                                                                                                                                  |
 | `GET`   | `/feed/products.json` | تغذية منتجات للذكاء الاصطناعي (تحتاج ميزة `agent_feed`، في الباقات المدفوعة)                                                                                                                                                                                                                                                                  |
 | `GET`   | `/feed/google.xml`    | خلاصة منتجات لـ Google Merchant Center (RSS 2.0، تحتاج ميزة `product_feeds`، في الباقات المدفوعة). المعاملات: `lang` (`ar` أو `en`) و`part`. وكمان `/feed/meta.xml` و`/feed/tiktok.csv`                                                                                                                                                       |
-| `GET`   | `/redirects/resolve`  | تحويل slug متجر تغيّر اسمه إلى الاسم الحالي                                                                                                                                                                                                                                                                                                   |
+| `GET`   | `/redirects/resolve`  | تحويل slug منتج أو قسم أو صفحة أو مقال اتغيّر داخل المتجر إلى الحالي. المعاملات: `type` (`product` أو `category` أو `page` أو `blog`) و`slug`                                                                                                                                                                                                 |
 | `GET`   | `/stores`             | المتاجر الفعّالة، مقسَّمة لصفحات (`page`، و`limit` حتى 100)                                                                                                                                                                                                                                                                                   |
 | `GET`   | `/stores/:slugOrId`   | الملف العام للمتجر. الـ slug المحجوزة تعيد `404 STORE_NOT_FOUND`                                                                                                                                                                                                                                                                              |
 
@@ -40,6 +40,6 @@ curl "https://api.ebda.app/api/v1/public/products?limit=5&sort=newest" \
 ```
 
 <Callout title="مرجع قابل للقراءة آلياً">
-  جزء فقط من هذه الواجهة يحمل توصيفات OpenAPI حالياً. [المرجع المولَّد](/api-reference/)
+  أغلب هذه الواجهة لا يحمل توصيفات OpenAPI حالياً. [المرجع المولَّد](/api-reference/)
   (بالإنجليزية) يعرض بالضبط ما هو موصَّف، ويُعاد بناؤه من الكود المصدري عند كل بناء للوثائق.
 </Callout>

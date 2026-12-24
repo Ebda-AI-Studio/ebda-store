@@ -5,30 +5,24 @@ section: Reference
 order: 31
 ---
 
-The merchant dashboard is a client of the same API. Everything under `https://api.ebda.app/api/v1` that is not `/public/*` needs a signed-in user (see [Authentication](/authentication/)) and is scoped to the stores that user may access.
+The merchant dashboard is a client of the same API. Store-management routes under `https://api.ebda.app/api/v1` need a signed-in user (see [Authentication](/authentication/)) and are scoped to the stores that user may access.
 
 ## Account
 
+Merchants create an account with the sign-up form in the dashboard, sign in through the Ebda AI Studio account service, and confirm their email before onboarding (the confirmation is valid for 24 hours). The routes below are on the Store API:
+
 | Method | Path              | Notes                                                       |
 | ------ | ----------------- | ----------------------------------------------------------- |
-| `POST` | `/auth/register`  | Create an account (also used by the self-serve signup form) |
+| `POST` | `/auth/register`  | Create a shopper account                                    |
 | `POST` | `/auth/login`     | Shoppers only; merchants use the account service            |
 | `POST` | `/auth/refresh`   | New access token from the refresh cookie                    |
 | `POST` | `/auth/logout`    | End the session                                             |
 | `GET`  | `/auth/me`        | Current user                                                |
 | `GET`  | `/auth/me/export` | Export your own data                                        |
 
-New merchants verify their email before onboarding: the link is single use and valid for 24 hours (`POST /auth/verify-email`).
+## Two-step sign-in
 
-## Multi-factor authentication
-
-| Method | Path                     | Notes                                                 |
-| ------ | ------------------------ | ----------------------------------------------------- |
-| `POST` | `/auth/mfa/enroll/begin` | Start TOTP enrolment; returns the secret              |
-| `POST` | `/auth/mfa/verify`       | Verify a 6-digit TOTP code, or a one-time backup code |
-| `POST` | `/auth/mfa/disable`      | Turn MFA off (requires a valid code)                  |
-
-Completing enrolment returns one-time backup codes. They are shown once.
+Two-step sign-in for merchant accounts is managed in the Ebda AI Studio account settings, not through this API.
 
 ## Merchant admin MCP
 
@@ -36,11 +30,11 @@ Completing enrolment returns one-time backup codes. They are shown once.
 
 ## Turning a payment or shipping provider on
 
-A payment gateway or shipping carrier is turned on in two calls, never by a plain switch: `POST /api/v1/provider-activation/store/:storeId/:provider/activate/preview` runs Test connection on the server and, if it passes, returns a single-use `confirmToken` (valid for 2 minutes); `POST .../activate/confirm` with that token and an `Idempotency-Key` header turns the provider on. The old `toggle` and carrier `PUT` routes answer `409 CONFIRMATION_REQUIRED` when asked to turn a provider on. **API keys cannot turn providers on yet** (a versioned token path for keys is planned); connecting, testing and turning providers off still work.
+A payment gateway or shipping carrier is turned on in two calls, never by a plain switch: `POST /api/v1/provider-activation/store/:storeId/:provider/activate/preview` runs Test connection on the server and, if it passes, returns a single-use `confirmToken` (valid for 2 minutes); `POST .../activate/confirm` with that token and an `Idempotency-Key` header turns the provider on. The old `toggle` and carrier `PUT` routes answer `409 CONFIRMATION_REQUIRED` when asked to turn a provider on. **Merchant API keys cannot turn providers on**: they only authenticate the merchant MCP endpoint, which has no provider tools.
 
 <Callout type="soon" title="Not yet documented here">
-  Store, product, order and inventory management routes exist (the dashboard uses them) but are not
-  annotated for OpenAPI yet, so they are not in the [generated reference](/api-reference/). Until
+  Store, product, order and inventory management routes exist (the dashboard uses them) but most are
+  not annotated for OpenAPI yet, so they are not in the [generated reference](/api-reference/). Until
   they are, treat the dashboard network calls as unstable and prefer the merchant MCP surface for
   automation.
 </Callout>

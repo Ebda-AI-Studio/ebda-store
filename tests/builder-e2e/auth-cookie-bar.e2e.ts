@@ -199,6 +199,47 @@ test.describe('cookie bar vs the auth pages', () => {
     });
   }
 
+  // Row 906: /verify-email uses the setup shell (PublicShell), which scrolled the document under the bar: the sign-in link
+  // (Arabic) and the footer links (English) were covered at rest at 390. The shell now ends above the bar and scrolls inside.
+  test('bar never covers the setup shell: /verify-email', async ({
+    page,
+    context,
+    baseURL,
+  }, info) => {
+    const lang = info.project.name.startsWith('ar') ? 'ar' : 'en';
+    await page.setViewportSize(
+      info.project.name.endsWith('-390')
+        ? { width: 390, height: 844 }
+        : { width: 1440, height: 900 }
+    );
+    await context.addCookies([{ name: 'admin-lang', value: lang, url: baseURL! }]);
+    await page.route(/\/auth\/(me|refresh)(\?|$)/, r => r.fulfill({ status: 401, body: '{}' }));
+    await page.goto('/signup', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#ebda-consent')).toBeVisible({ timeout: 30_000 });
+    await page.evaluate(() =>
+      (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(
+        '/verify-email'
+      )
+    );
+    await page.waitForURL('**/verify-email*');
+    const shell = '[data-testid="public-shell"]';
+    await expect(page.locator(shell)).toBeVisible();
+    // at rest and at the end of the scroll the whole shell, and so everything seen in it, ends above the bar
+    for (const end of [false, true]) {
+      if (end) await page.locator(shell).evaluate(el => (el.scrollTop = el.scrollHeight));
+      await expect
+        .poll(async () => {
+          const bar = await boxOf(page, '#ebda-consent');
+          const s = await boxOf(page, shell);
+          return s.y + s.height <= bar.y + 1;
+        })
+        .toBe(true);
+    }
+    const bar = await boxOf(page, '#ebda-consent');
+    const link = await boxOf(page, `${shell} footer nav a:last-of-type`);
+    expect(overlaps(link, bar), 'the last footer link is under the cookie bar').toBe(false);
+  });
+
   test('default placement is unchanged on other hosts: the bar is fixed to the bottom edge', async ({
     page,
   }, info) => {

@@ -24,18 +24,19 @@ For Kashier the payload must list the signed fields in `data.signatureKeys`, and
 | ----------------------- | ----------------------------------------------------------------------- |
 | `200`                   | Processed, or a replay (`duplicate: true`), or an ignored event         |
 | `401 INVALID_SIGNATURE` | Bad or missing signature. Nothing was parsed or stored                  |
-| `500`                   | Processing failed. The gateway should retry; nothing was marked as seen |
+| `404`                   | A provider this deployment does not serve                               |
+| `503`                   | Not processed. The gateway should retry; nothing was marked as seen     |
 
 ## Payment webhooks
 
 `POST /api/v1/webhooks/payment/:provider`
 
-Each merchant connects their own Paymob, Kashier or Fawry account, and each gateway signs its webhook differently. Every delivery must be signed; without a signature the API answers `401`-class `MISSING_SIGNATURE` and records the attempt. The signature is then verified against the **per-store secret** the merchant saved:
+Each merchant connects their own Paymob, Kashier or Fawry account, and each gateway signs its webhook differently. Every delivery must be signed, and the signature is verified against the **per-store secret** the merchant saved:
 
 | Provider  | Where the signature is           | Scheme                                                                                                                     |
 | --------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `paymob`  | the `hmac` query parameter       | HMAC-SHA512 (hex) over 20 callback fields in a fixed order (amount, ids, success / pending / voided / refunded flags, ...) |
-| `kashier` | the `x-kashier-signature` header | HMAC-SHA256 (hex) over the fields named in `data.signatureKeys`, which must cover the order, amount, currency and status   |
+| `kashier` | the `x-kashier-signature` header | HMAC-SHA256 (hex) over the fields named in `data.signatureKeys`, which must cover the order, amount, currency, status and transaction |
 | `fawry`   | `messageSignature` in the body   | SHA-256 over the notification fields with the merchant's secure key appended (a plain hash, not an HMAC)                   |
 
 The payment is matched to its store by the provider's own reference (an exact match through a narrow database lookup), and a verified delivery is recorded before it is acted on, so a replay is a no-op. A signature that does not verify never moves money.
@@ -43,6 +44,9 @@ The payment is matched to its store by the provider's own reference (an exact ma
 | Status                       | Meaning                                                                                                                      |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `200`                        | Accepted. Work is queued durably; a duplicate delivery answers `200 Webhook already processed` so the gateway stops retrying |
+| `401 INVALID_SIGNATURE`      | Missing or wrong signature, or a payment no store owns. Nothing was stored                                                   |
+| `429`                        | Too many invalid signatures from one source                                                                                  |
+| `503`                        | A correctly signed delivery for a payment not visible yet; the gateway should retry                                          |
 | `400 MISSING_TRANSACTION_ID` | The payload has no transaction id we recognise, so it cannot be de-duplicated safely                                         |
 | `400 INVALID_PROVIDER`       | Unknown provider segment                                                                                                     |
 
