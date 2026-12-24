@@ -14,8 +14,8 @@
  *
  * NO PERSONAL FIELDS: the rows carry amounts, dates, references, statuses and lines. Actor ids (who posted, who created or received)
  * and the OCR blob of a receipt are left out on purpose; buyer and shopper data was never in these tables.
- * A transfer receipt is the one copied document that can carry a payer's name: it is a proof of payment, kept for the same reason a
- * receipt is. `RECORD_DOCUMENT_CLASSES` is where that is decided.
+ * A transfer receipt is NOT copied: it is the one document class that can carry the payer's name, account and mobile, and a picture
+ * cannot be stripped of them. `EXCLUDED_DOCUMENT_FOLDERS` is where that is decided, and the ruling says why.
  *
  * Write-once: an archive is written only when its checksum differs from the manifest already there, and a run that would leave FEWER
  * rows than the manifest records is refused, so a short retry can never replace a longer record. Idempotent: a retry re-reads and
@@ -25,22 +25,48 @@ import { createHash } from 'node:crypto';
 
 // pq-allow(unused-export): asserted outside every purge prefix by tests/unit/records-archive.test.ts
 export const RECORDS_ARCHIVE_PREFIX = 'records-archive/v1/';
+// pq-allow(unused-export): imported by tests/unit/records-archive.test.ts
 export const recordsDataKey = (storeId: string) =>
   `${RECORDS_ARCHIVE_PREFIX}data/${storeId}.ndjson.gz`;
+// pq-allow(unused-export): imported by tests/unit/records-archive.test.ts
 export const recordsManifestKey = (storeId: string) =>
   `${RECORDS_ARCHIVE_PREFIX}manifests/${storeId}.json`;
-export const recordsFileKey = (storeId: string, name: string) =>
+const recordsFileKey = (storeId: string, name: string) =>
   `${RECORDS_ARCHIVE_PREFIX}files/${storeId}/${name}`;
 
 /** Mirrors apps/api/src/config/retention.ts (kept literal so this module loads on workerd without the config chain). */
 const ARCHIVE_RETENTION_YEARS = 7;
-/** The merchant's own record documents in the private bucket: everything under the store's folder is a document, not media. */
-export const RECORD_DOCUMENT_CLASSES = [
-  'tax papers',
-  'expense receipts',
-  'transfer receipts',
-  'import files',
+/**
+ * The merchant's own RECORD documents, by the folder they are stored in under `stores/<storeId>/` (the private bucket).
+ * `tax-documents/` = tax papers, `receipts/` = expense receipts, `catalogimport-` = the files of an import job.
+ */
+const RECORD_DOCUMENT_FOLDERS = ['tax-documents/', 'receipts/'] as const;
+const RECORD_DOCUMENT_PREFIXES = ['catalogimport-'] as const;
+/**
+ * NOT copied, on purpose (Ahmad, 2026-12-25: "Drop them yes"): a TRANSFER RECEIPT (`instapay-receipts/`) is the one document class
+ * that can carry the payer's name, account and mobile, and a picture cannot be stripped of them. The payment itself is kept as data -
+ * the payments erasure nulls the payer and keeps the amount, the date, the status and the transfer reference - so the legal record
+ * survives without the person. Refund proofs (`instapay-refunds/`) are the same kind of payment proof and are left out for the same
+ * reason. Product images, fonts, PWA icons, models and barcodes are media, not records.
+ */
+const EXCLUDED_DOCUMENT_FOLDERS = [
+  'instapay-receipts/',
+  'instapay-refunds/',
+  'products/',
+  'fonts/',
+  'pwa/',
+  'models/',
+  'barcodes/',
 ] as const;
+
+/** True for a document that is a record: a name relative to `stores/<storeId>/`. */
+export function isArchivedDocument(relativeName: string): boolean {
+  if (EXCLUDED_DOCUMENT_FOLDERS.some(f => relativeName.startsWith(f))) return false;
+  return (
+    RECORD_DOCUMENT_FOLDERS.some(f => relativeName.startsWith(f)) ||
+    RECORD_DOCUMENT_PREFIXES.some(p => relativeName.startsWith(p))
+  );
+}
 /** A store with more documents than this is refused rather than half-archived (fail closed; nothing is deleted). */
 const MAX_FILES = 5_000;
 const MAX_FILE_BYTES = 512 * 1024 * 1024;
@@ -73,14 +99,14 @@ export interface RecordsSource {
   storeName(): Promise<string | null>;
 }
 
-export interface RecordsFile {
+interface RecordsFile {
   name: string;
   key: string;
   sha256: string;
   bytes: number;
 }
 
-export interface RecordsManifest {
+interface RecordsManifest {
   version: 1;
   storeId: string;
   storeName: string | null;
@@ -94,6 +120,7 @@ export interface RecordsManifest {
   files: RecordsFile[];
 }
 
+// pq-allow(unused-export): imported by tests/unit/records-archive.test.ts
 export class RecordsArchiveError extends Error {
   constructor(
     public readonly code: 'EXPORT_FAILED' | 'WOULD_SHRINK' | 'VERIFY_FAILED' | 'NO_BUCKET',
@@ -122,7 +149,7 @@ export const retainUntil = (atMs: number): number => {
 };
 
 /** The latest date any archived row carries: the archive may not be purged before it plus the retention years. */
-export function latestAt(rows: RecordRow[]): number | null {
+function latestAt(rows: RecordRow[]): number | null {
   let latest: number | null = null;
   for (const r of rows) {
     const at = r.at ? Date.parse(r.at) : NaN;
@@ -131,7 +158,7 @@ export function latestAt(rows: RecordRow[]): number | null {
   return latest === null ? null : retainUntil(latest);
 }
 
-export async function readRecordsManifest(
+async function readRecordsManifest(
   r2: R2RecordsBucket,
   storeId: string
 ): Promise<RecordsManifest | null> {
@@ -187,6 +214,8 @@ export async function exportRecordsToArchive(
   const digest = sha256(gz);
 
   const existing = await readRecordsManifest(r2, storeId);
+  // A second pass (the rows, read inside the deletion's transaction) carries forward the files the first pass copied.
+  const files: RecordsFile[] = copyDocuments ? [] : (existing?.files ?? []);
   if (existing) {
     const before =
       existing.counts.journal + existing.counts.expenses + existing.counts.purchaseOrders;
@@ -195,14 +224,14 @@ export async function exportRecordsToArchive(
         'WOULD_SHRINK',
         `archive holds ${before} rows, this run would write ${rows.length}`
       );
-    if (existing.sha256 === digest && existing.files.length === files.length) {
+    // Same rows and the same documents as last time: a retry is not a write.
+    const fileCount = copyDocuments ? documents.length : existing.files.length;
+    if (existing.sha256 === digest && existing.files.length === fileCount) {
       return { manifest: existing, written: false };
     }
   }
 
   // The documents, byte for byte, each hashed into the manifest. Written before the manifest, like the data object.
-  // A second pass (the rows, read inside the deletion's transaction) carries forward the files the first pass copied.
-  const files: RecordsFile[] = copyDocuments ? [] : (existing?.files ?? []);
   try {
     for (const d of documents) {
       const key = recordsFileKey(storeId, d.name);

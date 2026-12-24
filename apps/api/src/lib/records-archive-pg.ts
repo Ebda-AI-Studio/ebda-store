@@ -9,6 +9,7 @@ import { cfBindings } from '../cf/bindings';
 import logger from './logger';
 import {
   exportRecordsToArchive,
+  isArchivedDocument,
   type R2RecordsBucket,
   type RecordRow,
   type RecordsSource,
@@ -27,7 +28,7 @@ const iso = (d: unknown): string | null =>
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 
 /** The store's private folder in `ebda-private`: the merchant's own documents (media lives in the other bucket). */
-export const storeDocumentsPrefix = (storeId: string) => `stores/${storeId}/`;
+const storeDocumentsPrefix = (storeId: string) => `stores/${storeId}/`;
 
 async function listDocuments(
   r2: R2RecordsBucket | undefined,
@@ -39,7 +40,8 @@ async function listDocuments(
   let cursor: string | undefined;
   do {
     const page = await r2.list({ prefix, ...(cursor ? { cursor } : {}), limit: 1000 });
-    for (const o of page.objects) keys.push(o.key);
+    for (const o of page.objects)
+      if (isArchivedDocument(o.key.slice(prefix.length))) keys.push(o.key);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   const out: Array<{ name: string; bytes: Uint8Array }> = [];
@@ -51,6 +53,7 @@ async function listDocuments(
   return out;
 }
 
+// pq-allow(unused-export): imported by tests/unit/records-archive.test.ts
 export function recordsSourceFromTx(
   tx: Tx,
   storeId: string,
@@ -235,7 +238,7 @@ export function recordsSourceFromTx(
 }
 
 /** The private bucket, bound as STORE_BACKUPS (the fiscal archive lives there too). */
-export const recordsBucket = (): R2RecordsBucket | undefined =>
+const recordsBucket = (): R2RecordsBucket | undefined =>
   cfBindings()?.STORE_BACKUPS as R2RecordsBucket | undefined;
 
 /**

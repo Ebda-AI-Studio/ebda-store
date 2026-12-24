@@ -12,6 +12,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import {
   RECORDS_ARCHIVE_PREFIX,
+  isArchivedDocument,
   RecordsArchiveError,
   exportRecordsToArchive,
   recordsDataKey,
@@ -158,6 +159,66 @@ describe('a failed copy stops the deletion', () => {
   });
 });
 
+describe('what is a record and what is not', () => {
+  it('copies tax papers, expense receipts and import files', () => {
+    for (const name of [
+      'tax-documents/2026-vat.pdf',
+      'receipts/receipt-1.png',
+      'catalogimport-job-1/products.csv',
+    ])
+      expect(isArchivedDocument(name)).toBe(true);
+  });
+
+  it('never copies a transfer receipt or a refund proof: a payer cannot be stripped out of a picture', () => {
+    for (const name of [
+      'instapay-receipts/abc.png',
+      'instapay-refunds/ref.png',
+      'products/photo.jpg',
+      'fonts/cairo.woff2',
+      'pwa/icon.png',
+      'models/model.bin',
+      'barcodes/x.png',
+    ])
+      expect(isArchivedDocument(name)).toBe(false);
+  });
+
+  it('the documents the source returns are filtered the same way', async () => {
+    const { bucket, store } = fakeBucket();
+    // a bucket that holds both a tax paper and a transfer receipt under the store's folder
+    const listBucket = {
+      ...bucket,
+      async list() {
+        return {
+          objects: [
+            { key: 'stores/store-a/tax-documents/vat.pdf' },
+            { key: 'stores/store-a/instapay-receipts/abc.png' },
+          ],
+          truncated: false,
+        };
+      },
+      async get(key: string) {
+        return {
+          text: async () => key,
+          arrayBuffer: async () => new TextEncoder().encode(key).buffer as ArrayBuffer,
+        };
+      },
+    };
+    const src = recordsSourceFromTx(
+      {
+        journalEntry: { findMany: async () => [] },
+        expense: { findMany: async () => [] },
+        purchaseOrder: { findMany: async () => [] },
+        store: { findUnique: async () => ({ name: 'Shop A' }) },
+      } as never,
+      'store-a',
+      listBucket as never
+    );
+    const docs = await src.documents();
+    expect(docs.map(d => d.name)).toEqual(['tax-documents/vat.pdf']);
+    expect(store.size).toBe(0);
+  });
+});
+
 describe('no purge path lists the archive tree', () => {
   it('the prefix is outside every purge and rotation prefix', () => {
     for (const p of [
@@ -184,8 +245,11 @@ describe('no purge path lists the archive tree', () => {
       }
     };
     for (const d of ['apps', 'packages', 'scripts']) walk(path.join(ROOT, d));
+    // The one place allowed to name the tree is the deletion path's call site.
     const allowed = (f: string) =>
-      f.includes('lib/records-archive') || f.includes('tests/unit/records-archive');
+      f.includes('lib/records-archive') ||
+      f.includes('tests/unit/records-archive') ||
+      f === 'apps/api/src/services/store.service.ts';
     expect(hits.filter(f => !allowed(f))).toEqual([]);
   });
 });
