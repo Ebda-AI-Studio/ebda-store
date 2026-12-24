@@ -269,8 +269,15 @@ async function computeAnswerEngineSummary(storeId: string): Promise<AnswerEngine
  * data only changes once a week (the citation-scan cron), so a 300s TTL is
  * comfortably fresh without hammering Neon on every dashboard load.
  */
-export async function getAnswerEngineSummary(storeId: string): Promise<AnswerEngineSummary> {
-  return getCachedAnalytics(`answer-engine:summary:${storeId}`, 300, () =>
+export async function getAnswerEngineSummary(
+  storeId: string
+): Promise<AnswerEngineSummary & { lastFailure: { at: string } | null }> {
+  const summary = await getCachedAnalytics(`answer-engine:summary:${storeId}`, 300, () =>
     computeAnswerEngineSummary(storeId)
   );
+  // Read outside the cache. The merchant gets when, not why: the reason is for the operator.
+  // Loaded on the first read, not at Worker boot: this file is reached from the route table.
+  const { readScanFailure } = await import('./scan-failure.js');
+  const failure = await readScanFailure(storeId);
+  return { ...summary, lastFailure: failure ? { at: failure.at } : null };
 }

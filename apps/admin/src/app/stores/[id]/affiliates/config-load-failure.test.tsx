@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Row 4040: a commission setting that could not be read is not shown as the defaults, so Save cannot write them. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }));
 
@@ -48,5 +48,22 @@ describe('affiliates: the config read fails', () => {
     fail = false;
     fireEvent.click(retry);
     expect(await screen.findByText('the list')).toBeTruthy();
+  });
+});
+
+describe('affiliates: the stats read fails', () => {
+  it('says so with a retry instead of leaving the figures out in silence', async () => {
+    let fail = true;
+    apiGet.mockImplementation(async (url: string) =>
+      url.endsWith('/stats') && fail
+        ? { data: null, error: { code: 'X', message: 'no', status: 500 } }
+        : { data: { affiliates: [], config: {} }, error: null }
+    );
+    render(<AffiliatesPage />);
+    const retry = await screen.findByText('retry');
+    expect(screen.getByText('the list')).toBeTruthy();
+    fail = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByText('retry')).toBeNull());
   });
 });

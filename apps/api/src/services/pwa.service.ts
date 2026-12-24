@@ -53,6 +53,8 @@ export interface PWASettings {
 
   // Features
   installPromptEnabled: boolean;
+  /** The shop's own install message. Off until the merchant switches it on (question 108). */
+  installMessageEnabled: boolean;
   offlineEnabled: boolean;
   pushNotificationsEnabled: boolean;
 
@@ -305,6 +307,7 @@ const DEFAULT_PWA_SETTINGS: PWASettings = {
   orientation: 'any',
   startUrl: '/',
   installPromptEnabled: true,
+  installMessageEnabled: false,
   offlineEnabled: true,
   pushNotificationsEnabled: false,
   iosStatusBarStyle: 'default',

@@ -1,7 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { env } from 'cloudflare:test';
 import { decodeProtectedHeader, decodeJwt, SignJWT, generateKeyPair } from 'jose';
-import { call, emailCodeFor, cookieOf, fakes, login, seedUser, verifyAsProduct } from './helpers';
+import {
+  call,
+  emailCodeFor,
+  cookieOf,
+  fakes,
+  login,
+  seedUser,
+  verifyAsProduct,
+  wrongTotp,
+} from './helpers';
 import { totpAt } from '../src/totp';
 
 beforeEach(() => {
@@ -470,8 +479,12 @@ describe('MFA (TOTP)', () => {
     };
     const secret = enroll.data.secret;
     expect(
-      (await call('/mfa/enroll/verify', { json: { code: '000000' }, bearer: s.body.access_token }))
-        .status
+      (
+        await call('/mfa/enroll/verify', {
+          json: { code: await wrongTotp(secret) },
+          bearer: s.body.access_token,
+        })
+      ).status
     ).toBe(400);
     const verify = (await (
       await call('/mfa/enroll/verify', {
@@ -498,8 +511,11 @@ describe('MFA (TOTP)', () => {
     expect(challenge.mfaRequired).toBe(true);
     expect(cookieOf(first)).toBe(''); // no session yet
     expect(
-      (await call('/login/mfa', { json: { challenge: challenge.challenge, code: '000000' } }))
-        .status
+      (
+        await call('/login/mfa', {
+          json: { challenge: challenge.challenge, code: await wrongTotp(secret) },
+        })
+      ).status
     ).toBe(401);
     const ok = await call('/login/mfa', {
       json: { challenge: challenge.challenge, code: await totpAt(secret) },
@@ -549,8 +565,8 @@ describe('MFA (TOTP)', () => {
         data: { challenge: string };
       }
     ).data.challenge;
-    for (let i = 0; i < 5; i++)
-      await call('/login/mfa', { json: { challenge: ch, code: '000000' } });
+    const wrong = await wrongTotp(secret);
+    for (let i = 0; i < 5; i++) await call('/login/mfa', { json: { challenge: ch, code: wrong } });
     expect(
       (await call('/login/mfa', { json: { challenge: ch, code: await totpAt(secret) } })).status
     ).toBe(401);

@@ -9,6 +9,8 @@ export interface ActiveMethodRow {
   /** Turning ON needs a saved, tested connection; a gateway without one shows the reason instead of a switch. */
   blockedReason?: string | null;
   busy?: boolean;
+  /** Said instead of on / off while a turn-on is being tested. */
+  busyLabel?: string;
   onToggle: (enabled: boolean) => void;
 }
 
@@ -45,8 +47,8 @@ export function ActiveMethodsStrip({ rows }: { rows: ActiveMethodRow[] }) {
               )}
             </div>
             <label className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {row.enabled ? t('on') : t('off')}
+              <span role="status" className="text-xs text-muted-foreground">
+                {row.busyLabel ?? (row.enabled ? t('on') : t('off'))}
               </span>
               <input
                 type="checkbox"

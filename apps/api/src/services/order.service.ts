@@ -175,7 +175,7 @@ export { assertValidTransition, VALID_ORDER_TRANSITIONS };
  * is reachable by the owning CUSTOMER (order.routes.ts:439), not just store
  * staff, so `payments: true` would leak gateway internals (`refundId`,
  * `failureReason`, raw `metadata` JSON) to the customer. Verified against
- * every consumer: apps/web's customer order view (transactionId, invoiceId),
+ * every consumer: apps/web's customer order view (transactionId, fawryPayCode after redaction),
  * apps/admin's + apps/orders' PaymentCard/ActionFooter (transactionId,
  * paymentUrl) — none read refundId/failureReason/metadata/refundedAmount
  * from this endpoint (refund results come back from the separate
@@ -236,6 +236,15 @@ const ORDER_PAYMENT_SELECT = {
   paidAt: true,
   createdAt: true,
 } as const satisfies Prisma.PaymentSelect;
+
+/**
+ * A shopper's read also loads `metadata`: the pay code's kind and end time live there. The caller redacts the answer
+ * (`redactOrderForCustomer`), which drops it again; a staff read never loads it.
+ */
+const orderPaymentSelect = (forShopper?: boolean) => ({
+  ...ORDER_PAYMENT_SELECT,
+  ...(forShopper ? { metadata: true as const } : {}),
+});
 
 export interface OrderQuote {
   subtotal: number;
@@ -763,7 +772,11 @@ export class OrderService {
   static async getById(
     storeId: string,
     orderId: string,
-    opts: { withReceiptState?: boolean; withWarehouseAllocations?: boolean } = {}
+    opts: {
+      withReceiptState?: boolean;
+      withWarehouseAllocations?: boolean;
+      forShopper?: boolean;
+    } = {}
   ) {
     const repo = await storeRepo(storeId);
     const onDo = repo.backend === 'do';
@@ -783,7 +796,7 @@ export class OrderService {
             },
           },
         },
-        payments: { select: ORDER_PAYMENT_SELECT },
+        payments: { select: orderPaymentSelect(opts.forShopper) },
         // Surfaces WHICH promotion discounted the order alongside
         // couponCode/couponDiscount/promotionDiscount (all plain scalar
         // columns already returned by `include`) so admin/customer order
@@ -954,7 +967,7 @@ export class OrderService {
   static async getByOrderNumber(
     storeId: string,
     orderNumberOrScan: string,
-    opts: { withReceiptState?: boolean } = {}
+    opts: { withReceiptState?: boolean; forShopper?: boolean } = {}
   ) {
     // Accepts the typed number or the scanned barcode digits (Ruling BARCODE-4).
     const orderNumber = orderNumberFromScan(orderNumberOrScan) ?? orderNumberOrScan;
@@ -976,7 +989,7 @@ export class OrderService {
             },
           },
         },
-        payments: { select: ORDER_PAYMENT_SELECT },
+        payments: { select: orderPaymentSelect(opts.forShopper) },
         appliedPromotion: { select: { id: true, name: true, nameAr: true } },
       }),
     });
@@ -3656,8 +3669,10 @@ export class OrderService {
       return await run();
     } catch (err) {
       const hit = err instanceof AppError ? MAP[err.code] : undefined;
-      if (err instanceof AppError && hit) throw new AppError(hit[0], hit[1], err.message);
-      throw err;
+      if (!(err instanceof AppError) || !hit) throw err;
+      // Only the refused product ids travel on (the checkout names them); the other refusals answer as they did.
+      const details = err.code === 'PRODUCT_UNAVAILABLE' ? err.details : undefined;
+      throw new AppError(hit[0], hit[1], err.message, details);
     }
   }
 

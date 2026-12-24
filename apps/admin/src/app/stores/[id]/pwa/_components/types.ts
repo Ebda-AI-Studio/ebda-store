@@ -23,6 +23,7 @@ export interface PWASettings {
   orientation: 'any' | 'portrait' | 'landscape';
   startUrl: string;
   installPromptEnabled: boolean;
+  installMessageEnabled: boolean;
   offlineEnabled: boolean;
   pushNotificationsEnabled: boolean;
   iosStatusBarStyle: 'default' | 'black' | 'black-translucent';
@@ -55,6 +56,7 @@ export const DEFAULT_SETTINGS: PWASettings = {
   orientation: 'any',
   startUrl: '/',
   installPromptEnabled: true,
+  installMessageEnabled: false,
   offlineEnabled: true,
   pushNotificationsEnabled: false,
   iosStatusBarStyle: 'default',

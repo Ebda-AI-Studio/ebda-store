@@ -52,7 +52,7 @@ export interface Item {
   sourceId: string;
   sourceHandle: string | null;
   title: string | null;
-  status: 'pending' | 'created' | 'skipped' | 'failed';
+  status: 'pending' | 'created' | 'skipped' | 'failed' | 'undone';
   reasonCode: string | null;
   entityId: string | null;
   flags: string[];
@@ -69,12 +69,32 @@ export interface PublishResult {
   incompletePages: number;
 }
 
+/**
+ * How many products an undo deleted, and what it left with the reason (published, in an order, named by a coupon or promotion, edited
+ * since). Collections and pages are never deleted: the ones shoppers cannot see come back as HIDDEN.
+ */
+export interface UndoResult {
+  products: number;
+  kept: Array<{
+    itemId: string;
+    kind: string;
+    title: string | null;
+    reason: 'LIVE' | 'SOLD' | 'NAMED' | 'EDITED' | 'HIDDEN' | 'UNSURE';
+  }>;
+}
+
 interface Include {
   collections: boolean;
   pages: boolean;
 }
 
-interface CallError {
+/** What an undo removed and can still be restored: at most 100 rows of `total`. */
+export interface Removed {
+  items: Array<{ itemId: string; title: string | null }>;
+  total: number;
+}
+
+export interface CallError {
   code: string;
   details?: Record<string, unknown>;
 }
@@ -121,6 +141,15 @@ export const publishJob = (
   jobId: string,
   body: { acknowledgeCurrency?: boolean; acknowledgeStock?: boolean; itemIds?: string[] }
 ) => call(() => apiPost<PublishResult>(`${base(storeId)}/${jobId}/publish`, body));
+
+export const undoJob = (storeId: string, jobId: string) =>
+  call(() => apiPost<UndoResult>(`${base(storeId)}/${jobId}/undo`, {}));
+
+export const listRemoved = (storeId: string, jobId: string) =>
+  call(() => apiGet<Removed>(`${base(storeId)}/${jobId}/removed`));
+
+export const restoreRemoved = (storeId: string, jobId: string, itemId: string) =>
+  call(() => apiPost<{ restored: boolean }>(`${base(storeId)}/${jobId}/restore`, { itemId }));
 
 interface ItemsPage {
   items: Item[];

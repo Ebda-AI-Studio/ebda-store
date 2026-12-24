@@ -32,6 +32,10 @@ const key = (f: Finding) => `${f.job}|${f.rule}|${f.text}`;
 
 export const RULED: Array<[RegExp, string]> = [
   [
+    /^answer-engine-citation-scan-cron\|await-outside-step\|await loadScanFailure\(\)$/,
+    'loadScanFailure is an import() of a pure formatting module (no Prisma, no clock, no randomness) and the module registry memoises it, so a replay imports the same module and formats the same failure object; the import exists precisely to keep the scan out of Worker startup',
+  ],
+  [
     /^gold-rate-staleness-watch\.ts#handleGoldRateStalenessWatch\|await-outside-step\|await sendAlert\(/,
     'sendAlert is a Redis throttle key plus one Telegram fetch: no Prisma, so it needs no step connection (the Worker bindings are set in run())',
   ],

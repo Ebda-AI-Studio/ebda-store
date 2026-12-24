@@ -20,6 +20,8 @@
  * deleted: the same flows are exercised end to end without a bypass everywhere in this file.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+// these cases run a deletion: the legal hold (LEGAL-STOP-1223) is lifted here; legal-stop.test.ts proves the hold
+vi.mock('@api/config/store-deletion-hold', () => ({ storeDeletionHeld: () => false }));
 import type { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 

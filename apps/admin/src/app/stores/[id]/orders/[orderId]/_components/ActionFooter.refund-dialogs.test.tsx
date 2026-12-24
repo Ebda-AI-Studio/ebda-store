@@ -126,6 +126,9 @@ function footer(o: OrderDetail, role: 'store_admin' | 'staff' = 'store_admin') {
 }
 
 const menu = () => screen.getByRole('menu', { hidden: true });
+/** The partial refund button waits while the figure for the ticked lines is read; a press before that sends nothing. */
+const ready = (el: () => HTMLElement) =>
+  waitFor(() => expect(el().closest('button')!.disabled).toBe(false));
 
 interface Scenario {
   name: string;
@@ -134,6 +137,8 @@ interface Scenario {
   /** type into / choose in the dialog; returns the element that was typed in */
   fill: () => HTMLElement;
   submit: () => HTMLElement;
+  /** ticks the figure, where the dialog asks for it */
+  confirm?: () => Promise<void>;
   endpoint: RegExp;
 }
 
@@ -153,6 +158,8 @@ const scenarios: Scenario[] = [
       return reason;
     },
     submit: () => screen.getByText('confirm'),
+    // cash handed back is ticked at its figure, which shows once the quote for the ticked line is in
+    confirm: async () => press(await screen.findByTestId('refund-confirm')),
     endpoint: /\/partial-refund$/,
   },
   {
@@ -225,6 +232,8 @@ describe.each(scenarios)('$name dialog, opened from the real "..." menu', s => {
     expect(document.body.contains(typed)).toBe(true);
     expect(menu().hasAttribute('hidden')).toBe(true);
 
+    await s.confirm?.();
+    await ready(s.submit);
     press(s.submit());
     await waitFor(() => expect(sent(s).length).toBe(1));
     // the refund request carries what was typed
@@ -263,6 +272,8 @@ describe.each(scenarios)('$name dialog, opened from the real "..." menu', s => {
     api.apiPost.mockReturnValue(pending);
     const view = await openDialog();
     s.fill();
+    await s.confirm?.();
+    await ready(s.submit);
     press(s.submit());
     await waitFor(() => expect(sent(s).length).toBe(1));
     press(document.body);
@@ -276,4 +287,22 @@ describe.each(scenarios)('$name dialog, opened from the real "..." menu', s => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(sent(s).length).toBe(1);
   });
+});
+
+it('keeps the partial refund button off while the figure for the ticked lines is read', async () => {
+  const s = scenarios[0];
+  render(footer(s.order));
+  fireEvent.click(screen.getByLabelText('more'));
+  press(s.openButton());
+  await screen.findByLabelText(/Made-up lamp/);
+  let answer: (v: unknown) => void = () => {};
+  api.apiGet.mockReturnValue(new Promise(r => (answer = r)));
+  s.fill();
+  const button = () => s.submit().closest('button')!;
+  expect(button().disabled).toBe(true);
+  press(s.submit());
+  expect(sent(s).length).toBe(0);
+  await act(async () => answer({ data: { quote: QUOTE }, error: null }));
+  await s.confirm?.();
+  await ready(s.submit);
 });

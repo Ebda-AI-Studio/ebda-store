@@ -27,7 +27,7 @@ const noop = () => () => {};
 const WaitingContext = createContext(false);
 
 /** False in the server's HTML and while hydrating, true from then on (and at once for a form that opens later). */
-function usePageReady(): boolean {
+export function usePageReady(): boolean {
   return useSyncExternalStore(
     noop,
     () => true,
@@ -111,10 +111,14 @@ function replayTyped({ texts, ticks }: ReturnType<typeof readTyped>): void {
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
-type ReadyFormProps = Omit<FormHTMLAttributes<HTMLFormElement>, 'method' | 'action'>;
+type ReadyFormProps = Omit<FormHTMLAttributes<HTMLFormElement>, 'method' | 'action'> & {
+  /** A search box with no button: the waiting sentence speaks of search. */
+  searchOnly?: boolean;
+};
 
 export const ReadyForm = forwardRef<HTMLFormElement, ReadyFormProps>(
-  ({ children, ...props }, ref) => {
+  ({ children, searchOnly, ...props }, ref) => {
+    const waiting = searchOnly ? 'waitingSearch' : 'waiting';
     const ready = usePageReady();
     const [startedWaiting] = useState(!ready);
     const marker = useRef<HTMLInputElement>(null);
@@ -136,8 +140,8 @@ export const ReadyForm = forwardRef<HTMLFormElement, ReadyFormProps>(
           <>
             <style>{WAITING_CSS}</style>
             <p className="page-not-ready">
-              <span data-l="ar">{PAGE_NOT_READY_COPY.ar.waiting}</span>
-              <span data-l="en">{PAGE_NOT_READY_COPY.en.waiting}</span>
+              <span data-l="ar">{PAGE_NOT_READY_COPY.ar[waiting]}</span>
+              <span data-l="en">{PAGE_NOT_READY_COPY.en[waiting]}</span>
             </p>
             <noscript>
               <p className="page-no-script">

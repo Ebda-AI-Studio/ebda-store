@@ -17,6 +17,8 @@ export function cartRemovalToast(
     | 'slug'
     | 'image'
     | 'variantId'
+    | 'variantTitle'
+    | 'variantTitleAr'
     | 'note'
     | 'category'
   >,
@@ -48,6 +50,8 @@ export function cartRemovalToast(
             image: item.image,
             category: item.category,
             variantId: item.variantId,
+            variantTitle: item.variantTitle,
+            variantTitleAr: item.variantTitleAr,
             note: item.note,
           },
           item.quantity

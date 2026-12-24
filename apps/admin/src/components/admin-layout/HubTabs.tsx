@@ -84,7 +84,7 @@ export function HubTabs({ items }: Props) {
   return (
     <div className="border-b border-border bg-background sticky top-0 z-10">
       <nav
-        className="flex items-center gap-1 overflow-x-auto px-4 py-1 text-sm [mask-image:linear-gradient(to_right,transparent,#000_12px,#000_calc(100%-12px),transparent)] [scroll-padding-inline:2rem]"
+        className="flex items-center gap-1 overflow-x-auto px-4 py-1 text-sm [mask-image:linear-gradient(to_right,transparent,#000_12px,#000_calc(100%-12px),transparent)] [scroll-padding-inline:2rem] lg:flex-wrap lg:overflow-visible lg:[mask-image:none]"
         aria-label={tr('hubSectionsAriaLabel')}
       >
         {items.map(t => (

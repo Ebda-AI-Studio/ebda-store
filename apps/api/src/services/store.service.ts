@@ -68,6 +68,7 @@ import { invalidateCached, invalidateCachedPrefix } from '../lib/public-cache';
 import { allInvalidations } from '../lib/all-invalidations';
 import { layoutCacheKey } from '../lib/demo-layout-cache-key';
 import logger from '../lib/logger';
+import { storeDeletionHeld } from '../config/store-deletion-hold';
 import {
   deleteStoreClients,
   eraseIdentityUser,
@@ -1107,6 +1108,14 @@ export class StoreService {
      */
     opts?: { ownerRequest?: { requestId: string } }
   ) {
+    if (storeDeletionHeld()) {
+      logger.warn({ storeId, actorUserId }, '[STORE] delete refused: shop deletion is on hold');
+      throw new AppError(
+        409,
+        'STORE_DELETION_ON_HOLD',
+        'مسح المتاجر متوقف دلوقتي على المنصة، فمفيش أي حاجة اتمسحت.'
+      );
+    }
     // Decided BEFORE the Postgres delete (Ruling NZ-D14): the post-commit teardown must know whether the store lived on its DO.
     const wasOnDo = await storeWritesToDo(storeId);
     // N-18 (Ruling NZ-D14): a store created on D1 + its DO has NO Postgres row, so the Postgres phase (getById, the raw SQL deletes)

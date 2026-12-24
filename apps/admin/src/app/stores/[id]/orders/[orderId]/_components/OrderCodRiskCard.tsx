@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 import { apiGet } from '../../../../../../lib/api';
 
 interface Hint {
@@ -27,16 +28,25 @@ const TONE = {
 export function OrderCodRiskCard({ storeId, orderId }: { storeId: string; orderId: string }) {
   const t = useT('customerIntelligence.order');
   const [result, setResult] = useState<Result | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadKey, setLoadKey] = useState(0);
   useEffect(() => {
     let alive = true;
-    void apiGet<Result>(`/api/v1/stores/${storeId}/ci/orders/${orderId}/hint`).then(({ data }) => {
-      if (alive) setResult(data ?? null);
-    });
+    void apiGet<Result>(`/api/v1/stores/${storeId}/ci/orders/${orderId}/hint`).then(
+      ({ data, error }) => {
+        if (!alive) return;
+        // 403: the note is not open to this shop or this person, which is not a failed read
+        setLoadError(error && error.status !== 403 ? error.message : null);
+        setResult(data ?? null);
+      }
+    );
     return () => {
       alive = false;
     };
-  }, [storeId, orderId]);
+  }, [storeId, orderId, loadKey]);
 
+  if (loadError !== null)
+    return <ErrorState compact message={loadError} onRetry={() => setLoadKey(k => k + 1)} />;
   if (!result || !result.enabled || !result.applicable) return null;
   const h = result.hint;
   return (

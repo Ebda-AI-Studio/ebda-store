@@ -121,6 +121,8 @@ export default function UserDetailPage() {
   }, [fetchUser]);
 
   const roleKnown = isKnownRole(user?.role);
+  // A status this form does not offer must not be shown as "active"; choosing one of the three repairs it.
+  const statusKnown = ['active', 'inactive', 'suspended'].includes(editStatus);
 
   const handleSave = async () => {
     if (!user) return;
@@ -463,10 +465,15 @@ export default function UserDetailPage() {
                   {t('accountStatus')}
                 </label>
                 <select
-                  value={editStatus}
+                  value={statusKnown ? editStatus : 'unknown'}
                   onChange={e => setEditStatus(e.target.value)}
                   className={FIELD_CLASSES}
                 >
+                  {!statusKnown && (
+                    <option value="unknown" disabled>
+                      {t('statusUnknownOption')}
+                    </option>
+                  )}
                   <option value="active">{t('statusActiveOption')}</option>
                   <option value="inactive">{t('statusInactiveOption')}</option>
                   <option value="suspended">{t('statusSuspendedOption')}</option>

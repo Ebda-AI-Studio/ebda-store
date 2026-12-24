@@ -28,9 +28,10 @@ export function usePwaSettings(storeId: string) {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchStoreInfo = useCallback(async () => {
-    const { data } = await apiGet<{ store: StoreInfo & { [key: string]: unknown } }>(
+    const { data, error } = await apiGet<{ store: StoreInfo & { [key: string]: unknown } }>(
       `/api/v1/stores/${storeId}`
     );
+    if (error) setLoadError(error.message);
     const store = data?.store;
     if (store) {
       setStoreInfo({

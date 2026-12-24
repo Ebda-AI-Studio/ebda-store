@@ -4,7 +4,7 @@
  * locally, so the payment card kept saying "unpaid" until a reload (Amelia QA 2026-11-23). Every status
  * write must re-read the order.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('next-intl', () => {
@@ -28,7 +28,8 @@ vi.mock('../../../../../components/ManualRefundModal', () => ({ ManualRefundModa
 vi.mock('../../../../../components/order-timeline/OrderLifecycleTimeline', () => ({
   OrderLifecycleTimeline: () => null,
 }));
-vi.mock('../../../../../lib/auth', () => ({ useAuth: () => ({ user: { role: 'owner' } }) }));
+const auth = vi.hoisted(() => ({ user: null as { role: string } | null }));
+vi.mock('../../../../../lib/auth', () => ({ useAuth: () => ({ user: auth.user }) }));
 vi.mock('@/hooks/useFeatures', () => ({
   useFeatures: () => ({ isEnabled: () => false, isLoading: false }),
 }));
@@ -44,6 +45,9 @@ vi.mock('./_components/NotesCard', () => ({ NotesCard: () => null }));
 vi.mock('./_components/ShipmentCard', () => ({ ShipmentCard: () => null }));
 vi.mock('./_components/OrderInstapayPanel', () => ({ OrderInstapayPanel: () => null }));
 vi.mock('./_components/OrderDocumentsCard', () => ({ OrderDocumentsCard: () => null }));
+vi.mock('./_components/BackorderPaybackCard', () => ({
+  BackorderPaybackCard: () => <div data-testid="payback" />,
+}));
 vi.mock('./_components/OrderCodRiskCard', () => ({ OrderCodRiskCard: () => null }));
 vi.mock('./_components/OrderEtaCard', () => ({ OrderEtaCard: () => null }));
 vi.mock('./_components/PaymentCard', () => ({
@@ -69,6 +73,10 @@ vi.mock('../../../../../lib/api', () => ({
 }));
 
 import OrderDetailPage from './page';
+
+beforeEach(() => {
+  auth.user = { role: 'store_admin' };
+});
 
 afterEach(() => {
   cleanup();
@@ -141,5 +149,20 @@ describe('order detail: cancelling an order whose parcel is still with the couri
     fireEvent.click(await screen.findByText('cancel-order'));
     await waitFor(() => expect(askConfirm).toHaveBeenCalled());
     expect(askConfirm.mock.calls[0][0].consequence).toContain('parcelUnchecked');
+  });
+});
+
+describe('order detail: who gets the "paid back" card', () => {
+  it.each([
+    ['store_admin', true],
+    ['staff', true],
+    ['super_admin', false],
+    [null, false],
+  ])('%s', async (role, drawn) => {
+    auth.user = role ? { role } : null;
+    apiGet.mockResolvedValue({ data: order('shipped', 'paid'), error: null });
+    render(<OrderDetailPage />);
+    await screen.findByTestId('pay');
+    expect(screen.queryByTestId('payback') !== null).toBe(drawn);
   });
 });

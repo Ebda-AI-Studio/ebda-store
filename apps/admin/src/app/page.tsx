@@ -16,12 +16,19 @@ import { RecentOrders } from './_components/RecentOrders';
 import { QuickActions } from './_components/QuickActions';
 import { ReferralCard } from './_components/ReferralCard';
 import type { PlatformStats, RecentStore, RecentOrder } from './_components/types';
+import { ErrorState } from '@/components/ErrorState';
 
 export default function DashboardPage() {
   const t = useT('dashboard.super');
   const router = useRouter();
   const { user } = useAuth();
-  const { selectedStoreId, stores: globalStores, isLoading: storesLoading } = useStore();
+  const {
+    selectedStoreId,
+    stores: globalStores,
+    isLoading: storesLoading,
+    loadError: storesError,
+    reload: reloadStores,
+  } = useStore();
   const storeName =
     selectedStoreId !== 'all' ? globalStores.find(s => s.id === selectedStoreId)?.name : null;
   const [stats, setStats] = useState<PlatformStats | null>(null);
@@ -39,14 +46,15 @@ export default function DashboardPage() {
     if (!isStoreScopedRole(user?.role)) return;
     // A self-serve merchant who has not created a store yet lands in the
     // onboarding stepper, not on an empty platform dashboard.
-    if (!storesLoading && globalStores.length === 0) {
+    // `== null`, not falsy: a failure with no readable words is '', and it is still a failure.
+    if (!storesLoading && storesError == null && globalStores.length === 0) {
       router.replace('/onboarding');
       return;
     }
     if (globalStores.length === 0) return;
     const target = globalStores[0];
     if (target?.id) router.replace(`/stores/${target.id}`);
-  }, [user?.role, globalStores, storesLoading, router]);
+  }, [user?.role, globalStores, storesLoading, storesError, router]);
 
   useEffect(() => {
     // Don't fetch the platform dashboard while we're about to redirect
@@ -83,6 +91,14 @@ export default function DashboardPage() {
     }
     fetchData();
   }, [selectedStoreId, user?.role, attempt]);
+
+  if (storesError != null && !storesLoading && isStoreScopedRole(user?.role)) {
+    return (
+      <AdminLayout title={t('title')} subtitle={t('subtitleAll')}>
+        <ErrorState message={storesError} onRetry={() => reloadStores?.()} />
+      </AdminLayout>
+    );
+  }
 
   if (hasError) {
     return (

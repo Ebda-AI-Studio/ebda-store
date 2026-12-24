@@ -22,9 +22,10 @@ const out = vi.hoisted(() => ({
   pushes: [] as number[],
   /** what the provider was asked for; an absent amount = all that is left on the payment */
   asked: [] as Array<{ transactionId: string; amount?: number }>,
-  answer: 'ok' as 'ok' | 'refuse' | 'timeout',
+  answer: 'ok' as 'ok' | 'refuse' | 'timeout' | 'pending',
   /** runs while the provider call is still open, with the id it is about to answer */
   during: null as ((refundId: string) => Promise<unknown>) | null,
+  lastRefundId: '',
 }));
 const { pass } = vi.hoisted(() => ({
   pass: (_q: unknown, _s: unknown, next: () => void) => next(),
@@ -105,8 +106,9 @@ vi.mock('../src/services/payment-providers/v2-bridge', async orig => {
         if (out.answer === 'refuse') throw new ProviderRejectedError('refused', 400);
         if (out.answer === 'timeout') throw new Error('timeout');
         const refundId = `re-${crypto.randomUUID()}`;
+        out.lastRefundId = refundId;
         await out.during?.(refundId);
-        return { refundId, status: 'completed' };
+        return { refundId, status: out.answer === 'pending' ? 'pending' : 'completed' };
       }
     },
   };
@@ -123,6 +125,7 @@ vi.mock('@ebda/database', async orig => {
 });
 
 import '../src/lib/store-scope-resolver';
+import { redis } from '../src/services/redis.service';
 import returnRoutes from '../src/routes/return.routes';
 import * as repo from '../src/lib/repo-factory';
 import { sendAlert } from '../src/services/alerts.service';
@@ -134,6 +137,7 @@ import { PaymentService } from '../src/services/payment-providers/payment.factor
 import {
   REFUND_CLAIM_EVENT,
   REFUND_RELEASED_EVENT,
+  refundMayHaveExecuted,
 } from '../src/services/payment-providers/refund-outcome';
 import { emailMoney } from '../src/services/email-templates/_util';
 import { handleOrderRefunded } from '../src/lib/inngest/functions/order-refunded';
@@ -541,7 +545,8 @@ describe('a return through the admin routes: one amount everywhere', () => {
     await refund(1000);
     await refund(); // "all that is left": 18000 - 5000 credit - 7000 - 1000, not the 10000 still on the card
     expect(out.asked.map(a => a.amount)).toEqual([7000, 1000, 5000]);
-    await expect(refund()).rejects.toThrow();
+    // refused by the order's money ceiling, not by any error: 5000 of the card payment is still unused, the order has nothing left
+    await expect(refund()).rejects.toMatchObject({ code: 'REFUND_EXCEEDS_REMAINING' });
     expect(out.asked).toHaveLength(3);
     await s.noAlarm();
   });
@@ -1256,9 +1261,20 @@ describe('a return through the admin routes: one amount everywhere', () => {
       // confirmed: recording is offered at once, without the 3 days
       const confirmed = await dialog();
       expect([confirmed.recordFrom, confirmed.sentToCard]).toEqual([undefined, amount]);
-      // The whole payment: the order is refunded, with its receipt, books and message. NOT covered here for one line: its
-      // receipt, books and message wait for the merchant to record the return.
-      if (lines.length < 2) return;
+      // The whole payment: the order is refunded by the confirmation itself. One line: the confirmation books nothing for a
+      // return's own refund, so nothing is recorded until the merchant completes it as "Already refunded - record only".
+      if (lines.length < 2) {
+        await s.deliver();
+        expect(await s.facts()).toEqual({
+          receipts: 0,
+          booksOutside: 0,
+          booksWallet: 0,
+          wallet: 0,
+        });
+        const recorded = await s.record(id);
+        expect(recorded.status, JSON.stringify(recorded.body)).toBe(200);
+        expect(out.asked).toHaveLength(1); // recorded, never paid again
+      }
       await s.deliver();
       expect(await s.facts()).toEqual({
         receipts: amount,
@@ -1270,6 +1286,296 @@ describe('a return through the admin routes: one amount everywhere', () => {
         { event: 'refund_processed', amount: { minor: amount, currency: 'EGP' } },
       ]);
     });
+});
+
+// REFUND-LIKE-SHOPIFY-1221: the refund sized by amount, through the service. A failure after the money moved, and the same attempt
+// again: one refund, one credit note, one books entry, and the delivery fee is never offered twice.
+describe('a refund by amount through the service', () => {
+  // as the Worker entry does: the card path's attempt key lives on CfRedis (the AuthState DO)
+  beforeAll(async () => {
+    await redis.connect();
+  });
+  type Shop = Awaited<ReturnType<typeof shop>>;
+  const refund = (s: Shop, data: object, key: string) =>
+    inRequest(() =>
+      ReturnService.adminPartialRefund(
+        s.store,
+        'merchant',
+        { orderId: s.orderId, reason: 'x', refundMethod: 'cash', items: [], ...data } as never,
+        key
+      )
+    ) as Promise<Row>;
+  const count = async (s: Shop, sql: string) => (await s.q(`SELECT COUNT(*) AS n ${sql}`))[0].n;
+  const made = async (s: Shop) => ({
+    refunds: await count(s, `FROM order_events WHERE to_status = 'partial_refund_recorded'`),
+    notes: await count(
+      s,
+      `FROM fiscal_documents WHERE doc_type IN ('credit_note', 'refund_receipt')`
+    ),
+    entries: await count(s, 'FROM journal_entries'),
+  });
+  const feeLeft = async (s: Shop) =>
+    (await s.op('analyticsRefundQuote', { orderId: s.orderId })).shippingRefundable;
+  const failFiscalOnce = () =>
+    vi
+      .spyOn(OrderService as unknown as { fiscalOnDo: () => Promise<void> }, 'fiscalOnDo')
+      .mockRejectedValueOnce(new Error('fiscal down'));
+
+  for (const [name, data, amount] of [
+    ['a goodwill amount', { amount: 4000 }, 4000],
+    ['a line with the delivery fee', { line: true, shipping: { mode: 'full' } }, 11000],
+    ['a line with its own value typed', { line: true, amount: 5000 }, 5000],
+  ] as const)
+    it(`${name}: fails after the booking, the same key again, made exactly once`, async () => {
+      const s = await shop({ shipping: 6000 });
+      const { line, ...asked } = data as { line?: boolean; amount?: number };
+      const items = line ? [{ orderItemId: s.lineOf(0), quantity: 1 }] : [];
+      const body = { ...asked, items, confirmAmount: amount };
+      const before = await made(s);
+      const spy = failFiscalOnce();
+      const key = crypto.randomUUID();
+      const failed = await refund(s, body, key).catch((e: unknown) => e);
+      expect(failed).toMatchObject({
+        code: 'PROVIDER_REFUND_INDETERMINATE',
+        details: { unfinished: 'press_again' }, // the dialog's own sentence, not the provider one
+      });
+      // the route's replay guard keeps the key for exactly these errors
+      expect(refundMayHaveExecuted(failed)).toBe(true);
+      expect(await refund(s, body, key)).toMatchObject({ refundAmount: amount, replayed: true });
+      expect(await refund(s, body, key)).toMatchObject({ refundAmount: amount, replayed: true });
+      spy.mockRestore();
+      await s.deliver();
+      expect(await made(s)).toEqual({
+        refunds: before.refunds + 1,
+        notes: before.notes + 1,
+        entries: before.entries + 1,
+      });
+      expect(await s.facts()).toMatchObject({ receipts: amount, booksOutside: amount });
+      expect(await feeLeft(s)).toBe('shipping' in data ? 0 : 6000);
+    });
+
+  it('after part of the fee, no more fee is offered than can still be refunded', async () => {
+    const s = await shop({ shipping: 6000 });
+    await refund(
+      s,
+      { shipping: { mode: 'amount', amount: 1000 }, confirmAmount: 1000 },
+      crypto.randomUUID()
+    );
+    expect(await feeLeft(s)).toBe(5000);
+    const open = (await s.op('analyticsRefundQuote', { orderId: s.orderId })).refundable as number;
+    await refund(s, { amount: open - 2000, confirmAmount: open - 2000 }, crypto.randomUUID());
+    expect(await feeLeft(s)).toBe(2000);
+  });
+
+  it('every line plus the delivery fee is the whole order: all of it comes back into stock', async () => {
+    const s = await shop({ shipping: 6000 });
+    const items = (
+      await s.q('SELECT id, quantity FROM order_items WHERE order_id = ?', s.orderId)
+    ).map(r => ({ orderItemId: r.id as string, quantity: Number(r.quantity) }));
+    const stock = async () => Number((await s.q('SELECT SUM(inventory) AS n FROM products'))[0].n);
+    const before = await stock();
+    const { outside, wallet } = (await s.op('analyticsRefundQuote', { orderId: s.orderId, items }))
+      .feeFigures.returned.outside;
+    await refund(
+      s,
+      { items, shipping: { mode: 'full' }, wholeOrder: true, confirmAmount: outside + wallet },
+      crypto.randomUUID()
+    );
+    expect(await stock()).toBe(before + items.reduce((n, i) => n + i.quantity, 0));
+    expect(await feeLeft(s)).toBe(0);
+
+    // said to be everything while a line is missing: nothing is paid
+    const t = await shop({ shipping: 6000 });
+    await expect(
+      refund(
+        t,
+        {
+          items: [{ orderItemId: t.lineOf(0), quantity: 1 }],
+          shipping: { mode: 'full' },
+          wholeOrder: true,
+        },
+        crypto.randomUUID()
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_QUANTITY' });
+    expect(await feeLeft(t)).toBe(6000);
+  });
+
+  it('the delivery fee on a card refund is recorded: paid once, not offered again', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const body = { refundMethod: 'original_payment', shipping: { mode: 'full' } };
+    const key = crypto.randomUUID();
+    expect(await refund(s, body, key)).toMatchObject({
+      refundAmount: 6000,
+      shippingRefunded: 6000,
+    });
+    expect(await feeLeft(s)).toBe(0);
+    await refund(s, body, key).catch(() => undefined);
+    await expect(refund(s, body, crypto.randomUUID())).rejects.toMatchObject({
+      code: 'NOTHING_REFUNDABLE',
+    });
+    expect(out.asked.map(a => a.amount)).toEqual([6000]);
+    await s.deliver();
+    expect(await s.facts()).toMatchObject({ receipts: 6000, booksOutside: 6000 });
+  });
+
+  it('the card refuses: the fee is refundable again; no answer: it stays held and nothing more is sent', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const body = { refundMethod: 'original_payment', shipping: { mode: 'full' } };
+    out.answer = 'refuse';
+    await expect(refund(s, body, crypto.randomUUID())).rejects.toBeDefined();
+    expect(await feeLeft(s)).toBe(6000);
+    out.answer = 'timeout';
+    const key = crypto.randomUUID();
+    await expect(refund(s, body, key)).rejects.toMatchObject({
+      code: 'PROVIDER_REFUND_INDETERMINATE',
+    });
+    expect(await feeLeft(s)).toBe(0);
+    out.answer = 'ok';
+    await expect(refund(s, body, key)).rejects.toBeDefined();
+    expect(out.asked).toHaveLength(2);
+  });
+
+  it('the card said yes and recording it failed: the same key never pays again, and says so', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const real = await repo.storeMoney(s.store);
+    const spy = vi.spyOn(repo, 'storeMoney').mockResolvedValue({
+      ...real!,
+      refundComplete: async () => {
+        throw new Error('store unreachable');
+      },
+    } as never);
+    const body = { refundMethod: 'original_payment', amount: 4000 };
+    const key = crypto.randomUUID();
+    const failed = await refund(s, body, key).catch((e: unknown) => e);
+    spy.mockRestore();
+    expect(failed).toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    expect(refundMayHaveExecuted(failed)).toBe(true);
+    await expect(refund(s, body, key)).rejects.toBeDefined();
+    expect(out.asked.map(a => a.amount)).toEqual([4000]);
+    expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 4000 }]);
+  });
+
+  for (const [name, wallet, amount] of [
+    ['the whole card part of a part-wallet order', 3000, 15000],
+    ['everything paid on the card', 0, 18000],
+  ] as const)
+    it(`a card refund of ${name} never reverses the order`, async () => {
+      const s = await shop({ provider: 'paymob', wallet, shipping: 6000 });
+      const stock = () => s.q('SELECT SUM(inventory) AS n FROM products');
+      const before = await stock();
+      await refund(s, { refundMethod: 'original_payment', amount }, crypto.randomUUID());
+      await s.deliver();
+      expect(out.asked.map(a => a.amount)).toEqual([amount]);
+      expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+      expect(await stock()).toEqual(before);
+      expect((await s.facts()).wallet).toBe(0);
+    });
+
+  // The provider's confirmation settles the refund WE booked: never "the whole order" because the amount empties the card.
+  for (const when of [
+    'before our answer',
+    'after a lost answer',
+    'after a pending answer',
+  ] as const)
+    for (const [wallet, amount] of [
+      [3000, 15000],
+      [0, 18000],
+    ] as const)
+      it(`confirmation ${when}, twice, ${wallet ? 'part-wallet' : 'card-only'} order: one refund, no stock or wallet movement`, async () => {
+        const s = await shop({ provider: 'paymob', wallet, shipping: 6000 });
+        const stock = () => s.q('SELECT SUM(inventory) AS n FROM products');
+        const stockBefore = await stock();
+        const before = await made(s);
+        const confirm = (refundId: string) =>
+          inRequest(() =>
+            PaymentService.applyPolledRefundOnDo(
+              s.store,
+              { provider: 'paymob', transactionId: `tx-${s.store}` },
+              { refundId, status: 'completed', amount }
+            )
+          );
+        const send = () =>
+          refund(s, { refundMethod: 'original_payment', amount }, crypto.randomUUID());
+        if (when === 'before our answer') {
+          out.during = confirm;
+          await send();
+          await confirm(out.lastRefundId);
+        } else if (when === 'after a lost answer') {
+          out.answer = 'timeout';
+          await expect(send()).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+          await confirm(`late-${s.store}`);
+          await confirm(`late-${s.store}`);
+        } else {
+          out.answer = 'pending';
+          await send();
+          await confirm(out.lastRefundId);
+          await confirm(out.lastRefundId);
+        }
+        await s.deliver();
+        expect(out.asked.map(a => a.amount)).toEqual([amount]);
+        expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+        expect(await stock()).toEqual(stockBefore);
+        expect(await made(s)).toEqual({
+          refunds: before.refunds + 1,
+          notes: before.notes + 1,
+          entries: before.entries + 1,
+        });
+        expect(await s.facts()).toMatchObject({
+          receipts: amount,
+          booksOutside: amount,
+          wallet: 0,
+        });
+        expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: amount }]);
+      });
+
+  it('an unmatched confirmation that would exceed the charge: kept on the payment, nothing booked or reversed', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    const before = await made(s);
+    out.answer = 'timeout';
+    for (const amount of [6000, 4000])
+      await expect(
+        refund(s, { refundMethod: 'original_payment', amount }, crypto.randomUUID())
+      ).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    await inRequest(() =>
+      PaymentService.applyPolledRefundOnDo(
+        s.store,
+        { provider: 'paymob', transactionId: `tx-${s.store}` },
+        { refundId: `other-${s.store}`, status: 'completed', amount: 10000 }
+      )
+    );
+    await s.deliver();
+    expect((await s.q('SELECT status FROM orders'))[0].status).toBe('delivered');
+    expect(await made(s)).toEqual(before);
+    expect(await s.q('SELECT refunded_amount AS n FROM payments')).toEqual([{ n: 18000 }]);
+    // the provider's fact does not disappear: the team is told
+    await vi.waitFor(() =>
+      expect(vi.mocked(sendAlert)).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: expect.stringContaining('refund_on_unreversible_order'),
+          body: expect.stringContaining(`other-${s.store}`),
+        })
+      )
+    );
+  });
+
+  it('a claim released later (the provider sent nothing) frees the delivery fee it held', async () => {
+    const s = await shop({ provider: 'paymob', shipping: 6000 });
+    out.answer = 'timeout';
+    await expect(
+      refund(
+        s,
+        { refundMethod: 'original_payment', shipping: { mode: 'full' } },
+        crypto.randomUUID()
+      )
+    ).rejects.toMatchObject({ code: 'PROVIDER_REFUND_INDETERMINATE' });
+    expect(await feeLeft(s)).toBe(0);
+    const [claim] = await s.q(
+      `SELECT json_extract(details, '$.claimId') AS id FROM payment_events WHERE event_type = ?`,
+      REFUND_CLAIM_EVENT
+    );
+    await s.op('refundRelease', { claimId: claim.id, reason: 'provider_rejected' });
+    expect(await feeLeft(s)).toBe(6000);
+  });
 });
 
 // A return of SOME lines that uses up what is left on the card is not "the whole order": the provider's confirmation settles the

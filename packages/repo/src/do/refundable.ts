@@ -83,11 +83,15 @@ export function discardedByItem(
 /**
  * Units per order item refunded by a line refund that is not a return (`refundBook` with `lines`): the order event is their only
  * record, so the claimed-quantity rule of a new return has to read them here. An event of a return is counted from the return.
+ * Also the `claimedItems` of a refund sized by AMOUNT (its event, or the hold a card refund takes before the provider call): the
+ * money for those lines is decided, so they can never be refunded a second time; nothing was restocked for them.
  */
 export function lineRefundedByItem(
   db: SyncSql,
   storeId: string,
-  orderId: string
+  orderId: string,
+  /** the refund asking: its own card hold does not count against it, or a retry of it would be refused */
+  ownKey = ''
 ): Map<string, number> {
   const out = new Map<string, number>();
   for (const e of db.all(
@@ -103,12 +107,21 @@ export function lineRefundedByItem(
       if (typeof it?.orderItemId === 'string' && n(it.quantity) > 0)
         out.set(it.orderItemId, (out.get(it.orderItemId) ?? 0) + n(it.quantity));
   }
+  for (const r of db.all(
+    `SELECT json_extract(i.value, '$.orderItemId') AS id, json_extract(i.value, '$.quantity') AS q
+       FROM order_events e, json_each(e.metadata, '$.claimedItems') i
+      WHERE e.store_id = ?1 AND e.order_id = ?2 AND e.to_status IN ('partial_refund_recorded', 'refund_fee_held')
+        AND NOT (e.to_status = 'refund_fee_held' AND json_extract(e.metadata, '$.refundKey') = ?3)`,
+    [storeId, orderId, ownKey]
+  ))
+    if (typeof r.id === 'string' && n(r.q) > 0) out.set(r.id, (out.get(r.id) ?? 0) + n(r.q));
   return out;
 }
 
 /**
  * Money of this order handed back outside the provider, by the account it left: cash (1020) and bank transfer (1030). From the
- * completed returns paid that way and from the merchant's own record on the order ("I paid the rest back in cash").
+ * completed returns paid that way, from the merchant's own record on the order ("I paid the rest back in cash"), and from a part
+ * refund booked on the order that way (by amount, or "I paid this back"); a return's own event is counted from the return.
  */
 export function paidBackOutside(
   db: SyncSql,
@@ -123,7 +136,13 @@ export function paidBackOutside(
             + (SELECT COALESCE(SUM(json_extract(details, '$.amountMinor')), 0) FROM payment_events
                 WHERE store_id = ?1 AND order_id = ?2 AND event_type = 'status_change'
                   AND json_extract(details, '$.reason') = 'manual_refund_recorded'
-                  AND json_extract(details, '$.method') = ?3) AS s`,
+                  AND json_extract(details, '$.method') = ?3)
+            + (SELECT COALESCE(SUM(json_extract(e.metadata, '$.amount')), 0) FROM order_events e
+                WHERE e.store_id = ?1 AND e.order_id = ?2
+                  AND e.to_status IN ('partial_return_restored', 'partial_refund_recorded')
+                  AND json_extract(e.metadata, '$.method') = ?3 AND json_extract(e.metadata, '$.external') IS NOT 1
+                  AND NOT EXISTS (SELECT 1 FROM returns r
+                        WHERE r.store_id = e.store_id AND r.id = json_extract(e.metadata, '$.refundKey'))) AS s`,
       [storeId, orderId, method]
     )[0]?.s
   );

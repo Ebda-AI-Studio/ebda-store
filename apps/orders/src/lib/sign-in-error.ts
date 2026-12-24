@@ -29,6 +29,7 @@ interface SignInTexts {
   invalidCode: string;
   serverError: string;
   signInBusy: string;
+  passkeyRequired: string;
 }
 
 /** The page sentence for a code thrown by the auth provider; anything else (a raw message) becomes the generic failure. */
@@ -40,7 +41,8 @@ export function signInErrorText(code: string, texts: SignInTexts): string {
     code === 'tooManyAttempts' ||
     code === 'invalidCode' ||
     code === 'serverError' ||
-    code === 'signInBusy'
+    code === 'signInBusy' ||
+    code === 'passkeyRequired'
   ) {
     return texts[code];
   }

@@ -24,7 +24,11 @@ import {
   withPageSettings,
 } from '../../builder/render/PageDocument';
 import { BundleLine } from '../../components/BundleLine';
-import { CartLineUnavailableNotice } from '../../templates/shared/CartLineUnavailable';
+import {
+  CartLineStockNotice,
+  CartLineUnavailableNotice,
+} from '../../templates/shared/CartLineUnavailable';
+import { hasShortStock } from '../../contexts/cart-lines';
 import { pageSurfaceStyle } from '@/lib/page-surface';
 import {
   couponQuoteBasis,
@@ -112,9 +116,12 @@ export default function CartClient() {
   // promised a discount the order would never receive. Identical to
   // `cartTotal` for a cart with no bundle.
   const couponBasis = useMemo(() => couponQuoteBasis(cartItems), [cartItems]);
-  // #1766: lines whose product the merchant deleted — listed (so they can be
+  // #1766: lines and boxes checkout refuses — listed (so they can be
   // removed), marked, and already excluded from `cartTotal` by CartContext.
-  const unavailableItems = useMemo(() => cartItems.filter(i => i.unavailable), [cartItems]);
+  const unavailableItems = useMemo(
+    () => [...cartItems, ...cartBundles].filter(i => i.unavailable),
+    [cartItems, cartBundles]
+  );
   // Standalone Cart-page typography (page-builder → Cart page). Resolved to
   // inline styles below so they beat the cart's Tailwind size classes.
   //   heading     → page title + "Order summary" heading
@@ -533,10 +540,12 @@ export default function CartClient() {
     }))
   );
   const moqMessage = moqCartMessage(moqShort, language === 'ar' ? 'ar' : 'en');
-  const checkoutBlocked = belowMinimumOrder || hasUnavailableLines || !!moqMessage;
+  // Out of stock, or more asked than is left: the order would be refused, so the button closes here and says what to do.
+  const stockShort = hasShortStock(cartItems, cartBundles);
+  const checkoutBlocked = belowMinimumOrder || hasUnavailableLines || stockShort || !!moqMessage;
   // Ruling B4-6: a look with chrome.cartBar shows the minimum as progress, not a one-line notice.
   const minimumProgress = getLook(store?.look)?.chrome?.cartBar === 'total' && belowMinimumOrder;
-  const minimumProgressOnly = minimumProgress && !hasUnavailableLines && !moqMessage;
+  const minimumProgressOnly = minimumProgress && !hasUnavailableLines && !stockShort && !moqMessage;
   const checkoutBlockedMessage =
     minimumOrderMessage ??
     (hasUnavailableLines
@@ -544,7 +553,12 @@ export default function CartClient() {
           'Remove the unavailable items to check out.',
           'شيل المنتجات اللي مش متوفرة عشان تكمّل الطلب.'
         )
-      : moqMessage);
+      : stockShort
+        ? t(
+            'Some items do not have enough stock. Fix the marked lines to check out.',
+            'فيه منتجات الكمية المتاحة منها مش كفاية. عدّل السطور المعلّمة عشان تكمّل الطلب.'
+          )
+        : moqMessage);
 
   const around = pageSectionsAround(pageDoc, {
     // Under the cart: shown on all screen sizes, only with items in the cart.
@@ -753,6 +767,7 @@ export default function CartClient() {
                             quantity={bundle.quantity}
                             total={bundle.total}
                             available={bundle.available}
+                            unavailable={bundle.unavailable}
                             isRtl={language === 'ar'}
                             onRemove={() =>
                               handleRemoveBundle(
@@ -797,6 +812,7 @@ export default function CartClient() {
                           variantTitleAr: item.variantTitleAr,
                           note: item.note,
                           unavailable: item.unavailable,
+                          stockLeft: item.stockLeft,
                         }))}
                         isRtl={language === 'ar'}
                         currency={store.currency}
@@ -882,6 +898,9 @@ export default function CartClient() {
                                     className="mt-0.5 text-sm text-muted-foreground"
                                   />
                                   {item.unavailable && <CartLineUnavailableNotice />}
+                                  {item.stockLeft !== undefined && (
+                                    <CartLineStockNotice left={item.stockLeft} />
+                                  )}
                                   {/* Taste re-audit P2-2: at quantity 1 the line total already says it. */}
                                   {item.quantity > 1 && (
                                     <p

@@ -80,14 +80,17 @@ export function ScopePicker({
 
   // Products: hydrate labels for already-selected ids not yet known (e.g.
   // when editing an existing promotion/coupon).
+  const [labelsError, setLabelsError] = useState<string | null>(null);
+  const [labelsKey, setLabelsKey] = useState(0);
   useEffect(() => {
     if (kind !== 'products') return;
     const missing = value.filter(id => !selectedDetails[id]);
     if (missing.length === 0) return;
     (async () => {
-      const { data } = await apiGet<{ products: ScopeEntity[] }>(
+      const { data, error } = await apiGet<{ products: ScopeEntity[] }>(
         `/api/v1/stores/${storeId}/products?ids=${missing.join(',')}&limit=50`
       );
+      setLabelsError(error ? error.message : null);
       const list = data?.products ?? [];
       if (list.length === 0) return;
       setSelectedDetails(prev => {
@@ -97,7 +100,7 @@ export function ScopePicker({
       });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, storeId, value.join(',')]);
+  }, [kind, storeId, value.join(','), labelsKey]);
 
   // Products: search-as-you-type through SearchPicker (aborts the superseded request).
   const searchProducts = useCallback(
@@ -135,6 +138,10 @@ export function ScopePicker({
   return (
     <div className="space-y-2">
       <span className="mb-1 block text-sm font-medium text-foreground">{label}</span>
+
+      {labelsError !== null && value.some(id => !selectedDetails[id]) && (
+        <ErrorState compact message={labelsError} onRetry={() => setLabelsKey(k => k + 1)} />
+      )}
 
       {value.length > 0 && (
         <ul className="flex flex-wrap gap-1.5">

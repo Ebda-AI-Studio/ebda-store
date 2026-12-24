@@ -336,6 +336,14 @@ export const R2_REFERENCE_COLUMNS: readonly R2ReferenceColumn[] = [
   },
   {
     model: 'ProductModel',
+    field: 'stats',
+    table: 'product_models',
+    column: 'stats',
+    kind: 'json',
+    why: "originalUrl: the merchant's own .glb, kept when a smaller copy is served",
+  },
+  {
+    model: 'ProductModel',
     field: 'posterUrl',
     table: 'product_models',
     column: 'poster_url',

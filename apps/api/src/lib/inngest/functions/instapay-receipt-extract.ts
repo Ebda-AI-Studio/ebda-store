@@ -44,6 +44,11 @@ export const instapayReceiptExtract: JobDef = inngest.createFunction(
         );
       }
     }
+    // A picture that cannot be read is decided at once too (it goes to a person, who is alerted), not an hour later by the stuck sweep.
+    if (outcome === 'failed')
+      await step.run('auto-enqueue', () =>
+        runInStoreScope(storeId, () => InstapayReceiptService.enqueueIfClaimed(storeId, receiptId))
+      );
     return { storeId, receiptId, outcome, auto };
   }
 );

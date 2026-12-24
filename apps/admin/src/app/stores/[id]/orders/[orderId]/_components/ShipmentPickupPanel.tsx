@@ -8,6 +8,7 @@ import { ConfirmActionModal } from '../../../../../../components/ConfirmActionMo
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { ErrorState } from '@/components/ErrorState';
 interface PickupRow {
   id: string;
   status: 'requesting' | 'requested' | 'failed' | 'cancelled';
@@ -86,8 +87,11 @@ export function ShipmentPickupPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
 
+  const [loadError, setLoadError] = useState<string | null>(null);
   const load = useCallback(async () => {
-    const { data } = await apiGet<PickupState>(base);
+    const { data, error } = await apiGet<PickupState>(base);
+    // 403: pickups are not open to this person, which is not a failed read
+    setLoadError(error && error.status !== 403 ? error.message : null);
     if (data) {
       setState(data);
       setDate(prev => prev || data.minDate);
@@ -112,6 +116,8 @@ export function ShipmentPickupPanel({
     });
   }, [open, state?.window, slots, base, t, toastError]);
 
+  if (loadError !== null && !state)
+    return <ErrorState compact message={loadError} onRetry={() => void load()} />;
   if (!state || (state.mode !== 'request' && state.mode !== 'automatic')) return null;
   const history = Array.isArray(state.pickups) ? state.pickups : [];
 

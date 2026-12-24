@@ -27,6 +27,8 @@
  *   - An `AnswerEngineCheck` write that throws (DB/RLS infra error) is caught
  *     per-prompt and logged — it does NOT stop the engine; the scan
  *     continues to the next prompt (and the next engine).
+ *   - A prompt the engine answers with no text writes no row (row 486): an
+ *     empty answer is not "not cited". `failure` names why an engine came up short.
  *   - Nothing thrown by a provider, a budget check, or a write ever
  *     propagates out of `runCitationScan` — the whole store's scan always
  *     completes.
@@ -41,6 +43,7 @@ import { generatePrompts, type GeneratedPrompt } from './prompts';
 import { detectCitation, type AnswerEngineProvider } from './provider';
 import { isPaidEngineOverBudget } from './budget';
 import { withSavepoint } from '../../lib/savepoint';
+import { describeFailure, type ScanFailure } from './scan-failure';
 
 export interface CitationScanEngineResult {
   engine: string;
@@ -54,6 +57,8 @@ export interface CitationScanEngineResult {
    * search grounding — `groundingUnavailableReason` set). Summed by the
    * weekly cron, which alerts when any occur (issue 2119). */
   ungrounded?: number;
+  /** The first thing that cost this engine an answer — safe to store and alert. */
+  failure?: ScanFailure;
 }
 
 export interface RunCitationScanOptions {
@@ -139,6 +144,7 @@ export async function runCitationScan(
     let writeErrors = 0;
     let ungrounded = 0;
     let skipped: CitationScanEngineResult['skipped'];
+    let failure: ScanFailure | undefined;
 
     for (const prompt of prompts) {
       // #910: written by an earlier attempt of this same run — count it, and
@@ -169,12 +175,14 @@ export async function runCitationScan(
       } catch (err) {
         if (isAiQuotaCapError(err)) {
           skipped = 'quota_cap_reached';
+          failure ??= describeFailure(skipped, err);
           logger.info(
             { storeId, engine: provider.engine },
             'answer-engine citation scan: AI quota cap reached, stopping this engine for this store'
           );
         } else {
           skipped = 'provider_error';
+          failure ??= describeFailure(skipped, err);
           logger.warn(
             { err, storeId, engine: provider.engine },
             'answer-engine citation scan: provider threw, skipping this engine for this store'
@@ -190,6 +198,20 @@ export async function runCitationScan(
       // matching the same fail-soft guarantee the provider-call catch above
       // already gives the LLM call itself.
       try {
+        // A paid engine charged for the call whether or not it said anything.
+        const recordPaidUsage = async () => {
+          const feature = isPaidEngine ? paidEngineFeature(provider.engine) : null;
+          if (!feature) return;
+          await recordUsage(storeId, feature, 0, 0, false, {
+            ...(provider.modelId ? { model: provider.modelId } : {}),
+          });
+        };
+        if (!answer.text?.trim()) {
+          failure ??= describeFailure('empty_answer');
+          await recordPaidUsage();
+          continue;
+        }
+
         const citation = detectCitation(citationStore, answer);
 
         // Savepointed: the scan runs inside `runInTenantContext`'s single
@@ -215,16 +237,10 @@ export async function runCitationScan(
         checks += 1;
         if (answer.groundingUnavailableReason) ungrounded += 1;
 
-        if (isPaidEngine) {
-          const feature = paidEngineFeature(provider.engine);
-          if (feature) {
-            await recordUsage(storeId, feature, 0, 0, false, {
-              ...(provider.modelId ? { model: provider.modelId } : {}),
-            });
-          }
-        }
+        await recordPaidUsage();
       } catch (err) {
         writeErrors += 1;
+        failure ??= describeFailure('write_failed', err);
         logger.warn(
           { err, storeId, engine: provider.engine, promptText: prompt.text },
           'answer-engine citation scan: AnswerEngineCheck write failed (infra error), skipping this prompt and continuing'
@@ -239,6 +255,7 @@ export async function runCitationScan(
       ...(skipped ? { skipped } : {}),
       ...(writeErrors ? { writeErrors } : {}),
       ...(ungrounded ? { ungrounded } : {}),
+      ...(failure ? { failure } : {}),
     });
   }
 

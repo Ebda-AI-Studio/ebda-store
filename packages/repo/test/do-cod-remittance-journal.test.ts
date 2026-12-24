@@ -707,7 +707,7 @@ describe('buildCodRemittanceEntry (pure)', () => {
 
 describe('account template parity', () => {
   it('the DO heal rows equal the COA_TEMPLATE rows for every code they share (name, Arabic name, type)', () => {
-    for (const code of ['1020', '1030', '2170', '2180', '5700', '5810']) {
+    for (const code of ['1020', '1030', '2170', '2180', '5700', '5810', '5920']) {
       const t = COA_TEMPLATE.find(x => x.code === code)!;
       expect(HEALABLE_ACCOUNT_CODES[code], code).toEqual({
         nameEn: t.nameEn,

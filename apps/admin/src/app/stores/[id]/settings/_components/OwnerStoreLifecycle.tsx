@@ -1,5 +1,6 @@
 'use client';
 
+import { storeDeletionHeld } from '@ebda/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { storeIsoDay } from '@/lib/store-time';
 import { Input, Modal, useToast } from '@ebda/ui';
@@ -79,6 +80,8 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const { markClean } = useInlineFormGuard(open, { typed }, request?.id ?? null);
 
   const base = `/api/v1/stores/${storeId}`;
+  // LEGAL-STOP-1223: a request is only recorded while the hold is on, so no screen gives a date.
+  const held = storeDeletionHeld();
 
   const loadStatus = useCallback(async () => {
     const { data, error: err } = await apiGet<{
@@ -140,15 +143,17 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       return;
     }
     toastSuccess(
-      t('scheduledToast'),
-      t('scheduledToastBody', {
-        date: data?.executeAfter ? storeIsoDay(new Date(data.executeAfter)) : '',
-      })
+      t(held ? 'heldToast' : 'scheduledToast'),
+      held
+        ? t('heldToastBody')
+        : t('scheduledToastBody', {
+            date: data?.executeAfter ? storeIsoDay(new Date(data.executeAfter)) : '',
+          })
     );
     markClean(); // the typed address is spent: the dialog closes without a prompt
     setOpen(false);
     await loadStatus();
-  }, [preview, base, typed, t, toastSuccess, openDialog, loadStatus, markClean]);
+  }, [preview, base, typed, t, toastSuccess, openDialog, loadStatus, markClean, held]);
 
   const cancel = useCallback(async () => {
     setBusy(true);
@@ -221,7 +226,9 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {request ? (
           <>
             <p className="mt-1 text-sm text-foreground">
-              {t('pendingBody', { date: storeIsoDay(new Date(request.executeAfter)) })}
+              {held
+                ? t('heldPendingBody')
+                : t('pendingBody', { date: storeIsoDay(new Date(request.executeAfter)) })}
             </p>
             {request.lastBlock && (
               <p role="status" className="mt-2 text-sm text-destructive-ink">
@@ -243,7 +250,9 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
           </>
         ) : (
           <>
-            <p className="mt-1 text-sm text-muted-foreground">{t('deleteBody')}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t(held ? 'heldDeleteBody' : 'deleteBody')}
+            </p>
             <div className="mt-4">
               <Button variant="destructive" onClick={openDialog}>
                 {t('deleteButton')}
@@ -267,6 +276,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {reasons.length > 0 && (
           <div className="space-y-3">
             <p className="text-sm font-medium text-foreground">{t('refusedTitle')}</p>
+            {held && <p className="text-sm text-destructive-ink">{t('heldRefusal')}</p>}
             <ul className="list-disc space-y-1 ps-5 text-sm text-destructive-ink">
               {reasons.map(r => (
                 <li key={r.code}>
@@ -282,7 +292,12 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
         {preview && (
           <div className="space-y-4">
             <p className="text-sm text-foreground">
-              {t('consequence', { name: preview.storeName, days: String(preview.coolingOffDays) })}
+              {held
+                ? t('heldConsequence', { name: preview.storeName })
+                : t('consequence', {
+                    name: preview.storeName,
+                    days: String(preview.coolingOffDays),
+                  })}
             </p>
             <div>
               <label
@@ -309,7 +324,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
               isLoading={busy}
               onClick={submit}
             >
-              {t('submit')}
+              {t(held ? 'heldSubmit' : 'submit')}
             </Button>
           </div>
         )}
