@@ -94,12 +94,12 @@ Audit log records every toggle: action, user, store, ip, timestamp. Visible in t
 Suspension is for missed renewals + AUP violations. **The decision is super-admin only.** The merchant can read the reason and appeal once; they cannot lift it.
 
 1. Go to the store's **Settings** page → Danger Zone (visible only to super-admin).
-2. Click **"Suspend Store"**, type the **reason** (it is shown to the merchant, so write it as you would say it to them; up to 500 characters) and confirm. The API takes it as `reason` on `PATCH /stores/:id/status`.
+2. Click **"Suspend Store"**, type the **reason** (it is shown to the merchant, so write it as you would say it to them; up to 500 characters) and confirm. The API takes it as `reason` on `PATCH /stores/:id/status`, `PATCH /admin/stores/:id/status` and `PUT /admin/stores/:id`, and refuses a suspension without one (400 `SUSPENSION_REASON_REQUIRED`).
 3. Internal effects:
    - `Store.status = 'suspended'`
    - Feature cache invalidated
    - AuditLog entry written (`action: store.suspend`)
-   - The reason is saved (`trust_requests`, `kind = suspension`) BEFORE the status flips, and a failed save fails the suspension (retry it). One note per suspension: a repeat suspend with no reason writes nothing and keeps the earlier reason; a first suspend with no reason shows the merchant "no reason recorded". It is shown in a banner on every page of that store's dashboard
+   - The reason is saved (`trust_requests`, `kind = suspension`) BEFORE the status flips, and a failed save fails the suspension (retry it). A store suspended before the reason was required shows the merchant "no reason recorded". It is shown in a banner on every page of that store's dashboard
    - Reactivating closes the open appeal first (same rule: a failure fails the reactivation, retry it)
 4. External effects:
    - Storefront serves the `StoreMaintenance` page (HTTP 200 with branded "we'll be back soon" + "Powered by Ebda AI Studio" link)
@@ -126,13 +126,15 @@ Still allowed on purpose (Ruling SUSPEND-OUT-1b): receipts for paid orders (the 
 
 ## Appeals
 
-The banner reads `GET /stores/:storeId/suspension`: a store that is not suspended answers 200 `{ suspended: false }` (a store that does not exist, or that the caller may not see, is still 404/403). A merchant of a suspended store sees the reason in a banner and can send ONE appeal (`POST /stores/:storeId/suspension/appeal`, 1000 characters). It reaches the support inbox by email and is stored (`kind = suspension_appeal`, `status = open`). A billing suspension (`billingSuspendedReason` set) cannot be appealed: the banner tells them to settle the invoice. You decide: reply to the merchant by email, then reactivate (below) to accept. To reject: reply to the merchant by email, then `POST /stores/:id/suspension/appeal/reject` (super admin, MFA). It sets the appeal to `rejected`, stamps `rejected_at`, writes an audit row (`store.suspension_appeal_reject`) and leaves the store suspended; 404 `NO_OPEN_APPEAL` when none is open. The merchant can send a new appeal 24 hours after `rejected_at` (until then: 429 `APPEAL_COOLDOWN`). Never edit `trust_requests` by hand.
+The banner reads `GET /stores/:storeId/suspension`: a store that is not suspended answers 200 `{ suspended: false }` (a store that does not exist, or that the caller may not see, is still 404/403). A merchant of a suspended store sees the reason in a banner and can send ONE appeal (`POST /stores/:storeId/suspension/appeal`, 1000 characters). It reaches the support inbox by email and is stored (`kind = suspension_appeal`, `status = open`). A billing suspension (`billingSuspendedReason` set, and we did not suspend the store as well) cannot be appealed: the banner tells them to settle the invoice. You decide: reply to the merchant by email, then reactivate (below) to accept. To reject: reply to the merchant by email, then `POST /stores/:id/suspension/appeal/reject` (super admin, MFA). It sets the appeal to `rejected`, stamps `rejected_at`, writes an audit row (`store.suspension_appeal_reject`) and leaves the store suspended; 404 `NO_OPEN_APPEAL` when none is open. The merchant can send a new appeal 24 hours after `rejected_at` (until then: 429 `APPEAL_COOLDOWN`). Never edit `trust_requests` by hand.
 
 Staff notices (support request, appeal, address claim, store-limit request): the full text and the merchant's e-mail reach you ONLY in the support inbox e-mail. The alert channel gets an `info` notice with ids only (store id, request id, kind, topic), never the message. A merchant can have at most 3 address claims open at once, and 5 support requests per store per UTC day (each request claims one of 5 slots through a unique key, so a burst cannot exceed it).
 
 ## How to reactivate
 
 Same UI, the button reads "Reactivate Store" in green when status is suspended. Click → confirm → `status` flips to `active`. Storefront returns immediately on the next request. Reactivating also marks the store's open appeal `resolved`.
+
+Our suspension and an unpaid bill are separate (Ruling SUSPEND-TWO-HOLDS-1222). Paying never lifts our suspension: you get an alert "A store paid, but it stays suspended by an admin" and decide. Reactivating never cancels a bill: a store that also owes stays `suspended` for the bill and opens when it pays. A store that only its bill had closed opens at once when you reactivate it; billing can pause it again. A store paused only for its bill opens in the payment confirmation itself; if that keeps failing you get a p1 "A store paid or changed plan and may still be closed": reopen it.
 
 ## Requests merchants send you
 

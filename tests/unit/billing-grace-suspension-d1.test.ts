@@ -57,6 +57,12 @@ vi.mock('../../apps/api/src/services/billing/account.service', () => ({
     h.restored.push(`${id}:${reason}`);
     return h.restore!(id);
   },
+  // The cycle now reopens through reconcileStoreAccess, which ends the pause for the store and its covered shops. Without this
+  // the import is undefined here and the cycle's per-subscription catch swallowed it, so `restored` stayed empty.
+  reconcileStoreAccess: (id: string) => {
+    h.restored.push(`${id}:unpaid`);
+    return h.restore!(id);
+  },
 }));
 // The lapse downgrade (MONEY-LAPSE-1) also mirrors the plan onto the store row through storeUpdate, which needs a tenant
 // context this rig does not open (withStore is replaced by a direct call on the routed client); the row's own write is what is under test.

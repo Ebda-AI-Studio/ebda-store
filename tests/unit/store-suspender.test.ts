@@ -66,6 +66,10 @@ describe('suspendedByPlatform', () => {
     noteAt('2027-01-11T09:00:00Z');
     expect(await suspendedByPlatform(store())).toBe(true);
   });
+  it('suspended by us first, billed later: yes, although our note is older than the pause', async () => {
+    noteAt('2027-01-05T09:00:00Z');
+    expect(await suspendedByPlatform(store({ platformSuspendedReason: 'admin' }))).toBe(true);
+  });
   it('our note of an older, lifted suspension does not count', async () => {
     noteAt('2026-12-01T09:00:00Z');
     expect(await suspendedByPlatform(store())).toBe(false);

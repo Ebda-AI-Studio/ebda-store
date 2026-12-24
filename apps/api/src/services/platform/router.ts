@@ -143,6 +143,7 @@ const OWNER_LIST_COLS: Record<string, string> = {
   ownerId: 'owner_id',
   createdAt: 'created_at',
   billingSuspendedReason: 'billing_suspended_reason',
+  platformSuspendedReason: 'platform_suspended_reason',
   isDemo: 'is_demo',
 };
 

@@ -234,6 +234,21 @@ describe('A13 suspension reason and appeal', () => {
       .send({ message: 'hi' });
     expect(res.status).toBe(409);
   });
+
+  it('suspended by us with a bill open too: the merchant reads our reason and can appeal (paying would not open the store)', async () => {
+    seedReason();
+    m.store = {
+      status: 'suspended',
+      billingSuspendedReason: 'unpaid',
+      platformSuspendedReason: 'admin',
+    };
+    const read = await request(app).get('/stores/store-a/suspension');
+    expect(read.body.data).toMatchObject({ kind: 'policy', reason: 'Selling counterfeit goods' });
+    const res = await request(app)
+      .post('/stores/store-a/suspension/appeal')
+      .send({ message: 'These are my own products.' });
+    expect(res.status).toBe(201);
+  });
 });
 
 describe('A14 support request', () => {

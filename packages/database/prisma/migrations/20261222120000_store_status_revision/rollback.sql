@@ -1,0 +1,5 @@
+-- Rollback for 20261222120000_store_status_revision. Roll the CODE back first. The statement is commented out so the expand-only
+-- guard (D07-021) does not read a documented rollback as a shipped removal; uncomment it by hand, on DIRECT_URL:
+--   ALTER TABLE "stores" DROP COLUMN IF EXISTS "status_revision";
+-- After running it, delete the migration's row too:
+--   DELETE FROM _prisma_migrations WHERE migration_name = '20261222120000_store_status_revision';

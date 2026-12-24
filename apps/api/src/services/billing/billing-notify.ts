@@ -141,10 +141,23 @@ async function storeContext(storeId: string) {
 
 export async function runBillingEffects(effects: BillingEffect[]): Promise<void> {
   for (const effect of effects) {
-    try {
-      await runOne(effect);
-    } catch (err) {
-      logger.warn({ err, kind: effect.kind, storeId: effect.storeId }, '[billing] effect failed');
+    // These two carry the reopening of a store that paid (PAY-REOPENS-NOW-1222): a failure is tried again here, then told to us.
+    const tries = effect.kind === 'payment_recorded' || effect.kind === 'plan_changed' ? 3 : 1;
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      try {
+        await runOne(effect);
+        break;
+      } catch (err) {
+        logger.warn({ err, kind: effect.kind, storeId: effect.storeId }, '[billing] effect failed');
+        if (attempt === tries && tries > 1)
+          await sendAlert({
+            level: 'p1',
+            source: 'billing.reopen',
+            throttleBy: effect.storeId,
+            title: 'A store paid or changed plan and may still be closed',
+            body: `Store ${effect.storeId}: its access could not be updated after ${tries} tries. Check the store and reopen it if its bill is paid.`,
+          }).catch(() => undefined);
+      }
     }
   }
 }

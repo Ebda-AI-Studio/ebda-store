@@ -343,7 +343,7 @@ const SHOP_WRITES: Record<string, Decision> = {
   ),
   'services/barcode-scan.service.ts': own(1, PRODUCTS),
   'services/barcode.service.ts': skip(4, 'a barcode is not printed on a shop page'),
-  'services/billing/account.service.ts': own(8, 'bustStoreCaches'),
+  'services/billing/account.service.ts': own(9, 'bustStoreCaches'),
   'services/billing/comp-migration.ts': own(1, 'bustStoreCaches'),
   'services/billing/grants.service.ts': skip(2, PERIOD_DATES_ONLY),
   'services/billing/receipt-hold.ts': skip(1, RETRY_DATE_MOVE),
@@ -386,7 +386,10 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/product.service.ts': own(22, 'invalidateStoreProductCache'),
   'services/promotion.service.ts': skip(4, 'cart and checkout only'),
   'services/provider-activation.service.ts': own(3, 'clearProviderCaches'),
-  'services/provisioning.service.ts': own(5, 'bustStoreCaches'),
+  'services/provisioning.service.ts': skip(
+    5,
+    'provisions a store before any shop page of it is stored; changing a store status moved to services/store-holds.ts, which purges'
+  ),
   'services/recommendation.service.ts': skip(
     6,
     'related products are read by the browser, not part of the stored page'
@@ -403,7 +406,7 @@ const SHOP_WRITES: Record<string, Decision> = {
   'services/store-category-suggest.service.ts': own(3, PRODUCTS),
   'services/store-faq.service.ts': own(2, SHOP),
   'services/store-payment-config.service.ts': own(3, 'clearCache'),
-  'services/store.service.ts': own(14, 'bustStoreCaches'),
+  'services/store.service.ts': own(13, 'bustStoreCaches'),
   'services/tax-profile.service.ts': own(5, 'bustStoreCachesById'),
   'services/tax.service.ts': own(4, 'bustStoreCachesById'),
   'services/variant.service.ts': own(21, PRODUCTS),

@@ -13,6 +13,7 @@
  */
 import { BRAND, validateStoreSlug, type SupportTopic } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
+import { heldByPlatform } from '../lib/platform-hold';
 import { isP2002 } from '../lib/prisma-errors';
 import logger from '../lib/logger';
 import { sendAlert } from './alerts.service';
@@ -39,6 +40,7 @@ export interface TrustDb {
       status: string;
       billingSuspendedReason: string | null;
       billingSuspendedAt?: Date | null;
+      platformSuspendedReason?: string | null;
     } | null>;
   };
 }
@@ -213,7 +215,12 @@ interface SuspensionView {
 async function suspendedStore(db: TrustDb, storeId: string) {
   const store = await db.store.findUnique({
     where: { id: storeId },
-    select: { status: true, billingSuspendedReason: true, billingSuspendedAt: true },
+    select: {
+      status: true,
+      billingSuspendedReason: true,
+      billingSuspendedAt: true,
+      platformSuspendedReason: true,
+    },
   });
   // Not suspended (or not there): the same 404 for both, nothing about the store is revealed.
   if (!store || store.status !== 'suspended') {
@@ -242,7 +249,7 @@ export async function getSuspension(
   const appealView = appeal
     ? { status: appeal.status, createdAt: appeal.createdAt.toISOString() }
     : null;
-  if (store.billingSuspendedReason) {
+  if (store.billingSuspendedReason && !heldByPlatform(store)) {
     return {
       suspended: true,
       kind: 'billing',
@@ -271,7 +278,8 @@ export async function fileAppeal(
   message: string
 ): Promise<TrustRow> {
   const store = await suspendedStore(db, storeId);
-  if (store.billingSuspendedReason) {
+  // Held by the platform with a bill open too: paying does not end the hold, so the appeal must stay possible.
+  if (!heldByPlatform(store)) {
     throw new AppError(
       409,
       'BILLING_SUSPENSION',

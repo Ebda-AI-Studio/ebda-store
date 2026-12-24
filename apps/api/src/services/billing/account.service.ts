@@ -7,8 +7,8 @@
  *    the allowance are suspended oldest-first-kept (`over_store_limit`) and
  *    restored automatically when the allowance grows again.
  *  - Billing suspension: `stores.status = suspended` + `billing_suspended_reason`.
- *    Only a billing reason is ever lifted automatically; a super-admin
- *    suspension (reason NULL) is never touched here.
+ *    Only the billing reason is ever lifted automatically; the platform's own
+ *    hold is separate and stays (services/store-holds.ts writes both).
  *  - Manual payments (InstaPay / bank / cash): a super-admin records the money
  *    and activates the period in ONE transaction, idempotent on the payer's
  *    reference. A merchant's "I paid" claim never activates anything by itself.
@@ -81,21 +81,21 @@ import {
   vatOfPaidAmount,
   type LedgerVat,
 } from './charge-amount';
-import { storeUpdate, storeUpdateMany } from '../../lib/repo-factory';
+import { storeUpdate } from '../../lib/repo-factory';
+import { endBillingPause, pauseForBilling, type BillingSuspendReason } from '../store-holds';
 import { notifyStandingChanged } from '../../lib/wa/standing-state';
 import { enqueuePlatformPaymentAlert } from '../../lib/platform-payment-alert';
 import { releaseInstapayReference, withClaimReleases } from '../../lib/instapay-ref-claim';
 
 type Tx = Prisma.TransactionClient;
-export type BillingSuspendReason = 'unpaid' | 'over_store_limit';
 export type ManualMethod = 'instapay' | 'bank' | 'cash';
 
 // ───────────────────────────── suspension ─────────────────────────────────
 
 /**
- * Suspend a LIVE store for a billing reason. Compare-and-set: only an `active`
- * store with no billing reason moves, so a double run (or a store a super-admin
- * already suspended) changes nothing. Returns whether this call suspended it.
+ * Pause a LIVE store for a billing reason, or write the bill down on one the
+ * platform holds (`pauseForBilling`). A double run changes nothing. Returns
+ * whether this call put the billing reason on the store.
  */
 export async function suspendForBilling(
   storeId: string,
@@ -103,24 +103,29 @@ export async function suspendForBilling(
   now: Date = new Date()
 ): Promise<boolean> {
   // The billing cycle runs outside any store scope: open this store's own.
-  const { count } = await withStore(storeId, tx =>
-    storeUpdateMany(tx, {
-      where: { id: storeId, status: 'active', billingSuspendedReason: null, deletedAt: null },
-      data: { status: 'suspended', billingSuspendedReason: reason, billingSuspendedAt: now },
-    })
+  const paused = await pauseForBilling(storeId, reason, now);
+  if (paused) {
+    await afterStatusChange(storeId);
+    await auditLog({
+      action: 'billing.store_suspended',
+      resourceType: 'store',
+      resourceId: storeId,
+      storeId,
+      details: { reason },
+    });
+  }
+  // The parent stopped paying: the children it covers go down with it (EBDA-FUNNEL-18). Also on a repeat: a run that stopped
+  // after the parent was paused left some of them open.
+  if (reason === 'unpaid' && (paused || (await isPausedUnpaid(storeId))))
+    await suspendCoveredChildren(storeId, now);
+  return paused;
+}
+
+async function isPausedUnpaid(storeId: string): Promise<boolean> {
+  const store = await withStore(storeId, tx =>
+    tx.store.findUnique({ where: { id: storeId }, select: { billingSuspendedReason: true } })
   );
-  if (count === 0) return false;
-  await afterStatusChange(storeId);
-  await auditLog({
-    action: 'billing.store_suspended',
-    resourceType: 'store',
-    resourceId: storeId,
-    storeId,
-    details: { reason },
-  });
-  // The parent stopped paying: the children it covers go down with it (EBDA-FUNNEL-18).
-  if (reason === 'unpaid') await suspendCoveredChildren(storeId, now);
-  return true;
+  return store?.billingSuspendedReason === 'unpaid';
 }
 
 async function suspendCoveredChildren(parentStoreId: string, now: Date): Promise<void> {
@@ -131,26 +136,49 @@ async function suspendCoveredChildren(parentStoreId: string, now: Date): Promise
   const stores = await ownerStores(parent.ownerId);
   if (billingParentOf(stores) !== parentStoreId) return; // only the parent cascades
   for (const child of stores.slice(1)) {
-    if (child.status === 'active') await suspendForBilling(child.id, 'unpaid', now);
+    if (!mayBePaused(child)) continue;
+    // Asked again before each shop: a payment that lands during the run ends it, also when nothing after the run would reopen.
+    if (!(await isPausedUnpaid(parentStoreId))) return;
+    await suspendForBilling(child.id, 'unpaid', now);
   }
 }
 
+/** Open, or held by the platform with no bill on record yet; `pauseForBilling` decides on the row itself. */
+const mayBePaused = (s: { status: string; billingSuspendedReason: string | null }) =>
+  s.status === 'active' || (s.status === 'suspended' && !s.billingSuspendedReason);
+
 /**
- * Lift a billing suspension of `reason`. Never lifts a super-admin suspension
- * (reason NULL) or a suspension for a different reason.
+ * Lift a billing suspension of `reason`, never one for a different reason. A store
+ * the platform holds stays closed: only its bill is settled. Returns whether the
+ * store is open again.
  */
+// pq-allow(unused-export): imported by apps/api/workers-do/store-two-holds-d1.test.ts; the production callers now go through reconcileStoreAccess
 export async function restoreFromBilling(
   storeId: string,
   reason: BillingSuspendReason
 ): Promise<boolean> {
-  const { count } = await withStore(storeId, tx =>
-    storeUpdateMany(tx, {
-      where: { id: storeId, status: 'suspended', billingSuspendedReason: reason },
-      data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
-    })
-  );
-  if (count === 0) return false;
+  const ended = await endBillingPause(storeId, reason);
+  if (!ended) return false;
   await afterStatusChange(storeId);
+  if (ended === 'held') {
+    await auditLog({
+      action: 'billing.pause_ended_store_held',
+      resourceType: 'store',
+      resourceId: storeId,
+      storeId,
+      details: { reason },
+    });
+    // Somebody has to look: the merchant paid, and only an admin can open this store.
+    if (reason === 'unpaid')
+      await sendAlert({
+        level: 'p1',
+        source: 'store-holds',
+        throttleBy: storeId,
+        title: 'A store paid, but it stays suspended by an admin',
+        body: `Store ${storeId} settled its bill. It stays closed until an admin lifts the suspension in the store's settings.`,
+      }).catch(() => undefined);
+    return false;
+  }
   // Tell the merchant the store is back (audit #11).
   await runBillingEffects([{ kind: 'store_restored', storeId, reason }]);
   await auditLog({
@@ -174,16 +202,11 @@ export async function undoUnpaidPause(storeId: string): Promise<void> {
   const owned = store?.ownerId ? await ownerStores(store.ownerId) : [];
   const children = billingParentOf(owned) === storeId ? owned.slice(1) : [];
   for (const id of [storeId, ...children.map(c => c.id)]) {
-    const { count } = await withStore(id, tx =>
-      storeUpdateMany(tx, {
-        where: { id, status: 'suspended', billingSuspendedReason: 'unpaid' },
-        data: { status: 'active', billingSuspendedReason: null, billingSuspendedAt: null },
-      })
-    );
-    if (count === 0) continue;
+    const ended = await endBillingPause(id, 'unpaid');
+    if (!ended) continue;
     await afterStatusChange(id);
     await auditLog({
-      action: 'billing.store_restored',
+      action: ended === 'open' ? 'billing.store_restored' : 'billing.pause_ended_store_held',
       resourceType: 'store',
       resourceId: id,
       storeId: id,
@@ -287,7 +310,7 @@ export async function enforceStoreAllowance(
       ) {
         restored.push(s.id);
       }
-    } else if (s.status === 'active' && (await suspendForBilling(s.id, 'over_store_limit', now))) {
+    } else if (mayBePaused(s) && (await suspendForBilling(s.id, 'over_store_limit', now))) {
       suspended.push(s.id);
     }
   }
@@ -437,9 +460,34 @@ export async function reconcileStoreAccess(storeId: string): Promise<void> {
     const sub = await withStore(storeId, tx =>
       tx.storeSubscription.findUnique({ where: { storeId }, select: { status: true } })
     );
-    if (sub && ['active', 'trialing', 'comped'].includes(sub.status)) {
-      await restoreFromBilling(storeId, 'unpaid');
-    }
+    // Good standing is the subscription row OR the ledger. A half-finished activation can leave the row suspended while the money is
+    // already recorded (the D1 half commits first), and a store that paid must not stay closed for that. The retry heals the row; this
+    // decides the door.
+    const paidThrough =
+      !!sub &&
+      (['active', 'trialing', 'comped'].includes(sub.status) ||
+        (await withStore(storeId, async tx => {
+          const paid = await tx.billingEvent.findFirst({
+            where: {
+              storeId,
+              status: 'succeeded',
+              forPeriodEnd: { gt: new Date() },
+              // the plan's own payment only: a running add-on (`addon:`, and its `addon-…` marker rows) pays for no plan
+              type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
+              NOT: { planCode: { startsWith: 'addon' } },
+            },
+            orderBy: { forPeriodEnd: 'desc' },
+            select: { id: true },
+          });
+          if (!paid) return false;
+          // money that went back does not open a store (same rule reopenPaidPlan applies)
+          const refunded = await tx.billingEvent.findFirst({
+            where: { storeId, relatedEventId: paid.id, type: 'refund', status: 'succeeded' },
+            select: { id: true },
+          });
+          return !refunded;
+        })));
+    if (paidThrough) await restoreFromBilling(storeId, 'unpaid');
   }
   if (!store.ownerId) return;
   await enforceStoreAllowance(store.ownerId);
@@ -1954,8 +2002,10 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     ]);
   } else {
     // A replay of a recorded payment (a retry after a half-finished run, the stuck sweep) ends with the same guarantee: a store that
-    // paid is not left suspended. Idempotent: it only lifts an `unpaid` suspension once the subscription is in good standing.
-    await reconcileStoreAccess(input.storeId).catch(() => undefined);
+    // paid is not left suspended. The subscription row is finished first, from the recorded payment (the Postgres half never ran on
+    // the attempt that died), then the effect lifts the pause and is retried and reported if it keeps failing (PAY-REOPENS-NOW-1222).
+    await healSubscriptionFromRecord(input.storeId, result.billingEventId);
+    await runBillingEffects([{ kind: 'payment_recorded', storeId: input.storeId }]);
   }
   // Caches and store access follow the plan; the merchant already got the message that the payment arrived.
   if (result.reopened) await runBillingEffects([{ kind: 'plan_changed', storeId: input.storeId }]);
@@ -1966,6 +2016,118 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
     ...publicResult
   } = result;
   return publicResult;
+}
+
+/**
+ * A replay can find the payment recorded and the subscription still suspended: the first attempt died between the D1 ledger write and
+ * the Postgres half (the claim UPDATE is the usual place), so the row that makes a store "paid" exists and the row a shopper's access
+ * reads does not. This finishes it, from the recorded payment itself.
+ *
+ * Three rules make it safe:
+ * - it never lifts a hold that is not billing's: a store the platform holds (abuse, a closure, anything the deletion rules protect)
+ *   is left exactly as it is and said so in the log;
+ * - the period comes from the recorded row, never from `now`, so a replay of an old payment cannot extend a period and replaying
+ *   twice lands on the same one;
+ * - a subscription already in good standing is left alone, and a canceled one keeps going through `reopenPaidPlan`, which has its own
+ *   refund and period rules.
+ */
+async function healSubscriptionFromRecord(storeId: string, billingEventId: string): Promise<void> {
+  try {
+    const store = await withStore(storeId, tx =>
+      tx.store.findUnique({
+        where: { id: storeId },
+        select: { billingSuspendedReason: true, platformSuspendedReason: true },
+      })
+    );
+    if (!store) {
+      logger.warn({ storeId, billingEventId }, '[billing] replay heal: no store row readable');
+      return;
+    }
+    // warn, not info: this line is how a failing retry explains itself in CI, where info is not printed
+    logger.warn(
+      {
+        storeId,
+        billingEventId,
+        billing: store.billingSuspendedReason,
+        platform: store.platformSuspendedReason,
+      },
+      '[billing] replay heal: store facts'
+    );
+    if (store.platformSuspendedReason) {
+      logger.info(
+        { storeId, reason: store.platformSuspendedReason },
+        '[billing] a replay leaves the platform hold alone'
+      );
+      return;
+    }
+    if (store.billingSuspendedReason !== 'unpaid') return;
+    const paid = await withStore(storeId, tx =>
+      tx.billingEvent.findFirst({
+        where: { id: billingEventId, storeId },
+        select: {
+          status: true,
+          planCode: true,
+          billingInterval: true,
+          forPeriodEnd: true,
+        },
+      })
+    );
+    if (!paid) {
+      logger.warn(
+        { storeId, billingEventId },
+        '[billing] replay: the recorded payment is not readable here'
+      );
+      return;
+    }
+    if (paid.status !== 'succeeded' || !paid.forPeriodEnd) return;
+    if (paid.forPeriodEnd.getTime() <= Date.now()) return;
+    const sub = await withStore(storeId, tx =>
+      tx.storeSubscription.findUnique({
+        where: { storeId },
+        select: { status: true, currentPeriodEnd: true },
+      })
+    );
+    if (!sub) return;
+    if (['active', 'trialing', 'comped'].includes(sub.status)) {
+      // The first attempt wrote the subscription and then died before it lifted the hold (it failed on the claim update
+      // after the ledger commit). The payment stands and the row it wrote is the proof, so the store must not stay
+      // suspended: this is the same restore the completed path does below.
+      logger.info(
+        { storeId, billingEventId, status: sub.status },
+        '[billing] replay: the subscription already stands, lifting the billing hold'
+      );
+      await restoreFromBilling(storeId, 'unpaid');
+      return;
+    }
+    if (sub.status === 'canceled') return;
+    const { count } = await withStore(storeId, tx =>
+      tx.storeSubscription.updateMany({
+        where: { storeId, status: sub.status },
+        data: {
+          status: 'active',
+          ...(paid.planCode ? { planCode: paid.planCode } : {}),
+          ...(isInterval(paid.billingInterval) ? { billingInterval: paid.billingInterval } : {}),
+          currentPeriodEnd: paid.forPeriodEnd as Date,
+        },
+      })
+    );
+    if (count === 0) {
+      // the row changed between the read and the update: the heal finished nothing, so the pause stays. Opening a store on a
+      // subscription this function never completed is the one thing it must not do.
+      logger.warn(
+        { storeId, billingEventId },
+        '[billing] replay: the subscription changed under the heal, the pause stays'
+      );
+      return;
+    }
+    logger.info(
+      { storeId, billingEventId },
+      '[billing] replay finished the subscription the first attempt left suspended'
+    );
+    await restoreFromBilling(storeId, 'unpaid');
+  } catch (err) {
+    logger.warn({ err, storeId }, '[billing] a replay could not heal the subscription');
+  }
 }
 
 /** A stable UUID (v4 shape) derived from `seed`, so a retried operation reuses the id it chose the first time. */
