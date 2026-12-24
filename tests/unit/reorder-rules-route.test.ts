@@ -77,7 +77,10 @@ vi.mock('@api/middleware/require-mfa', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_q: any, _s: any, n: any) => n(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   writeLimiter: (_q: any, _s: any, n: any) => n(),
   auditLog: async (e: any) => {
     audit.push(e);

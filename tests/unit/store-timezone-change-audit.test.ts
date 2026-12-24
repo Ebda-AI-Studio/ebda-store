@@ -27,7 +27,10 @@ vi.mock('@api/middleware/require-mfa', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: auditLogMock }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: auditLogMock,
+}));
 vi.mock('@api/services/store.service', () => ({
   StoreService: { update: (...a: unknown[]) => updateMock(...a) },
   bustStoreCaches: vi.fn(),

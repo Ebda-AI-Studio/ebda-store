@@ -360,6 +360,8 @@ export interface StockClient {
     poId: string;
     status: string;
     clearedBackorders: Array<{
+      /** the `backorder_fills` row; the receive journal needs it, a caller does not */
+      fillId?: string;
       backorderLineId: string;
       orderItemId: string;
       qty: number;
@@ -500,6 +502,121 @@ export interface StockClient {
     bankLinesUnmatched: number;
     ordersStillPaid: string[];
   }>;
+  /** one card-company payout as one section: matched, posted or held (packages/repo/src/do/gateway-payouts.ts, row 629) */
+  importGatewayPayout(a: {
+    provider: string;
+    payoutRef: string;
+    payoutDate: Date;
+    currency: string;
+    reportedNet: number | null;
+    contentHash: string;
+    format: string;
+    formatVerified: boolean;
+    /** the hold reasons the merchant answered for THIS payout with "it is another deposit"; each releases only itself */
+    confirmSeparate: Array<'possible_manual_entry' | 'possible_duplicate'>;
+    userId?: string | null;
+    lines: Array<{
+      lineNo: number;
+      kind: string;
+      transactionRef: string | null;
+      orderRef: string | null;
+      gross: number | null;
+      fee: number | null;
+      net: number | null;
+      problem?: string;
+    }>;
+  }): Promise<{
+    outcome: 'posted' | 'held' | 'unchanged' | 'conflict';
+    payoutId: string;
+    payoutRef: string;
+    holdReason: string | null;
+    errorCode?: string;
+    entryId: string | null;
+    entryNumber: string | null;
+    net: number;
+    fees: number;
+    salesApplied: number;
+    refundsApplied: number;
+    unappliedCredit: number;
+    unappliedDebit: number;
+    shortfall: number;
+    lineCount: number;
+    reviewCount: number;
+  }>;
+  undoGatewayPayout(a: { payoutId: string; reason: string; userId?: string | null }): Promise<{
+    alreadyUndone: boolean;
+    payoutRef: string;
+    reversedEntry: boolean;
+    bankLinesUnmatched: number;
+  }>;
+  listGatewayPayouts(a: { limit?: number; offset?: number }): Promise<{
+    payouts: Array<{
+      id: string;
+      provider: string;
+      payoutRef: string;
+      payoutDate: Date;
+      currency: string;
+      gross: number;
+      fees: number;
+      net: number;
+      reportedNet: number | null;
+      format: string;
+      formatVerified: boolean;
+      lineCount: number;
+      status: 'posted' | 'held' | 'undone';
+      holdReason: string | null;
+      journalEntryId: string | null;
+      reviewCount: number;
+      createdAt: Date;
+      undoneAt: Date | null;
+      undoneReason: string | null;
+    }>;
+    total: number;
+    held: number;
+    /** 2170, the two sides apart: one net figure would let one hide the other */
+    unappliedCredit: number;
+    unappliedDebit: number;
+    shortfallOpen: number;
+    /** written off as a loss, refund booked later: the cost is in the books twice until a person puts it right */
+    lossesToReview: number;
+  }>;
+  gatewayPayoutLines(a: { payoutId: string; onlyReview?: boolean }): Promise<
+    Array<{
+      id: string;
+      lineNo: number;
+      kind: string;
+      transactionRef: string | null;
+      orderRef: string | null;
+      paymentId: string | null;
+      orderId: string | null;
+      gross: number | null;
+      fee: number | null;
+      net: number | null;
+      applied: number;
+      /** still on 2170: above zero received, below zero taken */
+      open: number;
+      reviewReason: string | null;
+    }>
+  >;
+  /** a posted import of exactly this deposit within 10 days, asked before one is typed by hand */
+  gatewayPayoutTwin(a: {
+    net: number;
+    date: Date;
+  }): Promise<{ payoutId: string; payoutRef: string } | null>;
+  /** settle what one line holds on the debit side of 2170: against a booked refund, or as a loss (5920) */
+  settleGatewayPayoutLine(a: {
+    payoutId: string;
+    lineId: string;
+    as: 'booked' | 'loss';
+    reason: string;
+    userId?: string | null;
+  }): Promise<{ settled: number; stillOpen: number; entryId: string | null }>;
+  unsettleGatewayPayoutLine(a: {
+    payoutId: string;
+    lineId: string;
+    reason: string;
+    userId?: string | null;
+  }): Promise<{ reversed: number }>;
   sweepCodUnappliedReceipts(): Promise<{
     applied: number;
     orders: number;
@@ -907,9 +1024,22 @@ export interface MoneyClient {
       external?: boolean;
       keepPaymentStatus?: boolean;
       refuseIfNothingLeft?: boolean;
+      /** REFUND-LIKE-SHOPIFY-1221: the delivery-fee part, the method (for the books) and the amount the loyalty clawback follows */
+      shipping?: number;
+      method?: string;
+      loyaltyAmount?: number;
+      claimItems?: Array<{ orderItemId: string; quantity: number }>;
     },
     key?: string
-  ): Promise<CancelResult & { walletCredited: number; review?: string }>;
+  ): Promise<CancelResult & { walletCredited: number; review?: string; replayed?: boolean }>;
+  refundFeeHold(a: {
+    orderId: string;
+    refundKey: string;
+    shipping: number;
+    items?: Array<{ orderItemId: string; quantity: number }>;
+    attemptKey?: string;
+  }): Promise<{ held: boolean }>;
+  refundFeeRelease(a: { orderId: string; refundKey: string }): Promise<{ released: boolean }>;
   journalSale(
     a: { orderId: string; deferCodApply?: boolean },
     key?: string
@@ -927,7 +1057,28 @@ export interface MoneyClient {
     failed: Array<{ orderId: string; orderNumber: string; error: string }>;
     /** the sale posted but the parked courier receipt could not be applied (stays on 2170) */
     applyFailed?: Array<{ orderId: string; orderNumber: string; error: string }>;
+    /** switch on only: the plan was last seen without books, so the alarm posts nothing */
+    booksPlanOff?: boolean;
+    /** switch on only: orders whose entry the store's alarm failed to post 3 times or more, not told in the last 24 hours */
+    booksStuck?: Array<{ orderId: string; attempts: number; code: string }>;
+    /** entries the alarm trimmed to what the sale still held; reported until `booksAlertsSent` names them */
+    booksTrimmed?: Array<{
+      id: string;
+      kind: string;
+      orderId: string;
+      body: string;
+      context?: Record<string, unknown>;
+    }>;
   }>;
+  /** Switch the self-correcting books of this store on or off (BOOKS-REPAIR-STEP1-1222). Every store starts off. */
+  booksSelfCorrect(a: { on: boolean }): Promise<{ on: boolean }>;
+  /** Tell the store whether its plan has books (`accounting.basic`); without them the alarm posts nothing (the hourly sale repair goes on). */
+  booksPlan(a: { allowed: boolean }): Promise<{ allowed: boolean }>;
+  /** These books alerts were delivered: stuck orders are quiet for 24 hours, trimmed entries are done. */
+  booksAlertsSent(a: {
+    stuckOrderIds: string[];
+    trimmedIds: string[];
+  }): Promise<{ confirmed: number }>;
   /**
    * Restore a sale a part refund reversed whole (`<orderId>:correction` re-posts it) and book each recorded refund through its
    * ordinary path, one transaction per order. Dry run by default; a real run needs the digests its dry run returned.
@@ -972,7 +1123,7 @@ export interface MoneyClient {
     refundExcess?: { orders: number; sample: string[] };
     /** completed cash/bank/manual refund returns with no refund journal entry (daily reconcile) */
     refundMissing?: { returns: number; sample: string[] };
-    /** store credit given on standing orders with no refund journal entry; alert only, the repair tool does not book these */
+    /** store credit given on standing orders with no refund journal entry; the repair books the returns, not credit given without one */
     storeCreditMissing?: { refunds: number; sample: string[] };
     /** completed refunds of orders that earned points with no loyalty clawback row (daily reconcile) */
     refundLoyaltyMissing?: { orders: number; sample: string[] };
@@ -1206,6 +1357,7 @@ export interface MoneyClient {
     orderId: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
+    refundKey?: string;
   }): Promise<import('@ebda-src/repo').OrderRefundQuote>;
   /** BOOKS 759: completed refunds with no journal entry yet (older than the 1 h grace). A read. */
   booksRefundNotBooked(): Promise<{ returns: number; sample: string[] }>;
@@ -1454,6 +1606,18 @@ export interface MoneyClient {
    * Finance admin (Ruling NZ-FEAT-1): a manual adjusting entry (balanced, active store accounts, one section), the ledger side of a
    * bank reconciliation difference, and the on-hand / disabled-variant stock value of the finance dashboard.
    */
+  /** Cancelled lines of a paid order still to be paid back by hand (REFUND-FIXES-1222). */
+  backorderPaybacks(a: {
+    orderId: string;
+  }): Promise<{ lines: import('@ebda-src/repo').BackorderPayback[]; closed: boolean }>;
+  /** "I paid this back": once per line; `alreadyRecorded` answers the figure on the record. */
+  backorderPaidBack(a: {
+    orderId: string;
+    lineId: string;
+    amount: number;
+    method: string;
+    reference: string | null;
+  }): Promise<{ amount: number; alreadyRecorded: boolean; refundKey: string }>;
   /** cancelBackorder on the DO (Ruling NZ-FEAT-1): claim + flag + stock heal + marker in ONE section; a re-cancel is a replay. */
   backorderCancel(
     a: { backorderLineId: string; reason: string; userId?: string | null },
@@ -2001,6 +2165,13 @@ export function makeStockClient(
     importCodRemittances: a => call('importCodRemittances', a),
     repostCodRemittances: () => call('repostCodRemittances', {}),
     undoCodImport: a => call('undoCodImport', a),
+    importGatewayPayout: a => call('importGatewayPayout', a),
+    undoGatewayPayout: a => call('undoGatewayPayout', a),
+    listGatewayPayouts: a => call('listGatewayPayouts', a),
+    gatewayPayoutLines: a => call('gatewayPayoutLines', a),
+    gatewayPayoutTwin: a => call('gatewayPayoutTwin', a),
+    settleGatewayPayoutLine: a => call('settleGatewayPayoutLine', a),
+    unsettleGatewayPayoutLine: a => call('unsettleGatewayPayoutLine', a),
     sweepCodUnappliedReceipts: () => call('sweepCodUnappliedReceipts', {}),
     reconcileWarehouseSku: a => call('reconcileWarehouseSku', a),
     reconcileWarehouseAll: a => call('reconcileWarehouseAll', a),
@@ -2058,6 +2229,8 @@ export function makeMoneyClient(
     manualRefundRecord: a => call('manualRefundRecord', a),
     refundIndeterminate: (a, key) => call('refundIndeterminate', a, key),
     refundBook: (a, key) => call('refundBook', a, key),
+    refundFeeHold: a => call('refundFeeHold', a),
+    refundFeeRelease: a => call('refundFeeRelease', a),
     journalSale: (a, key) => call('journalSale', a, key),
     journalRefund: (a, key) => call('journalRefund', a, key),
     goldApplyRates: (a, key) => call('goldApplyRates', a, key),
@@ -2069,6 +2242,9 @@ export function makeMoneyClient(
     goldCreateVariant: (a, key) => call('goldCreateVariant', a, key),
     fanoutDisarm: (a, key) => call('fanoutDisarm', a, key),
     journalRepairSales: a => call('journalRepairSales', a),
+    booksSelfCorrect: a => call('booksSelfCorrect', a),
+    booksPlan: a => call('booksPlan', a),
+    booksAlertsSent: a => call('booksAlertsSent', a),
     journalCorrectExcess: a => call('journalCorrectExcess', a),
     journalStaleCount: (a, key) => call('journalStaleCount', a, key),
     paymentEventRecord: a => call('paymentEventRecord', a),
@@ -2132,6 +2308,8 @@ export function makeMoneyClient(
     journalReverseManual: a => call('journalReverseManual', a),
     taxInputTotal: a => call('taxInputTotal', a),
     backorderCancel: (a, key) => call('backorderCancel', a, key),
+    backorderPaybacks: a => call('backorderPaybacks', a),
+    backorderPaidBack: a => call('backorderPaidBack', a),
     bankLedgerSide: a => call('bankLedgerSide', a),
     stockValue: () => call('stockValue', {}),
     orderNotifyClaim: a => call('orderNotifyClaim', a),

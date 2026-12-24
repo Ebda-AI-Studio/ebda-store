@@ -57,7 +57,10 @@ vi.mock('@ebda/database', () => ({
   ),
 }));
 
-vi.mock('@api/middleware/security', () => ({ auditLog: (...a: unknown[]) => mockAuditLog(...a) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: (...a: unknown[]) => mockAuditLog(...a),
+}));
 
 vi.mock('@api/services/order.service', () => ({
   OrderService: { create: vi.fn(), rollbackForPaymentFailure: vi.fn() },

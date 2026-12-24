@@ -6,12 +6,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const { apiGet, apiPut, apiPost } = vi.hoisted(() => ({
+const { apiGet, apiPut, apiPost, apiFetch } = vi.hoisted(() => ({
   apiGet: vi.fn(),
   apiPut: vi.fn(),
   apiPost: vi.fn(),
+  apiFetch: vi.fn(),
 }));
-vi.mock('@/lib/api', () => ({ apiGet, apiPut, apiPost, apiDelete: vi.fn(), apiFetch: vi.fn() }));
+vi.mock('@/lib/api', () => ({ apiGet, apiPut, apiPost, apiDelete: vi.fn(), apiFetch }));
 vi.mock('@/lib/open-document', () => ({ openProtectedDocument: vi.fn() }));
 vi.mock('next-intl', () => {
   const t = Object.assign(
@@ -123,6 +124,22 @@ describe('TaxVerificationCard', () => {
     fireEvent.click(screen.getByText('form.save'));
     expect(screen.getByRole('alert').textContent).toBe('form.trnInvalid');
     expect(apiPut).not.toHaveBeenCalled();
+  });
+
+  // Every test here renders loading then loaded, so a hook after the early returns reddens them all (r7-193).
+  it('a failed re-read after an upload shows the error, and its retry reads again', async () => {
+    const { container } = await renderWith(profile());
+    apiFetch.mockResolvedValue({ ok: true });
+    apiGet.mockResolvedValue({ data: null, error: { code: 'X', message: 'reread refused' } });
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['x'], 'card.pdf', { type: 'application/pdf' })] },
+    });
+    fireEvent.click(screen.getByText('documents.upload'));
+    expect(await screen.findByText('reread refused')).toBeTruthy();
+
+    apiGet.mockResolvedValue({ data: { profile: profile() }, error: null });
+    fireEvent.click(screen.getByText('defaultRetry'));
+    await waitFor(() => expect(screen.queryByText('reread refused')).toBeNull());
   });
 
   it('submits with attest:true once attested', async () => {

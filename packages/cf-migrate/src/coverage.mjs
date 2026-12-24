@@ -12,6 +12,11 @@ import { TableDigest } from './canon.mjs';
  * columns (plan order). verify compares the target's count + digest with each; any one equal is a pass.
  */
 export const CF_ONLY_TABLES = {
+  'store-do:backorder_fills': {
+    how: 'starts-empty',
+    why: 'written when a purchase order fills a backorder on the DO; fills received before are not backfilled',
+    acceptable: [[]],
+  },
   'store-do:commerce_outcomes': {
     how: 'starts-empty',
     why: 'CI-1 capture rows are written by live traffic only; Postgres never had them',
@@ -22,9 +27,14 @@ export const CF_ONLY_TABLES = {
     why: 'DO-to-D1 directory outbox; rows exist only once the DO is live',
     acceptable: [[]],
   },
+  'store-do:books_outbox': {
+    how: 'starts-empty',
+    why: 'money facts of live traffic only, and only while the store switch books_self_correct is on; the import raises do_flags.books_load, so it writes none',
+    acceptable: [[]],
+  },
   'store-do:do_flags': {
     how: 'flags-down',
-    why: 'the import raises do_flags.gold_reprice inside its own transaction and clears it; nothing else may be set',
+    why: 'the import raises do_flags.gold_reprice (or books_load) inside its own transaction and clears it; nothing else may be set',
     acceptable: [[], [['gold_reprice', 0]]],
   },
   'd1:entity_index': {
@@ -60,7 +70,7 @@ export const DO_RUNTIME_TABLES = {
   },
   instapay_order_receipts: {
     erasure: 'ttl',
-    why: 'InstaPay order receipts of a DO store (Ruling INSTAPAY-DO-1): payer fields scrubbed 180 days after a decision and on the shopper erasure, screenshots deleted by the retention sweep; imported from the platform table at cutover (PG_SOURCED_DO_TABLES, Ruling CF-R6A-4)',
+    why: 'InstaPay order receipts of a DO store (Ruling INSTAPAY-DO-1): payer fields scrubbed 180 days after a decision and on the shopper erasure, screenshots kept; imported from the platform table at cutover (PG_SOURCED_DO_TABLES, Ruling CF-R6A-4)',
   },
   sl_turns: {
     erasure: 'ttl',

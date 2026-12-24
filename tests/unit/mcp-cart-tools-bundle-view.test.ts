@@ -77,6 +77,15 @@ describe('cartView', () => {
     expect(itemsTotal + bundlesTotal).toBe(view.subtotal);
   });
 
+  it('says which box checkout refuses, so a subtotal without it is explained', () => {
+    const view = cartView(
+      'cart-4',
+      { items: [], bundles: [{ id: 'cb-2', total: 900, unavailable: true }], subtotal: 0 },
+      'EGP'
+    );
+    expect(view.bundles[0]).toMatchObject({ unavailable: true });
+  });
+
   it('a cart with no bundles renders items unchanged and bundles: [] — additive, byte-identical items shape', () => {
     const cart = {
       items: [

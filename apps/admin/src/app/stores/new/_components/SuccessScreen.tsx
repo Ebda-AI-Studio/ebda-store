@@ -13,6 +13,7 @@ import { useT } from '@/i18n/useT';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import type { CreatedOwner, CreatedStore, DomainStatus } from './types';
 import { BRAND } from '@ebda/shared';
+import { ErrorState } from '@/components/ErrorState';
 
 interface DnsRecordRow {
   type: string;
@@ -29,6 +30,7 @@ export function SuccessScreen({ store, owner }: SuccessScreenProps) {
   const t = useT('stores.new');
   const [domainStatus, setDomainStatus] = useState<DomainStatus | null>(null);
   const [isCheckingDns, setIsCheckingDns] = useState(false);
+  const [dnsError, setDnsError] = useState<string | null>(null);
 
   // Same fallback semantics as the original `.map() || fallback`: only shown
   // when the API returned no records at all (undefined/null), not an empty array.
@@ -57,7 +59,8 @@ export function SuccessScreen({ store, owner }: SuccessScreenProps) {
   const checkDomainStatus = useCallback(async (storeId: string) => {
     setIsCheckingDns(true);
     try {
-      const { data } = await apiGet<DomainStatus>(`/api/v1/stores/${storeId}/domain`);
+      const { data, error } = await apiGet<DomainStatus>(`/api/v1/stores/${storeId}/domain`);
+      setDnsError(error ? error.message : null);
       if (data) {
         setDomainStatus(data);
       }
@@ -152,6 +155,13 @@ export function SuccessScreen({ store, owner }: SuccessScreenProps) {
                   rowKey={(record, i) => `${record.type}-${record.name}-${i}`}
                 />
               </div>
+              {dnsError !== null && (
+                <ErrorState
+                  compact
+                  message={dnsError}
+                  onRetry={() => void checkDomainStatus(store.id)}
+                />
+              )}
               <div className="mt-3 flex items-center justify-between">
                 <p className="text-xs opacity-80">{t('dnsPropagation')}</p>
                 <Button

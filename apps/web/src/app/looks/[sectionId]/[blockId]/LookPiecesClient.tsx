@@ -151,6 +151,8 @@ function LookPiece({
       image: thumb,
       category: product.categories?.[0]?.category?.name,
       variantId: variant?.id,
+      variantTitle: variant?.name,
+      variantTitleAr: variant?.nameAr,
     });
     setAdding(false);
   };

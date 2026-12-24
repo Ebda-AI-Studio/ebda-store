@@ -76,6 +76,26 @@ describe('OrderCodRiskCard', () => {
   });
 });
 
+describe('OrderCodRiskCard — the read fails', () => {
+  const refusal = (status: number) => ({
+    data: null,
+    error: { code: 'X', message: 'boom', status },
+  });
+
+  it('says so with a retry', async () => {
+    api.apiGet.mockResolvedValue(refusal(500));
+    render(<OrderCodRiskCard storeId="s" orderId="o" />);
+    expect(await screen.findByText('boom')).toBeTruthy();
+  });
+
+  it('stays quiet for someone the note is not open to', async () => {
+    api.apiGet.mockResolvedValue(refusal(403));
+    const { container } = render(<OrderCodRiskCard storeId="s" orderId="o" />);
+    await waitFor(() => expect(api.apiGet).toHaveBeenCalled());
+    expect(container.textContent).toBe('');
+  });
+});
+
 describe('CourierHint', () => {
   it('names the leader only when two carriers could be compared', async () => {
     api.apiGet.mockResolvedValue({

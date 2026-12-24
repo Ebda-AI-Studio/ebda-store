@@ -11,7 +11,12 @@ import { orderMediaForPicker } from '../lib/media-order';
 import { assertStorageRoom } from '../services/plan-limit.service';
 import { releaseOnFailure } from '../lib/storage-usage';
 import { resizeToAspect, enforceMaxDimensions } from '../services/image-resize.service';
-import { uploadLimiter, dailyUploadLimiter, auditLog } from '../middleware/security';
+import {
+  adminReadLimiter,
+  uploadLimiter,
+  dailyUploadLimiter,
+  auditLog,
+} from '../middleware/security';
 import { runInStoreTenantContext } from '../lib/store-scoped-read';
 import {
   IMAGE_UPLOAD_MAX_BYTES,
@@ -185,6 +190,7 @@ export async function resolveFolderAndStore(
 router.get(
   '/list',
   authenticate,
+  adminReadLimiter,
   requirePermission('products:write'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {

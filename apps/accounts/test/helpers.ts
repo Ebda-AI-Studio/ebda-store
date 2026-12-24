@@ -2,9 +2,20 @@ import { env } from 'cloudflare:test';
 import { createApp } from '../src/app';
 import { hashPassword } from '../src/password';
 import { iso } from '../src/util';
+import { totpAt } from '../src/totp';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 
 const app = createApp();
+
+/**
+ * A six-digit code that is NOT one of this secret's live codes. A fixed '000000' is sometimes the real code, and the
+ * sign-in then rightly accepts it. The step after next is excluded too: the clock moves while a test makes its calls.
+ */
+export async function wrongTotp(secret: string): Promise<string> {
+  const now = Date.now();
+  const live = await Promise.all([-1, 0, 1, 2].map(d => totpAt(secret, now + d * 30_000)));
+  return ['000000', '000001', '000002', '000003', '000004'].find(c => !live.includes(c))!;
+}
 
 export interface Fakes {
   stores: Array<{ id: string; role: 'owner' | 'staff' }>;

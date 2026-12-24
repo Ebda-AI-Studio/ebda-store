@@ -23,6 +23,7 @@ import { CategoryForm, type CategoryFormData } from './CategoryForm';
 import { CategoryTable, type Category } from './CategoryTable';
 import { CategorySuggestionPanel } from './CategorySuggestionPanel';
 import { useT } from '@/i18n/useT';
+import { useLoad } from '@/hooks/useLoad';
 import { RowActions } from '../../../../components/RowActions';
 import type { SizeChartOption } from '../../../../components/SizeChartSelect';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
@@ -156,14 +157,6 @@ export default function StoreCategoriesPage() {
     [storeId, showBestSellersTile, showError, toastSuccess, t]
   );
 
-  const fetchBestSellersImage = useCallback(async () => {
-    if (!storeId) return;
-    const { data } = await apiGet<{ image: string | null }>(
-      `/api/v1/stores/${storeId}/categories/best-sellers-image`
-    );
-    setBestSellersImage(data?.image ?? null);
-  }, [storeId]);
-
   const saveBestSellersImage = useCallback(
     async (image: string | null) => {
       if (!storeId) return;
@@ -273,16 +266,17 @@ export default function StoreCategoriesPage() {
     [persistOrder]
   );
 
+  const bestSellersLoad = useLoad<{ image: string | null }>(
+    storeId ? `/api/v1/stores/${storeId}/categories/best-sellers-image` : null,
+    data => setBestSellersImage(data?.image ?? null)
+  );
+  const sizeChartsLoad = useLoad<{ sizeCharts: SizeChartOption[] }>(
+    storeId ? `/api/v1/stores/${storeId}/size-charts` : null,
+    data => setSizeCharts(data?.sizeCharts ?? [])
+  );
+
   useEffect(() => {
     fetchCategories();
-    fetchBestSellersImage();
-    if (storeId) {
-      apiGet<{ sizeCharts: SizeChartOption[] }>(`/api/v1/stores/${storeId}/size-charts`)
-        .then(({ data }) => setSizeCharts(data?.sizeCharts ?? []))
-        .catch(() => {
-          // non-critical — the picker just lists no charts
-        });
-    }
     // Fetch store template (upload-size hint) + the Best Sellers tile flag
     // + the category count unit label (non-critical). All ride the same store GET.
     if (storeId) {
@@ -315,7 +309,7 @@ export default function StoreCategoriesPage() {
           setCountUnitError('');
         });
     }
-  }, [fetchCategories, fetchBestSellersImage, storeId, storeReadAttempt]);
+  }, [fetchCategories, storeId, storeReadAttempt]);
 
   // Bring the form into view whenever it opens or switches between add/edit.
   useEffect(() => {
@@ -510,6 +504,9 @@ export default function StoreCategoriesPage() {
       {/* Add/Edit Form */}
       {showForm && (
         <div ref={formRef} className="scroll-mt-24">
+          {sizeChartsLoad.loadError && (
+            <ErrorState compact message={sizeChartsLoad.loadError} onRetry={sizeChartsLoad.retry} />
+          )}
           <CategoryForm
             editingId={editingId}
             form={form}
@@ -572,6 +569,13 @@ export default function StoreCategoriesPage() {
               {t('bestSellersCoverTitle')}
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">{t('bestSellersCoverHint')}</p>
+            {bestSellersLoad.loadError && (
+              <ErrorState
+                compact
+                message={bestSellersLoad.loadError}
+                onRetry={bestSellersLoad.retry}
+              />
+            )}
           </div>
           <div className="md:w-64">
             <ImageUpload

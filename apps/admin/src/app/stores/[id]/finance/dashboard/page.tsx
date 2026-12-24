@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { AdminLayout } from '@/components/AdminLayout';
 import { DateRangePicker } from '@/components/DateRangePicker';
 import { useT } from '@/i18n/useT';
+import { ErrorState } from '@/components/ErrorState';
 import { apiGet, apiGetPage } from '@/lib/api';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import type { Period, ResolvedDateRange } from '../../analytics/_components/types';
@@ -114,6 +115,11 @@ export default function FinanceDashboardPage() {
    * paid-order totals while accounting uses double-entry journal entries.
    */
   const [salesStats, setSalesStats] = useState<SalesStats | null>(null);
+  const [salesError, setSalesError] = useState<string | null>(null);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  // 403: this shop or person has no expenses, so there is no card and nothing a retry could do
+  const [ocrLocked, setOcrLocked] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (!storeId) return;
@@ -156,11 +162,13 @@ export default function FinanceDashboardPage() {
     // here. Both numbers are intentionally surfaced so the merchant can
     // reconcile them. Failure is best-effort — the panel simply disappears.
     setSalesStats(null);
+    setSalesError(null);
     apiGet<{ stats?: { totalRevenue?: number; totalOrders?: number } }>(
       `/api/v1/stores/${storeId}/analytics/dashboard?${reportRangeQueryString(resolved)}`
     )
-      .then(({ data: ad }) => {
+      .then(({ data: ad, error: salesFailed }) => {
         if (stale) return;
+        if (salesFailed && salesFailed.status !== 403) setSalesError(salesFailed.message);
         const s = ad?.stats;
         if (s && typeof s.totalRevenue === 'number') {
           setSalesStats({ totalRevenue: s.totalRevenue, totalOrders: s.totalOrders ?? 0 });
@@ -196,13 +204,16 @@ export default function FinanceDashboardPage() {
     // "loading"); `apiGetPage` keeps it.
     apiGetPage<unknown>(
       `/api/v1/stores/${storeId}/expenses?status=draft&hasOcr=true&perPage=1&page=1`
-    ).then(({ meta: em }) => {
-      if (!stale && em?.total !== undefined) setPendingOcrCount(em.total);
+    ).then(({ meta: em, error: ocrFailed }) => {
+      if (stale) return;
+      setOcrLocked(ocrFailed?.status === 403);
+      setOcrError(ocrFailed ? ocrFailed.message : null);
+      if (em?.total !== undefined) setPendingOcrCount(em.total);
     });
     return () => {
       stale = true;
     };
-  }, [storeId, period, customRange]);
+  }, [storeId, period, customRange, retryKey]);
 
   // Defensive destructure — API can return partial shape for stores with
   // incomplete accounting setup (no COA seeded, no journal entries yet,
@@ -387,6 +398,9 @@ export default function FinanceDashboardPage() {
                the source of truth for actual sales. Both panels are shown
                together so the merchant can reconcile them over time.
           ─────────────────────────────────────────────────────────────── */}
+          {salesError !== null && (
+            <ErrorState compact message={salesError} onRetry={() => setRetryKey(k => k + 1)} />
+          )}
           {salesStats && (
             <section>
               <div className="flex items-center gap-2 mb-3">
@@ -599,33 +613,41 @@ export default function FinanceDashboardPage() {
             </section>
 
             {/* Pending OCR drafts — already defensive, unchanged */}
-            <section>
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-base font-semibold">{t('pendingOcrDrafts')}</h2>
-                <Button
-                  type="button"
-                  onClick={() =>
-                    router.push(`/stores/${storeId}/finance/expenses?status=draft&hasOcr=true`)
-                  }
-                  variant="link"
-                  size="sm"
-                >
-                  {t('viewAll')}
-                </Button>
-              </div>
-              <div className="rounded-md border border-border p-6 flex items-center justify-center">
-                <div className="text-center space-y-1">
-                  {pendingOcrCount === null ? (
-                    <p className="text-sm text-muted-foreground">{tc('loading')}</p>
-                  ) : (
-                    <>
-                      <p className="text-3xl font-semibold font-mono">{pendingOcrCount}</p>
-                      <p className="text-sm text-muted-foreground">{t('pendingOcrDrafts')}</p>
-                    </>
-                  )}
+            {!ocrLocked && (
+              <section>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-base font-semibold">{t('pendingOcrDrafts')}</h2>
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      router.push(`/stores/${storeId}/finance/expenses?status=draft&hasOcr=true`)
+                    }
+                    variant="link"
+                    size="sm"
+                  >
+                    {t('viewAll')}
+                  </Button>
                 </div>
-              </div>
-            </section>
+                <div className="rounded-md border border-border p-6 flex items-center justify-center">
+                  <div className="text-center space-y-1">
+                    {ocrError !== null ? (
+                      <ErrorState
+                        compact
+                        message={ocrError}
+                        onRetry={() => setRetryKey(k => k + 1)}
+                      />
+                    ) : pendingOcrCount === null ? (
+                      <p className="text-sm text-muted-foreground">{tc('loading')}</p>
+                    ) : (
+                      <>
+                        <p className="text-3xl font-semibold font-mono">{pendingOcrCount}</p>
+                        <p className="text-sm text-muted-foreground">{t('pendingOcrDrafts')}</p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
           </div>
         </div>
       )}

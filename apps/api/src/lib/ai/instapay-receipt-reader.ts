@@ -9,7 +9,7 @@
  *    whether the picture looks edited, which are judgements about the image, not data read from it). Names, mobiles,
  *    banks and InstaPay addresses are never requested, never stored from the model and never shown as its answer;
  *  - the answer only PRE-FILLS the payer's form: the payer corrects it, a human approves it, nothing is decided here;
- *  - the image itself is deleted when the receipt is approved and on the retention schedule
+ *  - no receipt image is deleted on the retention schedule
  *    (InstapayReceiptService, docs/RETENTION.md).
  *
  * Every failure (no binding, timeout, quota, bad JSON) is the caller's cue to fall back to manual entry.

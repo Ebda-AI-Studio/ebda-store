@@ -139,7 +139,8 @@ function TaxArchiveInner() {
               </p>
             </div>
           ) : (
-            <span className="text-muted-foreground">{t('noLiveData')}</span>
+            // A live store can lack totals too (they did not load, or all its documents are archived): that is not "deleted".
+            <span className="text-muted-foreground">{s.storeExists ? '—' : t('noLiveData')}</span>
           ),
       },
       {

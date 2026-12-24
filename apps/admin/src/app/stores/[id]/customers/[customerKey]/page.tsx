@@ -12,6 +12,8 @@ import { EraseCustomerModal } from './_components/EraseCustomerModal';
 import { CustomerWalletCard } from './_components/CustomerWalletCard';
 import { CustomerSignInCard } from './_components/CustomerSignInCard';
 import { useFeatures } from '../../../../../hooks/useFeatures';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 
 interface CustomerGroupOption {
@@ -175,9 +177,21 @@ export default function CustomerDetailPage() {
   // Customer wallet (D1): the card renders only once the feature map has
   // loaded AND `customer_wallet` is on — never on the loading default — so a
   // store without the feature sees this page exactly as before.
-  const { isEnabled: isFeatureEnabled, isLoading: featuresLoading } = useFeatures();
+  const {
+    isEnabled: isFeatureEnabled,
+    isLoading: featuresLoading,
+    refresh: refreshFeatures,
+  } = useFeatures();
   const walletEnabled = !featuresLoading && isFeatureEnabled('customer_wallet');
-  const [walletBalance, setWalletBalance] = useState(0);
+  // Kept with the customer it was read for. Unknown (null) is never zero: erasing writes the credit off.
+  const [walletRead, setWalletRead] = useState<{
+    id: string;
+    balance: number | 'failed' | null;
+  } | null>(null);
+  const walletBalance = walletRead && walletRead.id === customer?.id ? walletRead.balance : null;
+  const eraseBlocked = featuresLoading || (walletEnabled && typeof walletBalance !== 'number');
+  const walletReadFailed = walletEnabled && walletBalance === 'failed';
+  const [walletTry, setWalletTry] = useState(0);
   const tWallet = useT('customers.detail.wallet');
 
   const fetchDetail = useCallback(async () => {
@@ -213,19 +227,12 @@ export default function CustomerDetailPage() {
   // contact details. A fully anonymous guest (neither) has nothing to key on.
   const canGroup = Boolean(customer && (customer.phone || customer.email));
 
-  useEffect(() => {
-    if (!storeId || !canGroup) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await apiGet<{ groups: CustomerGroupOption[] }>(
-        `/api/v1/stores/${storeId}/customer-groups`
-      );
-      if (!cancelled && data) setGroups(data.groups);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId, canGroup]);
+  const groupsLoad = useLoad<{ groups: CustomerGroupOption[] }>(
+    storeId && canGroup ? `/api/v1/stores/${storeId}/customer-groups` : null,
+    data => {
+      if (data) setGroups(data.groups);
+    }
+  );
 
   const assignGroup = useCallback(
     async (groupId: string | null) => {
@@ -582,6 +589,13 @@ export default function CustomerDetailPage() {
                         </dd>
                       </div>
                     )}
+                    {canGroup && groupsLoad.loadError && (
+                      <ErrorState
+                        compact
+                        message={groupsLoad.loadError}
+                        onRetry={groupsLoad.retry}
+                      />
+                    )}
                     {groupError && (
                       <p className="text-end text-xs text-destructive-ink">{groupError}</p>
                     )}
@@ -760,10 +774,11 @@ export default function CustomerDetailPage() {
                   a guest has no account to hold a balance. */}
               {walletEnabled && !customer.isGuest && (
                 <CustomerWalletCard
+                  key={walletTry}
                   storeId={storeId}
                   customerId={customer.id}
                   canAdjust={canManagePrivacy}
-                  onBalance={setWalletBalance}
+                  onBalance={balance => setWalletRead({ id: customer.id, balance })}
                 />
               )}
 
@@ -815,13 +830,40 @@ export default function CustomerDetailPage() {
                         <p className="text-sm text-muted-foreground">
                           {tPrivacy('eraseDescription')}
                         </p>
-                        {walletEnabled && walletBalance > 0 && (
+                        {walletEnabled &&
+                          typeof walletBalance === 'number' &&
+                          walletBalance > 0 && (
+                            <p className="mt-1 text-sm font-medium text-destructive-ink">
+                              {tWallet('forfeitWarning', { amount: formatMajor(walletBalance) })}
+                            </p>
+                          )}
+                        {eraseBlocked && !walletReadFailed && (
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            {tWallet('balanceChecking')}
+                          </p>
+                        )}
+                        {walletReadFailed && (
                           <p className="mt-1 text-sm font-medium text-destructive-ink">
-                            {tWallet('forfeitWarning', { amount: formatMajor(walletBalance) })}
+                            {tWallet('balanceUnknown')}{' '}
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              onClick={() => {
+                                void refreshFeatures();
+                                setWalletTry(n => n + 1);
+                              }}
+                            >
+                              {t('retry')}
+                            </Button>
                           </p>
                         )}
                       </div>
-                      <Button variant="destructive" onClick={() => setShowEraseModal(true)}>
+                      <Button
+                        variant="destructive"
+                        disabled={eraseBlocked}
+                        onClick={() => setShowEraseModal(true)}
+                      >
                         {tPrivacy('eraseButton')}
                       </Button>
                     </div>

@@ -133,6 +133,7 @@ packages/shared/src/__tests__/guest-return.test.ts
 tests/unit/abandoned-cart-copy-behaviour.test.ts
 tests/unit/access-d1.test.ts
 tests/unit/across-stores-isolation.test.ts
+tests/unit/activity-log-arabic.test.ts
 tests/unit/admin-a11y-names.test.ts
 tests/unit/admin-action-placement.test.ts
 tests/unit/admin-api-calls-use-v1-prefix.test.ts
@@ -142,6 +143,7 @@ tests/unit/admin-i18n-keys-resolve.test.ts
 tests/unit/admin-intl-no-replace-placeholders.test.ts
 tests/unit/admin-list-error-not-empty.test.ts
 tests/unit/admin-list-refetch-routes-through-effect.test.ts
+tests/unit/admin-merchant-tables-1280.test.ts
 tests/unit/admin-no-emoji-in-controls.test.ts
 tests/unit/admin-no-onesignal.test.ts
 tests/unit/admin-one-money-and-date-format.test.ts
@@ -186,6 +188,7 @@ tests/unit/builder-no-text-glyphs.test.ts
 tests/unit/bulk-ai-no-placeholder-publish.test.ts
 tests/unit/bundle-items-cart-bundles-rls.test.ts
 tests/unit/bundle-schema.test.ts
+tests/unit/bundles-one-name.test.ts
 tests/unit/can-buy-now.test.tsx
 tests/unit/carrier-ssrf.test.ts
 tests/unit/catalog-import-no-auto-publish.test.ts
@@ -346,6 +349,7 @@ tests/unit/sale-badge-default-contrast.test.ts
 tests/unit/sentry-query-scrub-wiring.test.ts
 tests/unit/r2-store-image-refs.test.ts
 tests/unit/shared-node-loaded-exports.test.ts
+tests/unit/shared-side-effects.test.ts
 tests/unit/sheet-single-primitive.test.ts
 tests/unit/signed-number-guard.test.ts
 tests/unit/signup-funnel-card-d1.test.ts
@@ -462,6 +466,8 @@ tests/unit/api-boot-lazy-packages.test.ts
 tests/unit/accounts-log-no-message.test.ts
 tests/unit/workers-do-outbound.test.ts
 tests/unit/workflow-retention.test.ts
+tests/unit/design-scale-ratchet.test.ts
 tests/unit/customers-truncated-notice.test.ts
 tests/unit/mail-product-names.test.ts
+tests/unit/admin-write-errors.test.ts
 tests/unit/admin-settings-save-after-failed-load.test.ts

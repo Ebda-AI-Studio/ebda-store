@@ -9,7 +9,7 @@ import { ReviewService } from '../services/review.service';
 import { moderateReview, refreshRatingCaches } from '../services/review-moderation.service';
 import { storeWriter } from '../lib/repo-factory';
 import { purgeShopProducts } from '../lib/shop-purge';
-import { auditLog, writeLimiter } from '../middleware/security';
+import { adminReadLimiter, auditLog, writeLimiter } from '../middleware/security';
 import { draftOwnerResponse, summarizeProductReviews } from '../lib/ai/review-tools';
 import { requireAiEnabled } from '../lib/store-ai-switch';
 import { assertScalarQuery } from '../lib/query-params';
@@ -199,6 +199,7 @@ router.get(
 router.get(
   '/admin',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStore,
   requireStoreAccess,

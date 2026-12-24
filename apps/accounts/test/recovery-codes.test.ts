@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { env } from 'cloudflare:test';
-import { call, emailCodeFor, fakes, login, seedUser } from './helpers';
+import { call, emailCodeFor, fakes, login, seedUser, wrongTotp } from './helpers';
 import { totpAt } from '../src/totp';
 
 beforeEach(() => {
@@ -95,7 +95,7 @@ describe('A23 regenerate with step-up', () => {
     expect(
       (
         await call('/mfa/recovery-codes/regenerate', {
-          json: { password: u.password, code: '000000' },
+          json: { password: u.password, code: await wrongTotp(secret) },
           bearer,
         })
       ).status
@@ -146,10 +146,11 @@ describe('A23 regenerate emits a structured audit event', () => {
     const { secret, s } = await withMfa(u);
     const spy = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     try {
-      await call('/mfa/recovery-codes/regenerate', {
-        json: { password: u.password, code: '000000' },
+      const refused = await call('/mfa/recovery-codes/regenerate', {
+        json: { password: u.password, code: await wrongTotp(secret) },
         bearer: s.body.access_token,
       });
+      expect(refused.status).toBe(400);
       expect(spy).not.toHaveBeenCalled();
       const res = await call('/mfa/recovery-codes/regenerate', {
         json: { password: u.password, code: await totpAt(secret) },
@@ -200,10 +201,10 @@ describe('A23 regenerate leaves an audit row and tells the mailbox owner', () =>
 
   it('a refused step-up leaves no audit row and sends no notice', async () => {
     const u = await seedUser();
-    const { s } = await withMfa(u);
+    const { secret, s } = await withMfa(u);
     fakes.notices.length = 0;
     const res = await call('/mfa/recovery-codes/regenerate', {
-      json: { password: u.password, code: '000000' },
+      json: { password: u.password, code: await wrongTotp(secret) },
       bearer: s.body.access_token,
     });
     expect(res.status).toBe(400);

@@ -147,7 +147,7 @@ export default function CompareClient() {
           <table className="w-full min-w-[600px]">
             <thead>
               <tr>
-                <th className="text-left p-4 bg-muted w-1/4">{t('Product', 'المنتج')}</th>
+                <th className="text-start p-4 bg-muted w-1/4">{t('Product', 'المنتج')}</th>
                 {products.map(product => (
                   <th key={product.id} className="p-4 bg-muted">
                     <div className="relative">

@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { ETA_RETURN_NO_REF_REASONS } from '@ebda/shared';
+import { useToast } from '@ebda/ui';
 import { useT } from '@/i18n/useT';
 import { apiGet, apiPost } from '../../../../../../lib/api';
 
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { ErrorState } from '../../../../../../components/ErrorState';
 interface EtaReceiptRow {
   id: string;
   kind: 'sale' | 'return';
@@ -36,16 +38,22 @@ export function OrderEtaCard({ storeId, orderId }: { storeId: string; orderId: s
   const locale = useLocale();
   const [busy, setBusy] = useState<string | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const toast = useToast();
   const load = useCallback(async () => {
-    const { data } = await apiGet<{ receipts: EtaReceiptRow[] }>(
+    const { data, error } = await apiGet<{ receipts: EtaReceiptRow[] }>(
       `/api/v1/stores/${storeId}/orders/${orderId}/eta`
     );
-    setRows(data?.receipts ?? []);
+    // a read that failed is not "this order has no receipt"
+    setLoadError(error ? error.message : null);
+    if (!error) setRows(data?.receipts ?? []);
   }, [storeId, orderId]);
   useEffect(() => {
     void load();
   }, [load]);
 
+  if (loadError !== null && !rows?.length)
+    return <ErrorState compact message={loadError} onRetry={() => void load()} />;
   if (!rows || rows.length === 0) return null;
   const latest = (r: EtaReceiptRow) => !rows.some(o => o.kind === r.kind && o.seq > r.seq);
 
@@ -120,10 +128,12 @@ export function OrderEtaCard({ storeId, orderId }: { storeId: string; orderId: s
                   disabled={!picked[r.id] || busy === r.id}
                   onClick={async () => {
                     setBusy(r.id);
-                    await apiPost(`/api/v1/stores/${storeId}/eta/receipts/${r.id}/return-reason`, {
-                      reason: picked[r.id],
-                    });
+                    const { error } = await apiPost(
+                      `/api/v1/stores/${storeId}/eta/receipts/${r.id}/return-reason`,
+                      { reason: picked[r.id] }
+                    );
                     setBusy(null);
+                    if (error) toast.error(error.message);
                     void load();
                   }}
                   variant="outline"
@@ -141,8 +151,12 @@ export function OrderEtaCard({ storeId, orderId }: { storeId: string; orderId: s
                 disabled={busy === r.id}
                 onClick={async () => {
                   setBusy(r.id);
-                  await apiPost(`/api/v1/stores/${storeId}/eta/receipts/${r.id}/retry`, {});
+                  const { error } = await apiPost(
+                    `/api/v1/stores/${storeId}/eta/receipts/${r.id}/retry`,
+                    {}
+                  );
                   setBusy(null);
+                  if (error) toast.error(error.message);
                   void load();
                 }}
                 variant="outline"

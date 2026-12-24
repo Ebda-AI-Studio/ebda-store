@@ -114,7 +114,7 @@ export function ReceiptPrinterShell({
       </div>
       {/* The slot is empty but holds a typical receipt's height while loading; once the key
           is known the paper is in the flow at its final height before the feed starts. */}
-      <div className={`rp-window mx-4 sm:mx-5 ${feedKey ? '' : loadingReserve}`}>
+      <div className={`rp-window mx-2 px-2 sm:mx-3 ${feedKey ? '' : loadingReserve}`}>
         {feedKey && (
           <div
             className={`rp-feeder ${feed && !feedDone ? 'rp-feeding' : ''}`}
@@ -143,8 +143,8 @@ const CSS = `
 .rp-framed .rp-screen{background:transparent;color:hsl(var(--foreground))}
 .rp-slit{background:var(--rp-slit,color-mix(in oklab,hsl(var(--foreground)) 30%,#000));box-shadow:inset 0 1px 2px rgb(0 0 0/.7)}
 .rp-window{position:relative;overflow:hidden;padding-bottom:14px}
-.rp-window::before{content:'';position:absolute;inset-inline:0;top:0;height:8px;z-index:1;pointer-events:none;background:linear-gradient(rgb(0 0 0/.14),rgb(0 0 0/0))}
-.rp-feeder{filter:drop-shadow(0 0 .5px rgb(0 0 0/.18)) drop-shadow(0 4px 8px rgb(0 0 0/.08))}
+.rp-window::before{content:'';position:absolute;inset-inline:8px;top:0;height:8px;z-index:1;pointer-events:none;background:linear-gradient(rgb(0 0 0/.14),rgb(0 0 0/0))}
+.rp-feeder{filter:drop-shadow(0 0 1px rgb(0 0 0/.3)) drop-shadow(0 3px 7px rgb(0 0 0/.12))}
 .rp-feeding{animation:rp-feed 1600ms cubic-bezier(.22,1,.36,1) 250ms both;will-change:transform}
 @keyframes rp-feed{from{transform:translateY(-100%)}to{transform:translateY(0)}}
 .rp-paper{background:#fff;color:#141414;padding-bottom:8px;-webkit-mask-image:linear-gradient(#000,#000),conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0);mask-image:linear-gradient(#000,#000),conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0);-webkit-mask-size:100% calc(100% - 8px),16px 8px;mask-size:100% calc(100% - 8px),16px 8px;-webkit-mask-position:top,bottom center;mask-position:top,bottom center;-webkit-mask-repeat:no-repeat,repeat-x;mask-repeat:no-repeat,repeat-x}

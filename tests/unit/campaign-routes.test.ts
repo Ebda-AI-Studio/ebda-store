@@ -97,8 +97,11 @@ vi.mock('@api/middleware/store-access', () => ({
       ? res.status(403).json({ success: false, code: 'STORE_ACCESS_DENIED' })
       : next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: mocks.auditLog,
+  adminReadLimiter: (_req: any, _res: any, next: any) => next(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   publicLimiter: (_req: any, _res: any, next: any) => next(),
 }));

@@ -6,6 +6,10 @@ import { buttonVariants } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { hrefForPath, plainText, safeHref, type AssistantSegment } from '@/lib/assistant';
 
+/** A link chip carries a sentence here, so it wraps and grows inside the panel instead of running out of it; never under 44 px. */
+const CHIP =
+  'mx-0.5 h-auto min-h-11 max-w-full shrink gap-1.5 whitespace-normal py-1 text-start align-middle';
+
 /** One reply as text and links only. Reply text is plain text: no HTML, no markdown, no image element, so what the server sends can never inject markup. */
 export function Segments({
   segments,
@@ -46,7 +50,7 @@ export function Segments({
               className={buttonVariants({
                 variant: 'soft',
                 size: 'sm',
-                className: 'mx-0.5 gap-1.5 align-middle',
+                className: CHIP,
               })}
             >
               <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
@@ -71,7 +75,7 @@ export function Segments({
             className={buttonVariants({
               variant: 'outline',
               size: 'sm',
-              className: 'mx-0.5 gap-1.5 align-middle',
+              className: CHIP,
             })}
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

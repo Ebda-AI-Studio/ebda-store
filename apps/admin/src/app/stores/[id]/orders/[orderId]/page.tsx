@@ -6,6 +6,7 @@ import { isOrderId } from '@/lib/order-id';
 import { notFound, useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useToast } from '@ebda/ui';
+import { ErrorState } from '@/components/ErrorState';
 import { AdminLayout } from '../../../../../components/AdminLayout';
 import { OrderStatusBadge } from '../../../../../components/OrderStatusBadge';
 import { apiGet, apiPut, apiPost } from '../../../../../lib/api';
@@ -29,6 +30,7 @@ import type { OrderDetail } from './_components/types';
 import { manualRefundBody, type ManualRefundInput } from '../_components/manualRefundCopy';
 import { ManualRefundModal } from '../../../../../components/ManualRefundModal';
 import { OrderDocumentsCard } from './_components/OrderDocumentsCard';
+import { BackorderPaybackCard } from './_components/BackorderPaybackCard';
 import { OrderCodRiskCard } from './_components/OrderCodRiskCard';
 import { OrderEtaCard } from './_components/OrderEtaCard';
 import { ReceiptPendingNotice } from './_components/ReceiptPendingNotice';
@@ -68,11 +70,13 @@ export default function OrderDetailPage() {
   const askHowPaid = !order?.payments?.length;
   const [confirmRefundOpen, setConfirmRefundOpen] = useState(false);
   const [confirmInstapayOpen, setConfirmInstapayOpen] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const fetchOrder = useCallback(async () => {
     if (!storeId || !orderId) return;
     setIsLoading(true);
     setError(null);
+    setRefreshError(null);
     try {
       const { data, error: apiError } = await apiGet<{ order: OrderDetail }>(
         `/api/v1/stores/${storeId}/orders/${orderId}`
@@ -104,9 +108,10 @@ export default function OrderDetailPage() {
   const refreshOrder = useCallback(async () => {
     if (!storeId || !orderId) return;
     try {
-      const { data } = await apiGet<{ order: OrderDetail }>(
+      const { data, error: rereadFailed } = await apiGet<{ order: OrderDetail }>(
         `/api/v1/stores/${storeId}/orders/${orderId}`
       );
+      setRefreshError(rereadFailed ? rereadFailed.message : null);
       if (data?.order) setOrder(data.order);
     } catch {
       /* keep the optimistic row; the merchant can reload */
@@ -270,6 +275,9 @@ export default function OrderDetailPage() {
       subtitle={tList('title')}
     >
       <div className="mx-auto page-full px-4 pb-24 pt-4 sm:px-6 sm:pb-6">
+        {refreshError !== null && (
+          <ErrorState compact message={refreshError} onRetry={() => void refreshOrder()} />
+        )}
         {/* Header strip */}
         <div className="flex items-center justify-between mb-5">
           <Link
@@ -349,6 +357,17 @@ export default function OrderDetailPage() {
               </div>
               <div className="min-w-0 space-y-4">
                 <PaymentCard order={order} userRole={user?.role} />
+                {/* The server keeps super_admin out of a store's order workflow: asking would only ever be refused. */}
+                {user && user.role !== 'super_admin' && (
+                  <BackorderPaybackCard
+                    storeId={storeId}
+                    orderId={order.id}
+                    currency={order.currency}
+                    canRefund={canRefund}
+                    onRecorded={fetchOrder}
+                    refreshKey={`${order.status}:${order.paymentStatus}`}
+                  />
+                )}
                 <OrderInstapayPanel
                   order={order}
                   storeId={storeId}
@@ -446,6 +465,10 @@ export default function OrderDetailPage() {
         <ManualRefundModal
           open={confirmRefundOpen}
           orderStatus={order?.status}
+          storeId={storeId}
+          orderId={order?.id ?? null}
+          currency={order?.currency ?? ''}
+          onPartRecorded={() => void fetchOrder()}
           onConfirm={handleManualRefund}
           onClose={() => setConfirmRefundOpen(false)}
         />

@@ -8,6 +8,8 @@ import type { QrKind } from '@ebda/shared/qr';
 import { Segmented } from './Segmented';
 import type { QrTarget } from '../_hooks/useQr';
 import { LoadedList } from '@/components/LoadedList';
+import { ErrorState } from '@/components/ErrorState';
+import { useLoad } from '@/hooks/useLoad';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 
 type Option = { id: string; name: string; nameAr?: string | null; slug: string };
@@ -32,12 +34,12 @@ export function TargetPicker({ storeId, target, onChange, hasWhatsapp, link }: P
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
 
-  useEffect(() => {
-    if (target.kind !== 'category' || categories.length) return;
-    apiGet<{ categories: Option[] }>(`/api/v1/stores/${storeId}/categories`).then(({ data }) =>
-      setCategories((data?.categories ?? []).filter(c => c.slug))
-    );
-  }, [target.kind, categories.length, storeId]);
+  const categoriesLoad = useLoad<{ categories: Option[] }>(
+    target.kind === 'category' && !categories.length
+      ? `/api/v1/stores/${storeId}/categories`
+      : null,
+    data => setCategories((data?.categories ?? []).filter(c => c.slug))
+  );
 
   useEffect(() => {
     if (target.kind !== 'product') return;
@@ -144,6 +146,9 @@ export function TargetPicker({ storeId, target, onChange, hasWhatsapp, link }: P
         </div>
       )}
 
+      {target.kind === 'category' && categoriesLoad.loadError && (
+        <ErrorState compact message={categoriesLoad.loadError} onRetry={categoriesLoad.retry} />
+      )}
       {target.kind === 'category' && (
         <select
           aria-label={t('category')}
