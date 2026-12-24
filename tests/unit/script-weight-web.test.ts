@@ -1,7 +1,7 @@
 // @repo-wide-guard
 /**
  * Storefront script weight (register row 3701). The vendored check adds up the gzip size of every script the web build emits; CI runs
- * it after each web build. It is measure-only until a number read from CI is written into script-weight.json.
+ * it after each web build. The limit in script-weight.json is the size CI read on this pull request (1,478,465 bytes) plus 7 %.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -54,7 +54,7 @@ describe('a page that grows past the limit fails the check', () => {
   });
 });
 
-describe('CI measures the storefront after every web build', () => {
+describe('CI holds the storefront to its limit after every web build', () => {
   type Step = { name?: string; run?: string; if?: string };
   const ci = yaml.load(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
     jobs: Record<string, { steps: Step[] }>;
@@ -70,6 +70,13 @@ describe('CI measures the storefront after every web build', () => {
     const weighed = steps.findIndex(s => s.run?.includes('script-weight-check.mjs'));
     expect(built).toBeGreaterThanOrEqual(0);
     expect(weighed).toBeGreaterThan(built);
-    expect(steps[weighed]!.run).toContain('apps/web/.next/static');
+    expect(steps[weighed]!.run).toContain('--config script-weight.json');
+  });
+
+  it('the limit is set on the storefront build output', () => {
+    const { web } = JSON.parse(readFileSync(path.join(ROOT, 'script-weight.json'), 'utf8'));
+    expect(web.dir).toBe('apps/web/.next/static');
+    expect(web.budgetGzipBytes).toBeGreaterThan(0);
+    expect(web.budgetGzipBytes).toBeLessThanOrEqual(1_582_000);
   });
 });

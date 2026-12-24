@@ -919,10 +919,10 @@ jobs:
           bash scripts/ci/install-chromium.sh
           node scripts/ci/marketing-perf-budget.mjs --lcp
 
-      # Script weight (row 3701): measure only, until the number read here on main is written into script-weight.json.
+      # Script weight (row 3701): warns from 95 % of the limit in script-weight.json, fails above it.
       - name: Storefront script weight
         if: matrix.app == 'web'
-        run: node scripts/foundation/script-weight-check.mjs --measure apps/web/.next/static
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
       - name: Dry-run the ${{ matrix.app }} deploy (wrangler starts on the deploy's Node)
         if: matrix.app != 'status' && matrix.app != 'accounts'
@@ -1068,7 +1068,7 @@ jobs:
         run: npm run build -w apps/${{ matrix.app }}
       - name: Storefront script weight
         if: matrix.app == 'web'
-        run: node scripts/foundation/script-weight-check.mjs --measure apps/web/.next/static
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
   # The ONE required check for the app builds: runs on every PR, passes when no app needed building, fails when any app
   # build failed or was cancelled. (A matrix job that is legitimately skipped cannot itself be a required check.)
@@ -1304,7 +1304,7 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:4000
 
       - name: Storefront script weight
-        run: node scripts/foundation/script-weight-check.mjs --measure apps/web/.next/static
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
   # CI-SHARD-1: the full unit suite is sharded 3 ways (hosted 2 vCPU ran it 17-28 min as one job). Each shard writes a
   # vitest blob report with coverage; `test-unit` below merges them and enforces the coverage threshold once.
