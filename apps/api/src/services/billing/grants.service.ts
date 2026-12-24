@@ -21,6 +21,7 @@ import crypto from 'crypto';
 import {
   prisma,
   acrossStores,
+  runInStoreScope,
   runInTenantContext,
   storeDirectory,
   withStore,
@@ -321,7 +322,10 @@ export async function createGrantsForPayment(
           beneficiaryId: link.referrerStoreId,
           counterpartId: paidStoreId,
           key: `referral:${paidStoreId}:referrer`,
-          valueMinor: await monthValueMinor(tx, link.referrerStoreId),
+          // the referrer's own subscription: another tenant, so on D1 it is read in the referrer's scope
+          valueMinor: d1
+            ? await inOwnTx(link.referrerStoreId, own => monthValueMinor(own, link.referrerStoreId))
+            : await monthValueMinor(tx, link.referrerStoreId),
           source,
           cap: {
             kind: 'referral_referrer',
@@ -524,7 +528,9 @@ export async function restoreRevokedGrants(now = new Date()): Promise<number> {
 const inOwnTx = async <T>(storeId: string, fn: (tx: Tx) => Promise<T>): Promise<T> => {
   // NEON-ZERO (Ruling NZ-ACCT-1): billing is served from D1 and every atomic piece is one D1 statement/batch, so
   // there is no Postgres transaction to open (the Worker has no Postgres: runInTenantContext would throw).
-  if (await onD1()) return fn(prisma as unknown as Tx);
+  // The store scope still changes: a referrer is another tenant than the paying store the caller may be scoped to, and
+  // the D1 tenant scope (D1-SCOPE-1) refuses its rows under the paying store's scope.
+  if (await onD1()) return runInStoreScope(storeId, () => fn(prisma as unknown as Tx));
   return runInTenantContext(storeId, () => fn(prisma as unknown as Tx));
 };
 
