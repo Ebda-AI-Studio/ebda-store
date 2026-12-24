@@ -60,6 +60,7 @@ const money = {
       ? [
           { priceSource: null, priceGroupApplied: null, quantity: 3, total: 3000 },
           { priceSource: 'tier', priceGroupApplied: false, quantity: 1, total: 1000 },
+          { priceSource: 'tier', priceGroupApplied: true, quantity: 2, total: 2000 },
         ]
       : [
           { productId: 'p1', quantity: 4, total: 4000 },
@@ -198,8 +199,11 @@ describe('AnalyticsService on a DO store (Postgres throws)', () => {
     ]);
     const src = await AnalyticsService.getRevenueByPriceSource(STORE, range);
     expect(src.retail).toEqual({ revenue: 3000, units: 3 });
-    expect(src.wholesale).toEqual({ revenue: 1000, units: 1 });
-    expect(src.wholesaleSharePercent).toBe(25);
+    // a GROUP tier is the buyer's group price, not a public quantity break (b2b-invoice-analytics, M11 port)
+    expect(src.tier).toEqual({ revenue: 1000, units: 1 });
+    expect(src.group).toEqual({ revenue: 2000, units: 2 });
+    expect(src.wholesale).toEqual({ revenue: 3000, units: 3 });
+    expect(src.wholesaleSharePercent).toBe(50);
   });
 
   it('orders by status and revenue by payment status', async () => {
