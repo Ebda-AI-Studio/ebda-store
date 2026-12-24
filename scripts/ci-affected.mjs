@@ -82,6 +82,7 @@ export const UNIT_PATHS = {
   'packages/cf-schema': ['packages/cf-schema'],
   'packages/cf-migrate': ['packages/cf-migrate'],
   'packages/repo': ['packages/repo'],
+  'packages/ui': ['packages/ui/src'],
   'apps/web': ['apps/web'],
   'apps/admin': ['apps/admin/src'],
   'apps/orders': ['apps/orders'],
@@ -245,6 +246,7 @@ const INTEGRATION_ALL_ABOVE = 40;
 /** Import targets (extensionless, root-relative) of the mounted router table. */
 const ROUTER_TABLE = new Set(['apps/api/src/routes/index', 'apps/api/src/routes']);
 const SRC_EXT = ['.ts', '.tsx', '.mts', '/index.ts'];
+const COLOCATED_OR_E2E = /^(apps\/api\/src|tests\/e2e)\/.*\.(test|spec)\.tsx?$/;
 
 function walkTests(dir, out = []) {
   if (!existsSync(dir)) return out;
@@ -281,6 +283,9 @@ export function integrationPlan(files, root = ROOT) {
     if (/^tests\/integration\/.*\.test\.ts$/.test(f)) {
       // a test the change DELETES is in `git diff --name-only` but not in the PR head: never emit it (vitest exits 1 on "No test files found")
       if (!OWN_JOB_INTEGRATION.has(f) && existsSync(path.join(root, f))) run.add(f);
+    } else if (COLOCATED_OR_E2E.test(f)) {
+      // register 4143: these need the integration job's Postgres, and no other PR job runs them
+      if (existsSync(path.join(root, f))) run.add(f);
     } else if (
       f.startsWith('tests/integration/') || // fixtures, snapshots, golden files, stubs
       f.startsWith('tests/helpers/') ||
@@ -322,7 +327,14 @@ export function integrationPlan(files, root = ROOT) {
     }
   }
 
-  if (all || run.size > INTEGRATION_ALL_ABOVE) return { integration: true, paths: 'all' };
+  if (all || run.size > INTEGRATION_ALL_ABOVE) {
+    // 'all' is tests/integration + apps/api/src in ci.yml; a changed e2e file is in neither, so it is listed with them
+    const e2e = [...run].filter(f => f.startsWith('tests/e2e/')).sort();
+    return {
+      integration: true,
+      paths: e2e.length ? ['apps/api/src', 'tests/integration', ...e2e] : 'all',
+    };
+  }
   return { integration: run.size > 0, paths: [...run].sort() };
 }
 
@@ -518,12 +530,9 @@ function main(argv) {
   }
   // only an explicit `true` is a draft: anything else runs the full pull-request lane
   const draft = process.env.PR_DRAFT === 'true';
-  const lines = formatOutputs(
-    classify(files, loadWorkspaces()),
-    integrationPlan(files),
-    files,
-    draft
-  );
+  const full = classify(files, loadWorkspaces());
+  const plan = integrationPlan(files);
+  const lines = formatOutputs(full, plan, files, draft);
   if (draft)
     console.error('draft pull request: app builds and integration run at "ready for review"');
   console.log(lines.join('\n'));

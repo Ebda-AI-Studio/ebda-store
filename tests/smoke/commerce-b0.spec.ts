@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the product page, cart or COD checkout, before asking for review.
 import pg from 'pg';
 import jwt from 'jsonwebtoken';
 import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';

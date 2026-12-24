@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the sticky header, menu tabs or product grid, before asking for review.
 /**
  * Lamma fix wave 1 (Phase B4, audits of 2026-10-22), driven in a real browser:
  *  - P1 PLP grid: three dishes are never five 160px cells (Ruling B4-PLP-1, every template);

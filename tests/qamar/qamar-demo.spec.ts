@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Qamar pack or the demo bar, before asking for review.
 /** The showroom (`storedemo`): bar, ?look= preview, link persistence, closed ordering, noindex. */
 import { test, expect } from '@playwright/test';
 import { open, hostOf, fetchVia } from './helpers';

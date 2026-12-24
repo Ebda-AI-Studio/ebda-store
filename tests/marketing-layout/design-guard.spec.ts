@@ -166,14 +166,19 @@ for (const vw of WIDTHS) {
       add('overflow', f.unscrollable);
       if (f.pageWidth > vw) failures.push(`${path} page is ${f.pageWidth}px wide`);
       if (vw < 800) {
-        // the open Menu on a phone: panel and CTA stay inside the viewport
+        // the open Menu on a phone: the panel and the ONE CTA stay inside the viewport. The CTA is in the bar
+        // (MKT-1130-NAV-2); an Ebda Chat page's bar has no room for it here, so its one place is the Menu.
         await page.locator('details.nav-menu > summary').click();
         const box = await page.locator('details.nav-menu > ul').boundingBox();
         if (!box || box.x < -0.5 || box.x + box.width > vw + 0.5)
           failures.push(`${path} open menu panel outside the viewport`);
-        const cta = await page.locator('details.nav-menu a.nav-cta').first().boundingBox();
+        const ctas = page.locator(
+          '.header-actions .header-start:visible, details.nav-menu a.nav-cta:visible'
+        );
+        const count = await ctas.count();
+        const cta = count === 1 ? await ctas.boundingBox() : null;
         if (!cta || cta.x < -0.5 || cta.x + cta.width > vw + 0.5)
-          failures.push(`${path} menu CTA outside the viewport`);
+          failures.push(`${path} want one CTA inside the viewport, got ${count}`);
       }
     }
     await ctx.close();
