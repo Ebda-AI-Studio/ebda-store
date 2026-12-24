@@ -370,6 +370,31 @@ describe('a store held by us and by its bill (platform D1 + StoreDO)', () => {
     }
   });
 
+  it('a running add-on does not reopen a store whose plan went unpaid; the plan payment does', async () => {
+    const { id, subId } = await shop();
+    const paid = crypto.randomUUID();
+    // the add-on term as addon-grant.ts records it: the paid row and its zero-amount marker, both ending after today
+    for (const [eventId, planCode, amount, related] of [
+      [paid, 'addon:ai-pack', 9_900, null],
+      [crypto.randomUUID(), 'addon-grant:ai-pack', 0, paid],
+    ] as const)
+      await run(
+        `INSERT INTO billing_events (id, store_id, type, plan_code, amount_minor, provider, idempotency_key, status, for_period_end, related_event_id)
+         VALUES (?1, ?2, 'upgrade', ?3, ?4, 'instapay', ?1, 'succeeded', ?5, ?6)`,
+        eventId,
+        id,
+        planCode,
+        amount,
+        NOW.getTime() + 20 * DAY,
+        related
+      );
+    await cycle(subId);
+    expect(await subStatus(id)).toBe('canceled');
+    expect(await row(id)).toEqual({ status: 'suspended', bill: 'unpaid', hold: null });
+    await pay(id, 'instapay');
+    expect(await row(id)).toEqual({ status: 'active', bill: null, hold: null });
+  });
+
   it('a bigger plan opens the extra store its limit had closed, and not the extra store we suspended', async () => {
     const main = await shop({ age: 9 });
     const extra = await shop({ owner: main.owner, age: 5 });

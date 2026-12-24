@@ -468,7 +468,14 @@ export async function reconcileStoreAccess(storeId: string): Promise<void> {
       (['active', 'trialing', 'comped'].includes(sub.status) ||
         (await withStore(storeId, async tx => {
           const paid = await tx.billingEvent.findFirst({
-            where: { storeId, status: 'succeeded', forPeriodEnd: { gt: new Date() } },
+            where: {
+              storeId,
+              status: 'succeeded',
+              forPeriodEnd: { gt: new Date() },
+              // the plan's own payment only: a running add-on (`addon:`, and its `addon-…` marker rows) pays for no plan
+              type: { in: ['checkout', 'renewal', 'upgrade', 'manual_payment'] },
+              NOT: { planCode: { startsWith: 'addon' } },
+            },
             orderBy: { forPeriodEnd: 'desc' },
             select: { id: true },
           });
