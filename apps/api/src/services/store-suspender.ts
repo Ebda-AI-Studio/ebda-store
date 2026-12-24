@@ -7,6 +7,13 @@ import { withStore } from '@ebda/database';
  *
  * FAIL CLOSED: a suspension with no reason, a reason we do not know, or no readable start counts as ours, and a failed read throws.
  */
+/**
+ * THE SWITCH (Ruling ACCOUNT-CLOSE-2, for the owner of the platform to decide). `true`: an owner's request to delete a store we
+ * suspended is recorded and HELD until a super admin releases it (store-deletion.service.ts, `releaseHeldDeletion`). `false`: the
+ * request is refused as it always was. Either way the owner is told, and the legal hold (LEGAL-STOP-1223) outranks both.
+ */
+export const PLATFORM_SUSPENSION_HOLDS_DELETION: boolean = true;
+
 const BILLING_PAUSES: readonly string[] = ['unpaid', 'over_store_limit'];
 export const isBillingPause = (reason: string | null | undefined): boolean =>
   BILLING_PAUSES.includes(reason ?? '');

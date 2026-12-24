@@ -12,6 +12,7 @@ import {
   scheduleStoreDeletion,
   cancelStoreDeletion,
   readDeletionStatus,
+  releaseHeldDeletion,
 } from '../services/store-deletion.service';
 import { productionDeletionDeps } from '../services/store-deletion.wiring';
 import { exportPreview, exportStoreBundle } from '../services/store-export.wiring';
@@ -125,6 +126,26 @@ router.delete(
         productionDeletionDeps()
       );
       res.json({ success: true, data: { id: r.id, state: r.state } });
+    } catch (e) {
+      next(e);
+    }
+  }
+);
+
+// Ruling ACCOUNT-CLOSE-2: a super admin lets the deletion of a store we suspended go ahead. Irreversible once it runs, so it needs
+// a recent sign-in like the other two owner actions; a LEGAL hold (LEGAL-STOP-1223) is refused inside the service.
+router.post(
+  '/stores/:storeId/deletion/release',
+  ...guard,
+  authorize('super_admin'),
+  requireRecentLogin,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const r = await releaseHeldDeletion(actorWithRole(req), productionDeletionDeps());
+      res.json({
+        success: true,
+        data: { id: r.id, state: r.state, executeAfter: r.executeAfter },
+      });
     } catch (e) {
       next(e);
     }

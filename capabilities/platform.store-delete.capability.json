@@ -12,6 +12,7 @@
     "POST /stores/:storeId/deletion/preview",
     "POST /stores/:storeId/deletion",
     "DELETE /stores/:storeId/deletion",
+    "POST /stores/:storeId/deletion/release",
     "DELETE /stores/:id"
   ],
   "mcpTool": null,
@@ -48,6 +49,8 @@
     "Refused with a named reason while money is in flight, the store subscription is billed, or it is the billing (main) store and the owner has other stores",
     "A store paused over billing or the plan's store limit can still be deleted by its owner; a store Ebda Store suspended for another reason needs our team's approval first (Ruling ACCOUNT-CLOSE-2)",
     "The same checks run again when the 14 days end; a store that became blocked stays scheduled and keeps its reason",
+    "A store Ebda Store suspended (not over billing): the owner's request is recorded and nothing is deleted until a super admin releases it from the store's Settings, also when the suspension came during the 14 days (Ruling ACCOUNT-CLOSE-2)",
+    "A legal hold (LEGAL-STOP-1223) outranks that release: while shop deletion is on hold the request is a legal hold and POST /stores/:storeId/deletion/release answers 409 DELETION_ON_LEGAL_HOLD",
     "The confirmation token is single use and bound to this store and this owner; a wrong typed address does not spend it",
     "On a Durable-Object store the money check happens when the deletion runs, not when it is scheduled",
     "Orders keep the tax and payment records the law requires without the customer's identity",

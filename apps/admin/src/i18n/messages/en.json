@@ -15225,6 +15225,8 @@
     "typeSlugLabel": "Type the store address {slug} exactly to confirm",
     "submit": "Schedule deletion",
     "heldSubmit": "Send deletion request",
+    "releaseHeld": "Let the deletion go ahead",
+    "releasedToast": "Released: the deletion will run on its own date",
     "errTokenExpired": "The confirmation expired. Review and confirm again.",
     "scheduledToast": "Deletion scheduled",
     "scheduledToastBody": "The store will be deleted on {date}. You can cancel before then.",

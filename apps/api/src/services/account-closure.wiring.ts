@@ -1,7 +1,8 @@
 import type { Request } from 'express';
 import { cfBindings } from '../cf/bindings';
-import { identitySurface, type ErasureEnv, type IdentityPort } from '../cf/erasure';
+import { identitySurface, type ErasureEnv, type ErasureSurface, type IdentityPort } from '../cf/erasure';
 import { ownedStoreIds } from '../lib/definer';
+import { claimAccountClosing } from '../lib/account-closing-fence';
 import { auditLog } from '../middleware/security';
 import { AppError } from '../middleware/error-handler';
 import { sendAlert } from './alerts.service';
@@ -18,6 +19,19 @@ export function erasureFlagState(): 'enabled' | 'disabled' {
   })
     ? 'enabled'
     : 'disabled';
+}
+
+/** The login's erase step, which first claims the closing itself: whoever runs it, it never erases an owner of a live store. */
+// pq-allow(unused-export): imported by apps/api/workers-do/account-closing-fence.test.ts (the guard does not count workerd tests)
+export function fencedLogin(login: ErasureSurface): ErasureSurface {
+  return {
+    ...login,
+    async eraseSubject(s) {
+      if (s.kind === 'merchant' && !(await claimAccountClosing(s.ownerUserId)))
+        throw new Error('the user owns a store: login not erased');
+      return login.eraseSubject(s);
+    },
+  };
 }
 
 /**
@@ -50,8 +64,9 @@ export function closureDeps(req: Request): ClosureDeps {
       }
       return stores;
     },
+    claimClosing: claimAccountClosing,
     loginSurfaces: () => [
-      identitySurface(need(b?.ACCOUNTS as unknown as IdentityPort | undefined, 'ACCOUNTS')),
+      fencedLogin(identitySurface(need(b?.ACCOUNTS as unknown as IdentityPort | undefined, 'ACCOUNTS'))),
     ],
     alert: (title, body) =>
       sendAlert({ level: 'p1', scope: 'platform', source: 'account.closure', title, body }),

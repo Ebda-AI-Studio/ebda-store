@@ -367,6 +367,12 @@ declare module '@ebda-src/repo' {
     a: { storeId: string; claimId: string; takenBy: string | null },
     sets: ReadonlyArray<readonly [string, unknown]>
   ): Promise<number>;
+  export function claimClosingMarker(
+    d1: unknown,
+    a: { id: string; key: string; userId: string }
+  ): Promise<boolean>;
+  export function hasClosingMarker(d1: unknown, key: string): Promise<boolean>;
+  export function dropClosingMarker(d1: unknown, key: string): Promise<void>;
   export function takeSettingsLease(
     d1: unknown,
     a: { id: string; token: string; now: number; ttlMs: number }

@@ -15225,6 +15225,8 @@
     "typeSlugLabel": "اكتب رابط المتجر {slug} بالظبط عشان تأكد",
     "submit": "حدّد موعد المسح",
     "heldSubmit": "ابعت طلب المسح",
+    "releaseHeld": "خلّي الحذف يكمل",
+    "releasedToast": "تم الإفراج: الحذف هيكمل في ميعاده",
     "errTokenExpired": "التأكيد انتهت مدته. راجع وأكّد تاني.",
     "scheduledToast": "اتحدد موعد المسح",
     "scheduledToastBody": "المتجر هيتمسح يوم {date}. تقدر تلغي قبلها.",

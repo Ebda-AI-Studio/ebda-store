@@ -215,6 +215,12 @@ export function productionDeletionDeps(): DeletionDeps {
               en: `You asked to delete ${info.storeName} (${info.slug}). It will be deleted on ${when}. Until then you can cancel from Settings, under “Your data and your store”. If we have suspended the store, write to ${BRAND.supportEmail} to cancel.`,
               ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). هيتحذف يوم ${when}. لحد وقتها تقدر تلغي الطلب من الإعدادات، في «بياناتك ومتجرك». ولو احنا وقّفنا المتجر، ابعت على ${BRAND.supportEmail} عشان نلغي الطلب.`,
             },
+        // Ruling ACCOUNT-CLOSE-2: we suspended the store, so the request waits for our approval and carries no date.
+        held: {
+          subject: `Ebda Store: we received your request to delete ${info.storeName}`,
+          en: `You asked to delete ${info.storeName} (${info.slug}). Ebda Store suspended this store, so our team has to approve the deletion first and nothing is deleted until then. Write to ${BRAND.supportEmail} if you want to talk to us about it.`,
+          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). المتجر ده موقوف من Ebda Store، فلازم فريقنا يوافق على الحذف الأول، ومفيش حاجة هتتمسح لحد وقتها. لو عايز تتكلم معانا اكتبلنا على ${BRAND.supportEmail}.`,
+        },
         cancelled: {
           subject: `Ebda Store: deletion of ${info.storeName} cancelled`,
           en: `The scheduled deletion of ${info.storeName} (${info.slug}) was cancelled. Nothing was deleted.`,

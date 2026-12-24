@@ -29,8 +29,13 @@ export interface ClosureDeps {
   /** Name and scheduled deletion of each store, for the refusal. A throw refuses the closure too (nothing is erased). */
   describeStores(storeIds: string[]): Promise<OwnedStore[]>;
   liveBilledStoresOf?(userId: string): Promise<string[]>;
-  /** The login (identity) alone. */
+  /** The login (identity) alone. Its erase step claims again, so it never runs while a store is owned. */
   loginSurfaces(): ErasureSurface[];
+  /**
+   * Atomic: from here on no store can be created for this user (lib/account-closing-fence.ts). False when they own one.
+   * Throws `ACCOUNT_CLOSING_LEGAL_HOLD` while the platform holds shop deletion for a legal matter, before anything is written.
+   */
+  claimClosing(userId: string): Promise<boolean>;
   /** Records the request when the flag is off. */
   recordRequest(userId: string, requestId: string, stores: string[]): Promise<void>;
   run?: typeof runErasure;
@@ -72,7 +77,9 @@ export async function closeNonCustomerAccount(
   input: { userId: string; requestId: string },
   deps: ClosureDeps
 ): Promise<ClosureOutcome> {
-  const { stores, billed, refusal } = await ownershipOf(input.userId, deps);
+  const owned = await ownershipOf(input.userId, deps);
+  const { billed, refusal } = owned;
+  let { stores } = owned;
   if (billed.length > 0) throw await refusal();
   // Flag off comes before the owned-store refusal: a store cannot be deleted then either, so the request must be recorded.
   if (!erasureEnabled(deps.env)) {
@@ -92,6 +99,13 @@ export async function closeNonCustomerAccount(
     throw new AppError(503, 'ERASURE_NOT_ENABLED', ERASURE_NOT_ENABLED_MESSAGE);
   }
   if (stores.length > 0) throw await refusal();
+  // Before the claim: a missing binding must not leave an account marked as closing.
+  const surfaces = deps.loginSurfaces();
+  if (!(await deps.claimClosing(input.userId))) {
+    // A store was created since the read above.
+    stores = await deps.ownedStoreIds(input.userId);
+    throw await refusal();
+  }
   // The request id is the subject's own, so a replay short-circuits on the ledger.
   const subject: MerchantSubject = {
     kind: 'merchant',
@@ -99,7 +113,7 @@ export async function closeNonCustomerAccount(
     storeId: '',
     ownerUserId: input.userId,
   };
-  const ledger = await (deps.run ?? runErasure)(deps.env, deps.loginSurfaces(), subject, {
+  const ledger = await (deps.run ?? runErasure)(deps.env, surfaces, subject, {
     alert: deps.alert,
   });
   if (ledger.status !== 'done') throw new AppError(503, 'CLOSURE_INCOMPLETE', FAILED_AR);
