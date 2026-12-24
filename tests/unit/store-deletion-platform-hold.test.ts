@@ -6,8 +6,11 @@
  *   - a request made while shop deletion is on hold is a LEGAL hold, and the release route refuses it (DELETION_ON_LEGAL_HOLD),
  *   - the account-closing fence neither claims nor releases an account while the legal hold is on (ACCOUNT_CLOSING_LEGAL_HOLD),
  *     so a re-activation is never the way around it.
- * Mutations: drop the legal check in `releaseHeldDeletion` -> "legal hold" reddens; record the hold without `holdReason`
- * -> "held, then released" reddens; treat a released request as still held -> "runs after the release" reddens.
+ * The hold is read from the STORE, not from the request, every time it matters: a suspension we lift instead of releasing lets the
+ * waiting request run, and a store we suspend during the 14 days holds a request made before it. Mutations: decide the hold from
+ * `holdReason` alone -> "a suspension we lift" and "suspend during the 14 days" redden; drop the legal check in
+ * `releaseHeldDeletion` -> "legal hold" reddens; record the hold without `holdReason` -> "held, then released" reddens; treat a
+ * released request as still held -> "runs after the release" reddens.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -207,6 +210,42 @@ describe('a store we suspended: the request is recorded and held, not refused', 
     const out = await executeStoreDeletion({ storeId: 'store-a', requestId: released.id }, deps);
     expect(out.outcome).toBe('executed');
     expect(deps.deleteStore).toHaveBeenCalled();
+  });
+
+  it('a suspension we lift instead of releasing lets the waiting request run on its own date', async () => {
+    const { deps, state, advance } = makeDeps({}, { heldByPlatform: true });
+    const req = await schedule(deps);
+    state.store.heldByPlatform = false; // we opened the store again: there is nothing left to approve
+    advance(COOLING_OFF_MS + 1000);
+    const out = await executeStoreDeletion({ storeId: 'store-a', requestId: req.id }, deps);
+    expect(out.outcome).toBe('executed');
+    expect(deps.deleteStore).toHaveBeenCalled();
+  });
+
+  it('a store we suspend during the 14 days holds a request that was not held when it was made', async () => {
+    const { deps, state, advance } = makeDeps();
+    const req = await schedule(deps);
+    expect(req.holdReason).toBeUndefined();
+    state.store.heldByPlatform = true;
+    advance(COOLING_OFF_MS + 1000);
+    const out = await executeStoreDeletion({ storeId: 'store-a', requestId: req.id }, deps);
+    expect(out.outcome).toBe('blocked');
+    if (out.outcome === 'blocked') expect(out.reasons[0].code).toBe('STORE_SUSPENDED_BY_PLATFORM');
+    // and it is releasable, because the store is ours again
+    const released = await releaseHeldDeletion(
+      { storeId: 'store-a', userId: ADMIN, role: 'super_admin' },
+      deps
+    );
+    expect(released.releasedAt).toBeTruthy();
+  });
+
+  it('there is nothing to release once we have opened the store again', async () => {
+    const { deps, state } = makeDeps({}, { heldByPlatform: true });
+    await schedule(deps);
+    state.store.heldByPlatform = false;
+    await expect(
+      releaseHeldDeletion({ storeId: 'store-a', userId: ADMIN, role: 'super_admin' }, deps)
+    ).rejects.toMatchObject({ code: 'DELETION_NOT_HELD' });
   });
 
   it('nobody but a super admin releases it', async () => {

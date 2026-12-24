@@ -434,17 +434,18 @@ describe('closing the account while a store is owned (ACCOUNT-CLOSE-2, real read
     }
   );
 
-  it('a store we suspended is refused, also on top of a billing pause; the normal store beside it is not', async () => {
+  it('a store we suspended is HELD for our approval, also on top of a billing pause; the normal store beside it is not', async () => {
     const owner = 'owner-suspended';
     const normal = await liveStore(owner, { orders: 1 });
     const ours = await liveStore(owner);
-    const codes = async (id: string) => {
+    // Ruling ACCOUNT-CLOSE-2: the owner may always ask; what the preview says is whether the request will wait for us.
+    const held = async (id: string) => {
       const p = await preview(owner, id);
-      return p.ok ? [] : p.reasons.map(r => r.code);
+      return p.ok ? p.heldByPlatform : 'refused';
     };
     await suspend(ours, null);
-    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
-    expect(await codes(normal.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await held(ours.id)).toBe(true);
+    expect(await held(normal.id)).toBe(false);
     await expect(close(owner)).rejects.toMatchObject({
       details: {
         stores: expect.arrayContaining([
@@ -453,16 +454,17 @@ describe('closing the account while a store is owned (ACCOUNT-CLOSE-2, real read
         ]),
       },
     });
-    // billing paused it yesterday: allowed; then an admin suspends it too (the billing reason stays on the row): refused
+    // billing paused it yesterday: theirs, not ours, so a request runs on its date; then an admin suspends it too
+    // (the billing reason stays on the row): ours, so it is held
     await suspend(ours, 'unpaid');
-    expect(await codes(ours.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await held(ours.id)).toBe(false);
     await noteAdminSuspension({
       id: ours.id,
       status: 'suspended',
       billingSuspendedReason: 'unpaid',
       billingSuspendedAt: Date.now() - DAY,
     });
-    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await held(ours.id)).toBe(true);
     expect(await buyers(ours.stub)).toBe(3);
     expect(login).not.toHaveBeenCalled();
   });
