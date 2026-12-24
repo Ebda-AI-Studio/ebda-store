@@ -182,6 +182,7 @@ import {
   trialBalanceOp,
 } from './job-ops';
 import { refundOverchargeSweepOp } from './refund-reconcile';
+import { booksReport, confirmBooksAlerts, setBooksPlan, setBooksSwitch } from './books-outbox';
 import {
   journalExpenseOp,
   journalPoReceiveOp,
@@ -251,6 +252,9 @@ export type MoneyOpName =
   | 'journalSale'
   | 'journalRefund'
   | 'journalRepairSales'
+  | 'booksSelfCorrect'
+  | 'booksPlan'
+  | 'booksAlertsSent'
   | 'journalCorrectExcess'
   | 'journalStaleCount'
   | 'goldApplyRates'
@@ -418,6 +422,9 @@ export const MONEY_OP_NAMES: readonly MoneyOpName[] = [
   'journalSale',
   'journalRefund',
   'journalRepairSales',
+  'booksSelfCorrect',
+  'booksPlan',
+  'booksAlertsSent',
   'journalCorrectExcess',
   'journalStaleCount',
   'goldApplyRates',
@@ -1103,13 +1110,29 @@ const OPS: Record<MoneyOpName, (db: SyncSql, storeId: string, a: Args) => unknow
     }),
   }),
   /** Lost post-payment fan-out reconcile (Ruling JOURNAL-RECONCILE-1): post the missing sale entries of paid orders. */
-  journalRepairSales: (db, storeId, a) =>
-    repairMissingSaleJournals(db, {
+  journalRepairSales: (db, storeId, a) => {
+    const r = repairMissingSaleJournals(db, {
       storeId,
       paidAfterMs: ms(a.paidAfterMs, 'paidAfterMs'),
       paidBeforeMs: ms(a.paidBeforeMs, 'paidBeforeMs'),
       take: typeof a.take === 'number' ? Math.min(Math.max(1, a.take), 500) : 200,
-    }),
+    });
+    // the store's alarm cannot send an alert: its trimmed entries and the orders it could not book leave with this hourly job
+    return { ...r, ...booksReport(db) };
+  },
+  /** The per-store switch of the self-correcting books (BOOKS-REPAIR-STEP1-1222); off unless this turned it on. */
+  booksSelfCorrect: (db, storeId, a) => setBooksSwitch(db, storeId, a.on === true),
+  /** The hourly job looked the store's plan up: with or without books. */
+  booksPlan: (db, _storeId, a) => setBooksPlan(db, a.allowed === true),
+  /** The hourly job delivered these books alerts; what it does not name here is reported again next hour. */
+  booksAlertsSent: (db, _storeId, a) => {
+    const ids = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
+    return confirmBooksAlerts(db, {
+      stuckOrderIds: ids(a.stuckOrderIds),
+      trimmedIds: ids(a.trimmedIds),
+    });
+  },
   /**
    * Daily detection past the repair window (JOURNAL-RECONCILE-1): paid orders with no sale entry, paid before the UTC `day`'s
    * start minus `maxAgeHours`. Args are day-stable so the caller keys it per day: a replay the same day returns the stored

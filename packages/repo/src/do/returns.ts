@@ -2356,10 +2356,12 @@ export function postAmountOnlyRefundJournal(
     const order = orderMoney(db, storeId, orderId);
     if (!order) return { posted: 0, skipped: 'order-not-found' };
     const sourceId = `${orderId}:partial:${refundKey}`;
+    // the replay of 2026-11-23 to 2026-12-08 booked these refunds under the bare provider id, without `refund:`: same refund
+    const bareId = `${orderId}:partial:${refundKey.replace(/^refund:/, '')}`;
     if (
       db.all(
-        `SELECT id FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
-        [storeId, sourceId]
+        `SELECT id FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id IN (?2, ?3)`,
+        [storeId, sourceId, bareId]
       )[0]
     )
       return { posted: 0, skipped: 'already-posted' };

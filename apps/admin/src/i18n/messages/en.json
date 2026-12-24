@@ -3527,6 +3527,7 @@
           "testFirst": "Run Test connection successfully on the saved credentials first.",
           "testsItself": "Turning it on tests your saved keys first.",
           "confirmLabel": "Test and turn on",
+          "testing": "Testing…",
           "confirmConsequence": "Ebda Store tests your {mode} keys now. If the test passes, customers can pay or ship with this provider at checkout straight away.",
           "activated": "Turned on. Customers can use it at checkout now.",
           "activatedUnverified": "Turned on. This provider has no safe test call, so watch your first real order."
@@ -6113,6 +6114,7 @@
         "testFirst": "Run Test connection successfully on the saved credentials first.",
         "testsItself": "Turning it on tests your saved keys first.",
         "confirmLabel": "Test and turn on",
+        "testing": "Testing…",
         "confirmConsequence": "Ebda Store tests your {mode} keys now. If the test passes, customers can pay or ship with this provider at checkout straight away.",
         "activated": "Turned on. Customers can use it at checkout now.",
         "activatedUnverified": "Turned on. This provider has no safe test call, so watch your first real order."
@@ -6857,6 +6859,7 @@
     "noStore": "No store",
     "actionLabels": {
       "billing_pause_ended_store_held": "Bill settled, store still held",
+      "accounting_books_self_correct": "Books self-correct switched",
       "finance_gateway_payout_imported": "Card payout imported",
       "finance_gateway_payout_undone": "Card payout undone",
       "finance_gateway_payout_line_settled": "Payout line settled",
@@ -7244,6 +7247,7 @@
       }
     },
     "detailLabels": {
+      "on": "On",
       "confirmSeparate": "Confirmed separately",
       "payouts": "Payouts",
       "reversedEntry": "Reversed entry",
@@ -7631,7 +7635,7 @@
       "confirmPasskey": "Confirm with passkey",
       "usePassword": "Use password instead",
       "usePasskey": "Use passkey instead",
-      "passkeyFailed": "The passkey did not confirm it. Try again, or use your password.",
+      "passkeyFailed": "The passkey did not confirm it. Try again, or confirm another way.",
       "passkeyOnly": "This account confirms with a passkey. Sign out, sign in again with your passkey, then repeat the change."
     },
     "login": {
@@ -7674,7 +7678,7 @@
       "forgotPassword": "Forgot password?",
       "passkeySignIn": "Sign in with a passkey",
       "passkeyOr": "or",
-      "passkeyFailed": "Passkey sign-in did not work. Try again, or use your password.",
+      "passkeyFailed": "Passkey sign-in did not work. Try again, or sign in another way.",
       "codeLink": "Email me a sign-in code instead",
       "codeNeedsEmail": "Write your email first, then we will send the code to it.",
       "codeTitle": "Check your email",
@@ -7683,7 +7687,7 @@
       "codeResend": "Send a new code",
       "codeResent": "We sent a new code. Use the newest one.",
       "codeBack": "Back to sign in",
-      "adminNeedsSecondFactor": "Platform administrators sign in with a passkey or an authenticator code. Use your passkey to continue.",
+      "adminNeedsSecondFactor": "This account has a passkey, so the password alone does not sign in. Use “Sign in with a passkey”. Lost that device? If you own the store, use “Email me a sign-in code instead”.",
       "invalidCredentials": "The email or password is not right. Check them and try again.",
       "invalidCode": "That code is wrong or has expired. Try again.",
       "titleChat": "Sign in to Ebda Chat",
@@ -8325,6 +8329,7 @@
       "cancel": "Cancel"
     },
     "confirm": {
+      "close": "Close",
       "cancel": "Cancel"
     },
     "support": {

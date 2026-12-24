@@ -795,11 +795,14 @@ describe('enrolment tickets and step-up for every factor (Ruling ID-15, review r
 
   it('a merchant with a passkey only cannot add a TOTP from a password session; a fresh passkey session can', async () => {
     const m = await seedUser();
-    await addPasskeyRow(m.id);
+    // The session is taken before the passkey exists: a passkey-only account is no longer signed in by its password at all
+    // (PASSKEY-2ND-1222), so this is the password session the ruling is about, and it must not be enough to add a TOTP.
     const pw = await login(m);
-    expect((await begin(m, pw.body.access_token)).status).toBe(403);
-    await setAmr(sidOf(pw.body.access_token), 'hwk');
-    expect((await begin(m, pw.body.access_token)).status).toBe(200);
+    await addPasskeyRow(m.id);
+    const bearer = pw.body.access_token;
+    expect((await begin(m, bearer)).status).toBe(403);
+    await setAmr(sidOf(bearer), 'hwk'); // what a passkey login records
+    expect((await begin(m, bearer)).status).toBe(200);
   });
 
   it('a passkey and no TOTP is a COMPLETE state for a super admin: a password sign-in creates NO session (no token, no cookie), a passkey session carries pa', async () => {

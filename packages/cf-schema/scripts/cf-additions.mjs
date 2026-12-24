@@ -269,6 +269,27 @@ export const extraModels = {
       indexes: [{ fields: [{ field: 'doneAt' }, { field: 'nextAttemptAt' }], map: null }],
     },
     {
+      name: 'BooksOutbox',
+      dbName: 'books_outbox',
+      note: 'Money facts whose books entry is still to be posted (BOOKS-SELF-CORRECT-1 step 1): written by the triggers of store/0018 while do_flags.books_self_correct = 1, posted and deleted by the DO alarm.',
+      id: null,
+      fields: [
+        f('id', 'String', { id: true }),
+        f('kind', 'String', { kind: 'enum', enumValues: ['sale', 'refund'] }),
+        f('orderId', 'String'),
+        f('createdAt', 'DateTime'),
+        f('dueAt', 'DateTime'),
+        f('attempts', 'Int', { default: '0' }),
+        f('lastCode', 'String', { optional: true }),
+        f('alertedAt', 'DateTime', { optional: true }),
+      ],
+      uniques: [],
+      indexes: [
+        { fields: [{ field: 'dueAt' }], map: null },
+        { fields: [{ field: 'orderId' }], map: null },
+      ],
+    },
+    {
       name: 'BackorderFill',
       dbName: 'backorder_fills',
       note: 'Register 3903: one row per delivery that filled part of a backorder line, written with the fill. The books post only (unit_cost - estimate_unit_cost) x qty from it, also when the event was lost.',

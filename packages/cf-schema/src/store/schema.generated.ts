@@ -425,6 +425,18 @@ export const blogPosts = sqliteTable('blog_posts', {
 });
 
 // pq-allow(unused-export): generated table definition, consumed as schema data
+export const booksOutbox = sqliteTable('books_outbox', {
+  id: text('id').primaryKey().notNull(),
+  kind: text('kind', { enum: ['sale', 'refund'] }).notNull(),
+  orderId: text('order_id').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  dueAt: integer('due_at', { mode: 'timestamp_ms' }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  lastCode: text('last_code'),
+  alertedAt: integer('alerted_at', { mode: 'timestamp_ms' }),
+});
+
+// pq-allow(unused-export): generated table definition, consumed as schema data
 export const bulkAiJobs = sqliteTable('bulk_ai_jobs', {
   id: text('id')
     .primaryKey()

@@ -244,6 +244,26 @@ async function restartOwnerMails(
   });
 }
 
+type StoreMoney = NonNullable<Awaited<ReturnType<typeof storeMoney>>>;
+type BooksTrimmed = NonNullable<
+  Awaited<ReturnType<StoreMoney['journalRepairSales']>>['booksTrimmed']
+>;
+
+/**
+ * A store that posts its own books entries (switch on) follows the plan like the queued jobs do: without `accounting.basic` its alarm
+ * posts nothing. The sale repair of this job is not part of that: it goes on for every store with accounting on (`setBooksPlan`).
+ * Asked only for a switched-on store. A failed lookup changes nothing and is asked again next hour.
+ */
+async function tellBooksPlan(storeId: string, money: StoreMoney, planOff: boolean): Promise<void> {
+  try {
+    const { featureService } = await import('../../../services/feature.service.js');
+    const allowed = await featureService.isFeatureEnabled(storeId, 'accounting.basic');
+    if (allowed === planOff) await money.booksPlan({ allowed });
+  } catch (err) {
+    logger.warn({ err, storeId }, '[order-created-stuck-sweep] books plan not checked');
+  }
+}
+
 /**
  * Ruling JOURNAL-RECONCILE-1: post the missing sale entry of each recently paid order on a Durable Object store's tick.
  * Only an alarm run of one store does work (the books live in that store's DO); the platform cron tick opens no step, so
@@ -281,6 +301,7 @@ async function repairMissingJournals(
     const jc = journalStaleCountCall(now, JOURNAL_REPAIR_MAX_AGE_HOURS);
     const stale = await money.journalStaleCount(jc.args, jc.key);
     const freshCount = now - stale.countedAt < STALE_COUNT_FRESH_MS;
+    if (fixed.booksPlanOff !== undefined) await tellBooksPlan(storeId, money, fixed.booksPlanOff);
     return {
       ...fixed,
       staleMissing: freshCount ? stale.missing : 0,
@@ -295,11 +316,17 @@ async function repairMissingJournals(
     };
   });
   const counterErrors = (r as { counterErrors?: string[] }).counterErrors ?? [];
+  const booksStuck =
+    (r as { booksStuck?: Array<{ orderId: string; attempts: number; code: string }> }).booksStuck ??
+    [];
+  const booksTrimmed = (r as { booksTrimmed?: BooksTrimmed }).booksTrimmed ?? [];
   if (
     r.repaired.length === 0 &&
     r.failed.length === 0 &&
     counterErrors.length === 0 &&
     !(r as { applyFailed?: unknown[] }).applyFailed?.length &&
+    booksStuck.length === 0 &&
+    booksTrimmed.length === 0 &&
     r.staleMissing === 0 &&
     r.refundExcess === 0 &&
     r.refundMissing === 0 &&
@@ -327,6 +354,47 @@ async function repairMissingJournals(
         context: { storeId, orders: r.repaired.slice(0, 20).map(o => o.orderNumber) },
       }).catch(() => undefined);
     }
+    // Told = delivered: `sendAlert` never throws, it answers 'failed' (or 'throttled' / 'skipped'). Only a delivered alert is
+    // confirmed to the store; the others are in the next hourly report again, so a repeat is at most one an hour.
+    const sent = { stuckOrderIds: [] as string[], trimmedIds: [] as string[] };
+    for (const t of booksTrimmed) {
+      const outcome = await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: `books.outbox.${t.kind}`,
+        title: `Refund needs review: ${t.kind}`,
+        throttleBy: t.orderId,
+        body: t.body,
+        context: { storeId, orderId: t.orderId, ...(t.context ?? {}) },
+      }).catch(() => 'failed' as const);
+      if (outcome === 'sent') sent.trimmedIds.push(t.id);
+    }
+    if (booksStuck.length > 0) {
+      logger.error(
+        { storeId, booksStuck },
+        '[order-created-stuck-sweep] the store could not post the books entry of a payment or refund'
+      );
+      const outcome = await sendAlert({
+        level: 'p1',
+        scope: 'store',
+        store,
+        source: 'books.outbox.stuck',
+        title: 'Books: an entry could not be posted after 3 tries',
+        body:
+          `${booksStuck.length} order(s): the money is recorded, the books entry is not. The store keeps trying by ` +
+          `itself; the reason code of each order is below. Reported once a day per order.`,
+        context: { storeId, orders: booksStuck },
+      }).catch(() => 'failed' as const);
+      if (outcome === 'sent') sent.stuckOrderIds = booksStuck.map(o => o.orderId);
+    }
+    if (sent.stuckOrderIds.length + sent.trimmedIds.length > 0)
+      // a lost confirmation repeats the alert next hour; it must not fail the step, which would send every alert here again
+      await storeMoney(storeId)
+        .then(money => money?.booksAlertsSent(sent))
+        .catch((err: unknown) =>
+          logger.warn({ err, storeId }, '[order-created-stuck-sweep] books alerts not confirmed')
+        );
     if (r.staleMissing > 0) {
       logger.error(
         { storeId, count: r.staleMissing },
@@ -393,8 +461,9 @@ async function repairMissingJournals(
         title: 'Books: store credit was given but never booked',
         body:
           `${r.storeCreditMissing} refund(s) paid as store credit have no refund journal entry, so the books do not show ` +
-          `what the store owes the customer. Nothing is repaired automatically and the refund-journal repair does not ` +
-          `cover these: a person should check each one. Reported once a day.`,
+          `what the store owes the customer. Run the refund-journal repair for this store (POST ` +
+          `/admin/accounting/refund-journal-repair, a dry run first): it books the store-credit returns. Store credit ` +
+          `given without a return is not booked by it: a person should check each one still listed. Reported once a day.`,
         context: { storeId, count: r.storeCreditMissing, refunds: r.storeCreditMissingSample },
       }).catch(() => undefined);
     }

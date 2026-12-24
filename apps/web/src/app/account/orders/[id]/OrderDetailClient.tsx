@@ -146,7 +146,7 @@ interface OrderDetail {
     amount: number;
     refundedAmount?: number | null;
     transactionId?: string;
-    invoiceId?: string;
+    fawryPayCode?: string;
     paidAt?: string;
   }[];
   customer?: {
@@ -494,11 +494,11 @@ export default function OrderDetailClient() {
         <div className="hidden sm:block">
           <table className="w-full">
             <thead>
-              <tr className="border-b text-left text-sm text-muted-foreground">
-                <th className="px-4 py-3 font-medium">{t('Product', 'المنتج')}</th>
+              <tr className="border-b text-start text-sm text-muted-foreground">
+                <th className="px-4 py-3 text-start font-medium">{t('Product', 'المنتج')}</th>
                 <th className="px-4 py-3 font-medium text-center">{t('Qty', 'الكمية')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Price', 'السعر')}</th>
-                <th className="px-4 py-3 font-medium text-right">{t('Total', 'الإجمالي')}</th>
+                <th className="px-4 py-3 font-medium text-end">{t('Price', 'السعر')}</th>
+                <th className="px-4 py-3 font-medium text-end">{t('Total', 'الإجمالي')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -562,10 +562,10 @@ export default function OrderDetailClient() {
                       </div>
                     </td>
                     <td className="px-4 py-4 text-center text-foreground">{quantity}</td>
-                    <td className="px-4 py-4 text-right text-foreground">
+                    <td className="px-4 py-4 text-end text-foreground">
                       {row.kind === 'bundle' ? '—' : formatPrice(row.item.price)}
                     </td>
-                    <td className="px-4 py-4 text-right font-medium text-foreground">
+                    <td className="px-4 py-4 text-end font-medium text-foreground">
                       {formatPrice(total)}
                     </td>
                   </tr>
@@ -864,10 +864,10 @@ export default function OrderDetailClient() {
                           <span className="font-mono text-foreground">{payment.transactionId}</span>
                         </p>
                       )}
-                      {payment.invoiceId && (
+                      {payment.fawryPayCode && (
                         <p className="text-muted-foreground">
-                          {t('Invoice ID', 'رقم الفاتورة')}:{' '}
-                          <span className="font-mono text-foreground">{payment.invoiceId}</span>
+                          {t('Fawry pay code', 'كود الدفع في فوري')}:{' '}
+                          <span className="font-mono text-foreground">{payment.fawryPayCode}</span>
                         </p>
                       )}
                       {payment.paidAt && (

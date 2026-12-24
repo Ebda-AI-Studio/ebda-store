@@ -16,7 +16,7 @@ import { useT } from '@/i18n/useT';
 import { Alert } from '../../../../../components/Alert';
 import { apiPost, apiPut } from '../../../../../lib/api';
 import { selfActivateProvider } from '../../../../../lib/provider-self-activation';
-import { useConfirm } from '@/hooks/useConfirm';
+import { closeConfirm, failConfirm, useConfirm } from '@/hooks/useConfirm';
 import { UnverifiedProviderNotice } from '../../../../../components/UnverifiedProviderNotice';
 import { PickupAddressForm, type PickupAddress } from './PickupAddressForm';
 import { initialConnectMode } from './connect-mode';
@@ -84,6 +84,7 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
   const [notice, setNotice] = useState<Notice | null>(null);
   const [test, setTest] = useState<TestOutcome | null>(null);
   const [open, setOpen] = useState(false);
+  const [turningOn, setTurningOn] = useState(false);
 
   const hints = config?.credentialHints ?? null;
   const hintsKey = JSON.stringify(hints?.[mode] ?? {});
@@ -206,6 +207,7 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
   /** Turning ON = "Test and turn on" (gap A7): the server runs the check, the merchant confirms, no super admin. */
   async function activate() {
     setBusy('toggle');
+    setTurningOn(true);
     setNotice(null);
     const r = await selfActivateProvider(storeId, entry.code, async ({ mode: m }) =>
       askConfirm({
@@ -213,24 +215,28 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
         consequence: t('enable.confirmConsequence', { mode: t(`modes.${m}`) }),
         confirmLabel: t('enable.confirmLabel'),
         tone: 'default',
+        busyLabel: t('enable.testing'),
       })
-    );
+    ).catch(() => ({ status: 'error' as const, code: 'UNKNOWN', message: '' }));
+    const failure = r.status === 'error' ? r.message || t('messages.failed') : null;
+    // the window stays until the switch behind it is right. The server turns a provider on before its last writes,
+    // so an error answer is read back too.
+    if (r.status !== 'cancelled') await Promise.resolve(onChanged()).catch(() => undefined);
+    if (failure) failConfirm(failure);
+    else closeConfirm();
     setBusy(null);
+    setTurningOn(false);
     if (r.status === 'cancelled') return;
     if (r.status === 'failed') {
       setNotice({ type: 'error', text: locale === 'ar' ? r.triage.ar : r.triage.en });
-      await onChanged();
-      return;
+    } else if (failure) {
+      setNotice({ type: 'error', text: failure });
+    } else if (r.status === 'activated') {
+      setNotice({
+        type: 'success',
+        text: r.unverifiedConnection ? t('enable.activatedUnverified') : t('enable.activated'),
+      });
     }
-    if (r.status === 'error') {
-      setNotice({ type: 'error', text: r.message || t('messages.failed') });
-      return;
-    }
-    setNotice({
-      type: 'success',
-      text: r.unverifiedConnection ? t('enable.activatedUnverified') : t('enable.activated'),
-    });
-    await onChanged();
   }
 
   async function toggle(enabled: boolean) {
@@ -552,6 +558,11 @@ export function CarrierConnectCard({ entry, config, storeId, onChanged }: Props)
                 >
                   {t('default.set')}
                 </button>
+              )}
+              {turningOn && (
+                <span role="status" className="text-xs text-muted-foreground">
+                  {t('enable.testing')}
+                </span>
               )}
               <label className="relative inline-flex cursor-pointer items-center">
                 <input

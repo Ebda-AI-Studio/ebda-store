@@ -16,7 +16,7 @@
     "^apps/api/src/services/payment-providers/",
     "^apps/api/src/services/payment-event\\.service\\.ts$",
     "^apps/api/src/services/accounting/posting/",
-    "^packages/repo/src/do/(job-ops|job-ops-b|returns|return-[a-z-]+|stock-books|payouts-journals|books-journals|fiscal[a-z-]*|cod-[a-z-]+|finance-ops|backorder-cancel|order-status|admin-order|delivery-fee|loyalty|closure|erase-shopper|premium-ai-budget)\\.ts$",
+    "^packages/repo/src/do/(job-ops|job-ops-b|returns|return-[a-z-]+|stock-books|payouts-journals|books-journals|books-[a-z-]+|fiscal[a-z-]*|cod-[a-z-]+|finance-ops|backorder-cancel|order-status|admin-order|delivery-fee|loyalty|closure|erase-shopper|premium-ai-budget)\\.ts$",
     "^apps/api/src/services/(order|return|cod-collection|cod-reconciliation|wallet|eta-receipt|fiscal-document|loyalty|affiliate|provider-activation|store-closure|account-closure|card-testing-guard)\\.service\\.ts$|^apps/api/src/services/(order-cash-on-delivery|store-suspender|order-status-machine|payment-state-claims|fiscal-document-[a-z]+)\\.ts$",
     "^apps/api/src/services/(accounting|carriers|billing|payment-providers|gold-rate)/",
     "^apps/api/src/lib/(accounting|eta|shopify)/",
