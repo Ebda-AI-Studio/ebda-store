@@ -69,6 +69,7 @@ vi.mock('@api/services/account-closure.wiring', () => ({
           : null,
       })),
     loginSurfaces: () => [],
+    claimClosing: async () => true,
     recordRequest: vi.fn(),
     run: (...a: unknown[]) => h.run(...a),
   }),

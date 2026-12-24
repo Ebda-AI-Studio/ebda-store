@@ -50,6 +50,7 @@ function deps(over: Over = {}) {
       })),
     liveBilledStoresOf: async () => over.billed ?? [],
     loginSurfaces: () => [{ name: 'login' } as never],
+    claimClosing: async () => true,
     recordRequest,
     run: run as never,
     now: () => NOW,

@@ -191,8 +191,7 @@ describe('a store we suspended: the request is recorded and held, not refused', 
     expect(state.store.deletionRequest?.id).toBe(released.id);
     expect(deps.emit).toHaveBeenCalledWith(
       'store/deletion.scheduled',
-      expect.objectContaining({ requestId: released.id }),
-      undefined
+      expect.objectContaining({ requestId: released.id })
     );
     expect(deps.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'STORE_DELETION_RELEASED' })
