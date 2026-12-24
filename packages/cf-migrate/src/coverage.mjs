@@ -57,6 +57,10 @@ export const CF_ONLY_TABLES = {
  */
 export const DO_RUNTIME_TABLES = {
   _migrations: { erasure: 'no-pii', why: 'schema migration bookkeeping' },
+  lst_exp: {
+    erasure: 'no-pii',
+    why: 'AuthStateDO, never a StoreDO (packages/repo/src/do/auth-lists.ts): the date a key list expires. It holds a fixed list name (email:failed:corrupt and the like) and a time, no subject data; the next push to an empty list clears it',
+  },
   _identity: { erasure: 'no-pii', why: 'the one-store binding of this DO' },
   _idempotency: {
     erasure: 'ttl',
