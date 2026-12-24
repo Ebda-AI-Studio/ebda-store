@@ -821,7 +821,9 @@ describe.skipIf(e.E2E_DB === '1')(
         }),
       });
       expect(placed.status, await placed.clone().text()).toBeLessThan(300);
-      const pj = (await placed.json()) as { data: { id?: string; order?: { id: string } } };
+      const pj = (await placed.json()) as {
+        data: { id?: string; order?: { id: string }; viewToken?: string };
+      };
       const orderId = pj.data.order?.id ?? pj.data.id!;
       const create = () =>
         api('/payments/create', {
@@ -839,6 +841,18 @@ describe.skipIf(e.E2E_DB === '1')(
       const second = ((await b.json()) as { data: { instruction?: { code: string } } }).data;
       expect(second.instruction?.code).toBe(first.instruction!.code);
       expect(await payments(storeId, orderId)).toHaveLength(1);
+      // the shopper's order read carries the code from what the create stored (kind + end time), and nothing else
+      const shown = await api(`/public/orders/${orderId}`, {
+        headers: { ...shopperHeaders(), 'x-order-view-token': pj.data.viewToken! },
+      });
+      const st = await shown.text();
+      expect(shown.status, st).toBe(200);
+      const [paymentShown] = (
+        JSON.parse(st) as { data: { order: { payments: Array<Record<string, unknown>> } } }
+      ).data.order.payments;
+      expect(paymentShown!.fawryPayCode).toBe(first.instruction!.code);
+      expect(paymentShown).not.toHaveProperty('invoiceId');
+      expect(paymentShown).not.toHaveProperty('metadata');
     }, 60_000);
 
     it('review NEW-3: 25 Fawry creates during a D1 write outage are all 503 and never dead-letter the index rows; once D1 is back the next create is 200 with the same reference, both rows in D1, and the signed webhook for it settles the payment', async () => {

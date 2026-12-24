@@ -28,7 +28,9 @@ vi.mock('@api/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
   requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn().mockResolvedValue(undefined),
   exportLimiter: (_q: any, _s: any, n: any) => n(),
   adminReadLimiter: (_q: any, _s: any, n: any) => n(),

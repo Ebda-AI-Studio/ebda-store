@@ -22,6 +22,17 @@ export const MANUAL_REFUND_METHODS = [
 ] as const;
 export type ManualRefundMethod = (typeof MANUAL_REFUND_METHODS)[number];
 
+/**
+ * The part-refund route's name for the same way of paying back (InstaPay lands in the bank). This window only RECORDS, and on that
+ * route `store_credit` would credit the wallet, so it is recorded as `manual`, like `other`.
+ */
+export const partRefundMethod = (method: ManualRefundMethod) =>
+  method === 'instapay'
+    ? 'bank_transfer'
+    : method === 'other' || method === 'store_credit'
+      ? 'manual'
+      : method;
+
 export interface ManualRefundInput {
   method: ManualRefundMethod;
   reference: string;

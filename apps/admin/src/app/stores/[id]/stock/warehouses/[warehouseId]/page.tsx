@@ -17,6 +17,7 @@ import { VariantText, useToast } from '@ebda/ui';
 import { readWhole, WHOLE_INPUT } from '@ebda/shared';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
+import { ErrorState } from '@/components/ErrorState';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -97,10 +98,12 @@ export default function WarehouseStockPage() {
 
   const LIMIT = 50;
 
+  const [warehouseError, setWarehouseError] = useState<string | null>(null);
   async function loadWarehouse() {
-    const { data } = await apiGet<{ warehouse: Warehouse }>(
+    const { data, error } = await apiGet<{ warehouse: Warehouse }>(
       `/api/v1/stores/${storeId}/warehouses/${warehouseId}`
     );
+    setWarehouseError(error ? error.message : null);
     if (data?.warehouse) {
       setWarehouse(data.warehouse);
     }
@@ -256,6 +259,10 @@ export default function WarehouseStockPage() {
         ) : undefined
       }
     >
+      {warehouseError !== null && (
+        <ErrorState compact message={warehouseError} onRetry={() => void loadWarehouse()} />
+      )}
+
       {/* Search */}
       <div className="mb-4">
         <SearchInput

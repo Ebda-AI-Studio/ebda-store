@@ -52,7 +52,10 @@ vi.mock('@api/lib/logger', () => ({
     debug: vi.fn(),
   },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn(async () => undefined) }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(async () => undefined),
+}));
 vi.mock('@api/services/auth.service', () => ({
   AuthService: {},
   eraseNeedsCrmReview: () => false,

@@ -49,6 +49,7 @@ const cursorOf = (call: number) =>
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('super-admin tax archive page', () => {
@@ -75,6 +76,31 @@ describe('super-admin tax archive page', () => {
 
     expect(await screen.findByText('Beta')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('incomplete');
+  });
+
+  it('calls only a deleted store deleted, not a live store without totals', async () => {
+    // the totals column is a desktop column (phone cards leave it out), so this test needs the wide layout
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    apiGet.mockResolvedValueOnce(page(['Alpha'], null, 1));
+    render(<TaxArchivePage />);
+    expect(await screen.findByText('Alpha')).toBeTruthy();
+    expect(screen.getByText('columns.periodTotals')).toBeTruthy();
+    expect(screen.queryAllByText('noLiveData')).toHaveLength(0);
+    expect(screen.getByRole('alert').textContent).toBe('incomplete');
+    cleanup();
+
+    apiGet.mockResolvedValueOnce({
+      data: { stores: [{ ...store('Gone'), storeExists: false }], nextCursor: null, unreadable: 0 },
+      error: null,
+    });
+    render(<TaxArchivePage />);
+    expect(await screen.findByText('Gone')).toBeTruthy();
+    expect(screen.queryAllByText('noLiveData').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps the stores it has and says so when a later page fails', async () => {

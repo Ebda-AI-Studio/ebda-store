@@ -294,6 +294,7 @@ describe('purchase orders', () => {
     // 4 units: b1 takes 2 (oldest, fully), b2 takes 2 of 5 -> nothing is left for the shelf
     expect(out.clearedBackorders).toEqual([
       {
+        fillId: expect.any(String),
         backorderLineId: 'b1',
         orderItemId: 'oi1',
         qty: 2,
@@ -302,6 +303,7 @@ describe('purchase orders', () => {
         variance: 200,
       },
       {
+        fillId: expect.any(String),
         backorderLineId: 'b2',
         orderItemId: 'oi2',
         qty: 2,
@@ -310,6 +312,22 @@ describe('purchase orders', () => {
         variance: 200,
       },
     ]);
+    // row 3903: each fill is kept, so the books can still be posted when the event is lost
+    expect(
+      r.q(
+        'SELECT id, backorder_line_id, po_id, po_item_id, qty, unit_cost, estimate_unit_cost FROM backorder_fills ORDER BY backorder_line_id'
+      )
+    ).toEqual(
+      out.clearedBackorders.map((c: { fillId: string; backorderLineId: string }) => ({
+        id: c.fillId,
+        backorder_line_id: c.backorderLineId,
+        po_id: po.id,
+        po_item_id: item,
+        qty: 2,
+        unit_cost: 250,
+        estimate_unit_cost: 150,
+      }))
+    );
     expect(
       r.q(
         'SELECT id, qty_fulfilled, fulfilled_at IS NOT NULL AS done FROM backorder_lines ORDER BY id'

@@ -5,7 +5,7 @@ import { localizeVariantTitle } from '@ebda/shared';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import type { CartTableProps } from '../types';
-import { CartLineUnavailableNotice } from '../shared/CartLineUnavailable';
+import { CartLineStockNotice, CartLineUnavailableNotice } from '../shared/CartLineUnavailable';
 import { CartLineNote } from '../../components/commerce/CartLineNote';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
@@ -74,6 +74,7 @@ export default function MinimalCartTable({
                 )}
                 <CartLineNote note={item.note} />
                 {item.unavailable && <CartLineUnavailableNotice />}
+                {item.stockLeft !== undefined && <CartLineStockNotice left={item.stockLeft} />}
                 {/* Taste re-audit P2-2: at quantity 1 the line total already says it. */}
                 {item.quantity > 1 && (
                   <p

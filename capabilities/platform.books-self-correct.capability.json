@@ -1,0 +1,44 @@
+{
+  "id": "platform.books-self-correct",
+  "status": "live",
+  "area": "platform",
+  "version": 1,
+  "versionDate": "2026-12-22",
+  "titleAr": "تشغيل أو إيقاف تسجيل قيود الدفع والاسترداد تلقائيا لمتجر",
+  "titleEn": "Switch the self-correcting books of one store on or off (off for every store by default)",
+  "screens": ["(none)"],
+  "api": ["POST /admin/accounting/books-self-correct"],
+  "mcpTool": null,
+  "planGate": null,
+  "roles": ["super_admin"],
+  "policy": "forbidden",
+  "undo": {
+    "class": "none",
+    "note": "n/a"
+  },
+  "operatorReason": {
+    "code": "critical",
+    "text": "decides whether a store posts its own payment and refund entries; a books-integrity switch only staff can turn (off at any time, entries already posted stay)",
+    "validUnderRule": true
+  },
+  "helpArticle": null,
+  "questions": {
+    "ar": [
+      "ازاي اشغّل التسجيل التلقائي للقيود في متجر؟",
+      "ازاي اوقف التسجيل التلقائي للقيود؟",
+      "هل التسجيل التلقائي للقيود شغال في المتجر ده؟"
+    ],
+    "en": [
+      "How do I turn on the self-correcting books for a store?",
+      "How do I turn the self-correcting books off?",
+      "Are the self-correcting books on for this store?"
+    ]
+  },
+  "steps": ["Super-admin console only; one store per call, with on true or false."],
+  "edgeCases": [
+    "Assistant must refuse and offer a handoff request with context",
+    "Turning it on is refused when the books of the store are off",
+    "Turning it on posts no history: only payments and refunds made afterwards"
+  ],
+  "gaps": []
+}

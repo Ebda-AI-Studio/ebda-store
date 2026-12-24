@@ -196,6 +196,7 @@ const orderWorkflowMiddleware = [
 router.get(
   '/:storeId/shipping-carriers/configs',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -215,6 +216,7 @@ router.get(
 router.get(
   '/:storeId/shipping-carriers/configs/:carrier',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, carrier } = req.params;
@@ -612,8 +614,8 @@ const placesQuerySchema = z.object({
 
 router.get(
   '/:storeId/orders/:orderId/shipment/places',
-  adminReadLimiter,
   ...orderWorkflowMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, orderId } = req.params;
@@ -639,6 +641,7 @@ router.get(
 router.get(
   '/:storeId/shipments/:id/label',
   ...orderWorkflowMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;
@@ -685,6 +688,7 @@ router.get(
 router.get(
   '/:storeId/shipments/:id/pickup/windows',
   ...orderWorkflowMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const windows = await listPickupWindows(req.params.storeId, req.params.id);
@@ -812,6 +816,7 @@ router.post(
 router.get(
   '/:storeId/cod-reconciliation',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -885,6 +890,7 @@ router.post(
 router.get(
   '/:storeId/shipments',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -907,6 +913,7 @@ router.get(
 router.get(
   '/:storeId/shipments/:id',
   ...adminMiddleware,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId, id } = req.params;

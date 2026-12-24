@@ -63,6 +63,8 @@ export default function ReturnsPage() {
   const requestRejectReason = useCallback((kind: 'reject' | 'cancel' = 'reject') => {
     setReasonKind(kind);
     setRejectOpen(true);
+    // A question this one replaces is answered "no", so its return is not left waiting.
+    rejectResolverRef.current?.(null);
     return new Promise<string | null>(resolve => {
       rejectResolverRef.current = resolve;
     });
@@ -71,6 +73,7 @@ export default function ReturnsPage() {
   const requestRefundMethod = useCallback((returnId: string) => {
     setRefundReturnId(returnId);
     setRefundOpen(true);
+    refundResolverRef.current?.(null);
     return new Promise<RefundChoice | null>(resolve => {
       refundResolverRef.current = resolve;
     });
@@ -117,6 +120,8 @@ export default function ReturnsPage() {
   const {
     returns,
     stats,
+    statsError,
+    fetchStats,
     isLoading,
     loadError,
     filter,
@@ -172,6 +177,10 @@ export default function ReturnsPage() {
         </Button>
       </div>
 
+      {/* When the list failed too, its error below says it, and its retry reads the figures again. */}
+      {statsError !== null && loadError === null && (
+        <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
+      )}
       <StatsGrid stats={stats} />
 
       <ReturnStatusFilter value={filter} onChange={changeFilter} />

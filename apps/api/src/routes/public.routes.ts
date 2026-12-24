@@ -1325,6 +1325,8 @@ router.delete(
 router.post(
   '/cart/bundles',
   cartLimiter,
+  // The answer is the whole cart, priced for this buyer: without it a member's wholesale lines read as refused.
+  optionalAuthenticate,
   requireFeature('bundles'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1338,7 +1340,6 @@ router.post(
       }
 
       const storeId = await getStoreIdFromRequest(req);
-      const customerId = customerUserId(req);
       const data = addBundleToCartSchema.parse(req.body);
 
       const result = await CartService.addBundle(
@@ -1346,7 +1347,7 @@ router.post(
         sessionId,
         data.bundleId,
         data.quantity,
-        customerId,
+        undefined, // as the item routes: signing in prices the cart, it does not claim it
         buyerFromRequest(req)
       );
 
@@ -1383,6 +1384,7 @@ router.post(
 router.delete(
   '/cart/bundles/:cartBundleId',
   cartLimiter,
+  optionalAuthenticate,
   requireFeature('bundles'),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1397,12 +1399,11 @@ router.delete(
 
       const { cartBundleId } = req.params;
       const storeId = await getStoreIdFromRequest(req);
-      const customerId = customerUserId(req);
       const cart = await CartService.removeBundle(
         storeId,
         sessionId,
         cartBundleId,
-        customerId,
+        undefined, // as the item routes: signing in prices the cart, it does not claim it
         buyerFromRequest(req)
       );
 
@@ -1658,7 +1659,7 @@ router.get(
     try {
       const { id } = req.params;
       const storeId = await getStoreIdFromRequest(req);
-      const order = await OrderService.getById(storeId, id);
+      const order = await OrderService.getById(storeId, id, { forShopper: true });
 
       const isCustomer = req.user?.role === 'customer';
       if (isCustomer) {

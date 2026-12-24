@@ -1,6 +1,17 @@
 # Books that repair themselves (BOOKS-SELF-CORRECT-1)
 
-Status: PLAN ONLY, no code. 2026-12-14. Register row 3217 (and 3213, 3301). Needs the independent money review and Ahmad's OK before any step is built.
+Status, 2026-12-22: step 1 is built and switched OFF for every store (BOOKS-REPAIR-STEP1-1222); steps 2 to 4 are plan only. Register rows 3217, 3213, 3301, 3361.
+
+Step 1 as built, where it differs from the text below:
+
+- The waiting rows are in `books_outbox`, filled by database triggers (`packages/cf-schema/migrations/store/0018_books_outbox_triggers.sql`) and posted by the store's alarm (`packages/repo/src/do/books-outbox.ts`). A posted row is deleted, not stamped `done_at`, so the table stays small.
+- The switch is the store's own flag `do_flags.books_self_correct`; no row means off. `POST /admin/accounting/books-self-correct {storeId, on}` (super admin) turns it. On posts no history. Off drops what waits. The queued jobs and the hourly repair go on in both states.
+- A courier statement needs no row: its import posts in its own section.
+- A refund of a sale that was never booked posts nothing (decision B2 is step 2).
+- An entry that failed three times is named once a day by the hourly job (`books.outbox.stuck`); only a delivered alert counts.
+- The hourly job also looks up the plan feature `accounting.basic`; without it the store's alarm posts nothing. The hourly sale repair goes on without asking the plan, as before, so no sale is missing when the plan comes back (`docs/runbooks/books-self-correct.md`, "While a store is on").
+- Checks before switching a store on, and the undo: `docs/runbooks/books-self-correct.md`.
+- Not covered: a database fault inside the trigger other than a refused row (a full disk, for example) fails the money write too, as it would without the trigger.
 
 Ahmad, 2026-12-08, verbatim: "And the books i need a permanent fix to all boxes so nothing needs repearing again" ("boxes" read as "books"). Also yes to B1 to B4 (BOOKS-B1-B4): automatic corrections after he has seen the report; a refund for a sale from before the books began; late entries carry the real date; affiliate payouts later.
 

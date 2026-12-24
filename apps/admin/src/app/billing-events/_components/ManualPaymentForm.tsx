@@ -6,6 +6,7 @@ import { Input, Modal, Select } from '@ebda/ui';
 import { Button } from '@/components/ui/Button';
 import { formatMoney, minorToDecimalString, tryToMinor } from '@ebda/shared';
 import { apiGet, apiPost } from '../../../lib/api';
+import { ErrorState } from '@/components/ErrorState';
 import { useLocale } from 'next-intl';
 import { planLabel } from '@/lib/plan-labels';
 import { useT } from '../../../i18n/useT';
@@ -110,14 +111,18 @@ export function ManualPaymentForm({
   });
 
   // The suggestion for the chosen interval (a claim arrives with its own).
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [suggestKey, setSuggestKey] = useState(0);
   const claimSuggestsInterval = !!(prefill.suggestedPeriodStart && prefill.suggestedPeriodEnd);
   useEffect(() => {
     if (claimSuggestsInterval && interval === prefill.interval) return;
     let cancelled = false;
     setSuggestion(null);
+    setSuggestError(null);
     void apiGet<{ periodStart?: string; periodEnd?: string }>(
       `/api/v1/admin/stores/${prefill.storeId}/manual-payment/suggest?interval=${interval}`
-    ).then(({ data }) => {
+    ).then(({ data, error }) => {
+      if (!cancelled && error) setSuggestError(error.message);
       if (!cancelled && data?.periodStart && data.periodEnd) {
         setSuggestion({ start: data.periodStart, end: data.periodEnd });
       }
@@ -125,7 +130,7 @@ export function ManualPaymentForm({
     return () => {
       cancelled = true;
     };
-  }, [interval, prefill.interval, prefill.storeId, claimSuggestsInterval]);
+  }, [interval, prefill.interval, prefill.storeId, claimSuggestsInterval, suggestKey]);
 
   function startEditing() {
     if (suggestion) {
@@ -316,13 +321,20 @@ export function ManualPaymentForm({
         ) : (
           <div className="rounded-lg bg-muted/50 p-3 text-sm" data-testid="mp-period-auto">
             <p className="text-muted-foreground">{t('periodAuto')}</p>
+            {suggestError !== null && (
+              <ErrorState
+                compact
+                message={suggestError}
+                onRetry={() => setSuggestKey(k => k + 1)}
+              />
+            )}
             <p className="mt-1 font-medium" dir="ltr">
               {suggestion
                 ? t('periodSuggested', {
                     start: dayOf(suggestion.start),
                     end: dayOf(suggestion.end),
                   })
-                : t('periodComputing')}
+                : suggestError === null && t('periodComputing')}
             </p>
             <Button
               type="button"

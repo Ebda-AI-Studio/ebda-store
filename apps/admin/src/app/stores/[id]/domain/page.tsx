@@ -39,6 +39,7 @@ export default function StoreDomainPage() {
   const [newDomain, setNewDomain] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const [domainStatus, setDomainStatus] = useState<{
     domain: string;
     verified: boolean;
@@ -86,7 +87,7 @@ export default function StoreDomainPage() {
     if (!claimed) return null;
     setIsChecking(true);
     try {
-      const { data } = await apiGet<{
+      const { data, error: checkFailed } = await apiGet<{
         domain: string;
         verified: boolean;
         misconfigured: boolean;
@@ -100,6 +101,7 @@ export default function StoreDomainPage() {
         }>;
         emailSender?: { domainId: string | null; status: string | null; verifiedAt: string | null };
       }>(`/api/v1/stores/${storeId}/domain`);
+      setCheckError(checkFailed ? checkFailed.message : null);
       if (data) {
         setDomainStatus(data);
         // The status read promotes a verified claim server-side: pick up the new
@@ -534,6 +536,13 @@ export default function StoreDomainPage() {
                             {t('emailInstructions')}
                           </a>
                         </div>
+                        {checkError !== null && (
+                          <ErrorState
+                            compact
+                            message={checkError}
+                            onRetry={() => void checkDns()}
+                          />
+                        )}
                         <div className="mt-3 flex items-center justify-between">
                           <p className="text-xs opacity-80">{t('dnsPropagation')}</p>
                           <Button

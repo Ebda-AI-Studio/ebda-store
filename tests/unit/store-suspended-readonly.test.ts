@@ -18,7 +18,10 @@ vi.mock('@ebda/database', async importOriginal => {
       fn({ store: { findUnique: db.store }, storeStaff: { findUnique: db.staff } }),
   };
 });
-vi.mock('@api/middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('@api/services/platform/access-d1', () => ({
   onAccessD1: async () => d1.on,
   gateRead: (...a: unknown[]) => d1.gate(...a),
@@ -189,6 +192,12 @@ describe("SUSPEND-REFUND-1: a suspension never strands a customer's money", () =
     expect(
       await call(UNPAID, 'PUT', `${O}|/o1/status`, 'store_admin', 'u1', { status: 'refunded' })
     ).toBeUndefined();
+  });
+  it('a lowered amount and "I paid this back" stay open too (REFUND-FIXES-1222)', async () => {
+    for (const sub of ['/o1/partial-refund', '/o1/backorder-paybacks/l1']) {
+      expect(await call(UNPAID, 'POST', `${O}|${sub}`), sub).toBeUndefined();
+      expect(await call(OVER, 'POST', `${O}|${sub}`), sub).toBeUndefined();
+    }
   });
   it('billing suspension: any other order write (ship, edit) is still blocked', async () => {
     expect(

@@ -61,9 +61,15 @@ vi.mock('../../apps/api/src/middleware/store-access', () => ({
 vi.mock('../../apps/api/src/middleware/tenant-context', () => ({
   tenantContext: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
-vi.mock('../../apps/api/src/middleware/security', () => {
+vi.mock('../../apps/api/src/middleware/security', async () => {
   const pass = (_req: Request, _res: Response, next: NextFunction) => next();
-  return { uploadLimiter: pass, dailyUploadLimiter: pass, writeLimiter: pass, auditLog: m.audit };
+  return {
+    ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+    uploadLimiter: pass,
+    dailyUploadLimiter: pass,
+    writeLimiter: pass,
+    auditLog: m.audit,
+  };
 });
 vi.mock('../../apps/api/src/services/feature.service', () => ({
   featureService: { isFeatureEnabled: m.isFeatureEnabled },
@@ -94,6 +100,7 @@ vi.mock('../../apps/api/src/services/product-model.service', () => ({
   assertProductInStore: m.assertProductInStore,
   getAdminModel: m.getAdminModel,
   getModelRow: m.getModelRow,
+  originalModelUrl: (stats: { originalUrl?: string } | undefined) => stats?.originalUrl ?? null,
   replaceBindings: m.replaceBindings,
   setUsdz: m.setUsdz,
   upsertModel: m.upsertModel,
@@ -235,6 +242,44 @@ describe('POST /glb — the upload gate', () => {
       .attach('file', Buffer.from(sampleGlb()), { filename: 'a.glb' });
     expect(res.status).toBe(500);
     expect(m.storageDelete).toHaveBeenCalledWith(`stores/${STORE}/models/x.glb`);
+  });
+
+  it("keeps the merchant's own file beside the smaller copy and records where it is", async () => {
+    const res = await request(app())
+      .post(url('/glb'))
+      .attach('file', Buffer.from(sampleGlb()), { filename: 'a.glb' })
+      .attach('original', Buffer.from(sampleGlb()), { filename: 'a.glb' });
+    expect(res.status).toBe(201);
+    expect(m.upload).toHaveBeenCalledTimes(2);
+    expect(m.upsertModel).toHaveBeenCalledWith(
+      STORE,
+      PRODUCT,
+      expect.objectContaining({
+        stats: expect.objectContaining({ originalUrl: expect.any(String), originalBytes: 100 }),
+      })
+    );
+  });
+
+  it('no room for copy AND original → keeps only the file the merchant sent', async () => {
+    m.storageRoom.mockRejectedValueOnce(Object.assign(new Error('full'), { statusCode: 402 }));
+    const res = await request(app())
+      .post(url('/glb'))
+      .attach('file', Buffer.from(sampleGlb()), { filename: 'a.glb' })
+      .attach('original', Buffer.from(sampleGlb()), { filename: 'a.glb' });
+    expect(res.status).toBe(201);
+    expect(m.upload).toHaveBeenCalledTimes(1);
+    const [, , written] = m.upsertModel.mock.calls[0] as [unknown, unknown, { stats: object }];
+    expect(written.stats).not.toHaveProperty('originalUrl');
+  });
+
+  it('no room even for the original → 402, nothing stored', async () => {
+    m.storageRoom.mockRejectedValue(Object.assign(new Error('full'), { statusCode: 402 }));
+    const res = await request(app())
+      .post(url('/glb'))
+      .attach('file', Buffer.from(sampleGlb()), { filename: 'a.glb' })
+      .attach('original', Buffer.from(sampleGlb()), { filename: 'a.glb' });
+    expect(res.status).toBe(402);
+    expect(m.upload).not.toHaveBeenCalled();
   });
 
   it('a replaced model schedules the OLD object for orphan cleanup', async () => {

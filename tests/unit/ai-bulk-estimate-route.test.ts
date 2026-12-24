@@ -31,7 +31,9 @@ vi.mock('@api/middleware/auth', () => ({
   },
   authorize: () => (_q: unknown, _s: unknown, next: () => void) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   writeLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),
   adminReadLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),
   adminPollLimiter: (_q: unknown, _s: unknown, next: () => void) => next(),

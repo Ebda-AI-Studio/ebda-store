@@ -6,6 +6,7 @@ import { useLocale } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/i18n/useT';
 import { apiGet } from '@/lib/api';
+import { ErrorState } from '@/components/ErrorState';
 import { formatDateTime, formatPrice } from '@/lib/format';
 import { WalletAdjustModal } from './WalletAdjustModal';
 import {} from '@ebda/shared';
@@ -42,8 +43,8 @@ interface CustomerWalletCardProps {
   customerId: string;
   /** Owner/admin may adjust; the API enforces the same (store_admin/super_admin). */
   canAdjust: boolean;
-  /** Reports the balance up so the privacy card can warn before erasure. */
-  onBalance?: (balance: number) => void;
+  /** Reports the balance up so the privacy card can warn before erasure; null = being read. */
+  onBalance?: (balance: number | 'failed' | null) => void;
 }
 
 /**
@@ -65,6 +66,7 @@ export function CustomerWalletCard({
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adjustOpen, setAdjustOpen] = useState(false);
 
@@ -73,9 +75,12 @@ export function CustomerWalletCard({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    // unknown until this read answers: the privacy card keeps Erase off meanwhile
+    onBalance?.(null);
     const { data, error: apiError } = await apiGet<WalletPage>(base);
     if (apiError || !data) {
       setError(t('loadFailed'));
+      onBalance?.('failed');
     } else {
       setBalance(data.balance);
       setRows(data.transactions);
@@ -93,7 +98,11 @@ export function CustomerWalletCard({
   async function loadMore() {
     if (!nextCursor) return;
     setLoadingMore(true);
-    const { data } = await apiGet<WalletPage>(`${base}?cursor=${encodeURIComponent(nextCursor)}`);
+    setMoreError(null);
+    const { data, error: moreFailed } = await apiGet<WalletPage>(
+      `${base}?cursor=${encodeURIComponent(nextCursor)}`
+    );
+    if (moreFailed) setMoreError(moreFailed.message);
     if (data) {
       setRows(prev => [...prev, ...data.transactions]);
       setNextCursor(data.nextCursor);
@@ -214,6 +223,9 @@ export function CustomerWalletCard({
           </table>
           {nextCursor && (
             <div className="border-t p-3 text-center">
+              {moreError !== null && (
+                <ErrorState compact message={moreError} onRetry={() => void loadMore()} />
+              )}
               <Button type="button" variant="outline" onClick={loadMore} isLoading={loadingMore}>
                 {t('loadMore')}
               </Button>

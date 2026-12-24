@@ -45,7 +45,10 @@ vi.mock('@api/services/payment-providers/payment.factory', () => ({
     verifyWebhookDelivery: m.verify,
   },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: m.audit }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: m.audit,
+}));
 const alerts = vi.hoisted(() => ({ sendAlert: vi.fn() }));
 vi.mock('@api/services/alerts.service', () => ({
   sendAlert: (...a: unknown[]) => (alerts.sendAlert(...a), Promise.resolve(undefined)),

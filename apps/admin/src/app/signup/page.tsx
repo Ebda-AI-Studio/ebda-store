@@ -21,6 +21,7 @@ import { STATIC_PLANS } from '../../components/billing/plans';
 import { isTrialPlanCode, storePlan, type PlanSelection } from '../../components/billing/types';
 import { storeSignupSlug } from '../../components/onboarding/signup-slug';
 import { planLabel, TRIAL_PLAN_CODE } from '@/lib/plan-labels';
+import { ErrorState } from '@/components/ErrorState';
 
 /** Every document the API records at signup is shown and linked here (LEGAL_DOC_KEYS, reading order). */
 const SIGNUP_LEGAL_DOCS: readonly LegalDocKey[] = [
@@ -47,7 +48,7 @@ export default function SignupPage() {
   const tPlan = useT('onboarding.signup.plan');
   const locale = useLocale() === 'ar' ? 'ar' : 'en';
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [fields, setFields] = useState<SignupFields>({
     name: '',
     email: '',
@@ -93,8 +94,10 @@ export default function SignupPage() {
     ? STATIC_PLANS.find(p => p.code === selectedPlan.planCode)
     : undefined;
 
+  const [tokenError, setTokenError] = useState<string | null>(null);
   async function loadFormToken() {
-    const { data } = await apiGet<{ token: string }>('/api/v1/auth/merchant/signup-token');
+    const { data, error } = await apiGet<{ token: string }>('/api/v1/auth/merchant/signup-token');
+    setTokenError(data ? null : (error?.message ?? ''));
     setFormToken(data?.token ?? '');
   }
 
@@ -104,8 +107,8 @@ export default function SignupPage() {
 
   // Someone already signed in has no use for this page.
   useEffect(() => {
-    if (!authLoading && isAuthenticated) router.replace('/onboarding');
-  }, [authLoading, isAuthenticated, router]);
+    if (!authLoading && isAuthenticated) router.replace(user?.platformAdmin ? '/' : '/onboarding');
+  }, [authLoading, isAuthenticated, user?.platformAdmin, router]);
 
   function set<K extends keyof SignupFields>(key: K, value: string) {
     setFields(prev => ({ ...prev, [key]: value }));
@@ -413,6 +416,9 @@ export default function SignupPage() {
           />
         </div>
         <TurnstileWidget onToken={setTurnstileToken} language={locale} resetKey={turnstileReset} />
+        {tokenError !== null && (
+          <ErrorState compact message={tokenError} onRetry={() => void loadFormToken()} />
+        )}
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? t('submitting') : t('submit')}
         </Button>

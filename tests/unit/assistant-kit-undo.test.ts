@@ -2,7 +2,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@api/lib/definer', () => ({ insertAuditLog: async () => undefined }));
-vi.mock('@api/middleware/security', () => ({ auditLog: async () => undefined }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: async () => undefined,
+}));
 vi.mock('@api/services/feature.service', () => ({
   featureService: { isFeatureEnabled: async () => true },
 }));

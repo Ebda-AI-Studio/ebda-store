@@ -1022,6 +1022,7 @@ export class WarehouseService {
       () =>
         withMoneyTx(prisma, async tx => {
           let authoritative: number;
+          let staleParentRow = false;
 
           if (variantId) {
             const rows = await tx.$queryRaw<Array<{ inventory: number }>>`
@@ -1038,7 +1039,15 @@ export class WarehouseService {
             if (rows.length === 0) {
               throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
             }
-            authoritative = rows[0].inventory;
+            // A product with sizes holds no stock of its own (inventory-model.md): a row left on it from before goes to 0.
+            // Only with one active warehouse, where its sizes' rows are filled in; with more, nothing is moved.
+            const stale = await tx.$queryRaw<Array<{ one: number }>>`
+              SELECT 1 AS one FROM "product_variants" WHERE "product_id" = ${productId}
+                AND (SELECT COUNT(*) FROM "warehouses" WHERE "store_id" = ${storeId} AND "is_active") = 1
+              LIMIT 1
+            `;
+            staleParentRow = stale.length > 0;
+            authoritative = staleParentRow ? 0 : rows[0].inventory;
           }
 
           const sumRows = variantId
@@ -1057,6 +1066,22 @@ export class WarehouseService {
 
           if (diff === 0) {
             return { reconciled: false, diff: 0 };
+          }
+
+          // the leftover number would be lost: keep it in the stock history. Quantity 0, the sellable stock did not change.
+          if (staleParentRow && currentSum > 0) {
+            await tx.inventoryHistory.create({
+              data: {
+                productId,
+                storeId,
+                type: 'adjustment',
+                quantity: 0,
+                previousStock: currentSum,
+                newStock: currentSum,
+                reason: `Warehouse count of ${currentSum} cleared: left on a product that has sizes`,
+                reference: 'warehouse-leftover',
+              },
+            });
           }
 
           if (diff > 0) {
@@ -1180,6 +1205,22 @@ export class WarehouseService {
     let skip = 0;
     let skusReconciled = 0;
     let skusFailed = 0;
+    const reconcileOne = async (productId: string, variantId: string | null) => {
+      try {
+        const result = await WarehouseService.reconcileWarehouseStockToAggregate(
+          storeId,
+          productId,
+          variantId
+        );
+        if (result.reconciled) skusReconciled++;
+      } catch (err) {
+        skusFailed++;
+        logger.error(
+          { storeId, productId, variantId, err: err instanceof Error ? err.message : String(err) },
+          '[Warehouse] backfill reconcile: SKU failed, skipping'
+        );
+      }
+    };
 
     for (;;) {
       const skus = await prisma.warehouseStock.findMany({
@@ -1193,30 +1234,58 @@ export class WarehouseService {
 
       if (skus.length === 0) break;
 
-      for (const sku of skus) {
-        try {
-          const result = await WarehouseService.reconcileWarehouseStockToAggregate(
-            storeId,
-            sku.productId,
-            sku.variantId
-          );
-          if (result.reconciled) skusReconciled++;
-        } catch (err) {
-          skusFailed++;
-          logger.error(
-            {
-              storeId,
-              productId: sku.productId,
-              variantId: sku.variantId,
-              err: err instanceof Error ? err.message : String(err),
-            },
-            '[Warehouse] backfill reconcile: SKU failed, skipping'
-          );
-        }
-      }
+      for (const sku of skus) await reconcileOne(sku.productId, sku.variantId);
 
       if (skus.length < BATCH_SIZE) break;
       skip += BATCH_SIZE;
+    }
+
+    // Stocked items with no row yet (row 437). Only when there is exactly ONE active warehouse and the reconcile would
+    // write to it: with two or more, nobody knows where those units are. Paged by id, apart from the offset walk above.
+    const db = await storeDb(storeId);
+    const active = await db.warehouse.findMany({
+      where: { storeId, isActive: true },
+      select: { id: true },
+      take: 2,
+    });
+    const only = active.length === 1 ? active[0].id : null;
+    if (only && (await WarehouseService.resolveDefaultWarehouse(storeId))?.id === only) {
+      const rowless = { warehouseStock: { none: {} } };
+      for (let after = ''; ; ) {
+        const products = await db.product.findMany({
+          where: {
+            storeId,
+            deletedAt: null,
+            inventory: { gt: 0 },
+            variants: { none: {} },
+            ...rowless,
+            id: { gt: after },
+          },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+          take: BATCH_SIZE,
+        });
+        for (const p of products) await reconcileOne(p.id, null);
+        if (products.length < BATCH_SIZE) break;
+        after = products[products.length - 1].id;
+      }
+      for (let after = ''; ; ) {
+        const sizes = await db.productVariant.findMany({
+          where: {
+            product: { storeId, deletedAt: null },
+            isActive: true,
+            inventory: { gt: 0 },
+            ...rowless,
+            id: { gt: after },
+          },
+          select: { id: true, productId: true },
+          orderBy: { id: 'asc' },
+          take: BATCH_SIZE,
+        });
+        for (const v of sizes) await reconcileOne(v.productId, v.id);
+        if (sizes.length < BATCH_SIZE) break;
+        after = sizes[sizes.length - 1].id;
+      }
     }
 
     logger.info({ storeId, skusReconciled, skusFailed }, '[Warehouse] backfill reconcile complete');

@@ -53,9 +53,16 @@ vi.mock('@/components/mobile/DataTable', () => ({
     columns,
   }: {
     rows: Array<Record<string, unknown>>;
-    columns: Array<{ cell: (r: Record<string, unknown>) => React.ReactNode }>;
+    columns: Array<{
+      header: string;
+      className?: string;
+      cell: (r: Record<string, unknown>) => React.ReactNode;
+    }>;
   }) => (
     <div>
+      {columns.map((c, i) => (
+        <i key={i} data-col={c.header} data-class={c.className ?? ''} />
+      ))}
       {rows.map(r => (
         <div key={String(r.id)}>
           {columns.map((c, i) => (
@@ -104,6 +111,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe('inventory columns', () => {
+  it('keeps every column at every width: none is hidden by a class', async () => {
+    const { container } = render(<StockInventoryPage />);
+    await waitFor(() => expect(productCalls()).toHaveLength(1));
+    await act(async () => respond(productCalls()[0]));
+    await screen.findByText('PROD-all-1');
+    const cols = [...container.querySelectorAll('[data-col]')];
+    expect(cols.map(c => c.getAttribute('data-col'))).toEqual([
+      '',
+      'sku',
+      'name',
+      'onHand',
+      'lowStockThreshold',
+      'cost',
+      'price',
+      'salesQuantity',
+      'allowsBackorder',
+      '',
+    ]);
+    expect(cols.filter(c => /hidden/.test(c.getAttribute('data-class') ?? ''))).toEqual([]);
+  });
 });
 
 describe('inventory — one request per change, latest wins (issues 2441, 2443)', () => {

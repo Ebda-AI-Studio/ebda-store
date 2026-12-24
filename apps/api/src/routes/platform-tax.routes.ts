@@ -95,6 +95,7 @@ router.get(
 router.get(
   '/tax-verification/:storeId/change-request/file',
   ...superAdmin,
+  exportLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);

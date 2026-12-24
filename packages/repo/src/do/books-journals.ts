@@ -146,6 +146,8 @@ export function journalStockAdjustmentOp(
 }
 
 interface Cleared {
+  /** the `backorder_fills` row of this fill; absent on an event queued before fills were recorded */
+  fillId?: string;
   backorderLineId: string;
   orderItemId: string;
   qty: number;
@@ -171,7 +173,6 @@ export function journalPoReceiveOp(
       return { posted: false, skipped: 'accounting_disabled', entries: 0 };
     const inventory = systemAccountId(db, storeId, '1200');
     const ap = (po.ap_account_id as string | null) ?? systemAccountId(db, storeId, '2000');
-    const cogs = systemAccountId(db, storeId, '5000');
     const cogsVariance = systemAccountId(db, storeId, '5010');
     const poNumber = po.po_number as string;
     let entries = 0;
@@ -217,42 +218,59 @@ export function journalPoReceiveOp(
       });
       if (r.created) entries++;
     }
-    for (const c of cleared) {
-      const amount = c.actualUnitCost * c.qty;
-      if (!(amount > 0)) continue;
-      const ref = c.backorderLineId;
-      const lines: JournalLine[] = [
-        jl(cogs, amount, 0, `Deferred COGS (backorder ${ref.slice(0, 8)})`, 'backorder_lines', ref),
-        jl(inventory, 0, amount, 'Inventory out (deferred)', 'backorder_lines', ref),
-      ];
-      if (c.variance > 0) {
-        lines.push(
-          jl(
-            cogsVariance,
-            c.variance,
-            0,
-            'COGS variance (actual > estimate)',
-            'backorder_lines',
-            ref
-          ),
-          jl(inventory, 0, c.variance, 'Variance contra-inventory', 'backorder_lines', ref)
-        );
-      } else if (c.variance < 0) {
-        const p = Math.abs(c.variance);
-        lines.push(
-          jl(inventory, p, 0, 'Variance contra-inventory', 'backorder_lines', ref),
-          jl(cogsVariance, 0, p, 'COGS variance (actual < estimate)', 'backorder_lines', ref)
-        );
-      }
+    // Row 3903: the sale already booked the estimated cost of EVERY unit, backordered ones too, so a fill books only
+    // (actual - estimate) x filled quantity. A unit sold with no cost (estimate 0) gets its full cost this way.
+    const postVariance = (
+      sourceId: string,
+      ref: string,
+      variance: number,
+      postedAt: number | undefined
+    ) => {
+      if (!variance) return;
+      const amount = Math.abs(variance);
+      const memo =
+        variance > 0 ? 'COGS variance (actual > estimate)' : 'COGS variance (actual < estimate)';
+      const [debit, credit] = variance > 0 ? [cogsVariance, inventory] : [inventory, cogsVariance];
       const r = postEntry(db, {
         storeId,
         source: 'purchase_order',
-        sourceId: `bo:${ref}:cogs`,
-        memo: `Deferred COGS — backorder fulfilled by ${poNumber}`,
-        memoAr: `تكلفة بضاعة مؤجلة — تم تنفيذ الطلب المعلق بـ ${poNumber}`,
-        lines,
+        sourceId,
+        postedAt,
+        memo: `Backorder cost difference — ${poNumber}`,
+        memoAr: `فرق تكلفة طلب معلق — ${poNumber}`,
+        lines: [
+          jl(debit, amount, 0, memo, 'backorder_lines', ref),
+          jl(credit, 0, amount, memo, 'backorder_lines', ref),
+        ],
       });
       if (r.created) entries++;
+    };
+    // every recorded fill, so the nightly repost (which passes no cleared lines) recovers a lost event
+    for (const f of db.all(
+      'SELECT id, backorder_line_id, qty, unit_cost, estimate_unit_cost, received_at FROM backorder_fills WHERE store_id = ? AND po_id = ?',
+      [storeId, poId]
+    ))
+      postVariance(
+        `bo-var:${f.id as string}`,
+        f.backorder_line_id as string,
+        ((f.unit_cost as number) - (f.estimate_unit_cost as number)) * (f.qty as number),
+        docDate(f.received_at)
+      );
+    // Events queued before fills were recorded carry no fill id. A line that already has an entry of the old kind
+    // (`bo:<line>:cogs`, full cost) is left alone. Two identical in-flight fills of one line would share this key.
+    for (const c of cleared) {
+      if (c.fillId) continue;
+      const old = db.all(
+        "SELECT 1 FROM journal_entries WHERE store_id = ? AND source = 'purchase_order' AND source_id = ?",
+        [storeId, `bo:${c.backorderLineId}:cogs`]
+      )[0];
+      if (old) continue;
+      postVariance(
+        `bo-var:${c.backorderLineId}:${poId}:${c.qty}`,
+        c.backorderLineId,
+        (c.actualUnitCost - Math.max(c.estimateUnitCost, 0)) * c.qty,
+        docDate(po.received_at)
+      );
     }
     return { posted: entries > 0, entries };
   });

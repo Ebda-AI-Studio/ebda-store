@@ -10,6 +10,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { api, type Order } from '../../lib/api';
 import { AccountLoadError, loadFailure, type LoadFailure } from '../account/AccountLoadError';
+import { orderLineName } from '../../lib/order-line-name';
 import { groupOrderLinesForDisplay } from '@ebda/shared';
 import { returnPolicyCopy, returnPolicyKind } from '../../lib/return-policy-text';
 import { useNumerals } from '../../hooks/useNumerals';
@@ -47,7 +48,7 @@ const MAX_ORDER_PAGES = 20;
 
 function ReturnRequestForm({ storeId }: { storeId: string }) {
   const storeUrl = useStoreUrl();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   // AuthContext owns the "who is this?" question. This form used to ask `/auth/me` a second time
   // on its own: a second red 401 in a guest's console, and a customer whose 30-minute access token
   // had lapsed was shown the signed-out state, because a raw fetch never refreshes.
@@ -398,7 +399,9 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
                   const rows = groupOrderLinesForDisplay(order.items);
                   const first = rows[0];
                   const firstName =
-                    first?.kind === 'bundle' ? first.name : first?.item.product?.name;
+                    first?.kind === 'bundle'
+                      ? (language === 'ar' && first.nameAr) || first.name
+                      : first && orderLineName(first.item, language);
                   return {
                     value: order.id,
                     label: `#${order.orderNumber}${
@@ -449,7 +452,7 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
                       className="h-6 w-6 rounded border-input text-primary focus:ring-primary"
                     />
                     <span className="flex-1 text-sm text-foreground">
-                      {row.name}
+                      {(language === 'ar' && row.nameAr) || row.name}
                       <span className="ms-2 inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                         {t('Whole box', 'الصندوق كاملاً')}
                       </span>
@@ -467,7 +470,7 @@ function ReturnRequestForm({ storeId }: { storeId: string }) {
                       className="h-6 w-6 rounded border-input text-primary focus:ring-primary"
                     />
                     <span className="flex-1 text-sm text-foreground">
-                      {row.item.product?.name || `Item #${row.item.id.slice(0, 8)}`}
+                      {orderLineName(row.item, language) || `Item #${row.item.id.slice(0, 8)}`}
                     </span>
                     <span className="text-sm text-muted-foreground">
                       {t('Qty', 'الكمية')}: {row.item.quantity}

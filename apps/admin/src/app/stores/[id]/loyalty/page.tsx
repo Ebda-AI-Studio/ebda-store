@@ -77,10 +77,12 @@ export default function LoyaltySettingsPage() {
     return error?.message;
   }, [storeId]);
 
+  const [statsError, setStatsError] = useState<string | null>(null);
   const fetchStats = useCallback(async () => {
-    const { data } = await apiGet<{ stats: LoyaltyStats }>(
+    const { data, error } = await apiGet<{ stats: LoyaltyStats }>(
       `/api/v1/stores/${storeId}/loyalty/stats`
     );
+    setStatsError(error ? error.message : null);
     if (data) {
       setStats(data.stats || null);
     }
@@ -252,6 +254,9 @@ export default function LoyaltySettingsPage() {
         <ErrorState message={loadError} onRetry={() => void fetchAll()} />
       ) : (
         <>
+          {loyaltyEnabled && statsError !== null && (
+            <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
+          )}
           {loyaltyEnabled && stats && <LoyaltyStatsCards stats={stats} />}
 
           <div className="flex gap-2 mb-6">

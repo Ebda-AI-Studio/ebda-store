@@ -1,6 +1,6 @@
 import { getStore } from '../../lib/store-resolver';
 import { isStorefrontPwaActive } from '../../lib/pwa/pwa-active';
-import { KILL_SW, REAL_SW } from '../../lib/pwa/sw-source';
+import { KILL_SW, offlineNoticeSw, REAL_SW } from '../../lib/pwa/sw-source';
 
 /**
  * `/sw.js`: the real worker while the store's phone app is on, a kill-switch worker (install -> skipWaiting;
@@ -10,7 +10,17 @@ import { KILL_SW, REAL_SW } from '../../lib/pwa/sw-source';
  */
 export async function GET(): Promise<Response> {
   const store = await getStore();
-  return new Response(isStorefrontPwaActive(store) ? REAL_SW : KILL_SW, {
+  const offline =
+    store.pwaSettings?.offlineEnabled === false
+      ? ''
+      : offlineNoticeSw(
+          store.name ?? '',
+          store.nameAr,
+          (store.settings as Record<string, unknown> | undefined)?.defaultLanguage === 'en'
+            ? 'en'
+            : 'ar'
+        );
+  return new Response(isStorefrontPwaActive(store) ? REAL_SW + offline : KILL_SW, {
     headers: {
       'Content-Type': 'application/javascript; charset=utf-8',
       'Cache-Control': 'no-cache, max-age=0, must-revalidate',

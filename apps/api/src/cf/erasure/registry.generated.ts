@@ -75,6 +75,9 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
       user_agent: null,
     },
   },
+  backorder_fills: {
+    kind: 'no-pii',
+  },
   backorder_lines: {
     kind: 'no-pii',
   },
@@ -85,6 +88,9 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
     kind: 'no-pii',
   },
   blog_posts: {
+    kind: 'no-pii',
+  },
+  books_outbox: {
     kind: 'no-pii',
   },
   bulk_ai_jobs: {
@@ -257,6 +263,12 @@ export const GENERATED_STORE_DO_REGISTRY: Record<string, TableClass> = {
     kind: 'no-pii',
   },
   fx_rate_entries: {
+    kind: 'store-owned',
+  },
+  gateway_payout_lines: {
+    kind: 'store-owned',
+  },
+  gateway_payouts: {
     kind: 'store-owned',
   },
   gold_rate_settings: {
@@ -650,6 +662,8 @@ export const GENERATED_MERCHANT_PII_PLAN: Array<{ table: string; columns: string
   { table: 'eta_connections', columns: ['address', 'credentials_enc'] },
   { table: 'expenses', columns: ['approved_by', 'created_by'] },
   { table: 'fx_rate_entries', columns: ['recorded_by'] },
+  { table: 'gateway_payout_lines', columns: ['cancelled_by'] },
+  { table: 'gateway_payouts', columns: ['created_by', 'undone_by'] },
   { table: 'gold_rate_settings', columns: ['updated_by'] },
   { table: 'gold_rates', columns: ['created_by', 'decided_by'] },
   { table: 'inventory_history', columns: ['created_by'] },

@@ -1,5 +1,6 @@
 import { z } from 'zod/v3';
 import { AppError } from '../../middleware/error-handler';
+import { storeStock } from '../../lib/repo-factory';
 import { getSystemAccountIdByCode } from './account.service';
 import { postManualEntry, type JournalLineInput } from './journal.service';
 
@@ -67,6 +68,8 @@ export const payoutSchema = z.object({
   feeMinor: z.number().int().min(0).default(0),
   postedAt: z.string().datetime().optional(),
   reference: z.string().trim().max(120).optional(),
+  /** set after a 409 PAYOUT_ALREADY_IMPORTED: this is another deposit than the imported one */
+  confirmSeparate: z.boolean().default(false),
 });
 
 export async function postPayout(
@@ -77,6 +80,22 @@ export async function postPayout(
 ): Promise<Awaited<ReturnType<typeof postManualEntry>>> {
   const feeAccountId = await getSystemAccountIdByCode(storeId, '5800');
   const lines = buildPayoutLines({ ...input, feeAccountId });
+  // the same deposit may be in the books already from a settlement file (row 629); the import asks the same the other way round
+  if (!input.confirmSeparate) {
+    const twin = await (
+      await storeStock(storeId)
+    )?.gatewayPayoutTwin({
+      net: input.grossMinor - input.feeMinor,
+      date: input.postedAt ? new Date(input.postedAt) : new Date(),
+    });
+    if (twin)
+      throw new AppError(
+        409,
+        'PAYOUT_ALREADY_IMPORTED',
+        'A payout of this amount was already imported from a settlement file. Confirm that this is another deposit.',
+        { payoutId: twin.payoutId, payoutRef: twin.payoutRef }
+      );
+  }
   return postManualEntry(
     {
       storeId,

@@ -101,6 +101,17 @@ type GeminiCallResult =
   | { ok: true; body: GeminiRestResponse }
   | { ok: false; status: number; errorMessage?: string };
 
+/** The answer is a 502 whatever Gemini said; its own status travels as the (safe) cause, for the scan's failure note. */
+function geminiApiError(call: { status: number; errorMessage?: string }): AppError {
+  const err = new AppError(
+    502,
+    'GEMINI_API_ERROR',
+    call.errorMessage ?? `Gemini API returned HTTP ${call.status}`
+  );
+  err.cause = { status: call.status };
+  return err;
+}
+
 /** Untrusted third-party response — every accessor is defensive by design,
  * same spirit as `detectCitation` in `provider.ts`. */
 function extractText(response: GeminiRestResponse): string {
@@ -154,20 +165,12 @@ export class GeminiAnswerEngineProvider implements AnswerEngineProvider {
 
         const fallback = await this.callGemini(prompt, []);
         if (!fallback.ok) {
-          throw new AppError(
-            502,
-            'GEMINI_API_ERROR',
-            fallback.errorMessage ?? `Gemini API returned HTTP ${fallback.status}`
-          );
+          throw geminiApiError(fallback);
         }
         response = fallback.body;
         grounded = false;
       } else {
-        throw new AppError(
-          502,
-          'GEMINI_API_ERROR',
-          groundedCall.errorMessage ?? `Gemini API returned HTTP ${groundedCall.status}`
-        );
+        throw geminiApiError(groundedCall);
       }
 
       const text = extractText(response);

@@ -212,11 +212,13 @@ export default function BundlesPage() {
 
       const productById = new Map<string, { trackInventory: boolean; totalInventory: number }>();
       if (productIds.length > 0) {
-        const { data } = await apiGet<{
+        const { data, error: stockError } = await apiGet<{
           products: Array<{ id: string; trackInventory: boolean; totalInventory: number }>;
         }>(
           `/api/v1/stores/${storeId}/products?ids=${productIds.join(',')}&limit=${productIds.length}`
         );
+        // A failed read is not "no stock": the preview would show the bundle as sold out.
+        if (stockError) throw new Error(stockError.message || t('loadFailed'));
         for (const p of data?.products ?? []) productById.set(p.id, p);
       }
 
@@ -226,9 +228,10 @@ export default function BundlesPage() {
       const variantInventoryById = new Map<string, number>();
       await Promise.all(
         variantProductIds.map(async pid => {
-          const { data } = await apiGet<{ variants: Array<{ id: string; inventory: number }> }>(
-            `/api/v1/stores/${storeId}/products/${pid}/variants`
-          );
+          const { data, error: stockError } = await apiGet<{
+            variants: Array<{ id: string; inventory: number }>;
+          }>(`/api/v1/stores/${storeId}/products/${pid}/variants`);
+          if (stockError) throw new Error(stockError.message || t('loadFailed'));
           for (const v of extractVariantOptions(data)) variantInventoryById.set(v.id, v.inventory);
         })
       );
@@ -290,6 +293,8 @@ export default function BundlesPage() {
       });
       setSlugTouched(true); // editing an existing slug should never auto-rewrite
       setShowModal(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('loadFailed'));
     } finally {
       setLoadingDetail(false);
     }
