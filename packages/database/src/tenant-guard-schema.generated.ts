@@ -121,6 +121,8 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
       providerActivationRequests: 'ProviderActivationRequest',
       trustRequests: 'TrustRequest',
       codRemittances: 'CodRemittance',
+      gatewayPayouts: 'GatewayPayout',
+      gatewayPayoutLines: 'GatewayPayoutLine',
       pageRevisions: 'StorePageRevision',
       productModels: 'ProductModel',
       sizeCharts: 'SizeChart',
@@ -845,6 +847,24 @@ export const TENANT_GUARD_SCHEMA: readonly TenantGuardModel[] = [
     relations: {
       store: 'Store',
       shipment: 'Shipment',
+    },
+  },
+  {
+    name: 'GatewayPayout',
+    table: 'gateway_payouts',
+    storeId: true,
+    relations: {
+      store: 'Store',
+      lines: 'GatewayPayoutLine',
+    },
+  },
+  {
+    name: 'GatewayPayoutLine',
+    table: 'gateway_payout_lines',
+    storeId: true,
+    relations: {
+      payout: 'GatewayPayout',
+      store: 'Store',
     },
   },
   {

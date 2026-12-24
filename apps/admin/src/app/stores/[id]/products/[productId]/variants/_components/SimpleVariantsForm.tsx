@@ -430,6 +430,9 @@ export function SimpleVariantsForm({
 
       const populated = rows.filter(r => r.value.trim());
 
+      // A removed size the server kept is still on sale, so it counts as not saved.
+      let notRemoved = 0;
+
       // 1. Ensure exactly one option exists. Create when missing.
       let optionId = primaryOption?.id ?? null;
       if (!optionId) {
@@ -499,7 +502,9 @@ export function SimpleVariantsForm({
           }
         }
         for (const v of values) {
-          if (!claimed.has(v.id)) await apiDelete(`${valuesUrl}/${v.id}`);
+          if (claimed.has(v.id)) continue;
+          const { error: removeErr } = await apiDelete(`${valuesUrl}/${v.id}`);
+          if (removeErr) notRemoved++;
         }
       }
 
@@ -520,7 +525,7 @@ export function SimpleVariantsForm({
         const ov = v.optionValues.find(o => o.optionId === optionId);
         if (ov) valueToVariant.set(ov.value.trim().toLowerCase(), v);
       }
-      let failed = 0;
+      let failed = notRemoved;
       await Promise.all(
         populated.map(async row => {
           const v =
@@ -540,7 +545,7 @@ export function SimpleVariantsForm({
       } else {
         toastError(
           t('partialFailTitle'),
-          t('partialFailDescription', { failed, total: populated.length })
+          t('partialFailDescription', { failed, total: populated.length + notRemoved })
         );
       }
       await onSaved();

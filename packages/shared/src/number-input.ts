@@ -52,6 +52,17 @@ export function readMinor(raw: string): NumberRead<number> {
   return { kind: 'ok', value: minor };
 }
 
+/**
+ * REFUND-FIXES-1222 (1): what the refund amount box of the admin and staff apps holds, against all that is left (`cap`, minor units).
+ * `text` null = not touched, which keeps the window's ordinary whole refund.
+ */
+export function readRefundAmount(text: string | null, cap: number) {
+  if (text === null) return { minor: cap, lowered: false, invalid: false };
+  const read = readMinor(text);
+  const minor = read.kind === 'ok' ? read.value : 0;
+  return { minor, lowered: minor !== cap, invalid: minor < 1 || minor > cap };
+}
+
 /** A signed decimal such as a percentage ("-10", "2.5"), up to `decimals` decimals; a float is fine here (not money). */
 export function readSigned(raw: string, decimals = 1): NumberRead<number> {
   if (raw.trim() === '') return { kind: 'empty' };

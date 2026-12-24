@@ -35,7 +35,10 @@ vi.mock('../../../jobs/store-scope', () => ({ acrossOpts: vi.fn(), alarmStoreId:
 vi.mock('../../../repo-factory', () => ({ storeMoney: vi.fn(), storeRepo: vi.fn() }));
 vi.mock('../../../postgres-present', () => ({ postgresRemovedOnThisWorker: vi.fn() }));
 vi.mock('../../../logger', () => ({ default: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
-vi.mock('../../../../middleware/security', () => ({ auditLog: vi.fn() }));
+vi.mock('../../../../middleware/security', async () => ({
+  ...(await import('../../../../middleware/__tests__/open-limiters.js')).openLimiters,
+  auditLog: vi.fn(),
+}));
 vi.mock('../../../../services/search-log.service', () => ({
   purgeSearchLogAcrossStores: vi.fn(),
   SEARCH_LOG_RETENTION_DAYS: 90,

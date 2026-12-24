@@ -30,7 +30,10 @@ vi.mock('@api/middleware/require-mfa', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: h.audit }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: h.audit,
+}));
 vi.mock('@api/utils/store-helpers', () => ({ getAuthUser: (req: any) => req.user }));
 vi.mock('@api/lib/wa/link', () => ({
   WhatsAppLinkService: { setLinked: h.setLinked },

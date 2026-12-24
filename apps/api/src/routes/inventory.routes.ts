@@ -18,6 +18,8 @@ import {
   getCountSession,
 } from '../services/barcode-scan.service';
 
+import { adminReadLimiter } from '../middleware/security';
+
 const router = Router();
 
 // Per-route feature gates — each inventory endpoint checks the appropriate
@@ -62,6 +64,7 @@ const bulkAdjustSchema = z.object({
 router.get(
   '/:storeId/inventory/stats',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   requireFeature('inventory.basic'),
@@ -84,6 +87,7 @@ router.get(
 router.get(
   '/:storeId/inventory/products',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   requireFeature('inventory.basic'),
@@ -115,6 +119,7 @@ router.get(
 router.get(
   '/:storeId/inventory/alerts',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   requireFeature('inventory.stock_alerts'),
@@ -262,6 +267,7 @@ router.put(
 router.get(
   '/:storeId/inventory/products/:productId/history',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   requireFeature('inventory.basic'),
@@ -289,6 +295,7 @@ router.get(
 router.get(
   '/:storeId/inventory/history',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin', 'staff'),
   requireStoreAccess,
   requireFeature('inventory.basic'),
@@ -347,6 +354,7 @@ const submitCountLineSchema = z.object({
 router.get(
   '/:storeId/inventory/lookup',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.barcode'),
@@ -404,6 +412,7 @@ router.post(
 router.get(
   '/:storeId/inventory/orders/:orderId/pick-progress',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.barcode'),
@@ -450,6 +459,7 @@ router.post(
 router.get(
   '/:storeId/inventory/count-sessions',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.barcode'),
@@ -493,6 +503,7 @@ router.post(
 router.get(
   '/:storeId/inventory/count-sessions/:sessionId',
   authenticate,
+  adminReadLimiter,
   authorize('store_admin', 'super_admin'),
   requireStoreAccess,
   requireFeature('inventory.barcode'),

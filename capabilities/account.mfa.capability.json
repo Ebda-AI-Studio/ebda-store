@@ -37,7 +37,7 @@
   ],
   "edgeCases": [
     "Many owner routes (settings, finance, staff, pages) refuse until MFA is enrolled",
-    "Lost device: recovery is a staff script (mfa-reset, runbook mfa-recovery) - lockout path",
+    "Lost device: sign in with a passkey or a recovery code; without either, store admin or staff reset it themselves after a 24 h wait, platform super admins cannot (runbook mfa-recovery) - lockout path",
     "Time drift on phone makes codes fail",
     "Mobile: admin pages are responsive; Arabic/RTL: numbers and mixed Arabic/English text must render correctly (Arabic-Indic digits normalised on input)",
     "Concurrency: preview carries the etag/version read; if data changed before apply the assistant re-previews instead of applying",

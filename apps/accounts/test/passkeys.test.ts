@@ -222,11 +222,16 @@ describe('passkeys', () => {
     await env.DB.prepare(`UPDATE users SET status = 'suspended' WHERE id = ?1`).bind(u.id).run();
     expect((await passkeyLogin(auth, u.id)).status).toBe(401);
     await env.DB.prepare(`UPDATE users SET status = 'active' WHERE id = ?1`).bind(u.id).run();
+    // the only second factor is removed with that factor (PASSKEY-2ND-1222), not with the password
+    const signedIn = (await (await passkeyLogin(auth, u.id)).json()) as {
+      data: { access_token: string };
+    };
     expect(
       (
         await call(`/passkeys/${id}/delete`, {
-          json: { password: u.password },
-          bearer: s.body.access_token,
+          json: {},
+          bearer: signedIn.data.access_token,
+          headers: hdr(),
         })
       ).status
     ).toBe(200);

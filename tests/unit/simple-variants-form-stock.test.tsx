@@ -334,6 +334,23 @@ describe('SimpleVariantsForm stock', () => {
     expect(api.del).not.toHaveBeenCalled();
   });
 
+  it('a size the server refused to remove is not reported as saved', async () => {
+    // The option still holds L and no row does, so Save removes it.
+    const two = all().slice(0, 2);
+    api.get.mockImplementation(async (url: string) =>
+      url.includes('/admin/stores/')
+        ? { data: { store: {} } }
+        : { data: { product, options: [option], variants: two } }
+    );
+    api.del.mockResolvedValue({ data: null, error: { code: 'X', message: 'no', status: 400 } });
+    render(ui(two, vi.fn()));
+    await act(async () => {
+      fireEvent.click(saveButton());
+    });
+    expect(await screen.findByText(/partialFailDescription.*"failed":1.*"total":3/)).toBeTruthy();
+    expect(screen.queryByText(/savedTitle/)).toBeNull();
+  });
+
   it("clearing a saved size's name blocks Save: it is not a removal", () => {
     render(ui(all(), vi.fn()));
     fireEvent.change(document.querySelector('input[id^="variant-name-"]') as HTMLInputElement, {

@@ -17,9 +17,10 @@ vi.mock('@api/lib/repo-factory', () => ({
       .fn()
       .mockResolvedValue({ refundable: 5000, coversWholeOrder: false, lines: [] }),
   }),
-  storeDb: vi
-    .fn()
-    .mockResolvedValue({ return: { findFirst: (...a: unknown[]) => returnFindFirst(...a) } }),
+  storeDb: vi.fn().mockResolvedValue({
+    return: { findFirst: (...a: unknown[]) => returnFindFirst(...a) },
+    orderEvent: { findMany: async () => [] },
+  }),
 }));
 vi.mock('@api/services/payment-providers/payment.factory', () => ({
   PaymentService: {},
@@ -40,7 +41,7 @@ import { AppError } from '@api/middleware/error-handler';
 const DATA = {
   orderId: 'o1',
   reason: 'damaged',
-  refundMethod: 'card',
+  refundMethod: 'original_payment',
   items: [{ orderItemId: 'i1', quantity: 1, restock: false }],
 };
 

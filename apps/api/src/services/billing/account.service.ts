@@ -83,6 +83,7 @@ import {
 } from './charge-amount';
 import { storeUpdate, storeUpdateMany } from '../../lib/repo-factory';
 import { notifyStandingChanged } from '../../lib/wa/standing-state';
+import { enqueuePlatformPaymentAlert } from '../../lib/platform-payment-alert';
 import { releaseInstapayReference, withClaimReleases } from '../../lib/instapay-ref-claim';
 
 type Tx = Prisma.TransactionClient;
@@ -1939,8 +1940,6 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Ma
   // Also for a replay: it may just have written the plan that the first try could not (the heal above).
   await afterPlanChange(input.storeId);
   if (!result.duplicate) {
-    // the approved receipts' screenshots are deleted now that the approval has committed (M-003; a miss is retried weekly)
-    await InstapayReceiptService.deleteImages(input.storeId, result.approvedReceiptIds ?? []);
     await reconcileStoreAccess(input.storeId);
     await runBillingEffects([
       {
@@ -2265,7 +2264,10 @@ export const submitSubscriptionReceipt = async (
   const out = await withClaimReleases(() => submitSubscriptionReceiptInner(args));
   // INSTAPAY-AUTO-1: ask the auto-confirm job to decide, AFTER the claim committed. Never throws (fail-fast inside) and never blocks the merchant.
   const { enqueueAutoConfirm } = await import('./instapay-auto-confirm.service.js');
-  await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => undefined);
+  const auto = await enqueueAutoConfirm(args.storeId, out.claim.id).catch(() => 'failed' as const);
+  // Nobody but a person will decide this one (auto-confirm is off, or could not be asked): alert the operator now. When the decision job
+  // was asked, that job alerts if it leaves the payment to a person, so an automatically confirmed payment never asks for a review.
+  if (auto !== 'queued') await enqueuePlatformPaymentAlert(args.storeId, out.claim.id);
   return out;
 };
 

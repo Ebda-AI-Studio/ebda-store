@@ -1,5 +1,6 @@
 import { MoneyError, type SyncSql } from './sync-sql';
 import { backorderCancelAllocation } from './returns';
+import { refundableBalance } from './refundable';
 
 /**
  * `cancelBackorder` on a StoreDO store (Ruling NZ-FEAT-1): the Postgres service's ONE transaction, as ONE `transactionSync`
@@ -154,9 +155,13 @@ export function backorderCancelOp(db: SyncSql, storeId: string, a: Record<string
 
   // what the cancel gives back, in this section, BEFORE the marker (excluded by key anyway): stored on the marker so a replay
   // answers these exact figures
-  const { refundAmount, notify } = backorderCancelAllocation(db, storeId, orderId, refundKey, [
-    { orderItemId, quantity },
-  ]);
+  const { refundAmount, notify, booksWait } = backorderCancelAllocation(
+    db,
+    storeId,
+    orderId,
+    refundKey,
+    [{ orderItemId, quantity }]
+  );
 
   // 4. the durable marker
   db.run(
@@ -175,6 +180,9 @@ export function backorderCancelOp(db: SyncSql, storeId: string, a: Record<string
         stockRestored,
         refundAmount,
         notify,
+        booksWait,
+        // what had already been given back when the line was cancelled: a later payback is measured from here
+        ...(booksWait ? { refundedBefore: refundableBalance(db, storeId, orderId).refunded } : {}),
       }),
       now,
     ]

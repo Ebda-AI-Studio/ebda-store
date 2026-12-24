@@ -24,16 +24,16 @@ describe('model-split.json', () => {
     }
   });
 
-  it('matches the plan totals (169 models: 34 d1 + 124 store-do + 7 analytics + 1 drop + 4 identity; WhatsAppTemplate dropped by #223; StoreWhatsAppLink and StoreWhatsAppConsent added by #218; EtaConnection and EtaReceipt added by the ETA e-receipt connector; StaffInvite added by the identity invitations, d1; TrustRequest added by self-service trust and support, d1; AiReplaceBackup added by the AI replace undo history, store-do; QrScanDaily added by the QR scan counter, analytics; CatalogImportJob, CatalogImportFile and CatalogImportItem added by the catalogue import, store-do; ShopifyImportJob and ShopifyImportItem added by the Shopify cloner, store-do; InstapayAutoConfirmation added by INSTAPAY-AUTO-1; AiCallMeter and AiCallMeterDaily added by COST-MEASURE-1217, d1)', () => {
+  it('matches the plan totals (171 models: 34 d1 + 126 store-do + 7 analytics + 1 drop + 4 identity; WhatsAppTemplate dropped by #223; StoreWhatsAppLink and StoreWhatsAppConsent added by #218; EtaConnection and EtaReceipt added by the ETA e-receipt connector; StaffInvite added by the identity invitations, d1; TrustRequest added by self-service trust and support, d1; AiReplaceBackup added by the AI replace undo history, store-do; QrScanDaily added by the QR scan counter, analytics; CatalogImportJob, CatalogImportFile and CatalogImportItem added by the catalogue import, store-do; ShopifyImportJob and ShopifyImportItem added by the Shopify cloner, store-do; InstapayAutoConfirmation added by INSTAPAY-AUTO-1; AiCallMeter and AiCallMeterDaily added by COST-MEASURE-1217, d1; GatewayPayout and GatewayPayoutLine added by the card-company payouts, store-do)', () => {
     const count = (t: string) => Object.values(split).filter(v => v.target === t).length;
-    expect(Object.keys(split).length).toBe(169);
+    expect(Object.keys(split).length).toBe(171);
     expect([
       count('d1'),
       count('store-do'),
       count('analytics'),
       count('drop'),
       count('identity'),
-    ]).toEqual([34, 129, 1, 1, 4]);
+    ]).toEqual([34, 131, 1, 1, 4]);
   });
 
   it('keeps identity out of the platform database (Ruling ID-1: owned by the ebda-identity track)', () => {

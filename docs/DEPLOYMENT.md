@@ -628,15 +628,7 @@ This is a deliberate tradeoff: locking every user out during a Redis outage is w
 
 ### Recovery
 
-If a super-admin loses their authenticator and backup codes, use the CLI reset script as a last resort:
-
-```bash
-# Production — provide the non-pooled DIRECT_URL
-DIRECT_URL="postgresql://..." npx tsx scripts/mfa-reset.ts user@example.com
-# Expected: MFA reset for user@example.com: 1 row(s)
-```
-
-The script clears MFA fields and increments `tokenVersion`, forcing re-login on all devices. Full procedure: `docs/runbooks/mfa-recovery.md`.
+A person who lost their authenticator signs in with a passkey or a recovery code. Without either, a store admin or staff member removes two-step sign-in themselves after a 24 hour wait ("Lost your device?" on the sign-in page); platform super admins have no way back today. `scripts/mfa-reset.ts` changes the old database, not the identity service. Full procedure: `docs/runbooks/mfa-recovery.md`.
 
 ---
 

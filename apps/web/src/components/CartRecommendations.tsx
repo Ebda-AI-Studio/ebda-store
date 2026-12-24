@@ -4,8 +4,8 @@ import { useState, useEffect } from 'react';
 import type { RecommendedProduct } from '../hooks/useProductRecommendations';
 import { useCart } from '../contexts/CartContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useStore, useStoreUrl } from '../contexts/StoreContext';
-import { useTemplateComponents } from '../hooks/useTemplateComponents';
+import { useStore, useStoreUrl, useStoreTemplate } from '../contexts/StoreContext';
+import { StorefrontProductCard } from '../templates/shared/StorefrontProductCard';
 import { API_URL } from '@/lib/api';
 import { recommendedToTemplateProduct } from '../templates/adapters';
 
@@ -19,9 +19,11 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
   const [isLoading, setIsLoading] = useState(true);
   const { addItem, items: cartItems } = useCart();
   const { language, t } = useLanguage();
-  const { store } = useStore();
+  const { store, layout } = useStore();
   const storeUrl = useStoreUrl();
-  const { components: T, isLoading: templateLoading } = useTemplateComponents();
+  const templateId = useStoreTemplate();
+  // The merchant's price switch only: the card's size and frame settings shape the upright card, not a row.
+  const productCardDefaults = layout?.productCardDefaults;
   const isRtl = language === 'ar';
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
     };
   }, [storeId, productIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (isLoading || products.length === 0 || !T || templateLoading) return null;
+  if (isLoading || products.length === 0) return null;
 
   const cartQuantities: Record<string, number> = {};
   for (const item of cartItems) cartQuantities[item.productId] = item.quantity;
@@ -103,15 +105,27 @@ export function CartRecommendations({ storeId, productIds }: CartRecommendations
       <p className="mt-1 mb-4 text-sm text-muted-foreground">
         {t('Recommended based on your cart', 'موصى به بناءً على سلتك')}
       </p>
-      <T.ProductGrid
-        products={products.map(recommendedToTemplateProduct)}
-        isRtl={isRtl}
-        currency={store.currency}
-        columns={4}
-        cartQuantities={cartQuantities}
-        onAddToCart={handleAdd}
-        urlPrefix={storeUrl('')}
-      />
+      {/* Row 3517 e: the template's full-width grid left empty columns and a tall block under the cart for 1 to 3
+          products. One compact row each (the card's own `row` layout): a short list has no holes. */}
+      <div className={`grid gap-3 ${products.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+        {products.map(p => (
+          <StorefrontProductCard
+            key={p.id}
+            orientation="row"
+            product={recommendedToTemplateProduct(p)}
+            isRtl={isRtl}
+            currency={store.currency}
+            // Dahab's own card has no row layout: the shared card draws its rows.
+            pack={templateId === 'dahab' ? undefined : templateId}
+            showCardPrice={
+              store.theme?.showPriceOnCards === false ? false : productCardDefaults?.showCardPrice
+            }
+            urlPrefix={storeUrl('')}
+            onAddToCart={handleAdd}
+            quantityInCart={cartQuantities[p.id]}
+          />
+        ))}
+      </div>
     </div>
   );
 }

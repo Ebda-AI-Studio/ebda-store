@@ -57,7 +57,7 @@ export function isOwnerLeavingRoute(method: string, path: string): boolean {
  * a refund in the body.
  */
 const ORDER_MONEY_BACK_RE =
-  /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/(?:refund-via-provider|instapay-refund|refund-match-claim|refresh-refund-status)\/?$/i;
+  /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/(?:refund-via-provider|partial-refund|instapay-refund|refund-match-claim|refresh-refund-status|backorder-paybacks\/[^/]+)\/?$/i;
 const ORDER_STATUS_RE = /^(?:\/api\/v\d+)?\/stores\/[^/]+\/orders\/[^/]+\/status\/?$/i;
 // pq-allow(unused-export): exported for unit tests
 export function isCustomerMoneyBackRoute(method: string, path: string, body?: unknown): boolean {

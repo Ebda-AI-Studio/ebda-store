@@ -285,6 +285,7 @@ export function toReceiptView(r: ReceiptRow): InstapayReceiptView {
     submittedAt: r.submittedAt?.toISOString() ?? null,
     reviewedAt: r.reviewedAt?.toISOString() ?? null,
     imageDeletedAt: r.imageDeletedAt?.toISOString() ?? null,
+    ...(r.personalScrubbedAt && !r.imageDeletedAt ? { imageLocked: true } : {}),
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -311,6 +312,12 @@ function freeClaimsAfterCommit(
       .map(r => ({ referenceKey: r.referenceKey, storeId, receiptId: r.id }))
   );
 }
+
+/**
+ * No status lets a picture go (LEGAL-KEEP-REJECTED-1223): a picture that proves real money can read `rejected` (the order was
+ * confirmed afterwards, or an add-on transfer was refunded). Naming a status here again needs a recorded decision.
+ */
+const DELETABLE_IMAGE_STATUS: string | null = null;
 
 export class InstapayReceiptService {
   /** The money client when this is an ORDER receipt of a store on its Durable Object (Ruling INSTAPAY-DO-1), else null. */
@@ -964,8 +971,7 @@ export class InstapayReceiptService {
   }
 
   /**
-   * A human approved the payment: mark the submitted receipts approved and return their ids so the CALLER deletes the
-   * screenshots AFTER its transaction commits (`deleteImages`). Two callers: the merchant's confirm of an order payment
+   * A human approved the payment: mark the submitted receipts approved and return their ids. Screenshots are kept. Two callers: the merchant's confirm of an order payment
    * (all the order's submitted receipts) and the super-admin's recorded manual payment (the receipts of the claims it settles).
    */
   static async approveSubmitted(
@@ -988,14 +994,14 @@ export class InstapayReceiptService {
     return rows.map(r => r.id);
   }
 
-  /** After the approving transaction committed: delete the screenshots (each failure is retried by the retention sweep). */
+  /** Delete the screenshots of these receipts, where `deleteImage` allows it (a shopper's erasure). */
   static async deleteImages(storeId: string, receiptIds: string[]): Promise<void> {
     for (const id of receiptIds) await this.deleteImage(storeId, id);
   }
 
   /**
-   * Delete the stored screenshot (idempotent) and record it. Never throws: the retention sweep retries a miss.
-   * A rejected one is never deleted: the order may be confirmed afterwards, or the transfer refunded.
+   * Delete the stored screenshot and record it, for a status that allows it: today none does (see above), whoever asks.
+   * Never throws.
    */
   static async deleteImage(storeId: string, receiptId: string): Promise<boolean> {
     try {
@@ -1010,7 +1016,7 @@ export class InstapayReceiptService {
           }
         );
         if (mine) {
-          if (mine.imageDeletedAt || mine.status === 'rejected') return false;
+          if (mine.imageDeletedAt || mine.status !== DELETABLE_IMAGE_STATUS) return false;
           await StorageService.deletePrivate(mine.storageKey);
           await money.receiptImageDeleted({ receiptId });
           return true;
@@ -1022,7 +1028,7 @@ export class InstapayReceiptService {
           select: { storageKey: true, imageDeletedAt: true, status: true },
         })
       );
-      if (!row || row.imageDeletedAt || row.status === 'rejected') return false;
+      if (!row || row.imageDeletedAt || row.status !== DELETABLE_IMAGE_STATUS) return false;
       await StorageService.deletePrivate(row.storageKey);
       await withStore(storeId, () =>
         prisma.instapayReceipt.updateMany({
@@ -1042,8 +1048,7 @@ export class InstapayReceiptService {
 
   /**
    * Retention (M-025), run by the weekly data-retention job:
-   *  - screenshots: approved and not yet deleted (a missed post-commit delete) -> deleted; voided 30 days after the
-   *    decision; rejected never; drafts and failed uploads 30 days after creation. Each is recorded in `image_deleted_at`.
+   *  - screenshots: none is deleted.
    *  - personal fields (payer / receiver / note / the AI-read JSON): scrubbed 180 days after a final decision
    *    (approved, rejected, voided) and recorded in `personal_scrubbed_at`. The amount, reference, transfer time, flags and
    *    status stay: they are the financial evidence behind the payment, kept with it (docs/RETENTION.md).
@@ -1054,7 +1059,6 @@ export class InstapayReceiptService {
     only?: string
   ): Promise<{ images: number; scrubbed: number }> {
     const day = 86_400_000;
-    const imageCut = new Date(now.getTime() - 30 * day);
     const personalCut = new Date(now.getTime() - 180 * day);
     // An ALARM run (`only` = the store) sweeps that one store on the backend it lives on; a cron run sweeps the Postgres stores.
     const onlyIsDo = only ? (await storeRepo(only)).backend === 'do' : false;
@@ -1062,25 +1066,6 @@ export class InstapayReceiptService {
       ? []
       : await acrossStores(
           async storeId => {
-            const imgs = await prisma.instapayReceipt.findMany({
-              where: {
-                storeId,
-                imageDeletedAt: null,
-                OR: [
-                  { status: 'approved' },
-                  { status: 'voided', reviewedAt: { lt: imageCut } },
-                  { status: 'draft', createdAt: { lt: imageCut } },
-                  // proof nobody ever decided on (an order cancelled outside confirm / reject, a claim left pending)
-                  { status: 'submitted', submittedAt: { lt: new Date(now.getTime() - 90 * day) } },
-                  // an erasure scrubbed it but its immediate delete missed (the delete runs after the erasure commits)
-                  { personalScrubbedAt: { not: null }, status: { not: 'rejected' } },
-                ],
-              },
-              select: { id: true },
-              take: 500,
-            });
-            let images = 0;
-            for (const r of imgs) if (await this.deleteImage(storeId, r.id)) images++;
             const scrub = await prisma.instapayReceipt.updateMany({
               where: {
                 storeId,
@@ -1095,7 +1080,7 @@ export class InstapayReceiptService {
               },
               data: SCRUBBED_PERSONAL_FIELDS(now),
             });
-            return { images, scrubbed: scrub.count };
+            return { images: 0, scrubbed: scrub.count };
           },
           {
             onStoreError: (storeId, err) =>
@@ -1116,7 +1101,6 @@ export class InstapayReceiptService {
         if (!money) continue;
         const r = await money.receiptSweep();
         total.scrubbed += r.scrubbed;
-        for (const d of r.dueImages) if (await this.deleteImage(storeId, d.id)) total.images++;
       } catch (err) {
         logger.error({ err, storeId }, '[instapay-receipt] retention failed (durable object)');
       }
@@ -1144,9 +1128,7 @@ export class InstapayReceiptService {
       where: { storeId, id: { in: rows.map(r => r.id) } },
       data: SCRUBBED_PERSONAL_FIELDS(new Date()),
     });
-    // The screenshots are NOT deleted here: this runs inside the erasure transaction, and an object delete before its
-    // commit would lose the evidence if the erasure rolls back (and race the commit). The rows are marked
-    // (`personal_scrubbed_at`) and the next retention sweep deletes their images.
+    // The screenshots are kept. The rows are marked (`personal_scrubbed_at`), which locks each picture.
     return res.count;
   }
 

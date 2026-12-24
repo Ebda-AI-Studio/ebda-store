@@ -24,6 +24,7 @@ export function auditActionLabel(raw: string | null | undefined, t: Lookup): str
 }
 
 /** "shipping_carrier_config.default_set" / "jumpBps" -> "Shipping carrier config default set" / "Jump bps": the last resort for a key with no label. */
+// pq-allow(unused-export): the label tests read it directly (tests/unit/activity-log-labels.test.ts)
 export function humanizeAuditKey(raw: string | null | undefined): string {
   const words = String(raw ?? '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -48,6 +49,26 @@ export function activityEntityLabel(raw: string | null | undefined, t: Lookup): 
   const k = auditKey(raw);
   if (k && t.has(`entityLabels.${k}`)) return t(`entityLabels.${k}`);
   return humanizeAuditKey(raw) || t('entityOther');
+}
+
+/**
+ * One "name: value" detail of an activity row in the reader's language. A detail with no label still shows, under its key's
+ * words: a fact is never dropped from the log. Free text (a reason, a number) stays as written.
+ */
+export function activityDetail(
+  key: string,
+  value: string | number | boolean | null,
+  t: Lookup
+): string {
+  const label = t.has(`detailLabels.${key}`)
+    ? t(`detailLabels.${key}`)
+    : humanizeAuditKey(key) || key;
+  const raw = String(value);
+  // a word can mean two things ("other" topic vs "other" refund method), so the field's own words win
+  const known = /^[A-Za-z_-]+$/.test(raw)
+    ? [`detailValuesBy.${key}.${raw}`, `detailValues.${raw}`].find(k => t.has(k))
+    : undefined;
+  return `${label}: ${known ? t(known) : raw}`;
 }
 
 export function auditEntityLabel(raw: string | null | undefined, t: Lookup): string {

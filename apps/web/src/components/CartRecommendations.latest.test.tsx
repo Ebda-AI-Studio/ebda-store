@@ -12,6 +12,7 @@ vi.mock('../contexts/LanguageContext', () => ({
 vi.mock('../contexts/StoreContext', () => ({
   useStore: () => ({ store: { currency: 'EGP' } }),
   useStoreUrl: () => (p: string) => p,
+  useStoreTemplate: () => 'base',
 }));
 const components = {
   ProductGrid: ({ products }: { products: Array<{ name: string }> }) => (

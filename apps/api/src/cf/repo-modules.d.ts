@@ -94,6 +94,17 @@ declare module '@ebda-src/repo' {
     method: string | null;
     everyLine: boolean;
   }
+  export interface BackorderPayback {
+    lineId: string;
+    name: string;
+    quantity: number;
+    amount: number;
+    owed: number;
+    paidBack: number | null;
+    method: string | null;
+    reference: string | null;
+    unbooked: boolean;
+  }
   export interface OrderRefundQuote {
     orderId: string;
     orderNumber: string;
@@ -118,9 +129,12 @@ declare module '@ebda-src/repo' {
       bundleGroupId: string | null;
     }>;
     shipping: number;
+    /** delivery fee still refundable: shipping paid minus what earlier refunds already gave back (never below 0) */
+    shippingRefundable: number;
     estimate: number | null;
     figures: RefundFigures | null;
     coversWholeOrder: boolean;
+    feeFigures: { kept: RefundFigures; returned: RefundFigures } | null;
   }
   export interface InstapayReceiptRow {
     id: string;
@@ -567,6 +581,18 @@ declare module '@ebda-src/repo' {
     key?: string
   ): MoneyAnswer;
   export function ensureMoneyOpsSchema(db: SyncSql): void;
+  export function holdBooksTriggers(sql: { exec(q: string): unknown }, hold: boolean): void;
+  export function nextBooksDue(db: SyncSql): number | null;
+  export function claimBooksDue(
+    db: SyncSql,
+    now?: number
+  ): { orderId: string; attempts: number } | null;
+  export function settleBooksDue(
+    db: SyncSql,
+    storeId: string,
+    orderId: string,
+    now?: number
+  ): { ok: boolean; code?: string; error?: unknown };
   export type MoneyOpName = string;
   export const MONEY_OP_NAMES: readonly MoneyOpName[];
   export type StockOpName = string;

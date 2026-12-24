@@ -47,7 +47,9 @@ vi.mock('@ebda/database', () => ({
   prisma: { user: { findFirst: (...a: unknown[]) => mockUserFindFirst(...a) } },
 }));
 
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   exportLimiter: (_q: any, _s: any, n: any) => n(),
   adminReadLimiter: (_q: any, _s: any, n: any) => n(),
   authLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),

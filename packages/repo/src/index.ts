@@ -59,6 +59,7 @@ export {
 } from './rpc/settings';
 export { runStockOp, ensureStockOpsSchema, STOCK_OP_NAMES, type StockOpName } from './do/stock-ops';
 export { answerStockOp, type StockAnswer } from './rpc/stock';
+export { claimBooksDue, holdBooksTriggers, nextBooksDue, settleBooksDue } from './do/books-outbox';
 export { runMoneyOp, ensureMoneyOpsSchema, MONEY_OP_NAMES, type MoneyOpName } from './do/money-ops';
 export {
   DO_METRICS,
@@ -116,6 +117,7 @@ export { scrubUserFromStoreDo } from './platform-erasure';
 export type { ReceiptRow as InstapayReceiptRow } from './do/instapay-receipts';
 export type { VectorWork, VectorizeLike, EmbeddingProviderLike } from './do/search-vectors';
 export type { OrderRefundQuote, RefundFigures, ReturnMoney } from './do/returns';
+export type { BackorderPayback } from './do/backorder-payback';
 export {
   meterCall,
   meterHourlyCall,

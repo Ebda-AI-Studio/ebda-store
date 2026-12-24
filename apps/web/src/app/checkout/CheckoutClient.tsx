@@ -16,6 +16,7 @@ import { ReadyForm } from '@ebda/ui/ready-form';
 import { MinimalChrome } from '../../components';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 import { useCart } from '../../contexts/CartContext';
+import { hasShortStock } from '../../contexts/cart-lines';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage, translations } from '../../contexts/LanguageContext';
 import { api } from '../../lib/api';
@@ -441,18 +442,20 @@ export default function CheckoutClient() {
             images: item.image ? [{ id: '1', url: item.image, alt: item.name }] : [],
           },
         })),
-      bundles: cartContextBundles.map(b => ({
-        id: b.id,
-        bundleId: b.bundleId,
-        name: b.name,
-        nameAr: b.nameAr,
-        image: b.image,
-        quantity: b.quantity,
-        total: b.total,
-        // #1555: was dropped here — CartContext already carries it off
-        // GET /public/cart's CartBundleView.available.
-        available: b.available,
-      })),
+      bundles: cartContextBundles
+        .filter(b => !b.unavailable)
+        .map(b => ({
+          id: b.id,
+          bundleId: b.bundleId,
+          name: b.name,
+          nameAr: b.nameAr,
+          image: b.image,
+          quantity: b.quantity,
+          total: b.total,
+          // #1555: was dropped here — CartContext already carries it off
+          // GET /public/cart's CartBundleView.available.
+          available: b.available,
+        })),
       subtotal: cartContextTotal,
       total: cartContextTotal,
     };
@@ -465,14 +468,24 @@ export default function CheckoutClient() {
   // listing a shorter summary (and, for an all-unavailable cart, instead of
   // claiming the cart is empty — it is not; /cart still shows the lines).
   const unavailableCartItems = cartContextItems.filter(item => item.unavailable);
+  // A box checkout refuses (BUNDLE_NOT_PURCHASABLE) is named in the same notice.
+  const unavailableLines = [
+    ...unavailableCartItems,
+    ...cartContextBundles.filter(b => b.unavailable),
+  ];
   const unavailableLinesNotice =
-    unavailableCartItems.length > 0
+    unavailableLines.length > 0
       ? productUnavailableCopy(
           t,
-          unavailableCartItems.length,
-          unavailableCartItems.map(item => pickProductName(item, language))
+          unavailableLines.length,
+          unavailableLines.map(line => pickProductName(line, language))
         )
-      : null;
+      : hasShortStock(cartContextItems, cartContextBundles)
+        ? t(
+            'Some items do not have enough stock. Fix them in your cart to check out.',
+            'فيه منتجات الكمية المتاحة منها مش كفاية. عدّلها من السلة عشان تكمّل الطلب.'
+          )
+        : null;
   // The basis a COUPON is quoted against: loose items only, never the
   // bundle-inclusive `cart.subtotal`. `OrderService.create` evaluates a
   // coupon against `cart.items` alone (Ruling B1 — a coupon never

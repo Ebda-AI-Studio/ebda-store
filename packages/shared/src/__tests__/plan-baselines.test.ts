@@ -300,8 +300,12 @@ describe('Business baseline = every registry feature', () => {
     expect(missing).toEqual([]);
   });
 
-  it('the exclusions are exactly the two keys that are not capabilities to switch on', () => {
-    expect([...excluded].sort()).toEqual(['agent_checkout_open_writes', 'whatsapp']);
+  it('the exclusions are exactly the keys with a documented reason (the card payout import: its file formats are unproven)', () => {
+    expect([...excluded].sort()).toEqual([
+      'accounting.gateway_payouts',
+      'agent_checkout_open_writes',
+      'whatsapp',
+    ]);
     for (const k of excluded) expect(PLAN_BASELINE.enterprise).not.toContain(k);
   });
 

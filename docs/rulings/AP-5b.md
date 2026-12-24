@@ -26,3 +26,17 @@ at the provider. (3) is unchanged: the customer's "Refund issued" email still
 fires at cancel, before the merchant's off-platform refund. Cost if wrong: a
 customer is told a refund was issued a little before the merchant actually sends
 it — the admin now tells the merchant to.
+AMENDED 2026-12-22 (GROUP-A-1222, question 6c; row 4047): the books show the
+refund only when the money is really sent. Cancelling a line of a PAID order
+(`paid` or `partially_refunded`) now moves only the stock value: no sale
+reversal and no refund document; the refund the merchant then makes books and
+documents it once. An unpaid order, and a line cancelled before this change,
+behave as above. Cost if wrong: a merchant who pays the line back without
+recording a refund keeps that money in the books.
+AMENDED 2026-12-22 (REFUND-FIXES-1222): a line paid back by cash or bank
+transfer is recorded with "I paid this back" on the order page (amount, method,
+reference), once per line, and is booked as a refund only then. A card payment
+is still sent with "Refund via provider".
+AMENDED 2026-12-23 (LOOKS-PAGE-4-1223): the amount is not typed: "I paid this
+back" records exactly what the line still owes, and the server refuses any other
+figure. The cancel window's button reads "Cancel line".

@@ -15,6 +15,9 @@ import {
   footerLogoContrastFilter,
   sanitizeUrl,
   resolveStorefrontNavigation,
+  drawnUtilityLinks,
+  withoutHiddenAbout,
+  normalizeLegacyTemplate,
 } from '@ebda/shared';
 import type { StoreLayoutSettings } from '@ebda/shared';
 import { sectionVisibilityClass } from '../templates/shared/section-spacing';
@@ -24,8 +27,8 @@ import type {
   FooterLinkSection,
   FooterLinksConfig,
   NavItem,
-  ResolvedUtilityBar,
 } from '../templates/types';
+import { UtilityBar } from '../templates/shared/UtilityBar';
 import { ReactNode } from 'react';
 import { StickyHeaderOffset } from './StickyHeaderOffset';
 import { StickyBrowseCartBar } from './commerce/StickyBrowseCartBar';
@@ -83,7 +86,7 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
   const filteredNavigation: NavItem[] = resolveStorefrontNavigation({
     navMenu: draftSettings?.navMenu ?? store.settings?.navMenu,
     footerLinks: store.settings?.footerLinks,
-    utilityBar: store.settings?.utilityBar,
+    utilityBar: draftSettings?.utilityBar ?? store.settings?.utilityBar,
     locationsEnabled: store.locationsEnabled,
     enabledFeatures: store.enabledFeatures,
     disabledCmsSlugs: store.disabledCmsSlugs,
@@ -171,51 +174,18 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
         })()
       : undefined;
 
-  // Pre-header utility bar (Elegant + Classic packs render one). Saved at
-  // `store.settings.utilityBar` by the admin's pages settings UI. Mirror the
-  // navMenu / footerLinks treatment: tolerate malformed input, drop links
-  // missing required fields, and rewrite relative hrefs through storeUrl()
-  // so multi-tenant platform URLs get the correct slug prefix. When the
-  // saved value is undefined entirely, leave `utilityBar` undefined so the
-  // packs fall back to their built-in default bar (preserves legacy stores
-  // that never touched the setting). When the merchant explicitly toggles
-  // `enabled: false`, we forward that so the pack hides the bar.
-  // Draft preview: prefer draftSettings.utilityBar when active.
-  const rawUtilityBar = draftSettings?.utilityBar ?? store.settings?.utilityBar;
-  const utilityBar: ResolvedUtilityBar | undefined =
-    rawUtilityBar && typeof rawUtilityBar === 'object' && !Array.isArray(rawUtilityBar)
-      ? (() => {
-          const src = rawUtilityBar as Record<string, unknown>;
-          const enabled = typeof src.enabled === 'boolean' ? src.enabled : true;
-          const rawLinks = src.links;
-          const links = Array.isArray(rawLinks)
-            ? rawLinks
-                .filter(
-                  (
-                    item
-                  ): item is { label: string; href: string; labelAr?: string; enabled?: boolean } =>
-                    !!item &&
-                    typeof item === 'object' &&
-                    typeof (item as { label?: unknown }).label === 'string' &&
-                    typeof (item as { href?: unknown }).href === 'string'
-                )
-                .map(item => ({
-                  label: item.label,
-                  labelAr: typeof item.labelAr === 'string' ? item.labelAr : undefined,
-                  // Scheme-validate every merchant-supplied href — same rule as nav.
-                  href: sanitizeUrl(
-                    item.href.startsWith('http') ? item.href : storeUrl(item.href),
-                    '#'
-                  ),
-                  enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
-                }))
-                // Suppress any Locations link when the feature is disabled so a
-                // merchant-placed utility bar link doesn't 404.
-                .filter(item => store.locationsEnabled || !isLocationsHref(item.href))
-            : [];
-          return { enabled, links };
-        })()
-      : undefined;
+  // The merchant's top utility bar, drawn only when it has content (TOP-BAR-4025-1222). The draft wins in the preview.
+  const utilityLinks = withoutHiddenAbout(
+    drawnUtilityLinks(draftSettings?.utilityBar ?? store.settings?.utilityBar).map(link => ({
+      ...link,
+      href: link.href.startsWith('http') ? link.href : storeUrl(link.href),
+    })),
+    // A link to the store's About page while it is hidden would 404, as in the menu.
+    storeUrl('/about'),
+    store.disabledCmsSlugs
+  )
+    // A Locations link while the feature is off would 404.
+    .filter(link => store.locationsEnabled || !isLocationsHref(link.href));
 
   // Address link config lives at `store.settings.contact.{addressUrl,
   // addressLink}` so the admin's Settings → Branding → Contact tab can both
@@ -289,6 +259,18 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
               />
             </aside>
           )}
+        {/* Outside the header zone on purpose: it scrolls away, and it must not make the header look stuck
+          (StickyHeaderOffset). Hidden wherever the merchant hides the header. */}
+        <UtilityBar
+          links={utilityLinks}
+          isRtl={isRtl}
+          className={sectionVisibilityClass(layout?.header)}
+          containerClassName={
+            normalizeLegacyTemplate(store.template) === 'dahab'
+              ? 'mx-auto w-full max-w-7xl px-1 sm:px-3 lg:px-5'
+              : undefined
+          }
+        />
         {/* Zone wrapper only: the skin's own header element is the one banner (a11y P2-1). */}
         <div
           data-zone="header"
@@ -306,7 +288,6 @@ export function ShopChrome({ children, layout: layoutProp }: ShopChromeProps) {
             cartItemCount={itemCount}
             onSearch={handleSearch}
             urlPrefix={urlPrefix}
-            utilityBar={utilityBar}
             headerBgColor={
               layout?.header?.bgColor
                 ? (resolveColor(layout.header.bgColor, store.theme) ?? undefined)

@@ -174,7 +174,8 @@ describe('every page exports metadata with a canonical', () => {
       expect(Object.keys(meta.alternates.languages).sort()).toEqual(['ar', 'en', 'x-default']);
       // the five /for/<vertical>/ pages carry their own card (scripts/make-og-verticals.mjs): 1200x630 PNG under 300 KB
       const vertical = page?.match(/^for\/(fashion|electronics|beauty|food|jewellery)$/)?.[1];
-      const card = vertical ? `/og/${vertical}.png` : wa ? '/og-whatsapp.png' : '/og.png';
+      const shared = isEn ? '/og-en.png' : '/og.png';
+      const card = vertical ? `/og/${vertical}.png` : wa ? '/og-whatsapp.png' : shared;
       expect(meta.openGraph.images[0].url).toBe(card);
       expect(meta.openGraph.videos).toBeUndefined();
       expect(meta.twitter.images[0]).toBe(meta.openGraph.images[0].url);

@@ -14,6 +14,10 @@ import { refusalArabic } from './refusal-ar';
 export type ErrorLocale = 'ar' | 'en';
 
 export const ERROR_AR: Record<string, string> = {
+  REFUND_ABOVE_CAP: 'المبلغ أكبر من اللي ينفع يترد. مفيش حاجة اتسجّلت.',
+  REFUND_BELOW_DUE: 'المبلغ أقل من المستحق على البنود المعلّمة. مفيش حاجة اتسجّلت.',
+  REFUND_AMOUNT_UNCONFIRMED:
+    'الرقم المطلوب تأكيده اتغيّر أو الصفحة قديمة. حدّث الصفحة وراجع الرقم وجرّب تاني. مفيش حاجة اتسجّلت.',
   RATE_LIMITED: 'بتعمل طلبات كتير ورا بعض. استنى دقيقة وجرّب تاني.',
   NETWORK_ERROR: 'مفيش اتصال بالنت دلوقتي. اتأكد من الاتصال وجرّب تاني.',
   PARSE_ERROR: 'السيرفر رد برد مش مفهوم. جرّب تاني بعد شوية.',

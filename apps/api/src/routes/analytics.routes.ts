@@ -10,6 +10,7 @@ import { AnalyticsService, currentMonthStart } from '../services/analytics.servi
 import { requireStoreAccess } from '../middleware/store-access';
 import { prisma } from '@ebda/database';
 import logger from '../lib/logger';
+import { adminReadLimiter } from '../middleware/security';
 import { z } from 'zod/v3';
 import { analyticsPeriodSchema, parseReportRange, type ReportRange } from '@ebda/shared';
 
@@ -41,6 +42,7 @@ function parseDateRange(req: Request, res: Response): { range: ReportRange | und
 router.get(
   '/dashboard',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -116,6 +118,7 @@ const salesQuerySchema = z.object({
 router.get(
   '/sales',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -159,6 +162,7 @@ router.get(
 router.get(
   '/top-products',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -189,6 +193,7 @@ router.get(
 router.get(
   '/top-categories',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -219,6 +224,7 @@ router.get(
 router.get(
   '/orders-by-status',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -244,6 +250,7 @@ router.get(
 router.get(
   '/customers',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -269,6 +276,7 @@ router.get(
 router.get(
   '/recent-orders',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -295,6 +303,7 @@ router.get(
 router.get(
   '/low-stock',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -392,6 +401,7 @@ router.get(
 router.get(
   '/payment-status',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -420,6 +430,7 @@ router.get(
 router.get(
   '/price-source',
   authenticate,
+  adminReadLimiter,
   requirePermission('analytics:read'),
   requireStoreAccess,
   async (req: Request, res: Response, next: NextFunction) => {
@@ -441,6 +452,7 @@ router.get(
 router.get(
   '/performance',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   // BE:S-4: GL profit, cash flow and cost-based stock value are finance data: owner + `accounting.basic`, like /finance/*.
   authorize('store_admin', 'super_admin'),
@@ -482,6 +494,7 @@ router.get(
 router.get(
   '/cashflow',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   // BE:S-4: GL profit, cash flow and cost-based stock value are finance data: owner + `accounting.basic`, like /finance/*.
   authorize('store_admin', 'super_admin'),
@@ -525,6 +538,7 @@ router.get(
 router.get(
   '/stock-snapshot',
   authenticate,
+  adminReadLimiter,
   requireMfaEnrolled,
   // BE:S-4: GL profit, cash flow and cost-based stock value are finance data: owner + `accounting.basic`, like /finance/*.
   authorize('store_admin', 'super_admin'),

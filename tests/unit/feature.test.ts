@@ -76,8 +76,9 @@ describe('Feature Registry', () => {
     // 2026-10-26: 49 keys (added `eta_ereceipt` — Egypt ETA e-receipt connector, hidden, in NO baseline; Ruling ETA-1).
     // 2026-10-29: 50 keys (added `customer_intelligence` — CI-3 smart hints, merchant-visible, in NO baseline; Ruling CI-10).
     // 2026-11-14: 51 keys (added `product_feeds` - Google/Meta/TikTok catalogue feeds, in every paid plan baseline; Ruling FEEDS-1).
-    it('has exactly 51 entries', () => {
-      expect(FEATURE_KEYS_ARRAY).toHaveLength(51);
+    // 2026-12-22: 52 keys (added `accounting.gateway_payouts` - card payout import, hidden, in NO baseline; row 629).
+    it('has exactly 52 entries', () => {
+      expect(FEATURE_KEYS_ARRAY).toHaveLength(52);
     });
   });
 

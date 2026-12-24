@@ -18,8 +18,10 @@ import { prisma, withUser } from '@ebda/database';
 import { authenticate, authorize } from '../middleware/auth';
 import { requireStoreAccess } from '../middleware/store-access';
 import { requireMfaEnrolled } from '../middleware/require-mfa';
+import { adminReadLimiter, exportLimiter } from '../middleware/security';
 import { FiscalDocumentService } from '../services/fiscal-document.service';
 import { renderFiscalDocumentHtml } from '../services/fiscal-document-render';
+import { ensureBarcodeShapesForHtml } from '../lib/barcode-shapes';
 import { fiscalArchive, fiscalArchiveStores } from '../lib/definer';
 import {
   defaultPeriod,
@@ -129,6 +131,7 @@ export const fiscalDocumentRoutes = Router();
 fiscalDocumentRoutes.get(
   '/:storeId/fiscal-documents',
   ...merchant,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -144,6 +147,7 @@ fiscalDocumentRoutes.get(
 fiscalDocumentRoutes.get(
   '/:storeId/fiscal-documents/:docId/html',
   ...merchant,
+  exportLimiter, // a document download: the heavy-read counter, not the page-load one
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -160,15 +164,12 @@ fiscalDocumentRoutes.get(
           ? 'en'
           : 'ar');
       const eta = await etaForDocument(storeId, doc);
+      const shape = (store?.settings as { receiptBarcodeShape?: unknown } | null)
+        ?.receiptBarcodeShape;
+      await ensureBarcodeShapesForHtml(shape);
       sendFiscalHtml(
         res,
-        renderFiscalDocumentHtml(
-          doc,
-          lang,
-          store?.timezone || 'Africa/Cairo',
-          (store?.settings as { receiptBarcodeShape?: unknown } | null)?.receiptBarcodeShape,
-          eta
-        )
+        renderFiscalDocumentHtml(doc, lang, store?.timezone || 'Africa/Cairo', shape, eta)
       );
     } catch (error) {
       next(error);
@@ -179,6 +180,7 @@ fiscalDocumentRoutes.get(
 fiscalDocumentRoutes.get(
   '/:storeId/orders/:orderId/fiscal-documents',
   ...merchant,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { storeId } = req.params;
@@ -221,6 +223,7 @@ async function archiveDocument(userId: string, storeId: string, docId: string) {
 fiscalArchiveRoutes.get(
   '/fiscal-archive',
   ...superAdmin,
+  exportLimiter, // a cross-store listing
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const q = parseInput(periodQuery, req.query);
@@ -269,12 +272,16 @@ fiscalArchiveRoutes.get(
         live = rows.filter(s => s.storeExists).map(s => s.storeId);
       }
       // Live stores get their period totals + tax / ETA status; a deleted store has no live tables, so null.
+      // A live store whose totals fail stays on the list and is counted, so the screen says that something is missing.
       const summaries = new Map(
         (
           await hubFanout(
             live,
             id => fiscalStoreSummary(id, period),
-            (id, err) => logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed')
+            (id, err) => {
+              unreadable++;
+              logger.warn({ err, storeId: id }, '[FISCAL] archive summary failed');
+            }
           )
         ).map(r => [r.storeId, r.value])
       );
@@ -296,6 +303,7 @@ fiscalArchiveRoutes.get(
 fiscalArchiveRoutes.get(
   '/fiscal-archive/:storeId',
   ...superAdmin,
+  adminReadLimiter,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);
@@ -361,6 +369,7 @@ fiscalArchiveRoutes.get(
 fiscalArchiveRoutes.get(
   '/fiscal-archive/:storeId/:docId/html',
   ...superAdmin,
+  exportLimiter, // a document download
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const storeId = parseInput(UUID, req.params.storeId);

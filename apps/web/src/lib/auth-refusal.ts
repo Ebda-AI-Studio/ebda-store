@@ -40,5 +40,12 @@ export function authRefusalText(
   if (code === 'INVALID_CREDENTIALS') {
     return t('The email or password is not right.', 'الإيميل أو كلمة المرور مش صح.');
   }
+  // A blocked or deactivated account (row 3807). Sent only after a correct password, so it gives nothing away; no reason is named.
+  if (code === 'ACCOUNT_SUSPENDED') {
+    return t(
+      "You can't sign in with this account. If you think this is a mistake, contact the store.",
+      'مينفعش تسجّل دخول بالحساب ده. لو شايف إن فيه غلطة، تواصل مع المتجر.'
+    );
+  }
   return null;
 }

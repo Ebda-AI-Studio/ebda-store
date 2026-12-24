@@ -153,9 +153,13 @@ export const BUSINESS_BASELINE_EXCLUSIONS = {
   // and Business already includes Ebda Chat through the plan limit `whatsappAutomation` + the server-owned link (WA-PKG-1).
   whatsapp:
     'Ebda Chat is billed and linked through the plan limit + store_whatsapp_links, not this key',
+  // It writes to the ledger from file formats nobody has checked against a real settlement file (Ruling PAYOUT-PAPERS-1).
+  // Move it to PROFESSIONAL_ADDITIONS (beside `accounting.basic`) once one format is proven.
+  'accounting.gateway_payouts':
+    'unproven card-company file formats; per-store super-admin override only until one is verified',
 } as const satisfies Partial<Record<FeatureKey, string>>;
 
-// 'agent_checkout_open_writes' and 'whatsapp' are the only keys in no baseline: see BUSINESS_BASELINE_EXCLUSIONS above.
+// The only keys in no baseline are the ones in BUSINESS_BASELINE_EXCLUSIONS above.
 
 /**
  * Features that resolve to ENABLED for a store on this plan by default.

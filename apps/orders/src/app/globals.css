@@ -1,8 +1,16 @@
+@import '../../../../packages/shared/src/foundation/tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  /* Native tick boxes and radios in the Ebda colour, not the browser's blue. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: hsl(var(--primary));
+  }
+
   :root {
     --background: 30 20% 98%;
     --foreground: 20 14% 12%;
@@ -36,7 +44,7 @@
     --border: 30 15% 90%;
     --input: 30 15% 90%;
     --ring: 36.4 36.03% 51.57%;
-    --radius: 0.875rem;
+    --radius: var(--ebda-radius-surface);
   }
 
   .dark {

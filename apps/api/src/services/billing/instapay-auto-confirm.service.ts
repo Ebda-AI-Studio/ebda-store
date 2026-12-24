@@ -1023,6 +1023,12 @@ export async function revertAutoConfirmed(args: {
 
 const AUTO_EVENT = 'instapay/auto-confirm.requested';
 
+/** The payment is left to a person outside the decision job: the same one alert per claim. Loaded on use, like the client below; never throws. */
+async function alertOperator(storeId: string, claimId: string): Promise<void> {
+  const { enqueuePlatformPaymentAlert } = await import('../../lib/platform-payment-alert.js');
+  await enqueuePlatformPaymentAlert(storeId, claimId);
+}
+
 /** A `needs_human` row written WITHOUT a decision run (the enqueue failed): the claim waits in Ahmad's queue instead of "queued" forever. */
 async function recordNeedsHuman(
   storeId: string,
@@ -1077,6 +1083,7 @@ export async function enqueueAutoConfirm(
     await recordNeedsHuman(storeId, claimId, ['EXTRACT_INCOMPLETE']).catch(e =>
       logger.error({ err: e, storeId, claimId }, '[instapay-auto] needs_human row failed')
     );
+    await alertOperator(storeId, claimId);
     return 'failed';
   }
 }
@@ -1419,7 +1426,11 @@ async function resolveStuckDecisions(now: number): Promise<number> {
           : { state: 'needs_human', reasons: [INTERRUPTED] },
       })
     );
-    if (!paidEventId) await notifyWaiting(r, claim?.amountMinor ?? 0, [INTERRUPTED]);
+    if (!paidEventId) {
+      await notifyWaiting(r, claim?.amountMinor ?? 0, [INTERRUPTED]);
+      // the decision job never got to say it: this payment waits for a person from here on (a decided claim raises nothing)
+      if (claim?.status === 'pending') await alertOperator(r.storeId, r.claimId);
+    }
     fixed++;
   }
   return fixed;

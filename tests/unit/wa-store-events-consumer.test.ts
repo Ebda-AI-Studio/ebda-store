@@ -55,7 +55,10 @@ vi.mock('@api/services/order.service', () => ({
     },
   },
 }));
-vi.mock('@api/middleware/security', () => ({ auditLog: h.audit }));
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+  auditLog: h.audit,
+}));
 vi.mock('@api/services/alerts.service', () => ({ sendAlert: h.alert }));
 vi.mock('@api/services/redis.service', () => ({ redis: { exists: h.exists, set: h.set } }));
 vi.mock('@api/lib/logger', () => ({

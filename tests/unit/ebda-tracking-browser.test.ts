@@ -3,7 +3,7 @@
  * Ebda own-ads tracking: the browser runtime. Proves the consent gate (nothing loads before
  * a yes), the unset-env no-op, event_id passing for Meta dedup, the banner and the signup payload.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   createTracker,
   pixelQuerySensitive,
@@ -207,7 +207,7 @@ describe('banner', () => {
     [...bar.querySelectorAll('button')].find(b => b.textContent === 'Reject all')!.click();
     expect(t.consent()).toEqual({ v: 1, analytics: false, marketing: false });
   });
-  it('is compact on a phone (MKT-IMPECCABLE-3): tighter padding, 12px type, 44px buttons side by side, docked to the bottom edge', () => {
+  it('is compact on a phone (MKT-IMPECCABLE-3, row 906): tighter padding, 12px type, 44px buttons side by side, docked to the bottom edge', () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) => ({
       matches: q === '(max-width:600px)',
@@ -215,7 +215,11 @@ describe('banner', () => {
     try {
       createTracker(CFG, window).showBanner();
       const bar = document.getElementById('ebda-consent')!;
-      expect(bar.style.padding).toContain('8px 16px');
+      expect(bar.style.padding).toContain('6px 16px');
+      // the link's tall tap area may not reach over the page above the notice
+      expect(bar.style.overflow).toBe('hidden');
+      // ...and keeps 44px inside it when the sentence fits one line (6px above + 36px box + 2px gap)
+      expect((bar.querySelector('p') as HTMLElement).style.minHeight).toBe('36px');
       expect(bar.style.bottom).toBe('0px');
       const buttons = [...(bar.querySelector('div') as HTMLElement).querySelectorAll('button')];
       expect(buttons).toHaveLength(2);
@@ -226,6 +230,21 @@ describe('banner', () => {
       expect((bar.querySelector('div') as HTMLElement).style.flexWrap).toBe('');
     } finally {
       window.matchMedia = real;
+    }
+  });
+  it('a tap already on its way when the notice appears lands on a cover, which leaves after 500ms (row 3716)', () => {
+    vi.useFakeTimers();
+    try {
+      createTracker(CFG, window).showBanner();
+      const bar = document.getElementById('ebda-consent')!;
+      const cover = () => bar.querySelector('[data-ebda-consent-cover]');
+      expect(bar.lastElementChild).toBe(cover());
+      vi.advanceTimersByTime(499);
+      expect(cover()).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(cover()).toBeNull();
+    } finally {
+      vi.useRealTimers();
     }
   });
   it('COOKIE-UI-1: Reject and Accept are equals; Customize is a link-style button that reveals per-purpose choices', () => {

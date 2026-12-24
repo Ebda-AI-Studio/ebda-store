@@ -21,7 +21,9 @@ vi.mock('../../middleware/require-mfa', () => ({
   requireMfaEnrolled: pass,
   requireRecentLogin: () => pass,
 }));
-vi.mock('../../middleware/security', () => ({
+vi.mock('../../middleware/security', async () => ({
+  ...(await import('../../middleware/__tests__/open-limiters.js')).openLimiters,
+
   exportLimiter: pass,
   adminReadLimiter: pass,
   writeLimiter: pass,
@@ -42,7 +44,7 @@ vi.mock('../../lib/money-idempotency', () => ({
 }));
 vi.mock('../../services/return.service', async () => ({
   ...(await vi.importActual<object>('../../lib/refund-methods')),
-  ReturnService: { adminPartialRefund: m.adminPartialRefund },
+  ReturnService: { adminPartialRefund: m.adminPartialRefund, resumeAmountRefund: async () => null },
 }));
 vi.mock('../../services/order.service', () => ({
   OrderService: {},

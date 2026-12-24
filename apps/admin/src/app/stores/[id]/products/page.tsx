@@ -11,6 +11,7 @@ import { apiGet, apiDelete } from '../../../../lib/api';
 import { useCurrentStore } from '../../../../hooks/useCurrentStore';
 import { useT } from '@/i18n/useT';
 import { useLatestRequest } from '@/hooks/useLatestRequest';
+import { useLoad } from '@/hooks/useLoad';
 import { useLocale } from 'next-intl';
 import { ProductsToolbar } from './_components/ProductsToolbar';
 import { ProductFilters } from './_components/ProductFilters';
@@ -139,14 +140,10 @@ export default function StoreProductsPage() {
   ]);
 
   // Load the category list once (for the category filter dropdown).
-  useEffect(() => {
-    if (!isAuthenticated || !storeId) return;
-    apiGet<{ categories: { id: string; name: string; nameAr?: string }[] }>(
-      `/api/v1/stores/${storeId}/categories`
-    )
-      .then(({ data }) => setCategories(data?.categories ?? []))
-      .catch(() => setCategories([]));
-  }, [isAuthenticated, storeId]);
+  const categoriesLoad = useLoad<{ categories: { id: string; name: string; nameAr?: string }[] }>(
+    isAuthenticated && storeId ? `/api/v1/stores/${storeId}/categories` : null,
+    data => setCategories(data?.categories ?? [])
+  );
 
   // The current list URL (path + filter/search/page query), recomputed from
   // state rather than read back from the browser location so it's correct
@@ -288,6 +285,10 @@ export default function StoreProductsPage() {
       actions={<ProductsToolbar storeId={storeId} listUrl={listUrl} />}
     >
       <PlanLimitNotice storeId={storeId} keys={['maxProducts']} />
+
+      {categoriesLoad.loadError && (
+        <ErrorState compact message={categoriesLoad.loadError} onRetry={categoriesLoad.retry} />
+      )}
 
       <ProductFilters
         search={search}

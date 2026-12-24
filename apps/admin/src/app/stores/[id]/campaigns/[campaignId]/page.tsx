@@ -46,6 +46,7 @@ import { DataTable, type DataTableColumn } from '@/components/mobile/DataTable';
 import { LoadedList } from '@/components/LoadedList';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES, TEXTAREA_CLASSES } from '@/components/ui/tokens';
+import { ErrorState } from '@/components/ErrorState';
 
 type CampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
@@ -205,10 +206,12 @@ export default function CampaignDetailPage() {
     }
   }, [storeId, campaignId, tD]);
 
+  const [audienceError, setAudienceError] = useState<string | null>(null);
   const fetchAudience = useCallback(async () => {
-    const { data } = await apiGet<AudienceInfo>(
+    const { data, error: failed } = await apiGet<AudienceInfo>(
       `/api/v1/stores/${storeId}/campaigns/audience?campaignId=${campaignId}`
     );
+    setAudienceError(failed ? failed.message : null);
     if (data) setAudience(data);
     return data;
   }, [storeId, campaignId]);
@@ -544,6 +547,10 @@ export default function CampaignDetailPage() {
         <div className="mb-4 flex items-center justify-end">
           <OrderStatusBadge status={campaign.status} family="campaign" />
         </div>
+
+        {audienceError !== null && (
+          <ErrorState compact message={audienceError} onRetry={() => void fetchAudience()} />
+        )}
 
         {error && (
           <div

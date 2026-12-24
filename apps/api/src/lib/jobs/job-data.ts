@@ -21,6 +21,8 @@ export const NO_STORE_DATA_JOBS: ReadonlySet<string> = new Set([
   'gmail-alert-poller',
   'alerts-failure-watch',
   'new-store-ops-alert', // private platform notice from a committed provisioning event; no store tables
+  // the InstaPay claim and the store's name (platform D1 rows), then Telegram and the admin push; no store-do table is opened
+  'platform-payment-alert',
   'audit-log-archive-weekly',
   // storefront cache purge by store id over the service binding: no store table is read (#663)
   'storefront-order-purge',

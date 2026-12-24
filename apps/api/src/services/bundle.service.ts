@@ -11,7 +11,7 @@ import type { DbClient } from '@ebda/database';
 import { computeBundlePrice, type BundleLine, type BundlePricingType } from '@ebda/shared';
 import { AppError } from '../middleware/error-handler';
 import { retailUnitPrice } from '../lib/cart-pricing';
-import { effectiveInventory } from '../lib/effective-inventory';
+import { effectiveInventory, lineAllowsBackorder } from '../lib/effective-inventory';
 
 export interface AvailabilityItem {
   quantity: number;
@@ -135,6 +135,10 @@ export interface ResolvedBundle {
    * would invalidate a cached `isPurchasable` (issue 2111).
    */
   sellableIgnoringWindow: boolean;
+  /** On sale in every other way and not one box can be made from stock: "out of stock", not "no longer available". */
+  isSoldOut?: boolean;
+  /** `available` if the pieces on backorder had no stock limit: what checkout accepts when the store has backorder on. */
+  availableWithBackorder?: number;
 }
 
 /**
@@ -220,9 +224,12 @@ export async function resolveBundle(
               deletedAt: true,
               status: true,
               audience: true,
+              allowBackorder: true,
             },
           },
-          variant: { select: { price: true, inventory: true, isActive: true } },
+          variant: {
+            select: { price: true, inventory: true, isActive: true, allowBackorder: true },
+          },
         },
       },
     },
@@ -260,6 +267,13 @@ export async function resolveBundle(
       : effectiveInventory(item.product),
   }));
   const available = bundleAvailability(availabilityItems);
+  const availableWithBackorder = bundleAvailability(
+    availabilityItems.map((a, i) =>
+      lineAllowsBackorder(orderedItems[i]!.product, orderedItems[i]!.variant, true)
+        ? { ...a, trackInventory: false }
+        : a
+    )
+  );
 
   // Captured once so the three checks below (and any future ones) agree on
   // "now" — calling `new Date()` per-check risks a boundary instant passing
@@ -335,6 +349,13 @@ export async function resolveBundle(
     expiresAt: bundle.expiresAt,
     isPurchasable,
     sellableIgnoringWindow,
+    availableWithBackorder,
+    isSoldOut:
+      available < 1 &&
+      bundle.isActive &&
+      allComponentsPurchasable &&
+      priceIsSellable &&
+      withinSaleWindow(bundle, now),
   };
 }
 

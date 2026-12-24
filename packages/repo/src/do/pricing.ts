@@ -240,11 +240,8 @@ export function resolveCartPrices(db: SyncSql, ctx: PricingCtx): PricedCart {
     return { key, productId, variantId, qty };
   });
 
-  const unavailable = (productId: string) =>
-    new MoneyError('PRODUCT_UNAVAILABLE', 'a product in the cart is not available', 409, {
-      productId,
-    });
-
+  // Every line that cannot be sold is collected, so ONE refusal names them all (`details.productIds`, read by the checkout).
+  const gone = new Set<string>();
   const products = new Map<string, Record<string, unknown>>();
   const variants = new Map<string, Record<string, unknown>>();
   for (const l of norm) {
@@ -253,7 +250,10 @@ export function resolveCartPrices(db: SyncSql, ctx: PricingCtx): PricedCart {
         'SELECT id, name, name_ar, price, moq, audience, status, deleted_at FROM products WHERE id = ? AND store_id = ?',
         [l.productId, storeId]
       )[0];
-      if (!p || p.deleted_at !== null || p.status !== 'active') throw unavailable(l.productId);
+      if (!p || p.deleted_at !== null || p.status !== 'active') {
+        gone.add(l.productId);
+        continue;
+      }
       products.set(l.productId, p);
     }
     if (l.variantId && !variants.has(l.variantId)) {
@@ -261,27 +261,29 @@ export function resolveCartPrices(db: SyncSql, ctx: PricingCtx): PricedCart {
         'SELECT id, product_id, price, is_active FROM product_variants WHERE id = ?',
         [l.variantId]
       )[0];
-      if (!v || v.product_id !== l.productId) throw unavailable(l.productId);
+      if (!v || v.product_id !== l.productId) {
+        gone.add(l.productId);
+        continue;
+      }
       if (v.is_active !== 1)
         throw new MoneyError('VARIANT_INACTIVE', 'this variant is not available', 409, {
           variantId: l.variantId,
         });
       variants.set(l.variantId, v);
     }
-    if (l.variantId && variants.get(l.variantId)!.product_id !== l.productId)
-      throw unavailable(l.productId);
+    if (l.variantId && variants.get(l.variantId)!.product_id !== l.productId) gone.add(l.productId);
   }
 
   // Wholesale-only visibility: a RESTRICTION, independent of the plan entitlement (Ruling B2B-1b / B2B-7b).
   const group = loadBuyerGroup(db, storeId, ctx.buyer);
-  const wholesaleOnly = [...products.values()].filter(p => p.audience === 'wholesale_only');
-  if (wholesaleOnly.length > 0 && !(group !== null && group.isWholesale && group.isActive))
-    throw new MoneyError('PRODUCT_UNAVAILABLE', 'a product in the cart is not available', 409, {
-      productIds: wholesaleOnly.map(p => p.id),
-    });
+  const member = group !== null && group.isWholesale && group.isActive;
   for (const p of products.values())
-    if (p.audience !== 'public' && p.audience !== 'wholesale_only')
-      throw unavailable(p.id as string); // unknown audience: fail closed
+    if (p.audience !== 'public' && !(p.audience === 'wholesale_only' && member))
+      gone.add(p.id as string); // unknown audience: fail closed
+  if (gone.size > 0)
+    throw new MoneyError('PRODUCT_UNAVAILABLE', 'a product in the cart is not available', 409, {
+      productIds: [...gone],
+    });
 
   // Tiers and group pricing are plan benefits (dropped when not entitled); only literal true enables them.
   const on = ctx.wholesaleEntitled === true;

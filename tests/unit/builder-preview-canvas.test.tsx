@@ -48,7 +48,9 @@ vi.mock('@api/middleware/auth', () => ({
 vi.mock('@api/middleware/store-access', () => ({
   requireStoreAccess: (_req: any, _res: any, next: any) => next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
   auditLog: vi.fn(),
   writeLimiter: (_req: any, _res: any, next: any) => next(),
 }));
@@ -290,11 +292,13 @@ describe('document-only section renderers', () => {
     const pub = renderToStaticMarkup(<NewsletterSection settings={{ heading: 'Join' }} />);
     expect(pub).toContain('By subscribing you agree to receive marketing emails from this store.');
     expect(pub).toContain('href="/privacy"');
-    expect(pub).not.toMatch(/disabled=""/);
+    // The server's HTML: the box takes typing; only the send button waits for the page (ReadyForm).
+    expect(pub).not.toMatch(/<input[^>]*type="email"[^>]*disabled=""/);
+    expect(pub).toMatch(/<button[^>]*data-waiting=""/);
     const ed = renderToStaticMarkup(
       <NewsletterSection settings={{ heading: 'Join' }} editorMode />
     );
-    expect(ed).toMatch(/disabled=""/);
+    expect(ed).toMatch(/<input[^>]*disabled=""/);
     const src = readFileSync(
       join(__dirname, '../../apps/web/src/builder/sections/NewsletterSection.tsx'),
       'utf8'

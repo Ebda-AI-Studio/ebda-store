@@ -76,6 +76,14 @@ export function anomalyFigure(
   return `${Math.round(n * 10) / 10} ${metric === 'refund_spike' ? 'refunds' : 'stock units moved'}`;
 }
 
+/** What the merchant reads for each metric; the Arabic words are the finance screen's own labels. */
+const METRIC_NAMES: Record<AnomalyMetric, { en: string; ar: string }> = {
+  margin_drop: { en: 'margin drop', ar: 'انخفاض الهامش' },
+  cost_spike: { en: 'cost spike', ar: 'ارتفاع التكلفة' },
+  revenue_drop: { en: 'revenue drop', ar: 'انخفاض الإيرادات' },
+  refund_spike: { en: 'refund spike', ar: 'ارتفاع المرتجعات' },
+};
+
 /** Percentage change of current vs baseline. Positive = current higher. */
 function deltaPercent(current: number, baseline: number): number {
   if (baseline === 0) return current === 0 ? 0 : 1;
@@ -350,17 +358,34 @@ export async function runProfitAnomalyScan(storeId: string): Promise<ProfitAnoma
     }),
   ]);
 
-  const context = { recentInventoryChanges, recentRefunds, topCoupons };
+  // the merchant reads what the model writes: give it product names, never internal ids
+  const movedIds = [...new Set(recentInventoryChanges.flatMap(c => c.productId ?? []))];
+  const movedProducts = movedIds.length
+    ? await db.product.findMany({
+        where: { storeId, id: { in: movedIds } },
+        select: { id: true, name: true, nameAr: true },
+      })
+    : [];
+  const context = {
+    recentInventoryChanges: recentInventoryChanges.map(({ productId, ...change }) => {
+      const product = movedProducts.find(p => p.id === productId);
+      return { ...change, product: product?.name, productAr: product?.nameAr };
+    }),
+    recentRefunds,
+    topCoupons,
+  };
 
   // ---- 8. Call Gemini for each anomaly ----
   let detected = 0;
   let p0Count = 0;
 
   for (const anomaly of anomalies) {
+    const name = METRIC_NAMES[anomaly.metric];
     const prompt = `You are a retail finance analyst for an Egypt e-commerce store. A profit anomaly was detected. Given the context, explain in 1-2 sentences (English and Arabic) the LIKELY cause and what the merchant should investigate.
 
 Anomaly: ${promptData({
-      metric: anomaly.metric,
+      metric: name.en,
+      metricAr: name.ar,
       current7d: anomalyFigure(anomaly.metric, anomaly.current7d, store.currency),
       baseline28d: anomalyFigure(anomaly.metric, anomaly.baseline28d, store.currency),
       deltaPercent: (anomaly.deltaPercent * 100).toFixed(1) + '%',
@@ -368,7 +393,8 @@ Anomaly: ${promptData({
     })}
 Context: ${promptData(context, store.currency)}
 Quote an amount exactly as written, with its currency.
-Write explanationEn in English only and explanationAr in Arabic only.
+Name a product by its name, never by an id.
+Write explanationEn in English only. Write explanationAr in everyday Egyptian Arabic only, and call the anomaly by metricAr.
 
 Return STRICT JSON: { "explanationEn": "...", "explanationAr": "...", "likelyCause": "cost|refund|coupon|demand" }`;
 
@@ -384,9 +410,11 @@ Return STRICT JSON: { "explanationEn": "...", "explanationAr": "...", "likelyCau
         { err, storeId, metric: anomaly.metric },
         'profit-anomaly-scan: Gemini call failed, using fallback explanation'
       );
+      // the direction is already in the name ("margin drop"), so the figure carries no sign
+      const percent = Math.abs(anomaly.deltaPercent * 100).toFixed(1);
       explanation = {
-        explanationEn: `A ${anomaly.metric.replace('_', ' ')} was detected (${(anomaly.deltaPercent * 100).toFixed(1)}% change). Please review your recent orders, costs, and refunds.`,
-        explanationAr: `تم اكتشاف شذوذ في ${anomaly.metric.replace('_', ' ')} (تغيير ${(anomaly.deltaPercent * 100).toFixed(1)}٪). يرجى مراجعة الطلبات الأخيرة والتكاليف والمبالغ المستردة.`,
+        explanationEn: `We noticed a ${name.en} of ${percent}%. Check your recent orders, costs and refunds.`,
+        explanationAr: `لاحظنا ${name.ar} بنسبة ${percent}%. راجع آخر الطلبات والتكاليف والفلوس اللي رجعت للعملاء.`,
         likelyCause: 'demand',
       };
     }

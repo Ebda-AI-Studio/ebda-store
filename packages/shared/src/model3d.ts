@@ -77,6 +77,9 @@ export interface Model3dStats {
   materials: number;
   textures: number;
   extensionsUsed: string[];
+  /** The merchant's own file, kept when a smaller copy is what shoppers see (3D-SHRINK-FIRST-1222). */
+  originalUrl?: string;
+  originalBytes?: number;
 }
 
 export type Model3dWarning = 'LARGE_FILE' | 'MANY_VERTICES';
@@ -393,6 +396,8 @@ export interface PublicModel3dBinding {
 
 export interface PublicModel3d {
   modelUrl: string;
+  /** The merchant's own file, for readers that cannot decode the small copy (Google Scene Viewer, crawlers). */
+  arModelUrl?: string | null;
   usdzUrl: string | null;
   posterUrl: string | null;
   altText: string | null;

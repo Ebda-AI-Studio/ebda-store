@@ -457,6 +457,31 @@
     "subjectKeys": [],
     "note": ""
   },
+  "store-do:gateway_payouts": {
+    "db": "store-do",
+    "class": "merchant-pii",
+    "action": "scrub",
+    "piiColumns": ["created_by", "undone_by"],
+    "subjectKeys": ["userId"],
+    "note": "the acting user ids are nulled on user erasure or offboarding; the payout itself is a business record of the books and leaves with the store",
+    "userIdColumns": ["created_by", "undone_by"],
+    "actorScrub": {
+      "created_by": null,
+      "undone_by": null
+    }
+  },
+  "store-do:gateway_payout_lines": {
+    "db": "store-do",
+    "class": "merchant-pii",
+    "action": "scrub",
+    "piiColumns": ["cancelled_by"],
+    "subjectKeys": ["userId"],
+    "note": "transaction and order references with amounts; no payer name, card number or raw row is kept. The acting user id is nulled on user erasure or offboarding; the line leaves with the store",
+    "userIdColumns": ["cancelled_by"],
+    "actorScrub": {
+      "cancelled_by": null
+    }
+  },
   "store-do:affiliates": {
     "db": "store-do",
     "class": "customer-pii",
@@ -1127,6 +1152,14 @@
     "subjectKeys": [],
     "note": ""
   },
+  "store-do:books_outbox": {
+    "db": "store-do",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "order ids whose books entry is still to be posted, and the error code of a failed try; no personal data"
+  },
   "store-do:d1_outbox": {
     "db": "store-do",
     "class": "no-pii",
@@ -1134,6 +1167,14 @@
     "piiColumns": [],
     "subjectKeys": [],
     "note": ""
+  },
+  "store-do:backorder_fills": {
+    "db": "store-do",
+    "class": "no-pii",
+    "action": "none",
+    "piiColumns": [],
+    "subjectKeys": [],
+    "note": "ids, quantities and unit costs of a delivery that filled a backorder; no personal data"
   },
   "d1:staff_invites": {
     "db": "d1",

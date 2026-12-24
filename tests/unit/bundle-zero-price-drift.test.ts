@@ -257,7 +257,10 @@ vi.mock('@api/middleware/feature-gate', () => ({
     (_req: any, _res: any, next: any) =>
       next(),
 }));
-vi.mock('@api/middleware/security', () => ({
+vi.mock('@api/middleware/security', async () => ({
+  ...(await import('../../apps/api/src/middleware/__tests__/open-limiters')).openLimiters,
+
+  adminReadLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   writeLimiter: (_req: any, _res: any, next: any) => next(),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

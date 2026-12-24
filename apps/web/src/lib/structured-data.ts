@@ -59,7 +59,11 @@ interface ProductForJsonLd {
     reviewCount: number;
   };
   /** The public 3D model (the API already drops it when `product_3d` is off for the store). */
-  model3d?: { modelUrl?: string | null; usdzUrl?: string | null } | null;
+  model3d?: {
+    modelUrl?: string | null;
+    arModelUrl?: string | null;
+    usdzUrl?: string | null;
+  } | null;
 }
 
 /**
@@ -76,7 +80,7 @@ function model3dJsonLd(
       '@type': '3DModel',
       name,
       encodingFormat: 'model/gltf-binary',
-      contentUrl: model.modelUrl,
+      contentUrl: model.arModelUrl ?? model.modelUrl,
     },
   ];
   if (model.usdzUrl) {
