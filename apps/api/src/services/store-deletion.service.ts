@@ -463,7 +463,7 @@ const BLOCKING_DELETE_CODES = new Map<string, number>([
  * lets it run on its own date, and a store suspended during the 14 days holds it, exactly as #1693's `heldByPlatform` read it.
  * A released request stays released, even if we suspend the store again afterwards.
  */
-export function platformHolds(
+function platformHolds(
   store: { heldByPlatform: boolean },
   request: { releasedAt?: string } | null | undefined
 ): boolean {
