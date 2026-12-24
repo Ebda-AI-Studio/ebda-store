@@ -4,8 +4,8 @@
  *
  * The legal hold outranks the platform hold, in both directions:
  *   - a request made while shop deletion is on hold is a LEGAL hold, and the release route refuses it (DELETION_ON_LEGAL_HOLD),
- *   - the account-closing fence neither claims nor releases an account while the legal hold is on (ACCOUNT_CLOSING_LEGAL_HOLD),
- *     so a re-activation is never the way around it.
+ *   - the fence is not gated by the legal stop (it is a hardcoded true, and it is about shop deletion, not a login), but a
+ *     re-activation releases only the account marker: a deletion waiting on the legal stop stays blocked.
  * The hold is read from the STORE, not from the request, every time it matters: a suspension we lift instead of releasing lets the
  * waiting request run, and a store we suspend during the 14 days holds a request made before it. Mutations: decide the hold from
  * `holdReason` alone -> "a suspension we lift" and "suspend during the 14 days" redden; drop the legal check in
@@ -301,24 +301,30 @@ describe('the legal hold (LEGAL-STOP-1223) outranks it', () => {
   });
 });
 
-describe('the account-closing fence under a legal hold', () => {
-  it('refuses to mark an account as closing, so nothing is erased', async () => {
+describe('the account-closing fence and the legal stop', () => {
+  // LEGAL-STOP-1223 is a hardcoded `true` and it is about SHOP deletion, not about a login: the fence must keep working while it
+  // is on, or no merchant could close an account at all until the operator lifts it.
+  it('closes an account while the legal stop is on: the stop does not gate the fence', async () => {
     h.legal = true;
-    await expect(claimAccountClosing(OWNER)).rejects.toMatchObject({
-      code: 'ACCOUNT_CLOSING_LEGAL_HOLD',
-    });
-    expect(h.claims).toEqual([]);
+    expect(await claimAccountClosing(OWNER)).toBe(true);
+    expect(h.claims).toEqual(['account_closing.owner-1']);
   });
 
-  it('refuses to release an account either: a re-activation is not the way around it', async () => {
+  it('a re-activation releases the account marker and nothing else: a held deletion stays held', async () => {
     h.legal = true;
-    await expect(releaseAccountClosing(OWNER)).rejects.toMatchObject({
-      code: 'ACCOUNT_CLOSING_LEGAL_HOLD',
-    });
-    expect(h.drops).toEqual([]);
+    const { deps, advance } = makeDeps({}, { heldByPlatform: true });
+    const req = await schedule(deps);
+    expect(req.holdReason).toBe('legal');
+    await releaseAccountClosing(OWNER);
+    expect(h.drops).toEqual(['account_closing.owner-1']);
+    advance(COOLING_OFF_MS + 1000);
+    const out = await executeStoreDeletion({ storeId: 'store-a', requestId: req.id }, deps);
+    expect(out.outcome).toBe('blocked');
+    if (out.outcome === 'blocked') expect(out.reasons[0].code).toBe('STORE_DELETION_ON_HOLD');
+    expect(deps.deleteStore).not.toHaveBeenCalled();
   });
 
-  it('with the hold off it claims and releases as usual', async () => {
+  it('with the stop off it claims and releases as usual', async () => {
     expect(await claimAccountClosing(OWNER)).toBe(true);
     expect(h.claims).toEqual(['account_closing.owner-1']);
     await releaseAccountClosing(OWNER);

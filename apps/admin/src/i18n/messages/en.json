@@ -7091,6 +7091,7 @@
       "store_deletion_blocked": "Store deletion was blocked",
       "store_deletion_cancelled": "Cancelled store deletion",
       "store_deletion_scheduled": "Scheduled store deletion",
+      "store_deletion_released": "Released a held store deletion",
       "store_deletion_voided_owner_changed": "Store deletion cancelled: the owner changed",
       "store_timezone_changed": "Changed the store's time zone",
       "store_feature_override_cleared": "Cleared a feature override",

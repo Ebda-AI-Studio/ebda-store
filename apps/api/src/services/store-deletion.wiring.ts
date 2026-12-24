@@ -219,7 +219,7 @@ export function productionDeletionDeps(): DeletionDeps {
         held: {
           subject: `Ebda Store: we received your request to delete ${info.storeName}`,
           en: `You asked to delete ${info.storeName} (${info.slug}). Ebda Store suspended this store, so our team has to approve the deletion first and nothing is deleted until then. Write to ${BRAND.supportEmail} if you want to talk to us about it.`,
-          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). المتجر ده موقوف من Ebda Store، فلازم فريقنا يوافق على الحذف الأول، ومفيش حاجة هتتمسح لحد وقتها. لو عايز تتكلم معانا اكتبلنا على ${BRAND.supportEmail}.`,
+          ar: `طلبت حذف متجر ${info.storeName} (${info.slug}). المتجر ده موقوف من ${BRAND.product.nameAr}، فلازم فريقنا يوافق على الحذف الأول، ومفيش حاجة هتتمسح لحد وقتها. لو عايز تتكلم معانا اكتبلنا على ${BRAND.supportEmail}.`,
         },
         cancelled: {
           subject: `Ebda Store: deletion of ${info.storeName} cancelled`,

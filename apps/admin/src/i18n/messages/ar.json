@@ -7091,6 +7091,7 @@
       "store_deletion_blocked": "حذف المتجر اتمنع",
       "store_deletion_cancelled": "لغى حذف المتجر",
       "store_deletion_scheduled": "حدّد ميعاد حذف المتجر",
+      "store_deletion_released": "الإفراج عن حذف متجر موقوف",
       "store_deletion_voided_owner_changed": "حذف المتجر اتلغى: المالك اتغير",
       "store_timezone_changed": "غيّر توقيت المتجر",
       "store_feature_override_cleared": "شال استثناء ميزة",

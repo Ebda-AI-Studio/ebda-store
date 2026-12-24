@@ -11,15 +11,14 @@
  * The marker stays: after an erasure an access token may still live for some minutes, and after a failed one the user closes the
  * account again. It holds the account id and nothing else. An admin who re-activates the account removes it.
  *
- * LEGAL-STOP-1223, written around the shop-deletion hold: while that hold is on, the platform is preserving records for a legal
- * matter, so neither side of this fence moves an account. A close is refused instead of marking the account, and a re-activation
- * does not release the marker: the fence is never the way around a legal hold. Both refusals are `ACCOUNT_CLOSING_LEGAL_HOLD`, and
- * the marker that is already there is left exactly as it is.
+ * LEGAL-STOP-1223 does not gate this fence, on purpose. That stop is a hardcoded `true` (packages/shared/src/store-deletion-hold.ts)
+ * and it is about SHOP deletion, not about a login: gating the claim on it would make closing an account impossible for as long as
+ * the stop is on, and closing an account erases no store (Ruling ACCOUNT-CLOSE-2). What the fence must never do is lift a store's
+ * deletion hold: `releaseAccountClosing` removes the marker and nothing else, so a deletion waiting on the legal stop stays blocked
+ * after a re-activation (tests/unit/store-deletion-platform-hold.test.ts).
  */
 import { randomUUID } from 'node:crypto';
 import { cfBindings } from '../cf/bindings';
-import { storeDeletionHeld } from '../config/store-deletion-hold';
-import { AppError } from '../middleware/error-handler';
 
 const d1 = () => (cfBindings() as { PLATFORM_DB?: unknown } | undefined)?.PLATFORM_DB;
 /** The statements live in the query layer (packages/repo/src/platform/account-closing.ts). */
@@ -31,28 +30,11 @@ export const closingKey = (userId: string) => `account_closing.${userId}`;
 export const NOT_CLOSING_SQL =
   'NOT EXISTS (SELECT 1 FROM "system_settings" WHERE "key" = ?)' as const;
 
-const LEGAL_HOLD_AR =
-  'مسح المتاجر متوقف دلوقتي على المنصة لمراجعة قانونية، فالحساب مش هيتقفل ولا هيتفتح دلوقتي. كلّم الدعم.';
-
-/** Refuses both sides of the fence while the platform holds shop deletion for a legal matter. */
-function refuseOnLegalHold(what: 'close' | 'reopen'): void {
-  if (!storeDeletionHeld()) return;
-  throw new AppError(
-    409,
-    'ACCOUNT_CLOSING_LEGAL_HOLD',
-    `${LEGAL_HOLD_AR} / Shop deletion is on hold for a legal matter, so this account cannot be ${
-      what === 'close' ? 'closed' : 'reopened'
-    } right now. Contact support.`
-  );
-}
-
 /**
  * Marks the account as closing. False: the user owns a live store, nothing was written, nothing may be erased. Repeatable.
  * Without a platform database there is nothing to fence: `insertDoStore` refuses to create a store there.
- * A legal hold throws `ACCOUNT_CLOSING_LEGAL_HOLD` before anything is written.
  */
 export async function claimAccountClosing(userId: string): Promise<boolean> {
-  refuseOnLegalHold('close');
   const db = d1();
   if (!db) return true;
   return (await layer()).claimClosingMarker(db, {
@@ -69,10 +51,9 @@ export async function isAccountClosing(userId: string): Promise<boolean> {
 
 /**
  * The account is active again: its owner may open stores.
- * A legal hold throws `ACCOUNT_CLOSING_LEGAL_HOLD` and leaves the marker in place: a re-activation must not be the way around it.
+ * It removes the account-closing marker and nothing else: a store's pending deletion keeps its own hold.
  */
 export async function releaseAccountClosing(userId: string): Promise<void> {
-  refuseOnLegalHold('reopen');
   const db = d1();
   if (db) await (await layer()).dropClosingMarker(db, closingKey(userId));
 }
