@@ -5,6 +5,7 @@ import { AppError } from '../middleware/error-handler';
 import { d1StoreBriefs, platformDb as platformDirectoryDb } from '../lib/platform-directory';
 import { aiUsageFeatureStats } from '../services/usage-aggregates.service';
 import { platformFamilyOnD1 } from '../services/platform/cutover';
+import { claimAccountClosing, releaseAccountClosing } from '../lib/account-closing-fence';
 import { customerAuthRoute } from '../lib/customer-auth';
 import { repairProductNames } from '../services/product-name-repair.service';
 import { Router, Request, Response, NextFunction } from 'express';
@@ -1955,6 +1956,8 @@ router.put(
       }
       if (identityManaged && data.status !== undefined && data.status !== existing.status) {
         await setAccountStatus(id, data.status, 'admin-update');
+        // An account its owner had closed is back: they may open stores again. Refused while a legal hold is on.
+        if (data.status === 'active') await releaseAccountClosing(id);
       }
       if (identityManaged && data.role !== undefined && data.role !== existing.role) {
         await setAccountRole(id, data.role as 'store_admin', 'admin-update');
@@ -2142,6 +2145,14 @@ router.delete(
           });
           return;
         }
+        // Atomic with store creation: a store created since the read above refuses the claim (lib/account-closing-fence.ts).
+        // Refused outright while a legal hold is on: no account is closed then.
+        if (!(await claimAccountClosing(id)))
+          throw new AppError(
+            409,
+            'USER_OWNS_STORES',
+            'User owns a store that was just created. Delete it first.'
+          );
         await eraseIdentityUser(id);
         await eraseHubUserData({ userId: id, email: acct.email });
         await auditLog({

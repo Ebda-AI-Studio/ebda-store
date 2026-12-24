@@ -48,6 +48,16 @@ export interface DeletionRequest {
    * Ahmad decides which waiting requests go on, and clearing this is that step.
    */
   heldAt?: string;
+  /**
+   * Why this request waits, when it does (Ruling ACCOUNT-CLOSE-2, designed around LEGAL-STOP-1223):
+   * `legal` - the platform holds shop deletion for a legal matter: it never runs by itself and the release route cannot lift it.
+   * `platform` - we suspended the store, so the owner may ask and only a super admin lets it go ahead (`releaseHeldDeletion`).
+   * Absent: not held. A request made under the legal hold keeps `legal` even after that hold is lifted, exactly like `heldAt`.
+   */
+  holdReason?: 'legal' | 'platform';
+  /** The super admin who released a `platform` hold, and when. A released request runs on its own date. */
+  releasedAt?: string;
+  releasedBy?: string;
   /** How many times a failed execution was put back and re-queued (capped at MAX_EXECUTION_RECOVERIES). */
   recoveries?: number;
 }
@@ -155,7 +165,7 @@ export interface DeletionDeps {
   /** `id` makes the send idempotent: a second send with the same id is dropped by the queue (used where a handler can run twice). */
   emit(name: string, data: Record<string, unknown>, opts?: { id?: string }): Promise<void>;
   notifyOwner(
-    kind: 'scheduled' | 'cancelled' | 'executed' | 'voided' | 'exported',
+    kind: 'scheduled' | 'held' | 'cancelled' | 'executed' | 'voided' | 'exported',
     info: { to: string | null; storeName: string; slug: string; executeAfter?: string }
   ): Promise<void>;
 }
@@ -197,12 +207,8 @@ export async function assertStoreOwner(
 async function evaluateGuards(deps: DeletionDeps, store: DeletionStore): Promise<GuardReason[]> {
   const reasons: GuardReason[] = [];
   // Here and not on the route: we may suspend the store during the 14 days, and the job has no route.
-  if (store.heldByPlatform) {
-    reasons.push({
-      code: 'STORE_SUSPENDED_BY_PLATFORM',
-      message: REASON_MESSAGES.STORE_SUSPENDED_BY_PLATFORM,
-    });
-  }
+  // A store WE suspended is not refused here: the owner may always ask, and the request is recorded and HELD (see
+  // `platformHolds` and the block at the top of `executeStoreDeletion`). Refusing here would leave them no way to ask at all.
   const flight = await deps.moneyInFlight(store.id);
   if (flight && Object.values(flight).reduce((n, v) => n + v, 0) > 0) {
     reasons.push({
@@ -256,6 +262,8 @@ type PreviewResult =
       storeName: string;
       coolingOffDays: number;
       confirmToken: string;
+      /** We suspended the store: the request will be recorded and HELD for a super admin (Ruling ACCOUNT-CLOSE-2). */
+      heldByPlatform: boolean;
       reasons: [];
     }
   | { ok: false; reasons: GuardReason[] };
@@ -273,6 +281,7 @@ export async function previewStoreDeletion(
     storeName: store.name,
     coolingOffDays: COOLING_OFF_MS / 86_400_000,
     confirmToken: signConfirmToken(tokenSubject(store, input.userId)),
+    heldByPlatform: platformHolds(store, null),
     reasons: [],
   };
 }
@@ -319,13 +328,18 @@ export async function scheduleStoreDeletion(
     );
   }
   const now = deps.now();
+  // Read before the token is spent: a read that fails must not cost the owner their confirmation.
+  const legalHold = storeDeletionHeld();
+  const held = !legalHold && platformHolds(store, null);
   const request: DeletionRequest = {
     id: randomUUID(),
     requestedBy: input.userId,
     requestedAt: new Date(now).toISOString(),
     executeAfter: new Date(now + COOLING_OFF_MS).toISOString(),
     state: 'pending',
-    ...(storeDeletionHeld() ? { heldAt: new Date(now).toISOString() } : {}),
+    // The legal hold wins: a store that is both ours and under a legal stop is held as legal, so the release route cannot lift it.
+    ...(legalHold ? { heldAt: new Date(now).toISOString(), holdReason: 'legal' as const } : {}),
+    ...(held ? { holdReason: 'platform' as const } : {}),
   };
   // EMIT FIRST, then save: if the send throws nothing is saved, so the owner's retry is not met with a 409 for a request that has
   // no job. If the save throws after a successful send, the job wakes up, finds no request with that id ('stale') and ends: the
@@ -340,9 +354,14 @@ export async function scheduleStoreDeletion(
     action: 'STORE_DELETION_SCHEDULED',
     userId: input.userId,
     storeId: store.id,
-    details: { requestId: request.id, executeAfter: request.executeAfter, slug: store.slug },
+    details: {
+      requestId: request.id,
+      executeAfter: request.executeAfter,
+      slug: store.slug,
+      ...(request.holdReason ? { held: request.holdReason } : {}),
+    },
   });
-  await deps.notifyOwner('scheduled', {
+  await deps.notifyOwner(held ? 'held' : 'scheduled', {
     to: input.ownerEmail ?? null,
     storeName: store.name,
     slug: store.slug,
@@ -402,12 +421,24 @@ export async function cancelStoreDeletion(
 export async function readDeletionStatus(
   input: { storeId: string; userId: string; role?: string },
   deps: DeletionDeps
-): Promise<{ request: DeletionRequest | null; isOwner: boolean }> {
+): Promise<{
+  request: DeletionRequest | null;
+  isOwner: boolean;
+  /** True only for a super admin looking at a pending deletion WE suspended: the one viewer who may release it. */
+  canRelease: boolean;
+}> {
   // Super-admin override: may read an owner's pending deletion (support). `isOwner` tells the UI which controls to show.
   const store = await assertStoreOwner(deps, input.storeId, input.userId, { role: input.role });
+  const req = store.deletionRequest;
+  const canRelease =
+    input.role === 'super_admin' &&
+    req?.state === 'pending' &&
+    platformHolds(store, req) &&
+    !storeDeletionHeld();
   return {
     request: store.deletionRequest,
     isOwner: !!store.ownerId && store.ownerId === input.userId,
+    canRelease,
   };
 }
 
@@ -426,10 +457,93 @@ const BLOCKING_DELETE_CODES = new Map<string, number>([
   ['FISCAL_ARCHIVE_FAILED', 503],
 ]);
 
+/**
+ * The store is one WE suspended and this request has not been released: the deletion waits for a super admin (Ruling
+ * ACCOUNT-CLOSE-2). Read from the STORE every time, never from what the request says: a suspension lifted while the request waits
+ * lets it run on its own date, and a store suspended during the 14 days holds it, exactly as #1693's `heldByPlatform` read it.
+ * A released request stays released, even if we suspend the store again afterwards.
+ */
+function platformHolds(
+  store: { heldByPlatform: boolean },
+  request: { releasedAt?: string } | null | undefined
+): boolean {
+  return store.heldByPlatform && !request?.releasedAt;
+}
+
 const heldReason = (): GuardReason => ({
   code: 'STORE_DELETION_ON_HOLD',
   message: REASON_MESSAGES.STORE_DELETION_ON_HOLD,
 });
+
+const platformHeldReason = (): GuardReason => ({
+  code: 'STORE_SUSPENDED_BY_PLATFORM',
+  message: REASON_MESSAGES.STORE_SUSPENDED_BY_PLATFORM,
+});
+
+/**
+ * A super admin lets the deletion of a platform-suspended store go ahead (Ruling ACCOUNT-CLOSE-2). The released request gets a NEW
+ * id and its own job: the first job may have given up long ago, and if it is still waiting it finds a stale id and ends, so the
+ * deletion has exactly one job. The owner's 14 days are kept: it runs on the date they were given, or now when that has passed.
+ *
+ * A LEGAL hold is not releasable here (LEGAL-STOP-1223): that is the operator's decision, not a deletion release.
+ */
+export async function releaseHeldDeletion(
+  input: { storeId: string; userId: string; role?: string },
+  deps: DeletionDeps
+): Promise<DeletionRequest> {
+  if (input.role !== 'super_admin')
+    throw new AppError(403, 'FORBIDDEN', 'Only a super admin can release a held deletion');
+  const store = await assertStoreOwner(deps, input.storeId, input.userId, { role: input.role });
+  const current = store.deletionRequest;
+  if (current?.state !== 'pending')
+    throw new AppError(409, 'NO_PENDING_DELETION', 'There is no scheduled deletion to release');
+  if (
+    storeDeletionHeld() ||
+    current.holdReason === 'legal' ||
+    (!!current.heldAt && current.holdReason !== 'platform')
+  )
+    throw new AppError(
+      409,
+      'DELETION_ON_LEGAL_HOLD',
+      'مسح المتاجر متوقف على المنصة لمراجعة قانونية، فالطلب ده مش بيتحل من هنا. / Shop deletion is on hold for a legal matter: this request cannot be released here.'
+    );
+  if (!platformHolds(store, current))
+    throw new AppError(409, 'DELETION_NOT_HELD', 'This deletion is not waiting for a release');
+  const nowIso = new Date(deps.now()).toISOString();
+  const released: DeletionRequest = {
+    id: randomUUID(),
+    requestedBy: current.requestedBy,
+    requestedAt: current.requestedAt,
+    // An unreadable date stays as it is, so the run still refuses it (fail closed).
+    executeAfter: Date.parse(current.executeAfter) <= deps.now() ? nowIso : current.executeAfter,
+    state: 'pending',
+    releasedAt: nowIso,
+    releasedBy: input.userId,
+  };
+  // Emit first, as when scheduling: a job without its request ends as stale, a request without a job would never run.
+  await deps.emit('store/deletion.scheduled', {
+    storeId: store.id,
+    requestId: released.id,
+    executeAfter: released.executeAfter,
+  });
+  if (!(await deps.transition(store.id, { id: current.id, state: 'pending' }, released)))
+    throw new AppError(409, 'NO_PENDING_DELETION', 'The request changed meanwhile. Reload it.');
+  await deps.audit({
+    action: 'STORE_DELETION_RELEASED',
+    userId: input.userId,
+    storeId: store.id,
+    details: { requestId: current.id, releasedRequestId: released.id },
+  });
+  await deps
+    .notifyOwner('scheduled', {
+      to: null,
+      storeName: store.name,
+      slug: store.slug,
+      executeAfter: released.executeAfter,
+    })
+    .catch(() => undefined);
+  return released;
+}
 
 export async function executeStoreDeletion(
   input: { storeId: string; requestId: string },
@@ -527,10 +641,23 @@ export async function executeStoreDeletion(
     });
     return { outcome: 'blocked', reasons };
   };
-  // LEGAL-STOP-1223: before the guards, the claim and the marker, so a waiting request stays `pending` and can be cancelled
-  if (storeDeletionHeld() || req.heldAt) {
-    logger.warn({ storeId: store.id }, '[STORE] owner deletion not run: deletion is on hold');
-    return block([heldReason()], req.state, { heldAt: req.heldAt ?? nowIso() });
+  // LEGAL-STOP-1223: before the guards, the claim and the marker, so a waiting request stays `pending` and can be cancelled.
+  // A platform hold (Ruling ACCOUNT-CLOSE-2) blocks the same way until a super admin releases it; a released request runs.
+  const legalHold =
+    storeDeletionHeld() ||
+    req.holdReason === 'legal' ||
+    (!!req.heldAt && req.holdReason !== 'platform');
+  const platformHold = platformHolds(store, req);
+  if (legalHold || platformHold) {
+    logger.warn(
+      { storeId: store.id, hold: legalHold ? 'legal' : 'platform' },
+      '[STORE] owner deletion not run: deletion is on hold'
+    );
+    return block(
+      [legalHold ? heldReason() : platformHeldReason()],
+      req.state,
+      legalHold ? { heldAt: req.heldAt ?? nowIso() } : {}
+    );
   }
   // The window is 14 days: money or billing may have changed since the schedule. Re-check, never delete blind.
   const reasons = await evaluateGuards(deps, store);

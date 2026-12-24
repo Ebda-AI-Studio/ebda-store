@@ -27,6 +27,8 @@ interface Preview {
   storeName: string;
   coolingOffDays: number;
   confirmToken: string;
+  /** We suspended the store: the request is recorded and waits for a super admin (Ruling ACCOUNT-CLOSE-2). */
+  heldByPlatform?: boolean;
 }
 interface Reason {
   code: string;
@@ -66,6 +68,8 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
   const [visible, setVisible] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [request, setRequest] = useState<DeletionRequest | null>(null);
+  // The platform suspended the store and this viewer is the super admin who may let the deletion go ahead.
+  const [canRelease, setCanRelease] = useState(false);
   const [open, setOpen] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -87,6 +91,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
     const { data, error: err } = await apiGet<{
       request: DeletionRequest | null;
       isOwner: boolean;
+      canRelease?: boolean;
     }>(`${base}/deletion`);
     if (err || !data) {
       setVisible(false);
@@ -96,6 +101,7 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
     const open =
       data.request && ['pending', 'executing'].includes(data.request.state) ? data.request : null;
     setRequest(open);
+    setCanRelease(open !== null && data.canRelease === true);
     setIsOwner(data.isOwner);
     // The owner sees everything; a platform super admin who is not the owner sees only a pending deletion (and can cancel it).
     setVisible(data.isOwner || open !== null);
@@ -142,9 +148,11 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       setError(err.message);
       return;
     }
+    // Our own suspension holds it too (Ruling ACCOUNT-CLOSE-2): the same "we received it" wording, no date.
+    const heldNow = held || preview.heldByPlatform === true;
     toastSuccess(
-      t(held ? 'heldToast' : 'scheduledToast'),
-      held
+      t(heldNow ? 'heldToast' : 'scheduledToast'),
+      heldNow
         ? t('heldToastBody')
         : t('scheduledToastBody', {
             date: data?.executeAfter ? storeIsoDay(new Date(data.executeAfter)) : '',
@@ -164,6 +172,20 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
       return;
     }
     toastSuccess(t('cancelledToast'), t('cancelledToastBody'));
+    await loadStatus();
+  }, [base, t, toastSuccess, loadStatus]);
+
+  // Ruling ACCOUNT-CLOSE-2: a super admin lets the deletion of a store we suspended go ahead. Irreversible once it runs.
+  const release = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    const { error: err } = await apiPost(`${base}/deletion/release`);
+    setBusy(false);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    toastSuccess(t('releasedToast'));
     await loadStatus();
   }, [base, t, toastSuccess, loadStatus]);
 
@@ -240,6 +262,11 @@ export function OwnerStoreLifecycle({ storeId }: { storeId: string }) {
                 <Button variant="outline" onClick={cancel} disabled={busy} isLoading={busy}>
                   {t('cancelButton')}
                 </Button>
+                {canRelease && (
+                  <Button variant="outline" onClick={release} disabled={busy} isLoading={busy}>
+                    {t('releaseHeld')}
+                  </Button>
+                )}
               </div>
             )}
             {request.state === 'executing' && (

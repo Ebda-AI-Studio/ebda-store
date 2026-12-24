@@ -563,24 +563,24 @@ describe('execute (after the cooling-off)', () => {
       (await executeStoreDeletion({ storeId: 'store-a', requestId: r.id }, h.deps)).outcome
     ).toBe('executed');
   });
-  it('ACCOUNT-CLOSE-2: a store we suspended is refused at the preview and at the request, and told to contact us', async () => {
+  // Ruling ACCOUNT-CLOSE-2, the platform hold: the owner may always ASK. It is recorded and held, and a super admin releases it.
+  it('ACCOUNT-CLOSE-2: a store we suspended can still be asked for, and the request is recorded as held', async () => {
     const h = makeDeps();
     const confirmToken = await mintToken(h.deps);
     h.state.store.heldByPlatform = true;
     const p = await previewStoreDeletion({ storeId: 'store-a', userId: OWNER }, h.deps);
-    expect(p.ok).toBe(false);
-    if (!p.ok) expect(p.reasons[0].code).toBe('STORE_SUSPENDED_BY_PLATFORM');
-    await expect(
-      scheduleStoreDeletion(
-        { storeId: 'store-a', userId: OWNER, confirmToken, typedSlug: 'shop-a' },
-        h.deps
-      )
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      code: 'STORE_SUSPENDED_BY_PLATFORM',
-      message: expect.stringContaining('كلّم الدعم'),
-    });
-    expect(h.deps.saveRequest).not.toHaveBeenCalled();
+    expect(p.ok).toBe(true);
+    if (p.ok) expect(p.heldByPlatform).toBe(true);
+    const req = await scheduleStoreDeletion(
+      { storeId: 'store-a', userId: OWNER, confirmToken, typedSlug: 'shop-a' },
+      h.deps
+    );
+    expect(req.holdReason).toBe('platform');
+    expect(h.deps.saveRequest).toHaveBeenCalled();
+    expect(h.deps.notifyOwner).toHaveBeenCalledWith(
+      'held',
+      expect.objectContaining({ slug: 'shop-a' })
+    );
   });
   it('ACCOUNT-CLOSE-2: a store we suspend DURING the 14 days is not deleted when they end', async () => {
     const h = makeDeps();

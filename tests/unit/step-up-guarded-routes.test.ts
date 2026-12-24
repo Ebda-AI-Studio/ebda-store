@@ -186,6 +186,12 @@ const GUARDED: Array<{ family: string; router: unknown; method: string; path: st
     path: '/stores/:storeId/deletion',
   },
   {
+    family: 'super admin releases a deletion we held (irreversible once it runs)',
+    router: storeDeletionRoutes,
+    method: 'post',
+    path: '/stores/:storeId/deletion/release',
+  },
+  {
     family: 'whole-store export (every customer personal data: the preview that issues the token)',
     router: storeDeletionRoutes,
     method: 'post',

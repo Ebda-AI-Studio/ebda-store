@@ -18,6 +18,7 @@
 import { randomUUID } from 'node:crypto';
 import { cfBindings } from '../cf/bindings';
 import { AppError } from '../middleware/error-handler';
+import { closingKey, isAccountClosing, NOT_CLOSING_SQL } from './account-closing-fence';
 import { platformDb } from './platform-db';
 import { storeDb } from './repo-factory';
 import { invalidateStoreDirectory } from './store-directory';
@@ -108,10 +109,14 @@ export async function insertDoStore(input: NewDoStore): Promise<string> {
   const storeStmt = db
     .prepare(
       limited
-        ? `INSERT INTO "stores" (${cols2}) SELECT ${names.map(() => '?').join(', ')} WHERE (SELECT COUNT(*) FROM "stores" WHERE "owner_id" = ? AND "deleted_at" IS NULL) < ?`
-        : `INSERT INTO "stores" (${cols2}) VALUES (${names.map(() => '?').join(', ')})`
+        ? `INSERT INTO "stores" (${cols2}) SELECT ${names.map(() => '?').join(', ')} WHERE ${NOT_CLOSING_SQL} AND (SELECT COUNT(*) FROM "stores" WHERE "owner_id" = ? AND "deleted_at" IS NULL) < ?`
+        : `INSERT INTO "stores" (${cols2}) SELECT ${names.map(() => '?').join(', ')} WHERE ${NOT_CLOSING_SQL}`
     )
-    .bind(...names.map(n => cols[n]), ...(limited ? [input.ownerId, input.maxOwnedStores] : []));
+    .bind(
+      ...names.map(n => cols[n]),
+      closingKey(input.ownerId),
+      ...(limited ? [input.ownerId, input.maxOwnedStores] : [])
+    );
   // The subscription (and trial) rows go in the SAME atomic batch as the store: no window where a store exists without them.
   const sub = newSubscriptionRow(id, input.plan, input.trial, new Date(now));
   const subNames = Object.keys(sub);
@@ -123,8 +128,15 @@ export async function insertDoStore(input: NewDoStore): Promise<string> {
   // So does the customer-accounts marker: a store created here keeps its shoppers in its own DO from the first sign-up on.
   try {
     const res = await db.batch([storeStmt, subStmt, customerAuthMarkerStatement(db, id)]);
-    if (res[0]?.meta?.changes === 0)
+    if (res[0]?.meta?.changes === 0) {
+      if (await isAccountClosing(input.ownerId))
+        throw new AppError(
+          409,
+          'ACCOUNT_CLOSING',
+          'الحساب ده بيتقفل، فمش ممكن يتفتح عليه متجر جديد. / This account is being closed, so no new store can be opened on it.'
+        );
       throw new AppError(409, 'STORE_LIMIT_REACHED', 'Store limit reached for this account');
+    }
   } catch (e) {
     if (e instanceof AppError) throw e;
     if (isUnique(e)) throw new AppError(409, 'SLUG_TAKEN', 'This store address is already taken');
