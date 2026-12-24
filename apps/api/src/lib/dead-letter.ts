@@ -2,11 +2,14 @@
  * Set-aside list for dead-lettered queue entries that cannot be parsed on
  * replay (issues 2292, 2353) — shared by the email and SMS queues.
  *
- * Bounded on every write: newest CORRUPT_CAP entries, and the list expires
- * CORRUPT_TTL_S after the last write. The entries are raw customer message
- * payloads, so this is a retention surface (docs/RETENTION.md), never a
- * forever-growing parking lot.
+ * Bounded on every write: newest CORRUPT_CAP entries, and an expiry date
+ * CORRUPT_TTL_S after the last write. The key store only records that date; the
+ * daily job (lib/failed-message-age.ts) removes a list past it, when switched
+ * on. The entries are raw customer message payloads, so this is a retention
+ * surface (docs/RETENTION.md), never a forever-growing parking lot.
  */
+import { toE164 } from '@ebda/shared';
+
 export const CORRUPT_CAP = 200;
 export const CORRUPT_TTL_S = 30 * 24 * 60 * 60;
 
@@ -42,6 +45,65 @@ export async function parkCorrupt(
       '[dead-letter] set-aside bound (LTRIM/EXPIRE) failed — entry parked; next write re-applies it'
     );
   }
+}
+
+interface RemoveClient {
+  lrange(key: string, start: number, stop: number): Promise<string[]>;
+  lrem(key: string, count: 0, value: string): Promise<number>;
+}
+
+/** The fields of a failed mail (`options.to`) or text (`recipientPhone`) an erasure matches on. */
+interface FailedEntry {
+  storeId?: unknown;
+  recipientPhone?: unknown;
+  options?: { to?: unknown };
+}
+
+async function dropWhere(
+  client: RemoveClient,
+  matches: (entry: FailedEntry) => boolean
+): Promise<number> {
+  let removed = 0;
+  for (const list of ['email:failed', 'sms:failed']) {
+    for (const raw of await client.lrange(list, 0, -1)) {
+      let entry: FailedEntry | null;
+      try {
+        entry = JSON.parse(raw) as FailedEntry | null;
+      } catch {
+        continue;
+      }
+      if (entry && matches(entry)) removed += await client.lrem(list, 0, raw);
+    }
+  }
+  return removed;
+}
+
+/**
+ * Remove a deleted store's failed mails and texts (its shoppers' addresses and message bodies). Idempotent; a rejected command
+ * throws, so the store erasure retries the step. An unreadable (`corrupt`) entry names no store and is not touched.
+ */
+export function dropStoreDeadLetters(client: RemoveClient, storeId: string): Promise<number> {
+  return dropWhere(client, e => e.storeId === storeId);
+}
+
+/**
+ * Remove one erased shopper's failed mails and texts, in the account's store only: the same address can be a customer of another
+ * store. Call it with the email and phone as they were BEFORE the erasure blanks them. Idempotent; a rejected command throws.
+ */
+export async function dropRecipientDeadLetters(
+  client: RemoveClient,
+  who: { storeId: string; email?: string | null; phone?: string | null }
+): Promise<number> {
+  const email = who.email?.trim().toLowerCase();
+  const phone = toE164(who.phone);
+  if (!email && !phone) return 0;
+  return dropWhere(client, e => {
+    if (e.storeId !== who.storeId) return false;
+    const to = [e.options?.to].flat();
+    if (email && to.some(t => typeof t === 'string' && t.trim().toLowerCase() === email))
+      return true;
+    return !!phone && typeof e.recipientPhone === 'string' && toE164(e.recipientPhone) === phone;
+  });
 }
 
 export type SetAsideOutcome = 'parked' | 'requeued' | 'lost';
