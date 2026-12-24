@@ -102,11 +102,12 @@ describe('checkout Idempotency-Key on the Worker', () => {
       expect(orderIdOf(again)).toBe(p.orderId);
     });
 
-    // GAP (a real product fault, found porting the Postgres case "a retry of the SAME key whose request CHANGED (other address)"):
-    // on a StoreDO shop the replay compares the customer and the lines only, so a changed ADDRESS answers with the FIRST order
-    // instead of 409 IDEMPOTENCY_CONFLICT (the rule `checkoutRequestHash` states). `it.fails` turns red when the checkout is fixed:
-    // make it a plain `it` then.
-    it.fails('a changed address is 409 IDEMPOTENCY_CONFLICT, not the first order', async () => {
+    // The Postgres case "a retry of the SAME key whose request CHANGED (other address)" held this rule. On the DO the replay
+    // reads the first order's checkout_request_hash and shipping_address and runs checkoutReplayVerdict
+    // (packages/repo/src/do/checkout.ts); a verdict that is not 'same' answers 409 IDEMPOTENCY_CONFLICT with the
+    // conflict details. This was marked `it.fails` while that was missing, which is why it went red once the checkout
+    // was fixed: six runs on the rebuilt bundle pass, so it is a plain case again.
+    it('a changed address is 409 IDEMPOTENCY_CONFLICT, not the first order', async () => {
       const p = await placed();
       const again = await submit(p.attempt, '2 Other St');
       expect([again.status, again.json?.error?.code]).toEqual([409, 'IDEMPOTENCY_CONFLICT']);
