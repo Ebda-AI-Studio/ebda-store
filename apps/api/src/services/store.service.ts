@@ -91,6 +91,7 @@ import { anonymiseDeletedStore, finishStoreDeletion } from '../lib/store-delete-
 import { storeErasureDeps } from '../lib/store-erasure-deps';
 import { notifyStandingChanged } from '../lib/wa/standing-state';
 import { archiveDoStoreFiscal } from '../lib/fiscal-archive-do';
+import { archiveStoreRecords } from '../lib/records-archive-pg';
 import { invalidateStoreDirectory } from '../lib/store-directory';
 import {
   assertOwnerMayCreateStore,
@@ -1183,6 +1184,10 @@ export class StoreService {
       // Ruling FISCAL-ARCHIVE-1: a DO store's fiscal records are copied into the platform archive AFTER the close (no late sale can
       // be missed) and BEFORE anything is deleted or its directory row retired. A failure throws (P1 alert inside): the catch below
       // reopens the DO this call closed, nothing was deleted, and the delete can be retried (idempotent).
+      // Ruling RECORDS-ARCHIVE-1: the merchant's own record documents are copied out BEFORE anything is destroyed (the rows are
+      // copied inside the money transaction below, so the archive holds exactly what it deletes). A store on its DO keeps those
+      // rows - its erasure anonymises, it never wipes - so for a DO store this is the whole copy.
+      await archiveStoreRecords(storeId, undefined, { copyDocuments: true });
       if (wasOnDo) await archiveDoStoreFiscal(storeId);
       if (!doNative)
         await withMoneyTx(prisma, async (tx: Prisma.TransactionClient) => {
@@ -1235,6 +1240,9 @@ export class StoreService {
               // notes live there already (no FK to stores) and survive as they are.
               await assertNoMoneyInFlight(tx, storeId);
               await archiveFiscalRecords(tx, storeId);
+              // Ruling RECORDS-ARCHIVE-1: the rows the DELETEs below destroy are copied out first, in this same transaction.
+              // A failure throws, so the transaction rolls back and nothing is deleted.
+              await archiveStoreRecords(storeId, tx, { copyDocuments: false });
 
               const reviewCount =
                 await tx.$executeRaw`DELETE FROM public.reviews WHERE store_id = ${storeId}`;
