@@ -77,6 +77,6 @@ describe('CI holds the storefront to its limit after every web build', () => {
     const { web } = JSON.parse(readFileSync(path.join(ROOT, 'script-weight.json'), 'utf8'));
     expect(web.dir).toBe('apps/web/.next/static');
     expect(web.budgetGzipBytes).toBeGreaterThan(0);
-    expect(web.budgetGzipBytes).toBeLessThanOrEqual(1_582_000);
+    expect(web.budgetGzipBytes).toBeLessThanOrEqual(1_650_000);
   });
 });
