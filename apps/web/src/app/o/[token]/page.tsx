@@ -10,8 +10,8 @@ import { fetchWithDeadline, nullUnlessDeadline } from '@/lib/fetch-deadline';
 /**
  * The guest-safe order summary behind the COD WhatsApp button (Ruling WA-COD-V2-2). Server-rendered and read-only:
  * the API answers only for a valid signed token of THIS store (we forward the request host), anything else is a 404.
- * Shows status, items, total and the delivery area, never a phone, email or street. A signed-in owner has the full
- * page at /account/orders/<id>, linked below.
+ * Shows status, items, total and the delivery area, never a phone, email or street. An order that belongs to an
+ * account also says to sign in for the rest; a guest has no account, so nothing is said to them.
  */
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +32,8 @@ type Summary = {
   area: string | null;
   /** G54: an InstaPay order waiting for the transfer; the page shows the payment instructions and the upload. */
   instapayPayable?: boolean;
+  /** True when a signed-in shopper placed the order. */
+  accountOrder?: boolean;
   items: { name: string; variant: string | null; quantity: number }[];
 };
 
@@ -92,9 +94,11 @@ export default async function OrderStatusPage({ params }: { params: Promise<{ to
         // the token is `<storeId>.<orderId>.<exp>.<sig>`; the API re-verifies it on every InstaPay call
         <OrderStatusInstapay orderId={token.split('.')[1] ?? ''} token={token} />
       ) : null}
-      <p className="mt-8 text-xs opacity-70">
-        {L('لتفاصيل أكتر سجّل دخولك بحسابك.', 'Sign in to your account for full details.')}
-      </p>
+      {data.accountOrder ? (
+        <p className="mt-8 text-xs opacity-70">
+          {L('لتفاصيل أكتر سجّل دخولك بحسابك.', 'Sign in to your account for full details.')}
+        </p>
+      ) : null}
     </main>
   );
 }

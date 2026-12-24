@@ -41,6 +41,7 @@ export function orderStatusPublicRouter(limiter = orderStatusLimiter()): Router 
           createdAt: true,
           locale: true,
           shippingAddress: true,
+          customerId: true, // answered as yes/no only (accountOrder)
           items: {
             select: {
               productName: true,
@@ -71,6 +72,8 @@ export function orderStatusPublicRouter(limiter = orderStatusLimiter()): Router 
           createdAt: order.createdAt,
           locale: ar ? 'ar' : 'en',
           area: area ?? null,
+          /** True when a signed-in shopper placed the order; the page offers sign-in only then. */
+          accountOrder: Boolean(order.customerId),
           /** G54: true while an InstaPay order waits for the shopper's transfer; the page then shows the upload. */
           instapayPayable:
             order.status === 'awaiting_payment_confirmation' && (order.payments?.length ?? 0) > 0,
