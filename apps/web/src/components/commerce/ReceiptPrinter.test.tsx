@@ -543,3 +543,12 @@ describe('printer head carries the status only (P2-5)', () => {
     expect(head).not.toMatch(/قطعة|قطعتان|قطع|items?\b/);
   });
 });
+
+// Row 3517 d: the white paper had no visible edge on a white page, because the clipping window was exactly as wide as
+// the paper and cut its side shadow off. The window keeps room on both sides so the edge shows.
+describe('the paper has a visible edge (row 3517 d)', () => {
+  it('the clipping window leaves side room for the paper shadow', () => {
+    const { container } = render(<ReceiptPrinter order={order} paymentState="cod" store={store} />);
+    expect(container.querySelector('.rp-window')!.classList.contains('px-2')).toBe(true);
+  });
+});

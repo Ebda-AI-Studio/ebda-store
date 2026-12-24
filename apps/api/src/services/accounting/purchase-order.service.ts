@@ -253,7 +253,8 @@ export async function receivePurchaseOrder(input: ReceiveInput): Promise<{
     ).purchaseOrder.findFirstOrThrow({
       where: { id: input.poId, storeId: input.storeId },
     });
-    return { po, clearedBackorders: r.clearedBackorders };
+    // the fill id is the books' own key: the journal event above carries it, the answer stays the same on both stores
+    return { po, clearedBackorders: r.clearedBackorders.map(({ fillId: _fillId, ...c }) => c) };
   }
 
   const po = await withMoneyTx(prisma, async (tx: Prisma.TransactionClient) => {

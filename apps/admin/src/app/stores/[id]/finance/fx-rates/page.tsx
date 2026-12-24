@@ -58,6 +58,8 @@ export default function FxRatesPage() {
   const [rates, setRates] = useState<FxRateEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [featureEnabled, setFeatureEnabled] = useState<boolean | null>(null);
+  const [featureError, setFeatureError] = useState<string | null>(null);
+  const [featureKey, setFeatureKey] = useState(0);
   const [filterCurrency, setFilterCurrency] = useState('');
   // Bumped after a rate is saved: the load effect owns EVERY request, so the refetch reads the
   // CURRENT currency filter instead of the one captured by the submit handler (issue 2443).
@@ -80,11 +82,13 @@ export default function FxRatesPage() {
 
     // Check feature
     apiGet<{ features: Record<string, boolean> }>(`/api/v1/stores/${storeId}/my-features`)
-      .then(({ data }) => {
-        setFeatureEnabled(data?.features?.['accounting.multi_currency'] === true);
+      .then(({ data, error }) => {
+        // a failed read is not "the feature is off"
+        setFeatureError(error ? error.message : null);
+        if (!error) setFeatureEnabled(data?.features?.['accounting.multi_currency'] === true);
       })
-      .catch(() => setFeatureEnabled(false));
-  }, [storeId]);
+      .catch((err: unknown) => setFeatureError(err instanceof Error ? err.message : String(err)));
+  }, [storeId, featureKey]);
 
   useEffect(() => {
     if (!storeId || featureEnabled !== true) return;
@@ -175,6 +179,15 @@ export default function FxRatesPage() {
   // Feature not active
   if (featureEnabled === false) {
     return <FeatureUpgradeGate featureKey="accounting.multi_currency" storeId={storeId} />;
+  }
+
+  // whether the feature is on is unknown: nothing below could load, so only the error and its retry
+  if (featureEnabled === null && featureError !== null) {
+    return (
+      <AdminLayout title={t('title')} subtitle={t('subtitle')}>
+        <ErrorState message={featureError} onRetry={() => setFeatureKey(k => k + 1)} />
+      </AdminLayout>
+    );
   }
 
   return (

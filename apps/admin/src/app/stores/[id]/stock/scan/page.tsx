@@ -821,13 +821,20 @@ function CountMode({ storeId }: { storeId: string }) {
   const loadSession = useCallback(
     async (sessionId: string) => {
       setSessionLoading(true);
-      const { data } = await apiGet<CountSession>(
+      // a message from an earlier try must not sit under a count that has now opened
+      setSessionsError(null);
+      setLineErr(null);
+      const { data, error } = await apiGet<CountSession>(
         `/api/v1/stores/${storeId}/inventory/count-sessions/${sessionId}`
       );
       setSessionLoading(false);
-      if (data) setActiveSession(data);
+      if (data) return setActiveSession(data);
+      // shown on whichever view is up: the list of counts, or the open count whose lines are now stale
+      const message = scanErrorText(t, error, 'counting.loadFailed');
+      setSessionsError(message);
+      setLineErr(message);
     },
-    [storeId]
+    [storeId, t]
   );
 
   const startSession = async () => {

@@ -7,6 +7,7 @@ import { useProductSections, sectionDomId, type SectionId } from './_components/
 import { SlugField } from './_components/SlugField';
 import { isValidProductSlug, savedSlugIfChanged, slugForUpdate } from './_components/slug-field';
 import { Badge, Input, Select, useToast } from '@ebda/ui';
+import { ErrorState } from '@/components/ErrorState';
 import { Sparkles } from 'lucide-react';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { BilingualField } from '@/components/ui/BilingualField';
@@ -249,14 +250,19 @@ export default function EditProductPage() {
   const [sizeCharts, setSizeCharts] = useState<SizeChartOption[]>([]);
   // The store's tax basis, only to label the wholesale price fields (null = tax off / unknown).
   const [vatBasis, setVatBasis] = useState<'inclusive' | 'exclusive' | null>(null);
+  const [taxError, setTaxError] = useState<string | null>(null);
+  const [taxKey, setTaxKey] = useState(0);
   useEffect(() => {
     void (async () => {
-      const { data } = await apiGet<{ taxEnabled?: boolean; taxIncludedInPrice?: boolean }>(
-        `/api/v1/stores/${storeId}/tax/settings`
-      );
-      setVatBasis(data?.taxEnabled ? (data.taxIncludedInPrice ? 'inclusive' : 'exclusive') : null);
+      const { data, error } = await apiGet<{
+        settings: { taxEnabled: boolean; taxIncludedInPrice: boolean };
+      }>(`/api/v1/stores/${storeId}/tax/settings`);
+      // 403: the tax settings are not open to this person; the label is then left out
+      setTaxError(error && error.status !== 403 ? error.message : null);
+      const tax = data?.settings;
+      setVatBasis(tax?.taxEnabled ? (tax.taxIncludedInPrice ? 'inclusive' : 'exclusive') : null);
     })();
-  }, [storeId]);
+  }, [storeId, taxKey]);
   /** Template of the store — used to show per-theme recommended upload sizes. */
   const [storeTemplate, setStoreTemplate] = useState<TemplateId | undefined>();
   /** The store's default language decides which language of every bilingual field comes first (B7.1). */
@@ -1539,16 +1545,25 @@ export default function EditProductPage() {
                   'wholesale',
                   tWholesale('title'),
                   undefined,
-                  <WholesalePricingCard
-                    bare
-                    storeId={storeId}
-                    productId={product.id}
-                    priceMinor={product.price}
-                    costPriceMinor={product.costPrice ?? null}
-                    moq={product.moq ?? null}
-                    audience={product.audience ?? 'public'}
-                    vatBasis={vatBasis}
-                  />
+                  <>
+                    {taxError !== null && (
+                      <ErrorState
+                        compact
+                        message={taxError}
+                        onRetry={() => setTaxKey(k => k + 1)}
+                      />
+                    )}
+                    <WholesalePricingCard
+                      bare
+                      storeId={storeId}
+                      productId={product.id}
+                      priceMinor={product.price}
+                      costPriceMinor={product.costPrice ?? null}
+                      moq={product.moq ?? null}
+                      audience={product.audience ?? 'public'}
+                      vatBasis={vatBasis}
+                    />
+                  </>
                 )
               : null}
 

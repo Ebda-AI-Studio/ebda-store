@@ -564,6 +564,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       image: item.image,
       category: item.category,
       variantId: item.variantId,
+      // the chosen options: the line is drawn from this copy until the server answers
+      variantTitle: item.variantTitle,
+      variantTitleAr: item.variantTitleAr,
       note: item.note || undefined,
     };
     const name = language === 'ar' && item.nameAr ? item.nameAr : item.name;

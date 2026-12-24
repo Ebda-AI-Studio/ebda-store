@@ -287,7 +287,12 @@ describe('runCitationScan', () => {
     ).resolves.not.toThrow();
 
     expect(results).toEqual([
-      { engine: 'openai', checks: 0, skipped: 'provider_error' },
+      {
+        engine: 'openai',
+        checks: 0,
+        skipped: 'provider_error',
+        failure: { kind: 'provider_error' },
+      },
       { engine: 'gemini', checks: 1 },
     ]);
 
@@ -516,6 +521,7 @@ describe('scanStoreCitations — cron per-store isolation (whole-branch fix wave
           skipped: 'error',
           checks: 0,
           ungroundedChecks: 0,
+          failure: expect.objectContaining({ kind: 'scan_error' }),
         });
 
         // Store B (the NEXT store the cron loop would reach) — proves store

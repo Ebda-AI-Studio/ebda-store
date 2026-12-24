@@ -95,8 +95,9 @@ describe('FeatureMatrix → hidden-from-merchants features (WHATSAPP-OFF-1)', ()
     );
     expect(await screen.findByText('WhatsApp Notifications')).toBeTruthy();
     // whatsapp (WHATSAPP-OFF-1), b2b.wholesale (hidden from merchants until its UI ships, B2B Task 8 removes the flag)
-    // and eta_ereceipt (Ruling ETA-1: a super-admin switches the ETA e-receipt connector on per store).
-    expect(screen.getAllByText('row.hiddenFromMerchants').length).toBe(3);
+    // eta_ereceipt (Ruling ETA-1: a super-admin switches the ETA e-receipt connector on per store) and
+    // accounting.gateway_payouts (row 629: unproven card payout file formats).
+    expect(screen.getAllByText('row.hiddenFromMerchants').length).toBe(4);
     expect(screen.getByText('ETA e-receipts (Egypt)')).toBeTruthy();
     expect(screen.getByText('Wholesale pricing')).toBeTruthy();
     expect(screen.queryByText('SEO Tools')).toBeNull();

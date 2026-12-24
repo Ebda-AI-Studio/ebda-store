@@ -43,6 +43,7 @@ vi.mock('../../apps/api/src/middleware/feature-gate', () => ({
 }));
 vi.mock('../../apps/api/src/middleware/require-mfa', () => ({
   requireMfaEnrolled: (_req: any, _res: any, next: any) => next(),
+  requireRecentLogin: (_req: any, _res: any, next: any) => next(),
 }));
 vi.mock('../../apps/api/src/lib/inngest/client', () => ({
   inngest: { send: vi.fn(async () => ({ ids: [] })), createFunction: vi.fn(() => ({})) },

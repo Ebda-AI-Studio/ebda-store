@@ -25,7 +25,7 @@ export function SectionHeader({
     <div
       className={cn(
         'flex flex-col gap-3',
-        isCenter ? 'items-center text-center' : 'items-start text-left',
+        isCenter ? 'items-center text-center' : 'items-start text-start',
         className
       )}
     >

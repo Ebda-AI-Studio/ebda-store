@@ -61,8 +61,10 @@ export interface AccessGrant {
   expires_at: number;
 }
 export type LoginResult =
-  | ({ mfaRequired?: false } & AccessGrant)
-  | { mfaRequired: true; challenge: string };
+  | ({ mfaRequired?: false; secondFactorRequired?: false } & AccessGrant)
+  | { mfaRequired: true; challenge: string; secondFactorRequired?: false }
+  // The account has a passkey and no authenticator app: the password alone made no session.
+  | { secondFactorRequired: true; mfaRequired?: false };
 
 export const accountsLogin = (
   email: string,

@@ -116,6 +116,7 @@ type StockPoReceivedEvent = EventPayload & {
     storeId: string;
     poId: string;
     clearedBackorders: Array<{
+      fillId?: string;
       backorderLineId: string;
       orderItemId: string;
       qty: number;
@@ -449,6 +450,12 @@ type NewStoreJoinedEvent = EventPayload & {
   data: { storeId: string };
 };
 
+// A store's InstaPay payment to the platform waits for a person (lib/platform-payment-alert.ts): alerts the operator, once per claim.
+type PlatformPaymentWaitingEvent = EventPayload & {
+  name: 'billing/platform-payment.waiting';
+  data: { storeId: string; claimId: string };
+};
+
 export type AppEvent =
   | OrderCreatedEvent
   | OrderPlacedEvent
@@ -497,7 +504,8 @@ export type AppEvent =
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
   | StoreWentLiveEvent
-  | NewStoreJoinedEvent;
+  | NewStoreJoinedEvent
+  | PlatformPaymentWaitingEvent;
 
 /**
  * The background-job client. `createFunction` registers a handler in the job registry (the

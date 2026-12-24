@@ -332,7 +332,7 @@ describe('expense / stock-adjustment / PO-receive journals (Ruling CF-JOBS-4)', 
     expect(tb(r).debit).toBe(tb(r).credit);
   });
 
-  it('journalPoReceive books the received value, then each cleared backorder once; a missing account fails and writes nothing', () => {
+  it('journalPoReceive books the received value, then only the cost difference of a cleared backorder, once; a missing account fails and writes nothing', () => {
     const r = books();
     r.raw.exec(
       `INSERT INTO suppliers (id, store_id, name) VALUES ('sup', 's1', 'Acme');
@@ -356,6 +356,12 @@ describe('expense / stock-adjustment / PO-receive journals (Ruling CF-JOBS-4)', 
       entries: 0,
     });
     expect(tb(r).debit).toBe(tb(r).credit);
+    // row 3903: the sale already booked the estimated cost, so a fill never touches 5000
+    const balance = (code: string) =>
+      r.q(
+        `SELECT COALESCE(SUM(debit - credit), 0) AS n FROM journal_lines WHERE account_id = 'a${code}'`
+      )[0].n;
+    expect([balance('5000'), balance('5010'), balance('1200')]).toEqual([0, 40, 1000 - 40]);
     const r2 = rig(); // no AP / COGS-variance accounts seeded
     r2.raw.exec(
       `INSERT INTO suppliers (id, store_id, name) VALUES ('sup', 's1', 'Acme');

@@ -113,8 +113,12 @@ export default function AffiliatesPage() {
 
   // ---- Data Fetching ----
 
+  const [statsError, setStatsError] = useState<string | null>(null);
   const fetchStats = useCallback(async () => {
-    const { data } = await apiGet<StatsEnvelope>(`/api/v1/stores/${storeId}/affiliates/stats`);
+    const { data, error } = await apiGet<StatsEnvelope>(
+      `/api/v1/stores/${storeId}/affiliates/stats`
+    );
+    setStatsError(error ? error.message : null);
     if (data) setStats(data.stats ?? data.data?.stats ?? null);
   }, [storeId]);
 
@@ -339,6 +343,9 @@ export default function AffiliatesPage() {
         <ErrorState message={loadError ?? configError ?? ''} onRetry={() => void fetchAll()} />
       ) : (
         <>
+          {statsError !== null && (
+            <ErrorState compact message={statsError} onRetry={() => void fetchStats()} />
+          )}
           {stats && <AffiliateStatsCards stats={stats} />}
 
           <div className="flex gap-2 mb-6">

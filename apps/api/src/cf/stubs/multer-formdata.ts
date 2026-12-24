@@ -6,7 +6,8 @@
  * The Web platform already parses multipart: wrap the body in a `Response` and call
  * `.formData()`. Used by: routes/upload, expenses, finance, pwa, shipping, all of which use
  * `multer({ storage: multer.memoryStorage(), limits, fileFilter })` with `.single(name)` /
- * `.array(name, max)` and read `req.file` / `req.files` / `req.body`.
+ * `.array(name, max)` and read `req.file` / `req.files` / `req.body`. routes/product-model uses
+ * `.fields([{ name, maxCount }])`, where `req.files` is keyed by field name.
  *
  * Same behaviours: non-multipart requests pass through untouched; `fileFilter` runs per file;
  * `limits.fileSize` / `limits.files` raise a `MulterError` with multer's codes via `next(err)`;
@@ -60,7 +61,7 @@ interface ReqLike extends Readable {
   headers: Record<string, string | string[] | undefined>;
   body?: Record<string, unknown>;
   file?: UploadedFile;
-  files?: UploadedFile[];
+  files?: UploadedFile[] | Record<string, UploadedFile[]>;
 }
 
 interface UploadedFile {
@@ -72,7 +73,11 @@ interface UploadedFile {
   buffer: Buffer;
 }
 
-type Mode = { kind: 'single'; name: string } | { kind: 'array'; name: string; max: number };
+type Field = { name: string; maxCount: number };
+type Mode =
+  | { kind: 'single'; name: string }
+  | { kind: 'array'; name: string; max: number }
+  | { kind: 'fields'; name: string; fields: Field[] };
 
 function runFilter(opts: MulterOptions, req: unknown, f: File, field: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
@@ -89,7 +94,12 @@ function middleware(opts: MulterOptions, mode: Mode) {
     if (!/^multipart\/form-data/i.test(contentType)) return next();
     // Bound the buffered body before formData() sees it (see the file comment). With no
     // `limits.files`, an `.array(name, max)` is still bounded by its own `max` files.
-    const modeMax = mode.kind === 'single' ? 1 : mode.max;
+    const modeMax =
+      mode.kind === 'single'
+        ? 1
+        : mode.kind === 'array'
+          ? mode.max
+          : mode.fields.reduce((n, f) => n + f.maxCount, 0);
     const cap =
       opts.limits?.fileSize !== undefined
         ? opts.limits.fileSize * Math.max(1, Math.min(modeMax, opts.limits.files ?? modeMax)) +
@@ -118,19 +128,25 @@ function middleware(opts: MulterOptions, mode: Mode) {
       ).formData();
       const body: Record<string, unknown> = {};
       const files: UploadedFile[] = [];
-      const maxFiles = mode.kind === 'single' ? 1 : mode.max;
       const hardFiles = opts.limits?.files ?? Infinity;
       for (const [field, value] of form.entries()) {
         if (typeof value === 'string') {
           body[field] = value;
           continue;
         }
-        if (field !== mode.name) throw new MulterError('LIMIT_UNEXPECTED_FILE', field);
-        if (files.length >= Math.min(maxFiles, hardFiles)) {
-          throw new MulterError(
-            mode.kind === 'single' ? 'LIMIT_UNEXPECTED_FILE' : 'LIMIT_FILE_COUNT',
-            field
-          );
+        if (mode.kind === 'fields') {
+          const rule = mode.fields.find(f => f.name === field);
+          if (!rule || files.filter(f => f.fieldname === field).length >= rule.maxCount)
+            throw new MulterError('LIMIT_UNEXPECTED_FILE', field);
+          if (files.length >= hardFiles) throw new MulterError('LIMIT_FILE_COUNT', field);
+        } else {
+          if (field !== mode.name) throw new MulterError('LIMIT_UNEXPECTED_FILE', field);
+          if (files.length >= Math.min(modeMax, hardFiles)) {
+            throw new MulterError(
+              mode.kind === 'single' ? 'LIMIT_UNEXPECTED_FILE' : 'LIMIT_FILE_COUNT',
+              field
+            );
+          }
         }
         if (opts.limits?.fileSize !== undefined && value.size > opts.limits.fileSize) {
           throw new MulterError('LIMIT_FILE_SIZE', field);
@@ -147,7 +163,13 @@ function middleware(opts: MulterOptions, mode: Mode) {
       }
       req.body = body;
       if (mode.kind === 'single') req.file = files[0];
-      else req.files = files;
+      else if (mode.kind === 'array') req.files = files;
+      else
+        req.files = Object.fromEntries(
+          mode.fields
+            .map(f => [f.name, files.filter(x => x.fieldname === f.name)] as const)
+            .filter(([, list]) => list.length > 0)
+        );
       next();
     } catch (err) {
       // formData() may surface the counter's abort as its own TypeError ("failed to parse
@@ -165,6 +187,8 @@ function multer(opts: MulterOptions = {}) {
   return {
     single: (name: string) => middleware(opts, { kind: 'single', name }),
     array: (name: string, max = Infinity) => middleware(opts, { kind: 'array', name, max }),
+    fields: (fields: Field[]) =>
+      middleware(opts, { kind: 'fields', name: fields[0]?.name ?? '', fields }),
   };
 }
 multer.memoryStorage = (): unknown => ({ kind: 'memory' });

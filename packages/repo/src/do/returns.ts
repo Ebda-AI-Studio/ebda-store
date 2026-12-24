@@ -8,7 +8,13 @@ import {
   type TierLadderSnapshot,
 } from './return-adjustment';
 import { settleFiscalOnReversal } from './fiscal';
-import { applyWalletEntry, refundOrder, reverseOrderEffects, walletSpendLeft } from './refund';
+import {
+  applyWalletEntry,
+  refundOrder,
+  reverseOrderEffects,
+  shippingRefunded,
+  walletSpendLeft,
+} from './refund';
 import {
   assertRefundable,
   assertWithinPaid,
@@ -1911,6 +1917,11 @@ export function finishReturn(
           refundKey: a.returnId,
           external: true,
           skipRestock: new Set(plan.noRestockItemIds),
+          // REFUND-LIKE-SHOPIFY-1221: the loyalty clawback follows the money this return pays back, not the lines' gross value
+          loyaltyAmount:
+            (plan.walletCreditAmount ?? plan.allocatedAmount ?? 0) > 0
+              ? (plan.walletCreditAmount ?? plan.allocatedAmount ?? undefined)
+              : undefined,
           now,
         });
         // arm THIS return for the stuck-reversal sweep (OrderService.applyRefundEffects' partial arm)
@@ -2059,9 +2070,9 @@ export function backorderCancelAllocation(
   orderId: string,
   refundKey: string,
   requested: Array<{ orderItemId: string; quantity: number }>
-): { refundAmount: number; notify: boolean } {
+): { refundAmount: number; notify: boolean; booksWait: boolean } {
   const order = orderMoney(db, storeId, orderId);
-  if (!order) return { refundAmount: 0, notify: false };
+  if (!order) return { refundAmount: 0, notify: false, booksWait: false };
   const { prevQty, prevAdjustment } = priorReversed(db, storeId, orderId, refundKey);
   const alloc = allocatePartialReturn({
     subtotal: order.subtotal,
@@ -2073,12 +2084,39 @@ export function backorderCancelAllocation(
     requested,
     prevAdjustment,
   });
-  const paid =
-    db.all('SELECT payment_status FROM orders WHERE id = ?1 AND store_id = ?2', [
-      orderId,
-      storeId,
-    ])[0]?.payment_status === 'paid';
-  return { refundAmount: alloc.cashCredit, notify: paid && alloc.cashCredit > 0 };
+  const status = db.all('SELECT payment_status FROM orders WHERE id = ?1 AND store_id = ?2', [
+    orderId,
+    storeId,
+  ])[0]?.payment_status;
+  return {
+    refundAmount: alloc.cashCredit,
+    notify: status === 'paid' && alloc.cashCredit > 0,
+    // money was taken and the cancel sends none back: the books and the refund document wait for the real refund
+    booksWait: (status === 'paid' || status === 'partially_refunded') && alloc.cashCredit > 0,
+  };
+}
+
+/** A cancelled backorder line of a paid order (its marker says so): no refund is booked or documented under its key. */
+export function backorderBooksWait(
+  db: SyncSql,
+  storeId: string,
+  orderId: string,
+  refundKey: string
+): boolean {
+  if (!refundKey.startsWith('backorder:')) return false;
+  return db
+    .all(
+      `SELECT metadata FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status = 'backorder_line_cancelled'`,
+      [storeId, orderId]
+    )
+    .some(row => {
+      const m = JSON.parse(String(row.metadata ?? 'null')) as {
+        refundKey?: string;
+        booksWait?: boolean;
+      } | null;
+      return m?.refundKey === refundKey && m.booksWait === true;
+    });
 }
 
 export function postPartialReturnJournal(
@@ -2152,7 +2190,8 @@ export function postPartialReturnJournal(
     if (returnedLines.length === 0) return { posted: 0, skipped: 'nothing-to-adjust' };
 
     let posted = 0;
-    if (cashCredit > 0) {
+    // a cancelled line of a paid order: only the stock value moves now; the sale is taken back by the refund that sends the money
+    if (cashCredit > 0 && !backorderBooksWait(db, storeId, orderId, refundKey)) {
       // mirror the ORIGINAL sale entry's own cash account (never its wallet line: 2150 is credited by the wallet leg only)
       // the account of THIS return's refund method: a cash refund of a card sale leaves cash, not the card clearing account
       const refundMethod = isBackorderCancel
@@ -2317,10 +2356,12 @@ export function postAmountOnlyRefundJournal(
     const order = orderMoney(db, storeId, orderId);
     if (!order) return { posted: 0, skipped: 'order-not-found' };
     const sourceId = `${orderId}:partial:${refundKey}`;
+    // the replay of 2026-11-23 to 2026-12-08 booked these refunds under the bare provider id, without `refund:`: same refund
+    const bareId = `${orderId}:partial:${refundKey.replace(/^refund:/, '')}`;
     if (
       db.all(
-        `SELECT id FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id = ?2`,
-        [storeId, sourceId]
+        `SELECT id FROM journal_entries WHERE store_id = ?1 AND source = 'order' AND source_id IN (?2, ?3)`,
+        [storeId, sourceId, bareId]
       )[0]
     )
       return { posted: 0, skipped: 'already-posted' };
@@ -2334,19 +2375,32 @@ export function postAmountOnlyRefundJournal(
     // never the wallet account of a wallet-paid sale (see refundCashAccountId)
     // an item-less manual return is booked here under its own id: its refund method decides the account; a provider refund has
     // a key that matches no return, so it keeps the sale's tender (the card clearing account)
+    // REFUND-LIKE-SHOPIFY-1221: a refund booked from the admin dialog has no return row; its own order event holds the method
+    const eventMethod = db.all(
+      `SELECT json_extract(metadata, '$.method') AS m FROM order_events
+        WHERE store_id = ?1 AND order_id = ?2 AND to_status = 'partial_refund_recorded'
+          AND json_extract(metadata, '$.refundKey') = ?3 LIMIT 1`,
+      [storeId, orderId, refundKey]
+    )[0]?.m as string | null | undefined;
     const refundMethod =
       (db.all(
         'SELECT refund_method FROM returns WHERE id = ?1 AND store_id = ?2 AND order_id = ?3',
         [refundKey, storeId, orderId]
-      )[0]?.refund_method as string | null | undefined) ?? null;
-    const cashAccountId = refundCashAccountId(
-      db,
-      storeId,
-      orderId,
-      sale.id as string,
-      refundMethod,
-      a.now ?? Date.now()
-    );
+      )[0]?.refund_method as string | null | undefined) ??
+      eventMethod ??
+      null;
+    // store credit: the cash never left, the customer is now owed it (2150, the wallet liability the wallet row mirrors)
+    const cashAccountId =
+      eventMethod === 'store_credit' && refundMethod === 'store_credit'
+        ? healableAccountId(db, storeId, '2150', a.now ?? Date.now())
+        : refundCashAccountId(
+            db,
+            storeId,
+            orderId,
+            sale.id as string,
+            refundMethod,
+            a.now ?? Date.now()
+          );
     //the refund-reversal invariant (ledger.ts refundJournalHeadroom): never take more than the sale still has booked;
     // clamp, record and alert, never abort the refund
     const room = refundJournalHeadroom(db, { storeId, orderId }).headroom;
@@ -2446,6 +2500,7 @@ export function replayRefundJournals(
     const m = JSON.parse(String(e.metadata ?? '{}')) as {
       refundKey?: unknown;
       amount?: unknown;
+      walletCredit?: unknown;
       external?: unknown;
       items?: Array<{ orderItemId: string; quantity: number }>;
     } | null;
@@ -2459,13 +2514,17 @@ export function replayRefundJournals(
           items: m.items,
           now,
         });
-    } else if (num(m.amount) > 0 && !onlyReportedByProvider(db, storeId, orderId, m))
-      // the event holds the provider's refund id; the live job books it as `refund:<id>`
+    } else if (
+      num(m.amount) + num(m.walletCredit) > 0 &&
+      !onlyReportedByProvider(db, storeId, orderId, m)
+    )
+      // the event holds the provider's refund id; the live job books it as `refund:<id>` (a store credit given from the admin
+      // dialog holds only `walletCredit`, REFUND-LIKE-SHOPIFY-1221)
       postAmountOnlyRefundJournal(db, {
         storeId,
         orderId,
         refundKey: m.refundKey.startsWith('refund:') ? m.refundKey : `refund:${m.refundKey}`,
-        amount: num(m.amount),
+        amount: num(m.amount) || num(m.walletCredit),
         now,
       });
   }
@@ -2525,12 +2584,16 @@ export interface OrderRefundQuote {
   }>;
   /** the delivery fee the customer paid (piastres, 0 = none): never part of `estimate`; the dialog says so instead of leaving it unsaid */
   shipping: number;
+  /** REFUND-LIKE-SHOPIFY-1221: the part of `shipping` not yet paid back by an earlier refund (piastres, never below 0) */
+  shippingRefundable: number;
   /** only when `items` was asked: what those lines pay back in all outside the card (piastres): the goods' share */
   estimate: number | null;
   /** only when `items` was asked: the same per way of paying back, and how much of it goes to the customer wallet */
   figures: RefundFigures | null;
   /** only when `items` was asked: they cover every line, so the whole-order path (and its restock-everything rule) applies */
   coversWholeOrder: boolean;
+  /** only when `coversWholeOrder`: the figures with the delivery fee kept by the shop, and with it given back */
+  feeFigures: { kept: RefundFigures; returned: RefundFigures } | null;
 }
 
 /**
@@ -2545,6 +2608,8 @@ export function quoteOrderRefund(
     orderId: string;
     items?: Array<{ orderItemId: string; quantity: number }>;
     walletFeature?: boolean;
+    /** the refund about to be booked: a card hold an earlier try of it left does not count against it */
+    refundKey?: string;
   }
 ): OrderRefundQuote {
   const storeId = sid(a.storeId, 'storeId');
@@ -2560,7 +2625,7 @@ export function quoteOrderRefund(
   const held = Math.min(heldBack(db, storeId, orderId), Math.max(0, bal.refundable));
   const lines = orderLines(db, storeId, orderId);
   const claimed = backorderCancelled(db, storeId, orderId).qty;
-  for (const [itemId, q] of lineRefundedByItem(db, storeId, orderId))
+  for (const [itemId, q] of lineRefundedByItem(db, storeId, orderId, a.refundKey))
     claimed.set(itemId, (claimed.get(itemId) ?? 0) + q);
   for (const r of db.all(
     `SELECT ri.order_item_id, ri.quantity FROM return_items ri JOIN returns r ON r.id = ri.return_id
@@ -2596,6 +2661,7 @@ export function quoteOrderRefund(
   let estimate: number | null = null;
   let figures: RefundFigures | null = null;
   let coversWholeOrder = false;
+  let feeFigures: OrderRefundQuote['feeFigures'] = null;
   if (a.items !== undefined) {
     const want = new Map<string, number>();
     for (const i of a.items) {
@@ -2614,27 +2680,32 @@ export function quoteOrderRefund(
         );
     }
     coversWholeOrder = lines.length > 0 && lines.every(l => (want.get(l.id) ?? 0) >= l.quantity);
-    figures = refundFigures(
-      db,
-      storeId,
-      {
-        id: 'quote',
-        order_id: orderId,
-        type: 'refund',
-        customer_id: order.customerId ?? guestReturnCustomerId(orderId),
-        refund_amount: 0,
-      },
-      {
-        overrides: {},
-        walletFeature: a.walletFeature === true,
-        asked: [...want].map(([orderItemId, quantity]) => ({
-          id: orderItemId,
-          order_item_id: orderItemId,
-          quantity,
-          product_name: lines.find(l => l.id === orderItemId)?.productName ?? '',
-        })),
-      }
-    );
+    const figuresFor = (deliveryFee?: DeliveryFeeChoice) =>
+      refundFigures(
+        db,
+        storeId,
+        {
+          id: 'quote',
+          order_id: orderId,
+          type: 'refund',
+          customer_id: order.customerId ?? guestReturnCustomerId(orderId),
+          refund_amount: 0,
+        },
+        {
+          overrides: {},
+          walletFeature: a.walletFeature === true,
+          asked: [...want].map(([orderItemId, quantity]) => ({
+            id: orderItemId,
+            order_item_id: orderItemId,
+            quantity,
+            product_name: lines.find(l => l.id === orderItemId)?.productName ?? '',
+          })),
+          ...(deliveryFee ? { deliveryFee } : {}),
+        }
+      );
+    figures = figuresFor();
+    if (coversWholeOrder)
+      feeFigures = { kept: figuresFor('kept'), returned: figuresFor('returned') };
     const goods = figures.outside;
     estimate = goods
       ? Math.min(goods.outside + goods.wallet, Math.max(0, bal.refundable - held))
@@ -2667,8 +2738,17 @@ export function quoteOrderRefund(
       bundleGroupId: l.bundleGroupId,
     })),
     shipping: Math.max(0, order.shipping),
+    // never above the order's ONE refundable balance: a refund that paid the order back without naming the fee leaves none to offer
+    shippingRefundable: Math.max(
+      0,
+      Math.min(
+        order.shipping - shippingRefunded(db, storeId, orderId, a.refundKey),
+        bal.refundable - held
+      )
+    ),
     estimate,
     figures,
     coversWholeOrder,
+    feeFigures,
   };
 }
