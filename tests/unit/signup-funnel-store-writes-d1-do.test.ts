@@ -548,10 +548,17 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
   it('a suspension that lands between the checks and the write is not undone by going live', async () => {
     const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
     const { storeId } = await trialStore('goliverace');
+    const adminId = crypto.randomUUID();
+    h.accounts.set(adminId, { role: 'super_admin', email: `admin-${adminId}@test.local` });
     await chooseInstapay(storeId);
     race.afterChecks = async () => {
       race.afterChecks = null;
-      await ProvisioningService.updateStoreStatus(storeId, 'suspended');
+      await changeStatusAsAdmin({
+        storeId,
+        status: 'suspended',
+        reason: 'a test suspension',
+        actor: { userId: adminId },
+      });
     };
     await expect(goLive(storeId)).rejects.toMatchObject({
       statusCode: 403,

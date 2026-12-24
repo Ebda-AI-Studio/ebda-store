@@ -16,10 +16,13 @@ interface SuspensionFacts {
   status: string;
   billingSuspendedReason?: string | null;
   billingSuspendedAt?: Date | string | number | null;
+  platformSuspendedReason?: string | null;
 }
 
 export async function suspendedByPlatform(store: SuspensionFacts): Promise<boolean> {
   if (store.status !== 'suspended') return false;
+  // our recorded hold (SUSPEND-TWO-HOLDS-1222): a bill can be dated after it, and the note below would then read as older than the pause
+  if (store.platformSuspendedReason != null) return true;
   if (!isBillingPause(store.billingSuspendedReason)) return true;
   const since = new Date(store.billingSuspendedAt ?? NaN).getTime();
   if (Number.isNaN(since)) return true;
