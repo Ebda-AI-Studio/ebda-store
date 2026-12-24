@@ -1,7 +1,11 @@
 /**
- * M-003 / M-025: once a receipt screenshot is deleted (on approval, or by the retention sweep) the approver's image read answers
- * 410 RECEIPT_IMAGE_DELETED and the money fields stay. Ported from tests/integration/instapay-receipt-retention.test.ts (the
- * Postgres file, M11 register row 1083); the sweep rules themselves are in apps/api/workers-do/instapay-receipt-retention.test.ts.
+ * M-003 / M-025: a receipt whose screenshot was deleted under the old policy still answers the approver's image read with
+ * 410 RECEIPT_IMAGE_DELETED, and the money fields stay. Ported from tests/integration/instapay-receipt-retention.test.ts
+ * (the Postgres file, M11 register row 1083).
+ *
+ * The policy changed on main: no status deletes a screenshot any more, so `deleteImage` refuses for every one of them
+ * (the sweep rules are in apps/api/workers-do/instapay-receipt-retention.test.ts). The 410 path is still reachable for the
+ * rows deleted before that change, which is what the first block holds.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -54,24 +58,19 @@ describe('receipt image after the screenshot is deleted', () => {
   });
 });
 
-describe('deleteImage on a Durable Object store (approval deletes the screenshot)', () => {
-  it('deletes the object and records it once; a second call deletes nothing more', async () => {
-    const del = vi.spyOn(StorageService, 'deletePrivate').mockResolvedValue(undefined as never);
-    money.receiptGet.mockResolvedValueOnce({ ...base, imageDeletedAt: null });
-    expect(await InstapayReceiptService.deleteImage(STORE, 'r1')).toBe(true);
-    expect(del).toHaveBeenCalledWith(base.storageKey);
-    expect(money.receiptImageDeleted).toHaveBeenCalledWith({ receiptId: 'r1' });
-
-    money.receiptGet.mockResolvedValueOnce({ ...base, imageDeletedAt: 1 });
-    expect(await InstapayReceiptService.deleteImage(STORE, 'r1')).toBe(false);
-    expect(del).toHaveBeenCalledTimes(1);
-    expect(money.receiptImageDeleted).toHaveBeenCalledTimes(1);
+describe('deleteImage on a Durable Object store (no status deletes the screenshot any more)', () => {
+  it('refuses for every status, deletes no object and records nothing', async () => {
+    const del = vi.spyOn(StorageService, 'deletePrivate');
+    for (const status of ['approved', 'rejected', 'submitted', 'draft', 'voided']) {
+      money.receiptGet.mockResolvedValueOnce({ ...base, imageDeletedAt: null, status });
+      expect(await InstapayReceiptService.deleteImage(STORE, 'r1'), status).toBe(false);
+    }
+    expect(del).not.toHaveBeenCalled();
+    expect(money.receiptImageDeleted).not.toHaveBeenCalled();
   });
 
-  it('a failed object delete never throws and records nothing, so the sweep retries it', async () => {
-    vi.spyOn(StorageService, 'deletePrivate').mockRejectedValue(new Error('r2 down'));
-    money.receiptGet.mockResolvedValue({ ...base, imageDeletedAt: null });
+  it('an image already recorded as deleted is refused too', async () => {
+    money.receiptGet.mockResolvedValueOnce({ ...base, imageDeletedAt: 1, status: 'approved' });
     expect(await InstapayReceiptService.deleteImage(STORE, 'r1')).toBe(false);
-    expect(money.receiptImageDeleted).not.toHaveBeenCalled();
   });
 });
