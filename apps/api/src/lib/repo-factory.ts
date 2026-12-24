@@ -1328,6 +1328,7 @@ export interface MoneyClient {
     limit?: number;
   }): Promise<{
     totals: { searches: number; zero: number };
+    distinctTerms: number;
     terms: Array<{
       term: string;
       searches: number;
