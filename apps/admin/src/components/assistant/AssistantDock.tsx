@@ -106,6 +106,8 @@ export function AssistantDock({ storeId }: { storeId: string }) {
       <AssistantLauncher open={open} onToggle={() => (open ? close() : openPanel())} />
       {open && (
         <AssistantPanel
+          // another store or account starts its own chat: the history is added to what is on screen
+          key={`${storeId}:${userId}`}
           storeId={storeId}
           userId={userId}
           mode={mode}

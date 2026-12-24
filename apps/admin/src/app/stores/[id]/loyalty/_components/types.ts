@@ -24,6 +24,14 @@ export interface LoyaltySettings {
   expirationMonths: number;
 }
 
+/**
+ * The body of the settings save. No screen lets anyone enter a birthday, so the birthday bonus has no control (row 3983)
+ * and is not sent: the server merges what it gets, so a stored value stays as it is.
+ */
+export function settingsToSave({ birthdayBonus: _hidden, ...rest }: LoyaltySettings) {
+  return rest;
+}
+
 export interface LoyaltyMember {
   id: string;
   customerId: string;

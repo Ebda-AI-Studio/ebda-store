@@ -1430,7 +1430,7 @@ export interface MoneyClient {
   }>;
   /** Buyer identity rows (customer id, email, phone, order count) for the grouping-aware customer counts (QA98-ALIAS-1). */
   analyticsBuyerIdentities(
-    a: { mode: 'all'; startMs: number; endMs: number } | { mode: 'paid'; sinceMs: number }
+    a: { mode: 'all' | 'sales'; startMs: number; endMs: number } | { mode: 'paid'; sinceMs: number }
   ): Promise<
     Array<{ customerId: string | null; email: string | null; phone: string | null; n: number }>
   >;

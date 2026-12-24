@@ -793,35 +793,27 @@ type LoyaltyArgs = {
   signupBonus?: number;
   referralBonus?: number;
   reviewBonus?: number;
-  birthdayBonus?: number;
 };
-const LOYALTY_KEYS = [
-  'pointsPerMajorUnit',
-  'signupBonus',
-  'referralBonus',
-  'reviewBonus',
-  'birthdayBonus',
-] as const;
+// No birthday bonus: no screen lets anyone enter a birthday, so it is not offered (row 3983).
+const LOYALTY_KEYS = ['pointsPerMajorUnit', 'signupBonus', 'referralBonus', 'reviewBonus'] as const;
 const LOYALTY_LABELS: Record<string, [string, string]> = {
   loyaltyEnabled: ['برنامج الولاء شغّال', 'Loyalty program on'],
   pointsPerMajorUnit: ['نقاط لكل جنيه', 'Points per EGP'],
   signupBonus: ['نقاط التسجيل', 'Signup bonus'],
   referralBonus: ['نقاط الدعوة', 'Referral bonus'],
   reviewBonus: ['نقاط التقييم', 'Review bonus'],
-  birthdayBonus: ['نقاط عيد الميلاد', 'Birthday bonus'],
 };
 const loyaltySettings = change<LoyaltyArgs>({
   name: 'loyalty_settings_set',
   capabilityId: 'marketing.loyalty',
   description:
-    'Turn the loyalty program on or off and set how many points customers earn ("ازاي اعمل نقاط ولاء؟", "set up loyalty points", "give 100 points at signup"). Any of: loyaltyEnabled, pointsPerMajorUnit (points per 1 EGP, 1-100), signupBonus, referralBonus, reviewBonus, birthdayBonus (points, 0 or more). Only what you pass changes. It cannot be undone from here; change the values again to correct it.',
+    'Turn the loyalty program on or off and set how many points customers earn ("ازاي اعمل نقاط ولاء؟", "set up loyalty points", "give 100 points at signup"). Any of: loyaltyEnabled, pointsPerMajorUnit (points per 1 EGP, 1-100), signupBonus, referralBonus, reviewBonus (points, 0 or more). Only what you pass changes. It cannot be undone from here; change the values again to correct it.',
   schema: shape<LoyaltyArgs>({
     loyaltyEnabled: f.bool('Turn the program on or off'),
     pointsPerMajorUnit: f.num('Points per 1 EGP spent', { min: 1, max: 100 }),
     signupBonus: f.num('Points at signup', { min: 0 }),
     referralBonus: f.num('Points for a referral', { min: 0 }),
     reviewBonus: f.num('Points for a review', { min: 0 }),
-    birthdayBonus: f.num('Points on a birthday', { min: 0 }),
   }),
   policy: 'confirm',
   undo: 'irreversible', // the registry class of marketing.loyalty is irreversible (points awards cannot be taken back), and the engine never lets a tool be softer than its capability

@@ -69,6 +69,47 @@ const ask = (text = 'ازاي أربط دومين؟') => {
 };
 
 describe('AssistantPanel (Store admin)', () => {
+  it('a question sent before the history arrives stays on screen, after the history, once', async () => {
+    let arrive!: () => void;
+    const late = new Promise<void>(done => (arrive = done));
+    api.apiGet.mockImplementation(async (url: string) => {
+      if (!url.includes('/conversations/')) return { data: { items: [], now: 0 } };
+      await late;
+      return { data: { items: [{ id: 'h1', role: 'merchant', text: 'سؤال قديم', at: 1 }] } };
+    });
+    api.apiPost.mockResolvedValue(reply());
+    mount();
+    ask();
+    expect(screen.getByText('ازاي أربط دومين؟')).toBeTruthy();
+    await act(async () => arrive());
+    await screen.findByRole('link', { name: /showMe/ });
+    const old = screen.getByText('سؤال قديم');
+    const sent = screen.getByText('ازاي أربط دومين؟'); // getByText: exactly one
+    expect(old.compareDocumentPosition(sent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(api.apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('a history that never answers does not block sending', async () => {
+    vi.useFakeTimers();
+    try {
+      api.apiGet.mockImplementation(async (url: string) =>
+        url.includes('/conversations/')
+          ? new Promise(() => undefined)
+          : { data: { items: [], now: 0 } }
+      );
+      api.apiPost.mockResolvedValue(reply());
+      mount();
+      ask();
+      expect(api.apiPost).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(api.apiPost).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the empty state with suggestions; a suggestion asks the question', async () => {
     api.apiGet.mockResolvedValue({ data: { items: [] } });
     api.apiPost.mockResolvedValue(reply());

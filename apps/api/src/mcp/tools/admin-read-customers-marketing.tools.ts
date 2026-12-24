@@ -9,6 +9,7 @@ import { CouponService } from '../../services/coupon.service';
 import { ReviewService } from '../../services/review.service';
 import {
   aggregateCustomers,
+  aggregateCustomersBetween,
   aggregateCustomersMatching,
   getCustomerProfile,
   RFM_SEGMENT_VALUES,
@@ -192,20 +193,56 @@ export function registerAdminCustomerMarketingReadTools(server: McpServer, store
           .optional()
           .describe('match name, email or phone (results stay masked)'),
         segment: segmentInput.optional(),
+        sort: z
+          .enum(['most_orders', 'latest_order', 'spent_low'])
+          .optional()
+          .describe('order over every customer before paging; default highest spend first'),
+        from: z
+          .string()
+          .optional()
+          .describe(
+            'ISO instant: only orders placed from here (with `to`); not with search or segment'
+          ),
+        to: z.string().optional(),
         page: z.number().int().min(1).max(10_000).optional(),
         limit: z.number().int().min(1).max(CUSTOMERS_MAX_LIMIT).optional(),
       },
     },
     async (
-      args: { search?: string; segment?: string; page?: number; limit?: number },
+      args: {
+        search?: string;
+        segment?: string;
+        sort?: 'most_orders' | 'latest_order' | 'spent_low';
+        from?: string;
+        to?: string;
+        page?: number;
+        limit?: number;
+      },
       extra: ToolExtra
     ) => {
       assertScope(extra?.authInfo, MERCHANT_SCOPES.read, 'admin_list_customers');
       const page = args.page ?? 1;
       const limit = args.limit ?? 25;
 
+      const dated = args.from !== undefined || args.to !== undefined;
+      const window = dated ? [new Date(args.from ?? ''), new Date(args.to ?? '')] : null;
+      if (window?.some(d => Number.isNaN(d.getTime())))
+        throw new Error('INVALID_ARGUMENT: from and to are both needed, as ISO dates');
+      if (window && (args.search || args.segment))
+        throw new Error('INVALID_ARGUMENT: a period takes no search or segment');
+
       return readInStoreContext(store.id, async () => {
-        const { customers: all, truncated, summary } = await aggregateCustomers(store.id);
+        // A period is its own scan of that window's orders; the store-wide strip is not its figure.
+        const {
+          customers: all,
+          truncated,
+          summary,
+        } = window
+          ? {
+              ...(await aggregateCustomersBetween(store.id, window[0]!, window[1]!)),
+              summary: undefined,
+            }
+          : await aggregateCustomers(store.id);
         // A search is resolved in SQL (Arabic-normalised names, any phone form, email), the same
         // match as the Customers page, so it also finds customers beyond the aggregate's order-scan
         // window. The KPI strip and `truncated` keep describing the whole store.
@@ -221,7 +258,17 @@ export function registerAdminCustomerMarketingReadTools(server: McpServer, store
             : args.segment
               ? await filterCustomersBySegment(store.id, customers, args.segment as RfmSegment)
               : customers;
-        const filtered = bySegment;
+        const at = (d: Date | null): number => (d ? new Date(d).getTime() : 0);
+        // the aggregate is highest spend first; another order is applied to ALL of it, before paging
+        const filtered = args.sort
+          ? [...bySegment].sort((a, b) =>
+              args.sort === 'most_orders'
+                ? b.totalOrders - a.totalOrders
+                : args.sort === 'latest_order'
+                  ? at(b.lastOrderDate) - at(a.lastOrderDate)
+                  : a.totalSpent - b.totalSpent
+            )
+          : bySegment;
 
         const start = (page - 1) * limit;
         const pageRows = filtered.slice(start, start + limit);

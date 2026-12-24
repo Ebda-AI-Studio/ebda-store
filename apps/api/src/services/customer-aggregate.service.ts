@@ -355,6 +355,10 @@ export interface OrderWithItems {
 export interface CustomerAggregateScope {
   orderWhere: Prisma.OrderWhereInput;
   zeroOrderUserIds: string[];
+  /** The store-wide guest grouping, when the scoped orders alone would split a guest the Customers page shows as one row. */
+  groups?: CustomerGroups;
+  /** Skip the shoppers who never ordered. */
+  buyersOnly?: boolean;
 }
 
 /**
@@ -483,7 +487,7 @@ async function aggregateCustomersUncached(
 
   const map = new Map<string, AggregatedCustomer>();
   // QA98-ALIAS-1: guests who share an email or a phone (transitively) are ONE row, addressed by the group's smallest key.
-  const groups = CustomerGroups.fromOrders(orders);
+  const groups = scope?.groups ?? CustomerGroups.fromOrders(orders);
   for (const order of orders) {
     const shipping = (order.shippingAddress ?? null) as ShippingAddressShape | null;
     // A guest is an order with no customer ACCOUNT on it (customerId null), not one whose account row failed to join.
@@ -660,7 +664,8 @@ async function aggregateCustomersUncached(
     return out.slice(0, MAX_ZERO_ORDER_CUSTOMERS + 1);
   };
   const zeroOrderFetched =
-    (await zeroOrderViaDo()) ??
+    // a list of buyers reads no zero-order shopper
+    (scope?.buyersOnly ? [] : await zeroOrderViaDo()) ??
     (await prisma.user.findMany({
       where: {
         storeId,
@@ -1238,4 +1243,18 @@ export async function aggregateCustomersMatching(storeId: string, search: string
     zeroOrderUserIds: m.userIds,
   });
   return { ...r, truncated: r.truncated || m.truncated, searchTruncated: m.truncated };
+}
+
+/**
+ * The customers who bought in a window, highest spend first: the Customers page's own aggregation over the orders PLACED in it (a refund
+ * counts against its order's window), with the page's guest grouping. Someone with only cancelled or fully refunded orders did not buy.
+ */
+export async function aggregateCustomersBetween(storeId: string, from: Date, to: Date) {
+  const r = await aggregateCustomersUncached(storeId, {
+    orderWhere: { createdAt: { gte: from, lte: to } },
+    zeroOrderUserIds: [],
+    buyersOnly: true,
+    groups: await loadCustomerGroups(storeId),
+  });
+  return { customers: r.customers.filter(c => c.totalSpent > 0), truncated: r.ordersTruncated };
 }

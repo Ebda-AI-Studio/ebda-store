@@ -88,23 +88,32 @@ export function AssistantPanel({
   // The page was refreshed while a card waited: the history has its sentence but not the card.
   const [cardGone, setCardGone] = useState(() => cardWasWaiting(storeId, userId));
 
+  // A turn is sent only after the history has answered, so the history never holds it and nothing is drawn twice.
+  // A history that does not answer holds a send back this long at most; after the send it is never drawn (it could hold the sent turn).
+  const historyLoad = useRef<Promise<void>>(Promise.resolve());
+  const historyClosed = useRef(false);
   useEffect(() => {
     let alive = true;
-    void getConversation(storeId, conv.current).then(r => {
-      if (alive && r.data)
-        setItems(
-          r.data.items.map(
-            (x): Item =>
-              x.role === 'merchant'
-                ? { id: x.id, role: 'merchant', text: x.text }
-                : {
-                    id: x.id,
-                    role: 'assistant',
-                    segments: [{ kind: 'text', text: plainText(x.text) }],
-                  }
-          )
+    const id = conv.current;
+    historyClosed.current = false;
+    historyLoad.current = getConversation(storeId, id)
+      .then(r => {
+        // not after New chat: those turns belong to the chat that was left
+        if (!alive || historyClosed.current || conv.current !== id || !r.data) return;
+        const old = r.data.items.map(
+          (x): Item =>
+            x.role === 'merchant'
+              ? { id: x.id, role: 'merchant', text: x.text }
+              : {
+                  id: x.id,
+                  role: 'assistant',
+                  segments: [{ kind: 'text', text: plainText(x.text) }],
+                }
         );
-    });
+        // older than whatever is already on screen
+        setItems(cur => [...old, ...cur]);
+      })
+      .catch(() => undefined);
     field.current?.focus();
     return () => {
       alive = false;
@@ -207,6 +216,8 @@ export function AssistantPanel({
       setBusy(true);
       setItems(cur => [...cur, { id: crypto.randomUUID(), role: 'merchant', text: clean }]);
       setText('');
+      await Promise.race([historyLoad.current, new Promise(done => setTimeout(done, 5000))]);
+      historyClosed.current = true;
       const r = await postTurn(storeId, { conversationId: conv.current, text: clean, locale });
       setBusy(false);
       field.current?.focus();

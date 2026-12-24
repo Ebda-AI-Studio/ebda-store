@@ -94,8 +94,23 @@ const money = {
       { id: 'p2', name: 'Vase', slug: 'vase', sku: 'V', inventory: 1, imageUrl: null },
     ].map(r => ({ ...r, totalMatches: 45 })),
 };
+// a made-up catalogue: 15 products (11 on sale), and 2 deleted ones whose status was left 'active'
+const PRODUCTS = [
+  ...Array.from({ length: 15 }, (_, i) => ({
+    status: i < 11 ? 'active' : 'draft',
+    deletedAt: null,
+  })),
+  { status: 'active', deletedAt: new Date() },
+  { status: 'active', deletedAt: new Date() },
+];
 const db = {
   product: {
+    count: async ({ where }: { where: { status?: string; deletedAt?: null } }) =>
+      PRODUCTS.filter(
+        p =>
+          (!where.status || p.status === where.status) &&
+          (!('deletedAt' in where) || p.deletedAt === where.deletedAt)
+      ).length,
     findMany: async () => [
       { id: 'p1', name: 'Lamp', nameAr: null, slug: 'lamp', images: [{ url: 'https://x/a.jpg' }] },
     ],
@@ -131,10 +146,30 @@ describe('AnalyticsService on a DO store (Postgres throws)', () => {
     expect(
       await AnalyticsService.countDistinctCustomers(STORE, range.startDate, range.endDate)
     ).toBe(2);
+    // a period counts the buyers of its sales (GROUP-A-1222 q50); all time counts everyone, as the Customers list does
     expect(h.calls[0]).toEqual([
       'identities',
-      { mode: 'all', startMs: range.startDate.getTime(), endMs: range.endDate.getTime() },
+      { mode: 'sales', startMs: range.startDate.getTime(), endMs: range.endDate.getTime() },
     ]);
+    await AnalyticsService.countDistinctCustomers(STORE);
+    expect(h.calls[1][1]).toMatchObject({ mode: 'all' });
+  });
+
+  it('the products on sale the dashboard counts leave deleted products out', async () => {
+    const service = AnalyticsService as unknown as Record<string, (...a: unknown[]) => unknown>;
+    const none = { revenue: 0, orders: 0, customers: 0, profit: 0, itemsMissingCost: 0 };
+    const spies = [
+      vi.spyOn(service, 'getPeriodStats').mockResolvedValue(none),
+      vi.spyOn(service, 'getAllTimeCustomers').mockResolvedValue(0),
+      vi.spyOn(service, 'getViewsConversion').mockResolvedValue({ rate: null, views: 0 }),
+    ];
+    const stats = (await service['_computeDashboardStats']!(
+      STORE,
+      range.startDate,
+      range.endDate
+    )) as { totalProducts: number };
+    spies.forEach(s => s.mockRestore());
+    expect(stats.totalProducts).toBe(11);
   });
 
   it('sales chart zero-fills the buckets around the DO rows', async () => {

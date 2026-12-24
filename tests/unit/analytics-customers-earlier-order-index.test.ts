@@ -46,7 +46,7 @@ function shop() {
 }
 
 describe('customer counts', () => {
-  it('are what they were, cancelled and refunded orders included', () => {
+  it('count only the orders the sales count, with or without the index hint', () => {
     const db = shop();
     const run = (rewrite: (sql: string) => string) =>
       analyticsCustomersOp(
@@ -68,9 +68,9 @@ describe('customer counts', () => {
     });
     expect(dropped).toBe(2);
     expect(now).toEqual(without);
-    // a buyer counts whatever became of the order: 'dropped' came back, 'only-cancelled' is new
-    expect(now.newCustomers).toBe(2);
-    expect(now.returningCustomers).toBe(2);
+    // GROUP-A-1222 q50: a cancelled or refunded order is no sale, so 'dropped' and 'only-cancelled' are not buyers
+    expect(now.newCustomers).toBe(1);
+    expect(now.returningCustomers).toBe(1);
     // the money list still leaves the cancelled and refunded orders out
     expect(now.top.map(t => t.customerId)).not.toContain('dropped');
     expect(now.top).toContainEqual({ customerId: 'back', total: 200, count: 2 });
