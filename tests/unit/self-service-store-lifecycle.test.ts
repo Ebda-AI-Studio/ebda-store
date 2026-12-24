@@ -577,7 +577,10 @@ describe('execute (after the cooling-off)', () => {
     );
     expect(req.holdReason).toBe('platform');
     expect(h.deps.saveRequest).toHaveBeenCalled();
-    expect(h.deps.notifyOwner).toHaveBeenCalledWith('held', expect.objectContaining({ slug: 'shop-a' }));
+    expect(h.deps.notifyOwner).toHaveBeenCalledWith(
+      'held',
+      expect.objectContaining({ slug: 'shop-a' })
+    );
   });
   it('ACCOUNT-CLOSE-2: a store we suspend DURING the 14 days is not deleted when they end', async () => {
     const h = makeDeps();

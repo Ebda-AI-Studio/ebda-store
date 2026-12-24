@@ -1,6 +1,11 @@
 import type { Request } from 'express';
 import { cfBindings } from '../cf/bindings';
-import { identitySurface, type ErasureEnv, type ErasureSurface, type IdentityPort } from '../cf/erasure';
+import {
+  identitySurface,
+  type ErasureEnv,
+  type ErasureSurface,
+  type IdentityPort,
+} from '../cf/erasure';
 import { ownedStoreIds } from '../lib/definer';
 import { claimAccountClosing } from '../lib/account-closing-fence';
 import { auditLog } from '../middleware/security';
@@ -66,7 +71,9 @@ export function closureDeps(req: Request): ClosureDeps {
     },
     claimClosing: claimAccountClosing,
     loginSurfaces: () => [
-      fencedLogin(identitySurface(need(b?.ACCOUNTS as unknown as IdentityPort | undefined, 'ACCOUNTS'))),
+      fencedLogin(
+        identitySurface(need(b?.ACCOUNTS as unknown as IdentityPort | undefined, 'ACCOUNTS'))
+      ),
     ],
     alert: (title, body) =>
       sendAlert({ level: 'p1', scope: 'platform', source: 'account.closure', title, body }),

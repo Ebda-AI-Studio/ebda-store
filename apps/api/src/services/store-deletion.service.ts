@@ -644,7 +644,9 @@ export async function executeStoreDeletion(
   // LEGAL-STOP-1223: before the guards, the claim and the marker, so a waiting request stays `pending` and can be cancelled.
   // A platform hold (Ruling ACCOUNT-CLOSE-2) blocks the same way until a super admin releases it; a released request runs.
   const legalHold =
-    storeDeletionHeld() || req.holdReason === 'legal' || (!!req.heldAt && req.holdReason !== 'platform');
+    storeDeletionHeld() ||
+    req.holdReason === 'legal' ||
+    (!!req.heldAt && req.holdReason !== 'platform');
   const platformHold = platformHolds(store, req);
   if (legalHold || platformHold) {
     logger.warn(

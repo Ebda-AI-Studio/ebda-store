@@ -43,10 +43,7 @@ import {
   type DeletionRequest,
   type ErasureMarker,
 } from '@api/services/store-deletion.service';
-import {
-  claimAccountClosing,
-  releaseAccountClosing,
-} from '@api/lib/account-closing-fence';
+import { claimAccountClosing, releaseAccountClosing } from '@api/lib/account-closing-fence';
 
 const COOLING_OFF_MS = 14 * 86_400_000;
 type DeletionStore = NonNullable<Awaited<ReturnType<DeletionDeps['loadStore']>>>;
@@ -163,7 +160,10 @@ describe('a store we suspended: the request is recorded and held, not refused', 
     const req = await schedule(deps);
     expect(req.holdReason).toBe('platform');
     expect(req.heldAt).toBeUndefined();
-    expect(deps.notifyOwner).toHaveBeenCalledWith('held', expect.objectContaining({ slug: 'shop-a' }));
+    expect(deps.notifyOwner).toHaveBeenCalledWith(
+      'held',
+      expect.objectContaining({ slug: 'shop-a' })
+    );
   });
 
   it('it does not run on its own date: the run is blocked and nothing is deleted', async () => {
