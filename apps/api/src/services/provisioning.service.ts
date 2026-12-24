@@ -14,12 +14,10 @@ import {
   withStore,
 } from '@ebda/database';
 import { ensureAdminUser, storeIdByDomain, storeIdBySlug } from '../lib/definer';
-import { bustStoreCaches } from './store.service';
 import { syncStoreDirectoryFromPg } from '../lib/store-directory-sync';
 import { syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial, type TrialChoice } from './billing/trial';
 import { netRevenue } from './revenue.service';
-import { guardStatusChange } from './store-opening';
 import { assertStoreSlug, deriveStoreSlug } from '../lib/store-slug';
 import { AppError } from '../middleware/error-handler';
 import { EmailService } from './email.service';
@@ -38,7 +36,7 @@ import {
   defaultNewStoreLook,
   isBuiltSkin,
 } from '@ebda/shared';
-import { storeDb, storeUpdate, storeWriter } from '../lib/repo-factory';
+import { storeDb, storeWriter } from '../lib/repo-factory';
 import { newStoreSettings } from '../lib/new-store-settings';
 import {
   finishDoStoreCreate,
@@ -640,33 +638,6 @@ export class ProvisioningService {
       customers: customerCount,
       revenue: revenueResult.revenue,
     };
-  }
-
-  /**
-   * Update store status
-   */
-  static async updateStoreStatus(storeId: string, status: 'active' | 'inactive' | 'suspended') {
-    const change = await guardStatusChange(storeId, status);
-    const store = await withStore(storeId, tx =>
-      storeUpdate(tx, {
-        where: { id: storeId },
-        data: { status: change.status },
-      })
-    );
-    // Account status is NEVER-stale (adversarial audit P1-7) — bust the
-    // public resolve/slug/id caches + fire the storefront revalidate purge
-    // on EVERY status writer, or a suspended store keeps serving the cached
-    // active storefront for up to the TTL.
-    await bustStoreCaches(store.id, store.slug, store.domain);
-    await change.written();
-    return store;
-  }
-
-  /**
-   * Delete store (soft delete by suspending)
-   */
-  static async suspendStore(storeId: string) {
-    return this.updateStoreStatus(storeId, 'suspended');
   }
 
   /**

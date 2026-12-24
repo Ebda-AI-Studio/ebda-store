@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -335,6 +337,117 @@ describe('StepUpDialog: a confirmation that comes after the prompt timed out', (
       expect(screen.getByTestId('stepup-expired').textContent).toBe('auth.stepUp.expired');
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+/**
+ * A native dialog (template gallery, confirm box, media picker) sits above every z-index and makes the rest of the
+ * page inert, so the step-up must be a modal dialog of its own, opened on top (row 4318).
+ */
+describe('StepUpDialog: on top of whatever is open', () => {
+  const proto = HTMLDialogElement.prototype;
+  const showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  });
+  const close = vi.fn(function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  });
+  beforeEach(() => {
+    showModal.mockClear();
+    close.mockClear();
+    Object.assign(proto, { showModal, close });
+  });
+  afterEach(() => {
+    delete (proto as Partial<HTMLDialogElement>).showModal;
+    delete (proto as Partial<HTMLDialogElement>).close;
+  });
+
+  it('opens as a modal dialog and takes the focus', async () => {
+    open();
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog').closest('dialog')?.open).toBe(true);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText('auth.stepUp.password'))
+    );
+  });
+
+  it('closing gives the focus back to the field below, with what was typed', async () => {
+    render(
+      <>
+        <input aria-label="below" defaultValue="" />
+        <StepUpDialog />
+      </>
+    );
+    const below = screen.getByLabelText<HTMLInputElement>('below');
+    fireEvent.change(below, { target: { value: 'half a price' } });
+    below.focus();
+    let p!: Promise<string>;
+    act(() => {
+      p = requestStepUp();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'auth.stepUp.notNow' }));
+    await expect(p).resolves.toBe('cancelled');
+    expect(close).toHaveBeenCalled();
+    expect(document.activeElement).toBe(below);
+    expect(below.value).toBe('half a price');
+  });
+
+  const nativeDialog = () => screen.getByRole('dialog').closest('dialog')!;
+
+  // a message is drawn inside this dialog, on the toast layer: a dark backing above that layer would cover it
+  it('the dark backing stays under the message layer', () => {
+    open();
+    expect(screen.getByRole('dialog').parentElement!.className).toContain(
+      'z-[var(--ebda-layer-modal-top,58)]'
+    );
+    // tests run from the repo root
+    const tokens = readFileSync(
+      resolve(process.cwd(), 'packages/shared/src/foundation/tokens.css'),
+      'utf8'
+    );
+    const layer = (name: string) =>
+      Number(new RegExp(`--ebda-layer-${name}:\\s*(\\d+)`).exec(tokens)?.[1]);
+    expect(layer('modal-top')).toBeLessThan(layer('toast'));
+  });
+
+  it('a prompt the browser closed by itself settles cancelled, and the next one opens again', async () => {
+    const outcome = open();
+    const dialog = nativeDialog();
+    dialog.removeAttribute('open');
+    fireEvent(dialog, new Event('close'));
+    await expect(outcome).resolves.toBe('cancelled');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => {
+      void requestStepUp();
+    });
+    expect(showModal).toHaveBeenCalledTimes(2);
+    expect(nativeDialog().open).toBe(true);
+  });
+
+  it('a late `close` event while the dialog is open again changes nothing', () => {
+    open();
+    fireEvent(nativeDialog(), new Event('close'));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('a `cancel` (back gesture) closes the step-up as cancelled', async () => {
+    const outcome = open();
+    fireEvent(nativeDialog(), new Event('cancel', { cancelable: true }));
+    await expect(outcome).resolves.toBe('cancelled');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Escape closes only the step-up: the window below does not hear it', async () => {
+    const windowBelow = vi.fn();
+    document.addEventListener('keydown', windowBelow);
+    try {
+      const outcome = open();
+      fireEvent.keyDown(screen.getByLabelText('auth.stepUp.password'), { key: 'Escape' });
+      await expect(outcome).resolves.toBe('cancelled');
+      expect(windowBelow).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', windowBelow);
     }
   });
 });

@@ -143,7 +143,7 @@ import { lifecycleTemplate } from '../../apps/api/src/services/email-templates/l
 import { subscriptionBillingTemplate } from '../../apps/api/src/services/email-templates/subscription-billing';
 import { optOut } from '../../apps/api/src/services/lifecycle-emails.service';
 import { planService } from '../../apps/api/src/services/plan.service';
-import { ProvisioningService } from '../../apps/api/src/services/provisioning.service';
+import { changeStatusAsAdmin } from '../../apps/api/src/services/admin-store-status';
 import { ShippingService } from '../../apps/api/src/services/shipping.service';
 import { StoreService } from '../../apps/api/src/services/store.service';
 import express from 'express';
@@ -548,10 +548,17 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
   it('a suspension that lands between the checks and the write is not undone by going live', async () => {
     const send = vi.spyOn(inngest, 'send').mockResolvedValue({ ids: [] });
     const { storeId } = await trialStore('goliverace');
+    const adminId = crypto.randomUUID();
+    h.accounts.set(adminId, { role: 'super_admin', email: `admin-${adminId}@test.local` });
     await chooseInstapay(storeId);
     race.afterChecks = async () => {
       race.afterChecks = null;
-      await ProvisioningService.updateStoreStatus(storeId, 'suspended');
+      await changeStatusAsAdmin({
+        storeId,
+        status: 'suspended',
+        reason: 'a test suspension',
+        actor: { userId: adminId },
+      });
     };
     await expect(goLive(storeId)).rejects.toMatchObject({
       statusCode: 403,
@@ -635,11 +642,16 @@ describe('store allowance: downgrade/lapse suspends extra stores oldest-first-ke
         inStore(storeId, async () => {
           if (way.startsWith('PATCH /stores')) return StoreService.setStatus(storeId, status);
           if (way.startsWith('PATCH /admin'))
-            return ProvisioningService.updateStoreStatus(storeId, status);
+            return changeStatusAsAdmin({
+              storeId,
+              status,
+              reason: 'a test suspension',
+              actor: { userId: adminId },
+            });
           const res = await request(app)
             .put(`/api/v1/admin/stores/${storeId}`)
             .set('x-test-user', adminId)
-            .send({ status });
+            .send(status === 'suspended' ? { status, reason: 'a test suspension' } : { status });
           expect(res.status, JSON.stringify(res.body)).toBe(200);
         });
       await inStore(storeId, () => ShippingService.setOneDeliveryPrice(storeId, 0));

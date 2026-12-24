@@ -892,6 +892,19 @@ main > div {
   }
 }
 
+/* Messages: on the foundation's toast layer, above every page window. */
+[data-toast-region] {
+  z-index: var(--ebda-layer-toast, 60);
+}
+/* On a phone a window's buttons sit at its bottom, where messages otherwise stand: in a window they go to the top. */
+@media (max-width: 767.98px) {
+  [data-toast-host='window'] [data-toast-region] {
+    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+    bottom: auto;
+    inset-inline: 1rem auto;
+  }
+}
+
 .ebda-table-scroll {
   /* The last column stays at the end edge while the others scroll (TABLE-PINNED-ACTIONS-1222). HAND COPY of
      ebda-foundation packages/foundation/src/components.css (.ebda-table-scroll and .ebda-pin-end); replace it with the
@@ -987,7 +1000,8 @@ main > div {
   animation: editor-pop-in var(--dur-fast) var(--ease-out) both;
 }
 .editor-motion-dialog[open] {
-  animation: editor-dialog-in var(--dur-base) var(--ease-out) both;
+  /* backwards, not both: a held transform would make a message inside the dialog stand relative to its box */
+  animation: editor-dialog-in var(--dur-base) var(--ease-out) backwards;
 }
 .editor-motion-dialog[open]::backdrop {
   animation: editor-backdrop-in var(--dur-base) var(--ease-out) both;

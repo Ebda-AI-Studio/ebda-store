@@ -337,6 +337,50 @@ describe('the 4 h warning e-mail (staleness watch)', () => {
     expect(rows[0]).toMatchObject({ karat: 21, sells: false });
   });
 
+  it('a karat used only by a VARIANT override counts as sold', async () => {
+    // The store's product is 21k; its only 18k piece is a variant override. The watch selection must see the variant's
+    // karat too (watchForDoStore looks at `variants.some({ goldKarat })`), or an 18k-only shop is warned as "sells nothing"
+    // and never gets the warning its rate needs. The Postgres definer joined variants the same way.
+    await seed('gw-variant-karat', {
+      enabled: true,
+      feedEnabled: false,
+      owner: 'v@owner.invalid',
+      product: true,
+    });
+    await runInDurableObject(stubFor('gw-variant-karat'), (_i, s) => {
+      // the guard trigger only lets the repricer write a gold-rate row: same flag the seed sets around its product insert
+      s.storage.sql.exec(
+        `INSERT INTO do_flags (name, value) VALUES ('gold_reprice', 1) ON CONFLICT (name) DO UPDATE SET value = 1`
+      );
+      s.storage.sql.exec(
+        `INSERT INTO product_variants (id, product_id, title, pricing_mode, gold_karat, gold_weight_mg, making_charge_type, making_charge_value, gold_margin_bps, is_active)
+         VALUES ('gv1', 'gp1', '18k', 'gold_rate', 18, 2000, 'per_gram', 15000, 0, 1)`
+      );
+      s.storage.sql.exec(`UPDATE do_flags SET value = 0 WHERE name = 'gold_reprice'`);
+    });
+    val(
+      await op(stubFor('gw-variant-karat'), 'gw-variant-karat', 'goldApplyRates', {
+        input: {
+          rates: [
+            { karat: 21, ratePerGram: 576_000 },
+            { karat: 18, ratePerGram: 500_000 },
+          ],
+          confirm: true,
+        },
+        userId: 'u1',
+      })
+    );
+    await ageAt('gw-variant-karat', 22 * 60);
+    const rows = await goldRateWatchFor(
+      { data: { alarm: true, storeId: 'gw-variant-karat' } },
+      NOW
+    );
+    expect(rows.map(r => [r.karat, r.sells]).sort()).toEqual([
+      [18, true],
+      [21, true],
+    ]);
+  });
+
   it('warns once per rate (no product), pauses nothing, and a P1 never fires for a store that sells nothing', async () => {
     h.alerts.length = 0;
     await seed('gw-mail-one', { enabled: true, feedEnabled: false, owner: 'b@owner.invalid' });

@@ -170,6 +170,17 @@ describe('GET /public/order-status/:token', () => {
       take: 1,
     });
   });
+  it('says only whether the order belongs to an account, never which one', async () => {
+    const t = signOrderStatusLinkToken(STORE, ORDER);
+    h.order.mockResolvedValue({ ...row, customerId: null });
+    expect((await get(t)).body.data.accountOrder).toBe(false);
+    const account = '44444444-4444-4444-8444-444444444444';
+    h.order.mockResolvedValue({ ...row, customerId: account });
+    const res = await get(t);
+    expect(res.body.data.accountOrder).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain(account);
+    expect(h.order.mock.calls.at(-1)?.[0].select.customerId).toBe(true);
+  });
   it('no phone, email, street or name anywhere in the response', async () => {
     const res = await get(signOrderStatusLinkToken(STORE, ORDER));
     const text = JSON.stringify(res.body);

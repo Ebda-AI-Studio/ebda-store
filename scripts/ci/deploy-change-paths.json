@@ -22,7 +22,7 @@
     "^apps/api/src/lib/(accounting|eta|shopify)/",
     "^apps/api/src/lib/wa/",
     "^apps/api/src/lib/inngest/functions/(accounting|billing|order|invoice|instapay|provider-activation|analytics-refund|payment|refund|gold-rate)[a-z-]*\\.ts$",
-    "^apps/api/src/services/(cart|bundle|plan|plan-entitlements|plan-limit|variant|price-[a-z-]+|promotion[a-z-]*|coupon|tax[a-z-]*|platform-vat|store-payment-config|store-opening)(\\.service)?\\.ts$",
+    "^apps/api/src/services/(cart|bundle|plan|plan-entitlements|plan-limit|variant|price-[a-z-]+|promotion[a-z-]*|coupon|tax[a-z-]*|platform-vat|store-payment-config|store-opening|store-holds)(\\.service)?\\.ts$",
     "^packages/shared/src/(commerce|pricing|refunds|payments|providers)/",
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?[^/]*(price|pricing|discount|coupon|promo|tax|vat|piaster|piastre|refund|payout|ledger|journal|wallet|payment|invoice|billing)[^/]*\\.ts$",
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?([^/]*[-_.])?cod([-_.][^/]*)?\\.ts$",

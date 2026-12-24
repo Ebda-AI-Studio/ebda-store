@@ -93,6 +93,12 @@ describe('request-time R2 cleanup consults the DO of a DO store (Ruling CF-R2-RE
     expect(StorageService.delete).toHaveBeenCalledWith('products/shared.jpg');
   });
 
+  it('KEEPS the object when it is only a shopper avatar in the sign-in table (row 4089)', async () => {
+    h.doRows['do-1'] = { _cauth_users: [{ id: 'u1', avatar: URL_ }] };
+    await deleteR2ObjectIfOrphan(URL_);
+    expect(StorageService.delete).not.toHaveBeenCalled();
+  });
+
   it('KEEPS the object when the DO cannot be read (fail-safe, no partial answer)', async () => {
     h.doFails.add('do-1');
     await deleteR2ObjectIfOrphan(URL_);

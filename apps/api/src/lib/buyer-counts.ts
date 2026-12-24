@@ -52,18 +52,22 @@ export function repeatBuyersFrom(
 
 type PgIdentityRows = () => Promise<BuyerIdentityRow[]>;
 
-/** Distinct customers with an order in [start, end] (every status, not deleted), the way the Customers list groups them. */
+/**
+ * Distinct customers with an order in [start, end] (not deleted), the way the Customers list groups them. `sales` counts only
+ * the orders the sales count (a period, GROUP-A-1222 q50); `all` every state (all time, as the list shows people).
+ */
 export async function countDistinctCustomersGrouped(
   storeId: string,
   start: Date,
   end: Date,
+  mode: 'all' | 'sales',
   pgRows: PgIdentityRows
 ): Promise<number> {
   const money = await storeMoney(storeId);
   const [rows, groups] = await Promise.all([
     money
       ? money.analyticsBuyerIdentities({
-          mode: 'all',
+          mode,
           startMs: start.getTime(),
           endMs: end.getTime(),
         })

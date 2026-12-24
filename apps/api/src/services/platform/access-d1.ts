@@ -69,6 +69,7 @@ export interface GateStore {
   name: string;
   status: StoreStatus;
   billingSuspendedReason: string | null;
+  platformSuspendedReason: string | null;
   createdAt: Date | null;
   /** Set once a deletion retired the directory row (the data is retained, the store no longer resolves). */
   deletedAt: Date | null;
@@ -89,6 +90,7 @@ export async function gateRead(
     name: string;
     status: string;
     billing_suspended_reason: string | null;
+    platform_suspended_reason: string | null;
     created_at: number | null;
     deleted_at: number | null;
     staff_id: string | null;
@@ -96,7 +98,7 @@ export async function gateRead(
   try {
     row = await raw()
       .prepare(
-        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.created_at, s.deleted_at, m.id AS staff_id
+        `SELECT s.id, s.owner_id, s.name, s.status, s.billing_suspended_reason, s.platform_suspended_reason, s.created_at, s.deleted_at, m.id AS staff_id
            FROM stores s
            LEFT JOIN store_staff m ON m.store_id = s.id AND m.user_id = ?2
           WHERE s.id = ?1`
@@ -116,6 +118,7 @@ export async function gateRead(
       name: row.name,
       status: row.status as StoreStatus,
       billingSuspendedReason: row.billing_suspended_reason,
+      platformSuspendedReason: row.platform_suspended_reason,
       createdAt: row.created_at === null ? null : new Date(Number(row.created_at)),
       deletedAt: row.deleted_at == null ? null : new Date(Number(row.deleted_at)),
     },

@@ -74,19 +74,6 @@ export function PointEarningForm({ settings, disabled, onChange }: PointEarningF
             disabled={disabled}
           />
         </div>
-        <div>
-          <label className="block text-sm font-medium text-muted-foreground mb-2">
-            {t('birthdayBonus')}
-          </label>
-          <input
-            type="number"
-            min="0"
-            value={settings.birthdayBonus}
-            onChange={e => onChange({ birthdayBonus: parseInt(e.target.value) || 0 })}
-            className={FIELD_CLASSES}
-            disabled={disabled}
-          />
-        </div>
       </div>
     </div>
   );

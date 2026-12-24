@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Lamma pack, before asking for review.
 /**
  * Lamma scenario matrix (Phase B4 Task 7): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs --template lamma) x ar/en x the page list, per viewport

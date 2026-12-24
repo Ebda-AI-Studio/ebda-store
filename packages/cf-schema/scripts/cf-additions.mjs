@@ -59,11 +59,16 @@ export const LATE_COLUMN_MIGRATIONS = {
   20: 'subscription_cancel_requested_at',
   21: 'provider_activation_claim_token',
   23: 'store_feature_expiry',
+  31: 'store_platform_hold',
+  33: 'store_status_revision',
 };
 
 // Columns that ARE in schema.prisma but reached production D1 after 0001 was applied: the generator flags them `since: n`
 // (0001 is emitted without them, the numbered migration adds each once), exactly like an `extraColumns` entry. `{ Model: { field: n } }`.
 export const latePrismaColumns = {
+  // The platform hold and the status revision reached production D1 as 0031 and 0033: a fresh database gets each from
+  // its numbered file, never twice (0001 is generated without any column listed here).
+  Store: { platformSuspendedReason: 31, platformSuspendedAt: 31, statusRevision: 33 },
   // Ruling RECEIPT-THEN-CANCEL-1: when the merchant last pressed cancel (before or after an InstaPay receipt).
   StoreSubscription: { pendingBillingInterval: 19, cancelRequestedAt: 20 },
   // G19: when a super admin (or the reactivation close) moved a request out of `open`. 0012 may already be applied, so the

@@ -49,8 +49,13 @@ function openingWrites(src: string): Array<{ call: string; before: string; after
   return out;
 }
 
-/** Gives back what a billing pause took; it never publishes a closed store (`where: status 'suspended'`). */
-const RESTORES = ['services/billing/account.service.ts'];
+/**
+ * The one writer of a suspension and of its end (SUSPEND-TWO-HOLDS-1222). Its writes go through its own `change(...)`; that each of
+ * them opens only what nothing else holds is proven by apps/api/workers-do/store-two-holds-d1.test.ts.
+ */
+const HOLDS = 'services/store-holds.ts';
+/** Raw SQL that sets a status: a deleted store's directory row, and the drift repair, which never loosens one. Nothing else may. */
+const SQL_STATUS_WRITERS = ['lib/store-directory-sync.ts (sql)', 'lib/store-tombstone.ts (sql)'];
 /** POST /__dev/create-store answers only with DEV_STATS=1 (workerd tests): it makes a store as one opened before the rule. */
 const TEST_SEAM = 'worker.ts';
 
@@ -61,46 +66,83 @@ describe('every way to open a store asks for the delivery price', () => {
 
   it('finds the known writers (the scan still sees them)', () => {
     expect([...new Set(found.map(f => f.file))].sort()).toEqual([
-      'routes/admin.routes.ts',
-      'services/billing/account.service.ts',
       'services/onboarding.service.ts',
-      'services/provisioning.service.ts',
-      'services/store.service.ts',
       TEST_SEAM,
     ]);
   });
 
-  it('each one is checked, or only lifts a suspension', () => {
+  it('each one is checked', () => {
     for (const w of found) {
-      if (RESTORES.includes(w.file)) {
-        expect(w.call, w.file).toMatch(/where:\s*\{[^}]*status:\s*'suspended'/);
-        continue;
-      }
       if (w.file === TEST_SEAM) {
         expect(w.before, w.file).toMatch(/'\/__dev\/create-store'[^\n]*env\.DEV_STATS === '1'/);
         continue;
       }
-      expect(w.before, `${w.file}: ${w.call}`).toMatch(
-        /await (?:assertDeliveryBeforeOpening|guardStatusChange)\(/
-      );
+      expect(w.before, `${w.file}: ${w.call}`).toMatch(/await assertDeliveryBeforeOpening\(/);
     }
   });
 
   it('each one announces the opening after the write (the setup mails to the owner start there)', () => {
     for (const w of found) {
-      if (RESTORES.includes(w.file) || w.file === TEST_SEAM) continue;
-      expect(w.after, w.file).toMatch(/await (?:announceOpening\(|change\??\.written\(\))/);
+      if (w.file === TEST_SEAM) continue;
+      expect(w.after, w.file).toContain('await announceOpening(');
     }
   });
 
-  it('every writer that can suspend goes through guardStatusChange (it remembers a store that was closed)', () => {
-    for (const f of [
-      'routes/admin.routes.ts',
-      'services/provisioning.service.ts',
-      'services/store.service.ts',
-    ])
-      for (const w of found.filter(x => x.file === f))
-        expect(w.before, f).toContain('await guardStatusChange(');
+  it('an admin status change asks guardStatusChange first (price check, a closed store) and announces after the write', () => {
+    const holds = readFileSync(join(SRC, HOLDS), 'utf8');
+    const admin = holds.slice(holds.indexOf('export async function setStatusAsAdmin('));
+    expect(admin.indexOf('await guardStatusChange(')).toBeGreaterThan(0);
+    expect(admin.indexOf('await guardStatusChange(')).toBeLessThan(admin.indexOf('await change('));
+    const service = readFileSync(join(SRC, 'services/store.service.ts'), 'utf8');
+    const at = service.indexOf('await setStatusAsAdmin(');
+    expect(at).toBeGreaterThan(0);
+    expect(service.slice(at, at + 700)).toContain('await change.written()');
+  });
+
+  it('only store-holds.ts suspends a store or writes a suspension reason', () => {
+    // a write of any of these keys inside `data`, or of the columns in raw SQL
+    const KEY =
+      /\b(?:billingSuspended(?:Reason|At)|platformSuspended(?:Reason|At))\s*[:,}]|\bstatus:\s*'suspended'/;
+    const SQL =
+      /UPDATE\s+"?stores"?\s+SET\s[^;`]*\b(?:status|billing_suspended_\w+|platform_suspended_\w+)"?\s*=/i;
+    const writers = new Set<string>();
+    for (const f of files) {
+      const src = readFileSync(f, 'utf8');
+      const file = relative(SRC, f);
+      for (const m of src.matchAll(STORE_WRITE)) {
+        const call = balanced(src, m.index! + m[0].length - 1);
+        const d = call.search(/\bdata:\s*\{/);
+        if (d >= 0 && KEY.test(balanced(call, call.indexOf('{', d)))) writers.add(file);
+      }
+      if (SQL.test(src)) writers.add(`${file} (sql)`);
+    }
+    expect([...writers].sort()).toEqual(SQL_STATUS_WRITERS);
+    // its own writes take `data` by name, so the scan above cannot read them: there is one, behind its conditions
+    expect(readFileSync(join(SRC, HOLDS), 'utf8').match(/storeUpdateMany\(tx,/g)).toHaveLength(1);
+  });
+
+  it('nothing writes the hold `unknown` (PAY-REOPENS-NOW-1222): a hold is ours by record, or there is none', () => {
+    // the one writer (test above) puts nothing but `admin` or null there
+    const holds = readFileSync(join(SRC, HOLDS), 'utf8');
+    expect(holds).toContain("platformSuspendedReason: 'admin'");
+    expect(holds).not.toMatch(/['"`]unknown['"`]/);
+    // and no other migration does
+    const root = join(__dirname, '../..');
+    const writers = [
+      'packages/cf-schema/migrations',
+      'packages/database/prisma/migrations',
+    ].flatMap(dir =>
+      (readdirSync(join(root, dir), { recursive: true }) as string[])
+        .filter(f => f.endsWith('.sql'))
+        .map(f => join(dir, f))
+        .filter(f =>
+          readFileSync(join(root, f), 'utf8')
+            .replace(/--[^\n]*/g, '')
+            .split(';')
+            .some(s => s.includes('platform_suspended_reason') && s.includes("'unknown'"))
+        )
+    );
+    expect(writers).toEqual([]);
   });
 
   it('no store is created open', () => {

@@ -116,7 +116,16 @@ const orderRow = (o: unknown): Rec => {
 };
 
 const ORDER_STATUS_NOTE =
-  "`status` is the admin's own word for the order: say it exactly as given in the language of the question (Confirmed = the shop accepted it; it is NOT the same as shipped or delivered, which have their own words and dates).";
+  "`status` is the admin's word: say it exactly, in the question's language. Confirmed = the shop accepted it, NOT the same as shipped or delivered.";
+
+/** Rows the model did not see: it must say there are more, and never read a most/least off a page in another order. */
+function notShown(total: number | null, shown: number): Rec {
+  if (total === null || total <= shown) return {};
+  return {
+    notShown: total - shown,
+    pageNote: `Only ${shown} of ${total} rows are here: say there are more. Call a row the most or least of something only if the list was sorted by that.`,
+  };
+}
 
 /** admin_list_orders -> exact total first, slim rows. */
 export function shapeOrdersList(result: unknown, window?: unknown, statusFilter?: unknown): Rec {
@@ -131,6 +140,7 @@ export function shapeOrdersList(result: unknown, window?: unknown, statusFilter?
     orderCount: total ?? rows.length,
     countIsExact: total !== null,
     shown: rows.length,
+    ...notShown(total, rows.length),
     note: ORDER_STATUS_NOTE,
     orders: rows,
   };
@@ -180,7 +190,7 @@ export function shapeOrder(result: unknown): Rec {
 }
 
 /** admin_list_customers -> the Customers page's own count first, slim rows. Names are shopper text: the result stays `untrusted`. */
-export function shapeCustomers(result: unknown, searched: boolean): Rec {
+export function shapeCustomers(result: unknown, searched: boolean, window?: Rec): Rec {
   const r = rec(result);
   const s = rec(r.summary);
   const rows = arr(r.customers).map(c => {
@@ -196,6 +206,17 @@ export function shapeCustomers(result: unknown, searched: boolean): Rec {
     };
   });
   const matching = totalOf(result);
+  if (window)
+    return {
+      window,
+      // never `totalCustomers`: these are only the customers who bought in the window
+      customersWithSales: matching,
+      countIsComplete: r.truncated !== true,
+      shown: rows.length,
+      ...notShown(matching, rows.length),
+      note: 'Only orders placed in this window, minus refunds; unpaid cash-on-delivery orders are included, as on the Customers page. Name the window in the answer.',
+      customers: rows,
+    };
   return {
     // The number on the Customers page. A search narrows `matching`, never `totalCustomers`.
     totalCustomers: num(s.customers) ?? matching,
@@ -205,6 +226,7 @@ export function shapeCustomers(result: unknown, searched: boolean): Rec {
     repeatBuyers: num(s.repeatBuyers),
     countIsComplete: r.truncated !== true,
     shown: rows.length,
+    ...notShown(matching, rows.length),
     note: 'Any count of customers is `totalCustomers` (or `matching` for a search), never the number of rows shown (the list is cut at 10).',
     customers: rows,
   };
@@ -223,6 +245,20 @@ const PREVIOUS_KEYS = [
 ] as const;
 
 /**
+ * The dashboard's counts under names that say WHAT they count (row 3304: "11 products in total" was the 11 on sale of 15). Its
+ * `totalProducts` is the active products, its `totalCustomers` the window's buyers: neither is a total.
+ */
+const COUNT_NAMES: Readonly<Record<string, string>> = {
+  totalProducts: 'activeProducts',
+  totalCustomers: 'customersWhoOrdered',
+  allTimeCustomers: 'customersWhoEverOrdered',
+};
+const COUNT_NOTE =
+  '`activeProducts` = on sale, say "active"; all: list_products. `customersWhoOrdered` = this window, `customersWhoEverOrdered` = ever. Customers: list_customers.';
+/** The threshold the dashboard read uses when the assistant names none. */
+const LOW_STOCK_AT = 10;
+
+/**
  * admin_get_analytics -> `stats` without the unnamed `previous*` / `*Change` figures, and `comparedWith`: the window those figures describe
  * (the window of equal length ending the instant before `window.from`), named with its dates.
  */
@@ -234,7 +270,7 @@ export function shapeAnalytics(
   const stats = rec(r.stats);
   const keep: Rec = {};
   for (const [k, v] of Object.entries(stats))
-    if (!(PREVIOUS_KEYS as readonly string[]).includes(k)) keep[k] = v;
+    if (!(PREVIOUS_KEYS as readonly string[]).includes(k)) keep[COUNT_NAMES[k] ?? k] = v;
   const from = window.from ? new Date(window.from).getTime() : NaN;
   const to = window.to ? new Date(window.to).getTime() : NaN;
   let label = 'the period of the same length right before this one (not last month)';
@@ -250,6 +286,14 @@ export function shapeAnalytics(
   return {
     ...(r.currency ? { currency: r.currency } : {}),
     stats: keep,
+    // the reply names these itself (ai-guard.ts): a count of 0 is not said alone while an order waits for its payment
+    ...(r.waitingForPayment ? { waitingForPayment: r.waitingForPayment } : {}),
+    countNote: COUNT_NOTE,
+    // the list below is cut at 20 rows and sits past the engine's cut: the whole number is said here
+    lowStockProducts: {
+      count: num(rec(arr(r.lowStock)[0]).totalMatches) ?? arr(r.lowStock).length,
+      atOrBelow: LOW_STOCK_AT,
+    },
     comparedWith: {
       label,
       from: cFrom,
@@ -260,8 +304,15 @@ export function shapeAnalytics(
       salesChangePercent: stats.revenueChange ?? null,
       ordersChangePercent: stats.ordersChange ?? null,
     },
-    topProducts: r.topProducts,
-    lowStock: r.lowStock,
+    // no slugs or picture links, here or below: they pushed the rows past the engine's cut
+    topProducts: arr(r.topProducts).map(p => {
+      const { id, name, nameAr, revenue, quantity } = rec(p);
+      return { id, name, nameAr, revenue, quantity };
+    }),
+    lowStock: arr(r.lowStock).map(p => {
+      const x = rec(p);
+      return { name: x.name, nameAr: x.nameAr ?? null, stock: x.inventory };
+    }),
   };
 }
 
@@ -275,7 +326,7 @@ export function survivesEngineCut(result: unknown, needle: string): boolean {
 }
 
 /** admin_list_products -> exact total first, slim rows (stock = pieces left, the variant-aware figure the admin shows). */
-export function shapeProducts(result: unknown): Rec {
+export function shapeProducts(result: unknown, priceSorted = false): Rec {
   const r = rec(result);
   const rows = arr(r.products).map(p => {
     const x = rec(p);
@@ -294,8 +345,19 @@ export function shapeProducts(result: unknown): Rec {
     productCount: total ?? rows.length,
     countIsExact: total !== null,
     // the whole store's products per status, counted in its database (merchant-read.ts); the rows are only one page
-    ...(r.countsByStatus ? { countsByStatus: r.countsByStatus } : {}),
+    ...(r.countsByStatus
+      ? {
+          productCountIs:
+            'every product, drafts and archived included. For "active products" say countsByStatus.active',
+          countsByStatus: r.countsByStatus,
+        }
+      : {}),
     shown: rows.length,
+    ...notShown(total, rows.length),
+    // the guard reads this and tells the merchant which price was compared (ai-guard.ts)
+    ...(priceSorted && arr(r.products).some(p => rec(p).variantsDiffer === true)
+      ? { priceBasis: 'product-price' }
+      : {}),
     products: rows,
   };
 }

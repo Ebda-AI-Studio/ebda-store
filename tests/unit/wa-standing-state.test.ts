@@ -116,6 +116,11 @@ describe('standingInput: the CURRENT standing, stamped with the read time', () =
       row('suspended'),
       { type: 'store.suspended', data: { reason: 'admin', at: now.toISOString() } },
     ],
+    [
+      'a super admin suspension with a bill open too',
+      row('suspended', { billingSuspendedReason: 'unpaid', platformSuspendedReason: 'admin' }),
+      { type: 'store.suspended', data: { reason: 'admin', at: now.toISOString() } },
+    ],
     ['live', row('active'), { type: 'store.reactivated', data: { at: now.toISOString() } }],
     [
       'paused by its merchant',

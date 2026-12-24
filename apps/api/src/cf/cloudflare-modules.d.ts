@@ -60,6 +60,9 @@ interface DurableObjectStateLike {
     deleteAll(): Promise<void>;
     /** Resolves once every write so far is durable (also closes the open implicit transaction). */
     sync(): Promise<void>;
+    /** The object's key-value side (`applySettings` keeps the status revision there). */
+    get<T>(key: string): Promise<T | undefined>;
+    put<T>(key: string, value: T): Promise<void>;
   };
   acceptWebSocket(ws: WebSocket, tags?: string[]): void;
   getWebSockets(tag?: string): WebSocket[];

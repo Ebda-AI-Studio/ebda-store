@@ -251,6 +251,8 @@ type GuardLinks = {
   capsOfHelp?: (articleIds: string[]) => Promise<string[]>;
   /** The capability a tool belongs to (a chip for the screen of a tool this turn called is kept, never swapped in). */
   capOfTool?: (name: string) => string | undefined;
+  /** Screens this shop does not have (deferred-screens.ts). Their chips are left for `finish`, which drops the sentence: never swapped. */
+  hiddenCaps?: () => Promise<Set<string>>;
   /**
    * The one order of this turn that can be cancelled in this store (read-only; cancel-chip.ts), or null. Without it the chip for `order.cancel`
    * is kept as before; with it the chip stays ONLY for such an order (and `onCancelChip` receives that id so the route can fill the path).
@@ -289,8 +291,12 @@ export async function restrictScreens(
       [...(m.content as string).matchAll(/"capabilityId"\s*:\s*"([^"]+)"/g)].map(x => x[1]!)
     );
   const cited = [...text.matchAll(/\[\[help:([^\]\s]+)\]\]/g)].map(m => m[1]!);
-  const guide =
-    cited.length && links?.capsOfHelp ? await links.capsOfHelp(cited).catch(() => []) : [];
+  const closed: Set<string> =
+    (await links?.hiddenCaps?.().catch(() => undefined)) ?? new Set<string>();
+  const open = (id: string) => !closed.has(id);
+  const guide = (
+    cited.length && links?.capsOfHelp ? await links.capsOfHelp(cited).catch(() => []) : []
+  ).filter(open);
   const offered = offeredLinks(inputs);
   const titles = offered.titles;
   const called = msgsOf(inputs)
@@ -309,6 +315,8 @@ export async function restrictScreens(
   if (cancelOid) links?.onCancelChip?.(cancelOid);
   return text
     .replace(/\[\[cap:([^\]\s]+)\]\]/g, (m, id: string) => {
+      // swapping it would claim the hidden thing lives on the screen swapped in
+      if (closed.has(id)) return m;
       if (id === 'order.cancel' && cancelOid === null) return '';
       if (guide.length) {
         if (guide.includes(id)) return m;
@@ -318,12 +326,13 @@ export async function restrictScreens(
       }
       if (known.has(id)) return m;
       // a screen nobody offered: the screen the tool this turn used gave, else its title, else nothing
-      const own = shown[0] ?? called[0];
+      const own = shown.find(open) ?? called.find(open);
       if (own && !used) {
         used = true;
         return `[[cap:${own}]]`;
       }
-      return titles.get(id) ?? '';
+      // nothing to put there: `finish` gets a pointer nobody can resolve, so ONE rule decides whether its sentence still reads ("…, per." did not)
+      return titles.get(id) ?? (links?.finish ? '[[cap:-]]' : '');
     })
     .replace(/[ \t]{2,}/g, ' ');
 }
@@ -340,6 +349,45 @@ function withAnswerText(raw: unknown, text: string): unknown {
       ],
     };
   return { ...r, response: text };
+}
+
+/** A list ordered by price compares the product's own price, never a variant's: the reply says so itself, the model is not trusted to. */
+const PRICE_BASIS_LINE = {
+  ar: 'المقارنة بسعر المنتج نفسه، مش بأسعار المقاسات والألوان.',
+  en: 'Prices are compared by the product price, not variant prices.',
+};
+function withPriceBasis(text: string, inputs: Inputs, locale: 'ar' | 'en'): string {
+  const ordered = msgsOf(inputs).some(
+    m => m?.role === 'tool' && String(m.content).includes('"priceBasis"')
+  );
+  // a rewritten answer may already carry it (the model is shown its first answer)
+  return ordered && !text.includes(PRICE_BASIS_LINE[locale])
+    ? `${text}\n\n${PRICE_BASIS_LINE[locale]}`
+    : text;
+}
+
+/** A sales figure leaves out orders whose online payment has not arrived; the reply says how many, so a 0 is never said alone. */
+function waitingLine(n: number, locale: 'ar' | 'en'): string {
+  if (locale === 'en')
+    return n === 1
+      ? '1 order in this period is waiting for online payment or for you to confirm its InstaPay transfer, and is not counted.'
+      : `${n} orders in this period are waiting for online payment or for you to confirm their InstaPay transfer, and are not counted.`;
+  const or = 'الدفع الأونلاين أو إنك تأكد تحويل إنستاباي،';
+  if (n === 1) return `فيه طلب واحد في الفترة دي مستني ${or} ومش محسوب.`;
+  if (n === 2) return `فيه طلبين في الفترة دي مستنيين ${or} ومش محسوبين.`;
+  return n <= 10
+    ? `فيه ${n} طلبات في الفترة دي مستنية ${or} ومش محسوبة.`
+    : `فيه ${n} طلب في الفترة دي مستني ${or} ومش محسوب.`;
+}
+function withWaitingOrders(text: string, inputs: Inputs, locale: 'ar' | 'en'): string {
+  // the last figures read of the turn is the window the answer is about; none waiting = no field
+  const last = msgsOf(inputs)
+    .filter(m => m?.role === 'tool' && m.name === 'get_analytics')
+    .pop();
+  const found = /"waitingForPayment":\s*(\d+)/.exec(String(last?.content ?? ''))?.[1];
+  if (!found) return text;
+  const line = waitingLine(Number(found), locale);
+  return text.includes(line) ? text : `${text}\n\n${line}`;
 }
 
 /** True when the turn read the store. A help_search call belongs to a how-to: counted as a read, it took the guide link away from the coupon questions. */
@@ -852,9 +900,12 @@ export function guardAssistantAi(
       // The language and the slot are judged on what the model wrote; the markup is removed from what ships, and what ships is whole sentences.
       const prepare = async (raw: unknown, text: string): Promise<Finished> => {
         const plain = await restrictScreens(hideRowIds(plainAnswer(text)), inputs, links);
-        return links?.finish
-          ? links.finish(plain, inputs, locale, wasCut(raw))
+        const done = links?.finish
+          ? await links.finish(plain, inputs, locale, wasCut(raw))
           : { text: plain, damaged: hasEmptySlot(text) };
+        if (done.damaged) return done;
+        const based = withPriceBasis(done.text, inputs, locale);
+        return { ...done, text: withWaitingOrders(based, inputs, locale) };
       };
       const wrongLang1 = isWrongLanguage(text1, locale);
       const emptySlot1 = !wrongLang1 && hasEmptySlot(text1);

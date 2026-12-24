@@ -7,7 +7,10 @@
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
+import { AWAITING_PAYMENT_CONFIRMATION, regionMonthStart, regionYearMonth } from '@ebda/shared';
+import logger from '../lib/logger';
 import { storeDb } from '../lib/repo-factory';
+import { latestPaymentIsOnline } from '../lib/revenue-sql';
 import { hasPermission, type Permission, type Role } from '../middleware/rbac';
 import { MERCHANT_SCOPES } from '../mcp/merchant-auth';
 import type { McpStore } from '../mcp/resolve-store';
@@ -66,6 +69,57 @@ export async function productCounts(storeId: string): Promise<Record<string, num
   return { active, draft, archived };
 }
 
+/**
+ * The orders a sales figure leaves out because their online payment has not arrived (`latestPaymentIsOnline`, the revenue definition's own
+ * test), placed in the figure's window; no window = this month so far, as the analytics read defaults.
+ */
+export async function waitingForPayment(
+  storeId: string,
+  from?: string,
+  to?: string
+): Promise<number> {
+  const db = await storeDb(storeId);
+  const now = new Date();
+  const where = {
+    storeId,
+    deletedAt: null,
+    paymentStatus: 'unpaid' as const,
+    // NOT the whole non-revenue list: an InstaPay order waiting for confirmation is the case to name
+    status: { notIn: ['cancelled' as const, 'refunded' as const] },
+    createdAt: {
+      gte: from ? new Date(from) : regionMonthStart(regionYearMonth(now)),
+      lte: to ? new Date(to) : now,
+    },
+  };
+  // by keyset pages, so the number said is the number (cash on delivery is unpaid too and fills pages)
+  let waiting = 0;
+  let cursor: string | undefined;
+  for (let scanned = 0; scanned < 20_000; ) {
+    const page = (await db.order.findMany({
+      where,
+      select: {
+        id: true,
+        status: true,
+        payments: { select: { id: true, provider: true, createdAt: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 500,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    })) as Array<{
+      id: string;
+      status?: string;
+      payments?: Parameters<typeof latestPaymentIsOnline>[0];
+    }>;
+    waiting += page.filter(
+      o => o.status === AWAITING_PAYMENT_CONFIRMATION || latestPaymentIsOnline(o.payments ?? [])
+    ).length;
+    if (page.length < 500) break;
+    scanned += page.length;
+    cursor = page[page.length - 1]!.id;
+  }
+  return waiting;
+}
+
 export async function callMerchantRead(
   ctx: { storeId: string; userId: string; role: string },
   tool: ReadToolName,
@@ -113,8 +167,20 @@ export async function callMerchantRead(
     // Amounts are stored in piastres: the model gets them written out in the store's currency and never converts (see money.ts).
     const out = formatMoneyFields(JSON.parse(text) as unknown, store.currency);
     // only the unfiltered list: a search has its own total, and the store's counts beside it would be read as the search's
-    if (tool === 'admin_list_products' && !args.search && !args.status)
+    if (tool === 'admin_list_products' && !args.search && !args.status && !args.stock)
       return { ...(out as object), countsByStatus: await productCounts(store.id) };
+    if (tool === 'admin_get_analytics') {
+      const waiting = await waitingForPayment(
+        store.id,
+        args.from as string | undefined,
+        args.to as string | undefined
+      ).catch(err => {
+        // the figures still answer; only the extra line is missing
+        logger.warn({ err, storeId: store.id }, '[assistant] waiting-for-payment count failed');
+        return 0;
+      });
+      if (waiting > 0) return { ...(out as object), waitingForPayment: waiting };
+    }
     return out;
   } finally {
     await server.close().catch(() => undefined);

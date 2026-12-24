@@ -86,6 +86,9 @@ vi.mock('@api/services/search-log.service', () => ({
   SEARCH_LOG_RETENTION_DAYS: 90,
   purgeSearchLogAcrossStores: async () => (h.purged.push(DO_STORE), { purged: 5, failedStores: 0 }),
 }));
+vi.mock('@api/services/search-repeat-stats', () => ({
+  countRepeatedSearches: async () => ({ stores: 1, failedStores: 0, searches: 0, repeated: 0 }),
+}));
 vi.mock('@api/services/catalogue-replace-backup.service', () => ({
   purgeReplaceBackupsAcrossStores: async () => ({ purged: 0, failedStores: 0 }),
 }));

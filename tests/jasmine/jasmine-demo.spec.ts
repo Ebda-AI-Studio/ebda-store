@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Jasmine pack or the demo bar, before asking for review.
 /**
  * The Jasmine showroom (`storedemo-jasmine`, Ruling B3-8): bar, ?look= preview, link persistence,
  * template switch to the other demo hosts with their looks, closed ordering, catalogue isolation,

@@ -1,7 +1,7 @@
 /**
  * Gold-rate pricing, Task 9: the migration's security-critical statements are pinned as text, so the
  * defence-mutation record (docs/security/defence-mutations.json) can delete each one and prove this
- * file goes red. The DB-behaviour proofs are the integration tests (gold-rate-rls, gold-price-guard-trigger);
+ * file goes red. The DB-behaviour proofs were Postgres integration tests (retired with the Postgres lane, M11; the D1 guard is in packages/cf-schema/test/store-invariants.test.ts);
  * this is the tier that runs without a database.
  */
 import { describe, it, expect } from 'vitest';

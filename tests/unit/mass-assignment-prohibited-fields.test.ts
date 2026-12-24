@@ -326,7 +326,8 @@ describe('mass assignment — prohibited fields never reach the write-service ca
 
     const res = await request(storeApp)
       .patch(`/api/v1/stores/${STORE_ID}/status`)
-      .send({ status: 'suspended', ...BASE_PROHIBITED });
+      // A suspension needs a reason since SUSPEND-TWO-HOLDS-1222.
+      .send({ status: 'suspended', reason: 'Terms breach', ...BASE_PROHIBITED });
 
     expect(res.status).toBe(200);
     expect(storeServiceSetStatus).toHaveBeenCalledTimes(1);

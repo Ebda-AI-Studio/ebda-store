@@ -1328,6 +1328,7 @@ export interface MoneyClient {
     limit?: number;
   }): Promise<{
     totals: { searches: number; zero: number };
+    distinctTerms: number;
     terms: Array<{
       term: string;
       searches: number;
@@ -1430,7 +1431,7 @@ export interface MoneyClient {
   }>;
   /** Buyer identity rows (customer id, email, phone, order count) for the grouping-aware customer counts (QA98-ALIAS-1). */
   analyticsBuyerIdentities(
-    a: { mode: 'all'; startMs: number; endMs: number } | { mode: 'paid'; sinceMs: number }
+    a: { mode: 'all' | 'sales'; startMs: number; endMs: number } | { mode: 'paid'; sinceMs: number }
   ): Promise<
     Array<{ customerId: string | null; email: string | null; phone: string | null; n: number }>
   >;
@@ -2927,8 +2928,33 @@ export async function copyStoreSettings(
     ): Promise<{ ok: true } | { ok: false; code: string; status: number }>;
   };
   const { encodeRpc } = await import('@ebda-src/repo');
-  const r = await stub.applySettings(storeId, encodeRpc(fields));
+  const r = await stub.applySettings(storeId, encodeRpc(await withCurrentStatus(storeId, fields)));
   if (!r.ok) throw new AppError(502, 'SETTINGS_COPY_FAILED', `settings copy refused: ${r.code}`);
+}
+
+const STATUS_FIELDS = ['status', 'billingSuspendedReason', 'platformSuspendedReason'] as const;
+
+/**
+ * A copy that moves the status or a suspension reason carries what D1 holds NOW, all three read together with their revision
+ * (SUSPEND-TWO-HOLDS-1222): the caller's values may be older than another writer's, and the DO refuses an older revision.
+ */
+async function withCurrentStatus(
+  storeId: string,
+  fields: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (!STATUS_FIELDS.some(f => fields[f] !== undefined)) return fields;
+  const row = (await (
+    await requirePlatformDb()
+  ).store.findUnique({
+    where: { id: storeId },
+    select: {
+      status: true,
+      billingSuspendedReason: true,
+      platformSuspendedReason: true,
+      statusRevision: true,
+    },
+  })) as Record<string, unknown> | null;
+  return row ? { ...fields, ...row } : fields;
 }
 
 /**
@@ -2999,7 +3025,15 @@ export async function storeUpdateOnDo(
   // the ONE D1 Store writer (NZ-D20); no row matched = unknown store: fail closed, never a blind DO write
   if ((await d1StoreWrite({ id: storeId }, d1StorePatch(data))) === 0)
     throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
-  await copyStoreSettings(storeId, data);
+  // D1 has a plan or status change now: a failed copy is retried, as for the deferred write, and does not stop the caller. A
+  // throw here stopped a payment before it reopened the store.
+  await copyStoreSettings(storeId, data).catch(async err => {
+    if (!touchesEntitlement(data)) throw err;
+    await reportAndRetryStoreUpdate(storeId, err);
+    // the retry copies plan / status / hold fields only: anything else in the same patch is alerted, as for the deferred write
+    const rest = Object.keys(data).filter(k => !ENTITLEMENT_FIELDS.includes(k));
+    if (rest.length > 0) await reportStoreUpdateFailure(storeId, rest, err);
+  });
   return readStoreRowOnDo(storeId, args);
 }
 
@@ -3213,11 +3247,13 @@ async function applyPostCommit(storeId: string, patch: Record<string, unknown>):
   }
 }
 
-/** Fields whose rollback must not leave a D1 / DO change behind: plan (entitlements), billing suspension, lifecycle status. */
+/** Fields whose rollback must not leave a D1 / DO change behind: plan (entitlements), both suspensions, lifecycle status. */
 const ENTITLEMENT_FIELDS: readonly string[] = [
   'plan',
   'billingSuspendedReason',
   'billingSuspendedAt',
+  'platformSuspendedReason',
+  'platformSuspendedAt',
   'status',
   'deletedAt',
 ];
@@ -3351,7 +3387,9 @@ export async function storeUpdate<A extends Prisma.StoreUpdateArgs>(
 
 export async function storeUpdateMany(
   db: StoreUpdateManyClient,
-  args: Prisma.StoreUpdateManyArgs & { where: { id: string } }
+  args: Prisma.StoreUpdateManyArgs & { where: { id: string } },
+  /** A caller that must go on once D1 took the write: a failed DO copy is handed here instead of thrown. */
+  onCopyFailure?: (err: unknown) => Promise<unknown>
 ): Promise<Prisma.BatchPayload> {
   if (await storeWritesToDo(args.where.id)) {
     // Ruling NZ-D18: a compare-and-set returns its count NOW, so it cannot be deferred past a transaction's commit: refused for a
@@ -3382,7 +3420,10 @@ export async function storeUpdateMany(
     } as Prisma.BatchPayload;
     if (res.count > 0) {
       await mirrorEntitlementToPg(args.where.id, data); // NZ-D21
-      await copyStoreSettings(args.where.id, data);
+      await copyStoreSettings(args.where.id, data).catch(async err => {
+        if (!onCopyFailure) throw err;
+        await onCopyFailure(err);
+      });
     }
     return res;
   }

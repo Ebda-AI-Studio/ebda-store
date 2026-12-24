@@ -33,6 +33,7 @@ vi.mock('../socket.service', () => ({ socketService: { notifyStore } }));
 vi.mock('../feature.service', () => ({ featureService: { invalidateCache } }));
 vi.mock('../store.service', () => ({ bustStoreCaches }));
 vi.mock('./account.service', () => ({ reconcileStoreAccess: vi.fn(), instapayDetails: vi.fn() }));
+vi.mock('../alerts.service', () => ({ sendAlert: vi.fn(async () => 'sent') }));
 vi.mock('./grants.service', () => ({ awardGrantsAfterPayment: vi.fn() }));
 vi.mock('./manual-config', () => ({
   supportContact: () => ({ whatsappUrl: 'https://wa.me/1', email: 's@example.com' }),
@@ -48,12 +49,35 @@ vi.mock('../ebda-ads-emit', () => ({ emitEbdaConversion: vi.fn() }));
 vi.mock('../barcode-image.service', () => ({ ensureEmailBarcode: vi.fn() }));
 
 import { runBillingEffects } from './billing-notify';
+import { reconcileStoreAccess } from './account.service';
+import { sendAlert } from '../alerts.service';
 import {
   subscriptionBillingTemplate,
   type SubscriptionBillingNoticeData,
 } from '../email-templates/subscription-billing';
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('the reopening after a payment (PAY-REOPENS-NOW-1222)', () => {
+  const paid = { kind: 'payment_recorded', storeId: 's1' } as const;
+
+  it('is tried again when it fails, and nobody is paged when a later try works', async () => {
+    vi.mocked(reconcileStoreAccess).mockRejectedValueOnce(new Error('d1 busy'));
+    await runBillingEffects([paid]);
+    expect(reconcileStoreAccess).toHaveBeenCalledTimes(2);
+    expect(sendAlert).not.toHaveBeenCalled();
+  });
+
+  it('pages us when it keeps failing: a merchant who paid may still be closed', async () => {
+    for (let i = 0; i < 3; i++)
+      vi.mocked(reconcileStoreAccess).mockRejectedValueOnce(new Error('d1 down'));
+    await runBillingEffects([paid]);
+    expect(reconcileStoreAccess).toHaveBeenCalledTimes(3);
+    expect(sendAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ level: 'p1', throttleBy: 's1' })
+    );
+  });
+});
 
 describe('merchant billing notices (S2-1/2, S2-11)', () => {
   it('tells the merchant why an InstaPay receipt was rejected: bell + email with the reason', async () => {

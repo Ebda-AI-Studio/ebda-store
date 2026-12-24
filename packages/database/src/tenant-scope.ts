@@ -33,7 +33,10 @@ export const storeScope = new AsyncLocalStorage<{ storeId?: string; userId?: str
  *                         the `ebda_is_super_admin()` definer inside the same
  *                         transaction) reading the platform directory. Opens ONLY
  *                         the `Store` and identity models (`User`, `StoreStaff`) —
- *                         never a store-scoped tenant table.
+ *                         never a store-scoped tenant table. Where Postgres is gone,
+ *                         `asOperator` proves the same with the identity service and
+ *                         enters it through `runInOperatorScope`; `scopeForD1` then
+ *                         passes the call unscoped.
  */
 export type TenantGuardHatch = 'owner-role-tx' | 'platform-operator';
 

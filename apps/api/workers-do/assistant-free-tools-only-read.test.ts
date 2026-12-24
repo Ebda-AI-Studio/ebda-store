@@ -125,11 +125,28 @@ const client = (): unknown => {
   return self;
 };
 
+type Args = Record<string, unknown>;
+const without = (a: Args, ...keys: string[]): Args =>
+  Object.fromEntries(Object.entries(a).filter(([k]) => !keys.includes(k)));
+/** Tools that refuse some mixes of their arguments: every mix they take is run, so both paths are proven to only read. */
+const MIXES: Record<string, Array<(a: Args) => Args>> = {
+  // the price order and the stock filter or order are two different queries
+  list_products: [
+    a => ({ ...without(a, 'stock'), sort: 'price_high' }),
+    a => ({ ...without(a, 'featured'), sort: 'stock_high' }),
+  ],
+  // a period takes no search or segment
+  list_customers: [
+    a => without(a, 'period', 'from', 'to'),
+    a => without(a, 'search', 'query', 'segment'),
+  ],
+};
+
 /** What one free tool did besides reading; `did not run` when it gave no answer. */
-async function sideEffects(t: ToolSpec): Promise<string[]> {
+async function sideEffects(t: ToolSpec, mix: (a: Args) => Args = a => a): Promise<string[]> {
   effects = [];
   const before = await everything();
-  const args = t.args.safeParse(fill(t.name, t.jsonSchema as Js));
+  const args = t.args.safeParse(mix(fill(t.name, t.jsonSchema as Js) as Args));
   if (!args.success)
     return [`did not run: ${JSON.stringify(args.error.issues.map(i => [i.path, i.message]))}`];
   try {
@@ -198,7 +215,7 @@ afterAll(() => {
 it('the assistant has free tools to check', () => expect(free.length).toBeGreaterThan(10));
 
 it.each(free.map(t => [t.name, t] as const))('%s only reads', async (_name, t) => {
-  expect(await sideEffects(t)).toEqual([]);
+  for (const mix of MIXES[t.name] ?? [undefined]) expect(await sideEffects(t, mix)).toEqual([]);
 });
 
 it('a made-up free tool that writes, starts and sends is reported for each', async () => {

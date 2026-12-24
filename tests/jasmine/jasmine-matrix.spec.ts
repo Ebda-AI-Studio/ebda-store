@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Jasmine pack, before asking for review.
 /**
  * Jasmine scenario matrix (Phase B3 Task 6): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs --template jasmine) x ar/en x the page list, per viewport

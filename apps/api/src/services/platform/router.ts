@@ -15,6 +15,7 @@ import {
   notifyModelWrite,
   setModelRouter,
   setRoutedModelGuard,
+  scopeForD1,
   setPlatformOperatorVerifier,
   type ModelRouter,
 } from '@ebda/database';
@@ -35,6 +36,7 @@ import { AppError } from '../../middleware/error-handler';
 import { storeRepo } from '../../lib/repo-factory';
 import { hubOnD1 } from '../../lib/platform-hub';
 import { d1All } from './billing-d1';
+import logger from '../../lib/logger';
 
 const WRITES = new Set([
   'create',
@@ -143,6 +145,7 @@ const OWNER_LIST_COLS: Record<string, string> = {
   ownerId: 'owner_id',
   createdAt: 'created_at',
   billingSuspendedReason: 'billing_suspended_reason',
+  platformSuspendedReason: 'platform_suspended_reason',
   isDemo: 'is_demo',
 };
 
@@ -234,6 +237,23 @@ async function assertFamilyOrder(family: PlatformFamily): Promise<void> {
     );
 }
 
+/**
+ * Phase 1a of D1-SCOPE-1: a tenant / user model reached with no ambient store or user is REPORTED, once per model + method per
+ * isolate (shape only, never values). PR 1b turns this into a refusal after those call sites run under `acrossStores`.
+ */
+const reportedContextless = new Set<string>();
+function reportContextless(model: string, method: string, arg: unknown): void {
+  const k = `${model}.${method}`;
+  if (reportedContextless.has(k)) return;
+  if (reportedContextless.size > 500) reportedContextless.clear();
+  reportedContextless.add(k);
+  const keys = arg && typeof arg === 'object' ? Object.keys(arg as object).join(',') : '';
+  logger.warn(
+    { model, method, argKeys: keys },
+    '[d1-scope] contextless tenant-model call (reported, not yet refused)'
+  );
+}
+
 export const platformRouter: ModelRouter = {
   models: MODELS,
   async route(model, method, args, postgres) {
@@ -267,10 +287,20 @@ export const platformRouter: ModelRouter = {
         );
     }
     await assertFamilyOrder(family);
+    // D1-SCOPE-1 (D09-033): the ONE tenant layer for D1-served models. RLS and the Prisma tenant guard never see these calls, so
+    // the scope is applied here: narrowed to the ambient store / user, refused when it names another's.
+    const scoped = scopeForD1(
+      model[0].toUpperCase() + model.slice(1),
+      method,
+      args[0],
+      ambientScope()
+    );
+    if (scoped.contextless) reportContextless(model, method, args[0]);
+    const callArgs = scoped.args === args[0] ? args : [scoped.args, ...args.slice(1)];
     const client = await requirePlatformDb();
     const result = await (client[model] as Record<string, (...a: unknown[]) => Promise<unknown>>)[
       method
-    ](...args);
+    ](...callArgs);
     // The Postgres client extension reports every write to the write observer (Ebda Chat plan / catalog events);
     // a D1-served write must do the same or those events silently stop.
     if (WRITES.has(method))

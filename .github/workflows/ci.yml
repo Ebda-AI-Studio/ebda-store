@@ -151,6 +151,11 @@ jobs:
           # DRAFT-LANE-1222: a draft leaves the app builds and integration jobs for "ready for review"
           PR_DRAFT: ${{ github.event.pull_request.draft }}
         run: node scripts/ci-affected.mjs --base "$BASE_SHA"
+      # Register 4143: judged on the ready-for-review plan; a draft defers the integration and workerd jobs on purpose
+      - name: Every changed test runs on this pull request or is declared
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci/changed-tests-run.mjs --base "$BASE_SHA"
       # CI-LEAN-1: the PR unit run is RELATED tests only (changed files + the tests that import or text-reference them); the merge queue
       # runs the whole suite on latest main. Fails closed to `full` (root/config/prisma change, unreadable diff, > 400 referencing tests).
       - id: unit-select
@@ -919,6 +924,11 @@ jobs:
           bash scripts/ci/install-chromium.sh
           node scripts/ci/marketing-perf-budget.mjs --lcp
 
+      # Script weight (row 3701): warns from 95 % of the limit in script-weight.json, fails above it.
+      - name: Storefront script weight
+        if: matrix.app == 'web'
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
+
       - name: Dry-run the ${{ matrix.app }} deploy (wrangler starts on the deploy's Node)
         if: matrix.app != 'status' && matrix.app != 'accounts'
         working-directory: apps/${{ matrix.app }}
@@ -1061,6 +1071,9 @@ jobs:
       - name: Build ${{ matrix.app }} (static site) - the deploy's build command
         if: contains(fromJSON('["marketing","docs","help"]'), matrix.app)
         run: npm run build -w apps/${{ matrix.app }}
+      - name: Storefront script weight
+        if: matrix.app == 'web'
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
   # The ONE required check for the app builds: runs on every PR, passes when no app needed building, fails when any app
   # build failed or was cancelled. (A matrix job that is legitimately skipped cannot itself be a required check.)
@@ -1294,6 +1307,9 @@ jobs:
         run: npm run build
         env:
           NEXT_PUBLIC_API_URL: http://localhost:4000
+
+      - name: Storefront script weight
+        run: node scripts/foundation/script-weight-check.mjs --config script-weight.json
 
   # CI-SHARD-1: the full unit suite is sharded 3 ways (hosted 2 vCPU ran it 17-28 min as one job). Each shard writes a
   # vitest blob report with coverage; `test-unit` below merges them and enforces the coverage threshold once.
@@ -1767,6 +1783,8 @@ jobs:
             targets="$INTEGRATION_PATHS"   # only the integration tests the planner selected for this PR
           fi
           echo "integration targets: $targets"
+          # register 4143: a selected tests/e2e file gets the two extra variables the E2E job gives it
+          case " $targets " in *" tests/e2e/"*) export WEB_URL=http://localhost:3000 ADMIN_URL=http://localhost:3001 ;; esac
           PLANNER_EXCLUDES="$(bash scripts/ci/planner-lane.sh excludes)"
           # --passWithNoTests: a narrowed PR run can select ONLY planner-lane files (payment-outage-isolation), which
           # PLANNER_EXCLUDES removes from this parallel pass; they run in the serial pass below, so an empty parallel
@@ -2092,6 +2110,14 @@ jobs:
         if: always()
         run: bash scripts/ci/heavy-lock.sh release
 
+  # Register 4145: marketing page layout and the InstaPay card. Merge queue and manual / `full-ci`
+  # dispatch only; every merge group, because a marketing-only group is "light" and is exactly what the page checks are for.
+  queue-browser:
+    name: Queue browser checks
+    needs: [tested-tree]
+    if: always() && !cancelled() && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/queue-browser-checks.yml
+
   # The path of a new shop, in the full lane and on EVERY merge group: no scope may skip it, so the gate below takes nothing but a
   # success from it. A push to main whose exact tree a merge group proved skips it, like the other heavy jobs. On a pull request the
   # same workflow runs by itself when the diff touches the path.
@@ -2167,6 +2193,7 @@ jobs:
         builder-e2e,
         tap-targets-gate,
         first-shop,
+        queue-browser,
         changed-tests-ran,
         security,
         tested-tree,
@@ -2177,6 +2204,7 @@ jobs:
       contents: read
       actions: read # the PR quality run of the queued head
       pull-requests: read # the queued PR's head sha
+      statuses: read # its `PR body sections (status)`
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'merge_group' || needs.builder-e2e.result == 'failure' || needs.builder-e2e.result == 'cancelled'

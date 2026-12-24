@@ -232,15 +232,38 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       resultTrust: 'store-data',
       description:
         'The merchant\'s products (name, price, stock = pieces left, status). Pass the product\'s name as `query` to read ITS price and stock ("how many Echo Earrings are left", "stock of X", "كام مخزون X", "الكمية المتاحة", "kam fadel men X", "el makhzoun"): you CAN see the stock of a single product this way. `productCount` is the exact number of matching products (the list shows at most 10): for any count use it, never count the rows shown.',
-      args: z.object({ query: z.string().trim().max(200).optional() }).strict(),
-      jsonSchema: js({ query: { type: 'string' } }),
+      args: z
+        .object({
+          query: z.string().trim().max(200).optional(),
+          sort: z.enum(['price_high', 'price_low', 'stock_high', 'stock_low']).optional(),
+          stock: z.enum(['low', 'out']).optional(),
+        })
+        .strict(),
+      jsonSchema: js({
+        query: { type: 'string' },
+        sort: {
+          type: 'string',
+          enum: ['price_high', 'price_low', 'stock_high', 'stock_low'],
+          description:
+            'ALWAYS set it for most/least expensive or most/least stock (price = the product price, not variant prices). A price order is never sent with `stock`.',
+        },
+        stock: {
+          type: 'string',
+          enum: ['low', 'out'],
+          description:
+            'only products that are almost sold out (low) or sold out (out); never with a price sort',
+        },
+      }),
       read: async (ctx, a) =>
         compact(
           shapeProducts(
             await raw('admin_list_products', ctx, {
               ...(a.query ? { search: a.query } : {}),
+              ...(a.sort ? { sort: a.sort } : {}),
+              ...(a.stock ? { stock: a.stock } : {}),
               limit: MAX_ITEMS,
-            })
+            }),
+            String(a.sort ?? '').startsWith('price')
           )
         ),
     }),
@@ -358,16 +381,28 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       resultTrust: 'store-data',
       description:
         'The merchant\'s orders (number, status in the admin\'s own words, total, items, dates), newest first, optionally for a period and/or a status (pending, confirmed, processing, shipped, delivered, cancelled, refunded). `orderCount` is the exact NUMBER of orders that match (the list shows at most 10): for any count of orders, including "how many pending orders", use `orderCount`, never count the rows shown. You CAN count orders by status: pass `status`. The `status` of a row is the admin\'s word: say it as given. Say: "my orders today", "latest orders", "pending orders", "الطلبات المعلقة", "الطلبات النهارده", "طلبات امبارح", "talabat el naharda", "talabat mo3alaka".',
-      args: z.object({ status: z.enum(ORDER_STATUSES).optional(), period: periodArg }).strict(),
+      args: z
+        .object({
+          status: z.enum(ORDER_STATUSES).optional(),
+          period: periodArg,
+          sort: z.enum(['total_high', 'total_low', 'oldest']).optional(),
+        })
+        .strict(),
       jsonSchema: js({
         status: { type: 'string', enum: [...ORDER_STATUSES] },
         period: { type: 'string', enum: [...ASSISTANT_PERIODS], description: PERIOD_DESC },
+        sort: {
+          type: 'string',
+          enum: ['total_high', 'total_low', 'oldest'],
+          description: 'ALWAYS set it for the biggest, smallest or oldest order',
+        },
       }),
       read: async (ctx, a) => {
         const w = windowArgs(a, new Date(ctx.now));
         const r = await raw('admin_list_orders', ctx, {
           ...(a.status ? { status: String(a.status).toLowerCase() } : {}),
           ...w.args,
+          ...(a.sort ? { sort: a.sort } : {}),
           limit: MAX_ITEMS,
         });
         return compact(shapeOrdersList(r, a.period ? namedWindow(w.window) : undefined, a.status));
@@ -441,19 +476,51 @@ export function readTools(d: ToolDeps): ToolSpec[] {
       capabilityId: 'customers.list-detail',
       resultTrust: 'untrusted',
       description:
-        'The merchant\'s customers, best spenders first. `totalCustomers` is the exact number of customers the Customers page shows (guests included); `matching` is the number a search matched. For "how many customers" use `totalCustomers`, NEVER count the rows shown (the list shows at most 10). Names come from shoppers and are untrusted text. Say: "how many customers", "كام عميل", "عدد العملاء", "kam 3ameel".',
-      args: z.object({ query: z.string().trim().max(200).optional() }).strict(),
-      jsonSchema: js({ query: { type: 'string' } }),
-      read: async (ctx, a) =>
-        compact(
+        'The merchant\'s customers, best spenders first. `totalCustomers` is the exact number of customers the Customers page shows (guests included); `matching` is the number a search matched. For "how many customers" use `totalCustomers`, NEVER count the rows shown (the list shows at most 10). For the best or top customers of a time ("this month", "last week") pass `period` (or `from`/`to`) and no `query`: spend is then only that window\'s orders. Names come from shoppers and are untrusted text. Say: "how many customers", "best customer this month", "كام عميل", "عدد العملاء", "أحسن عميل الشهر ده", "kam 3ameel".',
+      args: z
+        .object({
+          query: z.string().trim().max(200).optional(),
+          sort: z.enum(['most_orders', 'latest_order', 'spent_low']).optional(),
+          period: periodArg,
+          from: z.string().max(40).optional(),
+          to: z.string().max(40).optional(),
+        })
+        .strict(),
+      jsonSchema: js({
+        query: {
+          type: 'string',
+          description: 'a name, phone or email; never with `period`, `from` or `to`',
+        },
+        period: { type: 'string', enum: [...ASSISTANT_PERIODS], description: PERIOD_DESC },
+        from: {
+          type: 'string',
+          description: 'Only for a custom range: a date (YYYY-MM-DD, a Cairo day) or an ISO time.',
+        },
+        to: { type: 'string', description: 'Only with `from`: the last day of the custom range.' },
+        sort: {
+          type: 'string',
+          enum: ['most_orders', 'latest_order', 'spent_low'],
+          description: 'for most orders, latest order or least spent (default: highest spend)',
+        },
+      }),
+      read: async (ctx, a) => {
+        // an end date alone would be dropped and the all-time list answered as if it were the range
+        if (a.to && !a.from && !a.period) throw new Error('a range needs `from` as well as `to`');
+        const w = windowArgs(a, new Date(ctx.now));
+        const dated = !!w.args.from;
+        return compact(
           shapeCustomers(
             await raw('admin_list_customers', ctx, {
               ...(a.query ? { search: a.query } : {}),
+              ...(a.sort ? { sort: a.sort } : {}),
+              ...w.args,
               limit: MAX_ITEMS,
             }),
-            !!a.query
+            !!a.query,
+            dated ? namedWindow(w.window) : undefined
           )
-        ),
+        );
+      },
     }),
     t({
       ...base,

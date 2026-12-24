@@ -113,4 +113,16 @@ describe('no RLS bypass in the API runtime', () => {
     ).toEqual([]);
     expect(Object.keys(ALLOWED_PLATFORM_OPERATOR).filter(r => !used.has(r))).toEqual([]);
   });
+
+  it('runInOperatorScope (the hatch without its own check) is called only by asOperator', () => {
+    const callers = sourceFiles()
+      .map(f => path.relative(ROOT, f))
+      .filter(rel => rel.startsWith('apps/api/src/'))
+      .filter(rel =>
+        /\brunInOperatorScope\s*\(/.test(
+          stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
+        )
+      );
+    expect(callers).toEqual(['apps/api/src/lib/platform-scope.ts']);
+  });
 });

@@ -22,7 +22,10 @@ vi.mock('../../apps/api/src/services/socket.service', () => ({ socketService: {}
 vi.mock('../../apps/api/src/services/email.service', () => ({ EmailService: {} }));
 vi.mock('../../apps/api/src/config', () => ({ config: {} }));
 vi.mock('../../apps/api/src/lib/logger', () => ({ default: { error: vi.fn(), warn: vi.fn() } }));
-import { assertOrderAllowed } from '../../apps/api/src/services/plan-limit.service';
+import {
+  assertNotDemoStore,
+  assertOrderAllowed,
+} from '../../apps/api/src/services/plan-limit.service';
 
 describe('order grace', () => {
   beforeEach(() => {
@@ -72,5 +75,16 @@ describe('demo store gate', () => {
       code: 'DEMO_STORE',
     });
     expect(m.entitlements).not.toHaveBeenCalled();
+  });
+  it('assertNotDemoStore (register, newsletter, contact, affiliate, push) refuses a demo store and lets a real or unknown one through', async () => {
+    m.store.mockResolvedValue({ isDemo: true });
+    await expect(assertNotDemoStore('s')).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'DEMO_STORE',
+    });
+    m.store.mockResolvedValue({ isDemo: false });
+    await expect(assertNotDemoStore('s')).resolves.toBeUndefined();
+    m.store.mockResolvedValue(null); // the caller keeps its own not-found answer
+    await expect(assertNotDemoStore('s')).resolves.toBeUndefined();
   });
 });

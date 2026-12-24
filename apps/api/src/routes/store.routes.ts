@@ -7,14 +7,12 @@ import { requireStoreAccess } from '../middleware/store-access';
 import {
   Prisma,
   prisma,
-  StoreStatus,
   currentStoreId,
   withUser,
   withStore,
   asPlatformOperator,
 } from '@ebda/database';
 import { StoreService, type SocialLinksPatch } from '../services/store.service';
-import { assertDeliveryBeforeOpening } from '../services/store-opening';
 import { acquisitionForAdmin } from '../services/ebda-ads.service';
 import { assertStoreSlug } from '../lib/store-slug';
 import { toSafeStoreResponse } from '../lib/store-response';
@@ -33,7 +31,6 @@ import logger from '../lib/logger';
 import { insertAuditLog } from '../lib/definer';
 import { getAuthUser } from '../utils/store-helpers';
 import { requireFeature } from '../middleware/feature-gate';
-import { featureService } from '../services/feature.service';
 import { auditLog } from '../middleware/security';
 import {
   clearableStr,
@@ -69,12 +66,8 @@ import { storeDb, storeWriter } from '../lib/repo-factory';
 import { StoreFaqService } from '../services/store-faq.service';
 import { purgeShopAfterWrite } from '../lib/shop-purge';
 import { closeClaimsOnSlugGrant } from '../services/trust-grants';
-import {
-  closeAppealsOnReactivation,
-  recordSuspension,
-  rejectAppeal,
-  type TrustDb,
-} from '../services/trust-requests.service';
+import { changeStatusAsAdmin, statusAuditDetails } from '../services/admin-store-status';
+import { rejectAppeal, type TrustDb } from '../services/trust-requests.service';
 
 const router = Router();
 
@@ -908,7 +901,7 @@ router.delete(
   }
 );
 
-// `reason` (suspend only): what the merchant reads at GET /stores/:storeId/suspension (A13).
+// `reason` (required to suspend): what the merchant reads at GET /stores/:storeId/suspension (A13).
 const storeStatusBody = z.object({
   status: z.enum(['active', 'suspended']),
   reason: z.string().trim().min(1).max(500).optional(),
@@ -929,50 +922,13 @@ router.patch(
       if (!parsedStatus.success) {
         throw new AppError(400, 'INVALID_STATUS', 'Status must be active or suspended');
       }
-      const status: StoreStatus = parsedStatus.data.status;
-
-      // A13 ordering (Ruling TRUST-2). The Store row and the request notes cannot share one transaction: the Store is
-      // written through D1 + its Durable Object, the notes through the platform D1 client. So the note write goes FIRST
-      // and FAILS LOUD (no swallowed error): a suspension never lands without its reason row, and a reactivation never
-      // lands with the appeal still open (which would block every future appeal through the one-open-appeal unique).
-      // The failure modes left are harmless and self-healing on retry: an unused note on a store that never got
-      // suspended (getSuspension answers 404 NOT_SUSPENDED), or an appeal closed on a store still suspended (the
-      // merchant can file again).
-      const storeId = req.params.id;
-      const current = await withStore(storeId, tx =>
-        tx.store.findUnique({ where: { id: storeId }, select: { status: true } })
-      );
-      if (!current) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
-      // Before the notes: a refused opening must not close the merchant's appeal.
-      if (status === 'active') await assertDeliveryBeforeOpening(storeId);
-      await withStore(storeId, async tx => {
-        const trustDb = tx as unknown as TrustDb;
-        if (status === 'suspended') {
-          await recordSuspension(
-            trustDb,
-            storeId,
-            req.user!,
-            parsedStatus.data.reason,
-            String(current.status) === 'suspended'
-          );
-        } else {
-          await closeAppealsOnReactivation(trustDb, storeId);
-        }
+      const { status, reason } = parsedStatus.data;
+      const store = await changeStatusAsAdmin({
+        storeId: req.params.id,
+        status,
+        reason,
+        actor: req.user!,
       });
-
-      // StoreService.setStatus owns the write AND the public-cache bust
-      // (resolve/slug/id keys + storefront revalidate purge) — account
-      // status is NEVER-stale, so the invalidation lives with the write
-      // (adversarial audit P1-7; this handler used to bust only the feature
-      // cache, leaving a suspended store serving the cached active resolve
-      // — checkouts included — for up to the TTL).
-      const store = await StoreService.setStatus(storeId, status as 'active' | 'suspended');
-
-      // Invalidate the feature cache — store.status doesn't change the
-      // resolved feature map directly, but downstream gates (storefront
-      // 503, Inngest function skip) read it via the same Redis path on
-      // the next request, so a clean cache reduces stale-state windows.
-      await featureService.invalidateCache(req.params.id).catch(() => {});
 
       // Write an audit log entry so super-admin actions are traceable.
       // Two-tier visibility (2026-05-27): per-store entries (storeId = X)
@@ -985,11 +941,8 @@ router.patch(
         storeId: req.params.id,
         resourceType: 'store',
         resourceId: req.params.id,
-        details: {
-          previousStatus: store.status === status ? 'unknown' : 'flipped',
-          // a store suspended while closed comes back closed (store-opening.ts)
-          newStatus: store.status,
-        },
+        // a store suspended while closed comes back closed, one with an open bill stays paused (store-holds.ts)
+        details: statusAuditDetails(store, status, reason),
         ip: req.ip ?? null,
         userAgent: req.headers['user-agent'] ?? null,
       }).catch(err => {

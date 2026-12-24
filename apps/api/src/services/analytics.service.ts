@@ -421,7 +421,7 @@ export class AnalyticsService {
       this.getPeriodStats(storeId, prevStartDate, prevEndDate),
       this.getAllTimeCustomers(storeId),
       (await storeDb(storeId)).product.count({
-        where: { storeId, status: 'active' },
+        where: { storeId, deletedAt: null, status: 'active' },
       }),
       this.getViewsConversion(storeId, startDate, endDate),
     ]);
@@ -518,12 +518,12 @@ export class AnalyticsService {
   }
 
   /**
-   * Distinct customers with a (non-deleted) order in the store — optionally
-   * only orders created in [startDate, endDate] — keyed exactly like the
-   * Customers page (`CustomerGroups`, Ruling QA98-ALIAS-1).
-   * Every order status counts, as the list's rows do; the page's `buyers`
-   * KPI (non-cancelled/refunded) and its zero-order registered rows are
-   * intentionally different measures — docs/RULINGS.md.
+   * Distinct customers with a (non-deleted) order in the store, keyed exactly
+   * like the Customers page (`CustomerGroups`, Ruling QA98-ALIAS-1).
+   * All time: every order status counts, as the list's rows do. A period
+   * [startDate, endDate]: only buyers of the orders the sales count
+   * (GROUP-A-1222 q50). The page's `buyers` KPI and its zero-order registered
+   * rows are intentionally different measures — docs/RULINGS.md.
    */
   static async countDistinctCustomers(
     storeId: string,
@@ -534,7 +534,8 @@ export class AnalyticsService {
     const windowed = !!(startDate && endDate);
     const start = windowed ? startDate! : new Date(0);
     const end = windowed ? endDate! : new Date(8_640_000_000_000_000);
-    return countDistinctCustomersGrouped(storeId, start, end, async () => {
+    const mode = windowed ? 'sales' : 'all';
+    return countDistinctCustomersGrouped(storeId, start, end, mode, async () => {
       // Postgres store: exact GROUP BY of the (customer id, email, phone) buckets, grouped in JS by the one customer grouping.
       // All-time has no window clause (an extreme Date does not serialise as a query parameter).
       const windowSql = windowed
@@ -1221,6 +1222,7 @@ export class AnalyticsService {
                WHERE pi.product_id = p.id ORDER BY pi.position ASC LIMIT 1) AS image_url
       FROM public.products p
       WHERE p.store_id = ${storeId}
+        AND p.deleted_at IS NULL
         AND p.status = 'active'
         AND p.track_inventory = true
         AND ${ON_HAND_SQL} <= ${threshold}

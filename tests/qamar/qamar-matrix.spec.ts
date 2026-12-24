@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes the Qamar pack, before asking for review.
 /**
  * Qamar scenario matrix (Phase B1 Task 10): the three looks plus the scenario stores
  * (scripts/storedemo/scenario-stores.mjs) x ar/en x the page list, per viewport project.

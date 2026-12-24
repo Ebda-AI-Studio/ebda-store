@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   top: vi.fn(),
   orders: vi.fn(),
   products: vi.fn(),
+  low: vi.fn(async (): Promise<unknown[]> => []),
 }));
 const store = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -47,7 +48,7 @@ vi.mock('@api/services/analytics.service', () => ({
   AnalyticsService: {
     getDashboardStats: (...a: unknown[]) => h.analytics(...a),
     getTopProducts: (...a: unknown[]) => h.top(...a),
-    getLowStockProducts: async () => [],
+    getLowStockProducts: () => h.low(),
   },
 }));
 vi.mock('@api/services/order.service', () => ({
@@ -101,6 +102,7 @@ import { summarizeFunnel } from '@api/services/accounting/funnel-report.service'
 import { storeAdapter } from '@api/smart-layer/adapter';
 import { loadStoreRegistry } from '@api/smart-layer/registry';
 import { findRawMoney, formatMoneyFields, moneyText } from '@api/smart-layer/money';
+import { survivesEngineCut } from '@api/smart-layer/read-shape';
 import { cairoBound, periodRange, windowArgs } from '@api/smart-layer/periods';
 
 await loadStoreRegistry();
@@ -194,7 +196,7 @@ describe('MCP-backed reads never give the model a raw amount', () => {
           customer: null,
         },
       ],
-      pagination: { page: 1, limit: 10, total: 10, totalPages: 1 },
+      meta: { page: 1, limit: 10, total: 10, totalPages: 1 },
     });
     h.products.mockResolvedValue({
       products: [
@@ -365,7 +367,7 @@ describe('periods: the model never works out a date', () => {
     h.orders.mockClear();
     h.orders.mockResolvedValue({
       orders: [],
-      pagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
+      meta: { page: 1, limit: 10, total: 0, totalPages: 1 },
     });
     await run('list_orders', { period: 'yesterday' });
     const o = h.orders.mock.calls[0]![1] as { from: Date; to: Date };
@@ -438,5 +440,72 @@ describe('every free tool is accounted for (a new one must say how it treats mon
       .map(t => t.name);
     expect(free.filter(n => !MONEY.includes(n) && !NO_MONEY.includes(n))).toEqual([]);
     expect([...MONEY, ...NO_MONEY].filter(n => !free.includes(n))).toEqual([]);
+  });
+});
+
+/**
+ * Row 3304: asked two things at once, the assistant said "11 products in total" for a shop with 15, 11 of them on sale. The dashboard
+ * read it uses for orders carries `totalProducts`, which counts ACTIVE products only, and its customer counts are not the Customers
+ * page's either. A count the model reads says what it counts.
+ */
+describe('a count the dashboard read hands the model says what it counts', () => {
+  // made-up shop: 15 products (11 on sale); 2 customers ordered today, 9 ever ordered; 23 products low on stock
+  const read = async () => {
+    h.analytics.mockResolvedValue({
+      totalRevenue: 0,
+      totalOrders: 3,
+      totalCustomers: 2,
+      allTimeCustomers: 9,
+      totalProducts: 11,
+    });
+    h.top.mockResolvedValue(
+      Array.from({ length: 10 }, (_, i) => ({
+        id: `11111111-1111-4111-8111-0000000000${10 + i}`,
+        name: `A best seller with a long enough name ${i}`,
+        slug: `a-best-seller-with-a-long-enough-name-${i}`,
+        revenue: 1000,
+        quantity: 2,
+      }))
+    );
+    h.low.mockResolvedValueOnce(
+      Array.from({ length: 20 }, (_, i) => ({
+        id: `low-${i}`,
+        name: `A product with a long enough name ${i}`,
+        slug: `a-product-with-a-long-enough-name-${i}`,
+        inventory: 1,
+        images: [{ url: `https://cdn.example/a-fairly-long-image-path/low-${i}.webp` }],
+        totalMatches: 23,
+      }))
+    );
+    return (await run('get_analytics', { period: 'today' })) as {
+      stats: Record<string, unknown>;
+      countNote: string;
+      lowStockProducts: unknown;
+    };
+  };
+
+  it('the 11 is the products on sale, never a total', async () => {
+    const out = await read();
+    expect(out.stats.activeProducts).toBe(11);
+    expect(out.stats.totalProducts).toBeUndefined();
+    expect(out.countNote).toContain('list_products');
+  });
+
+  it('customers of the window and customers ever are not called the total', async () => {
+    const out = await read();
+    expect(out.stats.customersWhoOrdered).toBe(2);
+    expect(out.stats.customersWhoEverOrdered).toBe(9);
+    expect(out.stats.totalCustomers).toBeUndefined();
+    expect(out.stats.allTimeCustomers).toBeUndefined();
+    expect(out.countNote).toContain('list_customers');
+    expect(out.stats.totalOrders).toBe(3);
+  });
+
+  it('how many are low on stock reaches the model before the cut, not only on rows of a list cut at 20', async () => {
+    const out = await read();
+    expect(out.lowStockProducts).toEqual({ count: 23, atOrBelow: 10 });
+    expect(survivesEngineCut(out, '"lowStockProducts":{"count":23')).toBe(true);
+    // "which are almost sold out?": the names reach the model too, not only their number
+    expect(survivesEngineCut(out, 'A product with a long enough name 9')).toBe(true);
   });
 });

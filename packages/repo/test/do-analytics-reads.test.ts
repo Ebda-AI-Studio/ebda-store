@@ -60,6 +60,20 @@ function rig() {
   return { raw, op, order, item };
 }
 
+const payWith = (
+  raw: any,
+  id: string,
+  orderId: string,
+  provider: string,
+  createdAt = 1,
+  status = 'pending'
+) =>
+  raw
+    .prepare(
+      `INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount, created_at) VALUES (?, ?, ?, ?, 5000, 0, ?)`
+    )
+    .run(id, orderId, provider, status, createdAt);
+
 describe('registration', () => {
   it.each([
     'analyticsPeriod',
@@ -479,20 +493,6 @@ describe('refunds are not revenue (STORE-QA-7)', () => {
     expect(op('analyticsNetRevenue', { paidOnly: true })).toEqual({ revenue: 4850, orders: 1 });
   });
 
-  const payWith = (
-    raw: any,
-    id: string,
-    orderId: string,
-    provider: string,
-    createdAt = 1,
-    status = 'pending'
-  ) =>
-    raw
-      .prepare(
-        `INSERT INTO payments (id, order_id, provider, status, amount, refunded_amount, created_at) VALUES (?, ?, ?, ?, 5000, 0, ?)`
-      )
-      .run(id, orderId, provider, status, createdAt);
-
   it('REVENUE-DEF-1: an unpaid order counts only when it is COD / has no online attempt; an abandoned card checkout is 0', () => {
     const { raw, op, order } = rig();
     order('cod', T0, 'pending', 'unpaid', 3000, 'u1');
@@ -583,5 +583,51 @@ describe('analyticsBuyerIdentities (QA98-ALIAS-1)', () => {
     const paid = op('analyticsBuyerIdentities', { mode: 'paid', sinceMs: T0 - D }) as typeof all;
     expect(paid.find(r => r.phone === '+201000000001')).toBeUndefined(); // unpaid is not in the paid window
     expect(() => op('analyticsBuyerIdentities', { mode: 'nope' })).toThrow();
+  });
+});
+
+// GROUP-A-1222 q50: buyers are counted by the SAME orders as the sales.
+describe('buyers are counted by the orders the sales count', () => {
+  const win = { startMs: T0 - D, endMs: T0 + D };
+
+  it('a buyer whose only order was cancelled, refunded or abandoned is not a buyer of the period', () => {
+    const { raw, op, order } = rig();
+    order('ok', T0, 'delivered', 'paid', 10000, 'a');
+    order('x', T0, 'cancelled', 'unpaid', 10000, 'b');
+    order('r', T0, 'delivered', 'refunded', 10000, 'c');
+    order('d', T0, 'delivered', 'paid', 10000, 'deleted');
+    raw.exec(`UPDATE orders SET deleted_at = ${T0} WHERE id = 'd'`);
+    // unpaid: an online attempt that was abandoned is no sale; cash on delivery is one
+    order('card', T0, 'pending', 'unpaid', 10000, 'abandoned');
+    payWith(raw, 'p1', 'card', 'paymob', 100, 'pending');
+    order('cod', T0, 'pending', 'unpaid', 10000, 'e');
+    payWith(raw, 'p2', 'cod', 'cod', 100, 'cod_pending');
+    expect(op('analyticsCustomers', { ...win, nonRevenue: NON_REV })).toMatchObject({
+      newCustomers: 2,
+      returningCustomers: 0,
+    });
+    const sales = op('analyticsBuyerIdentities', { mode: 'sales', ...win }) as Array<{
+      customerId: string;
+    }>;
+    expect(sales.map(r => r.customerId).sort()).toEqual(['a', 'e']);
+  });
+
+  it('an earlier order that was cancelled does not make a buyer a returning one', () => {
+    const { op, order } = rig();
+    order('old', T0 - 30 * D, 'cancelled', 'unpaid', 100, 'a');
+    order('now', T0, 'delivered', 'paid', 100, 'a');
+    expect(op('analyticsCustomers', { ...win, nonRevenue: NON_REV })).toMatchObject({
+      newCustomers: 1,
+      returningCustomers: 0,
+    });
+  });
+
+  it('the repeat rate leaves out a paid order that was cancelled later', () => {
+    const { op, order } = rig();
+    order('p1', T0, 'delivered', 'paid', 100, 'a');
+    order('p2', T0, 'cancelled', 'paid', 100, 'a');
+    expect(op('analyticsBuyerIdentities', { mode: 'paid', sinceMs: T0 - D })).toEqual([
+      { customerId: 'a', email: null, phone: null, n: 1 },
+    ]);
   });
 });

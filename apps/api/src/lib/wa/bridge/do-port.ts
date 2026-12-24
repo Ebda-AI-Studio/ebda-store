@@ -3,7 +3,12 @@
  * service already resolved and gated; no query runs without it. Money (prices, totals, stock, COD fee) is the checkout engine's
  * (`money.createOrder`), exactly the path the storefront uses; this file only translates chat shapes into it.
  */
-import { storefrontOrigin, catalogueItemId, freeOverAmount } from '@ebda/shared';
+import {
+  storefrontOrigin,
+  catalogueItemId,
+  freeOverAmount,
+  orderLineVariantTitle,
+} from '@ebda/shared';
 import { visibleProductWhere } from '../../visible-product';
 import { storeRepo, storeMoney, storeWriter, type CreateOrderArgs } from '../../repo-factory';
 import { lookupStore } from '../../definer';
@@ -108,7 +113,13 @@ type ChatRecentOrderRow = {
   walletAmount: number;
   currency: string;
   createdAt: Date | string;
-  items: Array<{ productName: string; variantName: string | null; quantity: number }>;
+  items: Array<{
+    productName: string;
+    variantName: string | null;
+    variantNameAr: string | null;
+    quantity: number;
+    product: { nameAr: string | null } | null;
+  }>;
   payments: Array<{ provider: string }>;
 };
 
@@ -532,7 +543,16 @@ export function createDoPort(): BridgePort {
           walletAmount: true,
           currency: true,
           createdAt: true,
-          items: { select: { productName: true, variantName: true, quantity: true }, take: 10 },
+          items: {
+            select: {
+              productName: true,
+              variantName: true,
+              variantNameAr: true,
+              quantity: true,
+              product: { select: { nameAr: true } },
+            },
+            take: 10,
+          },
           payments: { select: { provider: true }, take: 1 },
         },
       });
@@ -547,10 +567,15 @@ export function createDoPort(): BridgePort {
           totalMinor: o.total,
           currency: o.currency,
           at: new Date(o.createdAt).getTime(),
-          items: o.items.map(i => ({
-            name: i.variantName ? `${i.productName} - ${i.variantName}` : i.productName,
-            quantity: i.quantity,
-          })),
+          items: o.items.map(i => {
+            const arabic = i.product?.nameAr?.trim();
+            const variantAr = orderLineVariantTitle(i, true);
+            return {
+              name: i.variantName ? `${i.productName} - ${i.variantName}` : i.productName,
+              nameAr: arabic ? (variantAr ? `${arabic} - ${variantAr}` : arabic) : null,
+              quantity: i.quantity,
+            };
+          }),
         })),
       };
     },

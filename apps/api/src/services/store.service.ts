@@ -101,7 +101,7 @@ import {
 import { sortOwnerStores } from './billing/billing-parent';
 import { NEW_STORE_LEGACY_PLAN, syncSubscriptionFromLegacyPlan } from './plan-sync';
 import { startSignupTrial } from './billing/trial';
-import { guardStatusChange } from './store-opening';
+import { setStatusAsAdmin } from './store-holds';
 import {
   claimOwnerTrial,
   ownerEmailOf,
@@ -360,7 +360,7 @@ async function countStoreRows(
     order: { count(a: object): Promise<number> };
   }) => {
     const [products, categories, orders] = await Promise.all([
-      db.product.count({ where: { storeId } }),
+      db.product.count({ where: { storeId, deletedAt: null } }),
       db.category.count({ where: { storeId } }),
       opts.orders ? db.order.count({ where: { storeId } }) : Promise.resolve(undefined),
     ]);
@@ -537,7 +537,7 @@ export class StoreService {
           const db = await storeDb(id);
           const [st, products, orders] = await Promise.all([
             db.store.findUnique({ where: { id } }),
-            db.product.count({ where: { storeId: id } }),
+            db.product.count({ where: { storeId: id, deletedAt: null } }),
             db.order.count({ where: { storeId: id } }),
           ]);
           return st ? { st, products, orders } : null;
@@ -583,7 +583,9 @@ export class StoreService {
       (
         await acrossStores(
           async storeId => ({
-            products: await (await storeDb(storeId)).product.count({ where: { storeId } }),
+            products: await (
+              await storeDb(storeId)
+            ).product.count({ where: { storeId, deletedAt: null } }),
             orders: await prisma.order.count({ where: { storeId } }),
           }),
           { storeIds: stores.map(st => st.id), abortOnError: true }
@@ -621,13 +623,9 @@ export class StoreService {
    * path does.
    */
   static async setStatus(storeId: string, status: StoreStatus) {
-    const change = await guardStatusChange(storeId, status);
-    const store = await updateStoreThrough(storeId, tx =>
-      tx.store.update({
-        where: { id: storeId },
-        data: { status: change.status },
-      })
-    );
+    const change = await setStatusAsAdmin(storeId, status);
+    const store = await withStore(storeId, tx => tx.store.findUnique({ where: { id: storeId } }));
+    if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
     await bustStoreCaches(store.id, store.slug, store.domain);
     await change.written();
     return store;

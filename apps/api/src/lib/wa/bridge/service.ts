@@ -103,7 +103,11 @@ export interface CustomerProfileFacts {
   firstName: string | null;
   preferredLocale: 'ar' | 'en' | null;
   defaultAddress: FullAddress | null;
-  recentOrders: Array<OrderSummaryLite & { items: Array<{ name: string; quantity: number }> }>;
+  recentOrders: Array<
+    OrderSummaryLite & {
+      items: Array<{ name: string; nameAr: string | null; quantity: number }>;
+    }
+  >;
 }
 interface OrderSummaryLite {
   orderNumber: string;

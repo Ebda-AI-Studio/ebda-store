@@ -99,7 +99,7 @@ import {
   assertPayableStore,
   isBillableStoreId,
   paymentNotDueYet,
-  restoreFromBilling,
+  reconcileStoreAccess,
   suspendForBilling,
   undoUnpaidPause,
 } from './account.service';
@@ -1623,9 +1623,10 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
   // insert); (3) clear the retry. A failure after (1) or (2) leaves the row due, so the next cycle re-runs (1) as a no-op,
   // (2) as a no-op and finishes (3). Clearing the retry first (the old order) stranded the store: the row left the due
   // scan and nothing ever suspended it.
-  const suspended = await suspendForBilling(sub.storeId, 'unpaid', now);
-  // A receipt sent while we were pausing: take OUR pause back before anybody is told, and leave the row due.
-  if (suspended && (await receiptReview(sub.storeId, periodEnd)).keepsOpen) {
+  await suspendForBilling(sub.storeId, 'unpaid', now);
+  // A receipt sent while we were pausing: take the pause back before anybody is told, and leave the row due. Asked whether or
+  // not this run made the pause: an earlier run may have stopped half way, and this one only finished it.
+  if ((await receiptReview(sub.storeId, periodEnd)).keepsOpen) {
     await undoUnpaidPause(sub.storeId);
     return { action: 'skipped', reason: 'receipt_waiting' };
   }
@@ -1644,27 +1645,28 @@ async function manualPayDue(sub: SubRow, periodEnd: Date, now: Date): Promise<Re
     })
   );
   if (count === 0) {
-    // Lost the compare-and-set. If a payment landed between (1) and now the row is `active` again: undo OUR suspension.
-    // (A row another run already lapsed is `canceled`, and a canceled row must keep its `unpaid` suspension.)
-    if (suspended) {
-      const cur = await withStore(sub.storeId, tx =>
-        tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
-      );
-      if (cur && cur.status === 'active') await restoreFromBilling(sub.storeId, 'unpaid');
-    }
+    // Lost the compare-and-set: a payment may have landed between (1) and now.
+    await reopenIfPaid(sub);
     return { action: 'skipped', reason: 'already_advanced' };
   }
   // The suspension and the `suspended` notice stage are already done above (BILL-NOTICE-2); the lapse now downgrades the row
   // (#836) and, when this run claimed the stage, delivers the notice through the outbox (BILL-NOTICE-3).
   const lapsed = await lapseManualSubscription(sub, now, { periodEnd, claimed });
-  if (lapsed.action === 'skipped' && suspended) {
-    // The downgrade lost its compare-and-set (a payment landed after the retry was cleared): undo OUR suspension.
-    const cur = await withStore(sub.storeId, tx =>
-      tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
-    );
-    if (cur && cur.status === 'active') await restoreFromBilling(sub.storeId, 'unpaid');
-  }
+  // The downgrade lost its compare-and-set: a payment may have landed after the retry was cleared.
+  if (lapsed.action === 'skipped') await reopenIfPaid(sub);
   return lapsed;
+}
+
+/**
+ * A payment landed while the run was pausing: the row is `active` again, so open what the run closed, the covered shops too. A row
+ * another run already lapsed is `canceled` and keeps its pause. Not tied to this run having made the pause: it may only have
+ * finished one an earlier run started. Changes nothing when all is well.
+ */
+async function reopenIfPaid(sub: SubRow): Promise<void> {
+  const cur = await withStore(sub.storeId, tx =>
+    tx.storeSubscription.findUnique({ where: { id: sub.id, storeId: sub.storeId } })
+  );
+  if (cur?.status === 'active') await reconcileStoreAccess(sub.storeId);
 }
 
 /**

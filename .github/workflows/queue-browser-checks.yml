@@ -1,0 +1,41 @@
+name: queue-browser-checks
+# Register 4145: two browser suites no CI job ran. Merge queue (and a manual or `full-ci` dispatch) only, called by ci.yml, job
+# `queue-browser`, needed by the `Merge queue gate`. A red here is a finding about the product or a stale spec: report it, never
+# loosen the check. Every merge group runs the job: a marketing-only group is "light", and that is the change it is there for.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    name: Marketing layout + InstaPay card
+    runs-on: ${{ fromJSON(vars.EBDA_RUNS_ON || '["ubuntu-24.04"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+      - run: npm run db:generate
+      - run: npm run build -w packages/database
+      - run: npm run build -w packages/shared
+      - name: Build the marketing site (static export)
+        run: npm run build -w apps/marketing
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          # meta-pixel-consent.spec.ts needs a build with an id; the spec serves a stub in place of Meta's script
+          NEXT_PUBLIC_EBDA_META_PIXEL_ID: '2631583680604933'
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash scripts/ci/install-chromium.sh
+      # story-scrub.spec.ts is left to a person (its header: timing depends on the machine); playwright.marketing.config.ts skips it here
+      - name: Marketing layout
+        run: npx playwright test -c playwright.marketing.config.ts
+      - name: InstaPay card (no stack)
+        if: ${{ !cancelled() }}
+        run: npx playwright test tests/smoke/instapay-ui-mocked.spec.ts --project=commerce-b0

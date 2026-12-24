@@ -1,0 +1,8 @@
+-- Rollback for 20261223100000_store_platform_hold. DATA LOSS: which stores the platform itself holds is dropped, and the old code
+-- then reopens a held store when its bill is paid. Write the list down first (scripts/ops/store-holds-report.sql).
+-- Roll the CODE back first. The two statements are commented out so the expand-only guard (D07-021) does not read a
+-- documented rollback as a shipped removal; uncomment them by hand, on DIRECT_URL, when you really roll back:
+--   ALTER TABLE "stores" DROP COLUMN IF EXISTS "platform_suspended_reason";
+--   ALTER TABLE "stores" DROP COLUMN IF EXISTS "platform_suspended_at";
+-- After running them, delete the migration's row too:
+--   DELETE FROM _prisma_migrations WHERE migration_name = '20261223100000_store_platform_hold';

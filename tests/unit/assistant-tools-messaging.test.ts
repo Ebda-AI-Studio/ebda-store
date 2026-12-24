@@ -441,6 +441,9 @@ describe('loyalty', () => {
     expect(t.inverse).toBeUndefined();
     expect(draft.payload).toMatchObject({ restore: { signupBonus: 100 } }); // the before value is still on the card
     void applied;
+    // row 3983: no birthday can be entered anywhere, so the bonus is not offered
+    expect(t.args.safeParse({ birthdayBonus: 900 }).success).toBe(false);
+    expect(t.description).not.toMatch(/birthday/i);
   });
 });
 

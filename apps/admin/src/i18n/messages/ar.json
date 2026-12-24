@@ -6858,6 +6858,7 @@
     "storeUnavailable": "المتجر غير متاح",
     "noStore": "بدون متجر",
     "actionLabels": {
+      "billing_pause_ended_store_held": "اتسددت الفاتورة والمتجر لسه موقوف",
       "accounting_books_self_correct": "غيّرنا التصحيح الذاتي للدفاتر",
       "finance_gateway_payout_imported": "سجّل تحصيل البطاقات",
       "finance_gateway_payout_undone": "رجّع تحصيل البطاقات",

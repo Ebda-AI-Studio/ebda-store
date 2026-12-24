@@ -319,6 +319,9 @@ const ALLOW: Record<string, AllowEntry> = {
       getFilterOptions: 4,
       getSearchSuggestions: 1,
       getSuggestSuggestions: 2,
+      // the merchant's own admin read (assistant «most expensive»): orders by the product's list price and flags a variant
+      // priced differently. No public route passes `priceSort`, no price is charged or shown to a shopper from here.
+      list: 3,
       listPublic: 1, // the `sort=on_sale` raw SQL ranks by the retail compare-at drop (ordering only; the card price still goes through b2bPublicFields), B2-28. PL1 moved the min/max price filter out into priceRangeWhere (-4 reads)
       // PL1: the price filter's slider ceiling = the store's highest retail list / variant price, a display bound for the filter UI; never a charged price
       catalogueMaxPrice: 4,

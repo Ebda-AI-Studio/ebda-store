@@ -4,7 +4,7 @@
  * nobody decided.
  *
  * ONE place for every way to publish: `OnboardingService.goLive` (setup, billing page, dashboard, assistant), and through
- * `guardStatusChange` `StoreService.setStatus`, `ProvisioningService.updateStoreStatus` and `PUT /admin/stores/:id`. A store
+ * `guardStatusChange` every admin status change (`setStatusAsAdmin`, services/store-holds.ts). A store
  * made by a super admin starts closed, so it passes here too. tests/unit/store-opening-writers.test.ts fails when a new writer
  * opens a store without this check.
  *
@@ -52,7 +52,8 @@ async function readStatus(storeId: string) {
     billingSuspendedReason: row.billingSuspendedReason,
     billingSuspendedAt: row.billingSuspendedAt,
     settings,
-    // billing suspends open stores only, so its suspension always gives back an open store
+    pausedByBilling: row.billingSuspendedReason != null,
+    // billing pauses open stores only (services/store-holds.ts), so the end of its pause always gives back an open store
     suspendedWhileClosed:
       settings.suspendedWhileClosed === true && row.billingSuspendedReason == null,
   };
@@ -119,8 +120,9 @@ async function allowedStatus<S extends 'active' | 'inactive' | 'suspended'>(
     return next;
   }
   if (!store) return next;
+  // suspended twice: the first note stands. Paused by billing: it was open, whatever an older note says.
+  if (store.status === 'suspended' && !store.pausedByBilling) return next;
   await noteAdminSuspension(store);
-  if (store.status === 'suspended') return next; // suspended twice: the note about a closed store stands
   const suspendedWhileClosed = store.status === 'inactive';
   if ((store.settings.suspendedWhileClosed === true) === suspendedWhileClosed) return next;
   if (await storeWritesToDo(storeId)) {

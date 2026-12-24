@@ -486,6 +486,152 @@ export function assertTenantScoped(
 }
 
 // ---------------------------------------------------------------------------
+// D1-served models (Ruling D1-SCOPE-1, plan 2026-12-22-d1-platform-tenant-scope.md)
+// ---------------------------------------------------------------------------
+
+export interface D1ScopeResult {
+  /** The args to run: the caller's, narrowed to the ambient store / user where the call named none. */
+  args: unknown;
+  /**
+   * True when the model is tenant / identity / user-keyed data and there is NO ambient store or user that applies: the call
+   * ran unscoped. Phase 1a only REPORTS these (the router logs them); PR 1b turns them into a refusal once the jobs that make
+   * them (cron sweeps, webhook settlement) run under `acrossStores` or a named hatch.
+   */
+  contextless: boolean;
+}
+
+/**
+ * The D1 twin of `assertTenantScoped` (D09-033: ONE query layer). A model the platform router answers from D1 skips RLS and the
+ * Prisma client extension, so the router calls this instead. Where the Postgres guard REFUSES a call that does not name the
+ * ambient store, this NARROWS it (an unfiltered `findMany` under store A returns only A's rows) and refuses only what is
+ * unambiguously wrong: another store's / user's id in `where` or `data`, a nested write into another store, an operation it
+ * does not know. Pure (no I/O). `model` is the PascalCase Prisma name.
+ */
+export function scopeForD1(
+  model: string,
+  operation: string,
+  args: unknown,
+  scope: AmbientScope
+): D1ScopeResult {
+  const fail = (why: string): never => {
+    throw new TenantScopeViolation(model, operation, why, argShape(args));
+  };
+  const m = modelMeta();
+  const userKey = USER_KEYED_MODELS[model];
+  const identityKey = IDENTITY_MODELS[model];
+  const isTenant = m.tenant.has(model);
+  if (!userKey && !isTenant) return { args, contextless: false }; // global / not guarded (the Store root is routed elsewhere)
+  if (scope.hatch) return { args, contextless: false }; // owner-role-tx / platform-operator: named, reviewed escapes
+  const a: Dict = isObj(args) ? args : {};
+
+  if (userKey) {
+    // One user's rows: only an ambient USER scopes them (a store scope says nothing about whose row it is).
+    if (!scope.userId) return { args, contextless: true };
+    if (!KNOWN_OPS.has(operation)) fail('unknown operation (the guard fails closed)');
+    const out: Dict = { ...a };
+    if (WHERE_OPS.has(operation) || operation === 'upsert') {
+      const v = keyVerdict(a.where, userKey, scope.userId);
+      if (v === 'mismatch') fail(`where.${userKey} is another user`);
+      if (v === 'missing') out.where = narrow(a.where, userKey, scope.userId);
+    }
+    if (CREATE_OPS.has(operation)) {
+      out.data = stampRows(a.data, userKey, scope.userId, why => fail(why));
+    } else if (operation === 'upsert') {
+      out.create = stampRows(a.create, userKey, scope.userId, why => fail(why));
+    }
+    if (DATA_OPS.has(operation)) {
+      for (const d of operation === 'upsert' ? [a.update] : [a.data]) {
+        for (const r of rows(d)) {
+          if (userKey in r && r[userKey] !== scope.userId)
+            fail('update moves a row to another user');
+        }
+      }
+    }
+    return { args: out, contextless: false };
+  }
+
+  // TENANT model (has storeId); identity models (StoreStaff) are also reachable by their own user.
+  const S = scope.storeId;
+  if (!S) {
+    // A user-only scope on an identity model: its own rows, as the old RLS admitted `user_id = current_user_id`.
+    if (identityKey && scope.userId && keyVerdict(a.where, identityKey, scope.userId) === 'match') {
+      return { args, contextless: false };
+    }
+    return { args, contextless: true };
+  }
+  if (!KNOWN_OPS.has(operation)) fail('unknown operation (the guard fails closed)');
+  const out: Dict = { ...a };
+  const own =
+    identityKey && scope.userId && keyVerdict(a.where, identityKey, scope.userId) === 'match';
+  if (WHERE_OPS.has(operation) || operation === 'upsert') {
+    const v = keyVerdict(a.where, 'storeId', S);
+    if (v === 'mismatch' && !own)
+      fail('where.storeId is not the ambient store (cross-store access)');
+    if (v === 'missing' && !own) out.where = narrow(a.where, 'storeId', S);
+  }
+  if (CREATE_OPS.has(operation)) {
+    out.data = stampStore(a.data, S, identityKey, scope.userId, why => fail(why));
+  } else if (operation === 'upsert') {
+    out.create = stampStore(a.create, S, identityKey, scope.userId, why => fail(why));
+  }
+  if (DATA_OPS.has(operation)) {
+    for (const d of operation === 'upsert' ? [a.update] : [a.data]) {
+      for (const r of rows(d)) {
+        const named = dataStore(r);
+        if (named.named && named.value !== S) fail('update moves a row to another store');
+      }
+    }
+  }
+  checkNestedWrites(model, operation === 'upsert' ? [a.create, a.update] : a.data, scope, fail);
+  return { args: out, contextless: false };
+}
+
+/** `where` AND `field = value`, keeping unique keys at the top level so findUnique / update still resolve. */
+function narrow(where: unknown, field: string, value: string): Dict {
+  const w = isObj(where) ? where : {};
+  if (field in w) return { AND: [w, { [field]: value }] };
+  return { ...w, [field]: value };
+}
+
+function mapRows(data: unknown, f: (r: Dict) => Dict): unknown {
+  if (Array.isArray(data)) return data.map(r => (isObj(r) ? f(r) : r));
+  return isObj(data) ? f(data) : data;
+}
+
+function stampRows(
+  data: unknown,
+  key: string,
+  userId: string,
+  fail: (why: string) => never
+): unknown {
+  return mapRows(data, r => {
+    const owner =
+      r[key] ?? (isObj(r.user) && isObj(r.user.connect) ? r.user.connect.id : undefined);
+    if (owner !== undefined && owner !== userId) return fail(`create names another user`);
+    return owner === undefined ? { ...r, [key]: userId } : r;
+  });
+}
+
+function stampStore(
+  data: unknown,
+  storeId: string,
+  identityKey: string | undefined,
+  userId: string | undefined,
+  fail: (why: string) => never
+): unknown {
+  return mapRows(data, r => {
+    const named = dataStore(r);
+    if (named.named) {
+      if (named.value === storeId) return r;
+      // an identity row may be the ambient user's own (storeId null: a seat request filed before a store exists)
+      if (identityKey && named.value == null && userId && r[identityKey] === userId) return r;
+      return fail('create names another store');
+    }
+    return { ...r, storeId };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Raw SQL (R-EBDA-004)
 // ---------------------------------------------------------------------------
 

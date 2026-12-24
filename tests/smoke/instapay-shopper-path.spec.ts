@@ -1,3 +1,4 @@
+// HAND-RUN ONLY, no CI job: run by whoever changes InstaPay checkout or receipt upload, before asking for review.
 import pg from 'pg';
 import jwt from 'jsonwebtoken';
 import { test, expect, type APIRequestContext } from '@playwright/test';
