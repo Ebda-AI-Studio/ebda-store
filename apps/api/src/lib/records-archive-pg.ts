@@ -6,6 +6,7 @@
  * a sale that lands after the read is refused by the money gate that runs in the same transaction, before any delete.
  */
 import { cfBindings } from '../cf/bindings';
+import { StorageService } from '../services/storage.service';
 import logger from './logger';
 import {
   exportRecordsToArchive,
@@ -237,9 +238,49 @@ export function recordsSourceFromTx(
   };
 }
 
-/** The private bucket, bound as STORE_BACKUPS (the fiscal archive lives there too). */
+/**
+ * The private bucket: `STORE_BACKUPS` on a Worker (the fiscal archive lives there too). The Node API has no binding, and there the
+ * same bucket is reached through S3 - the archive must work wherever the store's own documents do, or a deletion could never run
+ * outside Cloudflare.
+ */
+const s3RecordsBucket = (): R2RecordsBucket => ({
+  put: (key, value) =>
+    StorageService.putPrivateObject(
+      key,
+      Buffer.from(
+        typeof value === 'string'
+          ? Buffer.from(value, 'utf8')
+          : value instanceof Uint8Array
+            ? value
+            : new Uint8Array(value)
+      ),
+      'application/octet-stream'
+    ),
+  get: async key => {
+    try {
+      const o = await StorageService.getPrivate(key);
+      return {
+        text: async () => o.body.toString('utf8'),
+        arrayBuffer: async () =>
+          o.body.buffer.slice(
+            o.body.byteOffset,
+            o.body.byteOffset + o.body.byteLength
+          ) as ArrayBuffer,
+      };
+    } catch (err) {
+      if ((err as { code?: unknown }).code === 'NOT_FOUND') return null;
+      throw err;
+    }
+  },
+  list: async opts => {
+    const all = await StorageService.listPrivate(opts?.prefix ?? '');
+    return { objects: all, truncated: false };
+  },
+});
+
 const recordsBucket = (): R2RecordsBucket | undefined =>
-  cfBindings()?.STORE_BACKUPS as R2RecordsBucket | undefined;
+  (cfBindings()?.STORE_BACKUPS as R2RecordsBucket | undefined) ??
+  (!cfBindings() && StorageService.privateConfigured() ? s3RecordsBucket() : undefined);
 
 /**
  * The one step the store deletion calls BEFORE anything is destroyed (Ruling RECORDS-ARCHIVE-1). It throws on any failure, so the
@@ -263,6 +304,20 @@ export async function archiveStoreRecords(
         documents: () => listDocuments(r2, storeId),
         storeName: async () => null,
       };
+  // No bucket and nothing to keep (a store that never sold, with no document): there is nothing to write, and a store deletion in
+  // an environment with no archive bucket (a dev or test API) must still run. Any record at all and the missing bucket throws.
+  if (!r2) {
+    const [journal, expenses, purchaseOrders, documents] = await Promise.all([
+      source.journal(),
+      source.expenses(),
+      source.purchaseOrders(),
+      source.documents(),
+    ]);
+    if (!journal.length && !expenses.length && !purchaseOrders.length && !documents.length) {
+      logger.info({ storeId }, 'records-archive: nothing to keep');
+      return { rows: 0, files: 0, written: false };
+    }
+  }
   const { manifest, written } = await exportRecordsToArchive(
     storeId,
     source,
