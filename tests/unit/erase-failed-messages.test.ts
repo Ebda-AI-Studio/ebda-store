@@ -78,9 +78,9 @@ beforeEach(() => {
 
 describe('erasing a customer drops their failed mails and texts', () => {
   const run = () => AuthService.eraseAccount('u1', { actorId: 'admin-1', storeHint: 'store-1' });
-  const who = { storeId: 'store-1', email: 'a@b.co', phone: null };
+  const who = { storeId: 'store-1', userId: 'u1' };
 
-  it('matches on the address as it was, in that store only', async () => {
+  it('matches on the account id and the store, never on the address or the phone', async () => {
     await run();
     expect(h.drop).toHaveBeenCalledExactlyOnceWith(h.redisClient, who);
   });

@@ -52,11 +52,10 @@ interface RemoveClient {
   lrem(key: string, count: 0, value: string): Promise<number>;
 }
 
-/** The fields of a failed mail (`options.to`) or text (`recipientPhone`) an erasure matches on. */
+/** The fields of a failed mail or text an erasure matches on: the store and the account, never an address or a phone. */
 interface FailedEntry {
   storeId?: unknown;
-  recipientPhone?: unknown;
-  options?: { to?: unknown };
+  userId?: unknown;
 }
 
 async function dropWhere(
@@ -87,23 +86,17 @@ export function dropStoreDeadLetters(client: RemoveClient, storeId: string): Pro
 }
 
 /**
- * Remove one erased shopper's failed mails and texts, in the account's store only: the same address can be a customer of another
- * store. Call it with the email and phone as they were BEFORE the erasure blanks them. Idempotent; a rejected command throws.
+ * Remove one erased shopper's failed mails and texts, in the account's store only: the same address can be a customer of another store.
+ * Ruling DEAD-LETTER-MATCH-1: the match is the account id the entry was queued with, nothing else. An address or a phone is not proof
+ * of who a message was for - a phone can be named in a message body, an address can be a shared inbox - so an entry that carries no
+ * account id is left alone: it waits for the failed-message age sweep, which removes it by age and not by who it was to.
  */
 export async function dropRecipientDeadLetters(
   client: RemoveClient,
-  who: { storeId: string; email?: string | null; phone?: string | null }
+  who: { storeId: string; userId: string }
 ): Promise<number> {
-  const email = who.email?.trim().toLowerCase();
-  const phone = toE164(who.phone);
-  if (!email && !phone) return 0;
-  return dropWhere(client, e => {
-    if (e.storeId !== who.storeId) return false;
-    const to = [e.options?.to].flat();
-    if (email && to.some(t => typeof t === 'string' && t.trim().toLowerCase() === email))
-      return true;
-    return !!phone && typeof e.recipientPhone === 'string' && toE164(e.recipientPhone) === phone;
-  });
+  if (!who.userId) return 0;
+  return dropWhere(client, e => e.storeId === who.storeId && e.userId === who.userId);
 }
 
 export type SetAsideOutcome = 'parked' | 'requeued' | 'lost';

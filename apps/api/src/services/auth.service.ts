@@ -322,14 +322,11 @@ export function eraseNeedsCrmReview(o: EraseOutcome): boolean {
  * store has agreed to the erasure and before a later step can blank them. Never throws. The lists have no time limit, so a drop
  * that could not run leaves the address and message for good: it pages, naming the store and account only.
  */
-async function dropFailedMessages(
-  who: { storeId: string; email: string | null; phone: string | null },
-  userId: string
-): Promise<void> {
+async function dropFailedMessages(who: { storeId: string }, userId: string): Promise<void> {
   try {
     const client = redis.isAvailable() ? redis.getClient() : null;
     if (!client) throw new Error('redis unavailable');
-    await dropRecipientDeadLetters(client, who);
+    await dropRecipientDeadLetters(client, { storeId: who.storeId, userId });
   } catch (err) {
     const context = { userId, storeId: who.storeId };
     logger.error({ err, ...context }, '[auth.eraseAccount] failed messages not removed');
@@ -3006,7 +3003,7 @@ export class AuthService {
     const messagesStoreId = erasedStoreId;
     if (messagesStoreId)
       await deferAfterTenantCommit('auth.erase.failed-messages', () =>
-        dropFailedMessages({ storeId: messagesStoreId, email, phone }, userId)
+        dropFailedMessages({ storeId: messagesStoreId }, userId)
       );
 
     // A stored product page still carries the erased shopper's name in its review data. Waits for the commit; never throws.
@@ -3117,7 +3114,7 @@ export class AuthService {
           });
           // The store half has committed, and a stored product page still carries the name in its review data. Both steps
           // run here, not after the ones below: any of those can fail and leave the erasure half done. A retry repeats them.
-          await dropFailedMessages({ storeId, email: user.email, phone: user.phone }, userId);
+          await dropFailedMessages({ storeId }, userId);
           await purgeShopProductsNow(storeId);
           return erasedRows;
         },

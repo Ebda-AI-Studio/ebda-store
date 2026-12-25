@@ -14,19 +14,19 @@ const client = {
   lrem: async (k: string, count: 0, v: string) => run<number>('lrem', k, v, count),
 };
 const push = (list: string, entry: object) => run('lpush', list, JSON.stringify(entry));
-const who = { storeId: 's1', email: 'A@b.co', phone: '01001234567' };
+const who = { storeId: 's1', userId: 'u1' };
 
 beforeEach(() => {
   store = new AuthStateStore(createSqlite());
 });
 
 describe('dropRecipientDeadLetters', () => {
-  it("removes that customer's mails and texts and nothing else", async () => {
-    push('email:failed', { storeId: 's1', options: { to: 'a@b.co' } });
-    push('email:failed', { storeId: 's1', options: { to: ['x@y.co', 'a@b.co'] } });
-    push('email:failed', { storeId: 's2', options: { to: 'a@b.co' } });
-    push('email:failed', { storeId: 's1', options: { to: 'x@y.co' } });
-    push('sms:failed', { storeId: 's1', recipientPhone: '+201001234567' });
+  it("removes that account's mails and texts in its own store and nothing else", async () => {
+    push('email:failed', { storeId: 's1', userId: 'u1', options: { to: 'a@b.co' } });
+    push('email:failed', { storeId: 's1', userId: 'u1', options: { to: ['x@y.co', 'a@b.co'] } });
+    push('email:failed', { storeId: 's2', userId: 'u1', options: { to: 'a@b.co' } });
+    push('email:failed', { storeId: 's1', userId: 'u2', options: { to: 'a@b.co' } });
+    push('sms:failed', { storeId: 's1', userId: 'u1', recipientPhone: '+201001234567' });
     run('lpush', 'sms:failed', 'not json');
 
     expect(await dropRecipientDeadLetters(client, who)).toBe(3);
@@ -35,9 +35,12 @@ describe('dropRecipientDeadLetters', () => {
     expect(await dropRecipientDeadLetters(client, who)).toBe(0);
   });
 
-  it('matches nothing without an address or a phone', async () => {
-    push('email:failed', { storeId: 's1', options: {} });
-    expect(await dropRecipientDeadLetters(client, { storeId: 's1' })).toBe(0);
+  it('leaves an entry that carries no account id, even when the address and the phone are the same', async () => {
+    push('email:failed', { storeId: 's1', options: { to: 'a@b.co' } });
+    push('sms:failed', { storeId: 's1', recipientPhone: '+201001234567' });
+    expect(await dropRecipientDeadLetters(client, who)).toBe(0);
+    expect(run('llen', 'email:failed')).toBe(1);
+    expect(run('llen', 'sms:failed')).toBe(1);
   });
 });
 
