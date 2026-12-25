@@ -62,6 +62,7 @@ export function recordsSourceFromTx(
 ): RecordsSource {
   return {
     async journal(): Promise<RecordRow[]> {
+      if (!tx.journalEntry) return [];
       const entries = (await tx.journalEntry.findMany({
         where: { storeId },
         orderBy: { postedAt: 'asc' },
@@ -121,6 +122,7 @@ export function recordsSourceFromTx(
     },
 
     async expenses(): Promise<RecordRow[]> {
+      if (!tx.expense) return [];
       const rows = (await tx.expense.findMany({
         where: { storeId },
         orderBy: { expenseDate: 'asc' },
@@ -165,6 +167,7 @@ export function recordsSourceFromTx(
     },
 
     async purchaseOrders(): Promise<RecordRow[]> {
+      if (!tx.purchaseOrder) return [];
       const rows = (await tx.purchaseOrder.findMany({
         where: { storeId },
         orderBy: { createdAt: 'asc' },
@@ -232,6 +235,7 @@ export function recordsSourceFromTx(
     documents: () => listDocuments(r2, storeId),
 
     async storeName() {
+      if (!tx.store) return null;
       const s = await tx.store.findUnique({ where: { id: storeId }, select: { name: true } });
       return s?.name ?? null;
     },

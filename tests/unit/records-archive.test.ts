@@ -1,3 +1,4 @@
+// @repo-wide-guard
 /**
  * Ruling RECORDS-ARCHIVE-1: before a store deletion destroys the books, the expenses and the purchase orders, they are copied into a
  * write-once archive with a checksum and a manifest, together with the merchant's own record documents. The copy is one step in the
