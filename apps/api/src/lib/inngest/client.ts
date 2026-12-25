@@ -116,7 +116,6 @@ type StockPoReceivedEvent = EventPayload & {
     storeId: string;
     poId: string;
     clearedBackorders: Array<{
-      fillId?: string;
       backorderLineId: string;
       orderItemId: string;
       qty: number;
@@ -450,13 +449,20 @@ type NewStoreJoinedEvent = EventPayload & {
   data: { storeId: string };
 };
 
-// A store's InstaPay payment to the platform waits for a person (lib/platform-payment-alert.ts): alerts the operator, once per claim.
-type PlatformPaymentWaitingEvent = EventPayload & {
-  name: 'billing/platform-payment.waiting';
-  data: { storeId: string; claimId: string };
+// The closed-store purge and the monthly account erasure queue their own next run when one page did not reach everything.
+type ClosedStorePurgeContinueEvent = EventPayload & {
+  name: 'closed-store-purge/continue';
+  data: { after: { storeId: string; closedAt: number }; acted: number };
+};
+
+type SoftDeletedContinueEvent = EventPayload & {
+  name: 'retention/soft-deleted.continue';
+  data: { after: { store: string; user: string }; failed: number; unreadStores: number };
 };
 
 export type AppEvent =
+  | ClosedStorePurgeContinueEvent
+  | SoftDeletedContinueEvent
   | OrderCreatedEvent
   | OrderPlacedEvent
   | BulkImportStartedEvent
@@ -504,8 +510,7 @@ export type AppEvent =
   | WebhookDeliveryRequestedEvent
   | WebhookInventoryLowEvent
   | StoreWentLiveEvent
-  | NewStoreJoinedEvent
-  | PlatformPaymentWaitingEvent;
+  | NewStoreJoinedEvent;
 
 /**
  * The background-job client. `createFunction` registers a handler in the job registry (the

@@ -2,11 +2,16 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../lib/logger', () => ({ default: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('../alerts.service', () => ({ sendAlert: vi.fn(async () => ({})) }));
-import { sweepPendingErasures, PENDING_ERASURE_ALERT_AFTER } from '../pending-erasure-sweep';
+import {
+  sweepPendingErasures,
+  PENDING_ERASURE_ALERT_AFTER,
+  PENDING_ERASURE_PAGE,
+} from '../pending-erasure-sweep';
 
 const mk = (o: Partial<Parameters<typeof sweepPendingErasures>[0]> = {}) => ({
   storeIds: async () => ['s1'],
   list: async () => [{ userId: 'u1', tries: 0, status: 'inactive' }],
+  count: async () => 0,
   lock: vi.fn(async () => undefined),
   erase: vi.fn(async () => undefined),
   note: vi.fn(async (_s: string, _u: string, ok: boolean) => ({ tries: ok ? 0 : 1 })),
@@ -101,6 +106,34 @@ describe('sweepPendingErasures', () => {
     expect(d.note).toHaveBeenCalledTimes(1);
     expect(d.note).not.toHaveBeenCalledWith('s1', 'u1', false);
     expect(d.alert).not.toHaveBeenCalled();
+  });
+  const onePastThePage = () => {
+    const waiting = Array.from({ length: PENDING_ERASURE_PAGE + 1 }, (_, i) => `u${i}`);
+    const d = mk({
+      count: async () => waiting.length,
+      list: async () =>
+        waiting
+          .slice(0, PENDING_ERASURE_PAGE)
+          .map(userId => ({ userId, tries: 0, status: 'inactive' })),
+      erase: vi.fn(async (_s: string, u: string) => void waiting.splice(waiting.indexOf(u), 1)),
+    });
+    return { d, waiting };
+  };
+  it('one account more than a page: one page as always, and the rest is reported as a number', async () => {
+    const { d, waiting } = onePastThePage();
+    expect(await sweepPendingErasures(d)).toMatchObject({
+      erased: PENDING_ERASURE_PAGE,
+      waiting: 1,
+    });
+    expect(waiting).toEqual([`u${PENDING_ERASURE_PAGE}`]);
+    expect(d.alert).toHaveBeenCalledTimes(1);
+    const a = (d.alert as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect([a.level, a.context]).toEqual(['info', { waiting: 1 }]);
+  });
+  it('a rest that cannot be counted is not reported as finished', async () => {
+    const { d } = onePastThePage();
+    d.count = async () => Promise.reject(new Error('down'));
+    expect(await sweepPendingErasures(d)).toMatchObject({ unfinishedStores: 1 });
   });
   it('a suspended account is already locked: no lock write (the suspension is kept), erased', async () => {
     const d = mk({ list: async () => [{ userId: 'u1', tries: 0, status: 'suspended' }] });

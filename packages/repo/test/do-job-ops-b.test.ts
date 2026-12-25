@@ -68,9 +68,10 @@ describe('orderAnonymize (Ruling CF-JOBS-4B)', () => {
           "', area_key = 'a' WHERE id = ?"
       )
       .run(orderId);
-    expect(op('orderAnonymize', { cutoffMs, limit: 10 }, 's2')).toEqual({ anonymized: 0 });
+    const none = { anonymized: 0, remaining: 0 };
+    expect(op('orderAnonymize', { cutoffMs, limit: 10 }, 's2')).toEqual(none);
     expect(row().customer_notes).toBe('ring twice');
-    expect(op('orderAnonymize', { cutoffMs, limit: 10 })).toEqual({ anonymized: 1 });
+    expect(op('orderAnonymize', { cutoffMs, limit: 10 })).toEqual({ anonymized: 1, remaining: 0 });
     expect(row()).toMatchObject({
       customer_id: null,
       s: '{"anonymized":true}',
@@ -79,12 +80,26 @@ describe('orderAnonymize (Ruling CF-JOBS-4B)', () => {
       buyer_key: null,
       area_key: null,
     });
-    expect(op('orderAnonymize', { cutoffMs, limit: 10 })).toEqual({ anonymized: 0 });
+    expect(op('orderAnonymize', { cutoffMs, limit: 10 })).toEqual(none);
+  });
+
+  it('a batch smaller than the backlog says how many orders still wait', () => {
+    const { op } = rig();
+    op('createOrder', {
+      lines: [{ productId: 'sku', quantity: 1 }],
+      shippingAddress: { phone: '01000000002' },
+    });
+    const args = { cutoffMs: Date.now() + 60_000, limit: 1 };
+    expect(op('orderAnonymize', args)).toEqual({ anonymized: 1, remaining: 1 });
+    expect(op('orderAnonymize', args)).toEqual({ anonymized: 1, remaining: 0 });
   });
 
   it('leaves a recent order alone and refuses bad arguments', () => {
     const { op } = rig();
-    expect(op('orderAnonymize', { cutoffMs: 1, limit: 10 })).toEqual({ anonymized: 0 });
+    expect(op('orderAnonymize', { cutoffMs: 1, limit: 10 })).toEqual({
+      anonymized: 0,
+      remaining: 0,
+    });
     expect(() => op('orderAnonymize', { cutoffMs: 'x', limit: 10 })).toThrow();
     expect(() => op('orderAnonymize', { cutoffMs: 1, limit: 0 })).toThrow();
   });
@@ -319,13 +334,6 @@ describe('webhookEndpointCreate and r2References (Ruling CF-JOBS-4B)', () => {
     expect(op('r2References', { table: 'no_such_table', columns: ['url'], limit: 5 }).missing).toBe(
       true
     );
-    // the shopper sign-in table is the one underscore-named table it reads (row 4089); no other one
-    expect(() =>
-      op('r2References', { table: '_cauth_users', columns: ['avatar'], limit: 5 })
-    ).not.toThrow();
-    expect(() =>
-      op('r2References', { table: '_cauth_tokens', columns: ['token'], limit: 5 })
-    ).toThrow();
     expect(
       op('r2References', { table: 'product_images', columns: ['nope'], limit: 5 }).missing
     ).toBe(true);

@@ -43,6 +43,7 @@ import { maskEmail, maskIp, scrubEmails } from '../lib/pii-mask';
 import { sendAlert } from './alerts.service';
 import { isP2002 } from '../lib/prisma-errors';
 import logger from '../lib/logger';
+import { isUnknownOutcomeError } from '../lib/unknown-outcome';
 import { awaitCampaignSendSlot } from '../lib/campaign-send-pacer';
 import { sendLegalNoticeEmail } from './platform-mailer';
 
@@ -431,17 +432,7 @@ async function markDelivery(
  * so "Retry failed" never re-sends these rows (Ruling LEGAL-5); a super admin checks first.
  */
 export const TIMEOUT_UNKNOWN = 'TIMEOUT_UNKNOWN';
-const UNKNOWN_OUTCOME_RE =
-  /time(?:d)?[ -]?out|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EPIPE|socket hang up|aborted|AbortError|UND_ERR_(?:HEADERS|BODY|SOCKET)/i;
-
-/** True for a timeout / dropped-connection error: the send may or may not have gone out. */
-export function isUnknownOutcomeError(err: unknown): boolean {
-  const e = err as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown } | null;
-  const parts = [e?.name, e?.code, e?.message, (e?.cause as { code?: unknown } | undefined)?.code]
-    .filter(x => typeof x === 'string')
-    .join(' ');
-  return UNKNOWN_OUTCOME_RE.test(parts || String(err));
-}
+export { isUnknownOutcomeError };
 
 /** Provider text, emails scrubbed, cut to ERROR_MAX. Pre-sliced so a huge message is cheap (M9). */
 function deliveryError(err: unknown, recipient?: string): string {
