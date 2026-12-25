@@ -43,9 +43,7 @@
     "^apps/api/src/cf/auth-state"
   ],
   "destructiveMigration": {
-    "paths": [
-      "(^|/)migrations/.+\\.sql$"
-    ],
+    "paths": ["(^|/)migrations/.+\\.sql$"],
     "statement": "\\bDROP\\s+(TABLE|COLUMN|INDEX)\\b|\\bALTER\\s+TABLE\\s+\\S+\\s+(DROP|RENAME)\\b|\\bTRUNCATE\\b"
   },
   "infraDelete": {
