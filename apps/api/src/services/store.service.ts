@@ -1187,8 +1187,8 @@ export class StoreService {
       // Ruling RECORDS-ARCHIVE-1: the merchant's own record documents are copied out BEFORE anything is destroyed (the rows are
       // copied inside the money transaction below, so the archive holds exactly what it deletes). A store on its DO keeps those
       // rows - its erasure anonymises, it never wipes - so for a DO store this is the whole copy.
-      await archiveStoreRecords(storeId, undefined, { copyDocuments: true });
       if (wasOnDo) await archiveDoStoreFiscal(storeId);
+      await archiveStoreRecords(storeId, undefined, { copyDocuments: true });
       if (!doNative)
         await withMoneyTx(prisma, async (tx: Prisma.TransactionClient) => {
           // 2026-05-21 — switched from prisma.deleteMany() to raw SQL DELETE
