@@ -64,6 +64,8 @@ import {
 import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
 import { buyerKeyForErasure } from '../lib/wa/buyer-key';
+import { dropRecipientDeadLetters } from '../lib/dead-letter';
+import { purgeShopProducts, purgeShopProductsNow } from '../lib/shop-purge';
 import { exportCiOutcomes } from '../lib/ci/export';
 import { ciSinceDay } from '../lib/ci/layout';
 import {
@@ -401,6 +403,33 @@ const PROFILE_SELECT = {
   createdAt: true,
   updatedAt: true,
 } as const;
+
+/**
+ * An erased shopper's failed mails and texts keep their address and body. Called with the account id, once the store has agreed to the
+ * erasure and after the section that holds the messages has committed. Never throws. Ruling PURGE-ON-PROOF-1: the match is the account
+ * id the entry was queued with, so a message whose entry carries none is left for the age sweep, never guessed at.
+ */
+async function dropFailedMessages(storeId: string, userId: string): Promise<void> {
+  try {
+    const client = redis.isAvailable() ? redis.getClient() : null;
+    if (!client) throw new Error('redis unavailable');
+    await dropRecipientDeadLetters(client, { storeId, userId });
+  } catch (err) {
+    const context = { userId, storeId };
+    logger.error({ err, ...context }, '[auth.eraseAccount] failed messages not removed');
+    await sendAlert({
+      level: 'p1',
+      source: 'auth.eraseAccount',
+      title: 'An erased account kept its failed mails and texts',
+      // one page per account: a Redis outage during the nightly sweep must not show only the first
+      throttleBy: userId,
+      body:
+        'The erasure succeeded but `email:failed` / `sms:failed` could not be cleaned, and these lists have no ' +
+        "time limit. Remove that account's entries in that store by hand.",
+      context,
+    }).catch(() => undefined);
+  }
+}
 
 export class AuthService {
   private static readonly SALT_ROUNDS = 12;
@@ -2438,6 +2467,9 @@ export class AuthService {
         capWindowMs: SEND_CAP_WINDOW_MS,
       });
       await auditWalletErasure(user.storeId, userId, opts.scopeStoreId, actorId, doErase);
+      // the DO section has committed: the product pages and the failed messages can go now, whatever happens below
+      await purgeShopProductsNow(user.storeId);
+      await dropFailedMessages(user.storeId, userId);
     }
 
     const anonymizedEmail = `erased-${user.id}@anonymized.local`;
@@ -3089,6 +3121,9 @@ export class AuthService {
     );
     if (auth.tokenVersion !== null)
       await pushTokenVersion(userId, auth.tokenVersion, 'auth.eraseAccount.revoke-sessions');
+    // the store's section and the identity step have both committed: the product pages and the failed messages can go now
+    await purgeShopProductsNow(storeId);
+    await dropFailedMessages(storeId, userId);
     // The stale Postgres copy of the same person goes too (queued + P1 if Postgres is unreachable).
     await scrubOrEnqueue(userId, storeId);
     if (doErase.receiptIds.length > 0)

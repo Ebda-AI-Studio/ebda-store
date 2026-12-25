@@ -324,6 +324,7 @@ class NotificationDispatcherService {
           storeId,
           event,
           recipientPhone: data.customerPhone,
+          ...(data.customerId ? { userId: data.customerId } : {}),
           messageText,
           config: smsCredentials,
           // `dedupeKey` when the producer has no per-recipient order number:

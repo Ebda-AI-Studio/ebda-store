@@ -129,6 +129,11 @@ export interface EmailOptions {
   headers?: Record<string, string>;
   /** Platform sends only: the From display name. Default = the product (`Ebda Store`); account mail passes `Ebda AI Studio`. */
   fromName?: string;
+  /**
+   * The account this mail is to, when the sender knows it (a shopper). A failed entry keeps it so an erasure can find the message by
+   * the account id alone, never by an address or a phone a body might have named (Ruling RECORDS-ARCHIVE-1 / DEAD-LETTER-MATCH-1).
+   */
+  userId?: string;
 }
 
 export interface EmailStoreContext {

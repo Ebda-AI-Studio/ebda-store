@@ -33,6 +33,8 @@ const smsLogUpsert = (storeId: string, args: SmsLogUpsert) =>
 export interface QueuedSms {
   id: string;
   storeId: string;
+  /** The account this text is to, when the sender knows it: the only identifier an erasure matches a failed entry on. */
+  userId?: string;
   event: string;
   recipientPhone: string;
   messageText: string;
@@ -88,12 +90,14 @@ class SmsQueueService {
     messageText: string;
     config: SmsConfig;
     idempotencyKey: string;
+    userId?: string;
   }): Promise<string> {
     const id = `sms_${Date.now()}_${crypto.randomBytes(5).toString('hex')}`;
 
     const queuedSms: QueuedSms = {
       id,
       storeId: message.storeId,
+      ...(message.userId ? { userId: message.userId } : {}),
       event: message.event,
       recipientPhone: message.recipientPhone,
       messageText: message.messageText,
