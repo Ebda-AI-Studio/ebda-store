@@ -158,7 +158,8 @@ function latestAt(rows: RecordRow[]): number | null {
   return latest === null ? null : retainUntil(latest);
 }
 
-async function readRecordsManifest(
+// pq-allow(unused-export): the store deletion's private-file purge reads it before it deletes an archived class
+export async function readRecordsManifest(
   r2: R2RecordsBucket,
   storeId: string
 ): Promise<RecordsManifest | null> {
