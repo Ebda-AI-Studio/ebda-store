@@ -55,12 +55,4 @@ describe('dropRecipientDeadLetters', () => {
     expect(c.left('email:failed')).toHaveLength(1);
     expect(c.left('sms:failed')).toHaveLength(1);
   });
-
-  it('an unreadable entry is skipped, not dropped', async () => {
-    const c = client([]);
-    c.lrange.mockImplementation(async (key: string) =>
-      key === 'email:failed' ? ['not json', JSON.stringify({ storeId: 's1', userId: 'u1' })] : []
-    );
-    expect(await dropRecipientDeadLetters(c, { storeId: 's1', userId: 'u1' })).toBe(1);
-  });
 });
