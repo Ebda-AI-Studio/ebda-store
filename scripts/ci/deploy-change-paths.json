@@ -27,7 +27,8 @@
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?[^/]*(price|pricing|discount|coupon|promo|tax|vat|piaster|piastre|refund|payout|ledger|journal|wallet|payment|invoice|billing)[^/]*\\.ts$",
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?([^/]*[-_.])?cod([-_.][^/]*)?\\.ts$",
     "^(apps/api/src/(services|lib)|packages/(shared/src|repo/src/do))/(.*/)?(instapay|gold|fiscal|affiliate-commission|order-(payable|cart-restore|status|action|refund|tax|pricing)|revenue|provider-confirm|shipping|plan-baselines|plan-limits|catalog-import|csv-import|xlsx-import|shopify-import|import-preview|product\\.service|bulk\\.service|stock-hold|closed-store-purge|customer-group|delivery-summary|inventory\\.service)[^/]*\\.ts$",
-    "^apps/api/src/lib/inngest/functions/(payment-|refund-)"
+    "^apps/api/src/lib/inngest/functions/(payment-|refund-)",
+    "^apps/api/src/lib/records-archive(-pg)?\\.ts$"
   ],
   "auth": [
     "^apps/accounts/src/",
@@ -42,7 +43,9 @@
     "^apps/api/src/cf/auth-state"
   ],
   "destructiveMigration": {
-    "paths": ["(^|/)migrations/.+\\.sql$"],
+    "paths": [
+      "(^|/)migrations/.+\\.sql$"
+    ],
     "statement": "\\bDROP\\s+(TABLE|COLUMN|INDEX)\\b|\\bALTER\\s+TABLE\\s+\\S+\\s+(DROP|RENAME)\\b|\\bTRUNCATE\\b"
   },
   "infraDelete": {
