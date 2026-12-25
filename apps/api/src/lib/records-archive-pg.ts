@@ -307,13 +307,17 @@ export async function archiveStoreRecords(
   // No bucket and nothing to keep (a store that never sold, with no document): there is nothing to write, and a store deletion in
   // an environment with no archive bucket (a dev or test API) must still run. Any record at all and the missing bucket throws.
   if (!r2) {
-    const [journal, expenses, purchaseOrders, documents] = await Promise.all([
+    // A read that fails counts as "there is something to keep", so the missing bucket still throws below.
+    const nothing = await Promise.all([
       source.journal(),
       source.expenses(),
       source.purchaseOrders(),
       source.documents(),
-    ]);
-    if (!journal.length && !expenses.length && !purchaseOrders.length && !documents.length) {
+    ]).then(
+      rows => rows.every(r => r.length === 0),
+      () => false
+    );
+    if (nothing) {
       logger.info({ storeId }, 'records-archive: nothing to keep');
       return { rows: 0, files: 0, written: false };
     }
