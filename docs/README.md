@@ -154,6 +154,7 @@ Single index of everything under `docs/`. One line per doc, grouped by area. Rul
 - [decisions/2026-10-10-product-company-naming.md](decisions/2026-10-10-product-company-naming.md) - Product and company naming
 - [decisions/2026-12-12-merge-approval.md](decisions/2026-12-12-merge-approval.md) - Merge approval: six pull requests on 2026-12-12
 - [decisions/2026-12-17-merge-approval.md](decisions/2026-12-17-merge-approval.md) - Merge approval: the ebda-store queue on 2026-12-17
+- [decisions/2026-12-26-merge-approval.md](decisions/2026-12-26-merge-approval.md) - Merge approval: the ebda-store queue on 2026-12-26
 
 ## ebda - Ebda program: plans, research, brand, templates
 
