@@ -27,9 +27,9 @@
     "axe-core": "^4.14.1",
     "chrome-launcher": ">=1.2.3",
     "esbuild": "^0.28.2",
-    "lighthouse": "^13.7.0",
-    "minisearch": "^7.1.2",
-    "playwright-core": "1.66.0",
+    "lighthouse": "^13.9.1",
+    "minisearch": "^7.3.0",
+    "playwright-core": "1.66.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "remark-gfm": "^4.0.1"

@@ -26,18 +26,18 @@
     "cf:exit-test": "node scripts/stage1-exit-test.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1191.0",
-    "@aws-sdk/s3-request-presigner": "^3.1191.0",
+    "@aws-sdk/client-s3": "^3.1196.0",
+    "@aws-sdk/s3-request-presigner": "^3.1196.0",
     "@axiomhq/pino": "^1.6.1",
     "@cantoo/pdf-lib": "2.11.1",
     "@ebda/database": "*",
     "@ebda/shared": "*",
     "@google/generative-ai": "^0.24.1",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@opentelemetry/auto-instrumentations-node": "^0.81.0",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
-    "@opentelemetry/resources": "^2.8.0",
-    "@opentelemetry/sdk-node": "^0.219.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@opentelemetry/auto-instrumentations-node": "^0.85.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+    "@opentelemetry/resources": "^2.12.2",
+    "@opentelemetry/sdk-node": "^0.303.0",
     "@opentelemetry/sdk-trace-base": "^2.8.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "@prisma/client": "^6.19.3",
@@ -88,8 +88,8 @@
     "tsc-alias": "^1.9.12",
     "tsx": "^4.23.16",
     "typescript": "^5.3.0",
-    "typescript-eslint": "^8.76.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^4.0.0",
-    "wrangler": "4.173.1"
+    "wrangler": "4.177.0"
   }
 }
