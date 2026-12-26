@@ -26,14 +26,14 @@
     "cf:exit-test": "node scripts/stage1-exit-test.mjs"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1196.0",
-    "@aws-sdk/s3-request-presigner": "^3.1196.0",
+    "@aws-sdk/client-s3": "^3.1191.0",
+    "@aws-sdk/s3-request-presigner": "^3.1191.0",
     "@axiomhq/pino": "^1.6.1",
     "@cantoo/pdf-lib": "2.11.1",
     "@ebda/database": "*",
     "@ebda/shared": "*",
     "@google/generative-ai": "^0.24.1",
-    "@modelcontextprotocol/sdk": "1.32.3",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@opentelemetry/auto-instrumentations-node": "^0.81.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
     "@opentelemetry/resources": "^2.8.0",
