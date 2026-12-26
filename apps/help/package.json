@@ -21,7 +21,7 @@
   "devDependencies": {
     "eslint": "^9.0.0",
     "tsx": "^4.23.16",
-    "typescript-eslint": "^8.76.0",
-    "wrangler": "4.173.1"
+    "typescript-eslint": "^8.77.0",
+    "wrangler": "4.177.0"
   }
 }
