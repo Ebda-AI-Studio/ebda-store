@@ -71,12 +71,12 @@
   },
   "src/mcp/merchant-write.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 11
+      "count": 8
     }
   },
   "src/mcp/tools/admin-write.tools.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 13
     }
   },
   "src/mcp/tools/cart.tools.ts": {
@@ -141,7 +141,7 @@
   },
   "src/services/abandoned-cart.service.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "src/services/accounting/expense-ocr.service.ts": {
@@ -241,7 +241,7 @@
   },
   "src/services/shipping-carrier.service.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 16
     }
   },
   "src/services/store.service.ts": {
