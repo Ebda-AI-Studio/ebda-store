@@ -20,6 +20,8 @@ interface CreatePromotionData {
   buyOneGetOneFree?: boolean;
   buyOneGetOneMixProducts?: boolean;
   maxDiscount?: number | null;
+  maxRedemptionsTotal?: number | null;
+  maxRedemptionsPerCustomer?: number | null;
   priority?: number;
   isActive?: boolean;
   startsAt?: Date | null;
@@ -118,6 +120,8 @@ export class PromotionService {
           ? (data.buyOneGetOneMixProducts ?? false)
           : false,
         maxDiscount: data.buyOneGetOneFree ? null : data.maxDiscount,
+        maxRedemptionsTotal: data.maxRedemptionsTotal ?? null,
+        maxRedemptionsPerCustomer: data.maxRedemptionsPerCustomer ?? null,
         priority: data.priority ?? 0,
         isActive: data.isActive ?? true,
         startsAt: data.startsAt,
@@ -176,6 +180,8 @@ export class PromotionService {
         buyOneGetOneMixProducts:
           data.buyOneGetOneFree === false ? false : data.buyOneGetOneMixProducts,
         maxDiscount: data.maxDiscount,
+        maxRedemptionsTotal: data.maxRedemptionsTotal,
+        maxRedemptionsPerCustomer: data.maxRedemptionsPerCustomer,
         priority: data.priority,
         isActive: data.isActive,
         startsAt: data.startsAt,

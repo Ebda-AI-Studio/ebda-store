@@ -87,10 +87,17 @@ export const STORE_LATE_COLUMN_MIGRATIONS = {
   19: 'ai_write_marks',
   24: 'promotion_buy_one_get_one_free',
   25: 'promotion_bogo_pairing_and_free_units',
+  26: 'promotion_redemption_caps',
 };
 export const lateStorePrismaColumns = {
   // Existing promotion rows stay ordinary; this additive step never changes CouponType checks.
-  Promotion: { buyOneGetOneFree: 24, buyOneGetOneMixProducts: 25 },
+  Promotion: {
+    buyOneGetOneFree: 24,
+    buyOneGetOneMixProducts: 25,
+    // How many times the offer may be used in total and per customer. NULL = unlimited.
+    maxRedemptionsTotal: 26,
+    maxRedemptionsPerCustomer: 26,
+  },
   // Which units of an order line the offer gave away, so a return refunds a free unit nothing and a paid one in full.
   OrderItem: { freeQuantity: 25 },
   // "No delivery price was set", recorded when the order is placed. NULL = placed before it was kept.

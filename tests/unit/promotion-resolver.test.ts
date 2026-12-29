@@ -15,7 +15,7 @@ const { mockPrisma, mockLoadBuyerGroup } = vi.hoisted(() => ({
   mockPrisma: {
     promotion: { findMany: vi.fn() },
     customer: { findFirst: vi.fn() },
-    order: { count: vi.fn() },
+    order: { count: vi.fn(), groupBy: vi.fn() },
     user: { findUnique: vi.fn() },
   },
 }));
@@ -59,6 +59,8 @@ function promo(overrides: Record<string, unknown>) {
     type: 'percentage',
     value: 10,
     maxDiscount: null,
+    maxRedemptionsTotal: null,
+    maxRedemptionsPerCustomer: null,
     customerGroupId: null,
     firstOrderOnly: false,
     minOrderAmount: null,
@@ -285,5 +287,59 @@ describe('a pairing offer before the quantity that triggers it', () => {
       promotionId: 'ten',
       discount: 500,
     });
+  });
+});
+
+describe('redemption caps', () => {
+  const buyer = { customerId: 'cust-1', phone: null, email: null };
+
+  it('skips an offer that has used up its total allowance and applies the next best', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'capped', type: 'fixed', value: 5000, maxRedemptionsTotal: 10 }),
+      promo({ id: 'open', type: 'fixed', value: 2000 }),
+    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'capped', _count: 10 }]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({
+      promotionId: 'open',
+      discount: 2000,
+    });
+  });
+
+  it('applies a capped offer while it is under its total allowance', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'capped', type: 'fixed', value: 5000, maxRedemptionsTotal: 10 }),
+      promo({ id: 'open', type: 'fixed', value: 2000 }),
+    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'capped', _count: 9 }]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({
+      promotionId: 'capped',
+      discount: 5000,
+    });
+  });
+
+  it('skips a per-customer-capped offer once THIS buyer has used it up', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'perCustomer', type: 'fixed', value: 5000, maxRedemptionsPerCustomer: 1 }),
+    ]);
+    mockPrisma.order.groupBy
+      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: 4 }])
+      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: 1 }]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toBeNull();
+  });
+
+  it('does not hand out a per-customer-capped offer to a buyer it cannot identify', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'perCustomer', type: 'fixed', value: 5000, maxRedemptionsPerCustomer: 1 }),
+    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'perCustomer', _count: 4 }]);
+    expect(await resolveBestPromotion(STORE, CTX, {})).toBeNull();
+  });
+
+  it('does not query usage at all when no offer is capped', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'open', type: 'fixed', value: 2000 }),
+    ]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({ promotionId: 'open' });
+    expect(mockPrisma.order.groupBy).not.toHaveBeenCalled();
   });
 });

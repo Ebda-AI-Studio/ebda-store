@@ -46,6 +46,8 @@ export const createSchema = z.object({
   buyOneGetOneFree: z.boolean().optional(),
   buyOneGetOneMixProducts: z.boolean().optional(),
   maxDiscount: z.number().int().min(0).nullish(),
+  maxRedemptionsTotal: z.number().int().min(1).nullish(),
+  maxRedemptionsPerCustomer: z.number().int().min(1).nullish(),
   priority: z.number().int().min(0).max(1000).optional(),
   isActive: z.boolean().optional(),
   startsAt: z.coerce.date().nullish(),
@@ -283,7 +285,11 @@ const makePreviewHandler =
         ...(await resolveCustomerContext(storeId, { phone, email }, buyer)),
         cartItems,
       };
-      const best = await resolveBestPromotion(storeId, ctx);
+      const best = await resolveBestPromotion(storeId, ctx, {
+        customerId: null,
+        phone,
+        email,
+      });
 
       res.json({
         success: true,

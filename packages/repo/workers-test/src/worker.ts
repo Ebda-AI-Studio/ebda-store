@@ -20,6 +20,7 @@ import store0002 from '../../../cf-schema/migrations/store/0002_invariants.sql';
 import store0013 from '../../../cf-schema/migrations/store/0013_order_delivery_unset.sql';
 import store0024 from '../../../cf-schema/migrations/store/0024_promotion_buy_one_get_one_free.sql';
 import store0025 from '../../../cf-schema/migrations/store/0025_promotion_bogo_pairing_and_free_units.sql';
+import store0026 from '../../../cf-schema/migrations/store/0026_promotion_redemption_caps.sql';
 import meta from '../../../cf-schema/generated/prisma-meta.json';
 import { createPrismaLite } from '../../src/prisma-lite/client';
 import { doSqlRunner, doSyncSql } from '../../src/prisma-lite/do-runner';
@@ -43,9 +44,14 @@ export class LiteDO extends DurableObject {
     super(ctx, env as never);
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.transactionSync(() => {
-        for (const stmt of [store0001, store0002, store0013, store0024, store0025].flatMap(
-          splitSql
-        ))
+        for (const stmt of [
+          store0001,
+          store0002,
+          store0013,
+          store0024,
+          store0025,
+          store0026,
+        ].flatMap(splitSql))
           ctx.storage.sql.exec(stmt);
       });
     });

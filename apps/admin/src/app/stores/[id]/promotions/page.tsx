@@ -43,6 +43,8 @@ interface Promotion {
   buyOneGetOneMixProducts?: boolean;
   value: number;
   maxDiscount: number | null;
+  maxRedemptionsTotal: number | null;
+  maxRedemptionsPerCustomer: number | null;
   priority: number;
   isActive: boolean;
   startsAt: string | null;
@@ -71,6 +73,8 @@ interface FormState {
   buyOneGetOneMixProducts: boolean;
   value: string;
   maxDiscount: string;
+  maxRedemptionsTotal: string;
+  maxRedemptionsPerCustomer: string;
   priority: string;
   isActive: boolean;
   startsAt: string;
@@ -92,6 +96,8 @@ const EMPTY_FORM: FormState = {
   buyOneGetOneMixProducts: false,
   value: '',
   maxDiscount: '',
+  maxRedemptionsTotal: '',
+  maxRedemptionsPerCustomer: '',
   priority: '0',
   isActive: true,
   startsAt: '',
@@ -176,6 +182,10 @@ export default function PromotionsPage() {
       // form. `percentage` promotions store the raw percent, shown as-is.
       value: String(promo.type === 'fixed' ? fromMinor(promo.value) : promo.value),
       maxDiscount: promo.maxDiscount != null ? String(fromMinor(promo.maxDiscount)) : '',
+      maxRedemptionsTotal:
+        promo.maxRedemptionsTotal != null ? String(promo.maxRedemptionsTotal) : '',
+      maxRedemptionsPerCustomer:
+        promo.maxRedemptionsPerCustomer != null ? String(promo.maxRedemptionsPerCustomer) : '',
       priority: String(promo.priority),
       isActive: promo.isActive,
       startsAt: dateTimeLocalValue(promo.startsAt),
@@ -218,6 +228,13 @@ export default function PromotionsPage() {
             : form.maxDiscount
               ? roundToMinor(parseFloat(form.maxDiscount))
               : null,
+        // Caps: an empty box means unlimited, which the API stores as NULL.
+        maxRedemptionsTotal: form.maxRedemptionsTotal
+          ? parseInt(form.maxRedemptionsTotal, 10)
+          : null,
+        maxRedemptionsPerCustomer: form.maxRedemptionsPerCustomer
+          ? parseInt(form.maxRedemptionsPerCustomer, 10)
+          : null,
         priority: form.priority ? parseInt(form.priority, 10) : 0,
         isActive: form.isActive,
         startsAt: dateFieldValue(form.startsAt, 'update'),
@@ -499,6 +516,11 @@ export default function PromotionsPage() {
                       />
                       <span>{t('mixProductsLabel')}</span>
                     </label>
+                    {form.scopeProductIds.length === 0 && form.scopeCategoryIds.length === 0 && (
+                      <p className="text-sm text-warning-ink md:col-span-2" data-bogo-scope-warning>
+                        {t('buyOneGetOneNoScopeWarning')}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <label className="block">
@@ -545,6 +567,36 @@ export default function PromotionsPage() {
                     onChange={e => setForm({ ...form, priority: e.target.value })}
                     className={FIELD_CLASSES}
                   />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium">{t('maxRedemptionsTotal')}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={form.maxRedemptionsTotal}
+                    onChange={e => setForm({ ...form, maxRedemptionsTotal: e.target.value })}
+                    className={FIELD_CLASSES}
+                  />
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {t('maxRedemptionsTotalHint')}
+                  </span>
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium">
+                    {t('maxRedemptionsPerCustomer')}
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={form.maxRedemptionsPerCustomer}
+                    onChange={e => setForm({ ...form, maxRedemptionsPerCustomer: e.target.value })}
+                    className={FIELD_CLASSES}
+                  />
+                  <span className="mt-1 block text-sm text-muted-foreground">
+                    {t('maxRedemptionsPerCustomerHint')}
+                  </span>
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium">{t('startsAt')}</span>

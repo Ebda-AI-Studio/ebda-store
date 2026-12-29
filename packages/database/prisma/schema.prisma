@@ -3394,6 +3394,9 @@ model Promotion {
   // BOGO pairing: false (default) pairs units of the SAME product only; true lets any eligible products pair.
   buyOneGetOneMixProducts Boolean @default(false) @map("buy_one_get_one_mix_products")
   maxDiscount   Int?       @map("max_discount")
+  // Redemption caps. NULL = unlimited; the count is live orders that applied this offer.
+  maxRedemptionsTotal       Int? @map("max_redemptions_total")
+  maxRedemptionsPerCustomer Int? @map("max_redemptions_per_customer")
   priority      Int        @default(0) // higher wins when several are eligible
   isActive      Boolean    @default(true) @map("is_active")
   startsAt      DateTime?  @map("starts_at")
