@@ -3259,7 +3259,7 @@
       "typeBuyOneGetOne": "Buy one, get one free",
       "buyOneGetOneNoScopeWarning": "No products and no categories are selected, so this offer applies to the WHOLE shop. Pick the products or categories it should cover, or leave it as it is if that is what you want.",
       "mixProductsLabel": "Let different products pair (off: each pair must be the same product)",
-      "buyOneGetOneHelp": "For every two eligible items in the cart, the cheapest is free. Customers can mix the selected products or categories. Four items get the cheapest two free. This offer does not stack with a coupon.",
+      "buyOneGetOneHelp": "For every two units of the same product in the cart, the cheapest is free. Four units get two free. Turn the switch below on to let different products pair. This offer does not stack with a coupon.",
       "valueLabelPercentage": "Value (%)",
       "valueLabelFixed": "Value (EGP)",
       "valuePercentage": "{value}%",
