@@ -2,8 +2,8 @@
 
 import { AutoplayToggle } from './AutoplayToggle';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { IMAGE_STANDARDS } from '@ebda/shared';
 import { HeroBanner } from './HeroBanner';
+import { heroMobileAspect } from './hero-aspect';
 import type { HeroSliderProps } from '../types';
 
 /**
@@ -14,12 +14,6 @@ import type { HeroSliderProps } from '../types';
  * Autoplay pauses while the user holds focus on a dot and on tab visibility
  * change so we don't burn the LCP image budget when the page is hidden.
  */
-
-// Single source of truth: mobile aspect ratio derived from the shared
-// image standard so the storefront render and the admin upload hint
-// can never drift from each other. If IMAGE_STANDARDS.heroMobile changes,
-// both the render and the hint update automatically.
-const HERO_MOBILE = IMAGE_STANDARDS.heroMobile;
 
 export function HeroSlider({
   slides,
@@ -171,15 +165,19 @@ export function HeroSlider({
       onTouchEnd={handleTouchEnd}
       aria-roledescription="carousel"
     >
-      {/* Mobile: aspect-[var(--hero-m-aspect)] (value from style) + 45vh ceiling.
-          Desktop (sm:): sm:aspect-[1920/700] overrides it via the breakpoint — both
-          are classes, so the later sm: utility wins (an inline aspectRatio would NOT
-          be overridable). overflow-hidden on the parent clips both. */}
+      {/* Mobile: aspect-[var(--hero-m-aspect)] (value from style). Desktop (sm:):
+          sm:aspect-[1920/700] overrides it via the breakpoint — both are classes, so the
+          later sm: utility wins (an inline aspectRatio would NOT be overridable).
+          The 45vh ceiling is gone (2026-12-29): it shrank the height only, so the frame
+          rendered wider than its ratio and object-cover cut the banner. */}
       <div
-        className={`relative aspect-[var(--hero-m-aspect)] max-h-[45vh] overflow-hidden ${desktopAspect ? 'sm:aspect-[var(--hero-d-aspect)]' : 'sm:aspect-[1920/700]'} sm:max-h-none`}
+        className={`relative aspect-[var(--hero-m-aspect)] overflow-hidden ${desktopAspect ? 'sm:aspect-[var(--hero-d-aspect)]' : 'sm:aspect-[1920/700]'}`}
         style={
           {
-            '--hero-m-aspect': `${HERO_MOBILE.width} / ${HERO_MOBILE.height}`,
+            '--hero-m-aspect': heroMobileAspect(
+              desktopAspect,
+              slides.some(s => !!(s.imageMobile || s.imageMobileAr))
+            ),
             ...(desktopAspect ? { '--hero-d-aspect': desktopAspect } : {}),
           } as React.CSSProperties
         }
