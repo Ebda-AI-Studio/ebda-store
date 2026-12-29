@@ -1976,7 +1976,7 @@ html[data-cookie-bar] body::after {
    page is where the cart is reached from (the tab bar, or the buy bar standing in for it). Keep the
    header's cart icon on the phone header so the cart is never unreachable on a first visit. */
 @media (max-width: 767px) {
-  html[data-cookie-bar] [data-header-cart] {
+  html[data-cookie-bar] .header-cart {
     display: inline-flex;
   }
 }
