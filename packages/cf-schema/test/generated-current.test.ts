@@ -71,6 +71,7 @@ describe('generated schema is current', () => {
       'cf-0023_gateway_payouts',
       'cf-0024_promotion_buy_one_get_one_free',
       'cf-0025_promotion_bogo_pairing_and_free_units',
+      'cf-0026_promotion_redemption_caps',
     ]);
     const sqlOf = (id: string) => STORE_MIGRATIONS.find(m => m.id === id)?.sql;
     expect(sqlOf('cf-0024_promotion_buy_one_get_one_free')).toBe(

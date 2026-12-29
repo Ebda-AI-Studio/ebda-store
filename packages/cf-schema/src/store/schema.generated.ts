@@ -2372,6 +2372,8 @@ export const promotions = sqliteTable('promotions', {
     .notNull()
     .default(false),
   maxDiscount: integer('max_discount'),
+  maxRedemptionsTotal: integer('max_redemptions_total'),
+  maxRedemptionsPerCustomer: integer('max_redemptions_per_customer'),
   priority: integer('priority').notNull().default(0),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
   startsAt: integer('starts_at', { mode: 'timestamp_ms' }),
