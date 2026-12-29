@@ -40,13 +40,19 @@ describe('look mock tokens (template-match)', () => {
     expect(r('dahab.giftbox')).toBeGreaterThan(1);
   });
 
-  it('the globals.css rule matches the utility classes the hero boxes really carry', () => {
+  // 2026-12-29 (Ahmad: "the images on ebda store are cropped"): the phone frame used to take the look's own portrait ratio here with a
+  // 45vh ceiling. The ceiling shrank the height only, so the frame rendered wider than its ratio and object-cover cut the banner. The
+  // phone frame now follows the banner it renders, so no phone rule applies a look ratio and no hero box carries the ceiling. The look's
+  // variables are still emitted (mock-tokens) for the desktop shape, which this PR does not touch.
+  it('no phone rule overrides the hero frame, and no hero box carries a height ceiling', () => {
     const web = path.resolve(__dirname, '../../apps/web/src');
     const css = readFileSync(path.join(web, 'styles/globals.css'), 'utf8');
-    expect(css).toContain('[data-look] .aspect-\\[var\\(--hero-m-aspect\\)\\].max-h-\\[45vh\\]');
-    for (const f of ['HeroBanner', 'HeroSlider'])
-      expect(readFileSync(path.join(web, `templates/shared/${f}.tsx`), 'utf8')).toMatch(
-        /aspect-\[var\(--hero-m-aspect\)\][^'`"]*max-h-\[45vh\]/
-      );
+    expect(css).not.toMatch(/aspect-ratio:\s*var\(--look-hero-aspect/);
+    expect(css).not.toContain('.max-h-\\[45vh\\]');
+    for (const f of ['HeroBanner', 'HeroSlider']) {
+      const src = readFileSync(path.join(web, `templates/shared/${f}.tsx`), 'utf8');
+      expect(src).toMatch(/aspect-\[var\(--hero-m-aspect\)\]/);
+      expect(src).not.toMatch(/className=[^\n]*max-h-\[45vh\]/);
+    }
   });
 });

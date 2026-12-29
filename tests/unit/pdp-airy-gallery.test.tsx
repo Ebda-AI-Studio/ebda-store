@@ -152,18 +152,16 @@ async function renderPdp(
 }
 
 describe('airy (image-led) PDP gallery', () => {
-  it('density airy: edge to edge at 4:5 below sm, capped from sm; phone breadcrumb hidden (all stores, C-04)', async () => {
+  // 2026-12-29 (Ahmad: "the images on ebda store are cropped"): the airy phone frame was 4:5 with a 52svh ceiling. The ceiling shrank
+  // the height only, so the frame rendered wider than its ratio (390x439 on a 390px phone) and object-cover cut ~16% off a 3:4 photo.
+  // The frame now takes the merchant's gallery aspect (3:4 canonical) at one ratio at every width, with no height ceiling.
+  it('density airy: edge to edge at the gallery ratio, no height ceiling; phone breadcrumb hidden (all stores, C-04)', async () => {
     const { frame, crumb } = await renderPdp({ density: 'airy' });
     expect(frame.getAttribute('data-gallery')).toBe('airy');
-    for (const c of [
-      'aspect-[4/5]',
-      'sm:aspect-[3/4]',
-      'max-sm:max-h-[52svh]',
-      '-mx-4',
-      'w-[calc(100%+2rem)]',
-      'rounded-none',
-    ])
+    for (const c of ['aspect-[3/4]', '-mx-4', 'w-[calc(100%+2rem)]', 'rounded-none'])
       expect(frame.className.split(' '), c).toContain(c);
+    // a max-height on an aspect-ratio box breaks the ratio: the photo gets cut again
+    expect(frame.className).not.toContain('max-h-');
     for (const c of ['sm:max-w-[400px]', 'lg:max-w-[600px]', 'sm:rounded-[var(--radius)]'])
       expect(frame.className.split(' '), c).toContain(c);
     expect(frame.className).not.toContain('max-w-[280px]');
@@ -181,13 +179,13 @@ describe('airy (image-led) PDP gallery', () => {
       expect(crumb.className.split(' ')).toEqual(expect.arrayContaining(['hidden', 'md:block']));
     }
   });
-  it('a merchant gallery aspect wins over the airy 4:5', async () => {
+  it('a merchant gallery aspect wins over the airy default', async () => {
     const { frame } = await renderPdp(
       { density: 'airy' },
       { productsPage: { pdpImageAspect: 'square' } }
     );
     expect(frame.className.split(' ')).toContain('aspect-square');
-    expect(frame.className).not.toContain('aspect-[4/5]');
+    expect(frame.className).not.toContain('aspect-[3/4]');
     expect(frame.className).not.toContain('max-h-');
     expect(frame.className.split(' ')).toContain('-mx-4');
   });

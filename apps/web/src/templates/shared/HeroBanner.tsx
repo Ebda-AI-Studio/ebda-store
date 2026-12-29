@@ -5,10 +5,11 @@ import type React from 'react';
 import Image from 'next/image';
 import Link from '../../components/StoreLink';
 import { cn } from '@ebda/ui';
-import { IMAGE_STANDARDS, heroObjectPosition, sanitizeUrl } from '@ebda/shared';
+import { heroObjectPosition, sanitizeUrl } from '@ebda/shared';
 import type { HeroBannerProps } from '../types';
 import { HERO_TEXT_SCRIM, getPackStyles } from './pack-styles';
 import { heroHeadlineFontSize } from './section-typography';
+import { heroMobileAspect } from './hero-aspect';
 import { HeroBannerLink } from './HeroBannerLink';
 import { imageSrcSet } from '../../lib/image-loader';
 import { translations } from '../../contexts/LanguageContext';
@@ -19,15 +20,10 @@ import { HeroVideo } from '../../components/commerce/HeroVideo';
  * Per-pack typography & CTA style via `pack` so each template's voice is
  * preserved (Bold uppercase / Classic serif / Elegant extralight / etc.).
  *
- * Mobile aspect ratio is derived from IMAGE_STANDARDS.heroMobile (single
- * source of truth in packages/shared) so the render and the admin upload
- * hint can never drift from each other.
+ * Mobile aspect ratio follows the banner the phone renders (see hero-aspect.ts);
+ * the heroMobile standard in packages/shared is the fallback and the admin
+ * upload hint's source of truth.
  */
-
-// Single source of truth: mobile aspect derived from the shared standard.
-// Change heroMobile in image-standards.ts and both the admin hint and the
-// storefront render update automatically.
-const HERO_MOBILE = IMAGE_STANDARDS.heroMobile;
 
 export function HeroBanner({
   image,
@@ -67,10 +63,9 @@ export function HeroBanner({
   const dedicatedMobileSrc = (isRtl && imageMobileAr) || imageMobile;
   const mobileSrc = dedicatedMobileSrc || desktopSrc;
 
-  // Mobile hero aspect: derived from IMAGE_STANDARDS.heroMobile via a CSS
-  // CUSTOM PROPERTY consumed by the `aspect-[var(--hero-m-aspect)]` class, so
-  // the shared standard still drives it WITHOUT drifting AND the desktop
-  // `sm:aspect-[1920/700]` class can override it on ≥640px.
+  // Mobile hero aspect: a CSS CUSTOM PROPERTY consumed by the
+  // `aspect-[var(--hero-m-aspect)]` class, so the desktop `sm:aspect-[...]`
+  // class can override it on ≥640px.
   //
   // 2026-06-04: this was previously an inline `style={{ aspectRatio }}`, which
   // ALWAYS beats a Tailwind class regardless of media query — inline styles
@@ -79,11 +74,15 @@ export function HeroBanner({
   // mobile-aspect tests #49–#52 leaked onto desktop — "mobile banner showing
   // on desktop", Ahmad). A custom property is just a value, not an
   // aspect-ratio declaration, so the responsive class override works normally.
-  // max-h-[45vh] caps the banner on larger phones/tablets so categories below
-  // remain visible. Upload hint: heroMobile for dedicated mobile images;
-  // 1920×700 desktop images center-crop cleanly via object-cover.
+  // max-h-[45vh] is gone (2026-12-29): it shrank the height only, so the frame rendered wider than
+  // the ratio it was given and `object-cover` cut the sides or the top/bottom of the banner.
+  // The phone frame now follows the banner it actually shows: the merchant's own banner shape when
+  // the phone renders the desktop upload (a 16:9 banner used to be forced into the look's 3:4
+  // portrait frame and lost ~58% of its width), and the heroMobile standard when a dedicated phone
+  // banner is uploaded, since that asset is made for the phone shape.
+  const mobileAspect = heroMobileAspect(desktopAspect, dedicatedMobileSrc !== desktopSrc);
   const mobileAspectStyle = {
-    '--hero-m-aspect': `${HERO_MOBILE.width} / ${HERO_MOBILE.height}`,
+    '--hero-m-aspect': mobileAspect,
     // the merchant's banner shape from `sm` up; the class falls back to the standard 1920/700
     ...(desktopAspect ? { '--hero-d-aspect': desktopAspect } : {}),
   } as React.CSSProperties;
@@ -145,8 +144,8 @@ export function HeroBanner({
     ? 'sm:aspect-[var(--hero-d-aspect)]'
     : 'sm:aspect-[1920/700]';
   const containerBaseClass = isFramed
-    ? `relative w-full overflow-hidden ${drawFrame ? 'rounded-[var(--radius)]' : 'rounded-2xl'} bg-muted aspect-[var(--hero-m-aspect)] max-h-[45vh] ${desktopAspectClass} sm:max-h-none`
-    : `relative w-full overflow-hidden bg-muted aspect-[var(--hero-m-aspect)] max-h-[45vh] ${desktopAspectClass} sm:max-h-none`;
+    ? `relative w-full overflow-hidden ${drawFrame ? 'rounded-[var(--radius)]' : 'rounded-2xl'} bg-muted aspect-[var(--hero-m-aspect)] ${desktopAspectClass}`
+    : `relative w-full overflow-hidden bg-muted aspect-[var(--hero-m-aspect)] ${desktopAspectClass}`;
   // A drawn frame (Vitrine, B1-41) is a shop window: the photo fills the frame (cover + focus)
   // instead of letterboxing on the muted ground, and the hairline is the frame.
   const contain = isFramed && !drawFrame;
@@ -281,10 +280,10 @@ export function HeroBanner({
   ) : null;
 
   const heroSection = (
-    // Mobile: aspect-[var(--hero-m-aspect)] (value supplied via style) + 45vh ceiling.
+    // Mobile: aspect-[var(--hero-m-aspect)] (value supplied via style).
     // Desktop (sm:): sm:aspect-[1920/700] overrides the base class via media query —
     // both are classes now, so the later sm: utility wins (no inline-style override
-    // trap). sm:max-h-none removes the mobile ceiling. overflow-hidden clips both.
+    // trap). No height ceiling: it shrank the height only and broke the ratio. overflow-hidden clips both.
     <section
       className={containerBaseClass}
       style={mobileAspectStyle}
