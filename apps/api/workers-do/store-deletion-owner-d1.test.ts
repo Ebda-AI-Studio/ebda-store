@@ -173,6 +173,7 @@ async function scheduled(owner: string, storeId: string) {
 
 beforeAll(async () => {
   setCfBindings(bindings());
+  // the single-use claim of a token stands on a process-local set when there is no Redis and NODE_ENV is "test" (its documented seam)
   await redis.connect(); // as the Worker entry does: the erasure clears the store's failed mails and texts there
   process.env.NODE_ENV = 'test';
   // the confirm token is an HMAC derived from ENCRYPTION_KEY (config reads it at import, before this file can set the env)
@@ -443,17 +444,19 @@ describe('closing the account while a store is owned (ACCOUNT-CLOSE-2, real read
     }
   );
 
-  it('a store we suspended is refused, also on top of a billing pause; the normal store beside it is not', async () => {
+  it('a store we suspended is HELD for our approval, also on top of a billing pause; the normal store beside it is not', async () => {
     const owner = 'owner-suspended';
     const normal = await liveStore(owner, { orders: 1 });
     const ours = await liveStore(owner);
-    const codes = async (id: string) => {
+    // Ruling ACCOUNT-CLOSE-2: the owner may always ask; what the preview says is whether the request will wait for us.
+    const held = async (id: string) => {
       const p = await preview(owner, id);
-      return p.ok ? [] : p.reasons.map(r => r.code);
+      return p.ok ? p.heldByPlatform : 'refused';
     };
     await suspend(ours, null);
-    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
-    expect(await codes(normal.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await held(ours.id)).toBe(true);
+    // the normal store beside it is not held by us (its preview may still refuse for another reason: money in flight, the flag)
+    expect(await held(normal.id)).not.toBe(true);
     await expect(close(owner)).rejects.toMatchObject({
       details: {
         stores: expect.arrayContaining([
@@ -462,16 +465,17 @@ describe('closing the account while a store is owned (ACCOUNT-CLOSE-2, real read
         ]),
       },
     });
-    // billing paused it yesterday: allowed; then an admin suspends it too (the billing reason stays on the row): refused
+    // billing paused it yesterday: theirs, not ours, so a request runs on its date; then an admin suspends it too
+    // (the billing reason stays on the row): ours, so it is held
     await suspend(ours, 'unpaid');
-    expect(await codes(ours.id)).not.toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await held(ours.id)).not.toBe(true);
     await noteAdminSuspension({
       id: ours.id,
       status: 'suspended',
       billingSuspendedReason: 'unpaid',
       billingSuspendedAt: Date.now() - DAY,
     });
-    expect(await codes(ours.id)).toContain('STORE_SUSPENDED_BY_PLATFORM');
+    expect(await held(ours.id)).toBe(true);
     expect(await buyers(ours.stub)).toBe(3);
     expect(login).not.toHaveBeenCalled();
   });
@@ -514,18 +518,6 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
     // the store's customer-intelligence objects (per-order outcomes) and another store's
     await e.CI_BUCKET.put(`outcomes/v1/store=${id}/part-0.ndjson`, new Uint8Array([1]));
     await e.CI_BUCKET.put(`outcomes/v1/store=${id}x/part-0.ndjson`, new Uint8Array([2]));
-    // its private files (a transfer receipt, a tax paper), the look-alike store's, and a tree of the same bucket that must survive
-    for (const k of [
-      `stores/${id}/instapay/r.png`,
-      `stores/${id}/tax/card.pdf`,
-      `stores/${id}x/keep.pdf`,
-      `store-do-backups/${id}/keep.ndjson`,
-    ])
-      await e.STORE_BACKUPS.put(k, new Uint8Array([1]));
-    // a failed mail to one of its shoppers, and another store's
-    await failMessage('email:failed', id);
-    await failMessage('sms:failed', id);
-    await failMessage('email:failed', `${id}x`);
     const countObjects = async (prefix: string) =>
       (await e.MEDIA_BUCKET.list({ prefix })).objects.length;
     expect(await countObjects(`stores/${id}/`)).toBe(3);
@@ -546,6 +538,18 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
     // media: the prefix is empty, and the look-alike store is untouched
     expect(await countObjects(`stores/${id}/`)).toBe(0);
     expect(await countObjects(`stores/${id}x/`)).toBe(1);
+    // its private files (a transfer receipt, a tax paper), the look-alike store's, and a tree of the same bucket that must survive
+    for (const k of [
+      `stores/${id}/instapay/r.png`,
+      `stores/${id}/tax/card.pdf`,
+      `stores/${id}x/keep.pdf`,
+      `store-do-backups/${id}/keep.ndjson`,
+    ])
+      await e.STORE_BACKUPS.put(k, new Uint8Array([1]));
+    // a failed mail to one of its shoppers, and another store's
+    await failMessage('email:failed', id);
+    await failMessage('sms:failed', id);
+    await failMessage('email:failed', `${id}x`);
     expect(await privateLeft(`stores/${id}/`)).toBe(0);
     expect(await privateLeft(`stores/${id}x/`)).toBe(1);
     expect(await privateLeft(`store-do-backups/${id}/`)).toBe(1);
@@ -619,6 +623,11 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     // the delete DID commit (the store is retired) but nothing says "done": no audit, no e-mail, a pending marker, a P1
     expect((await directory(id))!.deleted_at).not.toBeNull();
     expect(actions(id)).not.toContain('STORE_DELETED_BY_OWNER');
+    // what the dead process never reached: a private file and a failed text are still there, and only the resumed run can remove them
+    await e.STORE_BACKUPS.put(`stores/${id}/instapay/r.png`, new Uint8Array([1]));
+    await failMessage('sms:failed', id);
+    expect(await privateLeft(`stores/${id}/`)).toBe(0);
+    expect(await failedOf('sms:failed', id)).toBe(0);
     expect(notices).not.toContain('executed');
     expect(await marker(id)).toMatchObject({ requestId: r.id, state: 'pending' });
     expect(alerts.sent.map(a => a.title)).toContain('Deleted store still holds personal data');
@@ -665,9 +674,6 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     expect((await directory(id))!.deleted_at).not.toBeNull();
     expect(await marker(id)).toMatchObject({ state: 'pending' });
     expect(actions(id)).not.toContain('STORE_DELETED_BY_OWNER');
-    // what the dead process never reached: a private file and a failed text are still there, and only the resumed run can remove them
-    await e.STORE_BACKUPS.put(`stores/${id}/instapay/r.png`, new Uint8Array([1]));
-    await failMessage('sms:failed', id);
     // the retry: a RESUMED run evicts the store's cached lookups too (slug and domain), as an idempotent erasure step
     const evicted = vi.spyOn(redis, 'delete');
     const retry = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
@@ -680,8 +686,6 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     expect(notices.filter(n => n === 'executed')).toHaveLength(1);
     expect(await marker(id)).toMatchObject({ state: 'complete' });
     expect(await mediaLeft(id)).toBe(0);
-    expect(await privateLeft(`stores/${id}/`)).toBe(0);
-    expect(await failedOf('sms:failed', id)).toBe(0);
   });
 
   it('a deletion sealed before the steps after the seal were noted: one repeat writes the real audit row and tells the owner, a second does nothing', async () => {
