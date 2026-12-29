@@ -787,7 +787,7 @@ function SharedProductCarousel({
                                     {price(carouselPricing.displayPrice)}
                                   </span>
                                   {carouselPricing.displayCompare && (
-                                    <span className="whitespace-nowrap text-sm text-muted-foreground line-through">
+                                    <span className="whitespace-nowrap text-xs text-muted-foreground line-through">
                                       {price(carouselPricing.displayCompare)}
                                     </span>
                                   )}

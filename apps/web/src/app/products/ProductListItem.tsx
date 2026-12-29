@@ -252,7 +252,7 @@ export function ProductListItem({
                   {formatPrice(pricing.displayPrice)}
                 </span>
                 {pricing.displayCompare && pricing.displayCompare > pricing.displayPrice && (
-                  <span className="text-sm text-muted-foreground line-through">
+                  <span className="text-xs text-muted-foreground line-through">
                     {formatPrice(pricing.displayCompare)}
                   </span>
                 )}
