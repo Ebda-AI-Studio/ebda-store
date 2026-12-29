@@ -21,6 +21,7 @@ import { sendAlert } from './alerts.service';
 import { alertUnbookedRefund } from './payment-providers/unbooked-refund-alert';
 import {
   allocatePartialReturn,
+  freeUnitDiscount,
   splitByPaymentMix,
   type AllocationLine,
 } from './accounting/posting/partial-return-allocation';
@@ -1852,7 +1853,14 @@ export class ReturnService {
           where: { orderId: returnRequest.orderId },
           // `price` is for the partial allocation below, not just the
           // full/partial decision.
-          select: { id: true, quantity: true, price: true, priceSource: true },
+          select: {
+            id: true,
+            productId: true,
+            quantity: true,
+            price: true,
+            priceSource: true,
+            freeQuantity: true,
+          },
         });
         orderLines = orderItems;
         const returnedQty = new Map<string, number>();
@@ -2389,7 +2397,14 @@ export class ReturnService {
         await storeDb(storeId)
       ).orderItem.findMany({
         where: { orderId: returnRequest.orderId },
-        select: { id: true, quantity: true, price: true, priceSource: true },
+        select: {
+          id: true,
+          productId: true,
+          quantity: true,
+          price: true,
+          priceSource: true,
+          freeQuantity: true,
+        },
       });
       const returnedQty = new Map<string, number>();
       for (const it of returnRequest.items) {
@@ -2850,6 +2865,7 @@ export class ReturnService {
       tax: order?.tax ?? 0,
       taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
       lines: orderLines,
+      bogoDiscount: freeUnitDiscount(orderLines, order?.discount ?? 0),
       prevQty,
       requested: items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity })),
       prevAdjustment,
@@ -2870,6 +2886,7 @@ export class ReturnService {
         tax: order?.tax ?? 0,
         taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
         lines: orderLines,
+        bogoDiscount: freeUnitDiscount(orderLines, order?.discount ?? 0),
         prevQty: new Map(),
         requested: [...prevQty].map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
         thisAdjustment: prevAdjustment,
@@ -3136,6 +3153,7 @@ export class ReturnService {
       tax: order?.tax ?? 0,
       taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
       lines: orderLines,
+      bogoDiscount: freeUnitDiscount(orderLines, order?.discount ?? 0),
       prevQty,
       requested: items.map(i => ({ orderItemId: i.orderItemId, quantity: i.quantity })),
       prevAdjustment,

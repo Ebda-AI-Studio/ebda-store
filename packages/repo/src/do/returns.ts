@@ -1,6 +1,11 @@
 import { MoneyError, type SyncSql } from './sync-sql';
 import { discountSplit } from './order-discount';
-import { allocatePartialReturn, splitByPaymentMix, type AllocationLine } from './return-allocation';
+import {
+  allocatePartialReturn,
+  freeUnitDiscount,
+  splitByPaymentMix,
+  type AllocationLine,
+} from './return-allocation';
 import {
   productReturnAdjustment,
   type ReturnLineInput,
@@ -136,8 +141,8 @@ function orderLines(db: SyncSql, storeId: string, orderId: string): OrderLine[] 
   const split = discountSplit(db, storeId, orderId);
   return db
     .all(
-      `SELECT id, product_id, variant_id, bundle_group_id, bundle_name, quantity, price, list_price, price_source,
-              price_tier_min_qty, tier_ladder, gold_snapshot, cost_price, product_name
+      `SELECT id, product_id, variant_id, bundle_group_id, bundle_name, quantity, free_quantity, price, list_price,
+              price_source, price_tier_min_qty, tier_ladder, gold_snapshot, cost_price, product_name
          FROM order_items WHERE order_id = ?1 ORDER BY rowid`,
       [orderId]
     )
@@ -157,6 +162,7 @@ function orderLines(db: SyncSql, storeId: string, orderId: string): OrderLine[] 
         bundleGroupId: (r.bundle_group_id as string | null) ?? null,
         bundleName: (r.bundle_name as string | null) ?? null,
         quantity: r.quantity as number,
+        freeQuantity: (r.free_quantity as number | null) ?? 0,
         price: r.price as number,
         listPrice: (r.list_price as number | null) ?? null,
         priceSource: (r.price_source as string | null) ?? null,
@@ -1129,6 +1135,8 @@ function allocateThisReturn(
   const base = {
     subtotal: order?.subtotal ?? 0,
     discount: order?.discount ?? 0,
+    // A pairing discount is recovered from returns before any money goes back (return-allocation.ts).
+    bogoDiscount: freeUnitDiscount(lines, order?.discount ?? 0),
     tax: order?.goodsTax ?? 0,
     taxIncludedInPrice: order?.taxIncludedInPrice ?? false,
   };
@@ -2080,6 +2088,7 @@ export function backorderCancelAllocation(
     tax: order.goodsTax,
     taxIncludedInPrice: order.taxIncludedInPrice,
     lines: orderLines(db, storeId, orderId).map(l => ({ ...l, priceSource: l.priceSource })),
+    bogoDiscount: freeUnitDiscount(orderLines(db, storeId, orderId), order.discount),
     prevQty,
     requested,
     prevAdjustment,
@@ -2181,6 +2190,7 @@ export function postPartialReturnJournal(
       tax: order.goodsTax,
       taxIncludedInPrice: order.taxIncludedInPrice,
       lines: lines.map(l => ({ ...l, priceSource: l.priceSource })),
+      bogoDiscount: freeUnitDiscount(lines, order.discount),
       prevQty,
       requested: a.items,
       prevAdjustment,

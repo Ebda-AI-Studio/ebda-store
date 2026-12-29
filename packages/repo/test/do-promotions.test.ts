@@ -138,6 +138,120 @@ const err = (fn: () => unknown): MoneyError => {
 const anon: Buyer = { kind: 'anonymous' };
 const NOW = 5_000_000;
 
+describe('DO buy one get one free promotions', () => {
+  function bogoFixture() {
+    const f = fixture();
+    // The baseline harness intentionally loads 0001; model the additive column for this adapter test.
+    // Production migration/default/backfill proof belongs to the dedicated data-step tests.
+    const columns = f.raw.prepare('PRAGMA table_info(promotions)').all();
+    if (!columns.some(c => c.name === 'buy_one_get_one_free')) {
+      f.x('ALTER TABLE promotions ADD COLUMN buy_one_get_one_free INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!columns.some(c => c.name === 'buy_one_get_one_mix_products')) {
+      f.x(
+        'ALTER TABLE promotions ADD COLUMN buy_one_get_one_mix_products INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+    f.promo('bogo', { type: 'fixed', value: 0, products: ['a'], categories: ['sale'] });
+    f.x("UPDATE promotions SET buy_one_get_one_free = 1 WHERE id = 'bogo'");
+    return f;
+  }
+  it('pairs within one product by default and across the cart only when the switch is on', () => {
+    const f = bogoFixture();
+    const cart = {
+      customerGroupId: null,
+      isFirstOrder: true,
+      cartItems: f.items(
+        ['a', 2, 1800],
+        ['b', 3, 300, ['sale']],
+        ['c', 2, 800, ['sale']],
+        ['outside', 100, 100]
+      ),
+    };
+    try {
+      // same product only: a frees one of its two (900), b one of its three (100), c one of its two (400)
+      expect(resolveBestPromotion(f.db, 's1', cart, NOW)).toMatchObject({
+        promotionId: 'bogo',
+        discount: 1400,
+      });
+      // the switch on is the older behaviour: one pool, the cheapest eligible units free
+      f.x("UPDATE promotions SET buy_one_get_one_mix_products = 1 WHERE id = 'bogo'");
+      expect(resolveBestPromotion(f.db, 's1', cart, NOW)).toMatchObject({
+        promotionId: 'bogo',
+        discount: 300,
+      });
+    } finally {
+      f.raw.close();
+    }
+  });
+  it('keeps dates, store isolation, corrupt-scope and customer gates', () => {
+    const f = bogoFixture();
+    const ctx = { customerGroupId: null, isFirstOrder: true, cartItems: f.items(['a', 2, 200]) };
+    try {
+      expect(resolveBestPromotion(f.db, 's2', ctx, NOW)).toBeNull();
+      f.x("UPDATE promotions SET starts_at = ? WHERE id = 'bogo'", NOW + 1);
+      expect(resolveBestPromotion(f.db, 's1', ctx, NOW)).toBeNull();
+      f.x("UPDATE promotions SET starts_at = NULL, first_order_only = 1 WHERE id = 'bogo'");
+      expect(resolveBestPromotion(f.db, 's1', { ...ctx, isFirstOrder: false }, NOW)).toBeNull();
+      // Only this in-memory fixture simulates legacy corruption; normal writes remain constrained.
+      f.raw.exec('PRAGMA ignore_check_constraints = ON');
+      try {
+        f.x(
+          "UPDATE promotions SET first_order_only = 0, scope_product_ids = 'broken' WHERE id = 'bogo'"
+        );
+      } finally {
+        f.raw.exec('PRAGMA ignore_check_constraints = OFF');
+      }
+      expect(resolveBestPromotion(f.db, 's1', ctx, NOW)).toBeNull();
+    } finally {
+      f.raw.close();
+    }
+  });
+  it('keeps best-of coupon selection and exact ties without stacking', () => {
+    const f = bogoFixture();
+    const ctx = {
+      storeId: 's1',
+      buyer: anon,
+      cartItems: f.items(['a', 1, 900], ['b', 1, 300, ['sale']]),
+      now: NOW,
+      couponType: 'fixed' as const,
+    };
+    try {
+      expect(resolvePromotions(f.db, { ...ctx, couponDiscount: 400 })).toMatchObject({
+        primaryDiscount: 400,
+        promotionDiscount: 0,
+        couponApplied: true,
+      });
+      // the cart is one unit of each of two products, so the default pairing gives nothing: the coupon takes it
+      expect(resolvePromotions(f.db, { ...ctx, couponDiscount: 300 })).toMatchObject({
+        primaryDiscount: 300,
+        promotionDiscount: 0,
+        appliedPromotionId: null,
+        couponApplied: true,
+      });
+      // with the switch on the cap is free, and the exact tie goes to the promotion
+      f.x("UPDATE promotions SET buy_one_get_one_mix_products = 1 WHERE id = 'bogo'");
+      expect(resolvePromotions(f.db, { ...ctx, couponDiscount: 300 })).toMatchObject({
+        primaryDiscount: 300,
+        promotionDiscount: 300,
+        appliedPromotionId: 'bogo',
+        couponApplied: false,
+      });
+      f.x("UPDATE promotions SET buy_one_get_one_free = 0 WHERE id = 'bogo'");
+      expect(
+        resolveBestPromotion(
+          f.db,
+          's1',
+          { customerGroupId: null, isFirstOrder: true, cartItems: ctx.cartItems },
+          NOW
+        )
+      ).toBeNull();
+    } finally {
+      f.raw.close();
+    }
+  });
+});
+
 describe('DO promotions: discount maths + best-of', () => {
   it('percentage uses Math.round (half up), max_discount caps, fixed clamps to the base', () => {
     const f = fixture();
@@ -151,7 +265,7 @@ describe('DO promotions: discount maths + best-of', () => {
         { customerGroupId: null, isFirstOrder: true, cartItems: ci },
         NOW
       )
-    ).toEqual({
+    ).toMatchObject({
       promotionId: 'pct',
       discount: 151,
     });
@@ -164,7 +278,7 @@ describe('DO promotions: discount maths + best-of', () => {
       { customerGroupId: null, isFirstOrder: true, cartItems: g.items(['p', 1, 1000]) },
       NOW
     );
-    expect(best).toEqual({ promotionId: 'fixed', discount: 1000 }); // fixed clamps to the 1000 base and beats the capped 100
+    expect(best).toMatchObject({ promotionId: 'fixed', discount: 1000 }); // fixed clamps to the 1000 base and beats the capped 100
     expect(computeDiscount('percentage', 15, null, 1005)).toBe(151);
   });
 
@@ -179,7 +293,7 @@ describe('DO promotions: discount maths + best-of', () => {
     f.promo('future', { value: 90, starts: NOW + 1 });
     f.promo('foreign', { value: 90, store: 's2' });
     const ctx = { customerGroupId: null, isFirstOrder: true, cartItems: f.items(['p', 1, 1000]) };
-    expect(resolveBestPromotion(f.db, 's1', ctx, NOW)).toEqual({
+    expect(resolveBestPromotion(f.db, 's1', ctx, NOW)).toMatchObject({
       promotionId: 'hi-prio-same',
       discount: 200,
     });

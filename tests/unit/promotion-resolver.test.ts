@@ -72,6 +72,63 @@ beforeEach(() => {
 });
 
 describe('resolveBestPromotion', () => {
+  it('resolves fixed-zero BOGO through the shared pairing math, same product by default', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'ordinary', type: 'fixed', value: 200 }),
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    // Two units of ONE product pair, and the cheaper unit is free: 300 beats the ordinary 200.
+    const paired = {
+      ...CTX,
+      cartItems: [
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 900 },
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 300 },
+      ],
+    };
+    expect(await resolveBestPromotion(STORE, paired)).toEqual({
+      promotionId: 'bogo',
+      discount: 300,
+      freeQuantities: [0, 1],
+    });
+    // One unit of each of two products pairs nothing, so the ordinary promotion wins.
+    const mixed = {
+      ...CTX,
+      cartItems: [
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 900 },
+        { productId: 'b', categoryIds: [], quantity: 1, lineTotal: 300 },
+      ],
+    };
+    expect(await resolveBestPromotion(STORE, mixed)).toEqual({
+      promotionId: 'ordinary',
+      discount: 200,
+      freeQuantities: [],
+    });
+    // The same mixed cart with the switch on is the older behaviour: the cap is free.
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({
+        id: 'bogo',
+        type: 'fixed',
+        value: 0,
+        buyOneGetOneFree: true,
+        buyOneGetOneMixProducts: true,
+      }),
+    ]);
+    expect(await resolveBestPromotion(STORE, mixed)).toEqual({
+      promotionId: 'bogo',
+      discount: 300,
+      freeQuantities: [0, 1],
+    });
+  });
+  it('retains priority order on an equal ordinary/BOGO discount', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'priority', type: 'fixed', value: 5000 }),
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    expect(await resolveBestPromotion(STORE, CTX)).toMatchObject({
+      promotionId: 'priority',
+      discount: 5000,
+    });
+  });
   it('returns null when no active promotions exist', async () => {
     mockPrisma.promotion.findMany.mockResolvedValue([]);
     expect(await resolveBestPromotion(STORE, CTX)).toBeNull();
@@ -85,7 +142,7 @@ describe('resolveBestPromotion', () => {
       promo({ id: 'B', priority: 5, value: 20 }), // 2000 piastres
     ]);
     const best = await resolveBestPromotion(STORE, CTX);
-    expect(best).toEqual({ promotionId: 'B', discount: 2000 });
+    expect(best).toMatchObject({ promotionId: 'B', discount: 2000 });
   });
 
   it('breaks ties by priority order (first eligible with max discount stands)', async () => {
@@ -96,7 +153,7 @@ describe('resolveBestPromotion', () => {
       promo({ id: 'B', priority: 5, value: 15 }), // 1500 piastres
     ]);
     const best = await resolveBestPromotion(STORE, CTX);
-    expect(best).toEqual({ promotionId: 'A', discount: 1500 });
+    expect(best).toMatchObject({ promotionId: 'A', discount: 1500 });
   });
 
   it('filters out ineligible promotions (customer-group mismatch)', async () => {
@@ -106,7 +163,7 @@ describe('resolveBestPromotion', () => {
       promo({ id: 'OK', priority: 1, value: 10 }), // 1000 piastres, eligible
     ]);
     const best = await resolveBestPromotion(STORE, CTX);
-    expect(best).toEqual({ promotionId: 'OK', discount: 1000 });
+    expect(best).toMatchObject({ promotionId: 'OK', discount: 1000 });
   });
 
   it('skips promotions whose computed discount is zero', async () => {
