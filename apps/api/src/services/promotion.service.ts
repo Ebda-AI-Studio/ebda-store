@@ -17,7 +17,11 @@ interface CreatePromotionData {
   descriptionAr?: string | null;
   type: 'percentage' | 'fixed' | 'free_shipping';
   value: number;
+  buyOneGetOneFree?: boolean;
+  buyOneGetOneMixProducts?: boolean;
   maxDiscount?: number | null;
+  maxRedemptionsTotal?: number | null;
+  maxRedemptionsPerCustomer?: number | null;
   priority?: number;
   isActive?: boolean;
   startsAt?: Date | null;
@@ -91,7 +95,13 @@ export class PromotionService {
   }
 
   static async create(storeId: string, data: CreatePromotionData) {
-    this.validateValue(data.type, data.value);
+    this.validatePromotion(
+      data.type,
+      data.value,
+      data.buyOneGetOneFree ?? false,
+      data.buyOneGetOneMixProducts ?? false,
+      data.maxDiscount ?? null
+    );
     await assertCustomerGroupInStore(storeId, data.customerGroupId); // BE:S-25
 
     const promotion = await (
@@ -105,7 +115,13 @@ export class PromotionService {
         descriptionAr: data.descriptionAr,
         type: data.type,
         value: data.value,
-        maxDiscount: data.maxDiscount,
+        buyOneGetOneFree: data.buyOneGetOneFree ?? false,
+        buyOneGetOneMixProducts: data.buyOneGetOneFree
+          ? (data.buyOneGetOneMixProducts ?? false)
+          : false,
+        maxDiscount: data.buyOneGetOneFree ? null : data.maxDiscount,
+        maxRedemptionsTotal: data.maxRedemptionsTotal ?? null,
+        maxRedemptionsPerCustomer: data.maxRedemptionsPerCustomer ?? null,
         priority: data.priority ?? 0,
         isActive: data.isActive ?? true,
         startsAt: data.startsAt,
@@ -130,7 +146,23 @@ export class PromotionService {
     // just the fields present in this request.
     const type = data.type ?? (existing.type as CreatePromotionData['type']);
     const value = data.value ?? existing.value;
-    this.validateValue(type, value);
+    const buyOneGetOneFree = data.buyOneGetOneFree ?? existing.buyOneGetOneFree ?? false;
+    const buyOneGetOneMixProducts =
+      data.buyOneGetOneMixProducts ?? existing.buyOneGetOneMixProducts ?? false;
+    const maxDiscount =
+      data.maxDiscount !== undefined ? data.maxDiscount : (existing.maxDiscount ?? null);
+    if (
+      existing.buyOneGetOneFree &&
+      data.buyOneGetOneFree === false &&
+      (data.type === undefined || data.value === undefined)
+    ) {
+      throw new AppError(
+        400,
+        'INVALID_VALUE',
+        'Disabling buy one, get one free requires an explicit discount type and value.'
+      );
+    }
+    this.validatePromotion(type, value, buyOneGetOneFree, buyOneGetOneMixProducts, maxDiscount);
     await assertCustomerGroupInStore(storeId, data.customerGroupId); // BE:S-25
 
     const promotion = await (
@@ -144,7 +176,12 @@ export class PromotionService {
         descriptionAr: data.descriptionAr,
         type: data.type,
         value: data.value,
+        buyOneGetOneFree: data.buyOneGetOneFree,
+        buyOneGetOneMixProducts:
+          data.buyOneGetOneFree === false ? false : data.buyOneGetOneMixProducts,
         maxDiscount: data.maxDiscount,
+        maxRedemptionsTotal: data.maxRedemptionsTotal,
+        maxRedemptionsPerCustomer: data.maxRedemptionsPerCustomer,
         priority: data.priority,
         isActive: data.isActive,
         startsAt: data.startsAt,
@@ -184,7 +221,27 @@ export class PromotionService {
     return updatedPromotion;
   }
 
-  private static validateValue(type: string, value: number) {
+  private static validatePromotion(
+    type: string,
+    value: number,
+    buyOneGetOneFree: boolean,
+    buyOneGetOneMixProducts: boolean,
+    maxDiscount: number | null
+  ) {
+    if (!buyOneGetOneFree && buyOneGetOneMixProducts) {
+      throw new AppError(
+        400,
+        'INVALID_VALUE',
+        'Mixing products while pairing is only available to buy one, get one free.'
+      );
+    }
+    if (buyOneGetOneFree && (type !== 'fixed' || value !== 0 || maxDiscount !== null)) {
+      throw new AppError(
+        400,
+        'INVALID_VALUE',
+        'Buy one, get one free requires fixed type, zero value and no maximum discount.'
+      );
+    }
     if (type === 'percentage' && (value < 0 || value > 100)) {
       throw new AppError(400, 'INVALID_VALUE', 'Percentage promotions must be 0-100.');
     }

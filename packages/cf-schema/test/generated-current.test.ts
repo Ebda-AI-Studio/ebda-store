@@ -69,8 +69,17 @@ describe('generated schema is current', () => {
       'cf-0021_hot_path_indexes',
       'cf-0022_backorder_fills',
       'cf-0023_gateway_payouts',
+      'cf-0024_promotion_buy_one_get_one_free',
+      'cf-0025_promotion_bogo_pairing_and_free_units',
+      'cf-0026_promotion_redemption_caps',
     ]);
     const sqlOf = (id: string) => STORE_MIGRATIONS.find(m => m.id === id)?.sql;
+    expect(sqlOf('cf-0024_promotion_buy_one_get_one_free')).toBe(
+      read('migrations/store/0024_promotion_buy_one_get_one_free.sql')
+    );
+    expect(read('migrations/store/0024_promotion_buy_one_get_one_free.sql')).toBe(
+      emitLateColumnsSql(out['store-do'], 24, 'StoreDO: columns added after 0001 (migration 24)')
+    );
     expect(sqlOf('cf-0017_books_outbox')).toBe(read('migrations/store/0017_books_outbox.sql'));
     expect(sqlOf('cf-0018_books_outbox_triggers')).toBe(
       read('migrations/store/0018_books_outbox_triggers.sql')

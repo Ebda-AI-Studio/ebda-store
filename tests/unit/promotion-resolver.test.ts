@@ -15,7 +15,7 @@ const { mockPrisma, mockLoadBuyerGroup } = vi.hoisted(() => ({
   mockPrisma: {
     promotion: { findMany: vi.fn() },
     customer: { findFirst: vi.fn() },
-    order: { count: vi.fn() },
+    order: { count: vi.fn(), groupBy: vi.fn() },
     user: { findUnique: vi.fn() },
   },
 }));
@@ -56,6 +56,8 @@ function promo(overrides: Record<string, unknown>) {
     type: 'percentage',
     value: 10,
     maxDiscount: null,
+    maxRedemptionsTotal: null,
+    maxRedemptionsPerCustomer: null,
     customerGroupId: null,
     firstOrderOnly: false,
     minOrderAmount: null,
@@ -72,6 +74,63 @@ beforeEach(() => {
 });
 
 describe('resolveBestPromotion', () => {
+  it('resolves fixed-zero BOGO through the shared pairing math, same product by default', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'ordinary', type: 'fixed', value: 200 }),
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    // Two units of ONE product pair, and the cheaper unit is free: 300 beats the ordinary 200.
+    const paired = {
+      ...CTX,
+      cartItems: [
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 900 },
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 300 },
+      ],
+    };
+    expect(await resolveBestPromotion(STORE, paired)).toEqual({
+      promotionId: 'bogo',
+      discount: 300,
+      freeQuantities: [0, 1],
+    });
+    // One unit of each of two products pairs nothing, so the ordinary promotion wins.
+    const mixed = {
+      ...CTX,
+      cartItems: [
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 900 },
+        { productId: 'b', categoryIds: [], quantity: 1, lineTotal: 300 },
+      ],
+    };
+    expect(await resolveBestPromotion(STORE, mixed)).toEqual({
+      promotionId: 'ordinary',
+      discount: 200,
+      freeQuantities: [],
+    });
+    // The same mixed cart with the switch on is the older behaviour: the cap is free.
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({
+        id: 'bogo',
+        type: 'fixed',
+        value: 0,
+        buyOneGetOneFree: true,
+        buyOneGetOneMixProducts: true,
+      }),
+    ]);
+    expect(await resolveBestPromotion(STORE, mixed)).toEqual({
+      promotionId: 'bogo',
+      discount: 300,
+      freeQuantities: [0, 1],
+    });
+  });
+  it('retains priority order on an equal ordinary/BOGO discount', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'priority', type: 'fixed', value: 5000 }),
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    expect(await resolveBestPromotion(STORE, CTX)).toMatchObject({
+      promotionId: 'priority',
+      discount: 5000,
+    });
+  });
   it('returns null when no active promotions exist', async () => {
     mockPrisma.promotion.findMany.mockResolvedValue([]);
     expect(await resolveBestPromotion(STORE, CTX)).toBeNull();
@@ -85,7 +144,7 @@ describe('resolveBestPromotion', () => {
       promo({ id: 'B', priority: 5, value: 20 }), // 2000 piastres
     ]);
     const best = await resolveBestPromotion(STORE, CTX);
-    expect(best).toEqual({ promotionId: 'B', discount: 2000 });
+    expect(best).toMatchObject({ promotionId: 'B', discount: 2000 });
   });
 
   it('breaks ties by priority order (first eligible with max discount stands)', async () => {
@@ -96,7 +155,7 @@ describe('resolveBestPromotion', () => {
       promo({ id: 'B', priority: 5, value: 15 }), // 1500 piastres
     ]);
     const best = await resolveBestPromotion(STORE, CTX);
-    expect(best).toEqual({ promotionId: 'A', discount: 1500 });
+    expect(best).toMatchObject({ promotionId: 'A', discount: 1500 });
   });
 
   it('filters out ineligible promotions (customer-group mismatch)', async () => {
@@ -106,7 +165,7 @@ describe('resolveBestPromotion', () => {
       promo({ id: 'OK', priority: 1, value: 10 }), // 1000 piastres, eligible
     ]);
     const best = await resolveBestPromotion(STORE, CTX);
-    expect(best).toEqual({ promotionId: 'OK', discount: 1000 });
+    expect(best).toMatchObject({ promotionId: 'OK', discount: 1000 });
   });
 
   it('skips promotions whose computed discount is zero', async () => {
@@ -188,6 +247,92 @@ describe('resolveCustomerContext', () => {
         deletedAt: null,
         status: { not: 'cancelled' },
       },
+    });
+  });
+});
+
+describe('redemption caps', () => {
+  const buyer = { customerId: 'cust-1', phone: null, email: null };
+
+  it('skips an offer that has used up its total allowance and applies the next best', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'capped', type: 'fixed', value: 5000, maxRedemptionsTotal: 10 }),
+      promo({ id: 'open', type: 'fixed', value: 2000 }),
+    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'capped', _count: 10 }]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({
+      promotionId: 'open',
+      discount: 2000,
+    });
+  });
+
+  it('applies a capped offer while it is under its total allowance', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'capped', type: 'fixed', value: 5000, maxRedemptionsTotal: 10 }),
+      promo({ id: 'open', type: 'fixed', value: 2000 }),
+    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'capped', _count: 9 }]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({
+      promotionId: 'capped',
+      discount: 5000,
+    });
+  });
+
+  it('skips a per-customer-capped offer once THIS buyer has used it up', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'perCustomer', type: 'fixed', value: 5000, maxRedemptionsPerCustomer: 1 }),
+    ]);
+    mockPrisma.order.groupBy
+      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: 4 }])
+      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: 1 }]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toBeNull();
+  });
+
+  it('does not hand out a per-customer-capped offer to a buyer it cannot identify', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'perCustomer', type: 'fixed', value: 5000, maxRedemptionsPerCustomer: 1 }),
+    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'perCustomer', _count: 4 }]);
+    expect(await resolveBestPromotion(STORE, CTX, {})).toBeNull();
+  });
+
+  it('does not query usage at all when no offer is capped', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'open', type: 'fixed', value: 2000 }),
+    ]);
+    expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({ promotionId: 'open' });
+    expect(mockPrisma.order.groupBy).not.toHaveBeenCalled();
+  });
+});
+
+describe('a pairing offer before the quantity that triggers it', () => {
+  // ONE unit: the pairing has freed nothing yet.
+  const ONE: TargetingCtx = {
+    customerGroupId: 'g1',
+    isFirstOrder: true,
+    cartItems: [{ productId: 'p1', categoryIds: ['c1'], quantity: 1, lineTotal: 5000 }],
+  };
+
+  it('is returned with a zero discount so the storefront can name it', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    // One unit of one product pairs nothing yet: no money, but it is still the offer on this product.
+    expect(await resolveBestPromotion(STORE, ONE, { customerId: 'cust-1' })).toEqual({
+      promotionId: 'bogo',
+      discount: 0,
+      freeQuantities: [0],
+    });
+  });
+
+  it('never outranks an offer that actually discounts the cart', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true, priority: 5 }),
+      promo({ id: 'ten', type: 'percentage', value: 10 }),
+    ]);
+    expect(await resolveBestPromotion(STORE, ONE, { customerId: 'cust-1' })).toMatchObject({
+      promotionId: 'ten',
+      discount: 500,
     });
   });
 });

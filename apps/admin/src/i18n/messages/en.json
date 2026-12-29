@@ -3256,6 +3256,10 @@
       "type": "Discount type",
       "typePercentage": "Percentage",
       "typeFixed": "Fixed amount",
+      "typeBuyOneGetOne": "Buy one, get one free",
+      "buyOneGetOneNoScopeWarning": "No products and no categories are selected, so this offer applies to the WHOLE shop. Pick the products or categories it should cover, or leave it as it is if that is what you want.",
+      "mixProductsLabel": "Let different products pair (off: each pair must be the same product)",
+      "buyOneGetOneHelp": "For every two units of the same product in the cart, the cheapest is free. Four units get two free. Turn the switch below on to let different products pair. This offer does not stack with a coupon.",
       "valueLabelPercentage": "Value (%)",
       "valueLabelFixed": "Value (EGP)",
       "valuePercentage": "{value}%",
@@ -3304,7 +3308,11 @@
         "confirmLabel": "Delete promotion"
       },
       "addFirst": "Add your first promotion",
-      "rowMenu": "Options for promotion {name}"
+      "rowMenu": "Options for promotion {name}",
+      "maxRedemptionsTotal": "Maximum uses in total",
+      "maxRedemptionsTotalHint": "Leave empty for unlimited.",
+      "maxRedemptionsPerCustomer": "Maximum uses per customer",
+      "maxRedemptionsPerCustomerHint": "Leave empty for unlimited. A shopper we cannot identify (no phone and no email) does not get an offer that is limited per customer."
     }
   },
   "bundles": {

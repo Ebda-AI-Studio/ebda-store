@@ -53,7 +53,8 @@ describe('offers aimed at a customer group', () => {
     const { who, best } = await offerFor(true);
 
     expect(who.customerGroupId).toBe('g1');
-    expect(best).toEqual({ promotionId: 'group-offer', discount: 1000 });
+    // The resolver now always reports the free-unit record, empty for a percentage offer.
+    expect(best).toEqual({ promotionId: 'group-offer', discount: 1000, freeQuantities: [] });
   });
 
   it('do not reach a member of a paused group', async () => {

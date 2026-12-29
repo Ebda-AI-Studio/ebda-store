@@ -181,7 +181,8 @@ const ALLOW: Record<string, AllowEntry> = {
   'services/accounting/posting/partial-return-allocation.ts': {
     category: 'persisted',
     reason: 'allocation over persisted lines',
-    reads: { allocatePartialReturn: 5 }, // + the discount-eligible gross (final review P2-2)
+    // + the discount-eligible gross (final review P2-2), + the BOGO free-unit refund math (#1910)
+    reads: { allocatePartialReturn: 7, freeUnitDiscount: 1 },
   },
   'services/email-templates/order-confirmation.ts': {
     category: 'persisted',

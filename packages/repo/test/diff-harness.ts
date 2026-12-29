@@ -20,6 +20,9 @@ const STORE_SQL = [
   '0013_order_delivery_unset.sql',
   '0015_newsletter_welcome_email_status.sql',
   '0019_ai_write_marks.sql',
+  '0024_promotion_buy_one_get_one_free.sql',
+  '0025_promotion_bogo_pairing_and_free_units.sql',
+  '0026_promotion_redemption_caps.sql',
 ]
   .map(f => fs.readFileSync(path.join(here, '../../cf-schema/migrations/store', f), 'utf8'))
   .join('\n');

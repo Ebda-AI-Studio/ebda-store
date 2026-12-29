@@ -1561,6 +1561,11 @@ export class OrderService {
       lineTotal: lineUnit(item).unitMinor * item.quantity,
       eligible: eligibleForCoupon(lineUnit(item)),
     }));
+    // The promotion snapshot is aligned with these ids, so a pairing offer can be written back onto the
+    // exact cart line it gave away (order_items.free_quantity).
+    const promoLineItemIds = cart.items
+      .filter(item => eligibleForCoupon(lineUnit(item)))
+      .map(item => item.id);
     const cartItems = looseCartItems
       .filter(item => item.eligible)
       .map(({ eligible: _eligible, ...item }) => item);
@@ -1782,7 +1787,11 @@ export class OrderService {
     // free_shipping is not an accepted promotion type (rejected at the admin
     // schema boundary) — only value-bearing percentage/fixed promotions are
     // ever resolved here. free_shipping COUPONS are unrelated and still work.
-    const bestPromo = await resolveBestPromotion(storeId, targetingCtx);
+    const bestPromo = await resolveBestPromotion(storeId, targetingCtx, {
+      customerId: customerId ?? null,
+      phone: idPhone,
+      email: idEmail,
+    });
     const promotionDiscount = bestPromo ? bestPromo.discount : 0;
 
     const primaryDiscount = Math.max(couponDiscount, promotionDiscount);
@@ -1793,6 +1802,15 @@ export class OrderService {
       bestPromo && promotionDiscount >= couponDiscount && promotionDiscount > 0
         ? bestPromo.promotionId
         : null;
+    // Which units the winning pairing offer gave away, by cart line. Only the lever that actually applied can
+    // have given anything away: a coupon that beat the promotion leaves every unit paid for.
+    const freeUnitsByItemId = new Map<string, number>();
+    if (appliedPromotionId && bestPromo) {
+      bestPromo.freeQuantities.forEach((free, index) => {
+        const itemId = promoLineItemIds[index];
+        if (itemId && free > 0) freeUnitsByItemId.set(itemId, free);
+      });
+    }
     // The coupon was actually applied (→ consume its usage) when it is a
     // free-shipping coupon (always acts on the shipping line) OR its discount
     // matched-or-beat any competing promotion. If a promotion strictly
@@ -2433,6 +2451,10 @@ export class OrderService {
                     personalisation: item.note ?? null,
                     sku: item.product.sku,
                     quantity: item.quantity,
+                    // Units of this line the applied buy-one-get-one promotion gave away (0 for every other
+                    // order). A return refunds these nothing and the paid units in full: see
+                    // partial-return-allocation.ts.
+                    freeQuantity: freeUnitsByItemId.get(item.id) ?? 0,
                     // Charge the chosen variant's price (fall back to the parent
                     // product for variant-less products). Persisting product.price
                     // here undercharged every variant at the parent (lowest) price.

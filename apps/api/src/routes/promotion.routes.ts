@@ -43,7 +43,11 @@ export const createSchema = z.object({
   descriptionAr: z.string().max(2000).nullish(),
   type: z.enum(['percentage', 'fixed']),
   value: z.number().int().min(0),
+  buyOneGetOneFree: z.boolean().optional(),
+  buyOneGetOneMixProducts: z.boolean().optional(),
   maxDiscount: z.number().int().min(0).nullish(),
+  maxRedemptionsTotal: z.number().int().min(1).nullish(),
+  maxRedemptionsPerCustomer: z.number().int().min(1).nullish(),
   priority: z.number().int().min(0).max(1000).optional(),
   isActive: z.boolean().optional(),
   startsAt: z.coerce.date().nullish(),
@@ -281,12 +285,36 @@ const makePreviewHandler =
         ...(await resolveCustomerContext(storeId, { phone, email }, buyer)),
         cartItems,
       };
-      const best = await resolveBestPromotion(storeId, ctx);
+      const best = await resolveBestPromotion(storeId, ctx, {
+        customerId: null,
+        phone,
+        email,
+      });
 
+      // Name the offer, not just its amount: the PDP and the cart can then say "buy one, get one free"
+      // before the shopper reaches the quantity that triggers it. The name is the merchant's own, so the
+      // storefront shows what they wrote rather than a label we invent.
+      const offer = best
+        ? await (
+            await storeDb(storeId)
+          ).promotion.findUnique({
+            where: { id: best.promotionId },
+            select: { name: true, nameAr: true, type: true, buyOneGetOneFree: true },
+          })
+        : null;
       res.json({
         success: true,
         data: {
-          promotion: best ? { id: best.promotionId, discount: best.discount } : null,
+          promotion: best
+            ? {
+                id: best.promotionId,
+                discount: best.discount,
+                name: offer?.name ?? null,
+                nameAr: offer?.nameAr ?? null,
+                buyOneGetOneFree: offer?.buyOneGetOneFree ?? false,
+                freeUnits: best.freeQuantities,
+              }
+            : null,
         },
       });
     } catch (error) {

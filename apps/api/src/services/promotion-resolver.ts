@@ -6,7 +6,7 @@
  * layer only queries Prisma and feeds it a fully-resolved context.
  */
 import { storeDb } from '../lib/repo-factory';
-import { matchesTargeting, computeDiscount, TargetingCtx } from './promotion-targeting';
+import { promotionCartDiscount, type TargetingCtx } from '@ebda/shared';
 import { loadBuyerGroup } from './price-resolver.service';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 
@@ -61,6 +61,96 @@ export async function resolveCustomerContext(
   return { customerGroupId, isFirstOrder: priorCount === 0 };
 }
 
+/** Who is asking, for per-customer redemption caps. The same identity the coupon per-customer limit counts by. */
+interface PromotionLimitsIdentity {
+  customerId?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+interface CappedPromotion {
+  id: string;
+  maxRedemptionsTotal: number | null;
+  maxRedemptionsPerCustomer: number | null;
+}
+
+/**
+ * How many LIVE orders already applied each capped promotion: the total, and how many of them were this buyer's.
+ *
+ * `mine` is null when the buyer cannot be identified at all (a guest with no phone and no email). A per-customer cap
+ * cannot be counted for them, so `overCap` fails CLOSED for that buyer: the capped offer simply does not apply and the
+ * order still checks out, which is the difference from a coupon (there the buyer asked for the code and is refused with
+ * COUPON_NEEDS_CONTACT; here the offer applies itself, so a silent skip is the only behaviour that cannot leak the cap).
+ * Cancelled, refunded and soft-deleted orders do not count, the same rule the coupon limit uses.
+ */
+async function countPromotionRedemptions(
+  storeId: string,
+  promos: CappedPromotion[],
+  who?: PromotionLimitsIdentity
+): Promise<{ total: Map<string, number>; mine: Map<string, number> | null }> {
+  const total = new Map<string, number>();
+  if (promos.length === 0) return { total, mine: new Map() };
+  const db = await storeDb(storeId);
+  const ids = promos.map(p => p.id);
+
+  // Contextually typed at the call site, so `status.notIn` narrows to the enum rather than widening to string[].
+  const rows = await db.order.groupBy({
+    by: ['appliedPromotionId'],
+    where: {
+      storeId,
+      appliedPromotionId: { in: ids },
+      deletedAt: null,
+      status: { notIn: ['cancelled', 'refunded'] },
+    },
+    _count: true,
+  });
+  for (const row of rows) if (row.appliedPromotionId) total.set(row.appliedPromotionId, row._count);
+
+  if (!promos.some(p => p.maxRedemptionsPerCustomer != null)) return { total, mine: new Map() };
+
+  const customerId = who?.customerId || null;
+  const phone = who?.phone?.trim() || null;
+  const email = who?.email?.trim().toLowerCase() || null;
+  if (!customerId && !phone && !email) return { total, mine: null };
+
+  const mine = new Map<string, number>();
+  const mineRows = await db.order.groupBy({
+    by: ['appliedPromotionId'],
+    where: {
+      storeId,
+      appliedPromotionId: { in: ids },
+      deletedAt: null,
+      status: { notIn: ['cancelled', 'refunded'] },
+      ...(customerId
+        ? { customerId }
+        : {
+            OR: [
+              ...(phone ? [{ shippingAddress: { path: ['phone'], equals: phone } }] : []),
+              ...(email ? [{ shippingAddress: { path: ['email'], equals: email } }] : []),
+            ],
+          }),
+    },
+    _count: true,
+  });
+  for (const row of mineRows)
+    if (row.appliedPromotionId) mine.set(row.appliedPromotionId, row._count);
+  return { total, mine };
+}
+
+/** True when this buyer may no longer redeem the offer. NULL caps mean unlimited. */
+function overCap(
+  p: CappedPromotion,
+  usage: { total: Map<string, number>; mine: Map<string, number> | null }
+): boolean {
+  if (p.maxRedemptionsTotal !== null && (usage.total.get(p.id) ?? 0) >= p.maxRedemptionsTotal)
+    return true;
+  if (p.maxRedemptionsPerCustomer !== null) {
+    if (usage.mine === null) return true; // unidentifiable buyer: never hand out a per-customer-capped offer
+    if ((usage.mine.get(p.id) ?? 0) >= p.maxRedemptionsPerCustomer) return true;
+  }
+  return false;
+}
+
 /**
  * Pick the single best automatic promotion for a cart. Only value-bearing
  * promotions (percentage/fixed) are considered here — `free_shipping`
@@ -70,8 +160,9 @@ export async function resolveCustomerContext(
  */
 export async function resolveBestPromotion(
   storeId: string,
-  ctx: TargetingCtx
-): Promise<{ promotionId: string; discount: number } | null> {
+  ctx: TargetingCtx,
+  who?: PromotionLimitsIdentity
+): Promise<{ promotionId: string; discount: number; freeQuantities: number[] } | null> {
   const now = new Date();
   const promos = await (
     await storeDb(storeId)
@@ -88,14 +179,31 @@ export async function resolveBestPromotion(
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
   });
 
-  let best: { promotionId: string; discount: number } | null = null;
+  // Redemption caps: an offer that has used up its total (or this buyer's) allowance is not a candidate, so the next
+  // best eligible offer applies instead of the cart silently losing its discount.
+  const capped = promos.filter(
+    p => p.maxRedemptionsTotal != null || p.maxRedemptionsPerCustomer != null
+  );
+  const usage = await countPromotionRedemptions(storeId, capped, who);
+
+  let best: { promotionId: string; discount: number; freeQuantities: number[] } | null = null;
+  // A pairing offer that is eligible but has not freed anything YET (one unit of a buy-one-get-one) is kept aside:
+  // the storefront names the offer before the shopper reaches the quantity that triggers it, and a zero discount
+  // costs nothing anywhere (checkout only records an applied promotion when the discount is above zero).
+  let pending: { promotionId: string; discount: number; freeQuantities: number[] } | null = null;
   for (const p of promos) {
-    const r = matchesTargeting(p, ctx);
+    if (overCap(p, usage)) continue;
+    const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
-    const discount = computeDiscount(p.type, p.value, p.maxDiscount, r.matchingSubtotal);
-    if (discount <= 0) continue;
+    const discount = r.discount;
+    if (discount <= 0) {
+      if (!pending && p.buyOneGetOneFree)
+        pending = { promotionId: p.id, discount: 0, freeQuantities: r.freeQuantities ?? [] };
+      continue;
+    }
     // priority already ordered desc; first eligible with max discount stands.
-    if (!best || discount > best.discount) best = { promotionId: p.id, discount };
+    if (!best || discount > best.discount)
+      best = { promotionId: p.id, discount, freeQuantities: r.freeQuantities ?? [] };
   }
-  return best;
+  return best ?? pending;
 }

@@ -63,6 +63,7 @@ import {
   computeDiscount,
   couponCartDiscount,
   matchesTargeting,
+  promotionCartDiscount,
   type CartItemForTargeting,
   type Targeting,
   type TargetingCtx,
@@ -177,6 +178,83 @@ function strList(raw: unknown): string[] | null {
 export interface BestPromotion {
   promotionId: string;
   discount: number;
+  /** Units the offer gave away, index-aligned with `ctx.cartItems` (buy-one-get-one only; empty otherwise). */
+  freeQuantities: number[];
+}
+
+interface CapUsage {
+  total: Map<string, number>;
+  /** null when the buyer cannot be identified at all, which makes a per-customer cap uncountable (fail closed). */
+  mine: Map<string, number> | null;
+}
+
+/**
+ * Live redemptions of each capped promotion: the total, and this buyer's. Cancelled and refunded orders do not count,
+ * the same rule the coupon per-customer limit uses. Mirrors countPromotionRedemptions in
+ * apps/api/src/services/promotion-resolver.ts; the two must agree, and the parity is what the money tests pin.
+ */
+function countPromotionRedemptions(
+  db: SyncSql,
+  storeId: string,
+  promos: Record<string, unknown>[],
+  who?: CustomerIdentity
+): CapUsage {
+  const total = new Map<string, number>();
+  const capped = promos.filter(
+    p => p.max_redemptions_total != null || p.max_redemptions_per_customer != null
+  );
+  if (capped.length === 0) return { total, mine: new Map() };
+  const ids = capped.map(p => String(p.id));
+  const marks = ids.map(() => '?').join(',');
+  const live = `store_id = ? AND applied_promotion_id IN (${marks}) AND deleted_at IS NULL AND status NOT IN ('cancelled', 'refunded')`;
+
+  for (const row of db.all(
+    `SELECT applied_promotion_id AS id, COUNT(*) AS n FROM orders WHERE ${live} GROUP BY applied_promotion_id`,
+    [storeId, ...ids]
+  ))
+    total.set(String(row.id), Number(row.n));
+
+  if (!capped.some(p => p.max_redemptions_per_customer != null)) return { total, mine: new Map() };
+
+  const customerId = who?.customerId ?? null;
+  const phone = who?.phone?.trim() || null;
+  const email = who?.email?.trim().toLowerCase() || null;
+  if (!customerId && !phone && !email) return { total, mine: null };
+
+  const conds: string[] = [];
+  const args: unknown[] = [];
+  if (customerId) {
+    conds.push('customer_id = ?');
+    args.push(customerId);
+  } else {
+    if (phone) {
+      conds.push("json_extract(shipping_address, '$.phone') = ?");
+      args.push(phone);
+    }
+    if (email) {
+      conds.push("lower(json_extract(shipping_address, '$.email')) = ?");
+      args.push(email);
+    }
+  }
+  const mine = new Map<string, number>();
+  for (const row of db.all(
+    `SELECT applied_promotion_id AS id, COUNT(*) AS n FROM orders WHERE ${live} AND (${conds.join(' OR ')}) GROUP BY applied_promotion_id`,
+    [storeId, ...ids, ...args]
+  ))
+    mine.set(String(row.id), Number(row.n));
+  return { total, mine };
+}
+
+/** True when this buyer may no longer redeem the offer. A NULL cap means unlimited. */
+function overCap(p: Record<string, unknown>, usage: CapUsage): boolean {
+  const totalCap = p.max_redemptions_total as number | null;
+  const perCap = p.max_redemptions_per_customer as number | null;
+  if (totalCap != null && (usage.total.get(String(p.id)) ?? 0) >= totalCap) return true;
+  if (perCap != null) {
+    if (usage.mine === null) return true; // unidentifiable buyer: never hand out a per-customer-capped offer
+    if ((usage.mine.get(String(p.id)) ?? 0) >= perCap) return true;
+  }
+  return false;
 }
 
 /**
@@ -188,7 +266,8 @@ export function resolveBestPromotion(
   db: SyncSql,
   storeId: string,
   ctx: TargetingCtx,
-  at?: number
+  at?: number,
+  who?: CustomerIdentity
 ): BestPromotion | null {
   id(storeId, 'storeId');
   const t = now(at);
@@ -203,14 +282,28 @@ export function resolveBestPromotion(
       ORDER BY priority DESC, created_at DESC, id`,
     [storeId, t, t]
   );
+  // A capped-out offer is not a candidate, so the next best eligible offer applies instead of the cart silently
+  // losing its discount.
+  const usage = countPromotionRedemptions(db, storeId, promos, who);
+
   let best: BestPromotion | null = null;
+  // Eligible but nothing freed YET (one unit of a buy-one-get-one): kept aside so the storefront can name the offer
+  // before the quantity that triggers it. A zero discount changes nothing in checkout.
+  let pending: BestPromotion | null = null;
   for (const p of promos) {
+    if (overCap(p, usage)) continue;
     const scopeProductIds = strList(p.scope_product_ids);
     const scopeCategoryIds = strList(p.scope_category_ids);
     if (scopeProductIds === null || scopeCategoryIds === null) continue; // corrupt scope: skip, never widen
     if (p.type !== 'percentage' && p.type !== 'fixed') continue;
-    const r = matchesTargeting(
+    const r = promotionCartDiscount(
       {
+        type: p.type,
+        value: p.value as number,
+        maxDiscount: (p.max_discount as number | null) ?? null,
+        buyOneGetOneFree: p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true,
+        buyOneGetOneMixProducts:
+          p.buy_one_get_one_mix_products === 1 || p.buy_one_get_one_mix_products === true,
         customerGroupId: (p.customer_group_id as string | null) ?? null,
         firstOrderOnly: p.first_order_only === 1,
         minOrderAmount: (p.min_order_amount as number | null) ?? null,
@@ -221,17 +314,21 @@ export function resolveBestPromotion(
       ctx
     );
     if (!r.eligible) continue;
-    let discount = computeDiscount(
-      p.type,
-      p.value as number,
-      (p.max_discount as number | null) ?? null,
-      r.matchingSubtotal
-    );
-    discount = Math.min(discount, r.matchingSubtotal); // an out-of-range stored percentage cannot over-discount
-    if (!Number.isFinite(discount) || discount <= 0) continue;
-    if (!best || discount > best.discount) best = { promotionId: p.id as string, discount };
+    const discount = r.discount;
+    if (!Number.isFinite(discount) || discount <= 0) {
+      const bogo = p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true;
+      if (!pending && bogo && Number.isFinite(discount) && discount === 0)
+        pending = {
+          promotionId: String(p.id),
+          discount: 0,
+          freeQuantities: r.freeQuantities ?? [],
+        };
+      continue;
+    }
+    if (!best || discount > best.discount)
+      best = { promotionId: p.id as string, discount, freeQuantities: r.freeQuantities ?? [] };
   }
-  return best;
+  return best ?? pending;
 }
 
 export interface PromotionsCtx extends CustomerIdentity {
@@ -253,6 +350,8 @@ export interface PromotionsResult {
   appliedPromotionId: string | null;
   /** orders.promotion_discount: the promotion's discount when it applied, else 0. */
   promotionDiscount: number;
+  /** Units the APPLIED offer gave away, index-aligned with `ctx.cartItems`. Empty when no promotion applied. */
+  freeQuantities: number[];
   /** whether the coupon was actually applied (consume its redemption / persist its code and discount). */
   couponApplied: boolean;
   /** orders.coupon_discount: the coupon's discount when it applied, else 0. */
@@ -272,7 +371,8 @@ export function resolvePromotions(db: SyncSql, ctx: PromotionsCtx): PromotionsRe
     db,
     ctx.storeId,
     { ...cust, cartItems: ctx.cartItems },
-    ctx.now
+    ctx.now,
+    { customerId: ctx.customerId, phone: ctx.phone, email: ctx.email }
   );
   const promoDiscount = best ? best.discount : 0;
   const primaryDiscount = Math.max(couponDiscount, promoDiscount);
@@ -290,6 +390,7 @@ export function resolvePromotions(db: SyncSql, ctx: PromotionsCtx): PromotionsRe
     primaryDiscount,
     appliedPromotionId,
     promotionDiscount: appliedPromotionId ? promoDiscount : 0,
+    freeQuantities: appliedPromotionId ? (best?.freeQuantities ?? []) : [],
     couponApplied,
     couponDiscount: couponApplied ? couponDiscount : 0,
   };
