@@ -245,7 +245,7 @@ export default function DahabProductCard({
               {formatPrice(pricing.displayPrice)}
             </span>
             {pricing.displayCompare && pricing.displayCompare > pricing.displayPrice && (
-              <span className="text-xs text-muted-foreground/70 line-through">
+              <span className="text-xs text-muted-foreground line-through">
                 <span className="sr-only">{t('Was', 'كان')} </span>
                 {formatPrice(pricing.displayCompare)}
               </span>
