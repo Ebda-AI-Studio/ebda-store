@@ -182,6 +182,81 @@ export interface BestPromotion {
   freeQuantities: number[];
 }
 
+interface CapUsage {
+  total: Map<string, number>;
+  /** null when the buyer cannot be identified at all, which makes a per-customer cap uncountable (fail closed). */
+  mine: Map<string, number> | null;
+}
+
+/**
+ * Live redemptions of each capped promotion: the total, and this buyer's. Cancelled and refunded orders do not count,
+ * the same rule the coupon per-customer limit uses. Mirrors countPromotionRedemptions in
+ * apps/api/src/services/promotion-resolver.ts; the two must agree, and the parity is what the money tests pin.
+ */
+function countPromotionRedemptions(
+  db: SyncSql,
+  storeId: string,
+  promos: Record<string, unknown>[],
+  who?: CustomerIdentity
+): CapUsage {
+  const total = new Map<string, number>();
+  const capped = promos.filter(
+    p => p.max_redemptions_total != null || p.max_redemptions_per_customer != null
+  );
+  if (capped.length === 0) return { total, mine: new Map() };
+  const ids = capped.map(p => String(p.id));
+  const marks = ids.map(() => '?').join(',');
+  const live = `store_id = ? AND applied_promotion_id IN (${marks}) AND deleted_at IS NULL AND status NOT IN ('cancelled', 'refunded')`;
+
+  for (const row of db.all(
+    `SELECT applied_promotion_id AS id, COUNT(*) AS n FROM orders WHERE ${live} GROUP BY applied_promotion_id`,
+    [storeId, ...ids]
+  ))
+    total.set(String(row.id), Number(row.n));
+
+  if (!capped.some(p => p.max_redemptions_per_customer != null)) return { total, mine: new Map() };
+
+  const customerId = who?.customerId ?? null;
+  const phone = who?.phone?.trim() || null;
+  const email = who?.email?.trim().toLowerCase() || null;
+  if (!customerId && !phone && !email) return { total, mine: null };
+
+  const conds: string[] = [];
+  const args: unknown[] = [];
+  if (customerId) {
+    conds.push('customer_id = ?');
+    args.push(customerId);
+  } else {
+    if (phone) {
+      conds.push("json_extract(shipping_address, '$.phone') = ?");
+      args.push(phone);
+    }
+    if (email) {
+      conds.push("lower(json_extract(shipping_address, '$.email')) = ?");
+      args.push(email);
+    }
+  }
+  const mine = new Map<string, number>();
+  for (const row of db.all(
+    `SELECT applied_promotion_id AS id, COUNT(*) AS n FROM orders WHERE ${live} AND (${conds.join(' OR ')}) GROUP BY applied_promotion_id`,
+    [storeId, ...ids, ...args]
+  ))
+    mine.set(String(row.id), Number(row.n));
+  return { total, mine };
+}
+
+/** True when this buyer may no longer redeem the offer. A NULL cap means unlimited. */
+function overCap(p: Record<string, unknown>, usage: CapUsage): boolean {
+  const totalCap = p.max_redemptions_total as number | null;
+  const perCap = p.max_redemptions_per_customer as number | null;
+  if (totalCap != null && (usage.total.get(String(p.id)) ?? 0) >= totalCap) return true;
+  if (perCap != null) {
+    if (usage.mine === null) return true; // unidentifiable buyer: never hand out a per-customer-capped offer
+    if ((usage.mine.get(String(p.id)) ?? 0) >= perCap) return true;
+  }
+  return false;
+}
+
 /**
  * Port of `resolveBestPromotion`: the single largest eligible value-bearing promotion (percentage / fixed; free_shipping
  * is never resolved here), active and inside its [starts_at, expires_at] window (both inclusive). Ordered
@@ -191,7 +266,8 @@ export function resolveBestPromotion(
   db: SyncSql,
   storeId: string,
   ctx: TargetingCtx,
-  at?: number
+  at?: number,
+  who?: CustomerIdentity
 ): BestPromotion | null {
   id(storeId, 'storeId');
   const t = now(at);
@@ -206,8 +282,13 @@ export function resolveBestPromotion(
       ORDER BY priority DESC, created_at DESC, id`,
     [storeId, t, t]
   );
+  // A capped-out offer is not a candidate, so the next best eligible offer applies instead of the cart silently
+  // losing its discount.
+  const usage = countPromotionRedemptions(db, storeId, promos, who);
+
   let best: BestPromotion | null = null;
   for (const p of promos) {
+    if (overCap(p, usage)) continue;
     const scopeProductIds = strList(p.scope_product_ids);
     const scopeCategoryIds = strList(p.scope_category_ids);
     if (scopeProductIds === null || scopeCategoryIds === null) continue; // corrupt scope: skip, never widen
@@ -278,7 +359,8 @@ export function resolvePromotions(db: SyncSql, ctx: PromotionsCtx): PromotionsRe
     db,
     ctx.storeId,
     { ...cust, cartItems: ctx.cartItems },
-    ctx.now
+    ctx.now,
+    { customerId: ctx.customerId, phone: ctx.phone, email: ctx.email }
   );
   const promoDiscount = best ? best.discount : 0;
   const primaryDiscount = Math.max(couponDiscount, promoDiscount);

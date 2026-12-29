@@ -771,3 +771,72 @@ describe('DO bundles', () => {
     expect(err(() => resolveBundles(f.db, req(''))).code).toBe('BAD_INPUT');
   });
 });
+
+describe('DO promotion redemption caps', () => {
+  const cart = (f: ReturnType<typeof fixture>) => ({
+    customerGroupId: null,
+    isFirstOrder: true,
+    cartItems: f.items(['a', 1, 10000]),
+  });
+
+  it('drops an offer that has used up its total allowance and takes the next best', () => {
+    const f = fixture();
+    f.promo('capped', { type: 'fixed', value: 5000, priority: 10 });
+    f.promo('open', { type: 'fixed', value: 2000 });
+    f.x("UPDATE promotions SET max_redemptions_total = 1 WHERE id = 'capped'");
+    f.order('o1', {});
+    f.x("UPDATE orders SET applied_promotion_id = 'capped' WHERE id = 'o1'");
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW)).toMatchObject({
+      promotionId: 'open',
+      discount: 2000,
+    });
+  });
+
+  it('applies a capped offer while it is under its allowance, and a refunded order gives the use back', () => {
+    const f = fixture();
+    f.promo('capped', { type: 'fixed', value: 5000, priority: 10 });
+    f.x("UPDATE promotions SET max_redemptions_total = 2 WHERE id = 'capped'");
+    f.order('o1', {});
+    f.x("UPDATE orders SET applied_promotion_id = 'capped' WHERE id = 'o1'");
+    f.order('o2', { status: 'refunded' });
+    f.x("UPDATE orders SET applied_promotion_id = 'capped' WHERE id = 'o2'");
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW)).toMatchObject({
+      promotionId: 'capped',
+      discount: 5000,
+    });
+  });
+
+  it('skips a per-customer-capped offer once this buyer has used it up', () => {
+    const f = fixture();
+    f.promo('perCustomer', { type: 'fixed', value: 5000 });
+    f.x("UPDATE promotions SET max_redemptions_per_customer = 1 WHERE id = 'perCustomer'");
+    f.customer('c1', null, null);
+    f.order('o1', { customer: 'c1' });
+    f.x("UPDATE orders SET applied_promotion_id = 'perCustomer' WHERE id = 'o1'");
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW, { customerId: 'c1' })).toBeNull();
+    // Another customer is still eligible.
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW, { customerId: 'c2' })).toMatchObject({
+      promotionId: 'perCustomer',
+    });
+  });
+
+  it('does not hand a per-customer-capped offer to a buyer it cannot identify', () => {
+    const f = fixture();
+    f.promo('perCustomer', { type: 'fixed', value: 5000 });
+    f.x("UPDATE promotions SET max_redemptions_per_customer = 1 WHERE id = 'perCustomer'");
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW)).toBeNull();
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW, {})).toBeNull();
+  });
+
+  it('counts a guest by the typed phone or email, the way the coupon limit does', () => {
+    const f = fixture();
+    f.promo('perCustomer', { type: 'fixed', value: 5000 });
+    f.x("UPDATE promotions SET max_redemptions_per_customer = 1 WHERE id = 'perCustomer'");
+    f.order('o1', { phone: '+201200000000' });
+    f.x("UPDATE orders SET applied_promotion_id = 'perCustomer' WHERE id = 'o1'");
+    expect(resolveBestPromotion(f.db, 's1', cart(f), NOW, { phone: '+201200000000' })).toBeNull();
+    expect(
+      resolveBestPromotion(f.db, 's1', cart(f), NOW, { phone: '+201299999999' })
+    ).toMatchObject({ promotionId: 'perCustomer' });
+  });
+});

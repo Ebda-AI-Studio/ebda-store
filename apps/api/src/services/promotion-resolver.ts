@@ -81,7 +81,7 @@ interface CappedPromotion {
  * cannot be counted for them, so `overCap` fails CLOSED for that buyer: the capped offer simply does not apply and the
  * order still checks out, which is the difference from a coupon (there the buyer asked for the code and is refused with
  * COUPON_NEEDS_CONTACT; here the offer applies itself, so a silent skip is the only behaviour that cannot leak the cap).
- * Cancelled and soft-deleted orders do not count, the same rule the coupon limit uses.
+ * Cancelled, refunded and soft-deleted orders do not count, the same rule the coupon limit uses.
  */
 async function countPromotionRedemptions(
   storeId: string,
@@ -96,7 +96,7 @@ async function countPromotionRedemptions(
     storeId,
     appliedPromotionId: { in: ids },
     deletedAt: null,
-    status: { not: 'cancelled' as const },
+    status: { notIn: ['cancelled', 'refunded'] },
   };
   const rows = await db.order.groupBy({
     by: ['appliedPromotionId'],
