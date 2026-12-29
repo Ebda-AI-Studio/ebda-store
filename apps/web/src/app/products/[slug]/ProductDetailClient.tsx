@@ -293,7 +293,14 @@ export default function ProductDetailClient({
   const handleGalleryScroll = () => {
     const el = galleryRef.current;
     if (!el || el.clientWidth === 0) return;
-    const idx = Math.round(Math.abs(el.scrollLeft) / el.clientWidth);
+    const position = Math.abs(el.scrollLeft) / el.clientWidth;
+    const idx = Math.round(position);
+    // Only take the index once the strip has come to rest on a slide. The frames in the middle of the
+    // smooth scroll above round back to the slide the scroll started from, and acting on one set
+    // selectedImage back to it, which re-targeted the scroll to 0: prev/next, the arrow keys and the
+    // thumbnails could never move the gallery off photo 1. A finger swipe ends snapped to a boundary,
+    // so it still syncs.
+    if (Math.abs(position - idx) > 0.02) return;
     setSelectedImage(prev => (prev === idx ? prev : idx));
   };
   const { success: toastSuccess, error: toastError, replaceToast } = useToast();
