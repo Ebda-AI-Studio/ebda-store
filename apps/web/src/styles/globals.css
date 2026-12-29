@@ -1972,6 +1972,15 @@ html[data-cookie-bar] body::after {
   height: var(--cookie-bar-h, 0px);
 }
 
+/* While the consent bar is unanswered on a phone it takes the bottom of the screen, which on a product
+   page is where the cart is reached from (the tab bar, or the buy bar standing in for it). Keep the
+   header's cart icon on the phone header so the cart is never unreachable on a first visit. */
+@media (max-width: 767px) {
+  html[data-cookie-bar] [data-header-cart] {
+    display: inline-flex;
+  }
+}
+
 /* ==========================================================================
    Looks (Phase S). EVERY rule here is scoped under [data-look], which the
    root layout sets on <body> only for stores with a valid look. Legacy
