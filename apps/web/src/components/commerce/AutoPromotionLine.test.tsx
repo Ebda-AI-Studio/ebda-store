@@ -30,6 +30,26 @@ describe('PDP automatic promotion line', () => {
       items: [{ productId: 'prod-1', quantity: 2 }],
     });
   });
+  it('names a buy-one-get-one at quantity 1, before it frees anything', async () => {
+    post.mockResolvedValue({
+      success: true,
+      data: {
+        promotion: {
+          id: 'bogo',
+          discount: 0,
+          name: 'Winter hoodie deal',
+          nameAr: 'عرض الهودي',
+          buyOneGetOneFree: true,
+        },
+      },
+    });
+    render(<AutoPromotionLine productId="prod-1" quantity={1} />);
+    const line = await screen.findByTestId('pdp-auto-promotion');
+    expect(line.textContent).toBe('Offer: Winter hoodie deal');
+    // It must not promise an amount it has not computed.
+    expect(line.textContent).not.toContain('EGP');
+  });
+
   it('renders nothing when no promotion applies', async () => {
     post.mockResolvedValue({ success: true, data: { promotion: null } });
     render(<AutoPromotionLine productId="prod-1" />);
