@@ -65,7 +65,7 @@ import { cfWaitUntil } from '../cf/bindings';
 import logger from '../lib/logger';
 import { buyerKeyForErasure } from '../lib/wa/buyer-key';
 import { dropRecipientDeadLetters } from '../lib/dead-letter';
-import { purgeShopProducts, purgeShopProductsNow } from '../lib/shop-purge';
+import { purgeShopProductsNow } from '../lib/shop-purge';
 import { exportCiOutcomes } from '../lib/ci/export';
 import { ciSinceDay } from '../lib/ci/layout';
 import {
