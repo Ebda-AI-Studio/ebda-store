@@ -7328,6 +7328,14 @@
           "list": false,
           "optional": false
         },
+        "freeQuantity": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "free_quantity",
+          "list": false,
+          "optional": false,
+          "default": "0"
+        },
         "price": {
           "kind": "scalar",
           "type": "Int",
@@ -12545,6 +12553,14 @@
           "kind": "scalar",
           "type": "Boolean",
           "column": "buy_one_get_one_free",
+          "list": false,
+          "optional": false,
+          "default": "false"
+        },
+        "buyOneGetOneMixProducts": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "buy_one_get_one_mix_products",
           "list": false,
           "optional": false,
           "default": "false"

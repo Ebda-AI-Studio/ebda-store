@@ -1771,6 +1771,7 @@ export const orderItems = sqliteTable('order_items', {
   personalisation: text('personalisation'),
   sku: text('sku'),
   quantity: integer('quantity').notNull(),
+  freeQuantity: integer('free_quantity').notNull().default(0),
   price: integer('price').notNull(),
   costPrice: integer('cost_price'),
   total: integer('total').notNull(),
@@ -2367,6 +2368,9 @@ export const promotions = sqliteTable('promotions', {
     .default('percentage'),
   value: integer('value').notNull(),
   buyOneGetOneFree: integer('buy_one_get_one_free', { mode: 'boolean' }).notNull().default(false),
+  buyOneGetOneMixProducts: integer('buy_one_get_one_mix_products', { mode: 'boolean' })
+    .notNull()
+    .default(false),
   maxDiscount: integer('max_discount'),
   priority: integer('priority').notNull().default(0),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),

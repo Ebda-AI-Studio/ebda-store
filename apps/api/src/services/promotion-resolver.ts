@@ -88,14 +88,15 @@ export async function resolveBestPromotion(
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
   });
 
-  let best: { promotionId: string; discount: number } | null = null;
+  let best: { promotionId: string; discount: number; freeQuantities: number[] } | null = null;
   for (const p of promos) {
     const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
     const discount = r.discount;
     if (discount <= 0) continue;
     // priority already ordered desc; first eligible with max discount stands.
-    if (!best || discount > best.discount) best = { promotionId: p.id, discount };
+    if (!best || discount > best.discount)
+      best = { promotionId: p.id, discount, freeQuantities: r.freeQuantities ?? [] };
   }
   return best;
 }

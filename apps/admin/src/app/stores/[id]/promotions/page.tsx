@@ -40,6 +40,7 @@ interface Promotion {
   descriptionAr: string | null;
   type: PromotionType;
   buyOneGetOneFree?: boolean;
+  buyOneGetOneMixProducts?: boolean;
   value: number;
   maxDiscount: number | null;
   priority: number;
@@ -66,6 +67,8 @@ interface FormState {
   description: string;
   descriptionAr: string;
   type: PromotionFormType;
+  /** Pairing: off = same product only (the default), on = any eligible products can pair. */
+  buyOneGetOneMixProducts: boolean;
   value: string;
   maxDiscount: string;
   priority: string;
@@ -86,6 +89,7 @@ const EMPTY_FORM: FormState = {
   description: '',
   descriptionAr: '',
   type: 'percentage',
+  buyOneGetOneMixProducts: false,
   value: '',
   maxDiscount: '',
   priority: '0',
@@ -167,6 +171,7 @@ export default function PromotionsPage() {
       description: promo.description ?? '',
       descriptionAr: promo.descriptionAr ?? '',
       type: promo.buyOneGetOneFree ? 'buy_one_get_one' : promo.type,
+      buyOneGetOneMixProducts: promo.buyOneGetOneMixProducts ?? false,
       // `fixed` promotions are stored in piastres → show as EGP (÷100) in the
       // form. `percentage` promotions store the raw percent, shown as-is.
       value: String(promo.type === 'fixed' ? fromMinor(promo.value) : promo.value),
@@ -196,6 +201,8 @@ export default function PromotionsPage() {
         descriptionAr: form.descriptionAr.trim() || null,
         type: form.type === 'buy_one_get_one' ? 'fixed' : form.type,
         buyOneGetOneFree: form.type === 'buy_one_get_one',
+        buyOneGetOneMixProducts:
+          form.type === 'buy_one_get_one' ? form.buyOneGetOneMixProducts : false,
         // `fixed` promotions: the input is in EGP → store as piastres
         // (×100, via roundToMinor). `percentage` promotions: the value is a percent (e.g. 5 =
         // 5%), stored as-is — NOT money.
@@ -478,9 +485,21 @@ export default function PromotionsPage() {
                   </select>
                 </label>
                 {form.type === 'buy_one_get_one' ? (
-                  <p className="text-sm text-muted-foreground md:col-span-2">
-                    {t('buyOneGetOneHelp')}
-                  </p>
+                  <>
+                    <p className="text-sm text-muted-foreground md:col-span-2">
+                      {t('buyOneGetOneHelp')}
+                    </p>
+                    <label className="flex items-center gap-2 text-sm md:col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={form.buyOneGetOneMixProducts}
+                        onChange={e =>
+                          setForm({ ...form, buyOneGetOneMixProducts: e.target.checked })
+                        }
+                      />
+                      <span>{t('mixProductsLabel')}</span>
+                    </label>
+                  </>
                 ) : (
                   <label className="block">
                     <span className="mb-1 block text-sm font-medium">
