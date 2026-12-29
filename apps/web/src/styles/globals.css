@@ -1986,7 +1986,7 @@ html[data-cookie-bar] body::after {
   /* The tab bar carried the phone's only Menu tab and it just stood down, so the header's own menu button
      comes back while the consent bar is up. Without this a first visit has no navigation at all until the
      cookie question is answered. Same seam as the header cart icon (#1906). */
-  html[data-cookie-bar] [data-header-menu] {
+  html[data-cookie-bar] .header-menu {
     display: inline-flex;
   }
 }

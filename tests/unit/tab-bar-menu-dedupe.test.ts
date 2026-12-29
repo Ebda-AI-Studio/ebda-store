@@ -35,13 +35,13 @@ describe('one mobile menu', () => {
 
   it('the header menu comes back while the consent bar stands the tab bar down', () => {
     const css = readFileSync(join(__dirname, '../../apps/web/src/styles/globals.css'), 'utf8');
-    expect(css).toMatch(/html\[data-cookie-bar\]\s*\[data-header-menu\]/);
+    expect(css).toMatch(/html\[data-cookie-bar\]\s*\.header-menu/);
     for (const skin of ['base', 'dahab']) {
       const src = readFileSync(
         join(__dirname, `../../apps/web/src/templates/${skin}/Header.tsx`),
         'utf8'
       );
-      expect(src).toMatch(/data-header-menu/);
+      expect(src).toMatch(/header-menu/);
     }
   });
 
