@@ -298,9 +298,7 @@ describe('redemption caps', () => {
       promo({ id: 'capped', type: 'fixed', value: 5000, maxRedemptionsTotal: 10 }),
       promo({ id: 'open', type: 'fixed', value: 2000 }),
     ]);
-    mockPrisma.order.groupBy.mockResolvedValue([
-      { appliedPromotionId: 'capped', _count: { _all: 10 } },
-    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'capped', _count: 10 }]);
     expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({
       promotionId: 'open',
       discount: 2000,
@@ -312,9 +310,7 @@ describe('redemption caps', () => {
       promo({ id: 'capped', type: 'fixed', value: 5000, maxRedemptionsTotal: 10 }),
       promo({ id: 'open', type: 'fixed', value: 2000 }),
     ]);
-    mockPrisma.order.groupBy.mockResolvedValue([
-      { appliedPromotionId: 'capped', _count: { _all: 9 } },
-    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'capped', _count: 9 }]);
     expect(await resolveBestPromotion(STORE, CTX, buyer)).toMatchObject({
       promotionId: 'capped',
       discount: 5000,
@@ -326,8 +322,8 @@ describe('redemption caps', () => {
       promo({ id: 'perCustomer', type: 'fixed', value: 5000, maxRedemptionsPerCustomer: 1 }),
     ]);
     mockPrisma.order.groupBy
-      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: { _all: 4 } }])
-      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: { _all: 1 } }]);
+      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: 4 }])
+      .mockResolvedValueOnce([{ appliedPromotionId: 'perCustomer', _count: 1 }]);
     expect(await resolveBestPromotion(STORE, CTX, buyer)).toBeNull();
   });
 
@@ -335,9 +331,7 @@ describe('redemption caps', () => {
     mockPrisma.promotion.findMany.mockResolvedValue([
       promo({ id: 'perCustomer', type: 'fixed', value: 5000, maxRedemptionsPerCustomer: 1 }),
     ]);
-    mockPrisma.order.groupBy.mockResolvedValue([
-      { appliedPromotionId: 'perCustomer', _count: { _all: 4 } },
-    ]);
+    mockPrisma.order.groupBy.mockResolvedValue([{ appliedPromotionId: 'perCustomer', _count: 4 }]);
     expect(await resolveBestPromotion(STORE, CTX, {})).toBeNull();
   });
 

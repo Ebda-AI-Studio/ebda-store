@@ -92,19 +92,19 @@ async function countPromotionRedemptions(
   if (promos.length === 0) return { total, mine: new Map() };
   const db = await storeDb(storeId);
   const ids = promos.map(p => p.id);
-  const live = {
-    storeId,
-    appliedPromotionId: { in: ids },
-    deletedAt: null,
-    status: { notIn: ['cancelled', 'refunded'] },
-  };
+
+  // Contextually typed at the call site, so `status.notIn` narrows to the enum rather than widening to string[].
   const rows = await db.order.groupBy({
     by: ['appliedPromotionId'],
-    where: live,
-    _count: { _all: true },
+    where: {
+      storeId,
+      appliedPromotionId: { in: ids },
+      deletedAt: null,
+      status: { notIn: ['cancelled', 'refunded'] },
+    },
+    _count: true,
   });
-  for (const row of rows)
-    if (row.appliedPromotionId) total.set(row.appliedPromotionId, row._count._all);
+  for (const row of rows) if (row.appliedPromotionId) total.set(row.appliedPromotionId, row._count);
 
   if (!promos.some(p => p.maxRedemptionsPerCustomer != null)) return { total, mine: new Map() };
 
@@ -117,7 +117,10 @@ async function countPromotionRedemptions(
   const mineRows = await db.order.groupBy({
     by: ['appliedPromotionId'],
     where: {
-      ...live,
+      storeId,
+      appliedPromotionId: { in: ids },
+      deletedAt: null,
+      status: { notIn: ['cancelled', 'refunded'] },
       ...(customerId
         ? { customerId }
         : {
@@ -127,10 +130,10 @@ async function countPromotionRedemptions(
             ],
           }),
     },
-    _count: { _all: true },
+    _count: true,
   });
   for (const row of mineRows)
-    if (row.appliedPromotionId) mine.set(row.appliedPromotionId, row._count._all);
+    if (row.appliedPromotionId) mine.set(row.appliedPromotionId, row._count);
   return { total, mine };
 }
 
