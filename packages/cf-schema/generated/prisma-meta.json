@@ -12572,6 +12572,20 @@
           "list": false,
           "optional": true
         },
+        "maxRedemptionsTotal": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "max_redemptions_total",
+          "list": false,
+          "optional": true
+        },
+        "maxRedemptionsPerCustomer": {
+          "kind": "scalar",
+          "type": "Int",
+          "column": "max_redemptions_per_customer",
+          "list": false,
+          "optional": true
+        },
         "priority": {
           "kind": "scalar",
           "type": "Int",
