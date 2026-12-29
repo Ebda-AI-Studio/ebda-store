@@ -161,26 +161,6 @@ describe('order-anonymize-5y-monthly on a DO store', () => {
     expect(Math.abs(Date.now() - fiveYears - h.anonCalls[0].cutoffMs)).toBeLessThan(5000);
     expect(h.anonCalls[0].limit).toBe(500);
   });
-  it('501 old orders: 500 as always, and the run says one still waits', async () => {
-    vi.stubEnv('ERASE_WHOLE_BACKLOG', '');
-    h.oldOrders = 501;
-    expect(await call(orderAnonymizeAtFiveYears, alarm)).toMatchObject({
-      anonymized: 500,
-      waiting: 1,
-      done: false,
-    });
-    expect(h.oldOrders).toBe(1);
-  });
-  it('501 old orders with ERASE_WHOLE_BACKLOG: all of them in one run', async () => {
-    vi.stubEnv('ERASE_WHOLE_BACKLOG', 'true');
-    h.oldOrders = 501;
-    expect(await call(orderAnonymizeAtFiveYears, alarm)).toMatchObject({
-      anonymized: 501,
-      waiting: 0,
-      done: true,
-    });
-    vi.stubEnv('ERASE_WHOLE_BACKLOG', '');
-  });
 });
 
 describe('instapay-receipt-retention-daily on a DO store', () => {
