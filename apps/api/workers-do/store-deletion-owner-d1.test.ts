@@ -95,6 +95,15 @@ const deps = (): DeletionDeps => ({
 });
 const actions = (storeId: string) => audits.filter(a => a.storeId === storeId).map(a => a.action);
 
+const privateLeft = async (prefix: string) =>
+  (await e.STORE_BACKUPS.list({ prefix })).objects.length;
+const failMessage = (list: string, storeId: string) =>
+  redis.getClient()!.lpush(list, JSON.stringify({ id: crypto.randomUUID(), storeId }));
+const failedOf = async (list: string, storeId: string) =>
+  (await redis.getClient()!.lrange(list, 0, -1)).filter(
+    raw => (JSON.parse(raw) as { storeId: string }).storeId === storeId
+  ).length;
+
 let seq = 0;
 /** A live DO store owned by `owner`, with 3 delivered paid orders carrying a buyer, an ETA receipt and the owner's staff row. */
 async function liveStore(owner: string, opts: { subscription?: string; orders?: number } = {}) {
@@ -165,6 +174,7 @@ async function scheduled(owner: string, storeId: string) {
 beforeAll(async () => {
   setCfBindings(bindings());
   // the single-use claim of a token stands on a process-local set when there is no Redis and NODE_ENV is "test" (its documented seam)
+  await redis.connect(); // as the Worker entry does: the erasure clears the store's failed mails and texts there
   process.env.NODE_ENV = 'test';
   // the confirm token is an HMAC derived from ENCRYPTION_KEY (config reads it at import, before this file can set the env)
   (config as { encryptionKey: string }).encryptionKey =
@@ -520,6 +530,18 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
       ),
       totals: s.storage.sql.exec('SELECT id, total FROM orders ORDER BY id').toArray(),
     }));
+    // its private files (a transfer receipt, a tax paper), the look-alike store's, and a tree of the same bucket that must survive
+    for (const k of [
+      `stores/${id}/instapay/r.png`,
+      `stores/${id}/tax/card.pdf`,
+      `stores/${id}x/keep.pdf`,
+      `store-do-backups/${id}/keep.ndjson`,
+    ])
+      await e.STORE_BACKUPS.put(k, new Uint8Array([1]));
+    // a failed mail to one of its shoppers, and another store's
+    await failMessage('email:failed', id);
+    await failMessage('sms:failed', id);
+    await failMessage('email:failed', `${id}x`);
     const r = await scheduled('owner-j', id);
     clock = Date.parse(r.executeAfter) + 1_000;
     const out = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
@@ -528,6 +550,12 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
     // media: the prefix is empty, and the look-alike store is untouched
     expect(await countObjects(`stores/${id}/`)).toBe(0);
     expect(await countObjects(`stores/${id}x/`)).toBe(1);
+    expect(await privateLeft(`stores/${id}/`)).toBe(0);
+    expect(await privateLeft(`stores/${id}x/`)).toBe(1);
+    expect(await privateLeft(`store-do-backups/${id}/`)).toBe(1);
+    expect(await failedOf('email:failed', id)).toBe(0);
+    expect(await failedOf('sms:failed', id)).toBe(0);
+    expect(await failedOf('email:failed', `${id}x`)).toBe(1);
     // customer intelligence: the store's objects are gone, the look-alike store's are untouched
     const ciObjects = async (prefix: string) => (await e.CI_BUCKET.list({ prefix })).objects.length;
     expect(await ciObjects(`outcomes/v1/store=${id}/`)).toBe(0);
@@ -595,6 +623,11 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     // the delete DID commit (the store is retired) but nothing says "done": no audit, no e-mail, a pending marker, a P1
     expect((await directory(id))!.deleted_at).not.toBeNull();
     expect(actions(id)).not.toContain('STORE_DELETED_BY_OWNER');
+    // what the dead process never reached: a private file and a failed text are still there, and only the resumed run can remove them
+    await e.STORE_BACKUPS.put(`stores/${id}/instapay/r.png`, new Uint8Array([1]));
+    await failMessage('sms:failed', id);
+    expect(await privateLeft(`stores/${id}/`)).toBe(1); // the file the dead process never reached
+    expect(await failedOf('sms:failed', id)).toBe(1); // and the text it never reached
     expect(notices).not.toContain('executed');
     expect(await marker(id)).toMatchObject({ requestId: r.id, state: 'pending' });
     expect(alerts.sent.map(a => a.title)).toContain('Deleted store still holds personal data');
@@ -606,6 +639,9 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     const retry = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
     expect(retry.outcome).toBe('executed');
     expect(await mediaLeft(id)).toBe(0);
+    // the resumed run finishes what the dead one left behind
+    expect(await privateLeft(`stores/${id}/`)).toBe(0);
+    expect(await failedOf('sms:failed', id)).toBe(0);
     expect(actions(id).filter(a => a === 'STORE_DELETED_BY_OWNER')).toHaveLength(1);
     expect(notices.filter(n => n === 'executed')).toHaveLength(1);
     expect(await marker(id)).toMatchObject({ state: 'complete' });

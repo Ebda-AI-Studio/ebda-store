@@ -620,7 +620,7 @@ function StorefrontProductCardImpl({
                   </span>
                 </span>
                 {pricing.displayCompare && (
-                  <span className="whitespace-nowrap text-sm text-muted-foreground line-through">
+                  <span className="whitespace-nowrap text-xs text-muted-foreground line-through">
                     {price(pricing.displayCompare)}
                   </span>
                 )}

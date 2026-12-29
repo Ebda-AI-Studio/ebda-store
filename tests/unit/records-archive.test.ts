@@ -247,11 +247,14 @@ describe('no purge path lists the archive tree', () => {
       }
     };
     for (const d of ['apps', 'packages', 'scripts']) walk(path.join(ROOT, d));
-    // The one place allowed to name the tree is the deletion path's call site.
+    // The places allowed to name the tree: the archive itself, its tests, the deletion path's call site, and - since
+    // Ruling PURGE-ON-PROOF-1 - the private-file purge, which must read the manifest to prove the archive holds a class before it
+    // deletes it. A purge that cannot name the tree cannot prove anything, so this stays a short list.
     const allowed = (f: string) =>
       f.includes('lib/records-archive') ||
       f.includes('tests/unit/records-archive') ||
-      f === 'apps/api/src/services/store.service.ts';
+      f === 'apps/api/src/services/store.service.ts' ||
+      f === 'apps/api/src/lib/store-media-purge.ts';
     expect(hits.filter(f => !allowed(f))).toEqual([]);
   });
 });

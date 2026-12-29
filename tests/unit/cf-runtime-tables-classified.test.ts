@@ -15,6 +15,7 @@ const MIGRATIONS = path.join('apps/api/src/cf/store-do', 'migrations.ts');
 const NOT_IN_STORE_DO = [
   'kv', // auth-state-core
   'lst',
+  'lst_exp', // auth-state-core's, created in packages/repo/src/do/auth-lists.ts
   'leases', // job-gate
   'debounce',
   'subs', // store-realtime

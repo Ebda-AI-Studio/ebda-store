@@ -39,6 +39,8 @@ type MockWorld = {
   /** null → host is not a custom domain (master branch). */
   tenant: { id: string; slug: string; isDemo?: boolean; status?: string } | null;
   stores: Array<{ id: string; slug: string; createdAt: string }>;
+  /** Explicit product slugs for the encoding tests; omitted = generated ones. */
+  productSlugs?: string[];
   /** productCounts[storeId] = published product count for that store. */
   productCounts: Record<string, number>;
 };
@@ -81,8 +83,9 @@ function installFetchMock(world: MockWorld) {
       const total = world.productCounts[storeId] ?? 0;
       const start = (page - 1) * limit;
       const count = Math.max(0, Math.min(limit, total - start));
+      const named = world.productSlugs;
       const products = Array.from({ length: count }, (_, i) => ({
-        slug: `${storeId}-p${start + i}`,
+        slug: named ? (named[start + i] ?? `${storeId}-p${start + i}`) : `${storeId}-p${start + i}`,
         updatedAt: '2026-09-01T00:00:00.000Z',
       }));
       return json({
@@ -316,5 +319,78 @@ describe('sitemap — a slow read answers 5xx, never a 200 with entries missing'
     apiWhere(u => /\/public\/s1\/pages$/.test(u.pathname));
     const out = await outcome();
     expect('error' in out).toBe(true);
+  });
+});
+
+describe('sitemap — percent-encoding (2026-12-29)', () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const ARABIC = 'مشبك-كاستنج-wasp-سناب-مقاسات-صغيرة-ومتوسطة-وكبيرة';
+
+  it('publishes ASCII URLs for an Arabic product slug, in <loc> and nowhere with %25', async () => {
+    hostRef.host = 'elkady.example';
+    installFetchMock({
+      tenant: { id: 's1', slug: 'elkady' },
+      stores: [],
+      productCounts: { s1: 1 },
+      productSlugs: [ARABIC],
+    });
+
+    const entries = await sitemap();
+    for (const entry of entries) expect(entry.url).toMatch(/^[\x20-\x7E]+$/);
+    for (const entry of entries) expect(entry.url).not.toContain('%25');
+
+    const product = entries.find(e => e.url.includes('/products/'));
+    expect(product?.url).toBe(
+      'https://elkady.example/products/%D9%85%D8%B4%D8%A8%D9%83-%D9%83%D8%A7%D8%B3%D8%AA%D9%86%D8%AC-wasp-%D8%B3%D9%86%D8%A7%D8%A8-%D9%85%D9%82%D8%A7%D8%B3%D8%A7%D8%AA-%D8%B5%D8%BA%D9%8A%D8%B1%D8%A9-%D9%88%D9%85%D8%AA%D9%88%D8%B3%D8%B7%D8%A9-%D9%88%D9%83%D8%A8%D9%8A%D8%B1%D8%A9'
+    );
+    // The URL count is unchanged: encoding must not split or drop an entry.
+    expect(entries.filter(e => e.url.includes('/products/'))).toHaveLength(1);
+  });
+
+  it('encodes the hreflang alternates too when language-in-URL is on', async () => {
+    process.env.STOREFRONT_LOCALE_PATHS = 'true';
+    process.env.STOREFRONT_LOCALE_PATHS_STORES = 'all';
+    try {
+      hostRef.host = 'elkady.example';
+      installFetchMock({
+        tenant: { id: 's1', slug: 'elkady', defaultLanguage: 'ar' } as never,
+        stores: [],
+        productCounts: { s1: 1 },
+        productSlugs: [ARABIC],
+      });
+
+      const entries = await sitemap();
+      const withAlternates = entries.filter(e => e.alternates?.languages);
+      expect(withAlternates.length).toBeGreaterThan(0);
+      for (const entry of withAlternates) {
+        const languages = entry.alternates!.languages as Record<string, string>;
+        for (const href of Object.values(languages)) {
+          expect(href).toMatch(/^[\x20-\x7E]+$/);
+          expect(href).not.toContain('%25');
+        }
+        // The alternate is a real URL for the same product, not the raw slug.
+        expect(JSON.stringify(languages)).not.toContain(ARABIC);
+      }
+    } finally {
+      delete process.env.STOREFRONT_LOCALE_PATHS;
+      delete process.env.STOREFRONT_LOCALE_PATHS_STORES;
+    }
+  });
+
+  it('leaves an ASCII product URL byte-identical to before', async () => {
+    hostRef.host = 'plain.example';
+    installFetchMock({
+      tenant: { id: 's1', slug: 'plain' },
+      stores: [],
+      productCounts: { s1: 1 },
+      productSlugs: ['wasp-snap-100'],
+    });
+    const entries = await sitemap();
+    const product = entries.find(e => e.url.includes('/products/'));
+    expect(product?.url).toBe('https://plain.example/products/wasp-snap-100');
   });
 });

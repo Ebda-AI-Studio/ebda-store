@@ -1541,7 +1541,11 @@ export interface MoneyClient {
   /** Last paid-sale time (ms) per product, one grouped read (dead-stock scan). */
   lastPaidSales(a: { productIds: string[] }): Promise<{ sales: Record<string, number> }>;
   /** Retention at 5 years: scrub up to `limit` old orders' personal snapshots (Ruling CF-JOBS-4B). */
-  orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{ anonymized: number }>;
+  orderAnonymize(a: { cutoffMs: number; limit: number }): Promise<{
+    anonymized: number;
+    /** Orders still past the cutoff after this batch (the monthly run reports them as waiting). */
+    remaining: number;
+  }>;
   /** Posted debit / credit totals of the store (accounting daily close). */
   trialBalance(): Promise<{ debit: number; credit: number }>;
   /** Nightly over-charge reconcile: new or changed overshoots come back in `changed` (the job pages P1 for those only). */

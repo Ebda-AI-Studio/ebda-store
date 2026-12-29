@@ -371,6 +371,12 @@ export interface StoreTheme {
   snowEnabled?: boolean;
   snowDensity?: 'low' | 'medium';
   snowOnPhones?: boolean;
+  /**
+   * A Santa hat worn on the corner of the header logo (SANTA-HAT-1229), the merchant's own switch: off unless
+   * `santaHatEnabled === true`. Independent of `snowEnabled` (either can be on alone). Never on money or personal pages, and
+   * never on a logo too small to carry it (`storeSantaHatGate`).
+   */
+  santaHatEnabled?: boolean;
   footerShowEmail?: boolean;
   footerShowPhone?: boolean;
   footerShowWhatsapp?: boolean;

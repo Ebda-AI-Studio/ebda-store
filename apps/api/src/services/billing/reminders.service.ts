@@ -21,8 +21,10 @@ import { acrossBilling, d1All, d1Run, onD1 } from '../platform/billing-d1';
 import { config } from '../../config';
 import { getEntityStoreId } from '../../lib/definer';
 import logger from '../../lib/logger';
+import { isUnknownOutcomeError } from '../../lib/unknown-outcome';
 import { isStoreGoneError } from '../../lib/jobs/store-gone';
 import { EmailService } from '../email.service';
+import { sendUnlessSuppressed } from '../mail-transport';
 import { processLifecycleEmail, trialEndOf } from '../lifecycle-emails.service';
 import { socketService } from '../socket.service';
 import {
@@ -236,28 +238,53 @@ async function sendDueReminderInner(subscriptionId: string, now: Date): Promise<
   if (store?.owner?.email) {
     const charge = await chargeFor((plan && priceFor(plan, interval)) || 0);
     const support = supportContact(store.name);
-    await EmailService.sendSubscriptionBillingNotice(
-      storeId,
-      {
-        kind: 'payment_due',
-        to: store.owner.email,
-        storeName: store.name,
-        planName: plan ? (lang === 'ar' ? plan.nameAr : plan.nameEn) : '',
-        amountMinor: charge.totalMinor,
-        vat: ledgerVat(charge).vat,
-        billingUrl: `${config.adminUrl ?? ''}${url}`,
-        dueOn,
-        daysLeft,
-        trial,
-        method,
-        cardLast4: sub.paymentMethodLast4,
-        instapayHandle: method === 'instapay' ? instapayHandle() : null,
-        paymentReference: sub.paymentReference,
-        whatsappUrl: support.whatsappUrl,
-        supportEmail: support.email,
-      },
-      lang
-    ).catch(err => logger.warn({ err, storeId }, '[billing] reminder email failed'));
+    const to = store.owner.email;
+    try {
+      await sendUnlessSuppressed(
+        () =>
+          EmailService.sendSubscriptionBillingNotice(
+            storeId,
+            {
+              kind: 'payment_due',
+              to,
+              storeName: store.name,
+              planName: plan ? (lang === 'ar' ? plan.nameAr : plan.nameEn) : '',
+              amountMinor: charge.totalMinor,
+              vat: ledgerVat(charge).vat,
+              billingUrl: `${config.adminUrl ?? ''}${url}`,
+              dueOn,
+              daysLeft,
+              trial,
+              method,
+              cardLast4: sub.paymentMethodLast4,
+              instapayHandle: method === 'instapay' ? instapayHandle() : null,
+              paymentReference: sub.paymentReference,
+              whatsappUrl: support.whatsappUrl,
+              supportEmail: support.email,
+            },
+            lang
+          ),
+        { job: 'billing-reminder', storeId, kind }
+      );
+    } catch (err) {
+      // A timeout or a dropped connection: the mail may have gone. It stays claimed, so it is never sent twice.
+      if (isUnknownOutcomeError(err)) {
+        logger.error(
+          { err, storeId, kind },
+          '[billing] reminder email outcome unknown; not sent again'
+        );
+        return { sent: false, reason: 'mail_unknown' };
+      }
+      // The claim was taken before the send: give it back, or this reminder is recorded as sent and never goes.
+      logger.error(
+        { err, storeId, kind },
+        '[billing] reminder email failed; the next daily run sends it if still due'
+      );
+      await withStore(storeId, tx =>
+        tx.billingReminder.deleteMany({ where: { storeId, subscriptionId, dueAt, kind } })
+      );
+      return { sent: false, reason: 'mail_failed' };
+    }
   }
   return { sent: true, kind };
 }

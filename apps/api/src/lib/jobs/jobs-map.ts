@@ -70,6 +70,7 @@ export const JOBS_MAP: Readonly<Record<string, JobMapEntry>> = {
   },
   'closed-store-purge': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'legal-evidence-retention': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
+  'failed-message-age-daily': { group: '2-housekeeping', kind: 'queue', trigger: 'cron' },
   'instapay-receipt-retention-daily': {
     group: '2-housekeeping',
     kind: 'queue',

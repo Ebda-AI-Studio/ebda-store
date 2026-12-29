@@ -43,6 +43,8 @@ export const createSchema = z.object({
   descriptionAr: z.string().max(2000).nullish(),
   type: z.enum(['percentage', 'fixed']),
   value: z.number().int().min(0),
+  buyOneGetOneFree: z.boolean().optional(),
+  buyOneGetOneMixProducts: z.boolean().optional(),
   maxDiscount: z.number().int().min(0).nullish(),
   priority: z.number().int().min(0).max(1000).optional(),
   isActive: z.boolean().optional(),
@@ -286,7 +288,17 @@ const makePreviewHandler =
       res.json({
         success: true,
         data: {
-          promotion: best ? { id: best.promotionId, discount: best.discount } : null,
+          // The storefront names the offer from these three (a buy-one-get-one at quantity 1 frees nothing yet,
+          // so the amount alone cannot tell the shopper the offer is on this product).
+          promotion: best
+            ? {
+                id: best.promotionId,
+                discount: best.discount,
+                name: best.name,
+                nameAr: best.nameAr,
+                buyOneGetOneFree: best.buyOneGetOneFree,
+              }
+            : null,
         },
       });
     } catch (error) {

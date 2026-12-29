@@ -93,6 +93,123 @@ export interface CouponDiscountInput extends Targeting {
   maxDiscount: number | null;
 }
 
+/** Automatic promotions alone may opt into BOGO; omitted flags preserve existing rows/coupons. */
+interface PromotionDiscountInput extends CouponDiscountInput {
+  buyOneGetOneFree?: boolean;
+  /** BOGO pairing: false (the default) pairs units of the SAME product only; true lets any eligible products pair. */
+  buyOneGetOneMixProducts?: boolean;
+}
+
+/** One cart line, priced: what the pairing maths needs (unit price in minor units, never a line total). */
+interface BogoUnit {
+  productId: string;
+  unitMinor: number;
+  quantity: number;
+}
+
+/**
+ * How many units of each item a buy-one-get-one offer gives away: index-aligned with `items`. With `mix` false the
+ * pairs are within one product (the default); with true the whole eligible pool pairs together. Cheapest first inside
+ * each group, the earlier item first on a tie, so the same cart always frees the same units. Pure: the caller has
+ * validated every quantity and price as a safe integer.
+ */
+function bogoFreeUnits(items: ReadonlyArray<BogoUnit>, mix: boolean): number[] {
+  const free = items.map(() => 0);
+  const groups = new Map<string, number[]>();
+  items.forEach((item, index) => {
+    const key = mix ? '' : item.productId;
+    const group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  });
+  for (const group of groups.values()) {
+    const quantity = group.reduce((sum, i) => sum + items[i].quantity, 0);
+    let left = Math.floor(quantity / 2);
+    group.sort((a, b) => items[a].unitMinor - items[b].unitMinor || a - b);
+    for (const index of group) {
+      if (left === 0) break;
+      const take = Math.min(left, items[index].quantity);
+      free[index] = take;
+      left -= take;
+    }
+  }
+  return free;
+}
+
+/** A promotion's price for a cart. `freeQuantities` is set for BOGO only, one entry per `ctx.cartItems`. */
+interface PromotionDiscountResult {
+  eligible: boolean;
+  discount: number;
+  freeQuantities?: number[];
+}
+
+/**
+ * Price an automatic promotion with the same targeting gates as coupons. BOGO is ONE PRODUCT AT A TIME (owner
+ * decision 2026-12-29): within each eligible product, the cheapest floor(its quantity / 2) units are free, so a
+ * hoodie and a cap in one cart give nothing, and four of the same product give the cheapest two free. Two lines of
+ * the same product pair with each other, which is what two variants of one product are - the cart snapshot carries
+ * no variant id, so a variant cannot be told apart here.
+ *
+ * It sorts price bands (one per cart line) inside each product, never allocating or iterating once per unit. All
+ * BOGO money, unit prices and counts must be safe integers; malformed rows fail closed without changing ordinary
+ * promotion/coupon maths. Callers provide their existing base-priced loose lines only.
+ *
+ * `freeQuantities` is how many units of each cart line were given away, index-aligned with `ctx.cartItems`, so the
+ * order can record which units cost nothing (a return must refund a free unit nothing and a paid one in full).
+ */
+export function promotionCartDiscount(
+  promotion: PromotionDiscountInput,
+  ctx: TargetingCtx
+): PromotionDiscountResult {
+  if (promotion.buyOneGetOneFree !== true) return couponCartDiscount(promotion, ctx);
+  const r = matchesTargeting(promotion, ctx);
+  if (!r.eligible) return { eligible: false, discount: 0, freeQuantities: [] };
+  const freeQuantities = ctx.cartItems.map(() => 0);
+  const none: PromotionDiscountResult = { eligible: true, discount: 0, freeQuantities };
+  // Rollout-safe representation: old code sees a fixed zero discount, never free goods.
+  if (promotion.type !== 'fixed' || promotion.value !== 0 || promotion.maxDiscount !== null)
+    return none;
+  const scoped = promotion.scopeProductIds.length > 0 || promotion.scopeCategoryIds.length > 0;
+  const mix = promotion.buyOneGetOneMixProducts === true;
+  // One entry per ELIGIBLE cart line, with its position kept so the freed units can be written back to that line.
+  const eligible: Array<{ index: number; unit: BogoUnit }> = [];
+  let subtotal = 0;
+  for (let index = 0; index < ctx.cartItems.length; index++) {
+    const item = ctx.cartItems[index];
+    if (scoped && !inScope(item, promotion)) continue;
+    if (
+      !Number.isSafeInteger(item.quantity) ||
+      item.quantity <= 0 ||
+      !Number.isSafeInteger(item.lineTotal) ||
+      item.lineTotal < 0 ||
+      item.lineTotal % item.quantity !== 0
+    )
+      return none;
+    subtotal += item.lineTotal;
+    if (!Number.isSafeInteger(subtotal)) return none;
+    eligible.push({
+      index,
+      unit: {
+        productId: item.productId,
+        unitMinor: item.lineTotal / item.quantity,
+        quantity: item.quantity,
+      },
+    });
+  }
+  const freed = bogoFreeUnits(
+    eligible.map(e => e.unit),
+    mix
+  );
+  let discount = 0;
+  freed.forEach((free, i) => {
+    if (free === 0) return;
+    freeQuantities[eligible[i].index] = free;
+    discount += free * eligible[i].unit.unitMinor;
+  });
+  if (!Number.isSafeInteger(discount)) return none;
+  return { eligible: true, discount: Math.min(discount, subtotal), freeQuantities };
+}
+
 /**
  * The coupon discount for a resolved cart, for EVERY entry point (checkout, quote, admin order create, DO twins).
  *
