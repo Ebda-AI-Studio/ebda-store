@@ -8,8 +8,6 @@
  * on. The entries are raw customer message payloads, so this is a retention
  * surface (docs/RETENTION.md), never a forever-growing parking lot.
  */
-import { toE164 } from '@ebda/shared';
-
 export const CORRUPT_CAP = 200;
 export const CORRUPT_TTL_S = 30 * 24 * 60 * 60;
 
