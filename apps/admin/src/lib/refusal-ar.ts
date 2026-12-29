@@ -230,6 +230,8 @@ const CATALOG: Record<string, RefusalArabic> = {
       'لما توقف عرض «اشتري واحد وخد واحد مجانًا»، لازم تختار نوع الخصم وتحدد قيمته.',
     'Buy one, get one free requires fixed type, zero value and no maximum discount.':
       'عرض «اشتري واحد وخد واحد مجانًا» لازم يكون بخصم ثابت قيمته صفر ومن غير حد أقصى للخصم.',
+    'Mixing products while pairing is only available to buy one, get one free.':
+      'خيار دمج المنتجات المختلفة بيشتغل بس مع عرض «اشتري واحد وخد واحد مجانًا».',
   },
   COUPON_EXPIRED: 'الكوبون ده انتهت مدته.',
   COUPON_LIMIT_REACHED: 'الكوبون وصل لأقصى عدد استخدام.',
