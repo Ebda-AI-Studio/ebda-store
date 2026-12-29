@@ -23,3 +23,20 @@ What this entry does not do:
 - It does not approve a PR opened after this record, nor a different order of merging. The order is #1892, then #1894 rebased, then #1893, then the bumps, two at most in the queue at a time.
 
 Evidence: his messages are replies to the queue he asked about, the first names merging as the instruction and "the rest and the bumps as well" as the scope, the second makes his own per-head approval the act, and the four heads above are the heads their pull requests carry as this record is written (2026-12-26, 15:01 EET) and none of them has moved since he spoke. Cost if wrong: a merge lands that he did not approve, which is why this names heads, exclusions and the approval act rather than "everything".
+
+## Addendum, 2026-12-29: the order, in Ahmad's words
+
+The order sentence above is superseded. Ahmad set the order himself on 2026-12-29 at 08:49:08 EET, from his own phone (+201207761882), message `phonemsg-01MB08YNC5VREP5HET2RT1MV8G`:
+
+> merge #1893 first, then #1894
+
+Read with the rest of this record: he still approves each head himself, through his own `Approval-Entry` comment pinned to that head. This addendum changes the order and nothing else. It is the order authority for these two merges:
+
+- #1893 `a6c5b02` first; then
+- #1894 `dffb8aa`, only once #1893 is on main and its deploy is green.
+
+Why the order changed: #1894's documentation and its `apps/api/src/lib/dead-letter.ts` header cite `lib/failed-message-age.ts`, the `failed-message-age-daily` job, `FAILED_MESSAGE_EXPIRY_APPLY` and the `lst_exp` table, and every one of those lands with #1893. Merged the other way round, main would carry documentation pointing at a job that is not there.
+
+The heads above are the heads the two pull requests carried when he spoke; #1892, #1895 and #1896 had already merged before this addendum (main `76d99eb0d`). Everything else in this record stands as written: it still does not cover #1837, does not waive the AI review, and does not approve a head that moves after his comment.
+
+Written by the controller session from his message; the record above it is as its author wrote it on 2026-12-26.
