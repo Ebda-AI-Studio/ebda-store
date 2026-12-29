@@ -306,6 +306,11 @@ export class CfRedis {
     const full = this.key(k);
     return (await this.one(full, ['ltrim', full, start, stop])) as 'OK';
   }
+  /** Count 0 removes every element equal to `v`, count 1 the newest one: the two forms the API uses. */
+  async lrem(k: string, count: 0 | 1, v: string): Promise<number> {
+    const full = this.key(k);
+    return (await this.one(full, ['lrem', full, v, count])) as number;
+  }
 
   // ---------------------------------------------------------------- scripts
 

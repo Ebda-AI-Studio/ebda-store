@@ -76,6 +76,15 @@ export {
   CAUTH_TABLES,
   IMPORT_COLUMNS as CAUTH_IMPORT_COLUMNS,
 } from './do/customer-auth';
+export {
+  createListExpiryTable,
+  setListExpiry,
+  listExpiry,
+  clearListExpiry,
+  clearPassedListExpiry,
+  removeListValues,
+  removeNewestListValue,
+} from './do/auth-lists';
 
 export {
   routePaymentWebhook,

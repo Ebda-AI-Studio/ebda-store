@@ -372,7 +372,11 @@ export interface HeroProps {
  * any slides at all fall back to the per-store hero text in T.Hero.
  */
 export interface HeroBannerProps {
-  /** CSS aspect-ratio from `sm` up (Page settings > Image shapes > Hero banner); unset = the standard wide banner. */
+  /**
+   * CSS aspect-ratio for the banner frame (Page settings > Image shapes > Hero banner).
+   * Applied from `sm` up, and on phones when the phone renders the same upload — see
+   * `heroMobileAspect`; unset = the standard wide banner on desktop, heroMobile on phones.
+   */
   desktopAspect?: string;
   /** Builder canvas only: the document block id of this slide (selects it on click). */
   builderBlockId?: string;

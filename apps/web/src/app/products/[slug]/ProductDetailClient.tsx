@@ -375,17 +375,16 @@ export default function ProductDetailClient({
   const pdpScale = pageTextScale(pdp?.textScale);
   const pdpDensity = pageDensityStyle(pdp?.density);
   // Decision (b), L-03 (W2a): an image-led look (`density: 'airy'`, design.md § "Image-led looks")
-  // shows the gallery edge to edge below `sm`, at 4:5 unless the merchant chose a gallery aspect. That
-  // 4:5 is never taller than about half the screen, so the price shows (question 103, Dahab's cap);
-  // from `sm` it is the capped gallery every store has. Every other store is unchanged.
+  // shows the gallery edge to edge below `sm`, at the merchant's gallery aspect — the canonical 3:4
+  // when they haven't picked one; from `sm` it is the capped gallery every store has.
+  // 2026-12-29 (Ahmad: "the images on ebda store are cropped"): the phone frame used to be 4:5 with a
+  // 52svh height ceiling. The ceiling shrank the height only, so the box rendered WIDER than 4:5
+  // (390x439, about 8:9, on a 390px phone) and `object-cover` then cut ~16% off the top and bottom of
+  // every 3:4 product photo. The frame now carries one ratio at every width: the photo shows whole,
+  // and the frame keeps the same height from image to image so the page doesn't jump between photos.
   const airyGallery = store?.theme?.density === 'airy';
-  const merchantGalleryAspect = pdp?.imageAspect ?? resolvedLayout?.productsPage?.pdpImageAspect;
   const galleryFrameClass = airyGallery
-    ? `relative ${
-        !merchantGalleryAspect || merchantGalleryAspect === 'auto'
-          ? 'aspect-[4/5] sm:aspect-[3/4] max-sm:max-h-[52svh]'
-          : pdpAspectClass
-      } -mx-4 w-[calc(100%+2rem)] max-w-none rounded-none sm:mx-auto sm:w-full sm:max-w-[400px] sm:rounded-[var(--radius)] lg:max-w-[600px] overflow-hidden bg-gradient-to-br from-primary/5 to-primary/10`
+    ? `relative ${pdpAspectClass} -mx-4 w-[calc(100%+2rem)] max-w-none rounded-none sm:mx-auto sm:w-full sm:max-w-[400px] sm:rounded-[var(--radius)] lg:max-w-[600px] overflow-hidden bg-gradient-to-br from-primary/5 to-primary/10`
     : `relative ${pdpAspectClass} mx-auto max-w-[280px] sm:max-w-[400px] lg:max-w-[600px] overflow-hidden rounded-[var(--radius)] bg-gradient-to-br from-primary/5 to-primary/10`;
   const pdpNameZone = resolveSectionZone(pdp?.typography?.productName, undefined, store.theme);
   const pdpPriceZone = resolveSectionZone(pdp?.typography?.productPrice, undefined, store.theme);

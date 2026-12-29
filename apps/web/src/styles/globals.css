@@ -2047,9 +2047,9 @@ html[lang='en'] [data-look] .font-display {
 
 /*
  * Template-match PR2 (docs/plans/2026-10-25-templates-match-mockups.md, G2): a look sets the mobile hero box with
- * `--look-hero-aspect` / `--look-hero-maxh` (packages/shared/src/looks/mock-tokens.ts). The rule matches the
- * hero's own utility classes (HeroBanner, HeroSlider) so no markup changes; without the variables it computes
- * to exactly the utilities' values. Phones only: from 640px the desktop utilities win as before.
+ * `--look-hero-aspect` / `--look-hero-maxh` (packages/shared/src/looks/mock-tokens.ts).
+ * 2026-12-29: that rule is gone — the phone frame now follows the banner it shows (see the note
+ * further down this file), so the two variables are still emitted but no longer applied on phones.
  */
 /*
  * TEMPLATES-MOCK-6 (P4): bold section headings and the card price in the look's accent. Both are scoped to the
@@ -2087,9 +2087,10 @@ html[lang='en'] [data-look] .font-display {
   color: hsl(var(--look-price-colour, var(--foreground)));
 }
 
-@media (max-width: 639.98px) {
-  [data-look] .aspect-\[var\(--hero-m-aspect\)\].max-h-\[45vh\] {
-    aspect-ratio: var(--look-hero-aspect, var(--hero-m-aspect));
-    max-height: var(--look-hero-maxh, 45vh);
-  }
-}
+/*
+ * 2026-12-29: the phone hero used to take the look's own portrait ratio here
+ * (`--look-hero-aspect`, e.g. 3/4 for Yupa) with a `--look-hero-maxh` ceiling, and a 16:9 upload
+ * was cropped to it — the headline ran off the right edge. The phone frame now follows the banner
+ * it shows (HeroBanner / HeroSlider set `--hero-m-aspect`), so no look ratio is applied on phones.
+ * Desktop keeps the look's shape through `sm:aspect-[var(--hero-d-aspect)]`.
+ */
