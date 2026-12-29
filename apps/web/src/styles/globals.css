@@ -1316,7 +1316,7 @@ html {
   }
   /* The tab bar carried the phone's only Menu tab and the buy bar just stood it down, so the header's
      own menu button comes back while the task bar is up. Decided from what is on screen, not the path. */
-  html[data-task-bar] [data-header-menu] {
+  html[data-task-bar] .header-menu {
     display: inline-flex;
   }
   /* The cookie strip sits on whatever fixed bar is the bottom layer: above the tab bar, above a task
