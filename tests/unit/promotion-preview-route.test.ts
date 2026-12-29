@@ -92,6 +92,11 @@ const STORE_ID = '11111111-1111-1111-1111-111111111111';
 function promo(overrides: Record<string, unknown>) {
   return {
     id: 'promo',
+    // The three fields the storefront reads off the preview payload (name, nameAr, buyOneGetOneFree) come off this
+    // same row; the route test below pins them so the client and the server cannot drift apart again.
+    name: 'Offer',
+    nameAr: null,
+    buyOneGetOneFree: false,
     priority: 0,
     type: 'percentage',
     value: 10,
@@ -142,7 +147,13 @@ describe('POST /public/:storeId/promotions/preview', () => {
     expect(res.body.success).toBe(true);
     // 2000 piastres only follows if the server built lineTotal = 5000*2 from the
     // looked-up product price, not from anything the client sent.
-    expect(res.body.data.promotion).toEqual({ id: 'B', discount: 2000 });
+    expect(res.body.data.promotion).toEqual({
+      id: 'B',
+      discount: 2000,
+      name: 'Offer',
+      nameAr: null,
+      buyOneGetOneFree: false,
+    });
   });
 
   it('ignores a client-supplied lineTotal/categoryIds since the route no longer accepts them', async () => {
@@ -162,7 +173,41 @@ describe('POST /public/:storeId/promotions/preview', () => {
       });
 
     expect(res.status).toBe(200);
-    expect(res.body.data.promotion).toEqual({ id: 'REAL_CATEGORY', discount: 1000 });
+    expect(res.body.data.promotion).toEqual({
+      id: 'REAL_CATEGORY',
+      discount: 1000,
+      name: 'Offer',
+      nameAr: null,
+      buyOneGetOneFree: false,
+    });
+  });
+
+  it('sends the offer name and the buy-one-get-one flag, so the PDP can name it at quantity 1', async () => {
+    mockPrisma.product.findMany.mockResolvedValue(PRODUCTS);
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({
+        id: 'BOGO',
+        name: 'Winter hoodie deal',
+        nameAr: 'عرض الهودي',
+        value: 0,
+        buyOneGetOneFree: true,
+      }),
+    ]);
+
+    const res = await request(app)
+      .post(`/api/v1/stores/public/${STORE_ID}/promotions/preview-browse`)
+      .send({ items: [{ productId: 'p1', quantity: 1 }] });
+
+    expect(res.status).toBe(200);
+    // Exactly the five fields the storefront reads. A buy-one-get-one at one unit frees nothing, so the amount
+    // cannot say the offer is on this product; the name and the flag are what the PDP renders.
+    expect(res.body.data.promotion).toEqual({
+      id: 'BOGO',
+      discount: 0,
+      name: 'Winter hoodie deal',
+      nameAr: 'عرض الهودي',
+      buyOneGetOneFree: true,
+    });
   });
 
   it('skips a requested item whose product is not found', async () => {
@@ -259,7 +304,13 @@ describe('POST /public/:storeId/promotions/preview', () => {
 
       expect(withPhone.status).toBe(200);
       expect(withPhone.body.data).toEqual(without.body.data);
-      expect(withPhone.body.data.promotion).toEqual({ id: 'F', discount: 1000 });
+      expect(withPhone.body.data.promotion).toEqual({
+        id: 'F',
+        discount: 1000,
+        name: 'Offer',
+        nameAr: null,
+        buyOneGetOneFree: false,
+      });
       expect(mockPrisma.order.count).not.toHaveBeenCalled();
     });
 

@@ -24,6 +24,10 @@ const STORE = 'store-1';
 const buyer = { kind: 'session', userId: 'u1' } as unknown as BuyerIdentity;
 const forTheGroup = {
   id: 'group-offer',
+  // The columns the resolver reads straight off the row; Prisma guarantees `name`, so the fixture carries one.
+  name: 'Group offer',
+  nameAr: null,
+  buyOneGetOneFree: false,
   priority: 0,
   type: 'percentage',
   value: 10,
@@ -53,8 +57,9 @@ describe('offers aimed at a customer group', () => {
     const { who, best } = await offerFor(true);
 
     expect(who.customerGroupId).toBe('g1');
-    // The resolver now always reports the free-unit record, empty for a percentage offer.
-    expect(best).toEqual({ promotionId: 'group-offer', discount: 1000, freeQuantities: [] });
+    // What this test is about: the offer reaches the member. toMatchObject on purpose - pinning the whole object
+    // shape made this line fail on every field the resolver gained, and the fields are not the behaviour under test.
+    expect(best).toMatchObject({ promotionId: 'group-offer', discount: 1000, freeQuantities: [] });
   });
 
   it('do not reach a member of a paused group', async () => {

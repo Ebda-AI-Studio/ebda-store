@@ -180,6 +180,9 @@ export interface BestPromotion {
   discount: number;
   /** Units the offer gave away, index-aligned with `ctx.cartItems` (buy-one-get-one only; empty otherwise). */
   freeQuantities: number[];
+  name: string;
+  nameAr: string | null;
+  buyOneGetOneFree: boolean;
 }
 
 /**
@@ -207,6 +210,9 @@ export function resolveBestPromotion(
     [storeId, t, t]
   );
   let best: BestPromotion | null = null;
+  // Eligible but nothing freed YET (one unit of a buy-one-get-one): kept aside so the storefront can name the offer
+  // before the quantity that triggers it. A zero discount changes nothing in checkout.
+  let pending: BestPromotion | null = null;
   for (const p of promos) {
     const scopeProductIds = strList(p.scope_product_ids);
     const scopeCategoryIds = strList(p.scope_category_ids);
@@ -231,11 +237,32 @@ export function resolveBestPromotion(
     );
     if (!r.eligible) continue;
     const discount = r.discount;
-    if (!Number.isFinite(discount) || discount <= 0) continue;
+    const bogo = p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true;
+    const name = (p.name as string | null) ?? '';
+    const nameAr = (p.name_ar as string | null) ?? null;
+    if (!Number.isFinite(discount) || discount <= 0) {
+      if (!pending && bogo && Number.isFinite(discount) && discount === 0)
+        pending = {
+          promotionId: String(p.id),
+          discount: 0,
+          freeQuantities: r.freeQuantities ?? [],
+          name,
+          nameAr,
+          buyOneGetOneFree: true,
+        };
+      continue;
+    }
     if (!best || discount > best.discount)
-      best = { promotionId: p.id as string, discount, freeQuantities: r.freeQuantities ?? [] };
+      best = {
+        promotionId: p.id as string,
+        discount,
+        freeQuantities: r.freeQuantities ?? [],
+        name,
+        nameAr,
+        buyOneGetOneFree: bogo,
+      };
   }
-  return best;
+  return best ?? pending;
 }
 
 export interface PromotionsCtx extends CustomerIdentity {

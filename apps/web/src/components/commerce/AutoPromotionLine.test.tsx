@@ -14,6 +14,19 @@ vi.mock('@/hooks/useLocalePrice', () => ({
 
 import { AutoPromotionLine } from './AutoPromotionLine';
 import { primaryDiscount } from '@/lib/auto-promotion';
+import type { AutoPromotionPreview } from '@/hooks/useAutoPromotionPreview';
+
+/**
+ * The same five fields the route test pins (tests/unit/promotion-preview-route.test.ts), typed from the hook: a field
+ * renamed or dropped on the server side fails that test, and a field the client stops reading fails this one.
+ */
+const BOGO_PAYLOAD: AutoPromotionPreview = {
+  id: 'bogo',
+  discount: 0,
+  name: 'Winter hoodie deal',
+  nameAr: 'عرض الهودي',
+  buyOneGetOneFree: true,
+};
 
 afterEach(() => {
   cleanup();
@@ -30,6 +43,20 @@ describe('PDP automatic promotion line', () => {
       items: [{ productId: 'prod-1', quantity: 2 }],
     });
   });
+  it('names a buy-one-get-one at quantity 1, before it frees anything', async () => {
+    post.mockResolvedValue({
+      success: true,
+      data: {
+        promotion: BOGO_PAYLOAD,
+      },
+    });
+    render(<AutoPromotionLine productId="prod-1" quantity={1} />);
+    const line = await screen.findByTestId('pdp-auto-promotion');
+    expect(line.textContent).toBe('Offer: Winter hoodie deal');
+    // It must not promise an amount it has not computed.
+    expect(line.textContent).not.toContain('EGP');
+  });
+
   it('renders nothing when no promotion applies', async () => {
     post.mockResolvedValue({ success: true, data: { promotion: null } });
     render(<AutoPromotionLine productId="prod-1" />);

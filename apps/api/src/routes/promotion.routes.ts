@@ -288,7 +288,17 @@ const makePreviewHandler =
       res.json({
         success: true,
         data: {
-          promotion: best ? { id: best.promotionId, discount: best.discount } : null,
+          // The storefront names the offer from these three (a buy-one-get-one at quantity 1 frees nothing yet,
+          // so the amount alone cannot tell the shopper the offer is on this product).
+          promotion: best
+            ? {
+                id: best.promotionId,
+                discount: best.discount,
+                name: best.name,
+                nameAr: best.nameAr,
+                buyOneGetOneFree: best.buyOneGetOneFree,
+              }
+            : null,
         },
       });
     } catch (error) {
