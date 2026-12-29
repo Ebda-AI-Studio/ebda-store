@@ -63,6 +63,7 @@ import {
   computeDiscount,
   couponCartDiscount,
   matchesTargeting,
+  promotionCartDiscount,
   type CartItemForTargeting,
   type Targeting,
   type TargetingCtx,
@@ -177,6 +178,11 @@ function strList(raw: unknown): string[] | null {
 export interface BestPromotion {
   promotionId: string;
   discount: number;
+  /** Units the offer gave away, index-aligned with `ctx.cartItems` (buy-one-get-one only; empty otherwise). */
+  freeQuantities: number[];
+  name: string;
+  nameAr: string | null;
+  buyOneGetOneFree: boolean;
 }
 
 /**
@@ -204,13 +210,22 @@ export function resolveBestPromotion(
     [storeId, t, t]
   );
   let best: BestPromotion | null = null;
+  // Eligible but nothing freed YET (one unit of a buy-one-get-one): kept aside so the storefront can name the offer
+  // before the quantity that triggers it. A zero discount changes nothing in checkout.
+  let pending: BestPromotion | null = null;
   for (const p of promos) {
     const scopeProductIds = strList(p.scope_product_ids);
     const scopeCategoryIds = strList(p.scope_category_ids);
     if (scopeProductIds === null || scopeCategoryIds === null) continue; // corrupt scope: skip, never widen
     if (p.type !== 'percentage' && p.type !== 'fixed') continue;
-    const r = matchesTargeting(
+    const r = promotionCartDiscount(
       {
+        type: p.type,
+        value: p.value as number,
+        maxDiscount: (p.max_discount as number | null) ?? null,
+        buyOneGetOneFree: p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true,
+        buyOneGetOneMixProducts:
+          p.buy_one_get_one_mix_products === 1 || p.buy_one_get_one_mix_products === true,
         customerGroupId: (p.customer_group_id as string | null) ?? null,
         firstOrderOnly: p.first_order_only === 1,
         minOrderAmount: (p.min_order_amount as number | null) ?? null,
@@ -221,17 +236,33 @@ export function resolveBestPromotion(
       ctx
     );
     if (!r.eligible) continue;
-    let discount = computeDiscount(
-      p.type,
-      p.value as number,
-      (p.max_discount as number | null) ?? null,
-      r.matchingSubtotal
-    );
-    discount = Math.min(discount, r.matchingSubtotal); // an out-of-range stored percentage cannot over-discount
-    if (!Number.isFinite(discount) || discount <= 0) continue;
-    if (!best || discount > best.discount) best = { promotionId: p.id as string, discount };
+    const discount = r.discount;
+    const bogo = p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true;
+    const name = (p.name as string | null) ?? '';
+    const nameAr = (p.name_ar as string | null) ?? null;
+    if (!Number.isFinite(discount) || discount <= 0) {
+      if (!pending && bogo && Number.isFinite(discount) && discount === 0)
+        pending = {
+          promotionId: String(p.id),
+          discount: 0,
+          freeQuantities: r.freeQuantities ?? [],
+          name,
+          nameAr,
+          buyOneGetOneFree: true,
+        };
+      continue;
+    }
+    if (!best || discount > best.discount)
+      best = {
+        promotionId: p.id as string,
+        discount,
+        freeQuantities: r.freeQuantities ?? [],
+        name,
+        nameAr,
+        buyOneGetOneFree: bogo,
+      };
   }
-  return best;
+  return best ?? pending;
 }
 
 export interface PromotionsCtx extends CustomerIdentity {
@@ -253,6 +284,8 @@ export interface PromotionsResult {
   appliedPromotionId: string | null;
   /** orders.promotion_discount: the promotion's discount when it applied, else 0. */
   promotionDiscount: number;
+  /** Units the APPLIED offer gave away, index-aligned with `ctx.cartItems`. Empty when no promotion applied. */
+  freeQuantities: number[];
   /** whether the coupon was actually applied (consume its redemption / persist its code and discount). */
   couponApplied: boolean;
   /** orders.coupon_discount: the coupon's discount when it applied, else 0. */
@@ -290,6 +323,7 @@ export function resolvePromotions(db: SyncSql, ctx: PromotionsCtx): PromotionsRe
     primaryDiscount,
     appliedPromotionId,
     promotionDiscount: appliedPromotionId ? promoDiscount : 0,
+    freeQuantities: appliedPromotionId ? (best?.freeQuantities ?? []) : [],
     couponApplied,
     couponDiscount: couponApplied ? couponDiscount : 0,
   };

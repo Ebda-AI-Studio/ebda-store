@@ -2058,6 +2058,8 @@ model OrderItem {
   personalisation   String?
   sku               String?
   quantity          Int
+  /// Units of this line the order gave away (a buy-one-get-one pair's free unit). 0 = every unit was paid for.
+  freeQuantity      Int     @default(0) @map("free_quantity")
   price             Int
   // Cost-of-goods snapshot at sale time. Stored in piastres, same scale as
   // `price`. Snapshotted because the product's cost may change later but
@@ -3387,6 +3389,10 @@ model Promotion {
   descriptionAr String?    @map("description_ar")
   type          CouponType @default(percentage)
   value         Int // percentage (0-100) or fixed amount in piastres
+  // Canonical BOGO rows use fixed/0/no cap, so older application code discounts zero.
+  buyOneGetOneFree Boolean @default(false) @map("buy_one_get_one_free")
+  // BOGO pairing: false (default) pairs units of the SAME product only; true lets any eligible products pair.
+  buyOneGetOneMixProducts Boolean @default(false) @map("buy_one_get_one_mix_products")
   maxDiscount   Int?       @map("max_discount")
   priority      Int        @default(0) // higher wins when several are eligible
   isActive      Boolean    @default(true) @map("is_active")

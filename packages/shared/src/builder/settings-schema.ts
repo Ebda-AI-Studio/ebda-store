@@ -703,6 +703,16 @@ export const THEME_SETTINGS_SCHEMA: readonly ThemeSettingsGroup[] = [
         hintAr: 'شغّال إلا لو قفلته. الموبايل هو أغلب زوّارك.',
         default: true,
       },
+      {
+        id: 'santaHatEnabled',
+        type: 'checkbox',
+        labelEn: 'Santa hat on the logo',
+        labelAr: 'قبعة بابا نويل على اللوجو',
+        hintEn:
+          'A small Santa hat sits on the corner of your logo in the header. It never covers the logo, never blocks a tap, never shows on cart, checkout or account pages, and works on its own (the snow effect is separate). Off by default.',
+        hintAr:
+          'قبعة بابا نويل صغيرة على طرف اللوجو في الهيدر. مبتبغطيش اللوجو، ومبتمنعش أي لمسة، ومبتبانش في السلة والدفع والحساب، وشغالة لوحدها (تأثير التلج منفصل). مقفولة في الأول.',
+      },
     ],
   },
 ];

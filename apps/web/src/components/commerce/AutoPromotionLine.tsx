@@ -20,7 +20,8 @@ export function AutoPromotionLine({
   quantity?: number;
 }) {
   const { store } = useStore();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isAr = language === 'ar';
   const formatPrice = useLocalePrice();
   const enabled = !!store.id && store.id !== 'demo';
   const promotion = useAutoPromotionPreview(
@@ -29,7 +30,21 @@ export function AutoPromotionLine({
     {},
     true
   );
-  if (!promotion || promotion.discount <= 0) return null;
+  if (!promotion) return null;
+  if (promotion.discount <= 0) {
+    // A buy-one-get-one frees nothing at quantity 1, and the shopper still needs to know the offer is on this
+    // product BEFORE they add the second one. Nothing is promised here that the cart will not honour: the same
+    // resolver decides the discount at checkout.
+    if (!promotion.buyOneGetOneFree) return null;
+    const offerName = (isAr ? promotion.nameAr : promotion.name)?.trim();
+    return (
+      <p data-testid="pdp-auto-promotion" className="mt-2 text-sm font-medium text-success-ink">
+        {offerName
+          ? t(`Offer: ${offerName}`, `عرض: ${offerName}`)
+          : t('Buy one, get one free', 'اشتري واحد وخد واحد مجانًا')}
+      </p>
+    );
+  }
   const amount = formatPrice(promotion.discount);
   return (
     <p data-testid="pdp-auto-promotion" className="mt-2 text-sm font-medium text-success-ink">

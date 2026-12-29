@@ -61,9 +61,9 @@ describe('StoreDO schema: full generated cf-schema, versioned, idempotent', () =
     const res = await stub.fetch('https://do.test/cutover/stores/schema-runtime-tables/__tables');
     const have = new Set(((await res.json()) as { tables: string[] }).tables);
     const own = Object.keys(DO_RUNTIME_TABLES as Record<string, unknown>).filter(
-      // premium_ai_budget_* lives in its own Durable Object class; `_` tables are not in the backup; the search
-      // indexes are derived and never listed.
-      t => !t.startsWith('_') && !t.startsWith('premium_ai_budget_')
+      // premium_ai_budget_* lives in its own Durable Object class, and so does lst_exp (the auth-state key-list expiry,
+      // packages/repo/src/do/auth-lists.ts); `_` tables are not in the backup; the search indexes are derived and never listed.
+      t => !t.startsWith('_') && !t.startsWith('premium_ai_budget_') && t !== 'lst_exp'
     );
     expect(own).toContain('erasure_retry');
     expect(own.filter(t => !have.has(t))).toEqual([]);

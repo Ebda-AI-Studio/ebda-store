@@ -126,11 +126,17 @@ describe('shipments and returns lose the person, keep the record', () => {
     const w = world();
     w.order('old', 'a', 1000);
     w.order('new', 'b', NOW);
-    expect(orderAnonymizeOp(w.db, 's1', { cutoffMs: 2000, limit: 10 })).toEqual({ anonymized: 1 });
+    expect(orderAnonymizeOp(w.db, 's1', { cutoffMs: 2000, limit: 10 })).toEqual({
+      anonymized: 1,
+      remaining: 0,
+    });
     expect(w.shipment('old')).toEqual(SHIPMENT_CLEARED('old'));
     expect(w.ret('old')).toEqual(RETURN_CLEARED);
     expect(w.shipment('new')).toMatchObject({ delivery_address: PLACE });
     expect(w.ret('new')).toMatchObject({ reason_detail: 'call me on 01000000001' });
-    expect(orderAnonymizeOp(w.db, 's1', { cutoffMs: 2000, limit: 10 })).toEqual({ anonymized: 0 });
+    expect(orderAnonymizeOp(w.db, 's1', { cutoffMs: 2000, limit: 10 })).toEqual({
+      anonymized: 0,
+      remaining: 0,
+    });
   });
 });

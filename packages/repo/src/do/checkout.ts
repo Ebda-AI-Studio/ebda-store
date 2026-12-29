@@ -1057,12 +1057,23 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
         now,
       ]
     );
+    // Which units the applied pairing offer gave away, by index into `lines` (aligned with the coupon-eligible lines
+    // of `priced.lines`, the same order `cartItemsForTargeting` walks).
+    const freeByLineIndex = new Map<number, number>();
+    if (promo.appliedPromotionId && promo.freeQuantities.length > 0) {
+      let k = 0;
+      for (let i = 0; i < priced.lines.length; i++) {
+        if (!priced.lines[i].couponEligible) continue;
+        const free = promo.freeQuantities[k++] ?? 0;
+        if (free > 0) freeByLineIndex.set(i, free);
+      }
+    }
     const itemIds: string[] = [];
-    for (const it of lines) {
+    for (const [lineIndex, it] of lines.entries()) {
       const itemId = crypto.randomUUID();
       itemIds.push(itemId);
       db.run(
-        'INSERT INTO order_items (id, order_id, product_id, variant_id, product_name, variant_name, variant_name_ar, sku, quantity, price, cost_price, total, list_price, price_source, price_tier_min_qty, price_group_applied, tier_ladder, gold_snapshot, bundle_id, bundle_group_id, bundle_name, bundle_name_ar, personalisation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO order_items (id, order_id, product_id, variant_id, product_name, variant_name, variant_name_ar, sku, quantity, free_quantity, price, cost_price, total, list_price, price_source, price_tier_min_qty, price_group_applied, tier_ladder, gold_snapshot, bundle_id, bundle_group_id, bundle_name, bundle_name_ar, personalisation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           itemId,
           orderId,
@@ -1073,6 +1084,7 @@ export function placeOrder(db: SyncSql, input: CheckoutInput): PlacedOrder {
           it.variantNameAr,
           it.sku,
           it.qty,
+          freeByLineIndex.get(lineIndex) ?? 0,
           it.price,
           it.costPrice,
           it.price * it.qty,

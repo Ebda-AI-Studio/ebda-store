@@ -4,6 +4,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useId, type CSSProperties
 import Link, { StoreAnchor } from '../../components/StoreLink';
 import { CartIcon } from '@ebda/ui';
 import { usePageReady } from '@ebda/ui/ready-form';
+import { SantaHat } from '../../components/SantaHat';
 import { StoreLogo } from '../shared/StoreLogo';
 import { StoreLockup } from '../shared/StoreLockup';
 import { WORDMARK_NAV_LINK_CLASS, wordmarkClass } from '../shared/wordmark';
@@ -203,37 +204,39 @@ export default function MinimalHeader({
                   : ''
             }`}
           >
-            {displayLogo ? (
-              <StoreLogo src={displayLogo} alt={displayName} priority />
-            ) : lockup ? (
-              <StoreLockup
-                lockup={lockup}
-                name={branding.name}
-                nameAr={branding.nameAr}
-                isRtl={!!isRtl}
-              />
-            ) : (
-              <span
-                className={
-                  wordmarkSize
-                    ? isProminent
-                      ? // STOP-2: a long store name wraps to two lines here instead of ending in "...".
-                        wordmarkClass(wordmarkSize).replace(
-                          'truncate',
-                          longName ? 'line-clamp-2 text-balance leading-snug' : 'truncate'
-                        )
-                      : wordmarkClass(wordmarkSize)
-                    : isCentre
-                      ? 'block max-w-full truncate text-2xl sm:text-3xl font-display text-foreground'
-                      : 'block max-w-full truncate text-xs tracking-[0.3em] ui-caps-toggle font-light text-foreground'
-                }
-                data-zone="storeName"
-                translate="no"
-                title={isCentre || wordmarkSize ? displayName : undefined}
-              >
-                {displayName}
-              </span>
-            )}
+            <SantaHat>
+              {displayLogo ? (
+                <StoreLogo src={displayLogo} alt={displayName} priority />
+              ) : lockup ? (
+                <StoreLockup
+                  lockup={lockup}
+                  name={branding.name}
+                  nameAr={branding.nameAr}
+                  isRtl={!!isRtl}
+                />
+              ) : (
+                <span
+                  className={
+                    wordmarkSize
+                      ? isProminent
+                        ? // STOP-2: a long store name wraps to two lines here instead of ending in "...".
+                          wordmarkClass(wordmarkSize).replace(
+                            'truncate',
+                            longName ? 'line-clamp-2 text-balance leading-snug' : 'truncate'
+                          )
+                        : wordmarkClass(wordmarkSize)
+                      : isCentre
+                        ? 'block max-w-full truncate text-2xl sm:text-3xl font-display text-foreground'
+                        : 'block max-w-full truncate text-xs tracking-[0.3em] ui-caps-toggle font-light text-foreground'
+                  }
+                  data-zone="storeName"
+                  translate="no"
+                  title={isCentre || wordmarkSize ? displayName : undefined}
+                >
+                  {displayName}
+                </span>
+              )}
+            </SantaHat>
           </Link>
 
           {/* a11y M3: the search follows the logo in the DOM, as on screen (grid placement is explicit, so this is a pure DOM move): Tab goes logo, search, nav, actions. */}
@@ -435,7 +438,7 @@ export default function MinimalHeader({
             <button
               type="button"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className={`lg:hidden ${logoPlacement ? (isProminent ? 'max-lg:absolute max-lg:start-0 max-lg:top-3 ' : 'max-lg:absolute max-lg:start-0 max-lg:top-1/2 max-lg:-translate-y-1/2 ') : ''}inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${tabBarShown ? HEADER_MENU_WITH_TAB_BAR : ''}`}
+              className={`lg:hidden ${logoPlacement ? (isProminent ? 'max-lg:absolute max-lg:start-0 max-lg:top-3 ' : 'max-lg:absolute max-lg:start-0 max-lg:top-1/2 max-lg:-translate-y-1/2 ') : ''}header-menu inline-flex h-11 w-11 items-center justify-center text-muted-foreground hover:text-foreground transition-colors duration-200 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${tabBarShown ? HEADER_MENU_WITH_TAB_BAR : ''}`}
               aria-label={t('Menu', 'القائمة')}
               aria-expanded={isMenuOpen}
             >

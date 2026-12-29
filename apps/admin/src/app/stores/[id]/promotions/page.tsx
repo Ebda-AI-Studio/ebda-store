@@ -30,6 +30,7 @@ import { formatPrice } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { FIELD_CLASSES } from '@/components/ui/tokens';
 type PromotionType = 'percentage' | 'fixed';
+type PromotionFormType = PromotionType | 'buy_one_get_one';
 
 interface Promotion {
   id: string;
@@ -38,6 +39,8 @@ interface Promotion {
   description: string | null;
   descriptionAr: string | null;
   type: PromotionType;
+  buyOneGetOneFree?: boolean;
+  buyOneGetOneMixProducts?: boolean;
   value: number;
   maxDiscount: number | null;
   priority: number;
@@ -63,7 +66,9 @@ interface FormState {
   nameAr: string;
   description: string;
   descriptionAr: string;
-  type: PromotionType;
+  type: PromotionFormType;
+  /** Pairing: off = same product only (the default), on = any eligible products can pair. */
+  buyOneGetOneMixProducts: boolean;
   value: string;
   maxDiscount: string;
   priority: string;
@@ -84,6 +89,7 @@ const EMPTY_FORM: FormState = {
   description: '',
   descriptionAr: '',
   type: 'percentage',
+  buyOneGetOneMixProducts: false,
   value: '',
   maxDiscount: '',
   priority: '0',
@@ -164,7 +170,8 @@ export default function PromotionsPage() {
       nameAr: promo.nameAr ?? '',
       description: promo.description ?? '',
       descriptionAr: promo.descriptionAr ?? '',
-      type: promo.type,
+      type: promo.buyOneGetOneFree ? 'buy_one_get_one' : promo.type,
+      buyOneGetOneMixProducts: promo.buyOneGetOneMixProducts ?? false,
       // `fixed` promotions are stored in piastres → show as EGP (÷100) in the
       // form. `percentage` promotions store the raw percent, shown as-is.
       value: String(promo.type === 'fixed' ? fromMinor(promo.value) : promo.value),
@@ -192,15 +199,25 @@ export default function PromotionsPage() {
         nameAr: form.nameAr.trim() || null,
         description: form.description.trim() || null,
         descriptionAr: form.descriptionAr.trim() || null,
-        type: form.type,
+        type: form.type === 'buy_one_get_one' ? 'fixed' : form.type,
+        buyOneGetOneFree: form.type === 'buy_one_get_one',
+        buyOneGetOneMixProducts:
+          form.type === 'buy_one_get_one' ? form.buyOneGetOneMixProducts : false,
         // `fixed` promotions: the input is in EGP → store as piastres
         // (×100, via roundToMinor). `percentage` promotions: the value is a percent (e.g. 5 =
         // 5%), stored as-is — NOT money.
         value:
-          form.type === 'fixed'
-            ? roundToMinor(parseFloat(form.value) || 0)
-            : parseInt(form.value, 10) || 0,
-        maxDiscount: form.maxDiscount ? roundToMinor(parseFloat(form.maxDiscount)) : null,
+          form.type === 'buy_one_get_one'
+            ? 0
+            : form.type === 'fixed'
+              ? roundToMinor(parseFloat(form.value) || 0)
+              : parseInt(form.value, 10) || 0,
+        maxDiscount:
+          form.type === 'buy_one_get_one'
+            ? null
+            : form.maxDiscount
+              ? roundToMinor(parseFloat(form.maxDiscount))
+              : null,
         priority: form.priority ? parseInt(form.priority, 10) : 0,
         isActive: form.isActive,
         startsAt: dateFieldValue(form.startsAt, 'update'),
@@ -267,9 +284,11 @@ export default function PromotionsPage() {
       header: t('discount'),
       cell: promo => (
         <span className="tabular-nums">
-          {promo.type === 'percentage'
-            ? t('valuePercentage', { value: promo.value })
-            : formatPrice(promo.value)}
+          {promo.buyOneGetOneFree
+            ? t('typeBuyOneGetOne')
+            : promo.type === 'percentage'
+              ? t('valuePercentage', { value: promo.value })
+              : formatPrice(promo.value)}
         </span>
       ),
     },
@@ -394,7 +413,11 @@ export default function PromotionsPage() {
                   className="flex-1"
                   type="submit"
                   form="promotion-form"
-                  disabled={saving || !form.name.trim() || !form.value || !(Number(form.value) > 0)}
+                  disabled={
+                    saving ||
+                    !form.name.trim() ||
+                    (form.type !== 'buy_one_get_one' && (!form.value || !(Number(form.value) > 0)))
+                  }
                 >
                   {saving ? t('saving') : t('save')}
                 </Button>
@@ -453,27 +476,48 @@ export default function PromotionsPage() {
                   <span className="mb-1 block text-sm font-medium">{t('type')}</span>
                   <select
                     value={form.type}
-                    onChange={e => setForm({ ...form, type: e.target.value as PromotionType })}
+                    onChange={e => setForm({ ...form, type: e.target.value as PromotionFormType })}
                     className={FIELD_CLASSES}
                   >
                     <option value="percentage">{t('typePercentage')}</option>
                     <option value="fixed">{t('typeFixed')}</option>
+                    <option value="buy_one_get_one">{t('typeBuyOneGetOne')}</option>
                   </select>
                 </label>
-                <label className="block">
-                  <span className="mb-1 block text-sm font-medium">
-                    {form.type === 'percentage' ? t('valueLabelPercentage') : t('valueLabelFixed')}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={form.type === 'percentage' ? 100 : undefined}
-                    step={form.type === 'percentage' ? 1 : 0.01}
-                    value={form.value}
-                    onChange={e => setForm({ ...form, value: e.target.value })}
-                    className={FIELD_CLASSES}
-                  />
-                </label>
+                {form.type === 'buy_one_get_one' ? (
+                  <>
+                    <p className="text-sm text-muted-foreground md:col-span-2">
+                      {t('buyOneGetOneHelp')}
+                    </p>
+                    <label className="flex items-center gap-2 text-sm md:col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={form.buyOneGetOneMixProducts}
+                        onChange={e =>
+                          setForm({ ...form, buyOneGetOneMixProducts: e.target.checked })
+                        }
+                      />
+                      <span>{t('mixProductsLabel')}</span>
+                    </label>
+                  </>
+                ) : (
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-medium">
+                      {form.type === 'percentage'
+                        ? t('valueLabelPercentage')
+                        : t('valueLabelFixed')}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={form.type === 'percentage' ? 100 : undefined}
+                      step={form.type === 'percentage' ? 1 : 0.01}
+                      value={form.value}
+                      onChange={e => setForm({ ...form, value: e.target.value })}
+                      className={FIELD_CLASSES}
+                    />
+                  </label>
+                )}
                 {form.type === 'percentage' && (
                   <label className="block">
                     <span className="mb-1 block text-sm font-medium">{t('maxDiscount')}</span>

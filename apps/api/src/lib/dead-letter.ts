@@ -2,10 +2,11 @@
  * Set-aside list for dead-lettered queue entries that cannot be parsed on
  * replay (issues 2292, 2353) — shared by the email and SMS queues.
  *
- * Bounded on every write: newest CORRUPT_CAP entries, and the list expires
- * CORRUPT_TTL_S after the last write. The entries are raw customer message
- * payloads, so this is a retention surface (docs/RETENTION.md), never a
- * forever-growing parking lot.
+ * Bounded on every write: newest CORRUPT_CAP entries, and an expiry date
+ * CORRUPT_TTL_S after the last write. The key store only records that date; the
+ * daily job (lib/failed-message-age.ts) removes a list past it, when switched
+ * on. The entries are raw customer message payloads, so this is a retention
+ * surface (docs/RETENTION.md), never a forever-growing parking lot.
  */
 export const CORRUPT_CAP = 200;
 export const CORRUPT_TTL_S = 30 * 24 * 60 * 60;
@@ -42,6 +43,74 @@ export async function parkCorrupt(
       '[dead-letter] set-aside bound (LTRIM/EXPIRE) failed — entry parked; next write re-applies it'
     );
   }
+}
+
+interface RemoveClient {
+  lrange(key: string, start: number, stop: number): Promise<string[]>;
+  rpop(key: string): Promise<string | null>;
+  lpush(key: string, ...values: string[]): Promise<number>;
+}
+
+/** The fields of a failed mail or text an erasure matches on: the store and the account, never an address or a phone. */
+interface FailedEntry {
+  storeId?: unknown;
+  userId?: unknown;
+}
+
+function parseEntry(raw: string): FailedEntry | null {
+  try {
+    const entry = JSON.parse(raw) as FailedEntry | null;
+    return entry && typeof entry === 'object' ? entry : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remove the entries that match, from both lists. The list is rotated - RPOP the tail, LPUSH a survivor back to the head - because
+ * that is the one way to remove a single entry on the Workers runtime: the AuthState Durable Object behind `getClient()` implements
+ * lrange / rpop / lpush / llen / ltrim and no LREM (cf/auth-state-core.ts). Rotation keeps the order and drops nothing that does not
+ * match; a list with no match is not written to at all.
+ */
+async function dropWhere(
+  client: RemoveClient,
+  matches: (entry: FailedEntry) => boolean
+): Promise<number> {
+  let removed = 0;
+  for (const list of ['email:failed', 'sms:failed']) {
+    const entries = await client.lrange(list, 0, -1);
+    if (!entries.some(raw => matches(parseEntry(raw) ?? {}))) continue;
+    for (let i = 0; i < entries.length; i++) {
+      const raw = await client.rpop(list);
+      if (raw === null) break;
+      const entry = parseEntry(raw);
+      if (entry && matches(entry)) removed++;
+      else await client.lpush(list, raw);
+    }
+  }
+  return removed;
+}
+
+/**
+ * Remove a deleted store's failed mails and texts (its shoppers' addresses and message bodies). Idempotent; a rejected command
+ * throws, so the store erasure retries the step. An unreadable (`corrupt`) entry names no store and is not touched.
+ */
+export function dropStoreDeadLetters(client: RemoveClient, storeId: string): Promise<number> {
+  return dropWhere(client, e => e.storeId === storeId);
+}
+
+/**
+ * Remove one erased shopper's failed mails and texts, in the account's store only: the same address can be a customer of another store.
+ * Ruling DEAD-LETTER-MATCH-1: the match is the account id the entry was queued with, nothing else. An address or a phone is not proof
+ * of who a message was for - a phone can be named in a message body, an address can be a shared inbox - so an entry that carries no
+ * account id is left alone: it waits for the failed-message age sweep, which removes it by age and not by who it was to.
+ */
+export async function dropRecipientDeadLetters(
+  client: RemoveClient,
+  who: { storeId: string; userId: string }
+): Promise<number> {
+  if (!who.userId) return 0;
+  return dropWhere(client, e => e.storeId === who.storeId && e.userId === who.userId);
 }
 
 export type SetAsideOutcome = 'parked' | 'requeued' | 'lost';

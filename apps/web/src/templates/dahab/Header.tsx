@@ -19,6 +19,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
 import { SearchAutocomplete } from '../../components/SearchAutocomplete';
 import { resolveLockup } from '@ebda/shared';
+import { SantaHat } from '../../components/SantaHat';
 import { StoreLogo } from '../shared/StoreLogo';
 import { StoreLockup } from '../shared/StoreLockup';
 import { useStore } from '../../contexts/StoreContext';
@@ -86,18 +87,25 @@ export default function DahabHeader({
       )}
       aria-label={name}
     >
-      {logo ? (
-        <StoreLogo src={logo} alt={name} priority />
-      ) : lockup ? (
-        <StoreLockup lockup={lockup} name={branding.name} nameAr={branding.nameAr} isRtl={isRtl} />
-      ) : (
-        <span
-          translate="no"
-          className="font-display whitespace-nowrap text-[26px] leading-none text-primary sm:text-[30px] rtl:text-[32px] rtl:sm:text-[36px]"
-        >
-          {name}
-        </span>
-      )}
+      <SantaHat>
+        {logo ? (
+          <StoreLogo src={logo} alt={name} priority />
+        ) : lockup ? (
+          <StoreLockup
+            lockup={lockup}
+            name={branding.name}
+            nameAr={branding.nameAr}
+            isRtl={isRtl}
+          />
+        ) : (
+          <span
+            translate="no"
+            className="font-display whitespace-nowrap text-[26px] leading-none text-primary sm:text-[30px] rtl:text-[32px] rtl:sm:text-[36px]"
+          >
+            {name}
+          </span>
+        )}
+      </SantaHat>
     </Link>
   );
 
@@ -125,7 +133,12 @@ export default function DahabHeader({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className={cx(ICON_BTN, '-ms-2.5 lg:hidden', tabBarShown && HEADER_MENU_WITH_TAB_BAR)}
+            className={cx(
+              ICON_BTN,
+              'header-menu',
+              '-ms-2.5 lg:hidden',
+              tabBarShown && HEADER_MENU_WITH_TAB_BAR
+            )}
             onClick={() => setMenuOpen(true)}
             aria-label={t('Menu', 'القائمة')}
             aria-expanded={menuOpen}

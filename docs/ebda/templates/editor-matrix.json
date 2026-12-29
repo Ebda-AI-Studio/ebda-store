@@ -1,7 +1,7 @@
 {
   "version": 1,
   "summary": {
-    "wired": 1783,
+    "wired": 1788,
     "no-op": 0,
     "missing": 0,
     "pending-template": 0,
@@ -3987,6 +3987,19 @@
       ],
       "surface": "theme",
       "control": "saleBadgeLegacyCorner",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "dahab|theme|santaHatEnabled",
+      "skin": "dahab",
+      "looks": [
+        "dahab.worn",
+        "dahab.workshop",
+        "dahab.giftbox"
+      ],
+      "surface": "theme",
+      "control": "santaHatEnabled",
       "status": "wired",
       "evidence": "static"
     },
@@ -8758,6 +8771,19 @@
       ],
       "surface": "theme",
       "control": "saleBadgeLegacyCorner",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "jasmine|theme|santaHatEnabled",
+      "skin": "jasmine",
+      "looks": [
+        "jasmine.apothecary",
+        "jasmine.bloom",
+        "jasmine.clinic"
+      ],
+      "surface": "theme",
+      "control": "santaHatEnabled",
       "status": "wired",
       "evidence": "static"
     },
@@ -13542,6 +13568,19 @@
       ],
       "surface": "theme",
       "control": "saleBadgeLegacyCorner",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "lamma|theme|santaHatEnabled",
+      "skin": "lamma",
+      "looks": [
+        "lamma.table",
+        "lamma.notebook",
+        "lamma.market"
+      ],
+      "surface": "theme",
+      "control": "santaHatEnabled",
       "status": "wired",
       "evidence": "static"
     },
@@ -18675,6 +18714,20 @@
       "evidence": "static"
     },
     {
+      "id": "qamar|theme|santaHatEnabled",
+      "skin": "qamar",
+      "looks": [
+        "qamar.atelier",
+        "qamar.lookbook",
+        "qamar.vitrine",
+        "qamar.drop"
+      ],
+      "surface": "theme",
+      "control": "santaHatEnabled",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
       "id": "qamar|theme|secondaryColor",
       "skin": "qamar",
       "looks": [
@@ -23464,6 +23517,19 @@
       ],
       "surface": "theme",
       "control": "saleBadgeLegacyCorner",
+      "status": "wired",
+      "evidence": "static"
+    },
+    {
+      "id": "souq|theme|santaHatEnabled",
+      "skin": "souq",
+      "looks": [
+        "souq.catalogue",
+        "souq.night",
+        "souq.showroom"
+      ],
+      "surface": "theme",
+      "control": "santaHatEnabled",
       "status": "wired",
       "evidence": "static"
     },

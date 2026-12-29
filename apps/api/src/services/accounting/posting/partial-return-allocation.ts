@@ -41,6 +41,12 @@ export interface AllocationLine {
    * Used when EVERY line has it; otherwise the discount is spread over the discount-eligible lines.
    */
   discountShare?: number | null;
+  /** Units of this line the order gave away (a buy-one-get-one pair's free unit). 0 / null = every unit was paid for. */
+  freeQuantity?: number | null;
+  /** The product this line is for: a pairing offer pairs units of one product, so a refund recomputation needs it. */
+  productId?: string | null;
+  /** Set when this line is a bundle's component: a bundle never entered the promotion pool, so it cannot pair. */
+  bundleGroupId?: string | null;
 }
 
 /** Ruling B2B-5: only base-priced lines were in the discount basis. */
@@ -71,11 +77,77 @@ export interface AllocationResult<L extends AllocationLine> {
   returnedLines: Array<{ line: L; qty: number }>;
 }
 
+/**
+ * BUY-ONE-GET-ONE REFUNDS (owner decision 2026-12-29: "pay for what you keep"). A pairing discount belongs to the
+ * PAIR, so a refund is what the shopper PAID minus what they would pay for the units they KEEP, with the offer
+ * recalculated on those units:
+ *
+ *     paid        = subtotal - discount                                (what the goods actually cost them)
+ *     dueAfter(r) = paid - (gross(remaining) - offer(remaining))       r = the units returned so far
+ *     cashCredit  = dueAfter(prev + this) - dueAfter(prev)             (cumulative, so it telescopes)
+ *
+ * Two units of one product at 200 and 100 with the 100 one free, the shopper paid 200:
+ *     keep the 100 (return the 200): they would pay 100          -> 100 refunded
+ *     keep the 200 (return the 100): they would pay 200          -> 0 refunded
+ *     return both:                                              -> 200 refunded
+ * Three units at 100 with one free, the shopper paid 200:
+ *     return 1 (keep two): the offer still pairs them, they would pay 100 -> 100 refunded
+ *     return 2 (keep one): no pair, they would pay 100                    -> 0 more, 100 in total
+ *     return 3 (keep none):                                              -> 100 more, 200 in total
+ *
+ * Every other discount (a percentage or fixed coupon or promotion) has no `bogoDiscount` and keeps the pro-rata
+ * spread it always had, line by line.
+ */
+export function freeUnitDiscount(
+  lines: ReadonlyArray<{ price: number; quantity: number; freeQuantity?: number | null }>,
+  discount: number
+): number {
+  const value = lines.reduce(
+    (sum, l) => sum + Math.max(0, Math.min(l.freeQuantity ?? 0, l.quantity)) * l.price,
+    0
+  );
+  // Only trust the record when it accounts for the whole discount: a partially written record falls back to pro rata.
+  return value > 0 && value <= discount ? value : 0;
+}
+
+/**
+ * The pairing maths of `bogoValue` in @ebda/shared (commerce/coupon-math.ts), mirrored here because this file is copied
+ * VERBATIM into the StoreDO and that engine imports no workspace package (Ruling CF-RETURNS-1). The cheapest units go
+ * first: within one product when `mix` is false, across the whole pool when true.
+ */
+function bogoValueOn(
+  units: ReadonlyArray<{ productId: string; unitMinor: number; quantity: number }>,
+  mix: boolean
+): number {
+  const free = units.map(() => 0);
+  const groups = new Map<string, number[]>();
+  units.forEach((unit, index) => {
+    const key = mix ? '' : unit.productId;
+    const group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  });
+  for (const group of groups.values()) {
+    let left = Math.floor(group.reduce((sum, i) => sum + units[i].quantity, 0) / 2);
+    group.sort((a, b) => units[a].unitMinor - units[b].unitMinor || a - b);
+    for (const index of group) {
+      if (left === 0) break;
+      const take = Math.min(left, units[index].quantity);
+      free[index] = take;
+      left -= take;
+    }
+  }
+  return free.reduce((sum, f, i) => sum + f * units[i].unitMinor, 0);
+}
+
+// pq-allow(duplicate-helper): twin of packages/repo/src/do/return-allocation.ts (Ruling CF-RETURNS-1: the StoreDO engine imports no workspace package, so the money engine is a verbatim copy kept equal by tests/unit/do-return-math-parity.test.ts)
 export function allocatePartialReturn<L extends AllocationLine>(input: {
   /** Order subtotal in piastres — the basis the discount and tax are allocated over. */
   subtotal: number;
   /** Order-level discount in piastres. */
   discount: number;
+  /** The part of `discount` that is a buy-one-get-one pairing discount (see `freeUnitDiscount`); 0 for every other order. */
+  bogoDiscount?: number;
   /** Order-level tax in piastres. */
   tax: number;
   /**
@@ -104,6 +176,7 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
   const {
     subtotal,
     discount,
+    bogoDiscount = 0,
     tax,
     taxIncludedInPrice = false,
     lines,
@@ -142,6 +215,94 @@ export function allocatePartialReturn<L extends AllocationLine>(input: {
     curGross += line.price * qty;
     if (discountEligible(line)) curEligible += line.price * qty;
     returnedLines.push({ line, qty });
+  }
+
+  // ---- buy one get one: the shopper pays for what they KEEP -------------------------------------------------------
+  // The pairing discount belongs to the pairs, not to a line, so it is not spread pro rata (owner decision 2026-12-29,
+  // "pay for what you keep"). The refund is what the shopper paid minus what they would pay for the units they keep,
+  // with the offer recalculated on those units; because it is cumulative it telescopes over several returns:
+  //
+  //     paid        = subtotal - discount                                (what the goods actually cost them)
+  //     dueAfter(r) = paid - (gross(remaining) - offer(remaining))       r = the units returned so far
+  //     cashCredit  = dueAfter(prev + this) - dueAfter(prev)
+  //
+  // Checked against every case the owner approved:
+  //   two units at 200 and 100 with the 100 free, paid 200
+  //     keep the 100 (return the 200): they would pay 100          -> 100 refunded
+  //     keep the 200 (return the 100): they would pay 200          -> 0 refunded
+  //     return both:                                              -> 200 refunded
+  //   three units at 100 with one free, paid 200
+  //     keep two: the offer still pairs them, they would pay 100    -> 100 refunded
+  //     keep one: no pair, they would pay 100                      -> 100 refunded
+  //     keep none:                                                -> 200 refunded
+  //
+  // The order records which units were free, so the pairing mode is the one that reproduces that record: both are
+  // recomputed and the record decides. Percentage and fixed discounts never take this branch (`bogoDiscount` is 0 for
+  // them) and keep the pro-rata spread unchanged.
+  const recordedFree =
+    bogoDiscount > 0
+      ? Math.min(bogoDiscount, discount)
+      : lines.reduce(
+          (sum, l) => sum + Math.max(0, Math.min(l.freeQuantity ?? 0, l.quantity)) * l.price,
+          0
+        );
+  // The offer was priced over the discount-ELIGIBLE lines only (a tier- or group-priced line never enters the pairing
+  // pool), so the recomputation uses exactly that pool: an ineligible line must not change the mode or the pairing, it
+  // only counts toward the gross the shopper paid for. Getting this wrong flips the derived mode on any order that has
+  // one tier-priced line beside a pair.
+  const poolIndexes = lines.reduce<number[]>((keep, l, i) => {
+    // A bundle line never entered the pool at checkout (bundles are priced separately and the promotion snapshot is
+    // built from the loose lines only), so it must not widen the recomputation either.
+    if (discountEligible(l) && !l.bundleGroupId) keep.push(i);
+    return keep;
+  }, []);
+  const units = lines.map(l => ({
+    productId: l.productId ?? l.id,
+    unitMinor: l.price,
+    quantity: l.quantity,
+  }));
+  const pool = poolIndexes.map(i => units[i]);
+  const sameProduct = bogoValueOn(pool, false);
+  const mixedProducts = bogoValueOn(pool, true);
+  // Belt: a record that matches NEITHER mode means the pool or the record is not what we think, so fall through to the
+  // pro-rata spread instead of silently choosing same-product and refunding the wrong amount.
+  const modeKnown = recordedFree === sameProduct || recordedFree === mixedProducts;
+  if (recordedFree > 0 && recordedFree <= discount && modeKnown) {
+    const mix = recordedFree === mixedProducts && mixedProducts !== sameProduct;
+    const paid = subtotal - discount;
+    const dueAfter = (returned: Map<string, number>): number => {
+      const remaining = units.map((u, i) => ({
+        ...u,
+        quantity: Math.max(
+          0,
+          u.quantity - Math.min(returned.get(lines[i].id) ?? 0, lines[i].quantity)
+        ),
+      }));
+      // Gross counts EVERY remaining line (that is what the shopper paid for); the offer is recomputed over the same
+      // eligible pool the order used.
+      const gross = remaining.reduce((sum, r) => sum + r.unitMinor * r.quantity, 0);
+      const offer = bogoValueOn(
+        poolIndexes.map(i => remaining[i]),
+        mix
+      );
+      return Math.max(0, Math.min(paid, paid - (gross - offer)));
+    };
+    const before = dueAfter(prevQty);
+    const after = dueAfter(claimed);
+    const cashCredit = Math.max(0, Math.min(curGross, after - before));
+    // Tax follows the released value the same way, telescoped over the same two points.
+    const taxShare = (due: number): number =>
+      paid > 0 ? Math.round((Math.max(0, tax) * due) / paid) : 0;
+    const taxThis = Math.max(0, Math.min(cashCredit, taxShare(after) - taxShare(before)));
+    return {
+      prevGross,
+      curGross,
+      discountThis: curGross - cashCredit,
+      taxThis,
+      revenueDebit: cashCredit - taxThis,
+      cashCredit,
+      returnedLines,
+    };
   }
 
   const entitledOver = (amount: number, gross: number, basis: number): number => {

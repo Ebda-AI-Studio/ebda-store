@@ -6,7 +6,7 @@
  * layer only queries Prisma and feeds it a fully-resolved context.
  */
 import { storeDb } from '../lib/repo-factory';
-import { matchesTargeting, computeDiscount, TargetingCtx } from './promotion-targeting';
+import { promotionCartDiscount, type TargetingCtx } from '@ebda/shared';
 import { loadBuyerGroup } from './price-resolver.service';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 
@@ -68,10 +68,21 @@ export async function resolveCustomerContext(
  * are queried priority-desc so that ties on discount are broken by priority
  * (the strict `>` comparison keeps the first, higher-priority winner).
  */
+/** The offer the storefront should show, with the merchant's own name for it. */
+export interface BestPromotion {
+  promotionId: string;
+  discount: number;
+  /** Units the offer gave away, index-aligned with `ctx.cartItems` (buy-one-get-one only; empty otherwise). */
+  freeQuantities: number[];
+  name: string;
+  nameAr: string | null;
+  buyOneGetOneFree: boolean;
+}
+
 export async function resolveBestPromotion(
   storeId: string,
   ctx: TargetingCtx
-): Promise<{ promotionId: string; discount: number } | null> {
+): Promise<BestPromotion | null> {
   const now = new Date();
   const promos = await (
     await storeDb(storeId)
@@ -88,14 +99,37 @@ export async function resolveBestPromotion(
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
   });
 
-  let best: { promotionId: string; discount: number } | null = null;
+  let best: BestPromotion | null = null;
+  // A pairing offer that is eligible but has not freed anything YET (one unit of a buy-one-get-one) is kept aside:
+  // the storefront names the offer before the shopper reaches the quantity that triggers it, and a zero discount
+  // costs nothing anywhere (checkout only records an applied promotion when the discount is above zero).
+  let pending: BestPromotion | null = null;
   for (const p of promos) {
-    const r = matchesTargeting(p, ctx);
+    const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
-    const discount = computeDiscount(p.type, p.value, p.maxDiscount, r.matchingSubtotal);
-    if (discount <= 0) continue;
+    const discount = r.discount;
+    if (discount <= 0) {
+      if (!pending && p.buyOneGetOneFree)
+        pending = {
+          promotionId: p.id,
+          discount: 0,
+          freeQuantities: r.freeQuantities ?? [],
+          name: p.name,
+          nameAr: p.nameAr ?? null,
+          buyOneGetOneFree: true,
+        };
+      continue;
+    }
     // priority already ordered desc; first eligible with max discount stands.
-    if (!best || discount > best.discount) best = { promotionId: p.id, discount };
+    if (!best || discount > best.discount)
+      best = {
+        promotionId: p.id,
+        discount,
+        freeQuantities: r.freeQuantities ?? [],
+        name: p.name,
+        nameAr: p.nameAr ?? null,
+        buyOneGetOneFree: p.buyOneGetOneFree === true,
+      };
   }
-  return best;
+  return best ?? pending;
 }
