@@ -530,14 +530,6 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
       ),
       totals: s.storage.sql.exec('SELECT id, total FROM orders ORDER BY id').toArray(),
     }));
-    const r = await scheduled('owner-j', id);
-    clock = Date.parse(r.executeAfter) + 1_000;
-    const out = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
-    expect(out.outcome).toBe('executed');
-    expect((await directory(id))!.deleted_at).not.toBeNull();
-    // media: the prefix is empty, and the look-alike store is untouched
-    expect(await countObjects(`stores/${id}/`)).toBe(0);
-    expect(await countObjects(`stores/${id}x/`)).toBe(1);
     // its private files (a transfer receipt, a tax paper), the look-alike store's, and a tree of the same bucket that must survive
     for (const k of [
       `stores/${id}/instapay/r.png`,
@@ -550,6 +542,14 @@ describe('owner store deletion: execution and the erasure scope (real StoreServi
     await failMessage('email:failed', id);
     await failMessage('sms:failed', id);
     await failMessage('email:failed', `${id}x`);
+    const r = await scheduled('owner-j', id);
+    clock = Date.parse(r.executeAfter) + 1_000;
+    const out = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
+    expect(out.outcome).toBe('executed');
+    expect((await directory(id))!.deleted_at).not.toBeNull();
+    // media: the prefix is empty, and the look-alike store is untouched
+    expect(await countObjects(`stores/${id}/`)).toBe(0);
+    expect(await countObjects(`stores/${id}x/`)).toBe(1);
     expect(await privateLeft(`stores/${id}/`)).toBe(0);
     expect(await privateLeft(`stores/${id}x/`)).toBe(1);
     expect(await privateLeft(`store-do-backups/${id}/`)).toBe(1);
@@ -626,8 +626,8 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     // what the dead process never reached: a private file and a failed text are still there, and only the resumed run can remove them
     await e.STORE_BACKUPS.put(`stores/${id}/instapay/r.png`, new Uint8Array([1]));
     await failMessage('sms:failed', id);
-    expect(await privateLeft(`stores/${id}/`)).toBe(0);
-    expect(await failedOf('sms:failed', id)).toBe(0);
+    expect(await privateLeft(`stores/${id}/`)).toBe(1); // the file the dead process never reached
+    expect(await failedOf('sms:failed', id)).toBe(1); // and the text it never reached
     expect(notices).not.toContain('executed');
     expect(await marker(id)).toMatchObject({ requestId: r.id, state: 'pending' });
     expect(alerts.sent.map(a => a.title)).toContain('Deleted store still holds personal data');
@@ -639,6 +639,9 @@ describe('owner store deletion: a half erasure never reports done (durable marke
     const retry = await executeStoreDeletion({ storeId: id, requestId: r.id }, deps());
     expect(retry.outcome).toBe('executed');
     expect(await mediaLeft(id)).toBe(0);
+    // the resumed run finishes what the dead one left behind
+    expect(await privateLeft(`stores/${id}/`)).toBe(0);
+    expect(await failedOf('sms:failed', id)).toBe(0);
     expect(actions(id).filter(a => a === 'STORE_DELETED_BY_OWNER')).toHaveLength(1);
     expect(notices.filter(n => n === 'executed')).toHaveLength(1);
     expect(await marker(id)).toMatchObject({ state: 'complete' });

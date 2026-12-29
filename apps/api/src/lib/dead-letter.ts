@@ -47,7 +47,8 @@ export async function parkCorrupt(
 
 interface RemoveClient {
   lrange(key: string, start: number, stop: number): Promise<string[]>;
-  lrem(key: string, count: 0, value: string): Promise<number>;
+  rpop(key: string): Promise<string | null>;
+  lpush(key: string, ...values: string[]): Promise<number>;
 }
 
 /** The fields of a failed mail or text an erasure matches on: the store and the account, never an address or a phone. */
@@ -56,20 +57,35 @@ interface FailedEntry {
   userId?: unknown;
 }
 
+function parseEntry(raw: string): FailedEntry | null {
+  try {
+    const entry = JSON.parse(raw) as FailedEntry | null;
+    return entry && typeof entry === 'object' ? entry : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Remove the entries that match, from both lists. The list is rotated - RPOP the tail, LPUSH a survivor back to the head - because
+ * that is the one way to remove a single entry on the Workers runtime: the AuthState Durable Object behind `getClient()` implements
+ * lrange / rpop / lpush / llen / ltrim and no LREM (cf/auth-state-core.ts). Rotation keeps the order and drops nothing that does not
+ * match; a list with no match is not written to at all.
+ */
 async function dropWhere(
   client: RemoveClient,
   matches: (entry: FailedEntry) => boolean
 ): Promise<number> {
   let removed = 0;
   for (const list of ['email:failed', 'sms:failed']) {
-    for (const raw of await client.lrange(list, 0, -1)) {
-      let entry: FailedEntry | null;
-      try {
-        entry = JSON.parse(raw) as FailedEntry | null;
-      } catch {
-        continue;
-      }
-      if (entry && matches(entry)) removed += await client.lrem(list, 0, raw);
+    const entries = await client.lrange(list, 0, -1);
+    if (!entries.some(raw => matches(parseEntry(raw) ?? {}))) continue;
+    for (let i = 0; i < entries.length; i++) {
+      const raw = await client.rpop(list);
+      if (raw === null) break;
+      const entry = parseEntry(raw);
+      if (entry && matches(entry)) removed++;
+      else await client.lpush(list, raw);
     }
   }
   return removed;

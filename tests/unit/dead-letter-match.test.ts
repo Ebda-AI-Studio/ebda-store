@@ -14,11 +14,11 @@ function client(entries: Record<string, unknown>[]) {
   for (const e of entries) lists.get(e.list as string)!.push(JSON.stringify(e.entry));
   return {
     lrange: vi.fn(async (key: string) => lists.get(key) ?? []),
-    lrem: vi.fn(async (key: string, _count: number, value: string) => {
+    rpop: vi.fn(async (key: string) => (lists.get(key) ?? []).pop() ?? null),
+    lpush: vi.fn(async (key: string, ...vs: string[]) => {
       const l = lists.get(key) ?? [];
-      const i = l.indexOf(value);
-      if (i >= 0) l.splice(i, 1);
-      return i >= 0 ? 1 : 0;
+      for (const v of vs) l.unshift(v);
+      return l.length;
     }),
     left: (key: string) => lists.get(key) ?? [],
   };

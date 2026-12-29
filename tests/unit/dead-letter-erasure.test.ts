@@ -1,7 +1,7 @@
 /**
  * An account erasure removes that customer's failed mails and texts, in that store only; a store deletion removes the whole store's.
  * Ruling DEAD-LETTER-MATCH-1: the account half matches on the account id the entry was queued with, never on an address or a phone.
- * Driven through a list client of the shape the queues write to (lrange / lrem / lpush / llen).
+ * Driven through a list client of the shape the queues write to (lrange / rpop / lpush).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { dropRecipientDeadLetters, dropStoreDeadLetters } from '@api/lib/dead-letter';
@@ -16,20 +16,11 @@ const client = {
     const l = at(k);
     return l.slice(start, stop === -1 ? undefined : stop + 1);
   },
-  lrem: async (k: string, count: number, v: string) => {
+  rpop: async (k: string) => at(k).pop() ?? null,
+  lpush: async (k: string, ...vs: string[]) => {
     const l = at(k);
-    const i = l.indexOf(v);
-    if (i < 0) return 0;
-    if (count === 0) {
-      const n = l.filter(x => x === v).length;
-      lists.set(
-        k,
-        l.filter(x => x !== v)
-      );
-      return n;
-    }
-    l.splice(i, 1);
-    return 1;
+    for (const v of vs) l.unshift(v);
+    return l.length;
   },
 };
 const push = (list: string, entry: object) => void at(list).push(JSON.stringify(entry));
