@@ -3,6 +3,7 @@ import { IMAGE_STANDARDS } from '@ebda/shared';
 const HERO_MOBILE = IMAGE_STANDARDS.heroMobile;
 
 /** The shared phone-banner shape, as the CSS `aspect-ratio` value the hero frame consumes. */
+// pq-allow(unused-export): test seam, imported by apps/web/src/templates/shared/hero-aspect.test.ts
 export const HERO_MOBILE_ASPECT = `${HERO_MOBILE.width} / ${HERO_MOBILE.height}`;
 
 /**

@@ -11,7 +11,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const src = readFileSync(new URL('./ProductDetailClient.tsx', import.meta.url), 'utf8');
-const airyFrame = src.slice(src.indexOf('const galleryFrameClass'), src.indexOf('const pdpNameZone'));
+const airyFrame = src.slice(
+  src.indexOf('const galleryFrameClass'),
+  src.indexOf('const pdpNameZone')
+);
 
 describe('airy phone gallery frame', () => {
   it('has no height ceiling that would break its ratio', () => {
