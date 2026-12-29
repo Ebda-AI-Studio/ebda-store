@@ -22,7 +22,8 @@ Every one of these jobs took a fixed batch and said nothing about the rest. Two 
    in id order - the same key its cursor pages on, because a page ordered by tries and resumed by id skips every account whose id is
    below the last one seen. An account under its retry backoff (`erasure_retry.next_at`) is not offered and not counted at all, so a
    failure holds that account back without holding back `done`. `pendingErasures` is ordered the same way (`next_at`, then the ledger
-   age).
+   age). A failed bookkeeping write is not a reset: the account keeps the tries its row carried, the sweep carries on to the next
+   account, and the alert threshold still counts the tries it was listed with.
 5. **A store that does not answer is counted, not skipped in silence.** It is asked once more with the places that are left, and
    named in the run's `unfinishedStores` if it still does not answer.
 6. **A store the sweep cannot read is unfinished.** The sweep reads a store only when its accounts live on a Durable Object; any

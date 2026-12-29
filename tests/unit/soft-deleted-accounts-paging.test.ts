@@ -170,11 +170,18 @@ describe('monthly erasure past 200 accounts', () => {
     for (let i = 0; i < 200; i++) h.failing.add(`a-u${String(i).padStart(4, '0')}`);
     expect(await runToTheEnd()).toMatchObject([{ failed: 200, waiting: 1, done: false }]);
     expect(left(b)).toHaveLength(1);
-    // next month: past the retry backoff the failing ones carry, so they are offered again
+    // every failure was written down, so each of the 200 waits behind its own retry backoff (1h after the first failure)
+    const held = a.all('SELECT user_id, next_at FROM erasure_retry', []);
+    expect(held).toHaveLength(200);
+    expect(held.every(r => Number(r.next_at) > Date.now())).toBe(true);
+    // next month is past that backoff (the cap is 24h), so they are offered again: fake timers stay on for the whole second run
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    vi.setSystemTime(Date.now() + 30 * 86_400_000);
-    expect(await runToTheEnd()).toMatchObject([{ anonymized: 1, failed: 199 }]);
-    vi.useRealTimers();
+    try {
+      vi.setSystemTime(Date.now() + 30 * 86_400_000);
+      expect(await runToTheEnd()).toMatchObject([{ anonymized: 1, failed: 199 }]);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(left(b)).toEqual([]);
     expect(left(a)).toHaveLength(200);
   });

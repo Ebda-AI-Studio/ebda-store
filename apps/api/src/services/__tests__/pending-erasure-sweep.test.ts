@@ -108,6 +108,25 @@ describe('sweepPendingErasures', () => {
     expect(d.note).not.toHaveBeenCalledWith('s1', 'u1', false);
     expect(d.alert).not.toHaveBeenCalled();
   });
+  it('a failed retry-row write keeps the row the tries it was listed with, and the run goes on', async () => {
+    const d = mk({
+      list: async () => [
+        { userId: 'u1', tries: PENDING_ERASURE_ALERT_AFTER, status: 'inactive' },
+        { userId: 'u2', tries: 0, status: 'inactive' },
+      ],
+      erase: vi.fn(async (_s: string, u: string) => {
+        if (u === 'u1') throw new Error('erase failed');
+        return undefined;
+      }),
+      note: vi.fn(async () => Promise.reject(new Error('note down'))),
+    });
+    // the bookkeeping write fails for u1: the sweep must neither throw nor lose the count it read
+    const out = await sweepPendingErasures(d);
+    expect(out).toEqual({ found: 2, erased: 1, failed: 1, alerted: 1 });
+    const a = (d.alert as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(a.level).toBe('p1');
+    expect(a.context).toEqual({ storeId: 's1', userId: 'u1', tries: PENDING_ERASURE_ALERT_AFTER });
+  });
   const onePastThePage = () => {
     const waiting = Array.from({ length: PENDING_ERASURE_PAGE + 1 }, (_, i) => `u${i}`);
     const d = mk({

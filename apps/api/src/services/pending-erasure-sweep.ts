@@ -90,8 +90,11 @@ export async function sweepPendingErasures(deps: PendingErasureDeps) {
         context: { storeId, userId, tries },
       }).catch(() => undefined);
     };
-    for await (const { userId, status } of pendingOf(storeId)) {
+    for await (const { userId, status, tries: listedTries } of pendingOf(storeId)) {
       out.found += 1;
+      // The tries the listing carried. Kept as they are when the bookkeeping write fails: a failed write must not reset the count
+      // (that would move the account back to the front of the next run, ahead of the accounts that never failed) nor lose its alert.
+      let tries = listedTries;
       let erased = false;
       try {
         // A live account is never erased: lock first (also covers a lock that failed at closure time).
@@ -103,9 +106,15 @@ export async function sweepPendingErasures(deps: PendingErasureDeps) {
         const code = (err as { code?: unknown } | null)?.code;
         const refused = typeof code === 'string' && code.startsWith('ACCOUNT_HAS_OPEN_');
         logger.error({ err, storeId, userId, refused }, '[pending-erasure] retry failed');
-        // If the bookkeeping write fails, leave the account where it was: resetting the count would move it back to the front of
-        // the next run, ahead of the accounts that never failed.
-        const { tries } = await deps.note(storeId, userId, false).catch(() => ({ tries }));
+        // If the bookkeeping write fails, leave the account where it was: the count it was listed with stands, and the sweep goes on.
+        try {
+          ({ tries } = await deps.note(storeId, userId, false));
+        } catch (noteErr) {
+          logger.warn(
+            { err: noteErr, storeId, userId, tries },
+            '[pending-erasure] the failed try could not be written down; the account keeps the tries it was listed with'
+          );
+        }
         if (refused) {
           // new open order/return since the closure began: a human decides, never the sweep
           page(
