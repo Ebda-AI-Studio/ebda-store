@@ -3,14 +3,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
-type AutoPromotion = {
+/** The preview payload's promotion, exactly as the route sends it (tests/unit/promotion-preview-route.test.ts pins
+ *  these five fields; this type is the client half of that same shape). */
+// pq-allow(unused-export): client half of the preview shape, imported by AutoPromotionLine.test.tsx.
+export type AutoPromotionPreview = {
   id: string;
   discount: number;
   /** The merchant's own name for the offer, so the storefront names it instead of inventing a label. */
-  name?: string | null;
-  nameAr?: string | null;
+  name: string | null;
+  nameAr: string | null;
   /** True for a buy-one-get-one: it can be named before the shopper reaches the quantity that frees a unit. */
-  buyOneGetOneFree?: boolean;
+  buyOneGetOneFree: boolean;
 };
 
 type PreviewLine = { productId: string; quantity: number };
@@ -28,8 +31,8 @@ export function useAutoPromotionPreview(
   who: { phone?: string; email?: string } = {},
   /** PDP / cart: their own rate bucket, so browsing never spends checkout's. A 429 just hides the hint. */
   browse = false
-): AutoPromotion | null {
-  const [promotion, setPromotion] = useState<AutoPromotion | null>(null);
+): AutoPromotionPreview | null {
+  const [promotion, setPromotion] = useState<AutoPromotionPreview | null>(null);
   // The last signature actually sent: an unrelated re-render does not refire.
   const sentRef = useRef('');
   const { phone, email } = who;
@@ -51,7 +54,7 @@ export function useAutoPromotionPreview(
     const timeoutId = setTimeout(() => {
       sentRef.current = signature;
       api
-        .post<{ promotion: AutoPromotion | null }>(
+        .post<{ promotion: AutoPromotionPreview | null }>(
           `/stores/public/${storeId}/promotions/${browse ? 'preview-browse' : 'preview'}`,
           {
             items,

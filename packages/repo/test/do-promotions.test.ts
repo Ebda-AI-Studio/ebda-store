@@ -792,10 +792,11 @@ describe('DO: a pairing offer before the quantity that triggers it', () => {
   it('is returned with a zero discount, so the PDP can name it at quantity 1', () => {
     const f = bogoOnly();
     const cart = { customerGroupId: null, isFirstOrder: true, cartItems: f.items(['a', 1, 900]) };
-    expect(resolveBestPromotion(f.db, 's1', cart, NOW)).toEqual({
+    expect(resolveBestPromotion(f.db, 's1', cart, NOW)).toMatchObject({
       promotionId: 'bogo',
       discount: 0,
       freeQuantities: [0],
+      buyOneGetOneFree: true,
     });
   });
 

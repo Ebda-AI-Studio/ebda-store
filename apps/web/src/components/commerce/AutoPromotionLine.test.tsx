@@ -14,6 +14,19 @@ vi.mock('@/hooks/useLocalePrice', () => ({
 
 import { AutoPromotionLine } from './AutoPromotionLine';
 import { primaryDiscount } from '@/lib/auto-promotion';
+import type { AutoPromotionPreview } from '@/hooks/useAutoPromotionPreview';
+
+/**
+ * The same five fields the route test pins (tests/unit/promotion-preview-route.test.ts), typed from the hook: a field
+ * renamed or dropped on the server side fails that test, and a field the client stops reading fails this one.
+ */
+const BOGO_PAYLOAD: AutoPromotionPreview = {
+  id: 'bogo',
+  discount: 0,
+  name: 'Winter hoodie deal',
+  nameAr: 'عرض الهودي',
+  buyOneGetOneFree: true,
+};
 
 afterEach(() => {
   cleanup();
@@ -34,13 +47,7 @@ describe('PDP automatic promotion line', () => {
     post.mockResolvedValue({
       success: true,
       data: {
-        promotion: {
-          id: 'bogo',
-          discount: 0,
-          name: 'Winter hoodie deal',
-          nameAr: 'عرض الهودي',
-          buyOneGetOneFree: true,
-        },
+        promotion: BOGO_PAYLOAD,
       },
     });
     render(<AutoPromotionLine productId="prod-1" quantity={1} />);

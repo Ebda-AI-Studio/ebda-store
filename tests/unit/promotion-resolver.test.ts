@@ -52,6 +52,9 @@ const CTX: TargetingCtx = {
 function promo(overrides: Record<string, unknown>) {
   return {
     id: 'promo',
+    name: 'Offer',
+    nameAr: null,
+    buyOneGetOneFree: false,
     priority: 0,
     type: 'percentage',
     value: 10,
@@ -85,10 +88,12 @@ describe('resolveBestPromotion', () => {
         { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 300 },
       ],
     };
-    expect(await resolveBestPromotion(STORE, paired)).toEqual({
+    expect(await resolveBestPromotion(STORE, paired)).toMatchObject({
       promotionId: 'bogo',
       discount: 300,
       freeQuantities: [0, 1],
+      name: 'Offer',
+      buyOneGetOneFree: true,
     });
     // One unit of each of two products pairs nothing, so the ordinary promotion wins.
     const mixed = {
@@ -98,7 +103,7 @@ describe('resolveBestPromotion', () => {
         { productId: 'b', categoryIds: [], quantity: 1, lineTotal: 300 },
       ],
     };
-    expect(await resolveBestPromotion(STORE, mixed)).toEqual({
+    expect(await resolveBestPromotion(STORE, mixed)).toMatchObject({
       promotionId: 'ordinary',
       discount: 200,
       freeQuantities: [],
@@ -113,7 +118,7 @@ describe('resolveBestPromotion', () => {
         buyOneGetOneMixProducts: true,
       }),
     ]);
-    expect(await resolveBestPromotion(STORE, mixed)).toEqual({
+    expect(await resolveBestPromotion(STORE, mixed)).toMatchObject({
       promotionId: 'bogo',
       discount: 300,
       freeQuantities: [0, 1],
@@ -262,10 +267,12 @@ describe('a pairing offer before the quantity that triggers it', () => {
       promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
     ]);
     // One unit of one product pairs nothing yet: no money, but it is still the offer on this product.
-    expect(await resolveBestPromotion(STORE, ONE, { customerId: 'cust-1' })).toEqual({
+    expect(await resolveBestPromotion(STORE, ONE, { customerId: 'cust-1' })).toMatchObject({
       promotionId: 'bogo',
       discount: 0,
       freeQuantities: [0],
+      name: 'Offer',
+      buyOneGetOneFree: true,
     });
   });
 

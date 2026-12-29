@@ -180,6 +180,9 @@ export interface BestPromotion {
   discount: number;
   /** Units the offer gave away, index-aligned with `ctx.cartItems` (buy-one-get-one only; empty otherwise). */
   freeQuantities: number[];
+  name: string;
+  nameAr: string | null;
+  buyOneGetOneFree: boolean;
 }
 
 /**
@@ -234,18 +237,30 @@ export function resolveBestPromotion(
     );
     if (!r.eligible) continue;
     const discount = r.discount;
+    const bogo = p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true;
+    const name = (p.name as string | null) ?? '';
+    const nameAr = (p.name_ar as string | null) ?? null;
     if (!Number.isFinite(discount) || discount <= 0) {
-      const bogo = p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true;
       if (!pending && bogo && Number.isFinite(discount) && discount === 0)
         pending = {
           promotionId: String(p.id),
           discount: 0,
           freeQuantities: r.freeQuantities ?? [],
+          name,
+          nameAr,
+          buyOneGetOneFree: true,
         };
       continue;
     }
     if (!best || discount > best.discount)
-      best = { promotionId: p.id as string, discount, freeQuantities: r.freeQuantities ?? [] };
+      best = {
+        promotionId: p.id as string,
+        discount,
+        freeQuantities: r.freeQuantities ?? [],
+        name,
+        nameAr,
+        buyOneGetOneFree: bogo,
+      };
   }
   return best ?? pending;
 }
