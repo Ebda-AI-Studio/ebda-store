@@ -46,6 +46,8 @@ export const createSchema = z.object({
   buyOneGetOneFree: z.boolean().optional(),
   buyOneGetOneMixProducts: z.boolean().optional(),
   maxDiscount: z.number().int().min(0).nullish(),
+  maxRedemptionsTotal: z.number().int().min(1).nullish(),
+  maxRedemptionsPerCustomer: z.number().int().min(1).nullish(),
   priority: z.number().int().min(0).max(1000).optional(),
   isActive: z.boolean().optional(),
   startsAt: z.coerce.date().nullish(),
