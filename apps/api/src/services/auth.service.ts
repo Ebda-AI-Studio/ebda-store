@@ -2928,6 +2928,19 @@ export class AuthService {
       );
     }
 
+    // The store's rows are erased by now: the DO's own section above, or the transaction that just committed. The stored product pages
+    // carry this shopper's name and the failed mails and texts carry their address, so both go too - deferred, so a request that rolls
+    // back keeps them, and only on the Postgres path, because the DO path already did it right after its section.
+    if (user.storeId && !doErase) {
+      const purgeStore = user.storeId;
+      await deferAfterTenantCommit('auth.erase.store-caches', async () => {
+        await purgeShopProductsNow(purgeStore);
+        await dropFailedMessages(purgeStore, userId);
+      }).catch(err =>
+        logger.warn({ err, userId }, '[auth.eraseAccount] store cache cleanup failed')
+      );
+    }
+
     // The merchant-CRM result of a DO store is the DO's (the Postgres pass above only erased the pre-cutover copy).
     if (doErase) {
       outcome.crmChecked = doErase.crmChecked;

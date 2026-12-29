@@ -852,9 +852,10 @@ describe('AuthService.eraseAccount — failed mails and texts', () => {
 
   it('removes them for that account in its store', async () => {
     await AuthService.eraseAccount(CUSTOMER.id);
+    // DEAD-LETTER-MATCH-1: the match is the account id the entry was queued with, never the address or the phone
     expect(dropMessages).toHaveBeenCalledExactlyOnceWith(
       {},
-      { storeId: 'store-1', email: 'a@b.co', phone: null }
+      { storeId: 'store-1', userId: CUSTOMER.id }
     );
   });
 
