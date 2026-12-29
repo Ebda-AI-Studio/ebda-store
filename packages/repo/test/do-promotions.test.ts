@@ -840,3 +840,41 @@ describe('DO promotion redemption caps', () => {
     ).toMatchObject({ promotionId: 'perCustomer' });
   });
 });
+
+describe('DO: a pairing offer before the quantity that triggers it', () => {
+  function bogoOnly() {
+    const f = fixture();
+    const columns = f.raw.prepare('PRAGMA table_info(promotions)').all() as Array<{ name: string }>;
+    if (!columns.some(c => c.name === 'buy_one_get_one_free')) {
+      f.x('ALTER TABLE promotions ADD COLUMN buy_one_get_one_free INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!columns.some(c => c.name === 'buy_one_get_one_mix_products')) {
+      f.x(
+        'ALTER TABLE promotions ADD COLUMN buy_one_get_one_mix_products INTEGER NOT NULL DEFAULT 0'
+      );
+    }
+    f.promo('bogo', { type: 'fixed', value: 0, products: ['a'] });
+    f.x("UPDATE promotions SET buy_one_get_one_free = 1 WHERE id = 'bogo'");
+    return f;
+  }
+
+  it('is returned with a zero discount, so the PDP can name it at quantity 1', () => {
+    const f = bogoOnly();
+    const cart = { customerGroupId: null, isFirstOrder: true, cartItems: f.items(['a', 1, 900]) };
+    expect(resolveBestPromotion(f.db, 's1', cart, NOW)).toEqual({
+      promotionId: 'bogo',
+      discount: 0,
+      freeQuantities: [0],
+    });
+  });
+
+  it('does not outrank an offer that discounts the cart', () => {
+    const f = bogoOnly();
+    f.promo('ten', { type: 'percentage', value: 10, priority: -1 });
+    const cart = { customerGroupId: null, isFirstOrder: true, cartItems: f.items(['a', 1, 900]) };
+    expect(resolveBestPromotion(f.db, 's1', cart, NOW)).toMatchObject({
+      promotionId: 'ten',
+      discount: 90,
+    });
+  });
+});

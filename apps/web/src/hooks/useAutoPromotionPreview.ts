@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
-type AutoPromotion = { id: string; discount: number };
+type AutoPromotion = {
+  id: string;
+  discount: number;
+  /** The merchant's own name for the offer, so the storefront names it instead of inventing a label. */
+  name?: string | null;
+  nameAr?: string | null;
+  /** True for a buy-one-get-one: it can be named before the shopper reaches the quantity that frees a unit. */
+  buyOneGetOneFree?: boolean;
+};
 
 type PreviewLine = { productId: string; quantity: number };
 

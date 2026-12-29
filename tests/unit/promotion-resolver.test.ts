@@ -310,3 +310,35 @@ describe('redemption caps', () => {
     expect(mockPrisma.order.groupBy).not.toHaveBeenCalled();
   });
 });
+
+describe('a pairing offer before the quantity that triggers it', () => {
+  // ONE unit: the pairing has freed nothing yet.
+  const ONE: TargetingCtx = {
+    customerGroupId: 'g1',
+    isFirstOrder: true,
+    cartItems: [{ productId: 'p1', categoryIds: ['c1'], quantity: 1, lineTotal: 5000 }],
+  };
+
+  it('is returned with a zero discount so the storefront can name it', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    // One unit of one product pairs nothing yet: no money, but it is still the offer on this product.
+    expect(await resolveBestPromotion(STORE, ONE, { customerId: 'cust-1' })).toEqual({
+      promotionId: 'bogo',
+      discount: 0,
+      freeQuantities: [0],
+    });
+  });
+
+  it('never outranks an offer that actually discounts the cart', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true, priority: 5 }),
+      promo({ id: 'ten', type: 'percentage', value: 10 }),
+    ]);
+    expect(await resolveBestPromotion(STORE, ONE, { customerId: 'cust-1' })).toMatchObject({
+      promotionId: 'ten',
+      discount: 500,
+    });
+  });
+});

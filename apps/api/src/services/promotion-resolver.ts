@@ -184,15 +184,23 @@ export async function resolveBestPromotion(
   const usage = await countPromotionRedemptions(storeId, capped, who);
 
   let best: { promotionId: string; discount: number; freeQuantities: number[] } | null = null;
+  // A pairing offer that is eligible but has not freed anything YET (one unit of a buy-one-get-one) is kept aside:
+  // the storefront names the offer before the shopper reaches the quantity that triggers it, and a zero discount
+  // costs nothing anywhere (checkout only records an applied promotion when the discount is above zero).
+  let pending: { promotionId: string; discount: number; freeQuantities: number[] } | null = null;
   for (const p of promos) {
     if (overCap(p, usage)) continue;
     const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
     const discount = r.discount;
-    if (discount <= 0) continue;
+    if (discount <= 0) {
+      if (!pending && p.buyOneGetOneFree)
+        pending = { promotionId: p.id, discount: 0, freeQuantities: r.freeQuantities ?? [] };
+      continue;
+    }
     // priority already ordered desc; first eligible with max discount stands.
     if (!best || discount > best.discount)
       best = { promotionId: p.id, discount, freeQuantities: r.freeQuantities ?? [] };
   }
-  return best;
+  return best ?? pending;
 }
