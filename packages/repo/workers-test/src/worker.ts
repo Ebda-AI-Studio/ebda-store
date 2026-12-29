@@ -43,7 +43,9 @@ export class LiteDO extends DurableObject {
     super(ctx, env as never);
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.transactionSync(() => {
-        for (const stmt of [store0001, store0002, store0013, store0024, store0025].flatMap(splitSql))
+        for (const stmt of [store0001, store0002, store0013, store0024, store0025].flatMap(
+          splitSql
+        ))
           ctx.storage.sql.exec(stmt);
       });
     });
