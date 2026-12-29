@@ -6,9 +6,11 @@
  *
  * What it may never do, and how that is held:
  *  - take a tap: the hat is `pointer-events: none` and `aria-hidden`, so the logo link underneath still opens the shop;
- *  - cover the mark: the hat is anchored to the logo's inline end and leans outwards, so the lettering stays readable;
+ *  - cover a letter: the hat starts at 92% of the logo's width and leans outwards, so it hangs on the logo's top-right
+ *    corner without sitting on any of the lettering (Ahmad, on the first attempt: not one character may be hidden);
  *  - show where it does not fit: the box is measured, and a logo under `SANTA_HAT_MIN_LOGO_PX` gets no hat at all;
- *  - flip in Arabic: every offset is physical (`right`), never logical, so the hat looks the same in both directions;
+ *  - flip in Arabic: every offset is physical (`left`), never logical, so the hat sits the same way round in both
+ *    directions;
  *  - depend on the snow switch: `santaHatEnabled` is its own key. Either effect runs alone.
  *
  * Sizes are all percentages of the logo box, so the hat scales with whatever the merchant's logo size is, and it holds its
@@ -21,9 +23,9 @@ import { useStoreTheme } from '../contexts/StoreContext';
 
 /** Where the hat sits on the logo box, as percentages of that box (a 72 x 62 hat). */
 const HAT = {
-  right: '-26%',
-  top: '-2%',
-  height: '76%',
+  left: '92%',
+  top: '0%',
+  height: '56%',
   aspectRatio: '72 / 62',
   rotate: '-10deg',
 } as const;
@@ -85,7 +87,7 @@ export function SantaHat({ children }: { children: ReactNode }) {
           data-testid="santa-hat"
           className="pointer-events-none absolute select-none"
           style={{
-            right: HAT.right,
+            left: HAT.left,
             top: HAT.top,
             height: HAT.height,
             aspectRatio: HAT.aspectRatio,
