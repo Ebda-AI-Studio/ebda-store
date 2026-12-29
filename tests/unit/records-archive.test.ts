@@ -11,6 +11,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import {
   RECORDS_ARCHIVE_PREFIX,
   isArchivedDocument,
@@ -364,5 +365,127 @@ describe('the copied rows carry no personal fields', () => {
     expect(all).toContain('5000');
     expect(all).toContain('PO-1');
     expect(JSON.parse(JSON.stringify(journal[0])).at).toBe('2026-03-01T10:00:00.000Z');
+  });
+});
+
+describe('a retry can never overwrite or shrink what the archive holds', () => {
+  it('a changed document gets a new key, and the earlier bytes stay where they are', async () => {
+    const { bucket, store } = fakeBucket();
+    const first = await exportRecordsToArchive('store-a', source(), bucket);
+    const before = first.manifest.files.find(f => f.name === 'tax/2026-vat.pdf')!;
+    const second = await exportRecordsToArchive(
+      'store-a',
+      source({
+        documents: async () => [
+          { name: 'tax/2026-vat.pdf', bytes: new TextEncoder().encode('%PDF tax, corrected') },
+          { name: 'expenses/receipt-1.png', bytes: new TextEncoder().encode('png bytes') },
+        ],
+      }),
+      bucket
+    );
+    const after = second.manifest.files.find(f => f.name === 'tax/2026-vat.pdf')!;
+    expect(after.key).not.toBe(before.key);
+    expect(store.has(before.key)).toBe(true);
+    expect(store.has(after.key)).toBe(true);
+    expect(second.written).toBe(true);
+  });
+
+  it('a retry that no longer has a document keeps its entry and its bytes', async () => {
+    const { bucket, store } = fakeBucket();
+    const first = await exportRecordsToArchive('store-a', source(), bucket);
+    const kept = first.manifest.files.find(f => f.name === 'expenses/receipt-1.png')!;
+    const second = await exportRecordsToArchive(
+      'store-a',
+      source({
+        documents: async () => [
+          { name: 'tax/2026-vat.pdf', bytes: new TextEncoder().encode('%PDF tax') },
+        ],
+      }),
+      bucket
+    );
+    expect(second.manifest.files.map(f => f.name).sort()).toEqual([
+      'expenses/receipt-1.png',
+      'tax/2026-vat.pdf',
+    ]);
+    expect(second.manifest.files.find(f => f.name === 'expenses/receipt-1.png')).toEqual(kept);
+    expect(store.has(kept.key)).toBe(true);
+  });
+
+  it('the already-done test compares identity, never counts', async () => {
+    const { bucket, store } = fakeBucket();
+    await exportRecordsToArchive('store-a', source(), bucket);
+    const second = await exportRecordsToArchive(
+      'store-a',
+      source({
+        documents: async () => [
+          { name: 'tax/2026-vat.pdf', bytes: new TextEncoder().encode('%PDF tax') },
+          { name: 'expenses/receipt-2.png', bytes: new TextEncoder().encode('second receipt') },
+        ],
+      }),
+      bucket
+    );
+    expect(second.written).toBe(true);
+    const added = second.manifest.files.find(f => f.name === 'expenses/receipt-2.png')!;
+    expect(store.has(added.key)).toBe(true);
+    expect(second.manifest.files.map(f => f.name).sort()).toEqual([
+      'expenses/receipt-1.png',
+      'expenses/receipt-2.png',
+      'tax/2026-vat.pdf',
+    ]);
+  });
+
+  it('verification covers the documents, not only the data object', async () => {
+    const { bucket } = fakeBucket();
+    const corrupt = {
+      ...bucket,
+      async get(key: string) {
+        const o = await bucket.get(key);
+        if (!o || !key.includes('/files/')) return o;
+        const bytes = new TextEncoder().encode('not the bytes that were written');
+        return {
+          text: async () => new TextDecoder().decode(bytes),
+          arrayBuffer: async () => bytes.buffer.slice(0),
+        };
+      },
+    } as R2RecordsBucket;
+    await expect(exportRecordsToArchive('store-a', source(), corrupt)).rejects.toMatchObject({
+      code: 'VERIFY_FAILED',
+    });
+  });
+
+  it('an interrupted copy leaves every manifest entry still matching the bytes on disk', async () => {
+    const first = fakeBucket();
+    const firstManifest = (await exportRecordsToArchive('store-a', source(), first.bucket))
+      .manifest;
+    // the second attempt rewrites the tax paper (different bytes) and then dies on the second document
+    let filePuts = 0;
+    const halfDead = {
+      ...first.bucket,
+      async put(key: string, value: string | ArrayBuffer | Uint8Array) {
+        if (key.includes('/files/') && ++filePuts === 2) throw new Error('r2 down mid-copy');
+        return first.bucket.put(key, value);
+      },
+    } as R2RecordsBucket;
+    await expect(
+      exportRecordsToArchive(
+        'store-a',
+        source({
+          documents: async () => [
+            { name: 'tax/2026-vat.pdf', bytes: new TextEncoder().encode('%PDF tax, third try') },
+            { name: 'expenses/receipt-1.png', bytes: new TextEncoder().encode('png bytes') },
+          ],
+        }),
+        halfDead
+      )
+    ).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    const still = JSON.parse(
+      new TextDecoder().decode(first.store.get(recordsManifestKey('store-a'))!)
+    ) as { files: Array<{ name: string; key: string; sha256: string }> };
+    expect(still).toEqual(firstManifest);
+    // the claim the manifest makes is still true: every entry's object hashes to what it recorded
+    for (const f of still.files) {
+      const bytes = first.store.get(f.key)!;
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(f.sha256);
+    }
   });
 });

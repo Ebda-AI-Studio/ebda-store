@@ -7,8 +7,8 @@ Ruling RECORDS-ARCHIVE-1 (Ahmad, 2026-12-25: "No just the data so we be honest a
 Layout, in the same private bucket as the fiscal archive and outside every prefix any purge or rotation lists (`stores/`, `exports/`, `store-do-backups/`, `audit-archive/`):
 
 - `records-archive/v1/data/<storeId>.ndjson.gz` — one JSON object per line, `t` = `journal` | `expense` | `purchase_order`, gzipped.
-- `records-archive/v1/files/<storeId>/<object name>` — every object under the store's private folder, byte for byte.
-- `records-archive/v1/manifests/<storeId>.json` — written LAST: counts, the data object's sha256 and size, every file with its name, key, sha256 and size, and `retainUntilMax` = the latest row date + 7 years (`RETENTION_YEARS`, the same constant the fiscal archive uses).
+- `records-archive/v1/files/<storeId>/<sha256>` — every object under the store's private folder, byte for byte, under the hash of its own bytes.
+- `records-archive/v1/manifests/<storeId>.json` — written LAST, after every object it lists has been read back and hashed: counts, the data object's sha256 and size, every file with its name, key, sha256 and size, and `retainUntilMax` = the latest row date + 7 years (`RETENTION_YEARS`, the same constant the fiscal archive uses).
 
 ORDER: one step, before every destructive statement. On the Postgres path it runs inside the deletion's own transaction, immediately after `archiveFiscalRecords` and before the first `DELETE` (a test reads `store.service.ts` and asserts the order). A store on its Durable Object keeps these rows — its erasure anonymises, it never wipes — so only its documents are copied there, before the DO is closed and before `archiveDoStoreFiscal`.
 
@@ -23,3 +23,11 @@ WHICH DOCUMENTS, and why TRANSFER RECEIPTS ARE EXCLUDED (Ahmad, 2026-12-25: "Dro
 Known boundary: this archive covers the deletion path that destroys these rows today. If the private-file purge (held PR #1837) lands, it must call this step before it deletes anything, or the documents it removes will have no copy.
 
 Evidence: `tests/unit/records-archive.test.ts` — the archive is written and the manifest comes last; tax papers, expense receipts and import files are records while a transfer receipt, a refund proof and media are not (and the source filters them the same way); a failed copy throws and leaves no manifest; the deletion calls it before the first destructive statement; no purge path lists the tree (a walk of `apps`, `packages` and `scripts` finds the prefix only in these modules and their test); the copied rows carry no personal fields and keep the money fields. NOT verified: a run against the real bucket and a real store deletion. Cost if wrong: if this step is removed or made to fail open, the books, expenses and purchase orders of a deleted store are destroyed with it and cannot be rebuilt; the fiscal archive would still hold the per-order documents and Ebda's VAT rows.
+
+## A retry cannot overwrite or shrink what is held (2026-12-29)
+
+A document's key is the hash of its own bytes, so a second attempt writes a changed document as a NEW object: the earlier bytes are
+never overwritten, and a copy interrupted part way cannot corrupt the copy before it. A retry carries forward every file the manifest
+already lists, so it can never rewrite the manifest smaller, and the "already done" test compares each name with its hash rather than
+counting files. The manifest is written only after the data object AND every listed document have been read back and hashed, so its
+presence is a claim about what is actually there.

@@ -9,17 +9,22 @@
  * Layout (the prefix is NOT under `stores/<id>/`, `exports/` or `store-do-backups/`, so no store purge, PDPL export sweep or backup
  * rotation touches it; `exports/` is the only prefix with an expiry lifecycle rule):
  *   records-archive/v1/data/<storeId>.ndjson.gz        one JSON object per line, `t` = journal | expense | purchase_order
- *   records-archive/v1/files/<storeId>/<object name>   the merchant's own record documents, byte for byte
- *   records-archive/v1/manifests/<storeId>.json        written LAST: its presence means the data object is complete + checksummed
+ *   records-archive/v1/files/<storeId>/<sha256>        the merchant's own record documents, byte for byte, keyed by their own hash
+ *   records-archive/v1/manifests/<storeId>.json        written LAST: its presence means every object it lists was read back and verified
  *
  * NO PERSONAL FIELDS: the rows carry amounts, dates, references, statuses and lines. Actor ids (who posted, who created or received)
  * and the OCR blob of a receipt are left out on purpose; buyer and shopper data was never in these tables.
  * A transfer receipt is NOT copied: it is the one document class that can carry the payer's name, account and mobile, and a picture
  * cannot be stripped of them. `EXCLUDED_DOCUMENT_FOLDERS` is where that is decided, and the ruling says why.
  *
- * Write-once: an archive is written only when its checksum differs from the manifest already there, and a run that would leave FEWER
- * rows than the manifest records is refused, so a short retry can never replace a longer record. Idempotent: a retry re-reads and
- * writes nothing when nothing changed.
+ * Write-once, by construction: a document's key is the hash of its own bytes, so writing a document can never overwrite different
+ * bytes and a half-written object can never corrupt an earlier copy - a changed document is a new key, and the old bytes stay where
+ * they are. A retry is refused if it would leave FEWER rows than the manifest records, and it carries forward every file the archive
+ * already lists, so it can never rewrite the manifest smaller. Idempotent: a retry compares identity (each name with its hash), not
+ * counts, and writes nothing when nothing changed.
+ *
+ * The manifest is only written after every object it lists has been read back and hashed, so its presence is a claim about what is
+ * actually there, not about what was attempted.
  */
 import { createHash } from 'node:crypto';
 
@@ -31,8 +36,10 @@ export const recordsDataKey = (storeId: string) =>
 // pq-allow(unused-export): imported by tests/unit/records-archive.test.ts
 export const recordsManifestKey = (storeId: string) =>
   `${RECORDS_ARCHIVE_PREFIX}manifests/${storeId}.json`;
-const recordsFileKey = (storeId: string, name: string) =>
-  `${RECORDS_ARCHIVE_PREFIX}files/${storeId}/${name}`;
+/** Content-addressed: the key IS the hash of the bytes, so a write can never replace different bytes under the same name. */
+// pq-allow(unused-export): imported by tests/unit/records-archive.test.ts
+export const recordsFileKey = (storeId: string, sha256Hex: string) =>
+  `${RECORDS_ARCHIVE_PREFIX}files/${storeId}/${sha256Hex}`;
 
 /** Mirrors apps/api/src/config/retention.ts (kept literal so this module loads on workerd without the config chain). */
 const ARCHIVE_RETENTION_YEARS = 7;
@@ -215,8 +222,26 @@ export async function exportRecordsToArchive(
   const digest = sha256(gz);
 
   const existing = await readRecordsManifest(r2, storeId);
-  // A second pass (the rows, read inside the deletion's transaction) carries forward the files the first pass copied.
-  const files: RecordsFile[] = copyDocuments ? [] : (existing?.files ?? []);
+
+  // This run's documents, each under the hash of its own bytes.
+  const current: RecordsFile[] = documents.map(d => {
+    const hash = sha256(d.bytes);
+    return {
+      name: d.name,
+      key: recordsFileKey(storeId, hash),
+      sha256: hash,
+      bytes: d.bytes.byteLength,
+    };
+  });
+  // Carry forward every file the archive already lists and this run did not re-copy: a second pass (the rows, read inside the
+  // deletion's transaction) copies no documents, and a retry that no longer has a document still holds it. A retry therefore never
+  // rewrites the manifest smaller, and the carried entry is verified below like every other one.
+  const currentByName = new Map(current.map(f => [f.name, f]));
+  const files: RecordsFile[] = [
+    ...current,
+    ...(existing?.files ?? []).filter(f => !currentByName.has(f.name)),
+  ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
   if (existing) {
     const before =
       existing.counts.journal + existing.counts.expenses + existing.counts.purchaseOrders;
@@ -225,26 +250,37 @@ export async function exportRecordsToArchive(
         'WOULD_SHRINK',
         `archive holds ${before} rows, this run would write ${rows.length}`
       );
-    // Same rows and the same documents as last time: a retry is not a write.
-    const fileCount = copyDocuments ? documents.length : existing.files.length;
-    if (existing.sha256 === digest && existing.files.length === fileCount) {
+    // Defence in depth: carrying the earlier entries forward makes this impossible, so a manifest that would list fewer files than
+    // the one already there is a bug, and it is refused rather than written.
+    const listed = new Set(files.map(f => f.name));
+    const dropped = existing.files.map(f => f.name).filter(n => !listed.has(n));
+    if (dropped.length)
+      throw new RecordsArchiveError(
+        'WOULD_SHRINK',
+        `archive lists ${existing.files.length} files, this run would list ${files.length}: ${dropped.join(', ')}`
+      );
+    // Same rows and the same documents, by identity (each name with its hash) rather than by count: a retry is not a write.
+    const sameDocuments =
+      files.length === existing.files.length &&
+      files.every(f => {
+        const was = existing.files.find(x => x.name === f.name);
+        return was !== undefined && was.sha256 === f.sha256;
+      });
+    if (existing.sha256 === digest && sameDocuments) {
       return { manifest: existing, written: false };
     }
   }
 
-  // The documents, byte for byte, each hashed into the manifest. Written before the manifest, like the data object.
+  // The documents, byte for byte, under their own hashes. Written before the manifest, like the data object.
   try {
-    for (const d of documents) {
-      const key = recordsFileKey(storeId, d.name);
-      await r2.put(key, d.bytes);
-      files.push({ name: d.name, key, sha256: sha256(d.bytes), bytes: d.bytes.byteLength });
-    }
+    for (const f of current) await r2.put(f.key, documents.find(d => d.name === f.name)!.bytes);
     await r2.put(recordsDataKey(storeId), gz);
   } catch (e) {
     throw new RecordsArchiveError('EXPORT_FAILED', `write failed: ${(e as Error).message}`);
   }
 
-  // Read back the data object and check it: the manifest must never claim a copy that is not there.
+  // Read back the data object AND every document the manifest is about to list, and hash them: the manifest must never claim a copy
+  // that is not there, or bytes that are not those.
   const back = await r2.get(recordsDataKey(storeId));
   if (!back) throw new RecordsArchiveError('VERIFY_FAILED', 'data object missing after write');
   const readBack = new Uint8Array(await back.arrayBuffer());
@@ -255,6 +291,17 @@ export async function exportRecordsToArchive(
       'VERIFY_FAILED',
       'data object does not decompress to the rows written'
     );
+  for (const f of files) {
+    const stored = await r2.get(f.key);
+    if (!stored)
+      throw new RecordsArchiveError('VERIFY_FAILED', `document ${f.name} missing after write`);
+    const got = sha256(new Uint8Array(await stored.arrayBuffer()));
+    if (got !== f.sha256)
+      throw new RecordsArchiveError(
+        'VERIFY_FAILED',
+        `document ${f.name} checksum differs after write`
+      );
+  }
 
   const manifest: RecordsManifest = {
     version: 1,
