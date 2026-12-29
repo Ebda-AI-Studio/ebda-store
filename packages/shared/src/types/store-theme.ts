@@ -4,6 +4,7 @@
 // Value import is safe: brand-roles.ts → color.ts both import StoreTheme
 // type-only, so there is no runtime circular dependency back to this file.
 import { deriveBrandRoles } from '../utils/brand-roles';
+import type { PromotionBadgeSetting } from '../commerce/promotion-badge';
 import { statusInkVars } from '../utils/status-ink';
 import { colorToHslTriplet, hexToHsl } from '../utils/color';
 import { accentPriceReads } from '../looks/traits';
@@ -118,6 +119,12 @@ export const DEFAULT_DIVIDER_SETTINGS: DividerSettings = {
  * Store theme configuration - colors stored as HSL values
  */
 export interface StoreTheme {
+  /**
+   * Where a live promotion appears on a product card: `off` (default), `auto` (the offer takes the label's slot when
+   * the product has no label, and sits beside the price when the label says something else), or `force-price` (beside
+   * the price even with no label). A theme flag, like the other card display options it sits beside.
+   */
+  promotionBadge?: PromotionBadgeSetting;
   // Core colors (HSL format: "36 36% 52%")
   primaryColor: string;
   primaryForeground: string;

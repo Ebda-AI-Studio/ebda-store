@@ -151,13 +151,6 @@ function overCap(
   return false;
 }
 
-/**
- * Pick the single best automatic promotion for a cart. Only value-bearing
- * promotions (percentage/fixed) are considered here — `free_shipping`
- * promotions act on the shipping line and are resolved separately. Promotions
- * are queried priority-desc so that ties on discount are broken by priority
- * (the strict `>` comparison keeps the first, higher-priority winner).
- */
 /** The offer the storefront should show, with the merchant's own name for it. */
 export interface BestPromotion {
   promotionId: string;
@@ -169,15 +162,11 @@ export interface BestPromotion {
   buyOneGetOneFree: boolean;
 }
 
-export async function resolveBestPromotion(
-  storeId: string,
-  ctx: TargetingCtx,
-  who?: PromotionLimitsIdentity
-): Promise<BestPromotion | null> {
+/** Every automatic promotion that is live right now for this store: ONE query, shared by the cart resolver and the
+ *  listing page's card offers. Free shipping acts on the shipping line and is resolved elsewhere. */
+export async function loadActivePromotions(storeId: string) {
   const now = new Date();
-  const promos = await (
-    await storeDb(storeId)
-  ).promotion.findMany({
+  return (await storeDb(storeId)).promotion.findMany({
     where: {
       storeId,
       isActive: true,
@@ -189,21 +178,46 @@ export async function resolveBestPromotion(
     },
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
   });
+}
 
-  // Redemption caps: an offer that has used up its total (or this buyer's) allowance is not a candidate, so the next
-  // best eligible offer applies instead of the cart silently losing its discount.
+export type ActivePromotionRow = Awaited<ReturnType<typeof loadActivePromotions>>[number];
+
+/**
+ * How much of each capped promotion this buyer has already used: the total across live orders, and this buyer's own
+ * count (null when the buyer cannot be identified at all). Computed ONCE per query for every capped offer, so a page
+ * of cards and a cart both pay a single pair of counts.
+ */
+export async function loadPromotionUsage(
+  storeId: string,
+  promos: readonly ActivePromotionRow[],
+  who?: PromotionLimitsIdentity
+) {
   const capped = promos.filter(
     p => p.maxRedemptionsTotal != null || p.maxRedemptionsPerCustomer != null
   );
-  const usage = await countPromotionRedemptions(storeId, capped, who);
+  return countPromotionRedemptions(storeId, capped, who);
+}
 
+/**
+ * The single best automatic promotion for a cart, from rows already loaded (pure: no DB). The listing page's card
+ * offers call this once per product against ONE shared query, so a grid of forty products is not forty queries.
+ *
+ * `usage` carries the redemption counts; when it is absent the caller has decided caps do not apply here.
+ */
+export function pickBestPromotion(
+  promos: readonly ActivePromotionRow[],
+  ctx: TargetingCtx,
+  usage?: Awaited<ReturnType<typeof countPromotionRedemptions>>
+): BestPromotion | null {
   let best: BestPromotion | null = null;
   // A pairing offer that is eligible but has not freed anything YET (one unit of a buy-one-get-one) is kept aside:
   // the storefront names the offer before the shopper reaches the quantity that triggers it, and a zero discount
   // costs nothing anywhere (checkout only records an applied promotion when the discount is above zero).
   let pending: BestPromotion | null = null;
   for (const p of promos) {
-    if (overCap(p, usage)) continue;
+    // Redemption caps: an offer that has used up its total (or this buyer's) allowance is not a candidate, so the next
+    // best eligible offer applies instead of the cart silently losing its discount.
+    if (usage && overCap(p, usage)) continue;
     const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
     const discount = r.discount;
@@ -231,4 +245,13 @@ export async function resolveBestPromotion(
       };
   }
   return best ?? pending;
+}
+
+export async function resolveBestPromotion(
+  storeId: string,
+  ctx: TargetingCtx,
+  who?: PromotionLimitsIdentity
+): Promise<BestPromotion | null> {
+  const promos = await loadActivePromotions(storeId);
+  return pickBestPromotion(promos, ctx, await loadPromotionUsage(storeId, promos, who));
 }

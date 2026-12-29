@@ -10,6 +10,19 @@ import { assertCustomerGroupInStore } from '../lib/customer-group-scope';
 import { AppError } from '../middleware/error-handler';
 import { searchNameIds } from './product-search.service';
 
+/**
+ * A promotion write must not sit behind the storefront's listing cache. The card offers and the PDP read the store's
+ * live promotions, so a new or edited offer is invisible until the products tags are purged; before this the write
+ * paths had no purge at all. It lives in the service, not a route: the admin routes AND the assistant's
+ * marketing.promotions capability (whose undo is promotion_toggle) both come through these four write methods, and
+ * only those four purge - a read (getById, and everything built on it) must not.
+ * Imported lazily so this module keeps no load-time dependency on the cache layer.
+ */
+async function purgeStorefrontOffers(storeId: string): Promise<void> {
+  const { purgeStorefrontProductsNow } = await import('../lib/public-cache.js');
+  await purgeStorefrontProductsNow(storeId).catch(() => undefined);
+}
+
 interface CreatePromotionData {
   name: string;
   nameAr?: string | null;
@@ -91,6 +104,8 @@ export class PromotionService {
       throw new AppError(404, 'NOT_FOUND', 'Promotion not found');
     }
 
+    // A read does not purge: the admin detail view and the assistant's marketing.promotions read both come through
+    // here, and purging on a read threw the storefront's listing cache away every time anyone opened a promotion.
     return promotion;
   }
 
@@ -135,6 +150,7 @@ export class PromotionService {
       },
     });
 
+    await purgeStorefrontOffers(storeId);
     return promotion;
   }
 
@@ -195,6 +211,7 @@ export class PromotionService {
       },
     });
 
+    await purgeStorefrontOffers(storeId);
     return promotion;
   }
 
@@ -206,6 +223,8 @@ export class PromotionService {
     ).promotion.delete({
       where: { id: promotionId, storeId },
     });
+
+    await purgeStorefrontOffers(storeId);
   }
 
   static async toggleActive(storeId: string, promotionId: string) {
@@ -218,6 +237,7 @@ export class PromotionService {
       data: { isActive: !promotion.isActive },
     });
 
+    await purgeStorefrontOffers(storeId);
     return updatedPromotion;
   }
 

@@ -23,6 +23,7 @@ export * from './hosts';
 export * from './hosts/hsts';
 export * from './abuse';
 export * from './types';
+export * from './commerce/promotion-badge';
 export * from './utils';
 export * from './csv-utils';
 export * from './loyalty-earn-base';

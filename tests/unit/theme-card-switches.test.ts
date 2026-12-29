@@ -30,9 +30,10 @@ const KEYS = [
 describe('product-card theme switches (VE-17)', () => {
   it('are checkboxes in the cards group, bilingual, with a hint', () => {
     const group = THEME_SETTINGS_SCHEMA.find(g => g.id === 'cards')!;
-    expect(group.settings.map(s => s.id)).toEqual([...KEYS]);
+    // VE-17's switches are all checkboxes. The group also carries the offer-placement choice (promotionBadge), which is a
+    // select, so only the switches are compared here; every control in the group is still checked below.
+    expect(group.settings.filter(s => s.type === 'checkbox').map(s => s.id)).toEqual([...KEYS]);
     for (const s of group.settings) {
-      expect(s.type).toBe('checkbox');
       expect(s.labelAr).toMatch(/[ء-ي]/);
       expect(s.hintEn && s.hintAr).toBeTruthy();
       // a reader exists on shared cards: nothing is hidden by template
