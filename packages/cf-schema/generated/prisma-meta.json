@@ -12541,6 +12541,14 @@
           "list": false,
           "optional": false
         },
+        "buyOneGetOneFree": {
+          "kind": "scalar",
+          "type": "Boolean",
+          "column": "buy_one_get_one_free",
+          "list": false,
+          "optional": false,
+          "default": "false"
+        },
         "maxDiscount": {
           "kind": "scalar",
           "type": "Int",

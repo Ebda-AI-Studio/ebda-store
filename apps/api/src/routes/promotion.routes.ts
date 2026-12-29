@@ -43,6 +43,7 @@ export const createSchema = z.object({
   descriptionAr: z.string().max(2000).nullish(),
   type: z.enum(['percentage', 'fixed']),
   value: z.number().int().min(0),
+  buyOneGetOneFree: z.boolean().optional(),
   maxDiscount: z.number().int().min(0).nullish(),
   priority: z.number().int().min(0).max(1000).optional(),
   isActive: z.boolean().optional(),

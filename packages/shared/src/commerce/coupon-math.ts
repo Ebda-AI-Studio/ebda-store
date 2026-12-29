@@ -93,6 +93,60 @@ export interface CouponDiscountInput extends Targeting {
   maxDiscount: number | null;
 }
 
+/** Automatic promotions alone may opt into BOGO; omitted flags preserve existing rows/coupons. */
+interface PromotionDiscountInput extends CouponDiscountInput {
+  buyOneGetOneFree?: boolean;
+}
+
+/**
+ * Price an automatic promotion with the same targeting gates as coupons. BOGO gives the cheapest
+ * floor(eligible quantity / 2) units free across eligible products/categories. It sorts weighted
+ * price bands (one per cart line), never allocating or iterating once per unit. All BOGO money,
+ * unit prices and counts must be safe integers; malformed rows fail closed without changing
+ * ordinary promotion/coupon maths. Callers provide their existing base-priced loose lines only.
+ */
+export function promotionCartDiscount(
+  promotion: PromotionDiscountInput,
+  ctx: TargetingCtx
+): { eligible: boolean; discount: number } {
+  if (promotion.buyOneGetOneFree !== true) return couponCartDiscount(promotion, ctx);
+  const r = matchesTargeting(promotion, ctx);
+  if (!r.eligible) return { eligible: false, discount: 0 };
+  const none = { eligible: true, discount: 0 };
+  // Rollout-safe representation: old code sees a fixed zero discount, never free goods.
+  if (promotion.type !== 'fixed' || promotion.value !== 0 || promotion.maxDiscount !== null)
+    return none;
+  const scoped = promotion.scopeProductIds.length > 0 || promotion.scopeCategoryIds.length > 0;
+  const bands: Array<{ unitMinor: number; quantity: number }> = [];
+  let quantity = 0;
+  let subtotal = 0;
+  for (const item of ctx.cartItems) {
+    if (scoped && !inScope(item, promotion)) continue;
+    if (
+      !Number.isSafeInteger(item.quantity) ||
+      item.quantity <= 0 ||
+      !Number.isSafeInteger(item.lineTotal) ||
+      item.lineTotal < 0 ||
+      item.lineTotal % item.quantity !== 0
+    )
+      return none;
+    quantity += item.quantity;
+    subtotal += item.lineTotal;
+    if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(subtotal)) return none;
+    bands.push({ unitMinor: item.lineTotal / item.quantity, quantity: item.quantity });
+  }
+  let freeUnits = Math.floor(quantity / 2);
+  let discount = 0;
+  bands.sort((a, b) => a.unitMinor - b.unitMinor);
+  for (const band of bands) {
+    if (freeUnits === 0) break;
+    const take = Math.min(freeUnits, band.quantity);
+    discount += take * band.unitMinor;
+    freeUnits -= take;
+  }
+  return { eligible: true, discount: Math.min(discount, subtotal) };
+}
+
 /**
  * The coupon discount for a resolved cart, for EVERY entry point (checkout, quote, admin order create, DO twins).
  *

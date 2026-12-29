@@ -6,7 +6,7 @@
  * layer only queries Prisma and feeds it a fully-resolved context.
  */
 import { storeDb } from '../lib/repo-factory';
-import { matchesTargeting, computeDiscount, TargetingCtx } from './promotion-targeting';
+import { promotionCartDiscount, type TargetingCtx } from '@ebda/shared';
 import { loadBuyerGroup } from './price-resolver.service';
 import { ANONYMOUS_BUYER, type BuyerIdentity } from '../lib/buyer-identity';
 
@@ -90,9 +90,9 @@ export async function resolveBestPromotion(
 
   let best: { promotionId: string; discount: number } | null = null;
   for (const p of promos) {
-    const r = matchesTargeting(p, ctx);
+    const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
-    const discount = computeDiscount(p.type, p.value, p.maxDiscount, r.matchingSubtotal);
+    const discount = r.discount;
     if (discount <= 0) continue;
     // priority already ordered desc; first eligible with max discount stands.
     if (!best || discount > best.discount) best = { promotionId: p.id, discount };

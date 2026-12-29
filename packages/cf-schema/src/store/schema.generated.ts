@@ -2366,6 +2366,7 @@ export const promotions = sqliteTable('promotions', {
     .notNull()
     .default('percentage'),
   value: integer('value').notNull(),
+  buyOneGetOneFree: integer('buy_one_get_one_free', { mode: 'boolean' }).notNull().default(false),
   maxDiscount: integer('max_discount'),
   priority: integer('priority').notNull().default(0),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),

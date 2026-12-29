@@ -72,6 +72,33 @@ beforeEach(() => {
 });
 
 describe('resolveBestPromotion', () => {
+  it('resolves fixed-zero BOGO through shared cheapest-eligible math and compares it with ordinary promotions', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'ordinary', type: 'fixed', value: 200 }),
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    const cart = {
+      ...CTX,
+      cartItems: [
+        { productId: 'a', categoryIds: [], quantity: 1, lineTotal: 900 },
+        { productId: 'b', categoryIds: [], quantity: 1, lineTotal: 300 },
+      ],
+    };
+    expect(await resolveBestPromotion(STORE, cart)).toEqual({ promotionId: 'bogo', discount: 300 });
+    expect(
+      await resolveBestPromotion(STORE, { ...cart, cartItems: cart.cartItems.slice(0, 1) })
+    ).toEqual({ promotionId: 'ordinary', discount: 200 });
+  });
+  it('retains priority order on an equal ordinary/BOGO discount', async () => {
+    mockPrisma.promotion.findMany.mockResolvedValue([
+      promo({ id: 'priority', type: 'fixed', value: 5000 }),
+      promo({ id: 'bogo', type: 'fixed', value: 0, buyOneGetOneFree: true }),
+    ]);
+    expect(await resolveBestPromotion(STORE, CTX)).toEqual({
+      promotionId: 'priority',
+      discount: 5000,
+    });
+  });
   it('returns null when no active promotions exist', async () => {
     mockPrisma.promotion.findMany.mockResolvedValue([]);
     expect(await resolveBestPromotion(STORE, CTX)).toBeNull();

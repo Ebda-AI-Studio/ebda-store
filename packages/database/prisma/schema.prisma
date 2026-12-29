@@ -3387,6 +3387,8 @@ model Promotion {
   descriptionAr String?    @map("description_ar")
   type          CouponType @default(percentage)
   value         Int // percentage (0-100) or fixed amount in piastres
+  // Canonical BOGO rows use fixed/0/no cap, so older application code discounts zero.
+  buyOneGetOneFree Boolean @default(false) @map("buy_one_get_one_free")
   maxDiscount   Int?       @map("max_discount")
   priority      Int        @default(0) // higher wins when several are eligible
   isActive      Boolean    @default(true) @map("is_active")

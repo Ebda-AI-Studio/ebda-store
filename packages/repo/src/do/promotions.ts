@@ -63,6 +63,7 @@ import {
   computeDiscount,
   couponCartDiscount,
   matchesTargeting,
+  promotionCartDiscount,
   type CartItemForTargeting,
   type Targeting,
   type TargetingCtx,
@@ -209,8 +210,12 @@ export function resolveBestPromotion(
     const scopeCategoryIds = strList(p.scope_category_ids);
     if (scopeProductIds === null || scopeCategoryIds === null) continue; // corrupt scope: skip, never widen
     if (p.type !== 'percentage' && p.type !== 'fixed') continue;
-    const r = matchesTargeting(
+    const r = promotionCartDiscount(
       {
+        type: p.type,
+        value: p.value as number,
+        maxDiscount: (p.max_discount as number | null) ?? null,
+        buyOneGetOneFree: p.buy_one_get_one_free === 1 || p.buy_one_get_one_free === true,
         customerGroupId: (p.customer_group_id as string | null) ?? null,
         firstOrderOnly: p.first_order_only === 1,
         minOrderAmount: (p.min_order_amount as number | null) ?? null,
@@ -221,13 +226,7 @@ export function resolveBestPromotion(
       ctx
     );
     if (!r.eligible) continue;
-    let discount = computeDiscount(
-      p.type,
-      p.value as number,
-      (p.max_discount as number | null) ?? null,
-      r.matchingSubtotal
-    );
-    discount = Math.min(discount, r.matchingSubtotal); // an out-of-range stored percentage cannot over-discount
+    const discount = r.discount;
     if (!Number.isFinite(discount) || discount <= 0) continue;
     if (!best || discount > best.discount) best = { promotionId: p.id as string, discount };
   }

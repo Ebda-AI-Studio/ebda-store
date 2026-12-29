@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="500" viewBox="0 0 1120 500" role="img" aria-label="Before and after BOGO promotion schematic">
+  <rect width="1120" height="500" fill="#f8fafc"/>
+  <g font-family="Arial,sans-serif" fill="#172033">
+    <text x="40" y="42" font-size="24" font-weight="bold">Buy one, get one free — source-derived comparison</text>
+    <text x="40" y="70" font-size="14" fill="#475569">Schematic drawn from the promotion controls and pricing rule. Not an application screenshot.</text>
+    <rect x="40" y="100" width="500" height="320" rx="10" fill="white" stroke="#cbd5e1"/>
+    <rect x="580" y="100" width="500" height="320" rx="10" fill="white" stroke="#cbd5e1"/>
+    <text x="65" y="140" font-size="22" font-weight="bold">Before</text>
+    <text x="605" y="140" font-size="22" font-weight="bold">After</text>
+    <text x="65" y="180" font-size="16">Discount type</text>
+    <text x="605" y="180" font-size="16">Discount type</text>
+    <g font-size="17">
+      <text x="80" y="215">Percentage</text><text x="80" y="247">Fixed amount</text>
+      <text x="620" y="215">Percentage</text><text x="620" y="247">Fixed amount</text>
+      <text x="620" y="279" font-weight="bold">Buy one, get one free</text>
+    </g>
+    <text x="65" y="310" font-size="16">No quantity-based free-item offer.</text>
+    <text x="605" y="320" font-size="16">Cheapest eligible item is free for each pair.</text>
+    <text x="605" y="346" font-size="16">Products or categories can be mixed.</text>
+    <text x="605" y="372" font-size="16">Four eligible units: cheapest two free.</text>
+    <text x="40" y="460" font-size="17">Example: eligible items EGP 100 + EGP 80 → discount EGP 80 → goods total EGP 100.</text>
+    <text x="40" y="485" font-size="13" fill="#475569">Existing coupon best-of, stock quantities and proportional refund allocation remain in place.</text>
+  </g>
+</svg>
