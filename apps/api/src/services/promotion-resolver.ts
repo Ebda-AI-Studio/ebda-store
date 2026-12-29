@@ -62,7 +62,7 @@ export async function resolveCustomerContext(
 }
 
 /** Who is asking, for per-customer redemption caps. The same identity the coupon per-customer limit counts by. */
-export interface PromotionLimitsIdentity {
+interface PromotionLimitsIdentity {
   customerId?: string | null;
   phone?: string | null;
   email?: string | null;
