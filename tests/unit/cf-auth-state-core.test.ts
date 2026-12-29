@@ -147,6 +147,44 @@ describe('lists (the dead-letter queues)', () => {
     expect(run(['llen', 'q'])).toBe(0);
   });
 
+  it('EXPIRE on a list only records the date: PTTL counts down to 0 and nothing is removed', () => {
+    run(['lpush', 'q', 'a']);
+    expect(run(['pttl', 'q'])).toBe(-1);
+    expect(run(['expire', 'q', 500], 1_000)).toBe(1);
+    expect(run(['pttl', 'q'], 1_200)).toBe(300);
+    store.purge(9_000);
+    expect(run(['pttl', 'q'], 9_000)).toBe(0);
+    expect(run(['lrange', 'q', 0, -1], 9_000)).toEqual(['a']);
+  });
+
+  it('a list that was empty in between does not inherit the old date', () => {
+    run(['lpush', 'q', 'a']);
+    run(['expire', 'q', 500], 1_000);
+    run(['rpop', 'q']);
+    expect(run(['pttl', 'q'], 1_100)).toBe(-2);
+    run(['lpush', 'q', 'b'], 9_000);
+    expect(run(['pttl', 'q'], 9_000)).toBe(-1);
+  });
+
+  it('a push drops a date that has passed and keeps one that is still ahead', () => {
+    run(['lpush', 'q', 'a']);
+    run(['expire', 'q', 500], 1_000);
+    run(['lpush', 'q', 'b'], 1_499);
+    expect(run(['pttl', 'q'], 1_499)).toBe(1);
+    run(['lpush', 'q', 'c'], 1_500);
+    expect(run(['pttl', 'q'], 1_500)).toBe(-1);
+    expect(run(['lrange', 'q', 0, -1], 1_500)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('LREM removes one equal element, newest first, and only from its own key', () => {
+    ['a', 'b', 'a', 'c'].forEach(v => run(['lpush', 'q', v]));
+    run(['lpush', 'other', 'a']);
+    expect(run(['lrem', 'q', 'a'])).toBe(1);
+    expect(run(['lrange', 'q', 0, -1])).toEqual(['c', 'b', 'a']);
+    expect(run(['lrem', 'q', 'missing'])).toBe(0);
+    expect(run(['llen', 'other'])).toBe(1);
+  });
+
   it('lists of different keys do not mix', () => {
     run(['lpush', 'email:failed', 'e']);
     run(['lpush', 'sms:failed', 's']);

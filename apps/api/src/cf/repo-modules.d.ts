@@ -21,6 +21,13 @@ declare module '@ebda-src/repo' {
     exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[] };
   }
   export function ensurePremiumBudgetStorage(sql: PremiumBudgetSql): void;
+  export function createListExpiryTable(sql: PremiumBudgetSql): void;
+  export function setListExpiry(sql: PremiumBudgetSql, k: string, exp: number): void;
+  export function listExpiry(sql: PremiumBudgetSql, k: string): number | null;
+  export function clearListExpiry(sql: PremiumBudgetSql, k: string): void;
+  export function clearPassedListExpiry(sql: PremiumBudgetSql, k: string, now: number): void;
+  export function removeListValues(sql: PremiumBudgetSql, k: string, v: string): void;
+  export function removeNewestListValue(sql: PremiumBudgetSql, k: string, v: string): boolean;
   export function expirePremiumBudgetIdentifiers(sql: PremiumBudgetSql, currentDay: number): void;
   export type PremiumSettleStatus =
     | 'refunded'

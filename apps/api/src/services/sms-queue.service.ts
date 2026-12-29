@@ -502,7 +502,7 @@ class SmsQueueService {
         body:
           `${skipped} dead-lettered SMS entr(ies) could not be parsed during a retry and were ` +
           `moved to Redis list \`${FAILED_CORRUPT_KEY}\` (not replayed; newest ${CORRUPT_CAP}, ` +
-          'kept 30 days). Count + discard: super-admin SMS queue page. Raw payload: ' +
+          'kept at least 30 days). Count + discard: super-admin SMS queue page. Raw payload: ' +
           '`railway connect Redis` → `LRANGE sms:failed:corrupt 0 -1`.',
         context: { skipped, list: FAILED_CORRUPT_KEY },
       }).catch(() => undefined);

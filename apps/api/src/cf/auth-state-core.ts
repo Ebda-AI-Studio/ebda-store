@@ -5,6 +5,15 @@
  *
  * Expiry is absolute wall-clock ms; an expired row is invisible to every read and deleted when read.
  */
+import {
+  clearListExpiry,
+  clearPassedListExpiry,
+  createListExpiryTable,
+  listExpiry,
+  removeListValues,
+  removeNewestListValue,
+  setListExpiry,
+} from '@ebda-src/repo';
 
 export type Op = [string, ...unknown[]];
 
@@ -39,6 +48,9 @@ export class AuthStateStore {
       `CREATE TABLE IF NOT EXISTS lst (seq INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, v TEXT NOT NULL)`
     );
     sql.exec(`CREATE INDEX IF NOT EXISTS lst_k ON lst (k, seq)`);
+    // The expiry date of a list. Unlike Redis, a list past its date is NOT removed by the store: it holds customer messages, and
+    // removing them is a decision of its own (lib/failed-message-age.ts). PTTL answers 0 for it.
+    createListExpiryTable(sql);
     sql.exec(`CREATE INDEX IF NOT EXISTS kv_exp ON kv (exp)`);
   }
 
@@ -105,13 +117,22 @@ export class AuthStateStore {
       case 'expire': {
         const [k, ttlMs] = a as [string, number];
         const cur = this.row(k, now);
-        if (!cur) return 0;
+        if (!cur) {
+          if (this.listLen(k) === 0) return 0;
+          setListExpiry(sql, k, now + ttlMs);
+          return 1;
+        }
         sql.exec(`UPDATE kv SET exp = ? WHERE k = ?`, now + ttlMs, k);
         return 1;
       }
       case 'pttl': {
-        const cur = this.row(a[0] as string, now);
-        if (!cur) return -2;
+        const k = a[0] as string;
+        const cur = this.row(k, now);
+        if (!cur) {
+          if (this.listLen(k) === 0) return -2;
+          const exp = listExpiry(sql, k);
+          return exp === null ? -1 : Math.max(0, exp - now);
+        }
         return cur.exp === null ? -1 : cur.exp - now;
       }
       case 'incr':
@@ -156,6 +177,10 @@ export class AuthStateStore {
       }
       case 'lpush': {
         const [k, ...vs] = a as string[];
+        // As in Redis, where an emptied or expired list is gone: the push starts without a date, so a new entry never falls under
+        // the old one. A date still ahead stays.
+        if (this.listLen(k) === 0) clearListExpiry(sql, k);
+        else clearPassedListExpiry(sql, k, now);
         for (const v of vs) sql.exec(`INSERT INTO lst (k, v) VALUES (?, ?)`, k, v);
         return this.listLen(k);
       }
@@ -199,6 +224,16 @@ export class AuthStateStore {
           s
         );
         return 'OK';
+      }
+      case 'lrem': {
+        // Redis LREM. Count 0: every element equal to the value. Otherwise (count 1, the default): the newest one, 1 if there was one.
+        const [k, v, count] = a as [string, string, number?];
+        if (count === 0) {
+          const before = this.listLen(k);
+          removeListValues(sql, k, v);
+          return before - this.listLen(k); // not `rowsWritten`: Cloudflare counts index rows in it
+        }
+        return removeNewestListValue(sql, k, v) ? 1 : 0;
       }
       // Port of leader-election's compare-and-delete Lua.
       case 'delIfEquals': {
