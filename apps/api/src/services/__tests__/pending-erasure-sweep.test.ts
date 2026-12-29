@@ -181,8 +181,8 @@ describe('a store the sweep cannot read is unfinished, never "nothing waiting"',
       lock: async () => undefined,
       erase: async () => undefined,
       note: async () => ({ tries: 0 }),
-      // the sweep's alert port returns the alert outcome, not undefined: `async () => undefined` fails typecheck (TS2322)
-      alert: async () => ({}) as never,
+      // the alert port returns Promise<AlertOutcome>, a string union: the stub answers like the real one
+      alert: async () => 'skipped',
     });
     expect(out.unfinishedStores).toBe(1);
     expect(out.waiting).toBeUndefined();
