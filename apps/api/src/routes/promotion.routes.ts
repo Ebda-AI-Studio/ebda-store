@@ -283,7 +283,11 @@ const makePreviewHandler =
         ...(await resolveCustomerContext(storeId, { phone, email }, buyer)),
         cartItems,
       };
-      const best = await resolveBestPromotion(storeId, ctx);
+      const best = await resolveBestPromotion(storeId, ctx, {
+        customerId: null,
+        phone,
+        email,
+      });
 
       res.json({
         success: true,

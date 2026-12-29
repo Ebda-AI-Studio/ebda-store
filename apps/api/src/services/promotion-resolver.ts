@@ -61,6 +61,93 @@ export async function resolveCustomerContext(
   return { customerGroupId, isFirstOrder: priorCount === 0 };
 }
 
+/** Who is asking, for per-customer redemption caps. The same identity the coupon per-customer limit counts by. */
+export interface PromotionLimitsIdentity {
+  customerId?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+interface CappedPromotion {
+  id: string;
+  maxRedemptionsTotal: number | null;
+  maxRedemptionsPerCustomer: number | null;
+}
+
+/**
+ * How many LIVE orders already applied each capped promotion: the total, and how many of them were this buyer's.
+ *
+ * `mine` is null when the buyer cannot be identified at all (a guest with no phone and no email). A per-customer cap
+ * cannot be counted for them, so `overCap` fails CLOSED for that buyer: the capped offer simply does not apply and the
+ * order still checks out, which is the difference from a coupon (there the buyer asked for the code and is refused with
+ * COUPON_NEEDS_CONTACT; here the offer applies itself, so a silent skip is the only behaviour that cannot leak the cap).
+ * Cancelled and soft-deleted orders do not count, the same rule the coupon limit uses.
+ */
+async function countPromotionRedemptions(
+  storeId: string,
+  promos: CappedPromotion[],
+  who?: PromotionLimitsIdentity
+): Promise<{ total: Map<string, number>; mine: Map<string, number> | null }> {
+  const total = new Map<string, number>();
+  if (promos.length === 0) return { total, mine: new Map() };
+  const db = await storeDb(storeId);
+  const ids = promos.map(p => p.id);
+  const live = {
+    storeId,
+    appliedPromotionId: { in: ids },
+    deletedAt: null,
+    status: { not: 'cancelled' as const },
+  };
+  const rows = await db.order.groupBy({
+    by: ['appliedPromotionId'],
+    where: live,
+    _count: { _all: true },
+  });
+  for (const row of rows)
+    if (row.appliedPromotionId) total.set(row.appliedPromotionId, row._count._all);
+
+  if (!promos.some(p => p.maxRedemptionsPerCustomer != null)) return { total, mine: new Map() };
+
+  const customerId = who?.customerId || null;
+  const phone = who?.phone?.trim() || null;
+  const email = who?.email?.trim().toLowerCase() || null;
+  if (!customerId && !phone && !email) return { total, mine: null };
+
+  const mine = new Map<string, number>();
+  const mineRows = await db.order.groupBy({
+    by: ['appliedPromotionId'],
+    where: {
+      ...live,
+      ...(customerId
+        ? { customerId }
+        : {
+            OR: [
+              ...(phone ? [{ shippingAddress: { path: ['phone'], equals: phone } }] : []),
+              ...(email ? [{ shippingAddress: { path: ['email'], equals: email } }] : []),
+            ],
+          }),
+    },
+    _count: { _all: true },
+  });
+  for (const row of mineRows)
+    if (row.appliedPromotionId) mine.set(row.appliedPromotionId, row._count._all);
+  return { total, mine };
+}
+
+/** True when this buyer may no longer redeem the offer. NULL caps mean unlimited. */
+function overCap(
+  p: CappedPromotion,
+  usage: { total: Map<string, number>; mine: Map<string, number> | null }
+): boolean {
+  if (p.maxRedemptionsTotal !== null && (usage.total.get(p.id) ?? 0) >= p.maxRedemptionsTotal)
+    return true;
+  if (p.maxRedemptionsPerCustomer !== null) {
+    if (usage.mine === null) return true; // unidentifiable buyer: never hand out a per-customer-capped offer
+    if ((usage.mine.get(p.id) ?? 0) >= p.maxRedemptionsPerCustomer) return true;
+  }
+  return false;
+}
+
 /**
  * Pick the single best automatic promotion for a cart. Only value-bearing
  * promotions (percentage/fixed) are considered here — `free_shipping`
@@ -81,7 +168,8 @@ export interface BestPromotion {
 
 export async function resolveBestPromotion(
   storeId: string,
-  ctx: TargetingCtx
+  ctx: TargetingCtx,
+  who?: PromotionLimitsIdentity
 ): Promise<BestPromotion | null> {
   const now = new Date();
   const promos = await (
@@ -99,12 +187,20 @@ export async function resolveBestPromotion(
     orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
   });
 
+  // Redemption caps: an offer that has used up its total (or this buyer's) allowance is not a candidate, so the next
+  // best eligible offer applies instead of the cart silently losing its discount.
+  const capped = promos.filter(
+    p => p.maxRedemptionsTotal != null || p.maxRedemptionsPerCustomer != null
+  );
+  const usage = await countPromotionRedemptions(storeId, capped, who);
+
   let best: BestPromotion | null = null;
   // A pairing offer that is eligible but has not freed anything YET (one unit of a buy-one-get-one) is kept aside:
   // the storefront names the offer before the shopper reaches the quantity that triggers it, and a zero discount
   // costs nothing anywhere (checkout only records an applied promotion when the discount is above zero).
   let pending: BestPromotion | null = null;
   for (const p of promos) {
+    if (overCap(p, usage)) continue;
     const r = promotionCartDiscount(p, ctx);
     if (!r.eligible) continue;
     const discount = r.discount;

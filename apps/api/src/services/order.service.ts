@@ -1787,7 +1787,11 @@ export class OrderService {
     // free_shipping is not an accepted promotion type (rejected at the admin
     // schema boundary) — only value-bearing percentage/fixed promotions are
     // ever resolved here. free_shipping COUPONS are unrelated and still work.
-    const bestPromo = await resolveBestPromotion(storeId, targetingCtx);
+    const bestPromo = await resolveBestPromotion(storeId, targetingCtx, {
+      customerId: customerId ?? null,
+      phone: idPhone,
+      email: idEmail,
+    });
     const promotionDiscount = bestPromo ? bestPromo.discount : 0;
 
     const primaryDiscount = Math.max(couponDiscount, promotionDiscount);
