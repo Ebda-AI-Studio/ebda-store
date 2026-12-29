@@ -3308,7 +3308,11 @@
         "confirmLabel": "امسح العرض"
       },
       "addFirst": "ضيف أول عرض",
-      "rowMenu": "خيارات العرض {name}"
+      "rowMenu": "خيارات العرض {name}",
+      "maxRedemptionsTotal": "أقصى عدد استخدامات للعرض",
+      "maxRedemptionsTotalHint": "سيبه فاضي لو من غير حد أقصى.",
+      "maxRedemptionsPerCustomer": "أقصى عدد استخدامات للعميل الواحد",
+      "maxRedemptionsPerCustomerHint": "سيبه فاضي لو من غير حد أقصى. العميل اللي مش بنقدر نتعرف عليه (مفيش موبايل ولا إيميل) مش بياخد عرض محدود لكل عميل."
     }
   },
   "bundles": {

@@ -3308,7 +3308,11 @@
         "confirmLabel": "Delete promotion"
       },
       "addFirst": "Add your first promotion",
-      "rowMenu": "Options for promotion {name}"
+      "rowMenu": "Options for promotion {name}",
+      "maxRedemptionsTotal": "Maximum uses in total",
+      "maxRedemptionsTotalHint": "Leave empty for unlimited.",
+      "maxRedemptionsPerCustomer": "Maximum uses per customer",
+      "maxRedemptionsPerCustomerHint": "Leave empty for unlimited. A shopper we cannot identify (no phone and no email) does not get an offer that is limited per customer."
     }
   },
   "bundles": {
