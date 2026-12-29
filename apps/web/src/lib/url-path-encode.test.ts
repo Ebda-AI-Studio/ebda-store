@@ -43,4 +43,13 @@ describe('encodeUrlPath (sitemap URLs)', () => {
   it('keeps a slash that was itself encoded as %2F inside a segment', () => {
     expect(encodeUrlPath('/products/a%2Fb')).toBe('/products/a%2Fb');
   });
+
+  it('drops an unpaired surrogate instead of throwing, so one bad slug cannot 500 the sitemap', () => {
+    // encodeURIComponent raises URIError on a lone surrogate. This runs inside the sitemap's page loop.
+    const out = encodeUrlPath('/products/a\uD800b');
+    expect(out).toBe('/products/ab');
+    expect(/^[\x20-\x7E]*$/.test(out)).toBe(true);
+    // A genuine pair is not a lone surrogate: an emoji in a slug is encoded, not dropped.
+    expect(encodeUrlPath('/products/a\uD83D\uDE00b')).toBe('/products/a%F0%9F%98%80b');
+  });
 });

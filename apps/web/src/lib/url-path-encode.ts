@@ -13,10 +13,35 @@
  *    `%D9%85` stays `%D9%85` rather than becoming `%25D9%2585`;
  *  - a plain ASCII slug is returned byte-identical, so every URL that worked before is unchanged;
  *  - a segment that is not valid percent-encoding (a literal `%`, for instance) is treated as literal text and its
- *    `%` is encoded, because guessing there would publish a wrong URL.
+ *    `%` is encoded, because guessing there would publish a wrong URL;
+ *  - an unpaired UTF-16 surrogate is dropped rather than thrown on: `encodeURIComponent` raises `URIError` for one,
+ *    and this runs inside the sitemap's page loop, so one bad slug would 500 that merchant's whole sitemap.
  */
 export function encodeUrlPath(path: string): string {
   return path.split('/').map(encodeUrlPathSegment).join('/');
+}
+
+/**
+ * Drop unpaired UTF-16 surrogates. `encodeURIComponent` throws `URIError` on one, and a lone surrogate is not a
+ * character a Postgres text column can hold either, so it is not part of a real slug; the sitemap stays valid and
+ * the rest of the merchant's URLs still publish. A genuine pair (an emoji in a slug, say) is kept and encoded.
+ */
+function stripLoneSurrogates(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += text[i] + text[i + 1];
+        i += 1;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) continue;
+    out += text[i];
+  }
+  return out;
 }
 
 function encodeUrlPathSegment(segment: string): string {
@@ -28,5 +53,5 @@ function encodeUrlPathSegment(segment: string): string {
     // Not valid percent-encoding: encode the text as it stands.
     decoded = segment;
   }
-  return encodeURIComponent(decoded);
+  return encodeURIComponent(stripLoneSurrogates(decoded));
 }
