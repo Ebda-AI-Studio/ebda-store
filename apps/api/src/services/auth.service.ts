@@ -3089,7 +3089,7 @@ export class AuthService {
       key && user.phone && (await phoneOnOwnOrder(storeId, userId, user.phone, db as never))
         ? key
         : undefined;
-    const { erase: doErase, identity: auth } = await runShopperErasure(
+    const erasure = await runShopperErasure(
       { storeId, userId },
       {
         erase: async () => {
@@ -3108,6 +3108,11 @@ export class AuthService {
           });
           // here and not after the identity step: a retry after that step fails finds a balance of 0 and would record nothing
           await auditWalletErasure(storeId, userId, opts.scopeStoreId, actorId, erased);
+          // The store half has committed and the identity step may still fail. The shopper's name leaves the stored product pages
+          // and their failed mails and texts NOW, for the same reason: a half-finished erasure must not leave them behind, and both
+          // are idempotent, so a retry repeats them harmlessly. Nothing runs when this half refuses, because it throws above.
+          await purgeShopProductsNow(storeId);
+          await dropFailedMessages(storeId, userId);
           return erased;
         },
         eraseIdentity: () =>
@@ -3119,11 +3124,9 @@ export class AuthService {
           AuthService.lockOnDo(client, userId, 'auth.eraseAccount.lock-after-partial'),
       }
     );
+    const { erase: doErase, identity: auth } = erasure;
     if (auth.tokenVersion !== null)
       await pushTokenVersion(userId, auth.tokenVersion, 'auth.eraseAccount.revoke-sessions');
-    // the store's section and the identity step have both committed: the product pages and the failed messages can go now
-    await purgeShopProductsNow(storeId);
-    await dropFailedMessages(storeId, userId);
     // The stale Postgres copy of the same person goes too (queued + P1 if Postgres is unreachable).
     await scrubOrEnqueue(userId, storeId);
     if (doErase.receiptIds.length > 0)
