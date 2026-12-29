@@ -1977,10 +1977,26 @@ html[data-cookie-bar] body::after {
   height: var(--cookie-bar-h, 0px);
 }
 
-/* While the consent bar is unanswered on a phone it takes the bottom of the screen, which on a product
+/* On a phone the unanswered bar owns the bottom slot: the tab bar and the sticky buy/total bars stand
+   down while it is up, and the bar drops to the very bottom. Otherwise the bar floats above those bars
+   and covers the size row on a product page — the room added below the content cannot help, because it
+   only moves the end of the page, never a control in the middle of it. */
+@media (max-width: 767px) {
+  html[data-cookie-bar] [data-consent-stands-down] {
+    display: none;
+  }
+  html[data-cookie-bar] [data-cookie-banner] {
+    bottom: 0;
+  }
+  /* The tab bar carried the phone's only Menu tab and it just stood down, so the header's own menu button
+     comes back while the consent bar is up. Without this a first visit has no navigation at all until the
+     cookie question is answered. Same seam as the header cart icon (#1906). */
+  html[data-cookie-bar] .header-menu {
+    display: inline-flex;
+  }
+  /* While the consent bar is unanswered on a phone it takes the bottom of the screen, which on a product
    page is where the cart is reached from (the tab bar, or the buy bar standing in for it). Keep the
    header's cart icon on the phone header so the cart is never unreachable on a first visit. */
-@media (max-width: 767px) {
   html[data-cookie-bar] .header-cart {
     display: inline-flex;
   }

@@ -79,6 +79,7 @@ export function StickyCartTotal(p: {
       ref={barRef}
       data-testid="sticky-cart-total"
       className="sticky-bar-in fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:hidden"
+      data-consent-stands-down
     >
       {p.disabled && p.blockedMessage && (
         <p className="mb-1.5 text-xs text-muted-foreground">{p.blockedMessage}</p>
