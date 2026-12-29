@@ -10,7 +10,13 @@ import { usePathname } from 'next/navigation';
 import { resolveTabBar, type TabBarMode } from '@ebda/shared';
 import { useStore, useStoreUrl } from '../../contexts/StoreContext';
 
-const TAB_BAR_HIDDEN_ON = ['/checkout', '/auth/', '/account/order'];
+const TAB_BAR_HIDDEN_ON = ['/checkout', '/cart', '/auth/', '/account/order'];
+
+/**
+ * Product detail pages: on phones the sticky add-to-cart bar takes the bottom slot and the tab
+ * bar's Menu tab is unreachable underneath it, so the header keeps its own menu button there.
+ */
+const BUY_BAR_PATH = /\/products\/[^/]+\/?$/;
 
 /** The pathname includes the store slug prefix on path-based tenants, so match segments. */
 export function tabBarShownOn(pathname: string, mode: TabBarMode = 'always', prefix = ''): boolean {
@@ -39,6 +45,20 @@ export function useTabBarShown(): boolean {
   const storeUrl = useStoreUrl();
   const mode = resolveTabBar(store?.theme, store?.look);
   return tabBarShownOn(usePathname() ?? '/', mode, storeUrl(''));
+}
+
+/**
+ * Whether the header's phone menu button should step aside because the tab bar is showing its own
+ * Menu. False on product detail pages, where the buy bar replaces the tab bar and the header menu
+ * is the only way into the navigation.
+ */
+export function useHeaderMenuHiddenByTabBar(): boolean {
+  const { store } = useStore();
+  const storeUrl = useStoreUrl();
+  const pathname = usePathname() ?? '/';
+  const mode = resolveTabBar(store?.theme, store?.look);
+  if (!tabBarShownOn(pathname, mode, storeUrl(''))) return false;
+  return !BUY_BAR_PATH.test(pathname.toLowerCase());
 }
 
 /** Header menu button while the tab bar shows: gone below md (the tab bar's Menu replaces it). */

@@ -14,7 +14,10 @@ import { useEffect, useRef, useState } from 'react';
 import Link, { StoreAnchor } from '../../components/StoreLink';
 import { usePageReady } from '@ebda/ui/ready-form';
 import type { HeaderProps } from '../types';
-import { useTabBarShown, HEADER_MENU_WITH_TAB_BAR } from '../shared/tab-bar-visibility';
+import {
+  useHeaderMenuHiddenByTabBar,
+  HEADER_MENU_WITH_TAB_BAR,
+} from '../shared/tab-bar-visibility';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useNumerals } from '../../hooks/useNumerals';
 import { SearchAutocomplete } from '../../components/SearchAutocomplete';
@@ -40,7 +43,7 @@ export default function DahabHeader({
   headerBgColor,
 }: HeaderProps) {
   const { isRtl: ctxIsRtl, language, setLanguage, t } = useLanguage();
-  const tabBarShown = useTabBarShown();
+  const menuHiddenByTabBar = useHeaderMenuHiddenByTabBar();
   const { store } = useStore();
   const lockup = resolveLockup(store?.theme, store?.look, store?.template);
   const { localize } = useNumerals();
@@ -125,7 +128,7 @@ export default function DahabHeader({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className={cx(ICON_BTN, '-ms-2.5 lg:hidden', tabBarShown && HEADER_MENU_WITH_TAB_BAR)}
+            className={cx(ICON_BTN, '-ms-2.5 lg:hidden', menuHiddenByTabBar && HEADER_MENU_WITH_TAB_BAR)}
             onClick={() => setMenuOpen(true)}
             aria-label={t('Menu', 'القائمة')}
             aria-expanded={menuOpen}
